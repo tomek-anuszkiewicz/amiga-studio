@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-25
+updated: 2026-11-26
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -277,8 +277,13 @@ If any answer is **YES**, identify integration protection for that coordination.
 
 The debugger, GUI and MemoryBus crates each contain their own integration
 suites. Each suite establishes only the interactions its tests assert.
+The debugger tests check program loading, instruction stepping, breakpoints and
+execution trace storage.
 Debugger history stores CPU states. Full-machine rewind remains pending.
-[Debugger](../../../../crates/debugger/tests/), [GUI](../../../../crates/gui/tests/),
+[Program loading](../../../../crates/debugger/tests/test_loader.rs),
+[Session stepping and breakpoints](../../../../crates/debugger/tests/test_stepping_and_session.rs),
+[Trace storage](../../../../crates/debugger/tests/test_temporal_and_trace.rs),
+[GUI](../../../../crates/gui/tests/),
 [MemoryBus](../../../../crates/memory_bus/tests/)
 
 ### Tier 3: Generated CPU Reference Vectors and Verification Harness (L3)
