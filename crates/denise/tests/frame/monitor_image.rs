@@ -25,6 +25,13 @@ fn blank_lines_inside_the_rectangle_clear_old_pixels_in_the_current_field_only()
             for hpos in 0..19 {
                 frame.step_cck(hpos, 0);
             }
+            assert_eq!(
+                frame
+                    .completed_field
+                    .map(|field| (field.interlaced, field.odd)),
+                Some((interlaced, odd))
+            );
+            assert_eq!(frame.field_odd, interlaced && !odd);
             let parity = usize::from(interlaced && odd);
             for x in 0..720 {
                 assert_eq!(frame.get_pixel(x, 2 + parity), OPAQUE_BLACK);

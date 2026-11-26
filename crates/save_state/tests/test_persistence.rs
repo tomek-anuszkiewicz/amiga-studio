@@ -59,7 +59,7 @@ fn snapshot_after_video_handoff_keeps_the_current_partial_image_and_continuation
     frame.write_pixel_pair(0, 2, [0xff88_0000; 2]);
     frame.finish_field(2);
     let mut published = FrameBuilder::new_buffer();
-    assert!(frame.exchange_buffer(&mut published));
+    assert!(frame.exchange_buffer(&mut published, false));
     frame.set_field_mode(true, true);
     frame.write_pixel_pair(0, 1, [0xff00_00ff; 2]);
 
@@ -533,7 +533,14 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
             pixels[720 * 568 - 1] = 0xa1b2_c3d4;
         }
         let frame = &mut machine.denise.frame_builder;
-        *frame = frame.clone().map_storage(|_| pixels.clone());
+        *frame = frame.clone().map_storage(|_| pixels.clone().into());
+        // Initialize a reused spare with different unused NTSC bytes. Capturing
+        // midway through the following row must preserve both ends of storage.
+        let mut spare = machine_loop::denise::frame_builder::FrameBuilder::new_buffer();
+        assert!(frame.exchange_buffer(&mut spare, false));
+        frame.write_pixel_pair(0, 0, [0xff10_2030; 2]);
+        pixels[..2].fill(0xff10_2030);
+        pixels[720..722].fill(0xff10_2030);
         let expected_frame: Vec<_> = pixels.iter().flat_map(|word| word.to_le_bytes()).collect();
         let file = capture_synthetic(&machine).to_json().unwrap();
         let restored = restore_synthetic(SaveState::from_bytes(file.as_bytes()).unwrap());
@@ -563,7 +570,8 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
                 .unwrap();
             let preview = image::load_from_memory(&png).unwrap().to_rgba8();
             assert_eq!(preview.dimensions(), (720, height as u32));
-            assert_eq!(preview.get_pixel(0, 0).0, [0x20, 0x40, 0x80, 0xff]);
+            assert_eq!(preview.get_pixel(0, 0).0, [0x10, 0x20, 0x30, 0xff]);
+            assert_eq!(preview.get_pixel(2, 0).0, [0x20, 0x40, 0x80, 0xff]);
             assert_eq!(
                 preview.get_pixel(719, height as u32 - 1).0,
                 [0x90, 0x30, 0x10, 0xff]

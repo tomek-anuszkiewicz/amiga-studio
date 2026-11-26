@@ -12,10 +12,15 @@ import argparse
 from contextlib import nullcontext
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
+from browser_player_workflow import (
+    click, create_media_fixtures, export_state, player_context, start_page,
+    supply_kickstart, wait_generation,
+)
 
 
 def check_startup(browser, url, delayed):
@@ -73,6 +78,54 @@ def check_startup(browser, url, delayed):
               "page_errors": errors, "console": console}
     context.close()
     return result
+
+
+def check_unread_video(browser, url):
+    """Run a colored guest while the window holds back every animation frame."""
+    context = player_context(browser)
+    errors = []
+    # Keep browser event delivery active so worker outputs can be counted while
+    # no GUI frame runs. Restore every queued callback exactly once on release.
+    context.add_init_script("""
+        const request = window.requestAnimationFrame.bind(window);
+        const pending = [];
+        window.holdGui = false;
+        window.heldGuiFrames = 0;
+        window.requestAnimationFrame = callback => request(time => {
+            if (!holdGui) return callback(time);
+            heldGuiFrames++;
+            pending.push(callback);
+        });
+        window.releaseGui = () => {
+            holdGui = false;
+            for (const callback of pending.splice(0)) request(callback);
+        };
+    """)
+    try:
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            rom, *_ = create_media_fixtures(directory)
+            page = start_page(context, url, errors)
+            supply_kickstart(page, rom)
+            click(page, "Start")
+            wait_generation(page, 2)
+            page.evaluate("holdGui = true")
+            page.wait_for_function("heldGuiFrames > 0", timeout=30000, polling=20)
+            start = page.evaluate("workerReport.outputs")
+            page.wait_for_function("start => workerReport.outputs >= start + 5",
+                                   arg=start, timeout=30000, polling=20)
+            outputs = page.evaluate("workerReport.outputs") - start
+            page.evaluate("releaseGui()")
+            page.keyboard.press("F5")
+            page.wait_for_timeout(400)
+            saved = export_state(page, directory / "paused.json")
+            frame = saved["state"]["denise"]["frame_builder"]
+            assert frame["frame_number"] >= 5 and saved["state"]["cpu"]["d"][0] == 0x2a
+            assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
+            assert not errors and not page.evaluate("workerReport.failures"), errors
+            return {"outputs_while_window_held": outputs, "paused_field": frame["frame_number"]}
+    finally:
+        context.close()
 
 
 def check_failure_delivery(browser, url, screenshot):
@@ -209,6 +262,7 @@ def main():
             args=["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         results = {"browser": browser.version,
                    "cases": [check_startup(browser, url, delayed) for delayed in (False, True)],
+                   "unread_video": check_unread_video(browser, url),
                    "failure": check_failure_delivery(browser, url,
                        args.output.with_suffix(".png") if args.output else None)}
         if args.fatal_snapshot:

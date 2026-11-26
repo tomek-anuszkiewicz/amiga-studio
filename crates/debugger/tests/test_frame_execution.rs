@@ -39,6 +39,14 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
             expected.denise.frame_builder
         );
 
+        // A boundary snapshot restores the actual receiver completion CCK.
+        session.quick_save();
+        session.step_cck();
+        assert!(!session.at_frame_boundary());
+        session.quick_load().unwrap();
+        assert!(session.at_frame_boundary());
+        assert_eq!(session.machine.cck, expected.cck);
+
         // Run then Pause between fields must not execute an additional field.
         session.toggle_run();
         session.toggle_run();

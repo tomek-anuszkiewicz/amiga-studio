@@ -19,7 +19,7 @@ pub struct Playback {
     speed_index: usize,
     next_field_time: Option<f64>,
     presentation_start: Option<f64>,
-    next_presentation_time: Option<f64>,
+    last_presentation_slot: u64,
     sample_start: Option<f64>,
     sample_fields: u64,
     fps: f64,
@@ -39,7 +39,7 @@ impl Default for Playback {
             speed_index: NORMAL_SPEED_INDEX,
             next_field_time: None,
             presentation_start: None,
-            next_presentation_time: None,
+            last_presentation_slot: 0,
             sample_start: None,
             sample_fields: 0,
             fps: 0.0,
@@ -77,12 +77,11 @@ impl Playback {
             self.speed_index = index;
             self.next_field_time = None;
             self.presentation_start = None;
-            self.next_presentation_time = None;
+            self.last_presentation_slot = 0;
         }
     }
 
-    /// Executes due fields, presenting only the last complete image of a batch.
-    /// `now` is egui's host time; `elapsed` includes work since that UI update began.
+    /// Executes one bounded slice and reports a host presentation opportunity.
     pub(crate) fn advance(
         &mut self,
         now: f64,
@@ -103,29 +102,15 @@ impl Playback {
             self.sample_start = Some(now);
         }
 
-        self.next_field_time.get_or_insert(now);
-        if now < self.wake_time(now) && !session.pause_pending() {
-            return false;
-        }
-
         let accelerated = self.speed_index > NORMAL_SPEED_INDEX;
         let standard = session.machine.config.video_standard();
-        let presentation_hz = match standard {
-            VideoStandard::Pal => PAL_PRESENTATION_HZ,
-            VideoStandard::Ntsc => NTSC_PRESENTATION_HZ,
-        };
+        let presentation_hz = presentation_hz(standard);
         let presentation_period = 1.0 / presentation_hz;
-        let start = *self.presentation_start.get_or_insert(now);
-        // Keep the original phase without accumulating floating-point additions.
-        let tick = ((now - start) * presentation_hz).floor() + 1.0;
-        let presentation_deadline = *self.next_presentation_time.get_or_insert_with(|| {
-            let deadline = start + tick / presentation_hz;
-            if deadline <= now {
-                start + (tick + 1.0) / presentation_hz
-            } else {
-                deadline
-            }
-        });
+        self.presentation_start.get_or_insert(now);
+        self.next_field_time.get_or_insert(now);
+        if now < self.wake_time(now) && !session.pause_pending() {
+            return accelerated && self.presentation_due(now, presentation_hz);
+        }
         let mut deadline = self.next_field_time.unwrap_or(now);
         if accelerated {
             // A stalled host may catch up at most one presentation interval.
@@ -201,24 +186,33 @@ impl Playback {
         } else {
             deadline.max(now)
         });
-        if fields == 0 {
-            // A partial field can already have overwritten the previous batch image.
+        if fields != 0 {
+            self.delivery_index = 0;
+        }
+        if accelerated {
+            self.presentation_due(now + elapsed(), presentation_hz)
+        } else {
+            fields != 0
+        }
+    }
+
+    fn presentation_due(&mut self, now: f64, hz: f64) -> bool {
+        let start = *self.presentation_start.get_or_insert(now);
+        let elapsed_slots = (now - start) * hz;
+        // Permit rounding error when a controlled clock lands exactly on a slot.
+        let slot =
+            (elapsed_slots + 4.0 * f64::EPSILON * elapsed_slots.abs().max(1.0)).floor() as u64;
+        if slot <= self.last_presentation_slot {
             return false;
         }
-        self.delivery_index = 0;
-        let time_limit_reached = accelerated && now + elapsed() >= presentation_deadline;
-        if !accelerated || deadline >= presentation_deadline || time_limit_reached {
-            self.next_presentation_time = None;
-            return true;
-        }
-        // Yield before the next input boundary, even when already overdue.
-        return false;
+        self.last_presentation_slot = slot;
+        true
     }
 
     pub(crate) fn reset_timing(&mut self) {
         self.next_field_time = None;
         self.presentation_start = None;
-        self.next_presentation_time = None;
+        self.last_presentation_slot = 0;
         self.sample_start = None;
         self.sample_fields = 0;
         self.fps = 0.0;
@@ -231,7 +225,22 @@ impl Playback {
     }
 
     /// Host-worker wait without the GUI integration's predicted-frame adjustment.
-    pub(crate) fn worker_delay(&self, now: f64) -> Duration {
-        Duration::from_secs_f64((self.wake_time(now) - now).max(0.0))
+    pub(crate) fn worker_delay(&self, now: f64, standard: VideoStandard) -> Duration {
+        let mut wake = self.wake_time(now);
+        if self.speed_index > NORMAL_SPEED_INDEX {
+            if let Some(start) = self.presentation_start {
+                let next =
+                    start + (self.last_presentation_slot + 1) as f64 / presentation_hz(standard);
+                wake = wake.min(next);
+            }
+        }
+        Duration::from_secs_f64((wake - now).max(0.0))
+    }
+}
+
+fn presentation_hz(standard: VideoStandard) -> f64 {
+    match standard {
+        VideoStandard::Pal => PAL_PRESENTATION_HZ,
+        VideoStandard::Ntsc => NTSC_PRESENTATION_HZ,
     }
 }

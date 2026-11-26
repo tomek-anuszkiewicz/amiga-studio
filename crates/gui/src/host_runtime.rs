@@ -410,9 +410,6 @@ impl HostRuntime {
                 read(info, status, pixels)
             })?;
         drop(mailboxes);
-        if !matches!(&result, VideoRead::Pending) {
-            self.wake_worker();
-        }
         Ok(result)
     }
 

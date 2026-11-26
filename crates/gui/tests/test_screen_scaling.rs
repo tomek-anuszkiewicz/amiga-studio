@@ -214,7 +214,7 @@ fn switching_filters_keeps_the_published_image_until_the_next_field() {
     let mut texture = amiga_screen::ScreenTexture::default();
     let mut image = Some(amiga_screen::ScreenTexture::convert(
         info,
-        frame.frame_buffer(),
+        &frame.frame_buffer(),
     ));
     let published = ctx.run_test_ui(RawInput::default(), |ui| {
         if let Some(image) = image.take() {

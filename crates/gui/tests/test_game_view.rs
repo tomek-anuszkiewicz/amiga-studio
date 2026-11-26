@@ -19,7 +19,7 @@ fn game_execution_does_not_collect_debugger_data() {
     session.toggle_run();
     let mut owner = gui::host_owner::MachineOwner::new(session);
     let exchange = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
-    assert!(owner.publish(&exchange).unwrap());
+    assert!(!owner.publish(&exchange).unwrap());
     for tick in 0..=20 {
         owner.advance(f64::from(tick) / 1000.0, || 0.0);
         if owner.status().field_number != 0 {

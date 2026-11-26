@@ -79,16 +79,16 @@ impl DeniseSync {
             && (self.vpos != 0 || self.hpos > frame_builder::HBLANK_START_CCK)
     }
 
-    fn receive_strobe(&mut self, address: u16, interlaced: bool) -> bool {
+    fn receive_strobe(&mut self, address: u16, interlaced: bool) -> (bool, bool) {
         if address == sync::REGISTER_STRLONG {
             self.long_line = true;
-            return false;
+            return (false, false);
         }
         if !matches!(
             address,
             sync::REGISTER_STREQU | sync::REGISTER_STRVBL | sync::REGISTER_STRHOR
         ) {
-            return false;
+            return (false, false);
         }
         let equalization = address == sync::REGISTER_STREQU;
         let field_start = equalization && !self.equalization;
@@ -110,18 +110,18 @@ impl DeniseSync {
         self.vertical_blank = address != sync::REGISTER_STRHOR;
         self.long_line = false;
         self.synchronized = true;
-        completed
+        (field_start, completed)
     }
 }
 
 impl Denise {
     pub(super) fn receive_sync_strobe(&mut self, address: u16) {
         let interlaced = self.bplcon0.value() & config::mask::bplcon0::BIT_LACE != 0;
-        let completed = self.sync.receive_strobe(address, interlaced);
+        let (field_start, completed) = self.sync.receive_strobe(address, interlaced);
         if address == sync::REGISTER_STRLONG {
             return;
         }
-        self.begin_frame_line(interlaced, completed);
+        self.begin_frame_line(interlaced, field_start, completed);
     }
 }
 

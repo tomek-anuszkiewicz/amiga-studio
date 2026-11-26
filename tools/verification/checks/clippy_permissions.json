@@ -52,5 +52,29 @@
     "lint": "clippy::disallowed_methods",
     "symbol": "std::thread::spawn",
     "reason": "Exercise bounded input-producer contention while verifying deferred configuration publication and GUI responsiveness."
+  },
+  {
+    "file": "crates/frame_builder/src/frame_builder.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Allocate and exchange reusable pixel storage that can be shared once an image is complete."
+  },
+  {
+    "file": "crates/frame_builder/src/raster.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Retain the last completed image to supply pixels the writer has yet to replace. Reuse a replacement allocation for drawing only while it is exclusively owned."
+  },
+  {
+    "file": "crates/gui/src/host_video.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Hold immutable completed pixels during GUI conversion and reuse a slot only after its other owners release it."
+  },
+  {
+    "file": "crates/frame_builder/tests/test_buffer_exchange.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Construct exchange buffers to verify rejection of invalid sizes and rotation of the three backing allocations."
   }
 ]

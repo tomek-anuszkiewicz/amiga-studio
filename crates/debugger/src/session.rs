@@ -34,7 +34,6 @@ pub struct DebuggerSession {
     stepping_frame: bool,
     enable_debugger_on_pause: bool,
     unpublished_instructions: u64,
-    frame_boundary_cck: Option<u64>,
     instruction_started: bool,
     instruction_recorded: bool,
     pub instructions_executed: u64,
@@ -75,7 +74,6 @@ impl DebuggerSession {
             stepping_frame: false,
             enable_debugger_on_pause: false,
             unpublished_instructions: 0,
-            frame_boundary_cck: None,
             instruction_started: false,
             instruction_recorded: false,
             instructions_executed: 0,
@@ -218,7 +216,6 @@ impl DebuggerSession {
     }
 
     fn advance_cck(&mut self) {
-        let frame = self.machine.denise.frame_builder.frame_number;
         let completed = self.machine.step_cck();
         self.debugger.current_cck = self.machine.cck;
         self.instruction_started = !completed;
@@ -227,9 +224,6 @@ impl DebuggerSession {
         }
         if completed {
             self.instructions_executed = self.instructions_executed.saturating_add(1);
-        }
-        if self.machine.denise.frame_builder.frame_number != frame {
-            self.frame_boundary_cck = Some(self.machine.cck);
         }
     }
 
@@ -278,7 +272,6 @@ impl DebuggerSession {
             let completed = self.machine.step_cck();
             if self.machine.cck.wrapping_sub(previous_cck) != 1 {
                 // A motherboard keyboard reset starts a new clock timeline.
-                self.frame_boundary_cck = None;
                 self.invalidate_instruction_tracking();
                 break;
             }
@@ -292,7 +285,6 @@ impl DebuggerSession {
                 break;
             }
             if self.machine.denise.frame_builder.frame_number != initial_frame {
-                self.frame_boundary_cck = Some(self.machine.cck);
                 if self.pause_at_frame {
                     self.is_running = false;
                 }
@@ -405,7 +397,7 @@ impl DebuggerSession {
 
     /// Whether execution is at the last acknowledged completed video field.
     pub fn at_frame_boundary(&self) -> bool {
-        self.frame_boundary_cck == Some(self.machine.cck)
+        self.machine.denise.frame_cursor.field_finished
     }
 
     pub fn pause_pending(&self) -> bool {
@@ -426,7 +418,6 @@ impl DebuggerSession {
         self.pause_at_frame = false;
         self.stepping_frame = false;
         self.enable_debugger_on_pause = false;
-        self.frame_boundary_cck = None;
         self.instruction_started = false;
         self.instruction_recorded = false;
         self.machine.reset();
@@ -445,7 +436,6 @@ impl DebuggerSession {
         self.pause_at_frame = false;
         self.stepping_frame = false;
         self.enable_debugger_on_pause = false;
-        self.frame_boundary_cck = None;
         self.instruction_started = false;
         self.instruction_recorded = false;
         self.machine.reset_warm();
@@ -542,7 +532,6 @@ impl DebuggerSession {
         self.pause_at_frame = false;
         self.stepping_frame = false;
         self.enable_debugger_on_pause = false;
-        self.frame_boundary_cck = None;
         self.instruction_started = false;
         self.instruction_recorded = false;
 

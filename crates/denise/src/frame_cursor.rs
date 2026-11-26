@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 struct PendingLine {
     interlaced: bool,
     odd: bool,
+    #[serde(default)]
+    field_start: bool,
     completed: bool,
     blank: bool,
     ccks: usize,
@@ -21,19 +23,28 @@ pub struct FrameCursor {
     pub frame_x: usize,
     pub frame_y: Option<usize>,
     pub active: bool,
+    /// True only at the CCK that finished a receiver field.
+    #[serde(default)]
+    pub field_finished: bool,
     last_hpos: u16,
     complete_lines: usize,
     pending_line: Option<PendingLine>,
 }
 
 impl Denise {
-    pub(super) fn begin_frame_line(&mut self, interlaced: bool, completed: bool) {
+    pub(super) fn begin_frame_line(
+        &mut self,
+        interlaced: bool,
+        field_start: bool,
+        completed: bool,
+    ) {
         let ccks = usize::from(self.frame_cursor.last_hpos) + 1;
         let cursor = &mut self.frame_cursor;
         cursor.frame_x = ccks.saturating_sub(usize::from(FRAME_START_CCK)) * HIRES_PIXELS_PER_CCK;
         cursor.pending_line = Some(PendingLine {
             interlaced,
             odd: self.sync.field_odd,
+            field_start,
             completed,
             blank: self.sync.vertical_blank,
             ccks,
@@ -45,6 +56,7 @@ impl Denise {
 
     pub(super) fn advance_frame_cursor(&mut self, horizontal: u16, vertical: u16) {
         let cursor = &mut self.frame_cursor;
+        cursor.field_finished = false;
         if horizontal >= HBLANK_START_CCK {
             if let Some(line) = cursor.pending_line.take() {
                 if let Some(row) = cursor.frame_y {
@@ -63,11 +75,15 @@ impl Denise {
                 }
                 if line.completed {
                     self.frame_builder.finish_field(cursor.complete_lines);
+                    cursor.field_finished = true;
                 }
                 if vertical == 0 {
                     cursor.complete_lines = 0;
                 }
                 self.frame_builder.set_field_mode(line.interlaced, line.odd);
+                if line.field_start || line.completed {
+                    self.frame_builder.begin_field();
+                }
                 cursor.frame_y = vertical
                     .checked_sub(self.frame_builder.first_line())
                     .and_then(|index| {

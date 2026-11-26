@@ -131,7 +131,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     ));
                 }
                 let variant = (standard, interlace, lifecycle);
-                let first_field_origin = {
+                let (first_field_origin, first_odd) = {
                     // Watch Denise reach field assembly without the host scheduler.
                     let mut probe = source.machine.clone();
                     for _ in 0..probe.agnus.field_ccks() {
@@ -145,7 +145,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                         "{variant:?}: receiver did not start field assembly at {:?}",
                         probe.denise.sync
                     );
-                    probe.cck
+                    (probe.cck, probe.denise.frame_builder.field_odd)
                 };
                 let mut owner = MachineOwner::new(source);
                 let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
@@ -162,7 +162,8 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     command: HostCommand::Run,
                 });
                 assert!(run.value.is_ok() && run.status.running, "{variant:?}");
-                let expected_fields = if interlace { 2 } else { 1 };
+                let expected_fields = 4;
+                let mut pictures = Vec::new();
                 let mut fields = Vec::new();
                 let mut deliveries = Vec::new();
                 let mut previous_deliveries = initial.input_deliveries;
@@ -190,44 +191,46 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                         assert!(!published, "{variant:?}: partial field {status:?}");
                         continue;
                     }
-                    assert!(published, "{variant:?}: field {status:?} was not published");
-                    let VideoRead::Frame(info) =
-                        video.try_consume(generation, |info, _| info).unwrap()
-                    else {
-                        panic!("{variant:?}: missing published field {status:?}");
-                    };
-                    assert_eq!(
-                        info.field_number,
-                        previous_field + 1,
-                        "{variant:?}: {info:?}"
-                    );
-                    assert_eq!(
-                        info.field_number, status.field_number,
-                        "{variant:?}: {info:?}"
-                    );
-                    assert_eq!(info.cck, status.cck, "{variant:?}: {info:?}");
-                    assert!(info.complete, "{variant:?}: {info:?}");
-                    assert_eq!(info.interlaced, interlace, "{variant:?}: {info:?}");
+                    assert_eq!(status.field_number, previous_field + 1, "{variant:?}");
+                    let eligible = !interlace || status.field_number % 2 == 0;
+                    assert_eq!(published, eligible, "{variant:?}: {status:?}");
+                    let observation = video.try_consume(generation, |info, _| info).unwrap();
+                    if eligible {
+                        let VideoRead::Frame(info) = observation else {
+                            panic!("{variant:?}: missing picture {status:?}");
+                        };
+                        assert_eq!(info.field_number, status.field_number);
+                        assert_eq!(info.cck, status.cck);
+                        assert!(info.complete);
+                        assert_eq!(info.interlaced, interlace);
+                        assert_eq!(
+                            info.field_odd,
+                            interlace && (first_odd ^ (status.field_number % 2 == 0))
+                        );
+                        pictures.push(info);
+                    } else {
+                        assert_eq!(observation, VideoRead::Pending);
+                    }
                     let [first, middle, last] = deliveries.as_slice() else {
-                        panic!("{variant:?}: field {info:?} had deliveries {deliveries:?}");
+                        panic!("{variant:?}: field {status:?} had deliveries {deliveries:?}");
                     };
                     if fields.is_empty() {
                         assert_eq!(
                             *first, first_field_origin,
-                            "{variant:?}: first delivery missed the receiver origin for field {info:?}, deliveries {deliveries:?}"
+                            "{variant:?}: first delivery missed the receiver origin for field {status:?}, deliveries {deliveries:?}"
                         );
                     }
                     assert!(
-                        previous_cck <= *first && first < middle && middle < last && *last < info.cck,
-                        "{variant:?}: field after CCK {previous_cck} ended at {info:?} with deliveries {deliveries:?}"
+                        previous_cck <= *first && first < middle && middle < last && *last < status.cck,
+                        "{variant:?}: field after CCK {previous_cck} ended at {status:?} with deliveries {deliveries:?}"
                     );
                     assert!(
                         (middle - first).abs_diff(last - middle) <= 1,
-                        "{variant:?}: field {info:?} had uneven deliveries {deliveries:?}"
+                        "{variant:?}: field {status:?} had uneven deliveries {deliveries:?}"
                     );
-                    previous_field = info.field_number;
-                    previous_cck = info.cck;
-                    fields.push(info);
+                    previous_field = status.field_number;
+                    previous_cck = status.cck;
+                    fields.push(status.field_number);
                     deliveries.clear();
                     if fields.len() == expected_fields {
                         break;
@@ -238,9 +241,21 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     expected_fields,
                     "{variant:?}: completed {fields:?}, pending deliveries {deliveries:?}"
                 );
-                if let [first, second] = fields.as_slice() {
-                    assert_ne!(first.field_odd, second.field_odd, "{variant:?}: {fields:?}");
-                }
+                assert_eq!(
+                    pictures
+                        .iter()
+                        .map(|info| info.field_number)
+                        .collect::<Vec<_>>(),
+                    if interlace {
+                        vec![2, 4]
+                    } else {
+                        vec![1, 2, 3, 4]
+                    },
+                    "{variant:?}"
+                );
+                assert!(pictures
+                    .windows(2)
+                    .all(|p| p[1].publication == p[0].publication + 1));
             }
         }
     }
@@ -650,4 +665,118 @@ fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasin
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0xc0,
         0x80
     );
+}
+
+fn accelerated_second(standard: VideoStandard, speed: u64, interlace: bool) {
+    let mut source = session(standard);
+    if interlace {
+        assert!(source.machine.memory_bus().write_custom_word(
+            config::custom_reg::denise::REGISTER_BPLCON0,
+            config::mask::bplcon0::BIT_LACE,
+            "CPU"
+        ));
+    }
+    source.machine.step_frame();
+    // Start with half a field of guest work already completed so even NTSC
+    // interlace has a fresh pair at the first 60 Hz presentation opportunity.
+    source
+        .machine
+        .step_cycles(u64::from(source.machine.agnus.field_ccks()) / 2);
+    let mut owner = MachineOwner::new(source);
+    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let initial_field = owner.status().field_number;
+    assert!(owner.publish(&video).unwrap());
+    video.try_consume(1, |_, _| ()).unwrap();
+    for id in 0..speed.ilog2() {
+        assert!(owner
+            .execute(HostRequest {
+                id: u64::from(id),
+                generation: 1,
+                command: HostCommand::Faster
+            })
+            .value
+            .is_ok());
+    }
+    assert!(owner
+        .execute(HostRequest {
+            id: 3,
+            generation: 1,
+            command: HostCommand::Run
+        })
+        .value
+        .is_ok());
+    let hz = if standard == VideoStandard::Pal {
+        50
+    } else {
+        60
+    };
+    let mut latest = None;
+    let mut images = 0;
+    let mut previous_field = initial_field;
+    for tick in 0..=hz * 24 {
+        let now = f64::from(tick) / f64::from(hz * 24);
+        owner.advance(now, || 0.0);
+        let status = owner.status();
+        if status.field_number != previous_field {
+            assert_eq!(status.field_number, previous_field + 1);
+            previous_field = status.field_number;
+            if !interlace || (previous_field - initial_field) % 2 == 0 {
+                latest = Some((previous_field, status.cck));
+            }
+        }
+        let selected = owner.publish(&video).unwrap();
+        let slot = tick > 0 && tick % 24 == 0;
+        assert_eq!(
+            selected, slot,
+            "{standard:?}, {speed}x, lace={interlace}, tick={tick}"
+        );
+        if slot {
+            images += 1;
+            let Some(expected) = latest.take() else {
+                panic!("missing fresh field or pair at a scheduled opportunity");
+            };
+            let frame = video
+                .try_consume(1, |info, _| (info.field_number, info.cck, info.complete))
+                .unwrap();
+            assert_eq!(frame, VideoRead::Frame((expected.0, expected.1, true)));
+            assert_eq!(owner.status().publication, images as u64 + 1);
+        } else {
+            assert_eq!(video.try_consume(1, |_, _| ()).unwrap(), VideoRead::Pending);
+        }
+    }
+    assert_eq!(images, hz);
+    // The host counter counts every hardware field, even between two selected pictures.
+    assert!((previous_field - initial_field).abs_diff(hz as u64 * speed) <= 2);
+    let before_stall = owner.status().publication;
+    owner.advance(1.24, || 0.0);
+    let selected = owner.publish(&video).unwrap();
+    assert_eq!(
+        owner.status().publication,
+        before_stall + u64::from(selected)
+    );
+    for _ in 0..12 {
+        owner.advance(1.24, || 0.0);
+        assert!(
+            !owner.publish(&video).unwrap(),
+            "expired opportunity replayed"
+        );
+    }
+}
+
+#[test]
+fn pal_acceleration_selects_fifty_latest_pictures_in_one_host_second() {
+    for speed in [2, 4] {
+        for interlace in [false, true] {
+            accelerated_second(VideoStandard::Pal, speed, interlace);
+        }
+    }
+}
+
+#[test]
+fn ntsc_acceleration_selects_sixty_latest_pictures_in_one_host_second() {
+    for speed in [2, 4] {
+        for interlace in [false, true] {
+            accelerated_second(VideoStandard::Ntsc, speed, interlace);
+        }
+    }
 }

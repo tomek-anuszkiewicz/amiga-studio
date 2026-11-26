@@ -85,26 +85,29 @@ Denise derives field and visible-line boundaries from received equalization,
 blank and horizontal strobes. After a line strobe, counter positions before
 HBLANK still belong to the preceding row and keep its field parity. Vertical
 blanking can suppress the final pixels at the field boundary. The first
-partial field does not publish a completed frame. Before execution, machine configuration selects the fixed geometry for the
-video standard. Each completed frame increments the host refresh generation
-and keeps the dimensions unchanged.
-The opposite interlaced field remains available, while changing interlace mode
-clears incompatible rows.
+partial field does not count as completed. Machine configuration selects the
+fixed geometry before execution. Each finished field advances the field count.
+Denise records the finished mode and parity before applying the incoming
+layout. A progressive field completes one picture. In interlace, consecutive
+opposite parities complete a picture and a fresh pair begins. A repeated
+parity replaces the first half of the pair. Changing layout clears
+incompatible rows. A reset, machine replacement, restore or jump in history
+discards pending presentation work.
 
-The buffer, geometry and pending line/field state serialize
-together. Restoration preserves both the displayed pixels and subsequent
-mid-line output. No pre-release snapshot compatibility is required.
+The machine owner and GUI share three fixed raw pixel allocations. Once a
+picture is complete, the owner can give its allocation to the GUI and continue
+drawing in a spare. The preceding pixels stay available until the writer has
+replaced them. A complete progressive raster or woven pair covers all visible
+rows, including black row tails and missing lines. Ordinary handoff requires
+no full-image seed. Partial inspection and exceptional gaps can read or copy
+the untouched portions of the preceding image. The reader keeps immutable
+access to its picture throughout conversion.
 
-The host can allocate a reusable spare with `FrameBuilder::new_buffer` and
-take ownership of the current allocation through `exchange_buffer`. The spare
-must have the complete fixed storage length, and the host must own it
-exclusively throughout the operation. Before swapping allocations, the
-builder copies its current pixels into the spare, including the opposite
-field, unfinished rows and unused NTSC capacity. The swap preserves the
-logical image and assembly state. Later drawing uses the replacement
-allocation and leaves the handed-off image intact. The API has no
-synchronization or host handles. Snapshots continue to capture the builder's
-current allocation.
+A snapshot captures the logical pixel values, including both field parities
+and unused NTSC capacity, together with geometry and pending line/field
+state. Restoration preserves subsequent mid-line output. Host claims and
+pending GUI publications belong to the live session. No pre-release snapshot
+compatibility is required.
 
 ## References
 

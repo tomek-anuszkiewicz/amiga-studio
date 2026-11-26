@@ -404,7 +404,7 @@ fn full_video_output_still_services_speed_pause_inspection_and_shutdown() {
     let mut host = start_host();
     assert!(wait_reply(&mut host, HostCommand::Run).value.is_ok());
     let deadline = Instant::now() + Duration::from_secs(10);
-    while host.status().field_number == 0 {
+    while host.status().field_number < 3 {
         assert!(
             Instant::now() < deadline,
             "Machine did not complete a field"
@@ -414,8 +414,13 @@ fn full_video_output_still_services_speed_pause_inspection_and_shutdown() {
     }
     // Intentionally leave the initial published image unread.
     let paused = wait_reply(&mut host, HostCommand::Pause);
-    assert!(!paused.status.running);
-    let stopped_cck = paused.status.cck;
+    assert!(paused.value.is_ok());
+    while host.status().running {
+        assert!(Instant::now() < deadline, "Pause did not finish its field");
+        host.poll().unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let stopped_cck = host.status().cck;
     assert!(stopped_cck > 0);
     let faster = wait_reply(&mut host, HostCommand::Faster);
     assert_eq!(faster.status.speed, 2.0);
@@ -706,31 +711,22 @@ fn reset_changes_generation_and_releases_old_output_without_displaying_it() {
         host.poll().unwrap();
         std::thread::sleep(Duration::from_millis(1));
     }
+    let initial_publication = host.status().publication;
     let reset = wait_reply(&mut host, HostCommand::Reset);
     assert!(reset.value.is_ok());
     assert_eq!(reset.status.generation, before + 1);
     loop {
-        let result = host
-            .try_consume(|_, _, _| panic!("Old image reached the GUI"))
-            .unwrap();
-        if result != VideoRead::Pending {
-            assert_eq!(result, VideoRead::Discarded);
-            break;
-        }
-        assert!(Instant::now() < deadline, "Old image was not released");
-        std::thread::yield_now();
-    }
-    loop {
-        host.poll().unwrap();
         if let VideoRead::Frame(info) = host.try_consume(|info, _, _| info).unwrap() {
             assert_eq!(info.generation, reset.status.generation);
             assert_eq!(info.cck, 0);
+            assert!(info.publication > initial_publication);
             break;
         }
         assert!(
             Instant::now() < deadline,
             "New generation image was not published"
         );
+        host.poll().unwrap();
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -1398,4 +1394,133 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
         delivered(&mut host);
         assert_eq!(input_contacts(&mut host).ciaa_port_a_inputs & 0x80, 0);
     }
+}
+
+#[test]
+fn machine_owner_finishes_fields_pause_and_shutdown_during_an_older_read() {
+    use gui::host_commands::HostRequest;
+    use gui::host_video::VideoExchange;
+
+    let mut owner = MachineOwner::new(session());
+    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    assert!(owner.publish(&video).unwrap());
+    let read = video
+        .try_consume(1, |initial, pixels| {
+            let original = pixels.to_vec();
+            assert_eq!(initial.field_number, 0);
+            let request = |id, command| HostRequest {
+                id,
+                generation: 1,
+                command,
+            };
+            assert!(owner.execute(request(1, HostCommand::Run)).value.is_ok());
+            let mut publications = 0;
+            let mut tick = 0;
+            while owner.status().field_number < 3 {
+                owner.advance(f64::from(tick) / 1000.0, || 0.0);
+                publications += u64::from(owner.publish(&video).unwrap());
+                tick += 1;
+                assert!(tick < 500);
+            }
+            assert_eq!(publications, 3);
+            assert!(owner.execute(request(2, HostCommand::Pause)).value.is_ok());
+            assert!(!owner.status().running);
+            assert!(owner.publish(&video).unwrap());
+            assert!(
+                owner
+                    .execute(request(3, HostCommand::Shutdown))
+                    .status
+                    .shutdown
+            );
+            assert_eq!(pixels, original);
+        })
+        .unwrap();
+    assert_eq!(read, VideoRead::Frame(()));
+    let status = owner.status();
+    assert_eq!(
+        video
+            .try_consume(1, |info, _| (info.publication, info.cck, info.field_number))
+            .unwrap(),
+        VideoRead::Frame((status.publication, status.cck, 3))
+    );
+}
+
+#[test]
+fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine_image() {
+    use gui::host_commands::HostRequest;
+
+    let mut source = session();
+    assert!(source.machine.memory_bus().write_custom_word(
+        config::custom_reg::denise::REGISTER_BPLCON0,
+        config::mask::bplcon0::BIT_LACE,
+        "CPU"
+    ));
+    source.machine.denise.color[0] = 0xf24;
+    let mut expected = source.machine.clone();
+    let initial = expected.denise.frame_builder.frame_number;
+    while expected.denise.frame_builder.frame_number == initial {
+        expected.step_cck();
+    }
+    let mut owner = MachineOwner::new(source);
+    let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
+    assert!(owner.publish(&video).unwrap());
+    let request = |id, command| HostRequest {
+        id,
+        generation: 1,
+        command,
+    };
+    assert!(owner
+        .execute(request(1, HostCommand::StepField))
+        .value
+        .is_ok());
+    for tick in 0..100 {
+        owner.advance(f64::from(tick) / 1000.0, || 0.0);
+        owner.publish(&video).unwrap();
+        if !owner.status().running {
+            break;
+        }
+    }
+    assert!(!owner.status().running);
+    assert_eq!(owner.status().cck, expected.cck);
+    assert_eq!(
+        video
+            .try_consume(1, |info, pixels| {
+                assert_eq!(
+                    pixels,
+                    expected.denise.frame_builder.frame_buffer().as_ref()
+                );
+                (info.cck, info.complete, info.interlaced, info.field_number)
+            })
+            .unwrap(),
+        VideoRead::Frame((expected.cck, true, true, initial + 1))
+    );
+    expected.step_cck();
+    assert!(owner
+        .execute(request(2, HostCommand::StepCck))
+        .value
+        .is_ok());
+    assert!(owner
+        .execute(request(
+            3,
+            HostCommand::WriteMemory {
+                address: 0x2000,
+                bytes: vec![0x4e, 0x71],
+                restart_instruction: false,
+            }
+        ))
+        .value
+        .is_ok());
+    assert!(owner.publish(&video).unwrap());
+    assert_eq!(
+        video
+            .try_consume(1, |info, pixels| {
+                assert_eq!(
+                    pixels,
+                    expected.denise.frame_builder.frame_buffer().as_ref()
+                );
+                (info.cck, info.complete)
+            })
+            .unwrap(),
+        VideoRead::Frame((expected.cck, false))
+    );
 }

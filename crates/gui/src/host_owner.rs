@@ -4,7 +4,7 @@ use crate::host_commands::{
     HistoryCommand, HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue,
     InputObservation, RestoreMedia, MAX_INSPECTION_BYTES,
 };
-use crate::host_video::{FrameInfo, VideoExchange, VideoExchangeError};
+use crate::host_video::{FrameInfo, InterlacedPair, VideoExchange, VideoExchangeError};
 use crate::layout::left_dock::registers::EditRegister;
 use crate::playback::Playback;
 use debugger::{launch::DetachedDisks, DebuggerSession};
@@ -23,6 +23,9 @@ pub struct MachineOwner {
     generation: u64,
     publication: u64,
     pending_image: bool,
+    present_image: bool,
+    pair: InterlacedPair,
+    video_layout: (u64, u64),
     shutdown: bool,
     revision: u64,
     association: debugger::SaveAssociation,
@@ -38,12 +41,17 @@ impl MachineOwner {
 
     pub fn new(session: Box<DebuggerSession>) -> Self {
         let generation = 1;
+        let inspect = !session.is_running;
+        let video_layout = (generation, session.machine.denise.frame_builder.layout);
         Self {
             session,
             playback: Playback::default(),
             generation,
             publication: 0,
-            pending_image: true,
+            pending_image: inspect,
+            present_image: inspect,
+            video_layout,
+            pair: InterlacedPair::default(),
             shutdown: false,
             revision: 0,
             association: debugger::SaveAssociation::default(),
@@ -201,7 +209,9 @@ impl MachineOwner {
         self.playback.collected_input.clear();
         self.playback.input.release(&mut self.session);
         self.generation = self.generation.wrapping_add(1);
-        self.pending_image = !self.session.is_running || self.session.at_frame_boundary();
+        self.pair = InterlacedPair::default();
+        self.pending_image = !self.session.is_running;
+        self.present_image = self.pending_image;
         self.playback.reset_timing();
     }
 
@@ -351,7 +361,12 @@ impl MachineOwner {
             HostCommand::Pause => {
                 self.playback.collected_input.clear();
                 self.playback.input.release(&mut self.session);
+                let running = self.session.is_running;
                 self.session.request_pause();
+                if running && !self.session.is_running {
+                    self.pending_image = true;
+                    self.present_image = true;
+                }
             }
             HostCommand::Slower => self.playback.slower(),
             HostCommand::Faster => self.playback.faster(),
@@ -527,19 +542,29 @@ impl MachineOwner {
                     crate::host_inspection::HostInspection::capture(&self.session),
                 )));
             }
-            HostCommand::History(command) => match command {
-                HistoryCommand::Backward => self.session.step_backward(),
-                HistoryCommand::Forward => self.session.step_forward(),
-                HistoryCommand::BackwardField => self.session.step_backward_frame(),
-                HistoryCommand::ForwardField => self.session.step_forward_frame(),
-                HistoryCommand::Live => self.session.jump_to_live_head(),
-                HistoryCommand::Index(index) => self.session.scrub_to_frame(index),
-                HistoryCommand::Cck(cck) => self.session.jump_to_cck(cck),
-                HistoryCommand::ToggleRecording => {
-                    self.session.temporal.toggle_recording();
+            HostCommand::History(command) => {
+                if !matches!(
+                    command,
+                    HistoryCommand::ToggleRecording | HistoryCommand::Capacity(_)
+                ) {
+                    self.pair = InterlacedPair::default();
                 }
-                HistoryCommand::Capacity(capacity) => self.session.temporal.set_capacity(capacity),
-            },
+                match command {
+                    HistoryCommand::Backward => self.session.step_backward(),
+                    HistoryCommand::Forward => self.session.step_forward(),
+                    HistoryCommand::BackwardField => self.session.step_backward_frame(),
+                    HistoryCommand::ForwardField => self.session.step_forward_frame(),
+                    HistoryCommand::Live => self.session.jump_to_live_head(),
+                    HistoryCommand::Index(index) => self.session.scrub_to_frame(index),
+                    HistoryCommand::Cck(cck) => self.session.jump_to_cck(cck),
+                    HistoryCommand::ToggleRecording => {
+                        self.session.temporal.toggle_recording();
+                    }
+                    HistoryCommand::Capacity(capacity) => {
+                        self.session.temporal.set_capacity(capacity)
+                    }
+                }
+            }
             HostCommand::ClearTrace => self.session.debugger.trace.clear(),
             HostCommand::SetBreakpoints(breakpoints) => {
                 self.session.debugger.breakpoints = breakpoints
@@ -615,13 +640,32 @@ impl MachineOwner {
             _ => return Err("Invalid paused machine command".into()),
         }
         self.pending_image = true;
+        self.present_image = true;
         Ok(HostValue::Done)
     }
 
     /// Runs due bounded work, preserving Playback's selected-image batch policy.
     pub fn advance(&mut self, now: f64, elapsed: impl Fn() -> f64) {
         if self.session.is_running && !self.pending_image && !self.shutdown {
-            self.pending_image = self.playback.advance(now, &mut self.session, elapsed);
+            let previous_field = self.session.machine.denise.frame_builder.frame_number;
+            self.present_image |= self.playback.advance(now, &mut self.session, elapsed);
+            let frame = &self.session.machine.denise.frame_builder;
+            if frame.frame_number != previous_field {
+                if let Some(field) = frame.completed_field {
+                    let compatible = field.layout == frame.layout && field.uniform;
+                    self.pending_image = if compatible && field.interlaced {
+                        self.pair
+                            .finish(frame.frame_number, field.layout, field.odd)
+                    } else {
+                        self.pair = InterlacedPair::default();
+                        compatible
+                    };
+                }
+            }
+            if !self.session.is_running {
+                self.pending_image = true;
+                self.present_image = true;
+            }
             if self.playback.reset_seen {
                 self.new_generation();
             }
@@ -633,40 +677,66 @@ impl MachineOwner {
         }
     }
 
-    /// Seeds/switches the owned allocation only after the exchange grants access.
+    /// Captures the finished raster before the next slice can draw over it.
+    /// Only scheduled pictures and explicit stopped inspections reach the GUI.
     pub fn publish(&mut self, exchange: &VideoExchange) -> Result<bool, VideoExchangeError> {
-        if !self.pending_image {
-            return Ok(false);
-        }
         let complete = self.session.at_frame_boundary();
-        exchange.try_publish(|spare| {
-            let frame = &mut self.session.machine.denise.frame_builder;
-            if !frame.exchange_buffer(spare) {
-                return None;
+        let frame = &mut self.session.machine.denise.frame_builder;
+        let layout = (self.generation, frame.layout);
+        if self.video_layout != layout {
+            if !exchange.try_invalidate()? {
+                return Ok(false);
             }
-            self.publication = self.publication.wrapping_add(1);
-            self.revision = self.revision.wrapping_add(1);
-            self.pending_image = false;
-            Some(FrameInfo {
+            self.video_layout = layout;
+        }
+        if self.pending_image {
+            let finished = frame.completed_field.filter(|_| complete);
+            let info = FrameInfo {
                 width: frame.width as usize,
                 height: frame.height as usize,
                 row_stride: frame.row_stride(),
                 field_number: frame.frame_number,
-                publication: self.publication,
+                publication: 0,
                 cck: self.session.machine.cck,
                 generation: self.generation,
-                interlaced: frame.interlaced,
-                field_odd: frame.field_odd,
+                interlaced: finished.map_or(frame.interlaced, |field| field.interlaced),
+                field_odd: finished.map_or(frame.field_odd, |field| field.odd),
                 complete,
-            })
-        })
+            };
+            // Release the preceding picture before claiming either reusable slot.
+            frame.resolve_pixels();
+            if !exchange.try_stage(info, frame.layout, |spare, matches| {
+                frame.exchange_buffer(spare, matches)
+            })? {
+                return Ok(false);
+            }
+            self.pending_image = false;
+        }
+        if self.present_image {
+            let next = self.publication.wrapping_add(1);
+            if let Some(published) = exchange.try_present(self.generation, frame.layout, next)? {
+                self.present_image = false;
+                if published {
+                    self.publication = next;
+                    self.revision = self.revision.wrapping_add(1);
+                }
+                return Ok(published);
+            }
+        }
+        Ok(false)
     }
 
     pub fn next_delay(&self, now: f64) -> Option<Duration> {
-        if self.pending_image || !self.session.is_running || self.shutdown {
+        if self.pending_image || self.present_image {
+            return Some(Duration::ZERO);
+        }
+        if !self.session.is_running || self.shutdown {
             None
         } else {
-            Some(self.playback.worker_delay(now))
+            Some(
+                self.playback
+                    .worker_delay(now, self.session.machine.config.video_standard()),
+            )
         }
     }
 }

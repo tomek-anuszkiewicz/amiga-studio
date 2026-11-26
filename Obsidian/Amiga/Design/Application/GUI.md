@@ -578,28 +578,30 @@ Denise builds the rendered frame in the frame buffer. [Denise](../Denise.md), [f
 At 1x, Run follows the configured PAL or NTSC color clock using elapsed host
 time. Time spent emulating and rendering counts toward each deadline. The
 minus and plus buttons beside **Speed** select 0.25x, 0.5x, 1x, 2x or 4x.
-At normal or slower speed, each publication selects one completed field.
-If a bounded slice ends before the field completes, the viewport keeps the
-previous image.
+At normal or slower speed, the owner makes each progressive field available as
+one picture. In interlace, two consecutive complementary fields supply the
+alternating rows of a picture. The viewport keeps its previous picture until
+the pair finishes. At 1x this yields about 25 PAL or 30 NTSC interlaced
+pictures per second. Moving edges can show the positions from both fields.
 
-Above 1x, both views execute batches of complete fields and upload only the
-latest completed image. Presentation targets 50 Hz for PAL or 60 Hz for NTSC
-independently of the requested emulation speed. After each bounded field slice,
-the owner checks whether the emulated time budget is used up or the host has
-reached its presentation deadline. Either condition ends the batch. Presentation
-deadlines accumulate and preserve fractional overruns. The frontend skips
-expired presentation slots to avoid an unbounded backlog. Host capacity can
-limit both achieved emulation speed and presentation rate.
+At 2x and 4x, both views present at most 50 pictures per real second for PAL
+or 60 for NTSC. At each scheduled opportunity the owner selects the newest
+complete picture, including one retained from an earlier batch. It can select
+a pair while the next pair is still being drawn. If no new picture is ready,
+the existing texture stays on screen. A late wake skips expired opportunities.
+Host capacity can limit both emulation speed and presentation rate.
 
 The toolbar always displays one FPS value. It counts completed emulated video
 fields per host second, including fields that were never presented. It shows
 zero while paused. Step Frame and FPS both count individual fields, including
-each field of an interlaced image.
+each field of an interlaced image. The input delivery schedule also follows each field.
 
 An ordinary pause finishes the current field. Step Frame advances to the next
 completed field, including while the CPU is stopped. Instruction/CCK stepping,
 breakpoints and CPU halts can expose partial fields. After snapshot restoration,
-the displayed pixels are replaced on the next UI frame. The frontend owns host
+the next UI frame displays the restored pixels. A stopped inspection shows the
+logical image at the exact CCK, including a field between two halves of a
+pair. This inspection does not complete a pair. The frontend owns host
 timing, texture allocation and upload.
 
 The emulation core generates audio samples. The GUI is intended to deliver
@@ -637,17 +639,19 @@ Web Worker. This owner executes all CPU, chip and peripheral work in the
 existing CCK order. GUI updates run outside guest execution. Commands and
 owned replies use bounded queues. GUI operations try to acquire shared locks
 without waiting and retain a rejected command for retry. The owner still
-services commands when an unread image prevents further video publication.
+services commands and continues emulation while the GUI holds an older image.
 Reset and successful loads advance a runtime generation. Before showing
 pixels, the GUI waits for the reset/load reply and validates the current
 generation. [host runtime](../../../../crates/gui/src/host_runtime.rs)
 
-The video exchange owns one raw image allocation, and the machine retains the
-other. To publish, the frame builder seeds and swaps the two images, preserving
-partially drawn rows and rows of the opposite interlaced field. Atomic claims
-distinguish free, writing, ready and reading access. An image in the ready or
-reading state is protected from overwrite. Matching image metadata and owner
-status become visible at the same host boundary. [video exchange](../../../../crates/gui/src/host_video.rs), [frame builder](../Frame%20Buffer.md)
+Desktop and shared-memory browser playback use three fixed raw allocations.
+The owner draws into one and can replace an unread picture after claiming
+its storage exclusively. During conversion the GUI holds one immutable
+allocation. The selected pixels, geometry, completed field number and parity,
+completion CCK, generation and publication sequence become visible with the
+matching owner status. Image-ready notifications announce new publications.
+The browser worker keeps raw pixels in shared memory.
+[video exchange](../../../../crates/gui/src/host_video.rs), [frame builder](../Frame%20Buffer.md)
 
 The GUI first reads the status and releases its lock. It then converts the
 immutable pixels into its own `ColorImage` and releases the image slot before

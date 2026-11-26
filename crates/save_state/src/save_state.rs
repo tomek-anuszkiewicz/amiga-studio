@@ -131,9 +131,10 @@ impl std::error::Error for SaveStateError {}
 impl SaveState {
     /// Captures a preview and the current guest state against known source images.
     pub fn capture(machine: &A500Machine, sources: &MediaSources) -> Result<Self, SaveStateError> {
-        let frame = &machine.denise.frame_builder;
+        let display = machine.denise.clone();
+        let frame = &display.frame_builder;
         let screenshot_png = encode_screenshot_png(
-            frame.frame_buffer(),
+            &frame.frame_buffer(),
             frame.width,
             frame.height,
             frame.row_stride(),
@@ -159,10 +160,8 @@ impl SaveState {
             |bank| Optional(bank.map(Bytes)),
             |_| Required(rom),
         );
-        let display = machine
-            .denise
-            .clone()
-            .map_frame(|frame| frame.map_storage(Pixels));
+        let display =
+            display.map_frame(|frame| frame.map_storage(|raster| Pixels(raster.into_vec())));
         let floppy = machine.floppy.with_drives(std::array::from_fn(|index| {
             machine.floppy.drives[index].with_tracks(Optional(disks[index].0.take()))
         }));
@@ -220,7 +219,7 @@ impl SaveState {
                     |_| rom,
                 )
             },
-            |denise| denise.map_frame(|frame| frame.map_storage(|pixels| pixels.0)),
+            |denise| denise.map_frame(|frame| frame.map_storage(|pixels| pixels.0.into())),
             |floppy| {
                 floppy.with_drives(std::array::from_fn(|index| {
                     floppy.drives[index].with_tracks(disks[index].take())
