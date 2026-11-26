@@ -1168,7 +1168,6 @@ mod named_start_state {
 
         let generation = h.state().host.status.generation;
         click(&mut h, "Load Written media");
-        click(&mut h, "Replace session");
         crate::common::wait_harness(&mut h, |app| {
             app.host.status.generation > generation && app.host.status.cck > saved.state.cck
         });

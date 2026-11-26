@@ -404,7 +404,6 @@ impl crate::EmulatorApp {
             self.render_save_description(ctx);
             self.render_start_state_name(ctx);
         }
-        self.render_player_confirmation(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.render_missing_configuration(ctx);
         crate::layout::file_dialogs::render(self, ctx);
@@ -412,7 +411,6 @@ impl crate::EmulatorApp {
         crate::window_keyboard::with_artwork_paste(ctx, |paste| {
             paste.active = self.player.screen == crate::player::PlayerScreen::Library
                 && self.player.library_editor.is_some()
-                && self.player.pending_launch.is_none()
                 && !self.editing_start_state_name()
                 && !self.editing_save_description()
                 && self.file_error.is_none();

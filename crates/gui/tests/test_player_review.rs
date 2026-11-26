@@ -62,9 +62,6 @@ fn harness(app: EmulatorApp) -> Harness<'static, EmulatorApp> {
             |ui, app: &mut EmulatorApp| {
                 common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
                 app.update_ui(ui);
-                if ui.ctx().output(|out| out.num_completed_passes) == 0 {
-                    ui.ctx().request_discard("repeat confirmation layout");
-                }
             },
             app,
         );
@@ -337,7 +334,7 @@ fn editing_native_rom_reference_does_not_boot_cached_previous_rom() {
     assert_eq!(common::read_memory(&mut app, 0xfc0200, 1), [0x22]);
 }
 #[test]
-fn library_start_requires_confirmation_and_cancel_preserves_the_current_session() {
+fn library_start_replaces_an_active_session_after_one_click() {
     let root = root();
     let mut app = started(&root);
     app.player.selected_game = app
@@ -348,23 +345,11 @@ fn library_start_requires_confirmation_and_cancel_preserves_the_current_session(
     app.navigate_player(PlayerScreen::Library);
     let mut h = harness(app);
     common::wait_harness(&mut h, |app| app.player.library.games.len() == 1);
-    let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     h.get_by_label("Start game").click_accesskit();
-    common::settle_harness(&mut h);
-    assert_eq!(
-        h.state().host.status.generation,
-        generation,
-        "Start replaced the machine before confirmation"
-    );
-    h.get_by_label("Keep current session").click_accesskit();
-    common::settle_harness(&mut h);
-    assert_eq!(common::snapshot(h.state_mut()), before);
-    h.get_by_label("Start game").click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Replace session").click_accesskit();
-    common::settle_harness(&mut h);
-    assert!(h.state().host.status.generation > generation);
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(h.query_by_label("Replace current session?").is_none());
 }
 #[test]
 fn durable_quicksave_loads_with_the_button_after_reopening() {
@@ -452,7 +437,7 @@ fn focused_host_text_prevents_frontend_shortcuts() {
 }
 
 #[test]
-fn manual_kickstart_replacement_requires_confirmation_and_can_be_cancelled() {
+fn manual_start_uses_the_selected_kickstart_after_one_click() {
     let root = root();
     let mut app = started(&root);
     let path = root.join("replacement.rom");
@@ -462,23 +447,11 @@ fn manual_kickstart_replacement_requires_confirmation_and_can_be_cancelled() {
     let mut h = harness(app);
     common::choose_manual_kickstart(&mut h, "replacement.rom");
     let generation = h.state().host.status.generation;
-    h.get_by_label("Start").click_accesskit();
-    common::settle_harness(&mut h);
-    assert_eq!(h.state().host.status.generation, generation);
-    assert_eq!(
-        common::read_memory(h.state_mut(), 0xfc0200, 1),
-        [0x11],
-        "Manual start replaced the machine before confirmation"
-    );
-    h.get_by_label("Keep current session").click_accesskit();
-    common::settle_harness(&mut h);
-    assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x11]);
     h.get_by_label("Start").click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Replace session").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.running);
     assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(h.query_by_label("Replace current session?").is_none());
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x22]);

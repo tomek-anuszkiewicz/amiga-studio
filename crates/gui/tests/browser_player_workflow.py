@@ -35,6 +35,8 @@ APPLICATION_TITLE = "Amiga 500 Developer Studio"
 CONTROL_POINTS = {
     "Setup Kickstart": (106, 108),
     "Setup first Kickstart": (106, 158),
+    # The first ROM's recognition and support labels wrap above this option.
+    "Setup replacement Kickstart": (130, 227),
     "Configuration Kickstart": (106, 316),
     "Configuration first Kickstart": (106, 366),
     "Add Kickstart": (399, 12),
@@ -398,6 +400,7 @@ def check_workflow(browser, url, rom, disk, output):
         for retired in (
             b"Load Binary from File", b"Load Binary into Memory",
             b"Recent binaries", b"Load ROM from File",
+            b"Replace current session?", b"Replace session", b"Keep current session",
         ):
             assert retired not in application, f"Retired application control found in Wasm: {retired!r}"
         assert b"Add Kickstart" in application
@@ -592,7 +595,10 @@ def create_media_fixtures(directory):
     rom[:8] = pack(">II", 0x7F000, 0xF80100)
     # Set D0 to $2A, set COLOR00 to RGB $19E, then loop at the branch.
     rom[0x100:0x10C] = bytes.fromhex("702a 33fc 019e 00dff180 60fe")
-    files = {"test.rom": rom, "first.adf": bytes([0x31]) * (880 * 1024),
+    replacement_rom = bytearray(rom)
+    replacement_rom[0x101] = 0x53  # The replacement guest sets D0 to $53.
+    files = {"test.rom": rom, "replacement.rom": replacement_rom,
+             "first.adf": bytes([0x31]) * (880 * 1024),
              "second.adf": bytes([0xA6]) * (880 * 1024)}
     for name, contents in files.items():
         path = directory / name
@@ -755,7 +761,7 @@ def check_fresh_restore(browser, url, rom, first, second, saved_path, output):
         click(page, "Setup tab")
         click(page, "Start")
         assert page.evaluate("observedGeneration") == 2, "Removal changed the current machine"
-        # With no supplied image the player cannot even open a replacement prompt.
+        # Manual setup needs supplied ROM bytes before it can start a new machine.
         click(page, "Return to session")
         after_removal = export_state(page, output / "fresh-kickstart-removed.json")
         check_restored_state(after_removal, reinserted)
@@ -775,8 +781,10 @@ def check_fresh_restore(browser, url, rom, first, second, saved_path, output):
 
 def check_media_restore(browser, url, output):
     output.mkdir(parents=True, exist_ok=True)
-    rom, first, second = create_media_fixtures(output)
-    original_digests = {path: sha256(path.read_bytes()).digest() for path in (rom, first, second)}
+    rom, replacement_rom, first, second = create_media_fixtures(output)
+    original_digests = {
+        path: sha256(path.read_bytes()).digest() for path in (rom, replacement_rom, first, second)
+    }
     saved_path = output / "browser.json"
     context = player_context(browser)
     errors = []
@@ -798,6 +806,29 @@ def check_media_restore(browser, url, output):
         frame = decode_base64(saved["state"]["denise"]["frame_builder"]["buffer"])
         assert pack("<I", 0xFF1199EE) in frame
         check_restored_state(export_state(page, output / "browser-still-paused.json"), saved)
+
+        click(page, "Game Manual setup")
+        click(page, "Configurations")
+        select_file(page, "Add Kickstart", replacement_rom)
+        page.wait_for_timeout(400)
+        click(page, "Setup tab")
+        click(page, "Setup Kickstart")
+        click(page, "Setup replacement Kickstart")
+        select_file(page, "Select disk", first)
+        page.wait_for_timeout(400)
+        assert page.evaluate("observedGeneration") == 2
+        click(page, "Start")
+        wait_generation(page, 3)
+        updates = page.evaluate("workerReport.outputs")
+        page.wait_for_function("updates => workerReport.outputs > updates + 3",
+                               arg=updates, timeout=30000)
+        page.keyboard.press("F5")
+        page.wait_for_timeout(400)
+        replacement = export_state(page, output / "browser-manual-replacement.json")
+        assert page.evaluate("observedGeneration") == 3
+        assert replacement["state"]["cck"] > 0
+        assert replacement["state"]["cpu"]["d"][0] == 0x53
+        check_source(replacement, replacement_rom, first, "manual-2")
         assert not errors and not page.evaluate("workerReport.failures"), errors
     except Exception:
         page.screenshot(path=str(output / "paused-export-failure.png"))
@@ -806,6 +837,7 @@ def check_media_restore(browser, url, output):
         context.close()
 
     result = check_rejected_imports(browser, url, rom, second, saved_path, output)
+    result["manual_replacement_generation"] = 3
     result["fresh_page"] = check_fresh_restore(browser, url, rom, first, second, saved_path, output)
     for path, digest in original_digests.items():
         assert sha256(path.read_bytes()).digest() == digest, f"Media changed at {path}"

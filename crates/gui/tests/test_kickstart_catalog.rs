@@ -388,10 +388,10 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
     click(&mut h, "Reset");
     stop_and_check(&mut h, 0x31);
     click(&mut h, "Manual setup");
-    click(&mut h, "Start");
-    click(&mut h, "Keep current session");
+    click(&mut h, "Return to session");
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x31]);
 
+    click(&mut h, "Manual setup");
     click(&mut h, "Configurations");
     click(&mut h, "Manage Kickstarts");
     h.query_all_by_label("Delete Kickstart")
@@ -565,29 +565,22 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
     click(&mut h, "Manual setup");
     choose_rom(&mut h, "B.rom");
     let before = h.state().host.status.generation;
-    click(&mut h, "Start");
-    assert_eq!(h.state().host.status.generation, before);
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x1a]);
-    click(&mut h, "Replace session");
+    click(&mut h, "Start");
     stop_and_check(&mut h, 0x2b);
+    assert_eq!(h.state().host.status.generation, before + 1);
 
     click(&mut h, "Manual setup");
     click(&mut h, "Library");
     common::wait_harness(&mut h, |app| !app.player.library.games.is_empty());
     click(&mut h, "Demo");
     click(&mut h, "Start game");
-    click(&mut h, "Replace session");
     stop_and_check(&mut h, 0x1a);
     assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
     click(&mut h, "Manual setup");
     click(&mut h, "Library");
     click(&mut h, "Demo");
-    let before = common::snapshot(h.state_mut());
     click(&mut h, "Boot normally without initial state");
-    click(&mut h, "Keep current session");
-    assert_eq!(common::snapshot(h.state_mut()), before);
-    click(&mut h, "Boot normally without initial state");
-    click(&mut h, "Replace session");
     stop_and_check(&mut h, 0x2b);
     assert_ne!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
 }

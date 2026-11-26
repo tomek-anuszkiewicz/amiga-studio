@@ -1,6 +1,6 @@
 //! Native library game launches and configuration reference repair.
 
-use super::{MissingConfiguration, PendingLaunch, PlayerEffect, PlayerState, SessionDisk};
+use super::{MissingConfiguration, PlayerEffect, PlayerState, SessionDisk};
 use crate::app_host::HostEffect;
 use crate::host_commands::HostCommand;
 use crate::EmulatorApp;
@@ -356,12 +356,10 @@ impl EmulatorApp {
                 self.file_error = None;
                 if let Some(id) = repair.start_state {
                     self.start_named_state(repair.game, id);
+                } else if let Some(path) = repair.save {
+                    self.load_catalog_save(repair.game, path, false);
                 } else {
-                    self.request_player_launch(PendingLaunch::Library {
-                        game: repair.game,
-                        save: repair.save,
-                        normal_boot: repair.normal_boot,
-                    });
+                    self.start_library_game(repair.game, None, repair.normal_boot);
                 }
             }
             Err(error) => {

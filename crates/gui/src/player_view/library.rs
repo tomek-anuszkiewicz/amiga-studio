@@ -167,11 +167,7 @@ impl EmulatorApp {
             )
             .clicked()
         {
-            self.request_player_launch(crate::player::PendingLaunch::Library {
-                game: game.clone(),
-                save: None,
-                normal_boot: false,
-            });
+            self.start_library_game(game.clone(), None, false);
         }
         if game.manifest.initial_state.is_some()
             && ui
@@ -181,11 +177,7 @@ impl EmulatorApp {
                 )
                 .clicked()
         {
-            self.request_player_launch(crate::player::PendingLaunch::Library {
-                game: game.clone(),
-                save: None,
-                normal_boot: true,
-            });
+            self.start_library_game(game.clone(), None, true);
         }
         self.render_named_start_states(ui, &game, available, writable);
         ui.separator();

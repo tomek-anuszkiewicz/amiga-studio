@@ -76,7 +76,6 @@ pub struct PlayerState {
     pub(crate) active_library_root: Option<std::path::PathBuf>,
     pub captured: bool,
     pub(crate) show_instructions: bool,
-    pub(crate) pending_launch: Option<PendingLaunch>,
     pub initial_error: bool,
     pub busy: bool,
     pub gamepads: Vec<crate::input_mapping::GamepadInfo>,
@@ -147,22 +146,6 @@ pub(crate) enum PlayerEffect {
     #[cfg(not(target_arch = "wasm32"))]
     QuickSave {
         game: crate::game_library::LibraryGame,
-    },
-}
-
-#[derive(Debug)]
-pub(crate) enum PendingLaunch {
-    Manual,
-    #[cfg(not(target_arch = "wasm32"))]
-    Library {
-        game: crate::game_library::LibraryGame,
-        save: Option<std::path::PathBuf>,
-        normal_boot: bool,
-    },
-    #[cfg(not(target_arch = "wasm32"))]
-    LibraryStartState {
-        game: crate::game_library::LibraryGame,
-        id: String,
     },
 }
 
@@ -355,63 +338,6 @@ impl EmulatorApp {
             self.refresh_player_saves();
         }
         self.set_view_mode(mode);
-    }
-
-    pub(crate) fn request_player_launch(&mut self, launch: PendingLaunch) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let PendingLaunch::Library {
-            game,
-            save,
-            normal_boot,
-        } = &launch
-        {
-            if let Some(path) = save {
-                self.load_catalog_save(game.clone(), path.clone(), false);
-                return;
-            }
-            if self.prompt_for_missing_configuration(game, None, *normal_boot) {
-                return;
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        let pause_for_confirmation = match &launch {
-            PendingLaunch::Library {
-                game,
-                save,
-                normal_boot,
-            } => save.is_none() && (*normal_boot || game.manifest.initial_state.is_none()),
-            PendingLaunch::LibraryStartState { .. } => false,
-            _ => true,
-        };
-        #[cfg(target_arch = "wasm32")]
-        let pause_for_confirmation = true;
-        if self.player.active_configuration.is_some()
-            || self.file_loaded_machine
-            || self.host.status.cck != 0
-            || self.host.status.running
-        {
-            if pause_for_confirmation {
-                self.player.captured = false;
-                self.host.queue(HostCommand::Pause);
-            }
-            self.player.pending_launch = Some(launch);
-        } else {
-            self.confirm_player_launch(launch);
-        }
-    }
-
-    pub(crate) fn confirm_player_launch(&mut self, launch: PendingLaunch) {
-        match launch {
-            PendingLaunch::Manual => self.start_manual(),
-            #[cfg(not(target_arch = "wasm32"))]
-            PendingLaunch::Library {
-                game,
-                save,
-                normal_boot,
-            } => self.start_library_game(game, save, normal_boot),
-            #[cfg(not(target_arch = "wasm32"))]
-            PendingLaunch::LibraryStartState { game, id } => self.start_named_state(game, id),
-        }
     }
 
     pub(crate) fn complete_player(

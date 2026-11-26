@@ -357,7 +357,6 @@ impl EmulatorApp {
 
     fn state_loaded(&mut self, message: String) {
         self.inspection.ready = false;
-        self.file_loaded_machine = true;
         self.file_error = None;
         self.disassembly_view_addr = None;
         self.toast_message = Some((message, TOAST_DURATION_FRAMES));

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-25
+updated: 2026-11-26
 related: ["[egui Guidelines.md](../egui%20Guidelines.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -161,11 +161,13 @@ or 7z file. When the selection yields several supported images, the player
 chooses one for the requested drive. Browser file pickers allow multiple source
 files and follow the browser's rules for local directory access. Archive
 decoding stays on the host and supplies validated ADF bytes to the machine.
-Launch validates every asset before replacing the active machine. Returning to
-setup or the library pauses the machine and releases capture. A hardware/ROM
-replacement requires confirmation. Library, Manual setup and Configurations
-form the setup navigation group. The separate **Return to session** action
-opens the existing machine.
+Each **Start**, **Start game** or **Boot normally without initial state** action
+validates the required assets and launches the requested machine. The app
+publishes the new game, title and media after the machine owner reports success.
+Returning to setup or the library pauses the machine and releases capture.
+Library, Manual setup and Configurations form the setup navigation group.
+Selecting a game or configuration prepares the next launch. The separate
+**Return to session** action opens the existing machine.
 
 The player panel aligns the DF0 through DF3 labels, drive status and disk
 selectors. Connected drives share the available selector width. Hover over a
@@ -514,8 +516,9 @@ designation still refers to a removed file, the shortcut reports **Saved
 game state not found**. **Load state**
 and **Quick load** validate the selected machine, media and committed controls
 before replacing the machine and resuming execution. They keep the current
-execution state if validation fails. Starting a new machine still asks for
-confirmation when a session is active.
+execution state if validation fails. **Load** on a named start state restores
+that entry after validation. If its configuration reference needs repair,
+**Save reference and continue** retries the selected entry.
 The Game controls offer **Import state** and **Export state** for snapshot files.
 
 **Delete save** disables that row and offers **Undo** for ten seconds of host

@@ -7,7 +7,6 @@ pub fn policy() -> KeyboardPolicy {
         focused: true,
         gui_owns_input: false,
         session: true,
-        pending_launch: false,
         running: true,
         pause_pending: false,
         developer: false,

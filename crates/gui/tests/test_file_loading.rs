@@ -135,48 +135,76 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
 fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_import() {
     let library = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
+    let first_path = source.path().join("first.rom");
     let path = source.path().join("boot.rom");
     let invalid_path = source.path().join("invalid.rom");
     std::fs::write(&invalid_path, [0; 1024]).unwrap();
     let rom = boot_rom();
     std::fs::write(&path, &rom).unwrap();
-    let mut app = common::app_with_program(&[0x60, 0xfe]);
+    let mut first_rom = rom.clone();
+    first_rom[0x200] = 0x71;
+    std::fs::write(&first_path, &first_rom).unwrap();
+    let mut app = EmulatorApp::default();
     app.player.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
-    assert!(common::command(&mut app, HostCommand::StepCck)
-        .value
-        .is_ok());
-    let before = common::snapshot(&mut app);
-    app.import_kickstart(&path).unwrap();
-    assert_eq!(common::snapshot(&mut app), before);
+    app.import_kickstart(&first_path).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 600.0))
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut harness);
-    common::choose_manual_kickstart(&mut harness, "boot.rom");
-    let generation = harness.state().host.status.generation;
+    common::choose_manual_kickstart(&mut harness, "first.rom");
     harness.get_by_label("Start").click_accesskit();
+    common::wait_harness(&mut harness, |app| app.host.status.running);
+    harness.get_by_label("Manual setup").click_accesskit();
     common::settle_harness(&mut harness);
+    assert!(!harness.state().host.status.running);
+    assert_eq!(
+        common::inspect(harness.state_mut()).memory.kickstart_rom(),
+        first_rom
+    );
+    let generation = harness.state().host.status.generation;
+    let before = common::snapshot(harness.state_mut());
+    harness.state_mut().import_kickstart(&path).unwrap();
+    assert_eq!(harness.state().host.status.generation, generation);
     assert_eq!(common::snapshot(harness.state_mut()), before);
-    harness.get_by_label("Replace session").click_accesskit();
-    common::wait_harness(&mut harness, |app| app.host.status.field_number > 0);
-    let app = harness.state_mut();
-    assert!(app.host.status.running);
-    assert_eq!(app.host.status.generation, generation + 1);
-    assert_eq!(app.file_history.roms, [std::path::absolute(&path).unwrap()]);
-    let history = app.file_history.clone();
-    let error = app.import_kickstart(&invalid_path).unwrap_err();
-    assert!(error.contains("got 1024 bytes"));
-    assert!(app.host.status.running);
-    assert_eq!(app.file_history, history);
-    assert_eq!(app.host.status.generation, generation + 1);
+    let history = harness.state().file_history.clone();
+    assert_eq!(
+        history.roms,
+        [
+            std::path::absolute(&path).unwrap(),
+            std::path::absolute(&first_path).unwrap(),
+        ]
+    );
 
+    common::choose_manual_kickstart(&mut harness, "boot.rom");
+    assert_eq!(common::snapshot(harness.state_mut()), before);
+    harness.get_by_label("Start").click_accesskit();
+    common::wait_harness(&mut harness, |app| {
+        app.host.status.generation > generation && app.host.status.field_number > 0
+    });
+    assert!(harness.state().host.status.running);
+    assert_eq!(harness.state().host.status.generation, generation + 1);
+    assert_eq!(harness.state().file_history, history);
+    let cck = harness.state().host.status.cck;
+    let error = harness
+        .state_mut()
+        .import_kickstart(&invalid_path)
+        .unwrap_err();
+    assert!(error.contains("got 1024 bytes"));
+    common::wait_harness(&mut harness, |app| app.host.status.cck > cck);
+    assert!(harness.state().host.status.running);
+    assert_eq!(harness.state().file_history, history);
+    assert_eq!(harness.state().host.status.generation, generation + 1);
+
+    let app = harness.state_mut();
     let ctx = egui::Context::default();
     common::command(app, HostCommand::Pause);
     common::wait(app, &ctx, |app| !app.host.status.running);
     let before = common::snapshot(app);
     assert_eq!(app.import_kickstart(&invalid_path).unwrap_err(), error);
     assert_eq!(common::snapshot(app), before);
+    assert_eq!(app.file_history, history);
+    assert_eq!(app.host.status.generation, generation + 1);
     let inspection = common::inspect(app);
     assert_eq!(inspection.cpu.instruction_pc(), 0xfc0008);
     assert_eq!(inspection.cpu.a_long(7), 0x40000);

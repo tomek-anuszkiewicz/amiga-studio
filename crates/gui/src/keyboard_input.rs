@@ -48,7 +48,6 @@ pub struct KeyboardPolicy {
     pub focused: bool,
     pub gui_owns_input: bool,
     pub session: bool,
-    pub pending_launch: bool,
     pub running: bool,
     pub pause_pending: bool,
     pub developer: bool,
@@ -60,7 +59,7 @@ pub struct KeyboardPolicy {
 
 impl KeyboardPolicy {
     pub(crate) fn frontend_active(&self) -> bool {
-        self.focused && self.session && !self.pending_launch && !self.gui_owns_input
+        self.focused && self.session && !self.gui_owns_input
     }
 
     pub(crate) fn gameplay_active(&self) -> bool {
@@ -421,8 +420,6 @@ impl KeyboardRouter {
                 "window_inactive"
             } else if !policy.session {
                 "not_session_screen"
-            } else if policy.pending_launch {
-                "pending_launch"
             } else {
                 "gui_owns_input"
             });

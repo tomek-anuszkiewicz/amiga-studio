@@ -117,16 +117,6 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
     }
 }
 
-fn confirm_session_replacement(h: &mut PlayerHarness) {
-    // The machine can be idle while egui is still sizing the confirmation dialog.
-    wait_until(|| {
-        h.step();
-        h.query_by_role_and_label(Role::Button, "Replace session")
-            .is_some_and(|button| !button.accesskit_node().is_disabled())
-    });
-    click(h, "Replace session");
-}
-
 fn library_game(h: &mut PlayerHarness, name: &str) {
     click(h, name);
     wait_until(|| {
@@ -307,11 +297,13 @@ fn promotion_copies_ordinary_progress_and_current_quicksave_then_loads_the_named
     click(&mut h, "Library");
     let generation = h.state().host.status.generation;
     click(&mut h, "Load Level 1");
-    confirm_session_replacement(&mut h);
     common::wait_harness(&mut h, |app| {
         app.host.status.generation > generation && app.host.status.cck > quick.cck()
     });
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(h.query_by_label("Replace current session?").is_none());
     assert!(h.state().host.status.running);
+    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
     click(&mut h, "Pause");
     common::wait_harness(&mut h, |app| !app.host.status.running);
     assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x2222_2222);
@@ -598,24 +590,34 @@ fn loading_a_named_state_can_repair_its_games_missing_configuration() {
             .is_some_and(|button| !button.accesskit_node().is_disabled())
     });
 
-    click(&mut h, "Load Intro");
-    confirm_session_replacement(&mut h);
+    let open_recovery = |h: &mut PlayerHarness| {
+        click(h, "Load Intro");
+        wait_until(|| {
+            h.step();
+            h.query_by_role_and_label(Role::Button, "Cancel")
+                .is_some_and(|button| !button.accesskit_node().is_hidden())
+        });
+        assert!(h.query_by_label("Replace current session?").is_none());
+    };
+    let generation = h.state().host.status.generation;
+    open_recovery(&mut h);
     click(&mut h, "Cancel");
+    assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(read_manifest(game).configuration, "missing");
     assert_eq!(common::snapshot(h.state_mut()), live);
 
-    click(&mut h, "Load Intro");
-    confirm_session_replacement(&mut h);
+    open_recovery(&mut h);
     h.get_by_role_and_label(Role::ComboBox, "Game configuration")
         .click();
     common::settle_harness(&mut h);
     h.get_by_role_and_label(Role::Button, "Standard A500")
         .click();
     common::settle_harness(&mut h);
-    let generation = h.state().host.status.generation;
     click(&mut h, "Save reference and continue");
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    assert_eq!(h.state().host.status.generation, generation + 1);
     assert!(h.state().host.status.running);
+    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
     assert_eq!(read_manifest(game).configuration, "standard");
     assert_eq!(
         h.state().player.active_game.as_ref().unwrap().manifest.id,
