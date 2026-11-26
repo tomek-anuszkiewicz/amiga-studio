@@ -98,6 +98,76 @@ fn test_debugger_session_full_lifecycle() {
 }
 
 #[test]
+fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel() {
+    const DATA_ADDRESS: u32 = 0x2000;
+    const STOP_ADDRESS: u32 = 0x1010;
+    const INITIAL_D2: u32 = 0x1234_5678;
+    const RUN_BUDGET_CCK: usize = 256;
+
+    let code = [
+        0x30, 0x10, // $1000 MOVE.W (A0),D0
+        0x32, 0x28, 0x00, 0x02, // $1002 MOVE.W 2(A0),D1
+        0xB0, 0x41, // $1006 CMP.W D1,D0
+        0x63, 0x06, // $1008 BLS.S $1010 (skip the swap if D0 is lower or equal)
+        0x30, 0x81, // $100A MOVE.W D1,(A0)
+        0x31, 0x40, 0x00, 0x02, // $100C MOVE.W D0,2(A0)
+        0x74, 0x2A, // $1010 MOVEQ #42,D2
+        0x60, 0xFE, // $1012 BRA.S $1012
+    ];
+
+    for (input, next_pc) in [([0x8000, 0x0003], 0x100A), ([0x0003, 0x8000], STOP_ADDRESS)] {
+        let mut session = DebuggerSession::new();
+        session.load_binary(0x1000, &code, true).unwrap();
+        session.machine.cpu.state.set_a_long(0, DATA_ADDRESS);
+        session.machine.cpu.state.set_d_long(2, INITIAL_D2);
+        let memory = &mut session.machine.physical_memory;
+        memory.write_word_debug(DATA_ADDRESS, input[0]);
+        memory.write_word_debug(DATA_ADDRESS + 2, input[1]);
+
+        for _ in 0..4 {
+            session.step_instruction();
+        }
+        let trace = session.debugger.trace.entries();
+        assert_eq!(
+            trace
+                .iter()
+                .map(|entry| (entry.pc, entry.opcode))
+                .collect::<Vec<_>>(),
+            [
+                (0x1000, 0x3010),
+                (0x1002, 0x3228),
+                (0x1006, 0xB041),
+                (0x1008, 0x6306)
+            ],
+            "instruction trace for {input:04X?}"
+        );
+        assert!(trace.windows(2).all(|pair| pair[0].cck < pair[1].cck));
+        assert_eq!(
+            session.machine.cpu.state.instruction_pc(),
+            next_pc,
+            "next PC for {input:04X?}"
+        );
+
+        session.debugger.breakpoints.add_pc_breakpoint(STOP_ADDRESS);
+        session.toggle_run();
+        assert!(session.is_running);
+        session.run_frame_slice(RUN_BUDGET_CCK);
+        assert!(!session.is_running, "breakpoint missed for {input:04X?}");
+        assert_eq!(session.machine.cpu.state.instruction_pc(), STOP_ADDRESS);
+        assert_eq!(session.machine.cpu.state.d_long(2), INITIAL_D2);
+        assert_eq!(session.debugger.trace.entries(), trace);
+        assert_eq!(
+            [
+                session.bus().read_word_debug(DATA_ADDRESS),
+                session.bus().read_word_debug(DATA_ADDRESS + 2)
+            ],
+            [0x0003, 0x8000],
+            "RAM after running with {input:04X?}"
+        );
+    }
+}
+
+#[test]
 fn test_debugger_session_reset_and_overlay_lifecycle() {
     let mut session = DebuggerSession::new();
     // Default session creation begins with cold reset -> overlay active

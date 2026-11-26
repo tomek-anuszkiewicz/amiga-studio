@@ -22,7 +22,7 @@ python .agents/skills/TA-WF-Step-report-word-usage/scripts/rank_words.py --outpu
 The script reads the current contents of tracked Markdown and new Markdown
 files that Git does not ignore. Its fixed scope covers root project
 documents, agent instructions, Design notes, reader documentation and the
-selected tool, test, benchmark and example documentation. It excludes reference books,
+selected tool, test and benchmark documentation. It excludes reference books,
 `ref_src/`, `tools/bootstrap/books/`, task archives, dependencies and generated
 outputs. Use the paths and directory totals in the report to describe the
 scan within that fixed scope.

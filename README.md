@@ -81,9 +81,7 @@ independent build under `.agent/tmp/web-dist`. [Web launcher](tools/web.ps1)
 
 Start a session with a supported Kickstart and a bootable disk in DF0. For a
 display and audio demonstration, use the [mixed-scene disk](tests/mixed_scene/README.md).
-Press **F12** in the session to open Developer Studio. The
-[M68000 sample programs](examples/m68k/) are fixtures for the headless debugger
-tests.
+Press **F12** in the session to open Developer Studio.
 
 The debugger guide covers all controls and gives step-by-step instructions
 for shortcuts and debugging workflows.

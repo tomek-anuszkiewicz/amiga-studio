@@ -36,7 +36,6 @@ DIRECTORIES = {
     "crates/machine_loop/tests": "test_docs",
     "crates/test_runner/tests/overrides/singlestep": "test_docs",
     "benchmarks/m68k": "m68k_docs",
-    "examples/m68k": "m68k_docs",
 }
 SOURCE_ROOTS = ROOT_FILES | DIRECTORIES
 SCOPE_ANCESTORS = {parent.as_posix() for path in DIRECTORIES

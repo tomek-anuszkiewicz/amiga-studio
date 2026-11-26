@@ -153,27 +153,11 @@
       "ghij",
       "xyz"
     ],
-    "crates/debugger/tests/test_instruction_trace.rs": [
-      "zelur",
-      "agima"
-    ],
     "crates/gui/tests/test_interactions.rs": [
       "zzzzzzzz"
     ],
     "crates/test_runner/tests/test_benchmark_workloads.rs": [],
     "tools/bootstrap/pdf-to-markdown/stages/10_proofread_stream/prompt.md": [],
-    "crates/debugger/tests/test_sample_binaries.rs": [
-      "zelur",
-      "agima"
-    ],
-    "examples/m68k/README.md": [
-      "zelur",
-      "agima"
-    ],
-    "examples/m68k/string_reverse.asm": [
-      "zelur",
-      "agima"
-    ],
     "tools/bootstrap/pdf-to-markdown/stages/10_proofread_stream/proofread_stream.py": [],
     "tools/bootstrap/pdf-to-markdown/stages/12_generate_properties/prompt.md": [],
     ".agents/references/developer-setup.md": [
