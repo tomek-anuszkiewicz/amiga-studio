@@ -44,10 +44,14 @@ tests are later steps.
 
 A request to prepare a plan authorizes saving it. Use the requirements and
 decisions from the discussion. Write each requested plan and its test design
-together in one English Markdown file under `.agent/tasks/`. When updating an
-existing plan, edit its file and incorporate applicable scenarios from any
-older linked test-design document. If the user explicitly asks for a chat-only
-draft, present the plan and scenarios in the conversation.
+together in one English Markdown file under `.agent/tasks/`. When first saving
+a plan, use `YYYY-MM-DD_HH-MM-SS-<task-name>.md`. Take the date and 24-hour time
+from the local clock at creation. Use two decimal digits for each field after
+the year. Choose a short lowercase English task name and separate its words
+with hyphens. When updating an existing plan, edit its file and incorporate
+applicable scenarios from any older linked test-design document. If the user
+explicitly asks for a chat-only draft, present the plan and scenarios in the
+conversation.
 
 The planner returns the summary, risks, decisions and path of each saved plan
 to the main session. List unresolved behavior and missing authorization among
