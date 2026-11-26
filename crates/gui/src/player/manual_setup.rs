@@ -27,13 +27,24 @@ impl EmulatorApp {
             .player
             .kickstarts
             .iter()
-            .any(|entry| entry.reference == reference);
+            .any(|entry| entry.matches_reference(reference));
         #[cfg(not(target_arch = "wasm32"))]
-        let rom_selected = self.player.native_rom_path(reference).is_ok_and(|path| {
-            path.metadata().is_ok_and(|metadata| {
-                metadata.is_file() && metadata.len() == physical_memory::KICKSTART_ROM_SIZE as u64
-            })
-        });
+        let rom_selected = self.player.kickstart_error.is_none()
+            && !reference.is_empty()
+            && self.player.library_root.as_deref().is_some_and(|root| {
+                self.player
+                    .kickstarts
+                    .iter()
+                    .any(|entry| entry.matches_reference(reference))
+                    || (reference == configuration.launch.rom
+                        && crate::library_catalog::rom_path(root, reference)
+                            .ok()
+                            .and_then(|path| path.metadata().ok())
+                            .is_some_and(|metadata| {
+                                metadata.is_file()
+                                    && metadata.len() == physical_memory::KICKSTART_ROM_SIZE as u64
+                            }))
+            });
         rom_selected
             && self
                 .player
@@ -77,14 +88,22 @@ impl EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         let source = self
             .player
-            .native_rom_path(reference)
-            .and_then(|path| crate::kickstarts::native::read_image(&path));
+            .library_root
+            .as_deref()
+            .ok_or_else(|| "Choose a library in Configurations and add a Kickstart".to_owned())
+            .and_then(|root| {
+                crate::kickstarts::native::load(
+                    root,
+                    reference,
+                    reference == configuration.launch.rom,
+                )
+            });
         #[cfg(target_arch = "wasm32")]
         let source = self
             .player
             .kickstarts
             .iter()
-            .find(|entry| entry.reference == reference)
+            .find(|entry| entry.matches_reference(reference))
             .map(crate::kickstarts::Entry::source_image)
             .ok_or_else(|| {
                 "Add the Kickstart in Configurations and choose it in Manual setup".to_owned()

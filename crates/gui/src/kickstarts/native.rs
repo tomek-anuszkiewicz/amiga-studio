@@ -1,9 +1,12 @@
 //! File-backed Kickstart entries in a native Game Library.
 
-use super::{validate_size, Entry};
+mod inventory;
+
+use super::{sha256, validate_size, Entry};
 use crate::library_catalog::{rom_path, CatalogWrite};
 use crate::player_config::ConfigurationCatalog;
 use debugger::SourceImage;
+use inventory::{Inventory, Record};
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -22,12 +25,18 @@ pub fn read_image(path: &Path) -> Result<SourceImage, String> {
         Ok((file, metadata.len()))
     };
     let location = path.display().to_string();
-    let (file, size) = result().map_err(|error| format!("Could not read {location}: {error}"))?;
+    let (file, size) = result().map_err(|error| {
+        if error.kind() == ErrorKind::NotFound {
+            format!("Could not read Kickstart {location}: file is missing")
+        } else {
+            format!("Could not read Kickstart {location}: {error}")
+        }
+    })?;
     validate_size(&location, size)?;
     let mut bytes = Vec::with_capacity(physical_memory::KICKSTART_ROM_SIZE);
     file.take(size + 1)
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("Could not read {location}: {error}"))?;
+        .map_err(|error| format!("Could not read Kickstart {location}: {error}"))?;
     validate_size(&location, bytes.len() as u64)?;
     Ok(SourceImage {
         name: path
@@ -63,28 +72,40 @@ fn managed_paths(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 }
 
 fn managed_name(name: &str) -> bool {
-    !(name.contains(['\\', ':']) || (name.starts_with(".kickstart-") && name.ends_with(".pending")))
+    !name.is_empty()
+        && !matches!(name, "." | "..")
+        && !name.contains(['/', '\\', ':', '\0'])
+        && !(name.starts_with(".kickstart-") && name.ends_with(".pending"))
 }
 
-pub(super) fn entries(root: &Path) -> Result<(Vec<Entry>, Vec<String>), String> {
-    let mut entries = Vec::new();
-    let mut errors = Vec::new();
-    for (reference, path) in managed_paths(root)? {
-        match entry(reference, &path) {
-            Ok(entry) => entries.push(entry),
-            Err(error) => errors.push(error),
+pub(crate) fn entries(root: &Path) -> Result<Vec<Entry>, String> {
+    Inventory::read(root).map(Inventory::into_entries)
+}
+
+pub(crate) fn load(
+    root: &Path,
+    reference: &str,
+    allow_unregistered: bool,
+) -> Result<SourceImage, String> {
+    let inventory = Inventory::read(root)?;
+    if let Some(record) = inventory.find(reference) {
+        let path = rom_path(root, &record.reference)?;
+        let image = read_image(&path)?;
+        let actual = sha256(&image.bytes);
+        if actual != record.sha256 {
+            return Err(format!(
+                "Kickstart {} has a checksum mismatch. Expected SHA-256 {}, got {actual}.",
+                record.reference, record.sha256
+            ));
         }
+        Ok(image)
+    } else if allow_unregistered {
+        read_image(&rom_path(root, reference)?)
+    } else {
+        Err(format!(
+            "Kickstart {reference} is not registered in this library."
+        ))
     }
-    Ok((entries, errors))
-}
-
-pub(super) fn entry(reference: String, path: &Path) -> Result<Entry, String> {
-    let image = read_image(path)?;
-    Ok(Entry::native(
-        reference,
-        image.name.unwrap_or_default(),
-        &image.bytes,
-    ))
 }
 
 pub fn extend_restore_roms(root: &Path, roms: &mut Vec<SourceImage>) {
@@ -97,41 +118,103 @@ pub fn extend_restore_roms(root: &Path, roms: &mut Vec<SourceImage>) {
     }
 }
 
-pub(super) fn import(root: &Path, source: &Path) -> Result<(), String> {
+pub(super) fn import(root: &Path, source: &Path) -> Result<Vec<Entry>, String> {
     let image = read_image(source)?;
     let filename = source
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| managed_name(name))
         .ok_or("The Kickstart filename cannot be used in the library")?;
-    let directory = prepare_directory(root)?;
-    let (stem, suffix) = filename
-        .rsplit_once('.')
-        .map_or((filename, String::new()), |(stem, suffix)| {
-            (stem, format!(".{suffix}"))
-        });
-    for number in 1..=u32::MAX {
-        let destination = if number == 1 {
-            directory.join(filename)
-        } else {
-            directory.join(format!("{stem} ({number}){suffix}"))
-        };
-        match publish_copy(&destination, &image.bytes) {
-            Ok(()) => return Ok(()),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                if same_image(&destination, &image.bytes) {
-                    return Ok(());
-                }
-            }
-            Err(error) => {
-                return Err(format!(
-                    "Could not copy Kickstart to {}: {error}",
-                    destination.display()
-                ))
-            }
+    let reference = format!("{DIRECTORY}/{filename}");
+    let destination = root.join(&reference);
+    let collision =
+        || format!("The library already uses {filename}. Rename the source file and retry.");
+    let _lock = inventory::lock(root)?;
+    let mut inventory = Inventory::read(root)?;
+    if inventory.find(&reference).is_some() {
+        return Err(collision());
+    }
+    match fs::symlink_metadata(&destination) {
+        Ok(_) => return Err(collision()),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "Could not inspect {}: {error}",
+                destination.display()
+            ));
         }
     }
-    Err("No available Kickstart filename".into())
+    inventory.insert(Record::new(reference, &image.bytes));
+    let pending = inventory.stage(root)?;
+    prepare_directory(root)?;
+    publish_copy(&destination, &image.bytes).map_err(|error| {
+        if error.kind() == ErrorKind::AlreadyExists {
+            collision()
+        } else {
+            format!(
+                "Could not copy Kickstart to {}: {error}",
+                destination.display()
+            )
+        }
+    })?;
+    if let Err(error) = inventory.publish(pending) {
+        return Err(match fs::remove_file(&destination) {
+            Ok(()) => error,
+            Err(rollback) => format!(
+                "{error}. Could not remove the unregistered copy {}: {rollback}",
+                destination.display()
+            ),
+        });
+    }
+    Ok(inventory.into_entries())
+}
+
+pub(super) fn delete(root: &Path, reference: &str) -> Result<Vec<Entry>, String> {
+    let _lock = inventory::lock(root)?;
+    let mut inventory = Inventory::read(root)?;
+    let record = inventory
+        .find(reference)
+        .ok_or_else(|| format!("Kickstart {reference} is not registered in this library."))?;
+    let path = managed_path(root, &record.reference)?;
+    inventory.remove(reference);
+    let pending = inventory.stage(root)?;
+
+    let delete_error = |error| format!("Could not delete {}: {error}", path.display());
+    let metadata = fs::symlink_metadata(&path).map_err(delete_error)?;
+    if metadata.is_dir() {
+        return Err(format!(
+            "Could not delete {}: expected a file",
+            path.display()
+        ));
+    }
+    #[cfg(windows)]
+    if metadata.permissions().readonly() {
+        return Err(format!(
+            "Could not delete {}: the file is read-only",
+            path.display()
+        ));
+    }
+
+    // Keep the original file on the same volume until the new inventory is saved.
+    let directory = root.join(DIRECTORY);
+    let backup = tempfile::Builder::new()
+        .prefix(".kickstart-deletion-")
+        .tempdir_in(directory)
+        .map_err(delete_error)?;
+    let original = backup.path().join("original");
+    fs::rename(&path, &original).map_err(delete_error)?;
+    if let Err(error) = inventory.publish(pending) {
+        if let Err(rollback) = fs::rename(&original, &path) {
+            let backup = backup.keep();
+            return Err(format!(
+                "{error}. Could not restore {}: {rollback}. The original is in {}.",
+                path.display(),
+                backup.display()
+            ));
+        }
+        return Err(error);
+    }
+    Ok(inventory.into_entries())
 }
 
 pub fn adopt_shared(
@@ -148,6 +231,17 @@ pub fn adopt_shared(
         return Ok(None);
     }
     let image = read_image(&source)?;
+    let _lock = inventory::lock(root)?;
+    let reference = format!("{DIRECTORY}/{ADOPTED_NAME}");
+    let inventory = Inventory::read(root)?;
+    if inventory
+        .find(&reference)
+        .is_some_and(|record| record.sha256 != sha256(&image.bytes))
+    {
+        return Err(format!(
+            "Could not adopt {LEGACY_REFERENCE}: the inventory reserves {reference} for a different image"
+        ));
+    }
     let destination = prepare_directory(root)?.join(ADOPTED_NAME);
     if let Err(error) = publish_copy(&destination, &image.bytes) {
         if error.kind() != ErrorKind::AlreadyExists || !same_image(&destination, &image.bytes) {
@@ -166,7 +260,7 @@ pub fn adopt_shared(
     let mut updated = catalog.clone();
     for profile in &mut updated.configurations {
         if references(root, &profile.launch.rom, &source) {
-            profile.launch.rom = format!("{DIRECTORY}/{ADOPTED_NAME}");
+            profile.launch.rom.clone_from(&reference);
         }
     }
     let published = CatalogWrite::prepare(root, original, &updated)
@@ -223,8 +317,21 @@ pub fn managed_path(root: &Path, reference: &str) -> Result<PathBuf, String> {
 }
 
 pub(super) fn references(root: &Path, reference: &str, path: &Path) -> bool {
-    rom_path(root, reference).is_ok_and(|candidate| {
-        candidate == path
-            || cfg!(windows) && candidate.as_os_str().eq_ignore_ascii_case(path.as_os_str())
-    })
+    rom_path(root, reference).is_ok_and(|candidate| same_path(&candidate, path))
+}
+
+pub(super) fn same_reference(left: &str, right: &str) -> bool {
+    same_path(Path::new(left), Path::new(right))
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    cfg!(windows)
+        && left.components().count() == right.components().count()
+        && left
+            .components()
+            .zip(right.components())
+            .all(|(left, right)| left.as_os_str().eq_ignore_ascii_case(right.as_os_str()))
 }

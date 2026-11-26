@@ -40,16 +40,6 @@ pub struct Entry {
 }
 
 impl Entry {
-    #[cfg(not(target_arch = "wasm32"))]
-    fn native(reference: String, filename: String, bytes: &[u8]) -> Self {
-        Self {
-            reference,
-            filename,
-            release: identify(bytes),
-            verified_pal_boot: sha256(bytes) == VERIFIED_PAL_BOOT,
-        }
-    }
-
     #[cfg(target_arch = "wasm32")]
     fn browser(filename: String, bytes: Vec<u8>) -> Result<Self, String> {
         validate_size(&filename, bytes.len() as u64)?;
@@ -61,6 +51,10 @@ impl Entry {
             verified_pal_boot: digest == VERIFIED_PAL_BOOT,
             bytes,
         })
+    }
+
+    pub(crate) fn matches_reference(&self, reference: &str) -> bool {
+        same_reference(&self.reference, reference)
     }
 
     pub(crate) fn name(&self) -> &str {
@@ -90,6 +84,14 @@ impl Entry {
             "Emulator support unverified"
         }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+use native::same_reference;
+
+#[cfg(target_arch = "wasm32")]
+fn same_reference(left: &str, right: &str) -> bool {
+    left == right
 }
 
 fn identify(bytes: &[u8]) -> Option<&'static OfficialRelease> {

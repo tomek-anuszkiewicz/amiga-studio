@@ -61,9 +61,27 @@ fn rom_history_keeps_five_successful_files_and_persists_them() {
         roms[1..].iter().rev().cloned().collect::<Vec<_>>()
     );
 
+    let before_collision = app.file_history.clone();
+    assert!(app
+        .import_kickstart(&roms[3])
+        .unwrap_err()
+        .contains("already uses firmware-3.rom"));
+    assert_eq!(app.file_history, before_collision);
+
+    let second_library = tempfile::tempdir().unwrap();
+    app.player.editor.as_mut().unwrap().library_root = Some(second_library.path().to_owned());
+    app.save_configuration_edit();
+    common::settle(&mut app, &egui::Context::default());
+    assert_eq!(
+        app.player.library_root.as_deref(),
+        Some(second_library.path())
+    );
+    app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&roms[3]).unwrap();
-    assert_eq!(app.file_history.roms.len(), 5);
-    assert_eq!(app.file_history.roms[0], roms[3]);
+    assert_eq!(
+        app.file_history.roms,
+        [3, 5, 4, 2, 1].map(|index| roms[index].clone())
+    );
 
     let before = app.file_history.clone();
     let wrong_size = fixture("wrong-size.bin", &[0x4e, 0x71]);

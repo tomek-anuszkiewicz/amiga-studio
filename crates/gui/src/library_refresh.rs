@@ -247,6 +247,7 @@ impl SelectedGameDetails {
 struct Discovery {
     library: GameLibrary,
     catalog: CatalogRead,
+    kickstarts: Result<Vec<crate::kickstarts::Entry>, String>,
     canonical_root: Option<PathBuf>,
     selected: Option<(String, SelectedGameDetails)>,
     active: Option<(SaveReadTarget, Result<SaveCatalog, String>)>,
@@ -273,6 +274,7 @@ impl Discovery {
         Ok(Self {
             library,
             catalog: library_catalog::read(root, ""),
+            kickstarts: crate::kickstarts::native::entries(root),
             canonical_root: root.canonicalize().ok(),
             selected,
             active,
@@ -546,6 +548,7 @@ impl crate::EmulatorApp {
                 sync.canonical_root = discovered.canonical_root;
                 self.player.library = discovered.library;
                 self.reconcile_library_catalog(discovered.catalog, ctx);
+                self.install_kickstarts(discovered.kickstarts);
                 match discovered.selected {
                     Some((id, details)) if self.player.selected_game.as_ref() == Some(&id) => {
                         self.player.set_selected_details(Some(details));
