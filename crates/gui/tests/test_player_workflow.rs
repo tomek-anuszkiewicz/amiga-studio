@@ -1055,35 +1055,31 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     settle_caption(&mut h, &[]);
     choose_game(&mut h, SECOND_EDIT);
 
-    h.get_by_label("Start game").click_accesskit();
-    settle_caption(&mut h, &[]);
-    h.get_by_label("Keep current session").click_accesskit();
-    settle_caption(&mut h, &[]);
-    assert_eq!(h.state().host.status.generation, first_generation);
-
     let disk = root.join(SECOND_EDIT).join("disks/Disk 1.adf");
     std::fs::write(&disk, [0; 1]).unwrap();
     h.get_by_label("Start game").click_accesskit();
     settle_caption(&mut h, &[]);
-    h.get_by_label("Replace session").click_accesskit();
-    settle_caption(&mut h, &[]);
-    assert!(h.state().file_error.is_some());
+    assert!(h
+        .state()
+        .file_error
+        .as_deref()
+        .is_some_and(|error| error.contains("unsupported ADF")));
     assert_eq!(h.state().host.status.generation, first_generation);
     assert_eq!(common::snapshot(h.state_mut()), first_snapshot);
     h.get_by_label("Close").click_accesskit();
     settle_caption(&mut h, &[]);
 
     std::fs::write(&disk, vec![0x22; ADF_BYTES]).unwrap();
-    h.get_by_label("Start game").click_accesskit();
-    settle_caption(&mut h, &[]);
     // Observe the submitted command before another pass can consume the reply.
     let passes = h.ctx.options(|options| options.max_passes);
     h.ctx
         .options_mut(|options| options.max_passes = std::num::NonZeroUsize::MIN);
-    h.get_by_label("Replace session").click_accesskit();
+    h.get_by_label("Start game").click_accesskit();
     h.step();
     h.ctx.options_mut(|options| options.max_passes = passes);
     assert!(h.state().player.busy);
+    assert_eq!(h.state().host.status.generation, first_generation);
+    assert!(h.query_by_label("Replace current session?").is_none());
     assert_eq!(
         h.state()
             .player
@@ -1096,7 +1092,14 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     );
     assert!(caption_commands(h.output()).next().is_none());
     settle_caption(&mut h, &[SECOND_EDIT]);
-    assert!(h.state().host.status.generation > first_generation);
+    assert_eq!(h.state().host.status.generation, first_generation + 1);
+    assert!(h.state().host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    settle_caption(&mut h, &[]);
+    assert_eq!(
+        observe_drive(h.state_mut(), 0, Some(vec![0x22; ADF_BYTES])),
+        (true, Some(true))
+    );
 
     h.get_by_label("Library").click_accesskit();
     settle_caption(&mut h, &[]);
@@ -1109,14 +1112,28 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
         "one"
     );
 
-    h.get_by_label("Manual setup").click_accesskit();
+    let mut manual_rom = rom();
+    manual_rom[0x200] = 0x95;
+    let rom_path = root.join("manual.rom");
+    std::fs::write(&rom_path, manual_rom).unwrap();
+    h.state_mut().import_kickstart(&rom_path).unwrap();
+    common::choose_manual_kickstart(&mut h, "manual.rom");
+    h.state_mut().load_setup_disk(0, &disk);
     settle_caption(&mut h, &[]);
+    let generation = h.state().host.status.generation;
     h.get_by_label("Start").click_accesskit();
-    settle_caption(&mut h, &[]);
-    h.get_by_label("Replace session").click_accesskit();
     settle_caption(&mut h, &["Amiga 500 Developer Studio"]);
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(h.state().host.status.running);
     assert!(h.state().player.active_game.is_none());
     assert_eq!(h.state().player.screen, PlayerScreen::Session);
+    h.get_by_label("Pause").click_accesskit();
+    settle_caption(&mut h, &[]);
+    assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x95]);
+    assert_eq!(
+        observe_drive(h.state_mut(), 0, Some(vec![0x22; ADF_BYTES])),
+        (true, Some(true))
+    );
 }
 
 fn press_frontend_shortcut(h: &egui_kittest::Harness<'_, EmulatorApp>, key: &str) {
@@ -1256,6 +1273,10 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
 
     let mut app = game_app(&root);
     app.player.catalog.configurations[0].launch.drives = [true; 4];
+    app.start_library_game(library.games[1].clone(), None, false);
+    common::settle(&mut app, &egui::Context::default());
+    assert!(app.host.status.running);
+    let generation = app.host.status.generation;
     app.navigate_player(PlayerScreen::Library);
     let mut h = session_harness_builder().build_ui_state(
         |ui, app| {
@@ -1271,6 +1292,8 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
     common::settle_harness(&mut h);
     h.get_by_label("Start game").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.running);
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(h.query_by_label("Replace current session?").is_none());
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     assert_eq!(
@@ -1321,23 +1344,24 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
     )
     .value
     .unwrap();
+    let before = common::snapshot(h.state_mut());
+    let generation = h.state().host.status.generation;
     h.get_by_label("Start game").click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Replace session").click_accesskit();
     common::settle_harness(&mut h);
     assert!(h.state().file_error.is_some());
     assert!(h.state().player.initial_error);
-    let generation = h.state().host.status.generation;
+    assert_eq!(h.state().host.status.generation, generation);
     assert!(!h.state().host.status.running);
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), LIVE_D7);
+    assert_eq!(before.cpu.d_long(7), LIVE_D7);
+    assert_eq!(common::snapshot(h.state_mut()), before);
 
     h.get_by_label("Close").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("Boot normally without initial state")
         .click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Replace session").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(h.query_by_label("Replace current session?").is_none());
     assert!(h.state().host.status.running);
     assert!(h.state().file_error.is_none());
     assert_eq!(

@@ -144,30 +144,7 @@ impl EmulatorApp {
             )
             .clicked()
         {
-            self.request_player_launch(crate::player::PendingLaunch::Manual);
-        }
-    }
-
-    pub(crate) fn render_player_confirmation(&mut self, ctx: &egui::Context) {
-        if self.player.pending_launch.is_none() {
-            return;
-        }
-        let mut replace = false;
-        let mut keep = false;
-        egui::Modal::new(egui::Id::unique("replace-player-session")).show(ctx, |ui| {
-            ui.heading("Replace current session?");
-            ui.label("This action resets or replaces the current machine. Save progress first if needed.");
-            ui.horizontal(|ui| {
-                replace = ui.button("Replace session").clicked();
-                keep = ui.button("Keep current session").clicked();
-            });
-        });
-        if replace {
-            if let Some(launch) = self.player.pending_launch.take() {
-                self.confirm_player_launch(launch);
-            }
-        } else if keep {
-            self.player.pending_launch = None;
+            self.start_manual();
         }
     }
 

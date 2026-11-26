@@ -1,6 +1,5 @@
 //! Named start-state actions in the native player.
 
-use super::PendingLaunch;
 use crate::game_library::{GameManifest, LibraryGame};
 use crate::start_state_storage::{self, StartStateTarget};
 use crate::EmulatorApp;
@@ -180,12 +179,7 @@ impl EmulatorApp {
             });
         }
         match action {
-            Some(StateAction::Load(id)) => {
-                self.request_player_launch(PendingLaunch::LibraryStartState {
-                    game: game.clone(),
-                    id,
-                });
-            }
+            Some(StateAction::Load(id)) => self.start_named_state(game.clone(), id),
             Some(StateAction::Rename(id, name)) => {
                 self.player.start_state_name = Some(NameEdit {
                     action: NameAction::Rename(StartStateTarget::new(game, id)),

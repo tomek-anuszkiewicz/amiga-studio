@@ -175,11 +175,8 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     assert!(harness.query_by_label("File").is_none());
     common::choose_manual_kickstart(&mut harness, "menu-firmware.bin");
     let generation = harness.state().host.status.generation;
-    harness.get_by_label("Start").click_accesskit();
-    common::settle_harness(&mut harness);
-    assert_eq!(harness.state().host.status.generation, generation);
     assert_eq!(harness.state().host.status.cck, 1);
-    harness.get_by_label("Replace session").click_accesskit();
+    harness.get_by_label("Start").click_accesskit();
     common::wait_harness(&mut harness, |app| app.host.status.running);
     assert_eq!(harness.state().host.status.generation, generation + 1);
     harness.get_by_label("Pause").click_accesskit();

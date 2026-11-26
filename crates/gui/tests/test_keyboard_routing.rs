@@ -93,7 +93,6 @@ fn gui_ownership_pause_and_reacquisition_gate_guest_input() {
         ("pause", "pause_pending"),
         ("focus", "window_inactive"),
         ("session", "not_session_screen"),
-        ("launch", "pending_launch"),
         ("stopped", "machine_not_running"),
         ("unmapped", "unmapped_physical_key"),
     ] {
@@ -102,7 +101,6 @@ fn gui_ownership_pause_and_reacquisition_gate_guest_input() {
             "editor or dialog" => policy.gui_owns_input = true,
             "pause" => policy.pause_pending = true,
             "session" => policy.session = false,
-            "launch" => policy.pending_launch = true,
             "stopped" => policy.running = false,
             "unmapped" => {}
             _ => policy.focused = false,

@@ -250,7 +250,6 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
     click(&mut h, "Library");
     click(&mut h, "Shared game");
     click(&mut h, "Start game");
-    click(&mut h, "Replace session");
     common::wait_harness(&mut h, |app| app.player.active_mappings == b.mappings[1..]);
     common::command(h.state_mut(), HostCommand::Pause);
     common::settle_harness(&mut h);
@@ -324,6 +323,13 @@ fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_sess
     let generation = h.state().host.status.generation;
     click(&mut h, "Repair game");
     open_dialog(&mut h, "Start game", "Save reference and continue");
+    for pressed in [true, false] {
+        assert!(!gui::keyboard_input::receive_key(
+            &h.ctx,
+            common::keyboard::key("F5", pressed),
+            Some(generation),
+        ));
+    }
     assert!(h
         .query_all_by_value("Configuration missing")
         .next()
@@ -351,7 +357,6 @@ fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_sess
     let mut expected: Value = serde_json::from_slice(&before_manifest).unwrap();
     expected["configuration"] = "standard".into();
     assert_eq!(read_json(&manifest), expected);
-    click(&mut h, "Replace session");
     common::wait_harness(&mut h, |app| {
         app.player
             .active_game

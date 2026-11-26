@@ -244,14 +244,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return Err("The replacement preview needs a library".into());
                 };
                 let path = library.path().join("preview.rom");
-                std::fs::write(path, vec![0; physical_memory::KICKSTART_ROM_SIZE])?;
+                let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
+                rom[..4].copy_from_slice(&0x0007_0000_u32.to_be_bytes());
+                rom[4..8].copy_from_slice(&(config::address_map::KICKSTART_BASE + 8).to_be_bytes());
+                rom[8..10].copy_from_slice(&[0x60, 0xfe]); // BRA *
+                std::fs::write(path, rom)?;
                 app.player.catalog.configurations[0].launch.rom = "preview.rom".into();
                 harness.step();
                 harness.step();
+                let generation = harness.state().host.status.generation;
                 harness.get_by_label("Start").click_accesskit();
-                harness.step();
-                harness.step();
-                harness.get_by_label("Replace session");
+                let deadline = std::time::Instant::now() + OWNER_REPLY_TIMEOUT;
+                loop {
+                    harness.step();
+                    let app = harness.state();
+                    if app.player.screen == gui::player::PlayerScreen::Session
+                        && app.host.status.generation == generation + 1
+                        && app.host.status.running
+                    {
+                        break;
+                    }
+                    if let Some(error) = &app.file_error {
+                        return Err(format!("Could not start the preview session: {error}").into());
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err("The preview session did not start".into());
+                    }
+                    std::thread::sleep(OWNER_POLL_INTERVAL);
+                }
             }
             harness.step();
         }
