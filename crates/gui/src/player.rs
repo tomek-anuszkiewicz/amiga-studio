@@ -60,8 +60,6 @@ pub struct PlayerState {
     pub(crate) manage_kickstarts: bool,
     pub(crate) delete_kickstart: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) legacy_kickstarts: Vec<crate::kickstarts::Entry>,
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) kickstart_error: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) kickstart_adoption_error: Option<String>,
@@ -257,15 +255,6 @@ impl PlayerState {
                 .library_sync
                 .as_ref()
                 .is_none_or(|sync| sync.read_error.is_none())
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn native_rom_path(&self, reference: &str) -> Result<std::path::PathBuf, String> {
-        let root = self
-            .library_root
-            .as_deref()
-            .ok_or("Choose a library in Configurations and add a Kickstart")?;
-        crate::library_catalog::rom_path(root, reference)
     }
 }
 

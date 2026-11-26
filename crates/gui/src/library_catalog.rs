@@ -341,7 +341,6 @@ impl crate::EmulatorApp {
             Ok((catalog, source)) => {
                 if self.player.library_error.is_some() || self.player.catalog_source != source {
                     self.install_library_catalog(Ok((catalog, source)));
-                    self.refresh_kickstarts();
                     self.refresh_clean_configuration_draft(ctx);
                 }
             }

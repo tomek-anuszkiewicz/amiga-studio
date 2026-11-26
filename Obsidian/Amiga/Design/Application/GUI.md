@@ -349,21 +349,38 @@ into guest memory. File and snapshot errors remain visible until dismissed.
 An invalid ROM error shows the expected and actual byte counts.
 
 Open **Configurations** and choose **Add Kickstart** to supply a 256 KiB ROM.
-Both Configurations and Manual setup show the name, recognition and support
-status of available images. Save a choice in a named configuration for games
-assigned to it. Manual setup chooses firmware for its own next **Start**.
-**Start game** on an ordinary boot and **Boot normally without initial state**
-use the game's saved configuration. A replacement takes effect after the
-machine owner confirms success. **Return to session**, **Pause**, **Resume**
+On desktop, Configurations and Manual setup list filenames, recognition and
+support from the library's JSON inventory. The selectors and Manual **Start**
+availability use the selected record without opening its ROM. A recorded
+choice remains visible even if its file disappears. An invalid or unreadable
+inventory is reported and protected from changes. Its use is required for
+registered choices and ordinary desktop boot. Saved profiles can retain existing
+unregistered references. The browser selectors show the name, recognition
+and support for images supplied on the current page.
+
+Save a choice in a named configuration for games assigned to it. Manual setup
+chooses firmware for its own next **Start**. **Start game** on an ordinary boot
+and **Boot normally without initial state** use the game's saved configuration.
+For an empty choice, the launch names that configuration and directs the player
+to add a ROM if needed, select it in Configurations, save and retry. At
+firmware loading, the desktop reads the selected ROM and validates its size
+and, for a registered ROM, its recorded SHA-256. Launch errors identify the
+ROM and report a missing file, a read failure, or the expected and actual
+sizes or digests. The player can continue the previous session after a
+failed launch. A replacement takes effect after the machine owner confirms
+success. **Return to session**, **Pause**, **Resume**
 and **Reset** use the current machine's ROM. Reset still prepares the game's
 startup disks where applicable. Adding firmware or changing a configuration's
 ROM choice leaves the current machine and progress intact.
 
-In Configurations, **Delete Kickstart** names any saved profiles using the
-entry. Once they use another choice, the player can confirm removal. The
-confirmation explains that saved state files may still need the exact bytes.
-Deletion affects the selected managed file on desktop or the selected supplied
-image on the browser page. The original source and the active machine are
+In Configurations, **Delete Kickstart** names all saved profiles using the
+entry. The player must change or clear each of those choices and save.
+An editor draft that still uses the entry also blocks deletion. The application
+rechecks both sources of references at confirmation. The confirmation explains
+that saved state files may still need the exact bytes. On desktop, successful
+deletion removes the managed copy and its inventory record. Refusal,
+cancellation or failure preserves the record. In the browser, deletion removes
+the selected image from the page. The original source and the active machine are
 retained. Desktop keeps the last successful Kickstart import directory
 independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing

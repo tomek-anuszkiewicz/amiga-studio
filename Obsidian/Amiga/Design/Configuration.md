@@ -81,10 +81,8 @@ associations. The scope excludes per-game inheritance and hardware overrides.
 
 On desktop, each library's root contains its catalog of named configurations
 and mappings. A library configuration keeps the path of its selected Kickstart
-relative to that root. The desktop copies firmware added in Configurations into
-`kickstarts/`. Distinct entries have distinct paths and labels even when the
-selected source files share a name. A library copy carries those profiles and assets
-with it. The current user's application storage holds the selected root,
+relative to that root. A library copy carries its profiles and firmware with it.
+The current user's application storage holds the selected root,
 active editor selection and other host preferences. An accessible library
 without a catalog starts with the built-in profile and keyboard joystick
 presets. If the desktop cannot read or validate an existing catalog, it reports
@@ -92,6 +90,16 @@ the problem and protects its contents. On first upgrade, the desktop transfers t
 native catalog into its previously selected library, preserving all IDs. It
 keeps an exact backup of the old settings and reports any conflict or
 unavailable Kickstart that prevents the transfer.
+
+**Add Kickstart** copies the selected file into `kickstarts/` under its
+original filename and extension. Both an existing destination and a recorded
+path reserve the name. A collision leaves the library and picker history
+intact and asks the player to rename the source and retry. The library's
+`kickstarts.json` records the relative path, release recognition, support
+status and SHA-256 of the imported bytes. The desktop publishes the choice
+and remembers the source directory after saving both the file and its record.
+If either save fails, it preserves the preceding inventory and releases the
+new name for retry.
 
 When opening the library, the desktop adopts the existing
 `_shared/kickstart-1.3.rom` if saved profiles reference it. It leaves the source
@@ -101,6 +109,9 @@ If a copy already exists after an interrupted transfer, identical bytes allow
 the profile update to proceed. An unavailable or invalid source, different
 destination bytes or a failed catalog write leaves the old references intact
 and produces a diagnostic. Other existing ROM references retain their paths.
+Adoption and opening a library leave unregistered files outside the inventory.
+An existing saved profile with an unregistered ROM can boot from its retained
+reference using the complete image size check.
 
 The host accepts only complete 262144-byte Kickstart files. Recognition uses the
 full image's size and SHA-1 digest. The recognized record is **Kickstart 1.3 rev

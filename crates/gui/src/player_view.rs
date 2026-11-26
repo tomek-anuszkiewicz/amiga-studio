@@ -106,14 +106,12 @@ impl EmulatorApp {
             return;
         };
         let mut reference = self.player.manual_kickstart(&configuration).to_owned();
-        crate::kickstarts::view::selector(
-            ui,
-            &mut reference,
-            &self.player.kickstarts,
-            #[cfg(not(target_arch = "wasm32"))]
-            &self.player.legacy_kickstarts,
-        );
+        crate::kickstarts::view::selector(ui, &mut reference, &self.player.kickstarts);
         self.player.manual_kickstart = (reference != configuration.launch.rom).then_some(reference);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(error) = &self.player.kickstart_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
         for drive in 0..4 {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("DF{drive}:"));

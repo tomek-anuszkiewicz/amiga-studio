@@ -92,6 +92,12 @@ impl EmulatorApp {
                     String::from_utf8(bytes).map_err(|error| format!("{}: {error}", path.display()))
                 })
                 .transpose()?;
+            if save_document.is_none() && configuration.launch.rom.is_empty() {
+                return Err(format!(
+                    "The saved configuration \"{}\" needs a Kickstart. In Configurations, use Add Kickstart if needed, select the Kickstart in this configuration, save and try again.",
+                    configuration.name
+                ));
+            }
             let current_session_disks = self.player.disks.iter().filter(|_| continuing);
             let disks = game
                 .manifest
@@ -194,8 +200,10 @@ impl EmulatorApp {
                         media[drive] = Some(bytes.clone());
                     }
                 }
-                let path = self.player.native_rom_path(&configuration.launch.rom)?;
-                let rom = crate::kickstarts::native::read_image(&path)?;
+                let root = library_root
+                    .as_deref()
+                    .ok_or("Choose a library in Configurations")?;
+                let rom = crate::kickstarts::native::load(root, &configuration.launch.rom, true)?;
                 let disk_names = association.mounted.each_ref().map(|id| {
                     id.as_ref()
                         .and_then(|id| disks.iter().find(|disk| &disk.id == id))

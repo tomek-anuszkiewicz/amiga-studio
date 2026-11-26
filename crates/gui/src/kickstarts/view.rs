@@ -35,35 +35,27 @@ fn describe(ui: &mut egui::Ui, entry: &Entry) {
     ui.label(entry.support());
 }
 
-pub fn selector(
-    ui: &mut egui::Ui,
-    reference: &mut String,
-    entries: &[Entry],
-    #[cfg(not(target_arch = "wasm32"))] legacy: &[Entry],
-) {
+pub fn selector(ui: &mut egui::Ui, reference: &mut String, entries: &[Entry]) {
     let position = entries
         .iter()
-        .position(|entry| entry.reference == *reference);
-    #[cfg(not(target_arch = "wasm32"))]
-    let old = legacy.iter().find(|entry| entry.reference == *reference);
-    #[cfg(target_arch = "wasm32")]
-    let old: Option<&Entry> = None;
+        .position(|entry| entry.matches_reference(reference));
     let selected = position
         .map(|position| choice(entries, position))
         .unwrap_or_else(|| {
-            old.map(|entry| entry.name().to_owned()).unwrap_or_else(|| {
-                if reference.is_empty() {
-                    "Choose Kickstart".into()
-                } else {
-                    #[cfg(target_arch = "wasm32")]
-                    let name = reference
-                        .split_once('/')
-                        .map_or(reference.as_str(), |(_, name)| name);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let name = reference.as_str();
-                    format!("Unavailable: {name}")
-                }
-            })
+            if reference.is_empty() {
+                return "Choose Kickstart".into();
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let name = reference
+                    .split_once('/')
+                    .map_or(reference.as_str(), |(_, name)| name);
+                format!("Unavailable: {name}")
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                format!("Unregistered: {reference}")
+            }
         });
     ui.horizontal_wrapped(|ui| {
         let label = ui.label("Kickstart");
@@ -81,15 +73,12 @@ pub fn selector(
                         describe(ui, entry);
                     });
                 }
-                if let Some(entry) = old {
-                    ui.selectable_value(reference, entry.reference.clone(), &entry.filename);
-                }
             })
             .response
             .labelled_by(label.id);
-        if let Some(entry) = position.map(|position| &entries[position]).or(old) {
+        if let Some(entry) = position.map(|position| &entries[position]) {
             describe(ui, entry);
-        } else if entries.is_empty() {
+        } else if entries.is_empty() && (cfg!(target_arch = "wasm32") || reference.is_empty()) {
             ui.label("Add a Kickstart in Configurations.");
         }
     });
@@ -273,17 +262,19 @@ impl EmulatorApp {
                 .library_root
                 .as_deref()
                 .ok_or("Choose a library")?;
-            let path = super::native::managed_path(root, reference)?;
-            let result = std::fs::remove_file(&path)
-                .map_err(|error| format!("Could not delete {}: {error}", path.display()));
-            self.refresh_kickstarts();
-            result?;
+            let entries = super::native::delete(root, reference)?;
+            self.kickstarts_changed(entries);
         }
         #[cfg(target_arch = "wasm32")]
         self.player
             .kickstarts
             .retain(|entry| entry.reference != reference);
-        if self.player.manual_kickstart.as_deref() == Some(reference) {
+        if self
+            .player
+            .manual_kickstart
+            .as_deref()
+            .is_some_and(|selected| super::same_reference(selected, reference))
+        {
             self.player.manual_kickstart = None;
         }
         Ok(())
@@ -291,36 +282,34 @@ impl EmulatorApp {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn refresh_kickstarts(&mut self) {
-        self.player.legacy_kickstarts.clear();
-        self.player.kickstarts.clear();
-        self.player.kickstart_error = None;
-        let Some(root) = self.player.library_root.as_deref() else {
-            return;
-        };
-        match super::native::entries(root) {
-            Ok((entries, errors)) => {
+        let loaded = self
+            .player
+            .library_root
+            .as_deref()
+            .map_or_else(|| Ok(Vec::new()), super::native::entries);
+        self.install_kickstarts(loaded);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn install_kickstarts(&mut self, loaded: Result<Vec<Entry>, String>) {
+        match loaded {
+            Ok(entries) => {
                 self.player.kickstarts = entries;
-                self.player.kickstart_error = (!errors.is_empty()).then(|| errors.join("\n"));
+                self.player.kickstart_error = None;
             }
-            Err(error) => self.player.kickstart_error = Some(error),
-        }
-        for profile in &self.player.catalog.configurations {
-            let reference = &profile.launch.rom;
-            if super::native::managed_path(root, reference).is_ok()
-                || self
-                    .player
-                    .legacy_kickstarts
-                    .iter()
-                    .any(|entry| &entry.reference == reference)
-            {
-                continue;
-            }
-            let entry = crate::library_catalog::rom_path(root, reference)
-                .and_then(|path| super::native::entry(reference.clone(), &path));
-            if let Ok(entry) = entry {
-                self.player.legacy_kickstarts.push(entry);
+            Err(error) => {
+                self.player.kickstarts.clear();
+                self.player.kickstart_error = Some(error);
             }
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn kickstarts_changed(&mut self, entries: Vec<Entry>) {
+        if let Some(sync) = &mut self.player.library_sync {
+            sync.changed_locally();
+        }
+        self.install_kickstarts(Ok(entries));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -339,9 +328,9 @@ impl EmulatorApp {
             .library_root
             .as_deref()
             .ok_or("Choose a library")?;
-        super::native::import(root, path)?;
+        let entries = super::native::import(root, path)?;
+        self.kickstarts_changed(entries);
         self.remember_kickstart_import(path);
-        self.refresh_kickstarts();
         Ok(())
     }
 

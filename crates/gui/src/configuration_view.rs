@@ -119,8 +119,6 @@ impl EmulatorApp {
             ui,
             &mut configuration.launch.rom,
             &self.player.kickstarts,
-            #[cfg(not(target_arch = "wasm32"))]
-            &self.player.legacy_kickstarts,
         );
         ui.horizontal_wrapped(|ui| {
             for drive in 0..4 {
