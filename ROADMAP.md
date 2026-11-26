@@ -300,6 +300,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Actionable Scope:**
     - Audio sink ring buffer decoupled from host audio playback (`cpal` / Web Audio) with dynamic resampling and ring buffer underflow/overflow protection.
     - Evaluate optional GPU shaders for pixel-art scaling and edge smoothing before selecting an algorithm. Compare image quality and rendering cost on native and WASM. Scale the image uniformly and preserve the source framebuffer samples.
+    - Evaluate optional frontend deinterlacing using the interlaced cases from [4.4](#task-4-4). Compare candidate methods with the current two-field output. Check combing during motion, detail in static images, display latency, and processing cost on native and WASM.
     - GPU post-processing shaders for authentic CRT TV presentation (scanlines, shadow mask, curvature, phosphor bloom).
   - **Verification Gate:**
     - Audio ring buffer unit tests in `crates/paula/tests/`.
