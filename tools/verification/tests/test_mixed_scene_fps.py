@@ -13,6 +13,8 @@ import sys
 import tempfile
 from textwrap import dedent
 import time
+import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
@@ -128,6 +130,117 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertEqual(rows["FPS-04"]["reference_fps"], 100)
         self.assertIsNone(rows["FPS-04"]["change_percent"])
         self.assertEqual(rows["FPS-04"]["reason"], "Reference settings are incompatible")
+        self.assertEqual(self.path.read_bytes(), content)
+
+    def test_browser_builds_record_the_launcher_and_module_used_for_each_case(self):
+        root = self.path.parent
+        launcher = root / "tools/web.py"
+        launcher.parent.mkdir()
+        launcher.write_bytes(b"# Browser build launcher fixture\r\n")
+        program = root / "program.bin"
+        program.write_bytes(b"fixture program")
+        adf = root / "scene.adf"
+        adf.write_bytes(b"fixture disk")
+        browser_cases = {
+            "FPS-02": ("machine_loop_bg.wasm", b"fixture worker Wasm"),
+            "FPS-04": ("gui_bg.wasm", b"fixture GUI Wasm"),
+        }
+        stale = {"TRUNK_CONFIG": "old-config.toml", "TRUNK_BUILD_EXAMPLE": "old-example",
+                 "TRUNK_BUILD_FEATURES": "old-feature", "TRUNK_BUILD_DIST": "old-dist",
+                 "TRUNK_SKIP_VERSION_CHECK": "false"}
+        builds = {}
+
+        def record_command(args, **options):
+            if args[0] in {"rustc", "cargo", "trunk"}:
+                return f"{args[0]} fixture version"
+            env = options["env"]
+            dist = Path(env["TRUNK_BUILD_DIST"])
+            builds[dist.name] = (args, {name: env[name] for name in stale if name in env})
+            module, contents = browser_cases[dist.name]
+            dist.mkdir()
+            (dist / module).write_bytes(contents)
+            self.assertTrue(options["windows_process_tree"])
+            return ""
+
+        machine_report = {
+            "mode": "bench", "standard": "Pal", "warmup_fields": 32, "fields_per_series": 120,
+            "emulated_ccks_per_series": 500, "height": 256, "width": 320, "pc": 4096,
+            "guest_before": {"fault": 0, "fields": 1, "work_loops": 10},
+            "guest_after": {"fault": 0, "fields": 2, "work_loops": 20},
+            "series_seconds": [1.2, 1.2, 1.2],
+        }
+        modules = {
+            "playwright.sync_api": SimpleNamespace(sync_playwright=contextlib.nullcontext),
+            "browser_test_server": SimpleNamespace(serve_distribution=contextlib.nullcontext),
+        }
+        native = {**self.cases["FPS-01"], "raw": machine_report}
+        settings = fps.Settings(root / "fixture.rom", None)
+        with (
+            patch.dict(sys.modules, modules),
+            patch.object(sys, "path", sys.path.copy()),
+            patch.dict(os.environ, stale),
+            patch.object(fps, "REPO_ROOT", root),
+            patch.object(fps, "PROGRAM", program),
+            patch.object(fps, "ADF", adf),
+            patch.object(fps, "command", side_effect=record_command),
+            patch.object(fps, "chromium", return_value=contextlib.nullcontext()),
+            patch.object(fps, "chromium_settings", return_value={"engine": "fixture"}),
+            patch.object(fps, "browser_bench", return_value=machine_report),
+            patch.object(fps, "browser_game", return_value=game_run(1000, 10)),
+        ):
+            for case in browser_cases:
+                row = {}
+                measure(row, case, {}, root, settings, native)
+                self.cases[case] = row
+            self.assertEqual({name: os.environ[name] for name in stale}, stale)
+
+        self.assertEqual(set(builds), set(browser_cases))
+        for case, (_, contents) in browser_cases.items():
+            with self.subTest(case=case):
+                args, env = builds[case]
+                self.assertEqual(args, [sys.executable, str(launcher), "build"])
+                expected_env = {"TRUNK_BUILD_DIST": str(root / case), "TRUNK_SKIP_VERSION_CHECK": "true"}
+                if case == "FPS-02":
+                    config_path = root / "FPS-02.toml"
+                    expected_env.update(TRUNK_CONFIG=str(config_path), TRUNK_BUILD_EXAMPLE="mixed_scene_wasm")
+                    self.assertEqual(tomllib.loads(config_path.read_text(encoding="utf-8")), {
+                        "build": {
+                            "target": (root / "crates/machine_loop/examples/mixed_scene.html").as_posix(),
+                            "filehash": False, "inject_scripts": False,
+                        },
+                    })
+                else:
+                    expected_env["TRUNK_BUILD_FEATURES"] = "game-fps-benchmark"
+                self.assertEqual(env, expected_env)
+                row = self.cases[case]
+                self.assertEqual(row["artifact_sha256"], hashlib.sha256(contents).hexdigest())
+                expected_digest = hashlib.sha256(Path(args[1]).read_bytes()).hexdigest()
+                self.assertEqual(row["compatibility"]["build"]["web_pipeline_sha256"], expected_digest)
+                self.references[case]["compatibility"] = deepcopy(row["compatibility"])
+
+        content = self.save_reference()
+        matching, passed = self.compare()
+        self.assertTrue(passed)
+        self.assertTrue(all(row["change_percent"] == 0 for row in matching.values()))
+
+        for case in browser_cases:
+            self.cases[case]["compatibility"]["build"]["web_pipeline_sha256"] = "0" * 64
+        compared, passed = self.compare()
+        self.assertFalse(passed)
+        for case in CASES:
+            if case in browser_cases:
+                self.assertEqual(compared[case]["verdict"], "unverified")
+                self.assertEqual(compared[case]["median_fps"], 100)
+                self.assertIsNone(compared[case]["change_percent"])
+                self.assertEqual(compared[case]["reason"], "Reference settings are incompatible")
+            else:
+                self.assertEqual(compared[case], matching[case])
+        missing, passed = compare_all({"schema": SCHEMA, "cases": self.cases}, root / "missing.json")
+        self.assertFalse(passed)
+        for row in missing.values():
+            self.assertEqual(row["verdict"], "unverified")
+            self.assertEqual(row["median_fps"], 100)
+            self.assertIsNone(row["change_percent"])
         self.assertEqual(self.path.read_bytes(), content)
 
     def test_old_schemas_are_incompatible_and_saved_measurements_can_be_compared_again(self):
@@ -691,7 +804,7 @@ class WindowsWebBuildTests(unittest.TestCase):
                 fps.command(args, windows_process_tree=True, timeout=10)
             self.assertFalse(marker.exists())
 
-    def test_web_build_timeout_ends_powershell_and_descendants_with_shared_output(self):
+    def test_web_build_timeout_ends_python_and_descendants_with_shared_output(self):
         import ctypes
         from ctypes import wintypes
         import psutil
@@ -719,14 +832,19 @@ class WindowsWebBuildTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            script = root / "tools/web.ps1"
+            script = root / "tools/web.py"
             descendant = root / "descendant.py"
             script.parent.mkdir()
             script.write_text(dedent("""
-                $PID | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'powershell.pid')
-                Write-Output 'PowerShell started'
-                & $env:AMIGA_FPS_TEST_PYTHON (Join-Path $PSScriptRoot '../descendant.py') child
-                exit $LASTEXITCODE
+                import os
+                from pathlib import Path
+                import subprocess
+                import sys
+
+                Path(__file__).with_name("launcher.pid").write_text(str(os.getpid()), encoding="ascii")
+                print("Python launcher started", flush=True)
+                descendant = Path(__file__).resolve().parents[1] / "descendant.py"
+                sys.exit(subprocess.call([sys.executable, str(descendant), "child"]))
             """), encoding="utf-8")
             descendant.write_text(dedent("""
                 import os
@@ -746,7 +864,7 @@ class WindowsWebBuildTests(unittest.TestCase):
                 if role == "child":
                     grandchild.wait()
             """), encoding="utf-8")
-            markers = (script.with_name("powershell.pid"), root / "child.pid", root / "grandchild.pid")
+            markers = (script.with_name("launcher.pid"), root / "child.pid", root / "grandchild.pid")
 
             def surviving_processes():
                 expected_scripts = {os.path.normcase(path) for path in (script, descendant)}
@@ -770,15 +888,14 @@ class WindowsWebBuildTests(unittest.TestCase):
                 with (
                     patch.object(fps, "REPO_ROOT", root),
                     patch.object(fps, "BUILD_TIMEOUT", timeout),
-                    patch.dict(os.environ, {"AMIGA_FPS_TEST_PYTHON": sys.executable}),
                     self.assertRaises(subprocess.TimeoutExpired) as expired,
                 ):
                     fps.web_build(root / "dist")
                 elapsed = time.monotonic() - started
                 self.assertLess(elapsed, timeout + 5, f"Build returned after {elapsed:.3f} seconds")
                 self.assertEqual(expired.exception.timeout, timeout)
-                self.assertEqual(expired.exception.cmd[0], "pwsh")
-                self.assertIn(b"PowerShell started", expired.exception.stdout)
+                self.assertEqual(expired.exception.cmd, [sys.executable, str(script), "build"])
+                self.assertIn(b"Python launcher started", expired.exception.stdout)
                 for role in ("child", "grandchild"):
                     self.assertIn(f"{role} stdout".encode(), expired.exception.stdout)
                     self.assertIn(f"{role} stderr".encode(), expired.exception.stderr)

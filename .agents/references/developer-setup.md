@@ -1,8 +1,8 @@
 # Development Environment and Reference Setup
 
 Use this reference to build the emulator and provision the development and
-verification assets your work needs. Run commands in PowerShell from the
-repository root.
+verification assets your work needs. Run commands from the repository root.
+Use PowerShell for commands that invoke PowerShell scripts or use its syntax.
 For details on a specific command, use the program's current help and README.
 For a map of the project and an overview of what verification covers, see the
 [developer overview](../../docs/developers.md) and [testing overview](../../docs/testing.md).
@@ -32,7 +32,7 @@ only when the assignment authorizes it.
 <a id="1-build-run"></a><a id="1-build--run"></a><a id="1-zero-setup-build-execution"></a>
 ## 1. Build & Run
 
-Native builds use the standard Stable Rust toolchain ([rustup.rs](https://rustup.rs)). The shared-memory browser build additionally requires Nightly with `rust-src`, the Wasm target and Trunk. Neither frontend requires the documentation database services.
+Native builds use the standard Stable Rust toolchain ([rustup.rs](https://rustup.rs)). The shared-memory browser build requires Python, Nightly with `rust-src`, the Wasm target and Trunk. Neither frontend requires the documentation database services.
 
 <a id="standalone-native-gui-release"></a>
 ### Standalone Native GUI (Release)
@@ -59,7 +59,7 @@ cargo install --locked trunk
 rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
 
 # Build and serve the optimized application with shared-memory settings:
-./tools/web.ps1 serve
+python tools/web.py serve
 ```
 
 ---
@@ -185,7 +185,7 @@ converted into structured Markdown.
 ## 4. Bootstrapping & External Reference Provisioning (`tools/bootstrap/bootstrap.ps1`)
 
 Reference provisioning is **optional** for running the emulator. The desktop
-GUI uses Stable Rust. The shared-memory browser application requires Nightly
+GUI uses Stable Rust. The shared-memory browser build requires Python, Nightly
 with `rust-src`, the Wasm target and Trunk. [Build & Run](#1-build-run)
 
 Specialized development and verification work requires external reference

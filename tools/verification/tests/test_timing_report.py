@@ -33,7 +33,7 @@ class TimingReportTests(unittest.TestCase):
         routes = {
             "tools/verification/verify.py": True,
             "tools/verification/checks/check_english.json": True,
-            "tools/web.ps1": True,
+            "tools/web.py": True,
             "tools/verification/checks/english_words/software.txt": False,
             "crates/cpu/src/cpu.rs": False,
             "tools/verification/README.md": False,

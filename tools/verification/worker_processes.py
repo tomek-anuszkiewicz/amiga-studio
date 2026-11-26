@@ -112,23 +112,6 @@ class WindowsJob:
             time.sleep(CLEANUP_POLL_SECONDS)
 
 
-def stop_windows_process_tree(process):
-    # The packaged PowerShell executable can start outside the Windows job.
-    # Target the launcher's tree while its process handle is still open.
-    taskkill = Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"
-    command = [str(taskkill), "/PID", str(process.pid), "/T", "/F"]
-    tree_cleanup = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL)
-    try:
-        code = tree_cleanup.wait(timeout=JOB_CLEANUP_SECONDS)
-    except BaseException:
-        tree_cleanup.kill()
-        tree_cleanup.wait(timeout=JOB_CLEANUP_SECONDS)
-        raise
-    if code:
-        raise subprocess.CalledProcessError(code, command)
-
-
 def run_windows_job(command, *, cwd, env, timeout):
     launcher = [sys.executable, "-I", "-S", str(Path(__file__).resolve()), *command]
     # File handles let us read diagnostics without waiting for pipe readers.
@@ -150,12 +133,8 @@ def run_windows_job(command, *, cwd, env, timeout):
                 timed_out = True
             finally:
                 if attached:
-                    try:
-                        if process.poll() is None:
-                            stop_windows_process_tree(process)
-                    finally:
-                        job.stop()
-                        job.wait()
+                    job.stop()
+                    job.wait()
                 elif process.poll() is None:
                     process.kill()
                 process.wait(timeout=JOB_CLEANUP_SECONDS)
