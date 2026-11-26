@@ -3,7 +3,7 @@
 This reference lists the test commands and explains how the verifier selects
 checks and reports their results. For an introduction to the evidence each kind
 of test provides, read the [testing overview](../../docs/testing.md). Run commands
-in PowerShell from the repository root. To list every command, invoke
+from the repository root. To list every command, invoke
 `python tools/verification/verify.py` without arguments or with `--help`. To preview
 the commands for a selection, use `--plan`.
 
@@ -216,21 +216,21 @@ workspace manifests or the browser build pipeline, include
 [Implement Task](../../.agents/skills/TA-WF-Main-implement-task/SKILL.md),
 the runner uses a distribution built on the current inputs for a selected
 browser interaction test. If it needs to build that distribution, the runner
-runs `./tools/web.ps1 build` as part of the test assignment.
+runs `python tools/web.py build` as part of the test assignment.
 Implement Task defers standalone gates to final verification when selected.
 
 Every `commit` profile selects the same `WebAssembly build` gate after
-preflight and before coverage. The gate invokes
-`pwsh -NoProfile -File tools/web.ps1 build`, which processes assets through Trunk
-and uses the production shared memory flags.
+preflight and before coverage. The gate runs `tools/web.py build` with the
+verifier's Python interpreter. The launcher processes assets through Trunk
+using the production shared memory flags.
 The launcher sets `CARGO_BUILD_WARNINGS=deny`, so Cargo lint warnings such as
 unused workspace dependencies fail both ordinary web builds and the gate.
 This does not change the centrally reviewed Clippy permissions. Non-lint Cargo
 warnings are outside this Cargo setting's scope.
 
-The browser build requires Trunk and nightly Rust with `rust-src` and the
-`wasm32-unknown-unknown` target. The automated gate also needs `pwsh` on the
-executable search path. [Browser build setup](../../README.md#web-browser)
+The browser build requires Python, Trunk and nightly Rust with `rust-src` and
+the `wasm32-unknown-unknown` target. Trunk must be on the executable search
+path. [Browser build setup](../../README.md#web-browser)
 Missing tools or a failed build fail the selected verification. Every invocation
 executes its selected build/check commands in the current environment.
 

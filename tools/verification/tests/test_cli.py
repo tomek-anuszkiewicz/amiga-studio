@@ -56,7 +56,7 @@ def commit_inventory():
         ('Preflight', 'Hardware Quality', [python, f'{checks}/audit_hardware_quality.py']),
         ('Preflight', 'Code Quality', [python, f'{checks}/audit_code_quality.py']),
         ('Build checks', 'Clippy Invariants', [python, f'{checks}/check_clippy_policy.py']),
-        ('Build checks', 'WebAssembly build', ['pwsh', '-NoProfile', '-File', 'tools/web.ps1', 'build']),
+        ('Build checks', 'WebAssembly build', [python, 'tools/web.py', 'build']),
         ('Coverage', 'Prepare coverage report', [python, coverage, '--prepare']),
         ('Coverage', 'Reset coverage counters', ['cargo', 'llvm-cov', 'clean', '--profraw-only']),
         ('Coverage', 'All ordinary crate tests',
@@ -166,7 +166,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_default_python_selection_covers_owned_code_and_shared_dependencies(self):
         parallel_suites = {'Verification CLI contracts', 'Workflow capture contracts'}
-        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/semantic.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_corpora.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/workflow/capture/records.py', {'Workflow capture contracts'}), ('tools/workflow/capture/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verification/tests/git_fixtures.py', parallel_suites), ('tools/verification/case_report.py', parallel_suites), ('tools/verification/repository.py', parallel_suites), ('tools/verification/commands.py', {'Verification CLI contracts'}), ('tools/web.ps1', {'Verification CLI contracts'}))
+        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/semantic.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_corpora.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/workflow/capture/records.py', {'Workflow capture contracts'}), ('tools/workflow/capture/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verification/tests/git_fixtures.py', parallel_suites), ('tools/verification/case_report.py', parallel_suites), ('tools/verification/repository.py', parallel_suites), ('tools/verification/commands.py', {'Verification CLI contracts'}), ('tools/web.py', {'Verification CLI contracts'}))
         for path, expected in cases:
             with self.subTest(path=path):
                 self.assertEqual({item[0] for item in selected('test python', [path])}, expected)
@@ -196,8 +196,8 @@ class SelectionTests(unittest.TestCase):
         web = selected('check web')
         self.assertEqual(len(web), 1)
         self.assertEqual(web[0][0], 'WebAssembly build')
-        self.assertEqual(web[0][1], ['pwsh', '-NoProfile', '-File', 'tools/web.ps1', 'build'])
-        for changes in ([], ['docs/testing.md'], ['crates/gui/src/app.rs'], ['Cargo.toml']):
+        self.assertEqual(web[0][1], [sys.executable, 'tools/web.py', 'build'])
+        for changes in ([], ['docs/testing.md'], ['crates/gui/src/app.rs'], ['Cargo.toml'], ['tools/web.py']):
             with self.subTest(changes=changes):
                 commands = selected('commit', changes)
                 self.assertEqual([item for item in commands if item[0] == 'WebAssembly build'], web)

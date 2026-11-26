@@ -688,7 +688,7 @@ shares its memory. The launcher rebuilds the Rust standard library with
 atomics and exports thread-local initialization data. Trunk provides the
 required isolation headers and disables its automatic second initializer.
 Work signaled by early wake messages remains pending in the shared queues until
-the worker finishes its single initialization. [The launcher](../../../../tools/web.ps1)
+the worker finishes its single initialization. [The launcher](../../../../tools/web.py)
 
 Worker shutdown drops the owner and releases its stack and thread-local
 storage before acknowledging completion. On native close, the application

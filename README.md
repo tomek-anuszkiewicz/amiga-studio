@@ -45,7 +45,7 @@ The roadmap tracks the remaining implementation work. [Development roadmap](ROAD
 
 ## Run the Emulator
 
-Run the commands below in PowerShell from the repository root.
+Run the commands below from the repository root.
 
 ### Native Desktop Application
 
@@ -62,20 +62,20 @@ supported Kickstart ROM and ADF disk image, and choose **Start**.
 
 ### Web Browser
 
-Use Trunk to run the WebAssembly build in a browser.
+Use Python, Trunk and nightly Rust to run the WebAssembly build in a browser.
 [Trunk](https://trunkrs.dev)
 
 ```powershell
 cargo install --locked trunk
 rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
-./tools/web.ps1 serve
+python tools/web.py serve
 ```
 
 Open the address printed by Trunk to reach manual setup. The browser build uses
 shared Wasm memory and a dedicated worker that runs the machine. The web launcher
-rebuilds the Rust standard library with atomic support and serves the required
-cross-origin isolation headers. `./tools/web.ps1 build` writes an
-independent build under `.agent/tmp/web-dist`. [Web launcher](tools/web.ps1)
+rebuilds the Rust standard library with atomic support. Trunk serves the required
+cross-origin isolation headers. `python tools/web.py build` writes a
+distribution under `.agent/tmp/web-dist`. [Web launcher](tools/web.py)
 
 ## Developer Studio & M68000 Debugger
 

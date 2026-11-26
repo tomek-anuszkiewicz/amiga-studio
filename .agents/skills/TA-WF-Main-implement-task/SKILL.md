@@ -50,7 +50,7 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    `TA-test-runner`. Coordinate with the implementer to run each selected
    suite once on the same inputs. For a selected browser interaction test,
    have the runner use a distribution built on those inputs. Include
-   `./tools/web.ps1 build` in the assignment if the runner needs to build it.
+   `python tools/web.py build` in the assignment if the runner needs to build it.
    Run the interaction test to establish the browser outcome. For whole
    ordinary Rust packages or a planned workspace run, use
    `python tools/verification/verify.py test coverage crate <name>` or

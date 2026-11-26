@@ -93,9 +93,10 @@ profile runs the same group after its other phases.
 python tools/verification/verify.py test fps
 ```
 
-The verifier builds release targets and runs the cases serially. It uses Python
-with Playwright and starts `pwsh` to run the browser build, which needs Trunk and
-the nightly Rust toolchain. Playwright's Chromium is the default.
+The verifier builds release targets and runs the cases serially. It uses
+Playwright and runs `tools/web.py build` with the verifier's Python interpreter.
+The browser build needs Trunk and the nightly Rust toolchain. Playwright's
+Chromium is the default.
 [Browser build setup](../../README.md#web-browser)
 To select a local Chromium, Chrome or Edge, set `AMIGA_FPS_BROWSER_EXECUTABLE`.
 
@@ -153,6 +154,11 @@ settings from the result. Game compatibility includes the completed-field
 metric and 4× speed, the boot mode and the ADF SHA-256 digest. Earlier Game
 references recorded the ROM digest and monitor refresh rate. Current reports
 and references omit both values. Comparison ignores those historical fields.
+
+Browser compatibility includes the SHA-256 digest of the launcher used to
+build the module. A different launcher digest leaves measured browser rows
+unverified against the approved reference.
+
 The unrounded median passes from
 `reference_fps × (1 − tolerance)`
 through `reference_fps × (1 + tolerance)`, including both endpoints.

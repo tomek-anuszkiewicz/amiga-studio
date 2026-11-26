@@ -27,6 +27,7 @@ KICKSTART_ROM = Path("tests/kickstarts/kickstart-1.3.rom")
 ROM_SIZE = 256 * 1024
 REFERENCE = REPO_ROOT / "benchmarks/mixed_scene_fps_reference.json"
 TEMP_ROOT = REPO_ROOT / ".agent/tmp/mixed-scene-fps"
+WEB_LAUNCHER = Path("tools/web.py")
 SCHEMA = 2
 SERIES = 3
 WARMUP = 32
@@ -153,7 +154,7 @@ def build_settings(wasm=False):
                                       if key.startswith("CARGO_PROFILE_RELEASE_")}}
     if wasm:
         settings.update(trunk=command(["trunk", "--version"], timeout=30).strip(),
-                        web_pipeline_sha256=sha256(REPO_ROOT / "tools/web.ps1"),
+                        web_pipeline_sha256=sha256(REPO_ROOT / WEB_LAUNCHER),
                         target="wasm32-unknown-unknown", shared_memory=True)
     else:
         settings["rustflags"] = {key: os.environ[key] for key in (
@@ -183,7 +184,7 @@ def web_build(dist, *, machine_loop=False):
         env.update(TRUNK_CONFIG=str(config), TRUNK_BUILD_EXAMPLE="mixed_scene_wasm")
     else:
         env["TRUNK_BUILD_FEATURES"] = "game-fps-benchmark"
-    command(["pwsh", "-NoProfile", "-File", str(REPO_ROOT / "tools/web.ps1"), "build"],
+    command([sys.executable, str(REPO_ROOT / WEB_LAUNCHER), "build"],
             env=env, timeout=BUILD_TIMEOUT, windows_process_tree=True)
     module = dist / ("machine_loop_bg.wasm" if machine_loop else "gui_bg.wasm")
     return sha256(module)

@@ -1,6 +1,6 @@
 """Exercise manual WASM setup, file save/import and disk swaps in Chromium.
 
-Build with ./tools/web.ps1 build, then provide local ROM/ADF files and an
+Build with python tools/web.py build, then provide local ROM/ADF files and an
 installed Chromium executable. The test serves only the built distribution
 on loopback.
 File selection exercises the ordinary HTML input fallback and a simulated

@@ -18,7 +18,7 @@ GITHUB_RELEASES = "https://api.github.com/repos"
 DEVELOPER_SETUP = ".agents/references/developer-setup.md"
 RUSTUP_RELEASE = "https://static.rust-lang.org/rustup/release-stable.toml"
 NATIVE_RUST_SETUP = "tools/verification/README.md"
-BROWSER_RUST_SETUP = "tools/web.ps1 and developer setup"
+BROWSER_RUST_SETUP = "tools/web.py and developer setup"
 NEXTEST_BASELINE = (0, 9, 152)
 NEXTEST_BASELINE_SOURCE = "tools/verification/README.md at 0fa1472 (historical pin)"
 
@@ -210,7 +210,7 @@ def check_rust(area, probe, _tracked):
     if browser is not None and browser != native:
         check_rust_toolchain(area, probe, browser, native=False, browser=True)
     check_rustup(area, probe)
-    check_tool_release(area, probe, "Trunk", ["trunk", "--version"], "trunk-rs/trunk", "tools/web.ps1")
+    check_tool_release(area, probe, "Trunk", ["trunk", "--version"], "trunk-rs/trunk", "tools/web.py")
     check_tool_release(area, probe, "cargo-llvm-cov", ["cargo", "llvm-cov", "--version"],
                        "taiki-e/cargo-llvm-cov", "tools/verification/commands.py")
     nextest = check_tool_release(area, probe, "cargo-nextest", ["cargo", "nextest", "--version"],
@@ -264,14 +264,13 @@ def check_git(area, probe):
 
 
 def check_powershell(area, probe):
-    setup = "tools/web.ps1 and developer setup"
     if sys.platform == "win32":
         if shutil.which("powershell"):
             area.record("current", "Windows PowerShell availability")
         else:
-            area.incomplete("Windows PowerShell", setup, "powershell is unavailable")
+            area.incomplete("Windows PowerShell", DEVELOPER_SETUP, "powershell is unavailable")
     check_tool_release(area, probe, "PowerShell (pwsh)", ["pwsh", "-NoProfile", "-NonInteractive", "--version"],
-                       "PowerShell/PowerShell", setup)
+                       "PowerShell/PowerShell", DEVELOPER_SETUP)
 
 
 def graphify_pin(probe):
