@@ -192,7 +192,7 @@ impl MachineOwner {
                     let locator = locator.rsplit(['/', '\\']).next().unwrap_or(locator);
                     return disk.filename() == Some(locator);
                 }
-                if disk.file.is_some() || !disk.image.is_some_and(|image| image.name.is_none()) {
+                if disk.file.is_some() || disk.image.is_none_or(|image| image.name.is_some()) {
                     return false;
                 }
                 disk.drive == Some(drive)

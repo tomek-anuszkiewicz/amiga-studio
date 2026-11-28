@@ -5,7 +5,7 @@ use debugger::launch::{FloppyRecording, MAX_ADF_BYTES};
 use std::task::Poll;
 
 #[derive(Debug, Clone)]
-pub(super) struct BoundAdf {
+pub struct BoundAdf {
     pub file: DiskFile,
     pub writable: bool,
     #[cfg(not(target_arch = "wasm32"))]
@@ -33,13 +33,13 @@ impl BoundAdf {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct OpenedAdf {
+pub struct OpenedAdf {
     pub binding: BoundAdf,
     pub bytes: Vec<u8>,
 }
 
 #[derive(Debug, Default)]
-pub(super) struct DiskReads {
+pub struct DiskReads {
     #[cfg(target_arch = "wasm32")]
     completed: Vec<(DiskFile, Result<OpenedAdf, String>)>,
 }
@@ -81,11 +81,11 @@ impl DiskReads {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read_native_adf(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+pub fn read_native_adf(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     native::adf_bytes(std::fs::File::open(path)?)
 }
 
-pub(super) fn commit(
+pub fn commit(
     binding: &mut BoundAdf,
     recording: &FloppyRecording,
 ) -> Poll<Result<Vec<u8>, String>> {

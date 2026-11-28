@@ -11,7 +11,7 @@ const HEADER_BYTES: usize = 12;
 const DESCRIPTOR_BYTES: usize = 12;
 const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 // WinUAE treats tracks over 20,000 bytes as high density.
-pub(super) const MAX_DD_BYTES: usize = 20_000;
+pub const MAX_DD_BYTES: usize = 20_000;
 const MAX_DD_BITS: u32 = (MAX_DD_BYTES * 8) as u32;
 
 struct Entry {

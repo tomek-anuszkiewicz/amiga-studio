@@ -72,21 +72,17 @@ fn managed_paths(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 }
 
 fn managed_name(name: &str) -> bool {
-    !name.is_empty()
-        && !matches!(name, "." | "..")
-        && !name.contains(['/', '\\', ':', '\0'])
-        && !(name.starts_with(".kickstart-") && name.ends_with(".pending"))
+    !(name.is_empty()
+        || matches!(name, "." | "..")
+        || name.contains(['/', '\\', ':', '\0'])
+        || (name.starts_with(".kickstart-") && name.ends_with(".pending")))
 }
 
-pub(crate) fn entries(root: &Path) -> Result<Vec<Entry>, String> {
+pub fn entries(root: &Path) -> Result<Vec<Entry>, String> {
     Inventory::read(root).map(Inventory::into_entries)
 }
 
-pub(crate) fn load(
-    root: &Path,
-    reference: &str,
-    allow_unregistered: bool,
-) -> Result<SourceImage, String> {
+pub fn load(root: &Path, reference: &str, allow_unregistered: bool) -> Result<SourceImage, String> {
     let inventory = Inventory::read(root)?;
     if let Some(record) = inventory.find(reference) {
         let path = rom_path(root, &record.reference)?;

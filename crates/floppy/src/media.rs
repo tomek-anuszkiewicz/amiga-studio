@@ -4,9 +4,9 @@ use crate::{FloppyDrive, SECTORS_PER_TRACK, SECTOR_DATA_BYTES};
 use serde::{Deserialize, Serialize};
 
 /// 500,000 raw MFM cells/s at 300 RPM: 100,000 cells per revolution.
-pub(super) const RAW_CELL_HZ: u32 = 500_000;
+pub const RAW_CELL_HZ: u32 = 500_000;
 const TRACK_BYTES: usize = 12_500;
-pub(super) const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
+pub const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
 const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 const BIT_BYTE_MSB: u8 = 0x80;
 const INDEX_CELLS: u32 = 2_000;
@@ -94,7 +94,7 @@ enum SnapshotFormat {
 
 /// Reusable storage for the exact track at closure, independent of subsequent writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TrackSnapshot {
+pub struct TrackSnapshot {
     format: SnapshotFormat,
     words: Box<[u16]>,
 }
@@ -302,12 +302,12 @@ impl Track {
 
 // Both configured clock frequencies are divisible by five. Integrating one
 // nominal CCK therefore visits each of these angular samples once per turn.
-pub(super) fn angular_tick(rotation_bit: u32, phase: u32, clock_hz: u32) -> u32 {
+pub fn angular_tick(rotation_bit: u32, phase: u32, clock_hz: u32) -> u32 {
     ((u64::from(rotation_bit) * u64::from(clock_hz) + u64::from(phase)) / u64::from(RAW_CELL_HZ))
         as u32
 }
 
-pub(super) fn cell_at_tick(tick: u32, clock_hz: u32) -> (u32, u32) {
+pub fn cell_at_tick(tick: u32, clock_hz: u32) -> (u32, u32) {
     let angle = u64::from(tick) * u64::from(RAW_CELL_HZ);
     (
         (angle / u64::from(clock_hz)) as u32,
@@ -339,7 +339,7 @@ pub fn encode_disk(data: &[u8]) -> Vec<Track> {
         .collect()
 }
 
-pub(super) fn encode_sector_bytes(track: u8, source: &[u8]) -> Vec<u8> {
+pub fn encode_sector_bytes(track: u8, source: &[u8]) -> Vec<u8> {
     let mut destination = vec![crate::mfm::MFM_GAP_BYTE; TRACK_BYTES];
     for (sector, payload) in source.chunks_exact(SECTOR_DATA_BYTES).enumerate() {
         let mut bytes = [0; SECTOR_DATA_BYTES];

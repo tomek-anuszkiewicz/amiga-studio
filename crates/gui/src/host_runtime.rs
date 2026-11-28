@@ -605,8 +605,12 @@ impl WorkerLoop {
                     }
                 }
                 mailboxes.status = status;
-                mailboxes.disk_write_errors =
-                    std::array::from_fn(|drive| owner.disk_write_error(drive));
+                for (drive, slot) in mailboxes.disk_write_errors.iter_mut().enumerate() {
+                    let error = owner.disk_write_error(drive);
+                    if slot.as_deref() != error {
+                        *slot = error.map(Arc::from);
+                    }
+                }
             }
             Err(TryLockError::WouldBlock) => contended = true,
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),

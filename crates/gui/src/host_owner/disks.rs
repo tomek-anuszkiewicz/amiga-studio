@@ -9,7 +9,6 @@ use config::FLOPPY_DRIVE_COUNT;
 use debugger::launch::{self, FloppyRecording};
 use debugger::{DebuggerSession, SaveAssociation, SourceImage};
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::task::Poll;
 
 mod restore;
@@ -29,7 +28,7 @@ pub(super) struct PlayerDisks {
 #[derive(Debug)]
 struct PendingWrite {
     recordings: VecDeque<FloppyRecording>,
-    error: Option<Arc<str>>,
+    error: Option<String>,
 }
 
 type OpenDisk = (Option<SourceImage>, Option<BoundAdf>);
@@ -120,8 +119,8 @@ impl PlayerDisks {
                 .is_some_and(|file| file.writable && self.duplicate(drive, file).is_some())
     }
 
-    pub fn error(&self, drive: usize) -> Option<&Arc<str>> {
-        self.pending[drive].as_ref()?.error.as_ref()
+    pub fn error(&self, drive: usize) -> Option<&str> {
+        self.pending[drive].as_ref()?.error.as_deref()
     }
 
     pub fn waiting_for_write(&self) -> bool {
@@ -171,8 +170,8 @@ impl MachineOwner {
         }
     }
 
-    pub(crate) fn disk_write_error(&self, drive: usize) -> Option<Arc<str>> {
-        self.disks.error(drive).cloned()
+    pub(crate) fn disk_write_error(&self, drive: usize) -> Option<&str> {
+        self.disks.error(drive)
     }
 
     pub(super) fn collect_disk_writes(&mut self) {
@@ -224,8 +223,7 @@ impl MachineOwner {
                             .as_ref()
                             .and_then(|source| source.name.as_deref())
                             .map_or_else(|| binding.name(), str::to_owned);
-                        let message = format!("Could not update DF{drive} ({name}): {error}");
-                        write.error = Some(Arc::from(message));
+                        write.error = Some(format!("Could not update DF{drive} ({name}): {error}"));
                         self.refresh_disk_protection();
                         self.revision = self.revision.wrapping_add(1);
                     }

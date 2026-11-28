@@ -128,7 +128,7 @@ struct ClosedRecording {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) enum Recording {
+pub enum Recording {
     #[default]
     Disabled,
     Prepared(Box<FloppyRecordingProgress>),
@@ -145,7 +145,7 @@ impl Recording {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct RecordingObserver {
+pub struct RecordingObserver {
     active: [OpenRecording; FLOPPY_DRIVE_COUNT],
     closed: [ClosedRecording; COMPLETED_GATES],
     closed_count: usize,
