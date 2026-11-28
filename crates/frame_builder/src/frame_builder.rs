@@ -35,6 +35,11 @@ const NTSC_FRAME_START_LINE: u16 = 21;
 pub const FRAME_BUFFER_CAPACITY: usize = MAX_FRAME_WIDTH * MAX_FRAME_HEIGHT;
 pub const BIT_HSTOP_EXTENSION: u16 = 0x100;
 
+/// Wraps initialized pixels for a host exchange slot.
+pub fn allocate_exchange_buffer(pixels: Vec<u32>) -> Arc<Box<[u32]>> {
+    Arc::new(pixels.into_boxed_slice())
+}
+
 const fn expand_rgb444(rgb: u16) -> u32 {
     let r = ((rgb >> BIT_RGB444_RED_SHIFT) & MASK_RGB444_COMPONENT) as u32;
     let g = ((rgb >> BIT_RGB444_GREEN_SHIFT) & MASK_RGB444_COMPONENT) as u32;
@@ -167,11 +172,6 @@ impl FrameBuilder {
             buffer: vec![OPAQUE_BLACK; FRAME_BUFFER_CAPACITY].into(),
             standard: VideoStandard::Pal,
         }
-    }
-
-    /// Allocates one reusable host image buffer at the fixed storage capacity.
-    pub fn new_buffer() -> Arc<Box<[u32]>> {
-        Arc::new(vec![OPAQUE_BLACK; FRAME_BUFFER_CAPACITY].into_boxed_slice())
     }
 
     /// Full allocation length, including rows outside the current visible image.

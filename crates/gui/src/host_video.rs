@@ -2,6 +2,7 @@
 //! The machine draws in one allocation. Two reusable exchange slots can hold
 //! a completed candidate, a published image or an image being converted.
 
+use debugger::allocate_exchange_buffer;
 use std::sync::{Arc, Mutex, TryLockError};
 
 /// The first interlaced field awaiting a consecutive complementary parity.
@@ -94,10 +95,12 @@ pub struct VideoExchange {
 
 impl VideoExchange {
     pub fn new(spare: Vec<u32>) -> Self {
-        let spare = spare.into_boxed_slice();
         Self {
             slots: Mutex::new(Slots {
-                pixels: [Arc::new(spare.clone()), Arc::new(spare)],
+                pixels: [
+                    allocate_exchange_buffer(spare.clone()),
+                    allocate_exchange_buffer(spare),
+                ],
                 contents: [None; 2],
                 ready: None,
                 candidate: None,

@@ -1,4 +1,6 @@
-use frame_builder::{FrameBuilder, MAX_FRAME_HEIGHT, MAX_FRAME_WIDTH, OPAQUE_BLACK};
+use frame_builder::{
+    allocate_exchange_buffer, FrameBuilder, MAX_FRAME_HEIGHT, MAX_FRAME_WIDTH, OPAQUE_BLACK,
+};
 use std::sync::Arc;
 
 #[test]
@@ -10,7 +12,8 @@ fn exchange_moves_the_allocation_and_preserves_progressive_partial_output() {
     frame.frame_buffer_mut()[MAX_FRAME_WIDTH - 1] = 0xff11_2233;
     let original = frame.clone();
     let published_address = frame.frame_buffer().as_ptr();
-    let mut published = FrameBuilder::new_buffer();
+    let mut published =
+        allocate_exchange_buffer(vec![OPAQUE_BLACK; MAX_FRAME_WIDTH * MAX_FRAME_HEIGHT]);
     let next_address = published.as_ptr();
 
     assert!(frame.exchange_buffer(&mut published, false));
@@ -34,7 +37,8 @@ fn exchange_moves_the_allocation_and_preserves_progressive_partial_output() {
 #[test]
 fn alternating_exchange_keeps_the_latest_opposite_interlaced_field() {
     let mut frame = FrameBuilder::new();
-    let mut published = FrameBuilder::new_buffer();
+    let mut published =
+        allocate_exchange_buffer(vec![OPAQUE_BLACK; MAX_FRAME_WIDTH * MAX_FRAME_HEIGHT]);
     frame.set_field_mode(true, false);
     frame.write_pixel_pair(0, 0, [0xffff_0000; 2]);
     frame.write_pixel_pair(0, 2, [0xff88_0000; 2]);

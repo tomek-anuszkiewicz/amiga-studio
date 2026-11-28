@@ -2,6 +2,7 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use config::{A500Config, A500Preset, VideoStandard};
+use machine_loop::denise::frame_builder::{allocate_exchange_buffer, OPAQUE_BLACK};
 use machine_loop::floppy::FloppyDisk;
 use machine_loop::{A500Machine, A500State};
 use save_state::{MediaSources, SaveAssociation, SaveState, SaveStateError, SourceImage};
@@ -132,15 +133,13 @@ fn canonical_bytes(value: &Value, expected: &[u8], field: &str) {
 
 #[test]
 fn snapshot_after_video_handoff_keeps_the_current_partial_image_and_continuation() {
-    use machine_loop::denise::frame_builder::FrameBuilder;
-
     let mut machine = A500Machine::new(A500Config::default());
     let frame = &mut machine.denise.frame_builder;
     frame.set_field_mode(true, false);
     frame.write_pixel_pair(0, 0, [0xffff_0000; 2]);
     frame.write_pixel_pair(0, 2, [0xff88_0000; 2]);
     frame.finish_field(2);
-    let mut published = FrameBuilder::new_buffer();
+    let mut published = allocate_exchange_buffer(vec![OPAQUE_BLACK; frame.storage_len()]);
     assert!(frame.exchange_buffer(&mut published, false));
     frame.set_field_mode(true, true);
     frame.write_pixel_pair(0, 1, [0xff00_00ff; 2]);
@@ -655,7 +654,7 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
         *frame = frame.clone().map_storage(|_| pixels.clone().into());
         // Initialize a reused spare with different unused NTSC bytes. Capturing
         // midway through the following row must preserve both ends of storage.
-        let mut spare = machine_loop::denise::frame_builder::FrameBuilder::new_buffer();
+        let mut spare = allocate_exchange_buffer(vec![OPAQUE_BLACK; pixels.len()]);
         assert!(frame.exchange_buffer(&mut spare, false));
         frame.write_pixel_pair(0, 0, [0xff10_2030; 2]);
         pixels[..2].fill(0xff10_2030);

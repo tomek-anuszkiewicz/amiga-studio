@@ -23,6 +23,7 @@ pub use disassembler::{
     format_movem_reg_list, Disassembly,
 };
 pub use loader::{inject_binary, DEFAULT_TARGET_ADDRESS};
+pub use machine_loop::denise::frame_builder::allocate_exchange_buffer;
 pub use machine_loop::A500State;
 pub use save_state::{
     ManualProgress, MediaSources, SaveAssociation, SaveState, SaveStateError, SaveStateHeader,
