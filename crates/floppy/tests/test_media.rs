@@ -77,37 +77,6 @@ fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
 }
 
 #[test]
-fn ordinary_adf_length_does_not_admit_either_extended_format() {
-    let mut controller = FloppyController::default();
-    let drive = &mut controller.drives[0];
-    let ordinary = vec![0x39; FORMATTED_DISK_BYTES];
-    assert!(drive.insert_disk(&ordinary));
-    let mounted = drive.clone();
-
-    // One raw track with 16 meaningful bits. The track allocation's padding
-    // makes the container exactly as long as an ordinary double-density ADF.
-    let mut extended = vec![0; FORMATTED_DISK_BYTES];
-    extended[..12].copy_from_slice(b"UAE-1ADF\0\0\0\x01");
-    extended[15] = 1;
-    extended[16..20].copy_from_slice(&((FORMATTED_DISK_BYTES - 24) as u32).to_be_bytes());
-    extended[23] = 16;
-    extended[24..26].copy_from_slice(&[0x92, 0x49]);
-    for signature in [b"UAE-1ADF", b"UAE--ADF"] {
-        extended[..8].copy_from_slice(signature);
-        assert_eq!(
-            floppy::validate_adf(&extended),
-            Err("Unsupported Extended ADF format".into()),
-            "{signature:?}"
-        );
-        assert!(!drive.insert_disk(&extended));
-        assert!(
-            *drive == mounted,
-            "Rejected insertion changed the mounted disk"
-        );
-    }
-}
-
-#[test]
 fn independent_zero_sector_decodes_and_rejects_corrupt_checksums() {
     // Literal AmigaDOS sector: zero payload, FF00000B header, masked header XOR 4.
     // This fixture never calls the encoder being checked.
@@ -426,8 +395,21 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     let standard = config::VideoStandard::Pal;
     let lap = standard.color_clock_hz() / 5;
     let normal = |value| vec![value; FORMATTED_DISK_BYTES];
-    let old = [normal(0), normal(0x55), normal(0x22)];
-    let current = [normal(0xee), normal(0xaa), normal(0x44)];
+    let raw = |value| {
+        // Two non-byte-aligned surfaces. Unused low bits and allocation padding are defined.
+        let mut bytes = b"UAE-1ADF".to_vec();
+        bytes.extend([0, 0, 0, 2]);
+        for _ in 0..2 {
+            bytes.extend([0, 0, 0, 1]);
+            bytes.extend(12_604u32.to_be_bytes());
+            bytes.extend(100_806u32.to_be_bytes());
+        }
+        bytes.resize(36 + 12_604, value);
+        bytes.resize(36 + 2 * 12_604, 0x36);
+        bytes
+    };
+    let old = [normal(0), raw(0x55), raw(0x22)];
+    let current = [normal(0xee), raw(0xaa), raw(0x44)];
     let mut writing = FloppyController::new(standard);
     writing.set_connections([true, true, true, false]).unwrap();
     for (drive, bytes) in writing.drives.iter_mut().zip(&old) {
@@ -498,14 +480,11 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     );
     let records = restored.take_floppy_recordings();
     assert_eq!(records.iter().map(|r| r.drive).collect::<Vec<_>>(), [0, 1]);
-    // The pulse script changes the emulated tracks without writing valid sectors.
-    // Applying the two ordinary ADF recordings must leave their source files intact.
-    for (record, bytes) in records.iter().zip(&current) {
-        assert!(record.sectors.is_empty());
-        let mut published = bytes.clone();
-        record.apply_to(&mut published).unwrap();
-        assert_eq!(&published, bytes);
-    }
+    assert!(records[1].raw.is_some());
+    let mut published = current[1].clone();
+    records[1].apply_to(&mut published).unwrap();
+    assert!(published != current[1]);
+    assert_eq!(&published[36 + 12_604..], &current[1][36 + 12_604..]);
     assert!(restored.take_floppy_recordings().is_empty());
 
     // Installing state without explicit progress drops the previous run's queue.

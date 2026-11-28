@@ -20,8 +20,10 @@ milestone or remove an unfinished requirement implicitly.
    [verification command contract](../../../tools/verification/README.md#completion-verification).
    Verify first scans every Cargo workspace package for candidate unused public
    functions. After the scan passes, it runs full SingleStepTests and, on
-   Windows, the Workbench copy and X-Copy DOSCOPY with Verify cases. Confirm
-   their [desktop fixtures](../../../tests/apps/README.md) on Windows. Wait for
+   Windows, the Workbench copy, X-Copy DOSCOPY with Verify and exact Vigilante
+   regression in that order. Confirm the
+   [floppy fixtures](../../../tests/apps/README.md), including the approved
+   Vigilante baseline, on Windows. Wait for
    Verify to exit, check its status and inspect the reports. If any required
    check fails, is interrupted or cannot run, leave the roadmap and diary in
    place and report what happened. For each candidate, report the package, function, source

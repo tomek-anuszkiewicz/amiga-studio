@@ -8,7 +8,7 @@ in **Filter games** to find it, and clear the field to show all games again.
 To start standalone disks, choose **Manual setup**. The browser opens there.
 Add a 256 KiB image with **Add Kickstart** in **Configurations**. In Manual
 setup, choose a named configuration and an available Kickstart. Select any
-standard 880 KiB disk images, then choose **Start**. You can leave drives empty.
+standard 880 KiB or single-revolution UAE-1ADF disk images, then choose **Start**. You can leave drives empty.
 
 Each configuration combines one of the three supported memory presets with a
 PAL/NTSC setting, ROM, attached drives and input mappings. DF0 is always attached.
@@ -186,8 +186,9 @@ designation still points to that missing file. Choose **Import state** or
 **Export state** in the game controls to work with a snapshot file directly.
 
 Each disk starts with **Read only** checked. To let an Amiga program save to a
-mounted ADF, clear that drive's checkbox in the player panel. A completed
-recording updates valid sectors. Manual play updates
+mounted ADF, clear that drive's checkbox in the player panel. On a standard ADF, a completed
+recording updates valid sectors. On an Extended ADF, it updates raw track bits,
+including custom formats used by games and disk copiers. Manual play updates
 the selected ADF, and library play updates the game's copy. The browser
 requires permission to write the selected file. ADFs read directly from an
 archive remain protected.

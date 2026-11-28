@@ -20,12 +20,23 @@ pub struct RecordedSector {
 pub struct FloppyRecording {
     pub drive: usize,
     pub sectors: Vec<RecordedSector>,
+    pub raw: Option<RawTrackRecording>,
 }
 
 impl FloppyRecording {
     pub fn is_empty(&self) -> bool {
-        self.sectors.is_empty()
+        self.sectors.is_empty() && self.raw.is_none()
     }
+}
+
+/// Which bits of a particular Extended ADF track the recording may replace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawTrackRecording {
+    pub(super) surface: u8,
+    pub(super) bits: u32,
+    pub(super) mask: Vec<u8>,
+    pub(super) values: Vec<u8>,
+    pub(super) conflicting_bit: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,7 +87,7 @@ impl OpenRecording {
         for offset in 0..self.count {
             let tick = (self.first_tick + offset) % lap;
             let (cell, phase) = cell_at_tick(tick, clock_hz);
-            let source = track.transition(cell, phase);
+            let source = track.transition(cell, phase, clock_hz);
             let shift = (offset % 4) * 2;
             let byte = &mut self.samples[(offset / 4) as usize];
             *byte = (*byte & !(1 << shift)) | (u8::from(source) << shift);
@@ -326,15 +337,70 @@ fn sectors_on_track(track: &Track, surface: u8, clock_hz: u32) -> Vec<SectorOnTr
 }
 
 impl ClosedRecording {
+    fn project_raw(&self, bits: u32) -> Option<RawTrackRecording> {
+        let bytes = bits.div_ceil(8) as usize;
+        let mut mask = vec![0; bytes];
+        let mut before = vec![0; bytes];
+        let mut after = vec![0; bytes];
+        let mut collisions = vec![0; bytes];
+        let lap = self.clock_hz / 5;
+        // Each pulse belongs to the nearest trailing boundary of a raw bit.
+        // Also read the unvisited samples in the bins at either end of the gate.
+        let margin = lap.div_ceil(bits);
+        let start = (self.open.first_tick + lap - margin) % lap;
+        for distance in 0..lap.min(self.open.count + 2 * margin) {
+            let tick = (start + distance) % lap;
+            let boundary =
+                (u64::from(tick) * u64::from(bits) + u64::from(lap / 2)) / u64::from(lap);
+            let bit = (boundary as u32 + bits - 1) % bits;
+            let byte = (bit / 8) as usize;
+            let flag = 0x80 >> (bit % 8);
+            let offset = self.open.offset(tick, lap);
+            let (old, new) = if offset < self.open.count {
+                mask[byte] |= flag;
+                self.open.sample(offset)
+            } else {
+                let (cell, phase) = cell_at_tick(tick, self.clock_hz);
+                let pulse = self.after.transition(cell, phase, self.clock_hz);
+                (pulse, pulse)
+            };
+            if old {
+                before[byte] |= flag;
+            }
+            if new {
+                collisions[byte] |= after[byte] & flag;
+                after[byte] |= flag;
+            }
+        }
+        let conflicting_bit = collisions.iter().zip(&mask).enumerate().find_map(
+            |(index, (&duplicates, &touched))| {
+                let both: u8 = duplicates & touched;
+                (both != 0).then(|| index as u32 * 8 + both.leading_zeros())
+            },
+        );
+        (conflicting_bit.is_some() || before != after).then_some(RawTrackRecording {
+            conflicting_bit,
+            surface: self.open.surface as u8,
+            bits,
+            mask,
+            values: after,
+        })
+    }
+
     fn decode(self) -> FloppyRecording {
         let mut result = FloppyRecording {
             drive: self.drive,
             sectors: Vec::new(),
+            raw: None,
         };
         if !(0..self.open.count).any(|offset| {
             let (before, after) = self.open.sample(offset);
             before != after
         }) {
+            return result;
+        }
+        if let Some(bits) = self.after.extended_bit_count() {
+            result.raw = self.project_raw(bits);
             return result;
         }
         let after = self.after;

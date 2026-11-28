@@ -6,5 +6,9 @@
   "tests/apps/x-copy-1.2-19881001.adf": {
     "bytes": 901120,
     "sha256": "6e4365683bf9155dc338482692271d63a087fa0608870859793237cec17a86b3"
+  },
+  "tests/apps/vigilante.adf": {
+    "bytes": 1994992,
+    "sha256": "628f730c627d550f5a0e56fd1cd3dde8ddd619d1006e11a268071b6bcdc330fe"
   }
 }

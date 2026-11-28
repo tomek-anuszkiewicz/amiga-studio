@@ -121,9 +121,15 @@ Attachments persist in snapshots and through reset.
 
 ## Autonomous ADF reads and continuation
 
-Insertion validates the disk before replacing the mounted medium. A standard
-DD ADF supplies 901,120 sector bytes. The drive prepares surfaces 0 through
-159 before execution. Extended ADF signatures produce a format error.
+Insertion checks the image signature and validates the complete disk before
+replacing the mounted medium. An ordinary DD ADF supplies 901,120 sector bytes.
+A UAE-1ADF Extended ADF can mix normal sector tracks and single-revolution raw
+tracks. The data follows the entire descriptor table. Each allocation includes
+its padding. Raw bits run most significant bit first, up to the declared count.
+An empty raw entry represents an unformatted surface. The drive prepares its
+accessible surfaces before execution. Its head reaches surfaces 0 through 159.
+The older UAE--ADF signature and unsupported track representations produce an
+error. [Extended ADF format](https://github.com/dirkwhoffmann/vAmiga/issues/440)
 
 On a sector-backed track, each sector has four preamble bytes, two $4489 sync words, odd/even header and
 label data, masked XOR checksums and odd/even payload. Clock bits carry the
@@ -165,7 +171,10 @@ The initial head position is at the start of sector zero. Each crossing of
 that position starts an INDEX pulse. The aperture covers 2,000 of the
 100,000 cells, giving 4 ms low at full speed within the generic 1 to 8 ms
 interface range. INDEX and the recorded transitions follow the same
-angle during acceleration, coast and seeks. READ DATA pulses last one CCK.
+angle during acceleration, coast and seeks. A raw track distributes its declared
+bits evenly around the same turn. The trailing boundary of the last bit falls
+at INDEX and bit zero follows it. The unused low bits in a final partial byte
+have no angular positions. READ DATA pulses last one CCK.
 [Drive interface timing](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=84)
 
 A selected STEP acknowledges CHANGE when media is present, including at a
@@ -210,6 +219,17 @@ replace the file's data. A recording with no eligible sector payload changes
 leaves the ADF intact. The drive retains its mounted raw tracks, including
 labels and recording phases, until ejection. Reinsertion prepares
 tracks from the current ADF. [Player disk controls](Application/GUI.md)
+
+For an Extended ADF the host projects the recorded transitions onto the
+selected track's bit grid. Each pulse maps to the nearest trailing bit boundary,
+with an exact tie assigned to the later boundary. Two pulses in the same bit,
+including a pulse just outside the gate, cannot both fit. The host reports
+the track and bit and keeps the current file available for retry or discard.
+A populated raw entry keeps its length. A changed
+normal or unformatted entry uses the nominal 100,000-bit grid. Publication
+updates the recorded interval in the current file, extending the entry's
+allocation when necessary. Other entries keep their descriptors, contents and
+padding. A write with no representable change requires no publication.
 
 A full internal machine snapshot holds the raw tracks, including recorded
 pulse phases and gaps. A player load, including Manual Quick load, opens the

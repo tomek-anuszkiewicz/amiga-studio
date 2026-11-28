@@ -91,7 +91,7 @@ def run_verification(parser, args, started, archive=None):
                             if "tools/verification/run_singlestep.py" in command else overrides)
                            for name, command, overrides in commands])
                   for phase, commands in phases]
-    desktop_skip = "APP-01 Workbench and APP-02 X-Copy DOSCOPY with Verify run only on Windows."
+    desktop_skip = "The three desktop floppy cases run only on Windows."
     if args.plan:
         print("[PLAN] Preview only; no checks or tests will run.")
         if results_dir is not None:

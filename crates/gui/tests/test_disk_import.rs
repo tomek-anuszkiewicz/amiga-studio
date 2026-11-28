@@ -21,6 +21,16 @@ fn adf(fill: u8) -> Vec<u8> {
     vec![fill; ADF_BYTES]
 }
 
+fn extended_disk() -> Vec<u8> {
+    // Each single-revolution raw track allocates two bytes for sixteen bits.
+    let mut disk = b"UAE-1ADF\0\0\0\xa0".to_vec();
+    for _ in 0..160 {
+        disk.extend([0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 16]);
+    }
+    disk.extend([0x92, 0x49].repeat(160));
+    disk
+}
+
 fn source(root: &Path, filename: &str, bytes: &[u8]) -> PathBuf {
     let path = root.join(filename);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -52,8 +62,8 @@ fn draft(name: &str) -> GameDraft {
 fn repeat_during_and_after_create_keeps_one_disk() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
-    let path = source(root, "Original name.adf", &adf(0x42));
-    let renamed = source(root, "Different name.ADF", &adf(0x42));
+    let path = source(root, "Original name.adf", &extended_disk());
+    let renamed = source(root, "Different name.ADF", &extended_disk());
     let mut draft = draft("Repeated selection");
     assert!(draft.add_disks(std::slice::from_ref(&path)).is_empty());
     let choice = Some(StartupDisk::Pending(draft.imports()[0].key()));
@@ -88,7 +98,7 @@ fn repeat_during_and_after_create_keeps_one_disk() {
     );
     assert_eq!(
         fs::read(saved_again.game.directory.join("disks/Original name.adf")).unwrap(),
-        adf(0x42)
+        extended_disk()
     );
 }
 
@@ -420,7 +430,7 @@ fn manual_picker_requires_member_choice_and_cancel_retains_the_drive() {
         &zip(
             &[
                 ("One/First choice.adf", &adf(0x22)),
-                ("Two/Second choice.adf", &adf(0x33)),
+                ("Two/Second choice.adf", &extended_disk()),
             ],
             zip::CompressionMethod::Deflated,
         ),
@@ -459,6 +469,6 @@ fn manual_picker_requires_member_choice_and_cancel_retains_the_drive() {
     );
     assert_eq!(
         harness.state().player.setup_disks[1].bytes.as_deref(),
-        Some(adf(0x33).as_slice())
+        Some(extended_disk().as_slice())
     );
 }

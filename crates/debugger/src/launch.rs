@@ -4,7 +4,8 @@ use crate::DebuggerSession;
 use config::{A500Config, FLOPPY_DRIVE_COUNT};
 use machine_loop::floppy::FloppyDisk;
 pub use machine_loop::floppy::{
-    validate_adf, FloppyRecording, RecordedSector, SECTORS_PER_TRACK, SECTOR_DATA_BYTES,
+    validate_adf, FloppyRecording, RawTrackRecording, RecordedSector, MAX_ADF_BYTES,
+    SECTORS_PER_TRACK, SECTOR_DATA_BYTES,
 };
 use machine_loop::game_ports::{Joystick, Mouse, PortDevice};
 use save_state::SourceImage;

@@ -107,8 +107,8 @@ release builds with approved references. Engineers can run the same group alone
 with `test fps`. The operator supplies `tests/kickstarts/kickstart-1.3.rom` in
 the checkout. Before building or measuring any case, the runner reads the ROM
 and compares its size and SHA-256 with the tracked manifest. A missing,
-unreadable, wrong-size or wrong-checksum file fails the group. The desktop
-floppy application tests use the same check for their fixed ROM.
+unreadable, wrong-size or wrong-checksum file fails the group. The desktop and
+reference floppy application tests use the same check for their fixed ROM.
 [Kickstart manifest](../../../../tests/kickstarts/manifest.json)
 All four cases count completed emulated fields per host second. The native
 machine loop and browser worker run uncapped. The desktop and browser Game

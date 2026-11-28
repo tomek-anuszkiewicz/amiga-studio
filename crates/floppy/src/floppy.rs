@@ -10,9 +10,9 @@ mod media;
 pub use media::Track;
 mod recording;
 use recording::RecordingObserver;
-pub use recording::{FloppyRecording, FloppyRecordingProgress, RecordedSector};
+pub use recording::{FloppyRecording, FloppyRecordingProgress, RawTrackRecording, RecordedSector};
 mod image;
-pub use image::validate_adf;
+pub use image::{validate_adf, MAX_ADF_BYTES};
 
 use config::FLOPPY_DRIVE_COUNT;
 use serde::{Deserialize, Serialize};

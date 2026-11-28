@@ -43,12 +43,19 @@ PYTHON_GROUPS = (
 )
 FPS_GROUP = 'Mixed Scene FPS'
 FPS_COMMAND = [sys.executable, 'tools/verification/verify.py', '--_mixed-scene-fps']
-DESKTOP_CARGO = ['cargo', 'test', '--release', '--locked', '-p', 'gui',
-                 '--features', 'desktop-app-tests', '--test', 'test_desktop_floppy_apps',
-                 '--', '--ignored', '--nocapture', '--exact']
-DESKTOP_CASES = [('APP-01 Workbench', 'workbench'), ('APP-02 X-Copy DOSCOPY with Verify', 'xcopy_ndos')]
+DESKTOP_CASES = (
+    ('APP-01 Workbench', 'test_desktop_floppy_apps', 'workbench'),
+    ('APP-02 X-Copy DOSCOPY with Verify', 'test_desktop_floppy_apps', 'xcopy_ndos'),
+    ('EXT-06 Vigilante', 'test_vigilante', 'vigilante'),
+)
 STANDARD_TARGETS = ('test_benchmark_workloads', 'test_singlestep_mutations',
                     'test_singlestep_overrides', 'test_transactions')
+
+
+def desktop_command(target, case):
+    return ['cargo', 'test', '--release', '--locked', '-p', 'gui',
+            '--features', 'desktop-app-tests', '--test', target,
+            '--', '--ignored', '--nocapture', '--exact', case]
 
 
 def commit_inventory():
@@ -253,7 +260,8 @@ class SelectionTests(unittest.TestCase):
                          {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}),
                     ]
                     if host == 'win32':
-                        expected.extend((name, [*DESKTOP_CARGO, case], {}) for name, case in DESKTOP_CASES)
+                        expected.extend((name, desktop_command(target, case), {})
+                                        for name, target, case in DESKTOP_CASES)
                     for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md']):
                         self.assertEqual(selected(profile, changes), expected)
 
@@ -265,7 +273,10 @@ class SelectionTests(unittest.TestCase):
                     commands = selected(profile)
                     self.assertTrue(commands)
                     for _, command, _ in commands:
-                        self.assertNotIn('test_desktop_floppy_apps', command)
+                        for _, target, case in DESKTOP_CASES:
+                            self.assertNotIn(target, command)
+                            self.assertNotIn(case, command)
+                        self.assertNotIn('vigilante_capture', command)
                         self.assertNotIn('desktop-app-tests', command)
                         self.assertNotIn('--ignored', command)
 
@@ -594,15 +605,18 @@ class ExecutionTests(unittest.TestCase):
                     sys.executable, 'tools/verification/unused_public_workspace.py', '--results-dir', str(results),
                 ]), plan)
                 if host == 'win32':
-                    self.assertEqual(plan.count('cargo test --release'), 2)
-                    for name, case in DESKTOP_CASES:
-                        self.assertGreater(plan.index(name), plan.index(singlestep))
-                        self.assertEqual(plan.count(subprocess.list2cmdline([*DESKTOP_CARGO, case])), 1)
+                    self.assertEqual(plan.count('cargo test --release'), len(DESKTOP_CASES))
+                    previous = plan.index(singlestep)
+                    for name, target, case in DESKTOP_CASES:
+                        self.assertGreater(plan.index(name), previous)
+                        previous = plan.index(name)
+                        self.assertEqual(plan.count(subprocess.list2cmdline(desktop_command(target, case))), 1)
                     self.assertNotIn('xcopy_scene', plan)
                     self.assertNotIn('xcopy_nibble', plan)
                     self.assertNotIn('desktop_child', plan)
+                    self.assertNotIn('vigilante_capture', plan)
                 else:
-                    self.assertIn('APP-01 Workbench and APP-02 X-Copy DOSCOPY with Verify run only on Windows.', plan)
+                    self.assertIn('The three desktop floppy cases run only on Windows.', plan)
                     self.assertNotIn('cargo test', plan)
 
     def test_failed_milestone_scan_prevents_singlestep_and_windows_cases(self):
@@ -613,7 +627,7 @@ class ExecutionTests(unittest.TestCase):
         execute.assert_called_once()
         self.assertIn('tools/verification/unused_public_workspace.py', execute.call_args.args[0])
         report = self.read_diagnostic_report(output.getvalue())
-        for name in ('Full SingleStepTests', *(name for name, _ in DESKTOP_CASES)):
+        for name in ('Full SingleStepTests', *(name for name, _, _ in DESKTOP_CASES)):
             self.assertRegex(report, rf'\| {re.escape(name)} \| .* \| missing \|')
 
     def test_milestone_reports_desktop_outcomes_and_runs_independent_cases(self):
@@ -623,6 +637,9 @@ class ExecutionTests(unittest.TestCase):
             ('workbench', 'Missing amitools==0.9.1', True),
             ('workbench', 'thread panicked: expected Workbench copy output', False),
             ('workbench', '--exact selected 0 tests; expected one.', False),
+            ('vigilante', 'Vigilante reference fixture reference/manifest.json: file not found', False),
+            ('vigilante', 'DMA record 1: expected read 0, $001000 = $4489. Got read 0, $001000 = $0000.', False),
+            ('vigilante', '--exact selected 0 tests; expected one.', False),
             (None, None, False),
         )
         native = verify.execute_command
@@ -641,16 +658,25 @@ class ExecutionTests(unittest.TestCase):
                         process.stdout = ['running 0 tests\n']
                         process.wait.return_value = 0
                     else:
-                        process.stdout = ['running 1 test\n', f'[INFO] Evidence directory: {case}-evidence\n']
+                        process.stdout = ['running 1 test\n']
+                        if case == 'vigilante':
+                            if case != failed or not issue.startswith('Vigilante reference fixture'):
+                                process.stdout += ['[INFO] Vigilante evidence directory: vigilante-evidence\n',
+                                                   '[INFO] EXT-06 native cold boot elapsed 2.00s\n']
+                        else:
+                            process.stdout += [f'[INFO] Evidence directory: {case}-evidence\n']
                         if case == failed:
                             if fixture_failure:
                                 process.stdout += [f'FAILED. Fixture preparation failed for {case}. '
                                                    f'Guest checks did not run. {issue}\n']
+                            elif case == 'vigilante':
+                                process.stdout += [f"thread 'vigilante' panicked at test_vigilante.rs:\n{issue}\n"]
                             else:
                                 process.stdout += [f'{issue}\n']
                             process.wait.return_value = 101
                         else:
-                            process.stdout += [f'[INFO] Desktop floppy case {case} passed after 2.00s\n']
+                            if case != 'vigilante':
+                                process.stdout += [f'[INFO] Desktop floppy case {case} passed after 2.00s\n']
                             process.wait.return_value = 0
                     with patch.object(execution.subprocess, 'Popen', return_value=process):
                         return native(command, overrides, **options)
@@ -661,17 +687,27 @@ class ExecutionTests(unittest.TestCase):
                       contextlib.redirect_stdout(io.StringIO()) as output):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
                 self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
-                                 [[*DESKTOP_CARGO, case] for _, case in DESKTOP_CASES])
+                                 [desktop_command(target, case) for _, target, case in DESKTOP_CASES])
                 text = output.getvalue()
                 report = self.read_diagnostic_report(text)
-                for name, case in DESKTOP_CASES:
+                for name, _, case in DESKTOP_CASES:
                     self.assertIn(f"[{'FAIL' if case == failed else 'PASS'}] {name} (", text)
                     self.assertRegex(report, rf"\| {re.escape(name)} \| .* \| "
                                              rf"{'failed' if case == failed else 'executed'} \| \d+\.\d{{3}} \|")
-                    if case != failed:
+                    if case == 'vigilante':
+                        booted = case != failed or issue.startswith('DMA record')
+                        self.assertEqual('Vigilante evidence directory: vigilante-evidence' in text, booted)
+                        self.assertEqual('EXT-06 native cold boot elapsed 2.00s' in text, booted)
+                    elif case != failed:
                         self.assertIn(f'Evidence directory: {case}-evidence', text)
                         self.assertIn(f'Desktop floppy case {case} passed after 2.00s', text)
-                if issue:
+                if failed == 'vigilante' and not issue.startswith('--exact'):
+                    logs = (self.root / result / 'verify').glob('cargo-*.log')
+                    vigilante_logs = [log for log in (path.read_text(encoding='utf-8') for path in logs)
+                                      if '--exact vigilante\n' in log]
+                    self.assertEqual(len(vigilante_logs), 1)
+                    self.assertIn(issue, vigilante_logs[0])
+                elif issue:
                     self.assertIn(issue, text)
                 self.assertEqual('Guest checks did not run.' in text, fixture_failure)
 

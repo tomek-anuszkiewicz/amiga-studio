@@ -115,7 +115,8 @@ Cancel keeps that directory. If it is unavailable, the picker uses an existing
 parent or the system default.
 
 The host reads regular ADF members of archives and preserves their basenames.
-The floppy codec accepts standard 880 KiB sector images. The host reports
+The floppy codec checks each image for the UAE-1ADF signature and validates its
+single-revolution DD track table or the standard 880 KiB sector layout. The host reports
 unusable inputs while keeping valid disks in the draft. Identical image bytes
 are already added when a pending or stored disk in the same game has them.
 Different images with a conflicting destination filename require the player
@@ -243,7 +244,9 @@ while protected. A file opened for guest writing can be mounted in only one
 drive. The player reports a conflicting mount or change to write protection
 and keeps the existing assignments and settings.
 
-The host publishes valid recorded sectors. It applies each recording in order to the current authorized
+For a standard ADF, the host publishes valid recorded sectors. For Extended
+ADF, it publishes the recorded span as raw track bits, including custom sync
+patterns. The host applies each recording in order to the current authorized
 file, preserving unrelated tracks and edits outside the recording. The host
 finishes pending file updates before a change to protection or media, a
 launch, reset or restore can replace the binding. If an update fails, the

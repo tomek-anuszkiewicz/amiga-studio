@@ -75,12 +75,24 @@ pub struct Track(TrackEncoding);
 enum TrackEncoding {
     Encoded(Vec<TrackBlock>),
     Recorded(Vec<TrackBlock>),
+    ExtendedNominal(Vec<TrackBlock>),
+    ExtendedRaw {
+        bits: u32,
+        data: Vec<u8>,
+        // Two bits per magnetic sample: zero uses the original raw bitstream.
+        overrides: Vec<u16>,
+    },
 }
 
 impl Track {
     /// Angular positions with a magnetic transition in this nominal cell.
     pub(super) fn samples(&self, cell: usize) -> u8 {
-        let (TrackEncoding::Encoded(blocks) | TrackEncoding::Recorded(blocks)) = &self.0;
+        let blocks = match &self.0 {
+            TrackEncoding::Encoded(blocks)
+            | TrackEncoding::Recorded(blocks)
+            | TrackEncoding::ExtendedNominal(blocks) => blocks,
+            TrackEncoding::ExtendedRaw { .. } => return 0,
+        };
         let byte = cell / 8;
         match blocks.get(byte / BLOCK_BYTES) {
             Some(TrackBlock::Encoded(bytes)) => {
@@ -91,10 +103,59 @@ impl Track {
         }
     }
 
-    pub(super) fn transition(&self, rotation_bit: u32, cell_phase: u32) -> bool {
+    pub(super) fn extended(bits: u32, data: Vec<u8>) -> Self {
+        if bits == TRACK_BITS {
+            Self(TrackEncoding::ExtendedNominal(encoded_blocks(&data)))
+        } else {
+            Self(TrackEncoding::ExtendedRaw {
+                bits,
+                data,
+                overrides: vec![0; TRACK_BITS as usize],
+            })
+        }
+    }
+
+    pub(super) fn extended_bit_count(&self) -> Option<u32> {
+        match self.0 {
+            TrackEncoding::ExtendedNominal(_) => Some(TRACK_BITS),
+            TrackEncoding::ExtendedRaw { bits, .. } => Some(bits),
+            _ => None,
+        }
+    }
+
+    pub(super) fn transition(&self, rotation_bit: u32, cell_phase: u32, clock_hz: u32) -> bool {
         let blocks = match &self.0 {
             TrackEncoding::Encoded(_) if cell_phase >= RAW_CELL_HZ => return false,
-            TrackEncoding::Encoded(blocks) | TrackEncoding::Recorded(blocks) => blocks,
+            TrackEncoding::Encoded(blocks)
+            | TrackEncoding::Recorded(blocks)
+            | TrackEncoding::ExtendedNominal(blocks) => blocks,
+            TrackEncoding::ExtendedRaw {
+                bits,
+                data,
+                overrides,
+            } => {
+                let cell = magnetic_cell(rotation_bit, cell_phase);
+                let shift = 2 * (cell_phase / RAW_CELL_HZ);
+                match (overrides[cell] >> shift) & 3 {
+                    1 => return false,
+                    2 => return true,
+                    _ => {}
+                }
+                let tick = angular_tick(rotation_bit, cell_phase, clock_hz);
+                let lap = clock_hz / 5;
+                let crossed = u64::from(tick) * u64::from(*bits);
+                // One physical sample covers the interval ending at this angle.
+                if crossed % u64::from(lap) >= u64::from(*bits) {
+                    return false;
+                }
+                let boundary = (crossed / u64::from(lap)) as u32;
+                let bit = if boundary == 0 {
+                    *bits - 1
+                } else {
+                    boundary - 1
+                };
+                return data[bit as usize / 8] & (BIT_BYTE_MSB >> (bit % 8)) != 0;
+            }
         };
         let cell = magnetic_cell(rotation_bit, cell_phase);
         let byte = cell / 8;
@@ -105,7 +166,16 @@ impl Track {
 
     pub(super) fn record(&mut self, rotation_bit: u32, cell_phase: u32, pulse: bool) {
         let blocks = match &mut self.0 {
-            TrackEncoding::Encoded(blocks) | TrackEncoding::Recorded(blocks) => blocks,
+            TrackEncoding::Encoded(blocks)
+            | TrackEncoding::Recorded(blocks)
+            | TrackEncoding::ExtendedNominal(blocks) => blocks,
+            TrackEncoding::ExtendedRaw { overrides, .. } => {
+                let cell = magnetic_cell(rotation_bit, cell_phase);
+                let shift = 2 * (cell_phase / RAW_CELL_HZ);
+                let sample = if pulse { 2 } else { 1 };
+                overrides[cell] = (overrides[cell] & !(3 << shift)) | (sample << shift);
+                return;
+            }
         };
         let cell = magnetic_cell(rotation_bit, cell_phase);
         let byte = cell / 8;
@@ -151,12 +221,16 @@ fn magnetic_cell(rotation_bit: u32, cell_phase: u32) -> usize {
 pub fn encode_disk(data: &[u8]) -> Vec<Track> {
     data.chunks_exact(SECTOR_TRACK_BYTES)
         .enumerate()
-        .map(|(track, source)| encode_track(track as u8, source))
+        .map(|(track, source)| {
+            Track(TrackEncoding::Encoded(encoded_blocks(
+                &encode_sector_bytes(track as u8, source),
+            )))
+        })
         .collect()
 }
 
-fn encode_track(track: u8, source: &[u8]) -> Track {
-    let mut destination = [crate::mfm::MFM_GAP_BYTE; TRACK_BYTES];
+pub(super) fn encode_sector_bytes(track: u8, source: &[u8]) -> Vec<u8> {
+    let mut destination = vec![crate::mfm::MFM_GAP_BYTE; TRACK_BYTES];
     for (sector, payload) in source.chunks_exact(SECTOR_DATA_BYTES).enumerate() {
         let mut bytes = [0; SECTOR_DATA_BYTES];
         bytes.copy_from_slice(payload);
@@ -171,7 +245,7 @@ fn encode_track(track: u8, source: &[u8]) -> Track {
             destination[offset] &= !BIT_BYTE_MSB;
         }
     }
-    Track(TrackEncoding::Encoded(encoded_blocks(&destination)))
+    destination
 }
 
 fn boundary_samples(byte: u8) -> [u8; 8] {
@@ -282,7 +356,8 @@ impl FloppyDrive {
             if let Some(observer) = observer {
                 let motion = &self.motion;
                 let tick = angular_tick(motion.rotation_bit, motion.cell_phase, motion.clock_hz);
-                let before = track.transition(motion.rotation_bit, motion.cell_phase);
+                let before =
+                    track.transition(motion.rotation_bit, motion.cell_phase, motion.clock_hz);
                 observer.sample(
                     index_in_controller,
                     surface,
@@ -296,7 +371,11 @@ impl FloppyDrive {
             (false, index)
         } else {
             (
-                track.transition(self.motion.rotation_bit, self.motion.cell_phase),
+                track.transition(
+                    self.motion.rotation_bit,
+                    self.motion.cell_phase,
+                    self.motion.clock_hz,
+                ),
                 index,
             )
         }

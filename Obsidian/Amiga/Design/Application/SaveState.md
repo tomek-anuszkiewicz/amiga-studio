@@ -146,7 +146,8 @@ actions apply. The Manual slot retains the ROM and its source for later export.
 Player loads restore the saved drive connections, disk assignments, disk-change
 latches and mechanics at the saved CCK. A saved empty drive returns empty. The
 frontend opens each saved source and uses its current bytes to prepare the
-tracks from the standard ADF's sector payloads.
+tracks. An ordinary ADF supplies sector payloads. An Extended ADF can also
+supply raw tracks, including sync patterns, gaps and their declared lengths.
 A full internal snapshot preserves the complete emulated surfaces, including
 the phase of each magnetic pulse.
 
@@ -186,7 +187,7 @@ neither completed recordings nor pending file updates.
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
 recording against the newly prepared source. At gate closure, the owner can
-publish an eligible sector change once through the restored
+publish an eligible sector or raw track change once through the restored
 binding. Current effective protection governs subsequent physical writes.
 A file load starts with the complete current source and continues its saved
 transfer normally. File saves and full internal snapshots exclude recording
@@ -249,8 +250,8 @@ An inserted drive stores a reference object in `track_data` with a single
 An empty or disconnected drive stores null in `track_data`. Capture checks
 source availability, the ADF layout and the mounted drive's track count.
 The frontend resolves the current source before preparing tracks. The floppy
-component accepts standard 901,120-byte ADF images and rejects malformed
-or unsupported images. ADF
+component recognizes an Extended ADF signature before checking the ordinary
+901,120-byte ADF size and rejects malformed or unsupported images. ADF
 content plays no part in selecting a source.
 [Floppy](../Floppy.md)
 

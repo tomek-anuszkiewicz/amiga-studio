@@ -321,6 +321,43 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
             .expect("The current bytes at the saved disk source should load");
         assert!(*restored == expected);
     }
+    // One raw surface holds a non-byte-aligned stream and all further entries are empty.
+    let mut extended = b"UAE-1ADF".to_vec();
+    extended.extend_from_slice(&[0, 0, 0, 160]);
+    extended.extend_from_slice(&[0, 0, 0, 1]);
+    extended.extend_from_slice(&12_602u32.to_be_bytes());
+    extended.extend_from_slice(&100_806u32.to_be_bytes());
+    for _ in 1..160 {
+        extended.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    extended.extend(std::iter::repeat_n(0x49, 12_602));
+    sources.disks[0] = Some(image("fixture.adf", extended.clone()));
+    let rebuilt = saved.clone().restore(&sources).unwrap();
+    assert_eq!(
+        rebuilt.floppy.drives[0].tracks_match_adf(&extended),
+        Some(true)
+    );
+    let mut raw_machine = A500Machine::new(machine.config.clone());
+    raw_machine.load_owned_state(*rebuilt);
+    let raw_file = SaveState::capture(&raw_machine, &sources)
+        .unwrap()
+        .to_json()
+        .unwrap();
+    let raw_save = SaveState::from_json(&raw_file).unwrap();
+    let mut changed = extended.clone();
+    let final_used_byte = changed.len() - 2;
+    changed[final_used_byte] ^= 0x80;
+    sources.disks[0] = Some(image("fixture.adf", changed.clone()));
+    let rebuilt = raw_save.restore(&sources).unwrap();
+    assert_eq!(
+        rebuilt.floppy.drives[0].tracks_match_adf(&extended),
+        Some(false)
+    );
+    assert_eq!(
+        rebuilt.floppy.drives[0].tracks_match_adf(&changed),
+        Some(true)
+    );
+
     sources.disks[0] = correct_disk;
 
     assert!(*saved.restore(&sources).unwrap() == before);

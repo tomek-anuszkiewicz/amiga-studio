@@ -28,11 +28,13 @@ def milestone_desktop_commands():
     if sys.platform != "win32":
         return []
     cargo = ["cargo", "test", "--release", "--locked", "-p", "gui",
-             "--features", "desktop-app-tests", "--test", "test_desktop_floppy_apps",
-             "--", "--ignored", "--nocapture", "--exact"]
+             "--features", "desktop-app-tests", "--test"]
+    exact = ["--", "--ignored", "--nocapture", "--exact"]
     return [
-        ("APP-01 Workbench", [*cargo, "workbench"], {}),
-        ("APP-02 X-Copy DOSCOPY with Verify", [*cargo, "xcopy_ndos"], {}),
+        ("APP-01 Workbench", [*cargo, "test_desktop_floppy_apps", *exact, "workbench"], {}),
+        ("APP-02 X-Copy DOSCOPY with Verify",
+         [*cargo, "test_desktop_floppy_apps", *exact, "xcopy_ndos"], {}),
+        ("EXT-06 Vigilante", [*cargo, "test_vigilante", *exact, "vigilante"], {}),
     ]
 
 

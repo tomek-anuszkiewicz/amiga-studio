@@ -1267,6 +1267,17 @@ def persistent_player_context(chromium, executable, profile, write_guard):
     return context
 
 
+def raw_recording_image(sector):
+    # At PAL FAST write speed one turn contains about 101,340 bits. Place
+    # sector zero at index and fill the gap with alternating clock pulses.
+    bits = 101340
+    allocation = (bits + 15) // 16 * 2
+    descriptor = pack(">HHII", 0, 1, allocation, bits)
+    track = bytes(encode_sector_zero(sector)).ljust(allocation, b"\xaa")
+    other_track = b"\x92\x49" * (allocation // 2)
+    return b"UAE-1ADF" + pack(">HH", 0, 160) + descriptor * 160 + track + other_track * 159
+
+
 def check_browser_disk_write_back(chromium, executable, url, output):
     output.mkdir(parents=True, exist_ok=True)
     source_sector = bytes(range(256)) * 2
@@ -1276,7 +1287,10 @@ def check_browser_disk_write_back(chromium, executable, url, output):
     rom = output / "recording.rom"
     rom.write_bytes(disk_recording_rom(changed_sector))
     result = {}
-    for permission, chrome_setting in (("granted", 1), ("denied", 2), ("byte-only", 2)):
+    for permission, chrome_setting in (("granted", 1), ("denied", 2), ("byte-only", 2), ("extended", 1)):
+        extended = permission == "extended"
+        if extended:
+            original = raw_recording_image(source_sector)
         case = output / permission
         case.mkdir(exist_ok=True)
         disk = case / "recording.adf"
@@ -1290,7 +1304,7 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                 if permission == "byte-only":
                     select_file(page, "Select disk", disk)
                 else:
-                    supply_local_disk_handle(context, page, disk, permission)
+                    supply_local_disk_handle(context, page, disk, "granted" if extended else permission)
                 click(page, "Start")
                 wait_generation(page, 2)
                 pause_at_guest_write_trigger(page, case / "before-protected-recording.json")
@@ -1300,7 +1314,7 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                 assert disk.read_bytes() == original, "Protected recording changed the external file"
 
                 click(page, "DF0 Read only")
-                if permission == "granted":
+                if permission in ("granted", "extended"):
                     toggled = export_state(page, case / "toggle.json")
                     assert toggled["header"]["read_only"] == [False, True, True, True]
                     click(page, "Reset")
@@ -1309,6 +1323,14 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     assert writable_request["header"]["read_only"] == [False, True, True, True]
                     resume_guest_for_recording(page)
                     writable = checked_guest_recording(page, case / "writable.json", changed_sector, False)
+                    if extended:
+                        current = disk.read_bytes()
+                        start = 12 + 160 * 12
+                        end = start + (101340 + 15) // 16 * 2
+                        assert current[:start] == original[:start]
+                        assert current[start:end] != original[start:end]
+                        assert current[end:] == original[end:]
+                        expected = current
                     assert disk.read_bytes() == expected, "External ADF differs before eject"
                     check_source(writable, rom, disk, disk_id)
                     select_disk(page, "DF0 Eject / Empty", "ejection after write-back")

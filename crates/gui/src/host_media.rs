@@ -1,7 +1,7 @@
 //! Authorized ADF sources and file commits outside machine execution.
 
 use crate::host_commands::DiskFile;
-use debugger::launch::{FloppyRecording, ADF_BYTES};
+use debugger::launch::{FloppyRecording, MAX_ADF_BYTES};
 use std::task::Poll;
 
 #[derive(Debug, Clone)]
@@ -97,7 +97,7 @@ pub(super) fn commit(
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use super::{BoundAdf, DiskFile, FloppyRecording, OpenedAdf, ADF_BYTES};
+    use super::{BoundAdf, DiskFile, FloppyRecording, OpenedAdf, MAX_ADF_BYTES};
     use std::fs::{self, File, OpenOptions};
     use std::io::{self, Read, Write};
 
@@ -163,15 +163,16 @@ mod native {
 
     pub(super) fn adf_bytes(file: File) -> io::Result<Vec<u8>> {
         let length = file.metadata()?.len();
-        if length > ADF_BYTES as u64 {
+        if length > MAX_ADF_BYTES as u64 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "ADF exceeds the input limit",
             ));
         }
         let mut bytes = Vec::with_capacity(length as usize);
-        file.take(ADF_BYTES as u64 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() > ADF_BYTES {
+        file.take(MAX_ADF_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_ADF_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "ADF exceeds the input limit",
@@ -229,7 +230,7 @@ mod native {
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
-    use super::{BoundAdf, DiskFile, FloppyRecording, OpenedAdf, Poll, ADF_BYTES};
+    use super::{BoundAdf, DiskFile, FloppyRecording, OpenedAdf, Poll, MAX_ADF_BYTES};
     use js_sys::{Array, Uint8Array};
     use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
 
@@ -258,7 +259,7 @@ mod browser {
     }
 
     pub(super) fn read(file: u32) -> Poll<Result<OpenedAdf, String>> {
-        response(poll_adf_read(file, ADF_BYTES)).map_ok(|result| {
+        response(poll_adf_read(file, MAX_ADF_BYTES)).map_ok(|result| {
             let bytes = Uint8Array::new(&result.get(0)).to_vec();
             OpenedAdf {
                 binding: BoundAdf {
@@ -282,7 +283,7 @@ mod browser {
                 Err(error) => JsValue::from_str(&error),
             }
         };
-        response(poll_adf_write(id, ADF_BYTES, &mut apply))
+        response(poll_adf_write(id, MAX_ADF_BYTES, &mut apply))
             .map_ok(|result| Uint8Array::new(&result.get(0)).to_vec())
     }
 }

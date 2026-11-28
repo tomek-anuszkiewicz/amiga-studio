@@ -23,7 +23,7 @@ for associating a report with a task execution.
 | Sentence | Scope |
 | --- | --- |
 | `commit` | Completion profile including the four release FPS cases |
-| `milestone [singlestep]` | Workspace public function scan, full SingleStep, and two desktop floppy application cases on Windows |
+| `milestone [singlestep]` | Workspace public function scan, full SingleStep, and three floppy application cases on Windows |
 | `test fps` | Four release Mixed Scene FPS cases and reference comparison |
 | `test rust [unit|integration|all|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
@@ -494,13 +494,15 @@ sweep keeps its package reports in a new `unused-public-workspace-*` directory
 under `.agent/tmp/verify/` or the selected `--results-dir <path>`. Rerun the
 milestone profile after addressing the findings.
 
-On Windows, the milestone also runs APP-01 Workbench and APP-02 X-Copy DOSCOPY
-with Verify. It selects one release test per case. Each case prepares its own
-verified media before launching the guest and prints its result, elapsed time
-and evidence directory. A missing or invalid fixture fails its case before
-guest launch. The other case still runs. The milestone fails if a required
-case fails or runs zero tests. On other hosts Verify reports these two cases
-as Windows-only. Routine commit and fast test selections omit these cases.
+On Windows, after full SingleStepTests, the milestone runs APP-01 Workbench,
+APP-02 X-Copy DOSCOPY with Verify, and EXT-06 Vigilante in that order. It selects
+one exact release test per case. Each case checks its fixtures before launching
+the guest. Vigilante compares its captures with the approved native baseline.
+The reference capture command remains available for diagnosis. A missing or
+invalid fixture fails its case before guest launch. If a case fails, Verify
+still runs the remaining cases. The milestone fails if a required case fails
+or runs zero tests. On other hosts Verify reports the cases as Windows-only.
+Routine commit and fast test selections omit these cases.
 Use `--plan` to preview both milestone forms without running checks or preparing
 media. [Desktop prerequisites and individual reruns](../../tests/apps/README.md)
 

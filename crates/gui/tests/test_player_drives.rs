@@ -3,6 +3,10 @@
 mod common;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "player_drives/extended_copy.rs"]
+mod extended_copy;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "player_drives/external_adf.rs"]
 mod external_adf;
 

@@ -1,6 +1,6 @@
 //! Bounded host-side loading of plain ADFs and regular ADF members of archives.
 
-use debugger::launch::{validate_adf, ADF_BYTES};
+use debugger::launch::{validate_adf, MAX_ADF_BYTES};
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 
@@ -60,8 +60,11 @@ pub fn is_adf(filename: &str) -> bool {
 }
 
 fn check_adf_size(size: u64) -> Result<(), String> {
-    if size != ADF_BYTES as u64 {
-        return Err(format!("Unsupported ADF length: {size} bytes"));
+    if size > MAX_ADF_BYTES as u64 {
+        return Err(format!(
+            "ADF exceeds the {} MiB input limit",
+            MAX_ADF_BYTES >> 20
+        ));
     }
     Ok(())
 }
@@ -97,7 +100,7 @@ pub fn read_disk_path(path: &std::path::Path) -> DiskSelection {
         }
         check_disk_source_size(filename, metadata.len())?;
         let limit = if is_adf(filename) {
-            ADF_BYTES as u64
+            MAX_ADF_BYTES as u64
         } else {
             MAX_ARCHIVE_BYTES
         };
@@ -173,7 +176,7 @@ fn read_member(
 ) -> Result<DiskImage, String> {
     let mut bytes = Vec::new();
     reader
-        .take(ADF_BYTES as u64 + 1)
+        .take(MAX_ADF_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Corrupt archive member: {error}"))?;
     validate_adf(&bytes)?;
