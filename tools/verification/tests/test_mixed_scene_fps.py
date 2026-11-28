@@ -113,7 +113,11 @@ class MixedSceneFpsTests(unittest.TestCase):
     def test_missing_and_incompatible_references_keep_measured_rates_unverified(self):
         rows, passed = self.compare()
         self.assertFalse(passed)
-        self.assertTrue(all(row["verdict"] == "unverified" for row in rows.values()))
+        for row in rows.values():
+            self.assertEqual(row["verdict"], "unverified")
+            self.assertEqual(row["median_fps"], 100)
+            self.assertIsNone(row["change_percent"])
+            self.assertEqual(row["reason"], "Reference file is missing")
         self.assertFalse(self.path.exists())
         del self.references["FPS-02"]
         self.references["FPS-04"]["compatibility"]["sampling"] = {
@@ -130,11 +134,9 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertEqual(rows["FPS-04"]["reason"], "Reference settings are incompatible")
         self.assertEqual(self.path.read_bytes(), content)
 
-    def test_browser_builds_record_the_launcher_and_module_used_for_each_case(self):
+    def test_browser_builds_record_the_module_digest_without_the_launcher_digest(self):
         root = self.path.parent
         launcher = root / "tools/web.py"
-        launcher.parent.mkdir()
-        launcher.write_bytes(b"# Browser build launcher fixture\r\n")
         program = root / "program.bin"
         program.write_bytes(b"fixture program")
         adf = root / "scene.adf"
@@ -213,33 +215,60 @@ class MixedSceneFpsTests(unittest.TestCase):
                 self.assertEqual(env, expected_env)
                 row = self.cases[case]
                 self.assertEqual(row["artifact_sha256"], hashlib.sha256(contents).hexdigest())
-                expected_digest = hashlib.sha256(Path(args[1]).read_bytes()).hexdigest()
-                self.assertEqual(row["compatibility"]["build"]["web_pipeline_sha256"], expected_digest)
+                self.assertNotIn("web_pipeline_sha256", row["compatibility"]["build"])
                 self.references[case]["compatibility"] = deepcopy(row["compatibility"])
 
         content = self.save_reference()
-        matching, passed = self.compare()
+        compared, passed = self.compare()
         self.assertTrue(passed)
-        self.assertTrue(all(row["change_percent"] == 0 for row in matching.values()))
+        self.assertTrue(all(row["change_percent"] == 0 for row in compared.values()))
+        self.assertEqual(self.path.read_bytes(), content)
 
-        for case in browser_cases:
-            self.cases[case]["compatibility"]["build"]["web_pipeline_sha256"] = "0" * 64
+    def test_historical_browser_launcher_digests_are_ignored_for_comparison(self):
+        for measurement_digest, reference_digest in (
+            (None, None), ("0" * 64, None), (None, "1" * 64), ("0" * 64, "1" * 64),
+        ):
+            with self.subTest(measurement_digest=measurement_digest, reference_digest=reference_digest):
+                for case in ("FPS-02", "FPS-04"):
+                    build = {"trunk": "trunk 0.22.2", "target": "wasm32-unknown-unknown"}
+                    self.cases[case]["compatibility"]["build"] = build.copy()
+                    self.references[case]["compatibility"]["build"] = build.copy()
+                    if measurement_digest is not None:
+                        self.cases[case]["compatibility"]["build"]["web_pipeline_sha256"] = measurement_digest
+                    if reference_digest is not None:
+                        self.references[case]["compatibility"]["build"]["web_pipeline_sha256"] = reference_digest
+
+                content = self.save_reference()
+                saved = deepcopy(self.cases)
+                compared, passed = self.compare()
+                self.assertTrue(passed)
+                for case, row in compared.items():
+                    self.assertEqual(row["verdict"], "passed")
+                    self.assertEqual(row["median_fps"], 100)
+                    self.assertEqual(row["change_percent"], 0)
+                    self.assertEqual(row["compatibility"], saved[case]["compatibility"])
+                self.assertEqual(self.cases, saved)
+                self.assertEqual(self.path.read_bytes(), content)
+
+    def test_browser_toolchain_mismatches_leave_measured_rates_unverified(self):
+        for case in ("FPS-02", "FPS-04"):
+            self.cases[case]["compatibility"]["build"] = {
+                "trunk": "trunk 0.22.2", "web_pipeline_sha256": "0" * 64,
+            }
+            self.references[case]["compatibility"]["build"] = {
+                "trunk": "trunk 0.21.14", "web_pipeline_sha256": "1" * 64,
+            }
+        content = self.save_reference()
         compared, passed = self.compare()
         self.assertFalse(passed)
-        for case in CASES:
-            if case in browser_cases:
-                self.assertEqual(compared[case]["verdict"], "unverified")
-                self.assertEqual(compared[case]["median_fps"], 100)
-                self.assertIsNone(compared[case]["change_percent"])
-                self.assertEqual(compared[case]["reason"], "Reference settings are incompatible")
-            else:
-                self.assertEqual(compared[case], matching[case])
-        missing, passed = compare_all({"schema": SCHEMA, "cases": self.cases}, root / "missing.json")
-        self.assertFalse(passed)
-        for row in missing.values():
+        self.assertEqual([row["verdict"] for row in compared.values()],
+                         ["passed", "unverified", "passed", "unverified"])
+        for case in ("FPS-02", "FPS-04"):
+            row = compared[case]
             self.assertEqual(row["verdict"], "unverified")
             self.assertEqual(row["median_fps"], 100)
             self.assertIsNone(row["change_percent"])
+            self.assertEqual(row["reason"], "Reference settings are incompatible")
         self.assertEqual(self.path.read_bytes(), content)
 
     def test_old_schemas_are_incompatible_and_saved_measurements_can_be_compared_again(self):

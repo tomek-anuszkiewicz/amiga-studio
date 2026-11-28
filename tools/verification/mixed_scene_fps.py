@@ -43,6 +43,7 @@ CASES = {
     "FPS-04": "Browser Game, emulated fields at 4x",
 }
 GAME_CASES = ("FPS-03", "FPS-04")
+BROWSER_CASES = ("FPS-02", "FPS-04")
 BROWSER_ENV = "AMIGA_FPS_BROWSER_EXECUTABLE"
 
 
@@ -141,7 +142,6 @@ def build_settings(wasm=False):
                                       if key.startswith("CARGO_PROFILE_RELEASE_")}}
     if wasm:
         settings.update(trunk=command(["trunk", "--version"], timeout=30).strip(),
-                        web_pipeline_sha256=sha256(REPO_ROOT / WEB_LAUNCHER),
                         target="wasm32-unknown-unknown", shared_memory=True)
     else:
         settings["rustflags"] = {key: os.environ[key] for key in (
@@ -335,7 +335,15 @@ def load_reference(path):
 
 
 def case_compatibility(case, compatibility, *, reference=False):
-    if case not in GAME_CASES or not isinstance(compatibility, dict):
+    if not isinstance(compatibility, dict):
+        return compatibility
+    if case in BROWSER_CASES:
+        build = compatibility.get("build")
+        if isinstance(build, dict) and "web_pipeline_sha256" in build:
+            compatibility = {**compatibility, "build": {
+                key: value for key, value in build.items() if key != "web_pipeline_sha256"
+            }}
+    if case not in GAME_CASES:
         return compatibility
     display = compatibility.get("display")
     if isinstance(display, dict) and "display_refresh_hz" in display:
@@ -545,7 +553,7 @@ def browser_game(url, browser, rom_bytes):
 
 
 def measure(row, case, host, directory, settings, native):
-    wasm = case in ("FPS-02", "FPS-04")
+    wasm = case in BROWSER_CASES
     game = case in GAME_CASES
     media = {"rom": False, "disk": False}
     if game:

@@ -158,9 +158,10 @@ metric and 4× speed, the boot mode and the ADF SHA-256 digest. Earlier Game
 references recorded the ROM digest and monitor refresh rate. Current reports
 and references omit both values. Comparison ignores those historical fields.
 
-Browser compatibility includes the SHA-256 digest of the launcher used to
-build the module. A different launcher digest leaves measured browser rows
-unverified against the approved reference.
+FPS-02 and FPS-04 record the generated WebAssembly module's SHA-256 digest
+as `artifact_sha256` to identify the measured build. The verifier omits the
+launcher's digest from new reports and ignores `web_pipeline_sha256` in
+older schema-2 results and references when comparing either case.
 
 The unrounded median passes from
 `reference_fps × (1 − tolerance)`
