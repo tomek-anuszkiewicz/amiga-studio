@@ -1,4 +1,4 @@
-"""Check real shared-memory worker startup and idle notifications in Chromium.
+"""Check shared-memory worker startup, idle notifications and video in Chromium.
 
 Build with python tools/web.py build. Use --dist to serve it on loopback.
 
@@ -9,6 +9,7 @@ Requires the existing Playwright Python package. No browser is installed by this
 """
 
 import argparse
+from base64 import b64encode
 from contextlib import nullcontext
 import json
 from pathlib import Path
@@ -21,6 +22,9 @@ from browser_test_server import serve_distribution
 from browser_player_workflow import (
     click, export_state, player_context, start_page, supply_kickstart, wait_generation,
 )
+
+
+FIRST_FIELD_COLOR = 0xF00
 
 
 def check_startup(browser, url, delayed):
@@ -132,6 +136,160 @@ def check_unread_video(browser, url):
             assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
             assert not errors and not page.evaluate("workerReport.failures"), errors
             return {"outputs_while_window_held": outputs, "paused_field": frame_number}
+    finally:
+        context.close()
+
+
+def write_field_color_rom(path):
+    """Write a disk-free PAL guest that marks each field with a new COLOR00."""
+    rom = bytearray(256 * 1024)
+    rom[:8] = pack(">II", 0x7F000, 0xF80100)
+    next_field = bytes.fromhex(
+        "3239 00df f004 0801 0000 67f4 "  # Wait for VPOSR line bit 8 to become set.
+        "3239 00df f004 0801 0000 66f4"  # Wait for the bit to clear at the top.
+    )
+    program = b"".join((
+        pack(">HH", 0x343C, FIRST_FIELD_COLOR),  # MOVE.W #color,D2
+        bytes.fromhex("33c2 00df f180"),  # MOVE.W D2,COLOR00
+        next_field,
+        bytes.fromhex("5242 60de"),  # ADDQ.W #1,D2 and branch back to the COLOR00 write.
+    ))
+    rom[0x100:0x100 + len(program)] = program
+    path.write_bytes(rom)
+
+
+def control_worker_video_ticks(route):
+    response = route.fetch()
+    source = response.text()
+    # Stop between real worker ticks, after the notification and matching shared
+    # image/status have been published. Both the producer and the GUI use Wasm.
+    replacements = {
+        "let wasm;": """let wasm;
+let testOutputCount = 0;
+let testOutputLimit = 12;
+const testPostMessage = globalThis.postMessage.bind(globalThis);
+globalThis.postMessage = (message, ...options) => {
+    if (message.type === 'output') testOutputCount++;
+    testPostMessage(message, ...options);
+};""",
+        "    schedule++;": """    schedule++;
+    if (testOutputCount >= testOutputLimit) return;""",
+        "        const delay = host_worker_tick();": """        const delay = host_worker_tick();
+        if (testOutputCount >= testOutputLimit) {
+            testPostMessage({type: 'test-video-held', outputs: testOutputCount});
+            return;
+        }""",
+        "        onmessage = event => {": """        onmessage = event => {
+            if (event.data?.type === 'test-video-advance') {
+                testOutputLimit = testOutputCount + event.data.outputs;
+            }""",
+    }
+    for marker, replacement in replacements.items():
+        assert source.count(marker) == 1, f"Worker scheduling boundary changed at {marker!r}"
+        source = source.replace(marker, replacement)
+    route.fulfill(response=response, body=source)
+
+
+def displayed_center_colors(page):
+    # Read a patch well inside the displayed guest image in the player viewport.
+    png = page.screenshot(clip={"x": 632, "y": 412, "width": 16, "height": 16})
+    return page.evaluate("""async encoded => {
+        const png = Uint8Array.from(atob(encoded), byte => byte.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([png], {type: 'image/png'}));
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        image.close();
+        const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const colors = new Set();
+        for (let i = 0; i < rgba.length; i += 4) {
+            colors.add(`${rgba[i]},${rgba[i + 1]},${rgba[i + 2]}`);
+        }
+        return [...colors].sort();
+    }""", b64encode(png).decode("ascii"))
+
+
+def marker_rgb(field):
+    color = FIRST_FIELD_COLOR + field
+    return ",".join(str(17 * ((color >> shift) & 15)) for shift in (8, 4, 0))
+
+
+def check_latest_video_after_window_resumes(browser, url):
+    """Present the newest complete picture on the first GUI frame after a hold."""
+    context = player_context(browser)
+    errors = []
+    context.route("**/machine_worker.js", control_worker_video_ticks)
+    context.add_init_script("""
+        const VideoWorker = Worker;
+        window.Worker = class extends VideoWorker {
+            constructor(url, options) {
+                super(url, options);
+                window.videoWorker = this;
+                this.addEventListener('message', event => {
+                    if (event.data.type === 'test-video-held') window.videoWorkerHeldAt = event.data.outputs;
+                });
+            }
+        };
+        const request = window.requestAnimationFrame.bind(window);
+        const pending = [];
+        let held = false;
+        window.requestAnimationFrame = callback => request(time => {
+            if (held) pending.push(callback);
+            else callback(time);
+        });
+        window.holdGuiFrames = () => { held = true; };
+        window.hasHeldGuiFrame = () => pending.length > 0;
+        window.waitForCompositor = () => new Promise(resolve => request(() => request(resolve)));
+        window.drawOneHeldGuiFrame = () => new Promise(resolve => {
+            const callback = pending.shift();
+            if (!callback) throw new Error('No held GUI frame');
+            request(time => {
+                callback(time);
+                resolve();
+            });
+        });
+    """)
+    try:
+        with TemporaryDirectory() as temporary:
+            rom = Path(temporary) / "field-colors.rom"
+            write_field_color_rom(rom)
+            page = start_page(context, url, errors)
+            supply_kickstart(page, rom)
+            click(page, "Start")
+            wait_generation(page, 2)
+            # Startup replies also notify the window. Identify the first visible
+            # marker from the screenshot once the worker has stopped ticking.
+            page.wait_for_function("window.videoWorkerHeldAt === 12", timeout=30000)
+            initial_outputs = page.evaluate("window.videoWorkerHeldAt")
+            page.evaluate("waitForCompositor()")
+            page.evaluate("holdGuiFrames()")
+            initial = displayed_center_colors(page)
+            first_marker = next((field for field in range(initial_outputs + 1)
+                                 if initial == [marker_rgb(field)]), None)
+            assert first_marker is not None, f"Expected a guest field marker, saw {initial}"
+
+            # At normal speed with no new commands, each output from the running
+            # worker announces one complete progressive picture. Each picture
+            # has its own marker, including the pictures the GUI should skip.
+            more_outputs = 5
+            page.evaluate("outputs => videoWorker.postMessage({type: 'test-video-advance', outputs})",
+                          more_outputs)
+            page.wait_for_function("expected => window.videoWorkerHeldAt === expected && hasHeldGuiFrame()",
+                                   arg=initial_outputs + more_outputs, timeout=30000, polling=20)
+            outputs_while_held = page.evaluate("window.videoWorkerHeldAt") - initial_outputs
+            held = displayed_center_colors(page)
+            assert held == initial, f"Picture changed while GUI frames were held: {held}"
+            page.evaluate("drawOneHeldGuiFrame()")
+            page.evaluate("waitForCompositor()")
+            resumed = displayed_center_colors(page)
+            expected_marker = first_marker + more_outputs
+            expected = marker_rgb(expected_marker)
+            assert resumed == [expected], f"First resumed draw should show {expected}, saw {resumed}"
+            worker_failures = page.evaluate("workerReport.failures")
+            assert not errors and not worker_failures, (errors, worker_failures)
+            return {"initial_marker": first_marker, "initial_rgb": initial, "held_rgb": held,
+                    "expected_marker": expected_marker, "first_resumed_rgb": resumed,
+                    "outputs_while_window_held": outputs_while_held}
     finally:
         context.close()
 
@@ -271,6 +429,7 @@ def main():
         results = {"browser": browser.version,
                    "cases": [check_startup(browser, url, delayed) for delayed in (False, True)],
                    "unread_video": check_unread_video(browser, url),
+                   "latest_video_after_window_resumes": check_latest_video_after_window_resumes(browser, url),
                    "failure": check_failure_delivery(browser, url,
                        args.output.with_suffix(".png") if args.output else None)}
         if args.fatal_snapshot:
