@@ -33,31 +33,26 @@ Restoration preserves pending events without creating signal edges.
 [state.rs](../../../../crates/machine_loop/src/state.rs)
 
 The higher-level save_state crate depends on `machine_loop`. The dependency
-is one-way. The save_state crate owns the `SaveState` file envelope, the
-schema version, `SaveStateHeader`, JSON conversion and PNG preview encoding.
+is one-way. The save_state crate owns the `SaveState` file envelope,
+`SaveStateHeader`, JSON conversion and PNG preview encoding.
 [save_state crate](../../../../crates/save_state)
 
 The machine owner encodes or decodes JSON. The frontend owns file I/O, so
-the GUI reads and writes those documents. The file content and version
-validation rules still apply after the removal of direct file helpers.
+the GUI reads and writes those documents.
 [frontend](GUI.md#input-and-output)
 
-The JSON envelope has a `header` and a `state` object. The loader checks
-schema version 20 before interpreting the state layout, regardless of member
-order. Earlier files remain intact and report an unsupported version. Frontends
-and the debugger use the same file codec. Version 19 included two fields
-that prevented a Manual load from recording the rest of an active write.
-Version 20 removes both fields. A full internal machine snapshot
-keeps prepared tracks and the actual ROM bytes. The Manual quicksave retains
-the actual ROM bytes and the saved drive state with disk references. Player loads prepare
-their tracks from the current sources.
+The JSON envelope has a `header` and a `state` object. Frontends and the
+debugger use the same file codec. The loader validates the required fields
+and checks the state against its hardware configuration before restoring it.
+A full internal machine snapshot keeps prepared tracks and the actual ROM bytes.
+The Manual quicksave retains the actual ROM bytes and the saved drive state
+with disk references. Player loads prepare their tracks from the current sources.
 [Internal migration contract](../../../../.agents/references/internal-migrations.md)
 
-For a disk read, the version 20 DMA count includes words already queued
-for RAM. Subtracting the valid FIFO occupancy gives the number of input
-words Paula still needs to assemble. This also identifies a block whose
-input has ended while the last words await RAM service. Existing version
-20 files retain both quantities. [Paula disk engine](../Paula.md#reconstructed-disk-engine-contract)
+For a disk read, the saved DMA count includes words already queued for RAM.
+Subtracting the saved count of queued words gives the number of input words
+Paula still needs to assemble. This identifies a block whose input has ended
+while the last words await RAM service. [Paula disk engine](../Paula.md#reconstructed-disk-engine-contract)
 
 The state uses access timestamps in place of CPU admission countdowns
 and shared Chip RAM transfer descriptions. It retains the active CPU sequence
@@ -89,8 +84,8 @@ instruction progress and pending SKIP decision. A restored partial instruction
 must wait for the next granted Copper DMA opportunity before consuming the
 remaining word.
 
-Earlier files are unsupported. The loader provides neither migration nor a
-default-state fallback and leaves those files on the host.
+Files that fail validation remain on the host. A failed load leaves the running
+machine intact.
 
 ## 2. Full snapshot contents
 
@@ -207,9 +202,9 @@ independent.
 Named start states load only when selected explicitly. They use the same
 restore and play behavior as an ordinary save file. The frontend reports a
 missing matching Kickstart when the player requests a load. It prepares the
-disks in their saved drives from the current sources. It validates the
-version, game/media association and committed input
-settings before replacing a live session. A successful restore resumes the
+disks in their saved drives from the current sources. It validates the saved
+state, game and media association, and committed input settings before
+replacing a live session. A successful restore resumes the
 saved machine with its captured hardware. A game with a legacy initial-state
 reference can still launch it or use explicit normal boot.
 

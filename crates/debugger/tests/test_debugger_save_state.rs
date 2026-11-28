@@ -220,13 +220,17 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
         if message == "ADF for DF1 (Games/SuperFrog 2.adf): Unsupported ADF length: 901119 bytes"));
 
-    let legacy = r#"{"state":{"floppy":{"drives":[{"track_data":{"name":"old.adf"}}]}},"header":{"version":18}}"#;
-    assert_eq!(
-        session.load_state_from_json(legacy).unwrap_err(),
-        SaveStateError::IncompatibleVersion {
-            found: 18,
-            supported: 20
-        },
+    let mut legacy: serde_json::Value = serde_json::from_str(&json).unwrap();
+    legacy["state"]["floppy"]["drives"][1]["track_data"] = serde_json::json!({
+        "name": second_path,
+        "sha256": "0".repeat(64),
+    });
+    let error = session
+        .load_state_from_json(&legacy.to_string())
+        .unwrap_err();
+    assert!(
+        matches!(error, SaveStateError::DeserializationFailed(message)
+        if message.contains("unknown field `name`"))
     );
     assert!(session.save_state() == previous);
     assert_eq!(session.file_sources(), &previous_sources);

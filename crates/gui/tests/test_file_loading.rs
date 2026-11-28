@@ -271,8 +271,8 @@ fn exchange_browser_save_through_native_player() {
     let original = std::fs::read(&source_path).unwrap();
     let saved = debugger::SaveState::from_bytes(&original).unwrap();
     let expected_header = saved.header.clone();
-    assert_eq!(expected_header.version, 20);
     let browser_json: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    assert!(browser_json["header"].get("version").is_none());
     assert_eq!(
         browser_json["state"]["floppy"]["drives"][0]["track_data"],
         serde_json::json!({ "locator": "second.adf" })
@@ -338,6 +338,7 @@ fn exchange_browser_save_through_native_player() {
     let native_bytes = std::fs::read(&output).unwrap();
     let reopened = debugger::SaveState::from_bytes(&native_bytes).unwrap();
     let native_json: serde_json::Value = serde_json::from_slice(&native_bytes).unwrap();
+    assert!(native_json["header"].get("version").is_none());
     let reference = &native_json["state"]["floppy"]["drives"][0]["track_data"];
     let locator = std::path::Path::new(reference["locator"].as_str().unwrap());
     assert!(locator.is_absolute());

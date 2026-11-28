@@ -1252,14 +1252,13 @@ fn native_file_restore_reads_current_named_path_even_when_an_old_copy_exists() {
 
     fs::remove_file(&path).unwrap();
     let mut older = document;
-    older["header"]["version"] = serde_json::json!(19);
+    older["state"]["floppy"]["drives"][0]["track_data"] =
+        serde_json::json!({"name": "SuperFrog 1.adf", "sha256": "0".repeat(64)});
     let rejected = request(&mut owner, restore(older.to_string(), false));
-    assert!(rejected
-        .value
-        .unwrap_err()
-        .to_lowercase()
-        .contains("version"));
+    assert!(rejected.value.unwrap_err().contains("unknown field `name`"));
     assert_eq!(rejected.status.generation, status.generation);
+    assert_eq!(rejected.status.drives, status.drives);
+    assert_eq!(captured_state(&mut owner), live);
     let mut verify_failure = |message: &str| {
         let rejected = request(&mut owner, restore(json.clone(), false));
         let error = rejected.value.unwrap_err();

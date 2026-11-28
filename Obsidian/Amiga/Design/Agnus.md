@@ -59,7 +59,8 @@ Blitter modules. Each module has its own design chapter.
 Committing a write updates the affected register once. Denise and Paula keep
 their own hardware latches and delivery phases. Agnus keeps the raw
 display-window words, and the scheduler keeps the decoded vertical bounds.
-The four former outer register copies were removed in [Snapshot version 4](Application/SaveState.md#1-state-ownership-and-persistence).
+The [saved machine state](Application/SaveState.md#1-state-ownership-and-persistence)
+stores these four values under `state.agnus.dma`.
 
 ## Register propagation
 

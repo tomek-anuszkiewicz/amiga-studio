@@ -1,6 +1,5 @@
 use super::{load_manifest, relative_asset, GameManifest, LibraryGame};
-use debugger::{SaveState, SaveStateError, SaveStateHeader, SAVE_STATE_VERSION};
-use serde::Deserialize;
+use debugger::{SaveState, SaveStateHeader};
 use serde_json::value::{to_raw_value, RawValue};
 use std::collections::BTreeMap;
 use std::fs;
@@ -40,26 +39,8 @@ pub struct SaveCatalog {
     pub(crate) warning: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct SaveVersion {
-    header: VersionHeader,
-}
-
-#[derive(Debug, Deserialize)]
-struct VersionHeader {
-    version: u32,
-}
-
 fn inspect_save(bytes: &[u8], manifest: &GameManifest) -> Result<SaveStateHeader, String> {
-    let saved = SaveState::from_bytes(bytes).map_err(|error| match error {
-        SaveStateError::IncompatibleVersion { .. } => format!("Incompatible save: {error}"),
-        _ if serde_json::from_slice::<SaveVersion>(bytes).is_ok_and(|file| {
-            file.header.version == SAVE_STATE_VERSION
-        }) => format!(
-            "Incompatible save (found {SAVE_STATE_VERSION}, supported {SAVE_STATE_VERSION}): {error}"
-        ),
-        _ => format!("Corrupt save: {error}"),
-    })?;
+    let saved = SaveState::from_bytes(bytes).map_err(|error| format!("Corrupt save: {error}"))?;
     manifest
         .validate_association(&saved.header.association)
         .map_err(|error| format!("Incompatible save: {error}"))?;
@@ -321,19 +302,11 @@ fn check_user_save(directory: &Path, game_id: &str, path: &Path) -> Result<(), S
 pub fn edit_save_description(game: &LibraryGame, path: &Path, text: &str) -> Result<(), String> {
     check_user_save(&game.directory, &game.manifest.id, path)?;
     let _lock = lock_quicksave(&game.directory.join("saves"))?;
-    let (bytes, _) = read_associated_save(path, &game.manifest)?;
+    let (bytes, mut header) = read_associated_save(path, &game.manifest)?;
     let mut document: BTreeMap<String, Box<RawValue>> =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    let header = document.get("header").ok_or("The save header is missing")?;
-    let mut header: BTreeMap<String, Box<RawValue>> =
-        serde_json::from_str(header.get()).map_err(|error| error.to_string())?;
     let description = text.trim();
-    if description.is_empty() {
-        header.remove("description");
-    } else {
-        let value = to_raw_value(description).map_err(|error| error.to_string())?;
-        header.insert("description".into(), value);
-    }
+    header.description = (!description.is_empty()).then(|| description.to_owned());
     document.insert(
         "header".into(),
         to_raw_value(&header).map_err(|error| error.to_string())?,

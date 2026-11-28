@@ -89,7 +89,7 @@ def decode_base64(value):
 
 def check_standard_encoding(page, snapshot):
     """Decode the real download independently of the Rust or Wasm codec."""
-    assert snapshot["header"]["version"] == 20
+    assert "version" not in snapshot["header"]
     assert snapshot["header"]["timestamp"] > 0
     read_only = snapshot["header"]["read_only"]
     assert len(read_only) == 4 and all(type(value) is bool for value in read_only)
@@ -155,7 +155,6 @@ def check_empty_drive(snapshot):
 
 
 def check_restored_state(actual, expected):
-    assert actual["header"]["version"] == expected["header"]["version"]
     assert actual["header"]["read_only"] == expected["header"]["read_only"]
     assert actual["state"]["cck"] == expected["state"]["cck"], "Load changed the paused CCK"
     assert actual["state"]["cpu"] == expected["state"]["cpu"], "Load changed the paused CPU"
@@ -363,8 +362,8 @@ def check_remount(page, snapshot, rom, disk, replacement, generation, output):
     assert replacement_id != mounted_id
     assert page.evaluate("observedGeneration") == generation
 
-    # The previous save targets the other disk. Add an obsolete field while
-    # keeping its version and every other field valid for the current codec.
+    # The previous save targets the other disk. Add an obsolete field to its
+    # otherwise valid disk reference.
     malformed = deepcopy(snapshot)
     altered_track = bytes([0xAA]) * 12_484 + bytes.fromhex("deadbeef") * 4
     disk_reference(malformed)["modified_tracks"] = {"0": b64encode(altered_track).decode("ascii")}
@@ -647,7 +646,7 @@ def check_workflow(browser, url, rom, disk, output):
         assert not page.evaluate("workerReport.failures")
         return {"browser": browser.version, "paused_notifications": counts,
                 "saved_cck": saved["state"]["cck"], "restored_cck": restored["state"]["cck"],
-                "schema": saved["header"]["version"], "current_ports": current["state"]["game_ports"]["state"]["port2"],
+                "current_ports": current["state"]["game_ports"]["state"]["port2"],
                 "configuration_cancel": True, "stopped_configuration_save": True,
                 "retired_program_inputs_ignored": True,
                 "recorded_keyboard_shortcut": True,
@@ -793,18 +792,19 @@ def check_rejected_imports(browser, url, rom, disk, saved_path, output):
         assert after["header"]["association"] == before["header"]["association"]
 
         previous = json.loads(saved_path.read_text(encoding="utf-8"))
-        previous["header"]["version"] = 19
         drive = previous["state"]["floppy"]["drives"][0]
         drive["track_data"] = {"name": "missing-old-media.adf", "sha256": "invalid"}
-        previous_path = output / "v19.json"
+        previous_path = output / "obsolete-disk-reference.json"
         previous_path.write_text(json.dumps(previous), encoding="utf-8")
-        incompatible = reject_import(page, previous_path, "found 19, supported 20", output / "v19.png")
+        incompatible = reject_import(
+            page, previous_path, "unknown field `name`", output / "obsolete-disk-reference.png",
+        )
         assert page.evaluate("observedGeneration") == 1
-        after = export_state(page, output / "after-v19.json")
+        after = export_state(page, output / "after-obsolete-disk-reference.json")
         check_restored_state(after, before)
         assert after["header"]["association"] == before["header"]["association"]
         assert not errors and not page.evaluate("workerReport.failures"), errors
-        return {"missing_adf": missing, "ambiguous_adf": ambiguous, "old_version": incompatible,
+        return {"missing_adf": missing, "ambiguous_adf": ambiguous, "obsolete_disk_reference": incompatible,
                 "cck": before["state"]["cck"], "generation": 1}
     finally:
         context.close()
@@ -979,7 +979,7 @@ def check_native_exchange(browser, url, native_path, output):
     rom, first, second = (native_path.with_name(name) for name in ("test.rom", "first.adf", "second.adf"))
     browser_save = json.loads(original.read_text(encoding="utf-8"))
     native_save = json.loads(native_path.read_text(encoding="utf-8"))
-    assert native_save["header"]["version"] == 20
+    assert "version" not in native_save["header"]
     native_locator = Path(disk_reference(native_save)["locator"])
     assert native_locator.is_absolute() and native_locator.resolve() == second.resolve()
     comparable = deepcopy(native_save)

@@ -34,7 +34,7 @@ fn send_disk_word(machine: &mut A500Machine, word: u16) {
 }
 
 #[test]
-fn version_20_disk_read_resumes_queued_words_before_and_after_final_assembly() {
+fn disk_read_resumes_queued_words_before_and_after_final_assembly() {
     use std::io::Read;
 
     // Saved by the pre-correction controller at 8f61a6f. Bare PAL machine,
@@ -46,7 +46,6 @@ fn version_20_disk_read_resumes_queued_words_before_and_after_final_assembly() {
         .read_to_end(&mut bytes)
         .unwrap();
     let saved = SaveState::from_bytes(&bytes).unwrap();
-    assert_eq!(saved.header.version, 20);
     let mut original = A500Machine::new(A500Config::default());
     original.load_owned_state(*restore_synthetic(saved));
     assert_eq!(original.agnus.dskpt, 0x2000);
@@ -372,7 +371,6 @@ fn test_save_state_metadata_and_header() {
     let saved = capture_synthetic(&machine);
     let state = restore_synthetic(saved.clone());
 
-    assert_eq!(saved.header.version, 20);
     assert!(!saved.header.screenshot_png.is_empty());
     // PNG magic header: \x89PNG\r\n\x1a\n
     assert_eq!(&saved.header.screenshot_png[0..4], b"\x89PNG");
@@ -422,6 +420,8 @@ fn test_save_state_json_roundtrip() {
 
     let state = capture_synthetic(&machine);
     let json_str = state.to_json().expect("JSON serialization failed");
+    let document: Value = serde_json::from_str(&json_str).unwrap();
+    assert!(document["header"].get("version").is_none());
     let restored = SaveState::from_json(&json_str).expect("JSON deserialization failed");
 
     assert_eq!(state.header, restored.header);
@@ -524,7 +524,7 @@ fn test_save_state_file_persistence() {
     ] {
         let text = std::str::from_utf8(&bytes).unwrap();
         let document: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(document["header"]["version"], 20);
+        assert!(document["header"].get("version").is_none());
         assert_eq!(document["header"]["timestamp"], 1_700_001_234);
         assert_eq!(
             document["header"]["association"],
@@ -699,52 +699,11 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
 }
 
 #[test]
-fn unsupported_file_version_is_rejected_before_restore() {
-    let version_16_state = json!({
-        "floppy": {"drives": [{"track_data": {
-            "sha256": "0".repeat(64), "name": "old.adf", "modified_tracks": {"0": "AA=="}
-        }}]}
-    })
-    .to_string();
-    let version_18_state = json!({
-        "floppy": {"drives": [{"track_data": {
-            "sha256": "0".repeat(64), "name": "old.adf"
-        }}]}
-    })
-    .to_string();
-    for version in [1, 15, 16, 17, 18, 19, 21] {
-        let header = format!(r#"{{"version":{version},"screenshot_png":[137,80,78,71]}}"#);
-        let state: &str = match version {
-            16 => &version_16_state,
-            18 => &version_18_state,
-            19 => {
-                r#"{"floppy":{"suppress_restored_write":true},"paula":{"disk":{"write_sequence":3}}}"#
-            }
-            _ => r#"{"physical_memory":{"chip_ram":[1,2,3],"kickstart_rom":[4,5,6]}}"#,
-        };
-        let expected = SaveStateError::IncompatibleVersion {
-            found: version,
-            supported: 20,
-        };
-        for json in [
-            format!(r#"{{"header":{header},"state":{state}}}"#),
-            format!(r#"{{"state":{state},"header":{header}}}"#),
-        ] {
-            assert_eq!(SaveState::from_json(&json).unwrap_err(), expected);
-            assert_eq!(
-                SaveState::from_bytes(json.as_bytes()).unwrap_err(),
-                expected
-            );
-            let direct_decode = serde_json::from_str::<SaveState>(&json)
-                .unwrap_err()
-                .to_string();
-            assert!(direct_decode.contains(&expected.to_string()));
-        }
-    }
-
+fn state_first_document_ignores_unknown_header_members() {
     let machine = A500Machine::new(A500Config::default());
     let saved = capture_synthetic(&machine);
-    let document = serde_json::to_value(&saved).unwrap();
+    let mut document = serde_json::to_value(&saved).unwrap();
+    document["header"]["version"] = json!("unused metadata");
     let reordered = format!(
         r#"{{"state":{},"header":{}}}"#,
         document["state"], document["header"]
@@ -800,6 +759,9 @@ fn invalid_current_fields_fail_both_file_readers() {
     let frame = original.pointer(FRAME).unwrap().as_str().unwrap();
     let chip = original.pointer(CHIP).unwrap().as_str().unwrap();
     let cases = [
+        ("missing header", "/header", None),
+        ("missing machine state", "/state", None),
+        ("old numeric RAM array", CHIP, Some(json!([1, 2, 3]))),
         ("bad alphabet", PREVIEW, Some(json!("_w=="))),
         ("missing padding", PREVIEW, Some(json!("/w"))),
         ("superfluous padding", PREVIEW, Some(json!("QUJD="))),
@@ -970,7 +932,6 @@ fn dma_registers_roundtrip_in_their_single_owner() {
     assert_eq!(machine.agnus.dma.planecount(), 2);
     let saved = capture_synthetic(&machine);
     let json = serde_json::to_value(&saved).unwrap();
-    assert_eq!(json["header"]["version"], 20);
     for (name, value) in [
         ("dmacon", 0x0300),
         ("bplcon0", 0x2004),

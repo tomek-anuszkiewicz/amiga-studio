@@ -175,9 +175,9 @@ and edit the description while the original images are offline.
 **Quick load** restores the designated quicksave. To open any compatible save,
 choose **Load state** on its row. Both actions verify the matching Kickstart
 and open the current ADFs for the saved drive assignments before resuming with
-the current committed controls. An incompatible or damaged save
-shows its filename and the reason it cannot load. Use **Delete save** to remove
-a save. **Undo** keeps it if chosen within ten seconds. Closing the app during
+the current committed controls. The desktop catalog lists incompatible or
+damaged saves by filename and explains why they cannot load. Use **Delete save**
+to remove a save. **Undo** keeps it if chosen within ten seconds. Closing the app during
 that window also keeps it. You can rename the game after all its pending save
 deletions end or are undone. If a save is removed but its **Quick load**
 designation cannot be cleared, the error dialog explains what happened. The
@@ -244,6 +244,3 @@ state** to restore a file. Use **Manage Kickstarts** to remove a supplied ROM
 from the current page after changing any saved profiles that use it. This
 iteration has no browser library, bundle loader or persistent browser save
 catalog.
-
-Saves use schema 19. The desktop catalog keeps older files visible as
-incompatible. Opening an older file reports its unsupported version.

@@ -184,7 +184,12 @@ fn promotion_copies_ordinary_progress_and_current_quicksave_then_loads_the_named
     let ordinary_json = ordinary.to_json().unwrap();
     let ordinary_file = persist_save(game, &ordinary_json).unwrap();
     let quick = snapshot_with_time(&mut app, 20, 0x2222_2222);
-    let quick_json = quick.to_json_pretty().unwrap();
+    let quick_json = quick.to_json_pretty().unwrap().replacen(
+        r#""header": {"#,
+        "\"header\": {\n    \"version\": 20,",
+        1,
+    );
+    assert!(quick_json.contains(r#""version": 20"#));
     let quick_file = persist_quicksave(game, &quick_json).unwrap();
     let pointer = quick_file.with_file_name("quicksave.txt");
     let original_pointer = fs::read(&pointer).unwrap();
@@ -422,8 +427,7 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
     );
     add_state(game, "0000000000000004", "Healthy", Some(json.as_bytes()));
     let mut incompatible: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let version = incompatible["header"]["version"].as_u64().unwrap();
-    incompatible["header"]["version"] = (version - 1).into();
+    incompatible["state"]["physical_memory"]["chip_ram"] = serde_json::json!([1, 2]);
     add_state(
         game,
         "0000000000000005",

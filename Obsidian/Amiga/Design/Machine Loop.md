@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "machine_loop"
 status: "active"
 created: 2026-08-31
-updated: 2026-11-27
+updated: 2026-11-28
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[DMA.md](DMA.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[RTC.md](RTC.md)"]
 tracked_paths:
   - "crates/machine_loop"
@@ -296,7 +296,7 @@ restored configuration determines whether RTC hardware is present. RTC
 time, battery offset, calendar latches, and controls remain independent.
 [RTC](RTC.md)
 
-The higher-level save_state crate handles version validation, JSON, and PNG
+The higher-level save_state crate validates file contents and handles JSON and PNG
 previews. Frontends handle file access. [SaveState.md](Application/SaveState.md)
 
 Denise and the frame buffer component define how video buffers are produced.
@@ -306,7 +306,7 @@ Denise and the frame buffer component define how video buffers are produced.
 
 - [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs): Source of component ownership, CCK ordering, signal dispatch, resets, and stepping APIs described here.
 - [`state.rs`](../../../crates/machine_loop/src/state.rs): Defines the pure machine snapshot.
-- [`save_state`](../../../crates/save_state/src/save_state.rs): Owns the versioned file envelope, JSON and preview encoding.
+- [`save_state`](../../../crates/save_state/src/save_state.rs): Owns the file envelope, JSON and preview encoding.
 - [`signals.rs`](../../../crates/machine_loop/src/signals.rs) and [transport tests](../../../crates/machine_loop/tests/test_signal_transport.rs): Fixed capture/delivery phases, connector direction and serialized continuation checks using deterministic endpoints.
 - [General Architecture.md](General%20Architecture.md): Places the coordinator within the machine's component structure.
 - [MemoryBus.md](MemoryBus.md): Describes address routing and bus access between the CPU and connected devices.

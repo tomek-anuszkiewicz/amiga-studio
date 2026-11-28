@@ -166,21 +166,40 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             state.header.screenshot_png
         );
     }
+    let snapshot = serde_json::to_value(&state).unwrap();
+    let mut old_memory = snapshot.clone();
+    old_memory["state"]["physical_memory"]["chip_ram"] = serde_json::json!([1, 2]);
+    let mut track_overrides = snapshot.clone();
+    track_overrides["state"]["floppy"]["drives"][0]["track_data"]["modified_tracks"] =
+        serde_json::json!({});
+    let mut old_disk_reference = snapshot.clone();
+    old_disk_reference["state"]["floppy"]["drives"][0]["track_data"] =
+        serde_json::json!({"name":"missing.adf","sha256":"bad digest"});
+    let mut corrupt = snapshot;
+    corrupt["header"]["screenshot_png"] = serde_json::json!("%%%");
     let unavailable = [
-        ("catalog-old.json", br#"{"state":{"physical_memory":[1,2]},"header":{"version":15}}"#.as_slice(),
-            "found 15, supported 20"),
-        ("catalog-v16.json", br#"{"state":{"floppy":{"drives":[{"track_data":{"modified_tracks":{}}}]}},"header":{"version":16}}"#.as_slice(),
-            "found 16, supported 20"),
-        ("catalog-v18.json", br#"{"state":{"floppy":{"drives":[{"track_data":{"name":"missing.adf","sha256":"bad digest"}}]}},"header":{"version":18}}"#.as_slice(),
-            "found 18, supported 20"),
-        ("catalog-corrupt.json", br#"{"header":{"version":20,"timestamp":0,"read_only":[true,true,true,true],"association":{"mounted":[null,null,null,null]},"screenshot_png":"%%%"},"state":{}}"#.as_slice(),
-            "serialization failed"),
+        (
+            "catalog-old-memory.json",
+            old_memory.to_string(),
+            "expected a canonical Base64 string",
+        ),
+        (
+            "catalog-track-overrides.json",
+            track_overrides.to_string(),
+            "unknown field `modified_tracks`",
+        ),
+        (
+            "catalog-old-disk.json",
+            old_disk_reference.to_string(),
+            "unknown field `name`",
+        ),
+        ("catalog-corrupt.json", corrupt.to_string(), "offset 0"),
     ];
     let original_files: Vec<_> = saves
         .iter()
         .map(|save| std::fs::read(&save.path).unwrap())
         .collect();
-    for (name, contents, _) in unavailable {
+    for (name, contents, _) in &unavailable {
         std::fs::write(moved.join("saves").join(name), contents).unwrap();
     }
     {
@@ -196,7 +215,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             assert_eq!(actual.path, expected.path);
             assert_eq!(actual.header, expected.header);
         }
-        for (name, contents, expected) in unavailable {
+        for (name, contents, expected) in &unavailable {
             let path = moved.join("saves").join(name);
             let entry = catalog
                 .state()
@@ -209,7 +228,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             assert!(entry.problem.as_deref().unwrap().contains(expected));
             catalog.get_by_label(name);
             catalog.get_by_label_contains(expected);
-            assert_eq!(std::fs::read(&path).unwrap(), contents);
+            assert_eq!(std::fs::read(&path).unwrap(), contents.as_bytes());
         }
         assert_eq!(catalog.get_all_by_label("Load state").count(), saves.len());
         assert_eq!(
@@ -2031,7 +2050,6 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     let saved_path = h.state().player.saves[0].path.clone();
     let saved = debugger::SaveState::from_bytes(&std::fs::read(&saved_path).unwrap()).unwrap();
     assert_eq!(saved.cpu().d_long(7), SAVED_D7);
-    assert_eq!(saved.header.version, debugger::SAVE_STATE_VERSION);
     assert!(h.state().player.saves[0].quicksave);
     let disk_path = game.directory.join("disks/Disk 1.adf");
     let current_disk = vec![0x5a; ADF_BYTES];
@@ -2111,7 +2129,9 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     h.get_by_label("Resume").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.running);
     let cck = h.state().host.status.cck;
-    std::fs::write(&saved_path, br#"{"header":{"version":15},"state":{}}"#).unwrap();
+    let mut malformed: serde_json::Value = serde_json::from_slice(&original_save).unwrap();
+    malformed["state"].as_object_mut().unwrap().remove("cpu");
+    std::fs::write(&saved_path, malformed.to_string()).unwrap();
     h.get_by_label("Load state").click_accesskit();
     common::wait_harness(&mut h, |app| app.file_error.is_some());
     assert!(h
@@ -3030,7 +3050,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
     saved.header.description = Some("Earlier part".into());
     let healthy = saved.to_json().unwrap();
     let schema_invalid = healthy.replacen("\"keyboard_reset_asserted\":", "\"unknown\":", 1);
-    let old = br#"{"header":{"version":15,"timestamp":999999999,"description":"Ignore this"},"state":{}}"#;
+    let old = br#"{"header":{"timestamp":999999999,"description":"Ignore this","screenshot_png":[],"association":{"mounted":[null,null,null,null]},"read_only":[true,true,true,true]},"state":{}}"#;
     let corrupt = b"{\"header\":";
     let fixtures: [(&str, &[u8]); 5] = [
         ("z-corrupt.json", corrupt),
@@ -3065,7 +3085,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
         .problem
         .as_deref()
         .unwrap()
-        .contains("found 15, supported 20"));
+        .contains("expected a canonical Base64 string"));
     assert!(listing[3]
         .problem
         .as_deref()
@@ -3075,7 +3095,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
         .problem
         .as_deref()
         .unwrap()
-        .contains("found 20, supported 20"));
+        .contains("missing field `keyboard_reset_asserted`"));
     assert!(
         !directory.join("quicksave.txt").exists(),
         "Discovery wrote a designation"
@@ -3162,11 +3182,15 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     h.get_by_label("Quick save").click_accesskit();
     common::wait_harness(&mut h, |app| app.player.saves.len() == 1);
     let original = h.state().player.saves[0].path.clone();
-    let before_bytes = std::fs::read(&original).unwrap();
-    let before = debugger::SaveState::from_bytes(&before_bytes).unwrap();
+    let before_bytes = std::fs::read_to_string(&original).unwrap();
+    let before_bytes = before_bytes.replacen(r#""header":{"#, r#""header":{"version":20,"#, 1);
+    assert!(before_bytes.contains(r#""version":20"#));
+    let before_bytes = before_bytes.as_bytes();
+    std::fs::write(&original, before_bytes).unwrap();
+    let before = debugger::SaveState::from_bytes(before_bytes).unwrap();
     let pointer = directory.join("quicksave.txt");
     let initial = game.directory.join("initial.json");
-    std::fs::write(&initial, &before_bytes).unwrap();
+    std::fs::write(&initial, before_bytes).unwrap();
     let pointer_before = std::fs::read(&pointer).unwrap();
     let adf = game.directory.join("disks/Disk 1.adf");
     let original_adf = std::fs::read(&adf).unwrap();
@@ -3191,12 +3215,14 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
         Some("After the introduction")
     );
     assert_eq!(edited, before);
+    let document: serde_json::Value = serde_json::from_slice(&edited_bytes).unwrap();
+    assert!(document["header"].get("version").is_none());
     let raw = |bytes: &[u8]| {
         let value: std::collections::BTreeMap<String, Box<serde_json::value::RawValue>> =
             serde_json::from_slice(bytes).unwrap();
         value["state"].get().to_owned()
     };
-    assert_eq!(raw(&edited_bytes), raw(&before_bytes));
+    assert_eq!(raw(&edited_bytes), raw(before_bytes));
     assert_eq!(std::fs::read(&pointer).unwrap(), pointer_before);
     assert!(h.state().file_error.is_none());
     std::fs::write(&adf, original_adf).unwrap();

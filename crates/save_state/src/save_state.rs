@@ -17,17 +17,11 @@ use machine_loop::{A500Machine, A500State, MachineProgress};
 use media::{DiskReference, RomReference};
 pub use media::{MediaSources, SavedDrive, SourceImage};
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
 use std::fmt;
 
-/// Active schema format version for A500 save states
-pub const SAVE_STATE_VERSION: u32 = 20;
-
-/// Metadata header identifying state compatibility, creation time, and display preview
+/// Metadata for the creation time, preview and player settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveStateHeader {
-    /// Schema format version (e.g. 1)
-    pub version: u32,
     /// Unix timestamp when the save state was created (seconds since epoch)
     pub timestamp: u64,
     /// PNG-encoded screenshot bytes captured from Denise frame builder
@@ -66,14 +60,18 @@ pub struct SaveState {
 }
 
 #[derive(Deserialize)]
-struct VersionHeader {
-    version: u32,
+struct SaveStateFields {
+    header: SaveStateHeader,
+    state: Box<FileMachine>,
 }
 
-#[derive(Deserialize)]
-struct Envelope<T> {
-    header: T,
-    state: Option<T>,
+impl SaveStateFields {
+    fn into_validated_save(self) -> Result<SaveState, SaveStateError> {
+        let Self { header, state } = self;
+        let saved = SaveState { header, state };
+        saved.validate()?;
+        Ok(saved)
+    }
 }
 
 impl Serialize for SaveState {
@@ -89,16 +87,15 @@ impl Serialize for SaveState {
 
 impl<'de> Deserialize<'de> for SaveState {
     fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
-        let Envelope { header, state } = Envelope::<Box<RawValue>>::deserialize(decoder)?;
-        Self::decode(&header, state.as_deref()).map_err(serde::de::Error::custom)
+        SaveStateFields::deserialize(decoder)?
+            .into_validated_save()
+            .map_err(serde::de::Error::custom)
     }
 }
 
 /// Errors that can occur during save state serialization, deserialization, or verification
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveStateError {
-    /// Save state schema version is unsupported
-    IncompatibleVersion { found: u32, supported: u32 },
     /// Serialization error
     SerializationFailed(String),
     /// Deserialization error
@@ -112,12 +109,6 @@ pub enum SaveStateError {
 impl fmt::Display for SaveStateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::IncompatibleVersion { found, supported } => {
-                write!(
-                    f,
-                    "Incompatible save state version: found {found}, supported {supported}"
-                )
-            }
             Self::SerializationFailed(msg) => write!(f, "Save state serialization failed: {msg}"),
             Self::DeserializationFailed(msg) => {
                 write!(f, "Save state deserialization failed: {msg}")
@@ -157,7 +148,6 @@ impl SaveState {
         let state = machine.capture_with_storage(memory, display, floppy);
         let saved = Self {
             header: SaveStateHeader {
-                version: SAVE_STATE_VERSION,
                 timestamp: 0,
                 association: SaveAssociation::default(),
                 read_only: machine
@@ -222,12 +212,6 @@ impl SaveState {
     }
 
     fn validate(&self) -> Result<(), SaveStateError> {
-        if self.header.version != SAVE_STATE_VERSION {
-            return Err(SaveStateError::IncompatibleVersion {
-                found: self.header.version,
-                supported: SAVE_STATE_VERSION,
-            });
-        }
         let state = &self.state;
         let config = &state.config;
         let (chip, slow, fast, _) = state.physical_memory.storage();
@@ -293,29 +277,9 @@ impl SaveState {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SaveStateError> {
-        let Envelope { header, state } =
-            serde_json::from_slice::<Envelope<&RawValue>>(bytes).map_err(deserialization_error)?;
-        Self::decode(header, state)
-    }
-
-    fn decode(header: &RawValue, state: Option<&RawValue>) -> Result<Self, SaveStateError> {
-        let version = serde_json::from_str::<VersionHeader>(header.get())
+        serde_json::from_slice::<SaveStateFields>(bytes)
             .map_err(deserialization_error)?
-            .version;
-        if version != SAVE_STATE_VERSION {
-            return Err(SaveStateError::IncompatibleVersion {
-                found: version,
-                supported: SAVE_STATE_VERSION,
-            });
-        }
-        let state = state
-            .ok_or_else(|| SaveStateError::DeserializationFailed("Missing machine state".into()))?;
-        let saved = Self {
-            header: serde_json::from_str(header.get()).map_err(deserialization_error)?,
-            state: serde_json::from_str(state.get()).map_err(deserialization_error)?,
-        };
-        saved.validate()?;
-        Ok(saved)
+            .into_validated_save()
     }
 }
 
