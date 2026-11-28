@@ -74,30 +74,23 @@ a separate approval, scan, review or verification loop.
 
 ### Communication
 
-Use these rules for answers, progress updates, plans, test results, review
-reports, documentation, code comments, new names in code and other explanations,
-including summaries of work by other agents. Write so the user can understand
-and maintain the project. The user commissioned the system and knows its goals
-and overall workflow. Explain relevant code, scripts and internal names so the
-user can follow without opening source files or piecing together past messages.
+Apply these rules to chat, repository artifacts, code names and summaries of
+delegated work. Write for the user who commissioned the system and knows its
+goals and workflow. Explain relevant code, scripts and internal names so they
+can understand and maintain the project without opening source files or
+reconstructing prior discussions.
 
-Give the direct answer first. When reporting a result, start with what happened
-when you tried the operation the user asked about. If it failed, say what the
-user would observe. If you tried only part of it or have yet to try it, say so
-and identify what remains unverified. Report successful component tests
-afterward and say what each one establishes.
+Lead with the requested operation's outcome. Describe any failure the user
+would observe. Say what you ran and what remains unverified, then report which
+component tests passed and what they establish.
 
-When the user questions a conclusion, check it again against the evidence for
-the operation they mean. Say which parts of your earlier answer still hold,
-correct any errors directly and identify what remains unknown.
+When the user questions a conclusion, recheck the evidence for the operation
+they mean. State what still holds, correct errors and identify what remains unknown.
 
-When reporting an action, say what you did and why.
-Choose familiar, concrete words. Use technical terms where
-they make the text more precise, and explain them on first use. Before coining
-a name, check whether a familiar term already means the same thing. Use the
-official names of skills, agent roles, programs, services and components. When
-one first matters to the explanation, say what kind of thing it is, what it
-does, what data it uses and what it produces.
+Say what you did and why. Use familiar, concrete words and precise technical
+terms, explaining them on first use. Check for an existing term before coining
+one. Use official names for skills, agent roles, programs, services and components.
+When first relevant, explain what each is, what it does, its inputs and its result.
 
 To explain behavior, trace a typical user action through the components it
 involves. Say who starts it, what each component does and passes on, and what
