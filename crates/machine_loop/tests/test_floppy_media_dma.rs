@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "floppy_media_dma/manual_progress.rs"]
+mod manual_progress;
 use common::MachineHarness;
 use config::{custom_reg, A500Preset, VideoStandard};
 use machine_loop::{A500Machine, A500State};
@@ -140,6 +142,190 @@ fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
         }
     }
     panic!("autonomous DMA timed out");
+}
+
+// Give the sector a nonzero label and independently repair its header checksum.
+fn labeled_sector(number: u8, data: &[u8; 512]) -> Vec<u8> {
+    let mut raw = floppy::encode_amiga_sector(0, number, data);
+    raw[19] ^= 1;
+    raw[55] ^= 1;
+    let mut previous = raw[7];
+    for byte in &mut raw[8..] {
+        let data = *byte & 0x55;
+        *byte = data | (!(data << 1 | data >> 1 | previous << 7) & 0xaa);
+        previous = *byte;
+    }
+    raw
+}
+
+fn write_sector(m: &mut A500Machine, raw: &[u8]) {
+    for (i, bytes) in raw.chunks_exact(2).enumerate() {
+        m.physical_memory.write_chip_word_debug(
+            0x2000 + 2 * i as u32,
+            u16::from_be_bytes([bytes[0], bytes[1]]),
+        );
+    }
+    start_dma(m, 0x2000, 0xc000 | (raw.len() as u16 / 2), 0x4489);
+}
+
+fn finish_sector(m: &mut A500Machine) {
+    complete(m);
+    assert!(
+        !m.floppy.pins.write_enable_high,
+        "FIFO is still draining after DMA completion"
+    );
+    assert!(m.floppy.take_floppy_recordings().is_empty());
+    for _ in 0..1_000 {
+        m.step_cck();
+        if m.floppy.pins.write_enable_high {
+            return;
+        }
+    }
+    panic!("write gate did not close");
+}
+
+#[test]
+fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labeled_sector_once() {
+    let adf = vec![0; floppy::FORMATTED_DISK_BYTES];
+    let mut data = [0xa5; 512];
+    data[510..].copy_from_slice(&[0x16, 0xf3]);
+    let raw = labeled_sector(0, &data);
+    let mut m = mounted(VideoStandard::Pal, 0, &adf);
+    m.floppy.enable_floppy_recording_observer();
+    let mut protected = m.clone();
+    protected.floppy.drives[0].write_protected = true;
+    write_sector(&mut protected, &raw);
+    assert_eq!(protected.cia_a.pins.port_a_input & 8, 0);
+    finish_sector(&mut protected);
+    assert!(protected.floppy.take_floppy_recordings().is_empty());
+    assert_eq!(
+        protected.floppy.drives[0].tracks(),
+        m.floppy.drives[0].tracks()
+    );
+
+    write_sector(&mut m, &raw);
+    assert_eq!(m.cia_a.pins.port_a_input & 8, 8);
+    m.step_cycles(28_000);
+    assert!(m.paula.dma_active && !m.floppy.pins.write_enable_high);
+    let mut resumed = A500Machine::new(config::A500Config::default());
+    resumed.floppy.enable_floppy_recording_observer();
+    resumed.load_owned_state(m.save_state());
+    resumed
+        .floppy
+        .restore_floppy_recording_progress(m.floppy.floppy_recording_progress());
+    assert!(resumed.floppy.take_floppy_recordings().is_empty());
+    finish_sector(&mut m);
+    finish_sector(&mut resumed);
+    let after_write = m.save_state();
+    assert_eq!(after_write, resumed.save_state());
+    // The receiving observer already has a completed write waiting for collection.
+    let mut stale = resumed.clone();
+    stale.load_state(&after_write);
+    assert!(stale.floppy.take_floppy_recordings().is_empty());
+    let expected = [floppy::RecordedSector {
+        track: 0,
+        sector: 0,
+        data,
+    }];
+    for machine in [&mut m, &mut resumed] {
+        let results = machine.floppy.take_floppy_recordings();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].drive, 0);
+        assert_eq!(results[0].sectors, expected);
+        assert!(machine.floppy.take_floppy_recordings().is_empty());
+    }
+    resumed.load_owned_state(after_write);
+    resumed.step_cycles(30);
+    assert!(
+        resumed.floppy.take_floppy_recordings().is_empty(),
+        "restoring does not replay a completed write"
+    );
+}
+
+#[test]
+fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
+    let standard = VideoStandard::Ntsc;
+    let mut start = mounted(standard, 0, &vec![0; floppy::FORMATTED_DISK_BYTES]);
+    start.floppy.enable_floppy_recording_observer();
+    // Write through INDEX from the gap into sector zero.
+    for _ in 0..standard.color_clock_hz() / 5 - 800 {
+        start.floppy.step_cck();
+    }
+    for (number, payload, corrupt, valid) in [
+        (0, 0x59, false, true),
+        (0, 0, false, true),
+        (0, 0x73, true, false),
+        (1, 0x84, false, false),
+    ] {
+        let mut m = start.clone();
+        let mut raw = labeled_sector(number, &[payload; 512]);
+        if corrupt {
+            raw[63] ^= 1;
+        }
+        write_sector(&mut m, &raw);
+        finish_sector(&mut m);
+        let records = m.floppy.take_floppy_recordings();
+        assert_eq!(records.len(), 1);
+        let record = &records[0];
+        if valid && payload != 0 {
+            assert_eq!(
+                record.sectors,
+                [floppy::RecordedSector {
+                    track: 0,
+                    sector: 0,
+                    data: [payload; 512]
+                }]
+            );
+        } else {
+            assert!(
+                record.sectors.is_empty(),
+                "label-only, corrupt or duplicate recording must retain the ADF"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_quick_slot_inside_the_trailing_gap_keeps_only_sectors_from_the_still_open_gate() {
+    let mut m = mounted(
+        VideoStandard::Pal,
+        0,
+        &vec![0; floppy::FORMATTED_DISK_BYTES],
+    );
+    m.floppy.enable_floppy_recording_observer();
+    // Move logical sector zero away from INDEX and destroy three other headers.
+    let mut raw = vec![0x92; 3 * 1088];
+    raw.extend(labeled_sector(0, &[0x93; 512]));
+    // The remaining write after the quick slot contains no sector header.
+    raw.extend_from_slice(&[0x92; 512]);
+    write_sector(&mut m, &raw);
+    // Sixteen words into the tail, even the three-word FIFO has emitted the sector.
+    while m.agnus.dskpt < 0x2000 + 4 * 1088 + 32 {
+        m.step_cck();
+        assert!(m.paula.dma_active);
+    }
+    assert!(!m.floppy.pins.write_enable_high);
+    let quick = m.save_state();
+    let progress = m.floppy.floppy_recording_progress();
+    finish_sector(&mut m);
+    let written = m.floppy.take_floppy_recordings();
+    assert_eq!(written.len(), 1);
+    assert_eq!(
+        written[0].sectors,
+        [floppy::RecordedSector {
+            track: 0,
+            sector: 0,
+            data: [0x93; 512]
+        }]
+    );
+    let completed = m.save_state();
+
+    m.load_owned_state(quick);
+    m.floppy.restore_floppy_recording_progress(progress);
+    assert!(m.floppy.take_floppy_recordings().is_empty());
+    finish_sector(&mut m);
+    assert_eq!(m.save_state(), completed);
+    assert_eq!(m.floppy.take_floppy_recordings(), written);
 }
 
 #[test]

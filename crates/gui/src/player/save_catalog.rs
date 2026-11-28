@@ -60,12 +60,14 @@ impl EmulatorApp {
         if self.player.busy {
             return;
         }
-        if let Some(save) = self.player.saves.iter().find(|save| save.quicksave) {
-            if save.header.is_some() {
-                self.load_catalog_save(game, save.path.clone(), true);
-            }
-        } else if let Ok(Some(path)) = game_library::current_quicksave(&game.directory) {
-            self.report_missing_catalog_save(&game, &path);
+        let result = self.current_library_game(&game).and_then(|current| {
+            let path = game_library::current_quicksave(&current.directory)?;
+            Ok((current, path))
+        });
+        match result {
+            Ok((current, Some(path))) => self.load_catalog_save(current, path, true),
+            Ok((_, None)) => {}
+            Err(error) => self.file_error = Some(error),
         }
     }
 
@@ -82,6 +84,15 @@ impl EmulatorApp {
         if self.player.busy || self.player.save_catalog.deadline(&game, &path).is_some() {
             return;
         }
+        let current = match self.current_library_game(&game) {
+            Ok(current) => current,
+            Err(error) => {
+                self.file_error = Some(error);
+                return;
+            }
+        };
+        let path = Self::current_game_save_path(&game, &current, &path);
+        let game = current;
         if self.report_missing_catalog_save(&game, &path) {
             return;
         }

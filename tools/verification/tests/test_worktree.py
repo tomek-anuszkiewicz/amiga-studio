@@ -1,4 +1,5 @@
 """Worktree creation, asset copying, and safe teardown through PowerShell."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 
 from git_fixtures import restore_repository
+from kickstart_fixtures import MATCHING_ROM, write_manifest
 
 
 class WorktreeToolTests(unittest.TestCase):
@@ -114,19 +116,24 @@ class WorktreeToolTests(unittest.TestCase):
         reference = "Obsidian/Amiga/Reference"
         kickstarts = "tests/kickstarts"
         kickstart = f"{kickstarts}/kickstart-1.3.rom"
+        manifest = f"{kickstarts}/manifest.json"
         ignore_file = self.root / ".gitignore"
         old_ignore = ignore_file.read_bytes()
-        ignore_file.write_bytes(old_ignore + b"\n/tests/kickstarts/\n")
-        self.git("add", ".gitignore")
-        self.git("commit", "--quiet", "--message", "Ignore local Kickstarts")
+        ignore_file.write_bytes(old_ignore + b"\n/tests/kickstarts/*\n!/tests/kickstarts/manifest.json\n")
+        target_manifest = write_manifest(self.root).read_bytes()
+        self.git("add", ".gitignore", manifest)
+        self.git("commit", "--quiet", "--message", "Track Kickstart identity and ignore local ROMs")
         commit = self.git("rev-parse", "HEAD")
 
         (self.root / config).write_text("source-only/\n")
         (self.root / reference / "tracked.txt").write_bytes(b"source copy of the tracked note\n")
         self.git("rm", "--cached", f"{reference}/tracked.txt")
         (self.root / reference / "source-only.md").write_bytes(b"source branch note\n")
-        self.git("add", f"{reference}/source-only.md")
-        self.git("commit", "--quiet", "--message", "Change source reference paths")
+        source_entry = json.loads(target_manifest)
+        source_entry[kickstart]["sha256"] = "0" * 64
+        (self.root / manifest).write_text(json.dumps(source_entry), encoding="utf-8")
+        self.git("add", f"{reference}/source-only.md", manifest)
+        self.git("commit", "--quiet", "--message", "Change source reference paths and ROM identity")
         # Leave a draft unignored only in the source checkout.
         ignore_file.write_bytes(old_ignore + b"\n/tests/kickstarts/**/*.rom\n")
 
@@ -139,7 +146,7 @@ class WorktreeToolTests(unittest.TestCase):
             "ref_src/graphify-out/graph.json": b"reference seed",
             "ref_src/graphify-out/cache/manifest.json": b"reference sidecar",
             "tools/AmigaTestKit/fixture.bin": b"test kit fixture",
-            kickstart: b"\x00synthetic Kickstart\xff",
+            kickstart: MATCHING_ROM,
             f"{kickstarts}/local [copies]/alternate.rom": b"\x00alternate synthetic Kickstart\xff",
             f"{reference}/ignored-manual/Chapter [1] \u0142.md": b"local manual chapter",
             "graphify-out/graph.json": b"project seed",
@@ -173,6 +180,9 @@ class WorktreeToolTests(unittest.TestCase):
                 self.assertFalse((target / reference / "source-only.md").exists())
                 for asset, data in assets.items():
                     self.assertEqual((target / asset).read_bytes(), data, asset)
+                self.assertEqual((target / manifest).read_bytes(), target_manifest)
+                self.assertEqual(self.git("-C", str(target), "ls-files", "--", manifest, kickstart), manifest)
+                self.assertEqual(self.git("-C", str(target), "check-ignore", "--", kickstart), kickstart)
                 self.assertFalse((target / draft).exists())
                 self.assertFalse((target / kickstart_draft).exists())
                 self.assertEqual((self.root / draft).read_bytes(), draft_content)
@@ -191,6 +201,7 @@ class WorktreeToolTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         old_target = self.parent / "primary-before-kickstart-ignore"
         self.assertFalse((old_target / kickstart).exists())
+        self.assertFalse((old_target / manifest).exists())
         self.assertEqual(self.git("-C", str(old_target), "status", "--porcelain", "--", kickstarts), "")
         # Remove the detached checkout using its exact path.
         target = self.parent / "primary-test-assets [local] \u0142"

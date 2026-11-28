@@ -76,7 +76,8 @@ Use the test or check commands to run focused diagnostics. Test coverage measure
 an ordinary package or the ordinary workspace without completion gates.
 Without directory selectors, test python runs only contracts affected by changed
 tool inputs. Explicit directory selection runs that suite even on a clean tree.
-Commit excludes full SingleStep. Milestone runs full SingleStep.
+Commit excludes full SingleStep. Milestone runs full SingleStep and two desktop
+floppy application cases on Windows, after the workspace public function scan.
 The full English scan runs through check english. The removals selector checks
 a proposed batch without writing vocabulary. Standalone English checks print the
 path to each available scan report and return 0 for a pass, including a scan with

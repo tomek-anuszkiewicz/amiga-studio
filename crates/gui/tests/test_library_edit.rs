@@ -7,6 +7,7 @@ use egui_kittest::{
     Harness, HarnessBuilder,
 };
 use gui::game_library::{GameLibrary, GameManifest};
+use gui::host_commands::DiskFile;
 use gui::library_edit::{validate_game_name, GameDraft, StartupDisk};
 use gui::player_config::ConfigurationCatalog;
 use std::collections::HashMap;
@@ -1030,10 +1031,16 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     assert_eq!(active.manifest.mounted, startup);
     assert_eq!(harness.state().player.disks.len(), 2);
     assert_eq!(harness.state().player.mounted[0].as_deref(), Some("disk-1"));
-    assert_eq!(
-        harness.state().player.disks[1].bytes.as_deref().unwrap(),
-        vec![0x55; 901120]
-    );
+    let added_disk = &harness.state().player.disks[1];
+    assert_eq!(added_disk.id, "disk-2");
+    let added_path = root
+        .canonicalize()
+        .unwrap()
+        .join("After")
+        .join("disks")
+        .join("source-85.adf");
+    assert_eq!(added_disk.file, Some(DiskFile::Native(added_path.clone())));
+    assert_eq!(std::fs::read(added_path).unwrap(), vec![0x55; 901120]);
 
     let other_root = tempfile::tempdir().unwrap();
     let mut other = GameDraft::new("standard".into());

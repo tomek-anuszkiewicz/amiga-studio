@@ -415,6 +415,7 @@ fn long_disk_names_keep_the_wide_player_panel_compact() {
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
     app.player.disks.push(gui::player::SessionDisk {
+        file: None,
         id: "long".into(),
         label:
             "Workbench v1.3 rev 34.20 (1988)(Commodore)(A500-A2000)(Disk 1 of 2)(Workbench)[m].adf"
@@ -1251,6 +1252,7 @@ fn a_consumed_quick_save_press_cannot_type_when_an_editor_gains_focus() {
     let reply = common::command(
         &mut app,
         HostCommand::QuickLoad {
+            media: gui::host_commands::RestoreMedia::default(),
             ports: [
                 debugger::launch::DeviceKind::Mouse,
                 debugger::launch::DeviceKind::Joystick,

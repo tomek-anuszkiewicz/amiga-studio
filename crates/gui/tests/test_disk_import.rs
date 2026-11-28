@@ -287,6 +287,39 @@ fn saved_conflicts_follow_destination_case_rules() {
 }
 
 #[test]
+fn manual_picker_preserves_all_adf_bytes_from_plain_zip_and_seven_zip_sources() {
+    let root = tempfile::tempdir().unwrap();
+    let expected = adf(0x33);
+    let archive = zip(
+        &[
+            ("disks/Archive Fill.adf", &expected),
+            ("readme.txt", b"Ignore this member"),
+        ],
+        zip::CompressionMethod::Deflated,
+    );
+    let mut app = EmulatorApp::default();
+    for (index, (filename, bytes)) in [
+        ("Archive Fill.adf", expected.as_slice()),
+        ("Archive.zip", archive.as_slice()),
+        ("Archive.7z", SINGLE_7Z),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.load_setup_disk(0, &source(root.path(), filename, bytes));
+        assert!(app.file_error.is_none(), "{:?}", app.file_error);
+        let disk = &app.player.setup_disks[index];
+        assert_eq!(app.player.setup_mounted[0].as_ref(), Some(&disk.id));
+        assert_eq!(disk.label, "Archive Fill.adf");
+        assert_eq!(
+            disk.bytes.as_deref(),
+            Some(expected.as_slice()),
+            "{filename}"
+        );
+    }
+}
+
+#[test]
 fn archive_failures_do_not_discard_unrelated_valid_selections_or_write_files() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();

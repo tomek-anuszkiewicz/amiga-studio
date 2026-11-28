@@ -78,6 +78,7 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
+            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: json.clone(),
             game_id: None,
@@ -103,6 +104,7 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
+            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: json.clone(),
             game_id: None,
@@ -122,6 +124,7 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
+            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: json,
             game_id: None,
@@ -244,6 +247,7 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
+            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json,
             game_id: None,

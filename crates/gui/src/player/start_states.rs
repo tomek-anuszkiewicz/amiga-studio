@@ -206,6 +206,13 @@ impl EmulatorApp {
                 Some("Undo the pending deletion before loading this start state".into());
             return;
         }
+        game = match self.current_library_game(&game) {
+            Ok(current) => current,
+            Err(error) => {
+                self.file_error = Some(format!("Could not load the start state: {error}"));
+                return;
+            }
+        };
         let target = StartStateTarget::new(&game, id);
         match target.resolve() {
             Ok((path, manifest)) => {

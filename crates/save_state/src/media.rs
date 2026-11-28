@@ -1,23 +1,32 @@
-//! File references to verified source images.
+//! File references to external ROM and disk sources.
 
 use crate::encoding::Optional;
 use crate::SaveStateError;
 use machine_loop::config::FLOPPY_DRIVE_COUNT;
-use machine_loop::floppy::{FloppyDisk, Track, FORMATTED_DISK_BYTES, TRACKS_PER_DISK};
+use machine_loop::floppy::{validate_adf, FloppyDisk, Track, TRACKS_PER_DISK};
 use machine_loop::physical_memory::{validate_kickstart_size, KickstartBytes, KICKSTART_ROM_SIZE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceImage {
-    /// Display label from the supplying frontend.
+    /// ROM display label or disk source locator supplied by the frontend.
     pub name: Option<String>,
     pub bytes: Vec<u8>,
+}
+
+/// Source information needed to resolve a saved drive outside the emulator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedDrive<'a> {
+    pub inserted: bool,
+    /// An inserted disk with no locator needs a source explicitly supplied for its drive.
+    pub locator: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaSources {
     pub rom: Option<SourceImage>,
+    /// Disk sources resolved for their target drives.
     pub disks: [Option<SourceImage>; FLOPPY_DRIVE_COUNT],
 }
 
@@ -117,7 +126,9 @@ impl RomReference {
         validate_kickstart_size(source.bytes.len())
             .map_err(|error| SaveStateError::MediaUnavailable(error.to_string()))?;
         if !self.matches(&source.bytes) {
-            return Err(mismatch(&asset));
+            return Err(SaveStateError::MediaUnavailable(format!(
+                "{asset} content does not match the save"
+            )));
         }
         KickstartBytes::from_image(source.bytes.clone())
             .map_err(|error| SaveStateError::MediaUnavailable(error.to_string()))
@@ -126,14 +137,13 @@ impl RomReference {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct DiskReference {
-    sha256: Sha256Hex,
-    name: Optional<String>,
+pub(super) struct DiskReference {
+    locator: Optional<String>,
 }
 
 impl DiskReference {
-    pub(super) fn name(&self) -> Option<&str> {
-        self.name.0.as_deref()
+    pub(super) fn locator(&self) -> Option<&str> {
+        self.locator.0.as_deref()
     }
 
     pub(super) fn capture(
@@ -148,17 +158,11 @@ impl DiskReference {
             )));
         }
         let source = source.ok_or_else(|| unavailable(&asset))?;
-        if source.bytes.len() != FORMATTED_DISK_BYTES {
-            return Err(invalid_adf_size(&asset, source.bytes.len()));
-        }
+        validate_adf(&source.bytes)
+            .map_err(|error| SaveStateError::MediaUnavailable(format!("{asset}: {error}")))?;
         Ok(Self {
-            sha256: Sha256Hex::of(&source.bytes),
-            name: Optional(source.name.clone()),
+            locator: Optional(source.name.clone()),
         })
-    }
-
-    pub(super) fn matches(&self, bytes: &[u8]) -> bool {
-        bytes.len() == FORMATTED_DISK_BYTES && Sha256Hex::of(bytes) == self.sha256
     }
 
     pub(super) fn restore(
@@ -166,21 +170,12 @@ impl DiskReference {
         drive: usize,
         source: Option<&SourceImage>,
     ) -> Result<Vec<Track>, SaveStateError> {
-        let asset = describe(&format!("ADF for DF{drive}"), self.name());
+        let asset = describe(&format!("ADF for DF{drive}"), self.locator());
         let source = source.ok_or_else(|| unavailable(&asset))?;
-        if source.bytes.len() == FORMATTED_DISK_BYTES && !self.matches(&source.bytes) {
-            return Err(mismatch(&asset));
-        }
         FloppyDisk::from_adf(&source.bytes)
             .map(FloppyDisk::into_tracks)
-            .ok_or_else(|| invalid_adf_size(&asset, source.bytes.len()))
+            .map_err(|error| SaveStateError::MediaUnavailable(format!("{asset}: {error}")))
     }
-}
-
-fn invalid_adf_size(asset: &str, actual: usize) -> SaveStateError {
-    SaveStateError::MediaUnavailable(format!(
-        "{asset} must contain {FORMATTED_DISK_BYTES} bytes; received {actual} bytes"
-    ))
 }
 
 fn describe(kind: &str, name: Option<&str>) -> String {
@@ -189,8 +184,4 @@ fn describe(kind: &str, name: Option<&str>) -> String {
 
 fn unavailable(asset: &str) -> SaveStateError {
     SaveStateError::MediaUnavailable(format!("{asset} source is unavailable"))
-}
-
-fn mismatch(asset: &str) -> SaveStateError {
-    SaveStateError::MediaUnavailable(format!("{asset} content does not match the save"))
 }

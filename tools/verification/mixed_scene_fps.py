@@ -1,6 +1,6 @@
 """Measure and compare four release Mixed Scene FPS cases serially."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import importlib.metadata
 import json
@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from execution import VERIFIER_LOG_PATH
+from kickstart_fixture import KICKSTART_PATH, read_kickstart
 from repository import REPO_ROOT, git
 from run_mixed_scene import find_executable, read_metrics
 from worker_processes import run_windows_job
@@ -23,8 +24,6 @@ from worker_processes import run_windows_job
 SCENE = REPO_ROOT / "tests/mixed_scene"
 PROGRAM = SCENE / "program.bin"
 ADF = SCENE / "mixed_scene.adf"
-KICKSTART_ROM = Path("tests/kickstarts/kickstart-1.3.rom")
-ROM_SIZE = 256 * 1024
 REFERENCE = REPO_ROOT / "benchmarks/mixed_scene_fps_reference.json"
 TEMP_ROOT = REPO_ROOT / ".agent/tmp/mixed-scene-fps"
 WEB_LAUNCHER = Path("tools/web.py")
@@ -51,6 +50,7 @@ BROWSER_ENV = "AMIGA_FPS_BROWSER_EXECUTABLE"
 class Settings:
     kickstart_rom: Path
     browser_executable: Path | None
+    kickstart_bytes: bytes = field(repr=False)
 
 
 def optional_path(name):
@@ -61,22 +61,9 @@ def optional_path(name):
         raise ValueError(f"The path in {name} could not be resolved.") from None
 
 
-def require_kickstart_rom():
-    fixture = REPO_ROOT / KICKSTART_ROM
-    expected = f"{KICKSTART_ROM.as_posix()} must be a readable {ROM_SIZE}-byte Kickstart 1.3 ROM."
-    try:
-        rom = fixture.resolve()
-        with rom.open("rb") as stream:
-            size = os.fstat(stream.fileno()).st_size
-    except (OSError, RuntimeError):
-        raise FileNotFoundError(f"{expected} The file is missing or unreadable.") from None
-    if size != ROM_SIZE:
-        raise ValueError(f"{expected} Found {size} bytes.")
-    return rom
-
-
 def load_settings():
-    return Settings(require_kickstart_rom(), optional_path(BROWSER_ENV))
+    kickstart = read_kickstart(REPO_ROOT)
+    return Settings((REPO_ROOT / KICKSTART_PATH).resolve(), optional_path(BROWSER_ENV), kickstart)
 
 
 def command(args, *, env=None, timeout=BUILD_TIMEOUT, windows_process_tree=False):
@@ -485,14 +472,14 @@ def native_game(executable, directory, rom):
     return json.loads(output.read_text(encoding="utf-8"))
 
 
-def install_browser_media(page, url, rom):
+def install_browser_media(page, url, rom_bytes):
     # Serve the inputs only to this page. The distribution and loopback server
     # directory contain only built assets.
     rom_url = url + "game-fps-input/rom"
     disk_url = url + "game-fps-input/disk"
 
     try:
-        rom_bytes, disk_bytes = rom.read_bytes(), ADF.read_bytes()
+        disk_bytes = ADF.read_bytes()
     except OSError:
         raise FileNotFoundError("Game boot media became unreadable before browser launch.") from None
 
@@ -517,7 +504,7 @@ def install_browser_media(page, url, rom):
     """.replace("ROM_URL", json.dumps(rom_url)).replace("DISK_URL", json.dumps(disk_url)))
 
 
-def browser_game(url, browser, rom):
+def browser_game(url, browser, rom_bytes):
     page = browser.new_page(no_viewport=True)
     errors, workers = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -532,7 +519,7 @@ def browser_game(url, browser, rom):
         document.addEventListener('visibilitychange', () => { if (document.hidden) checkFocus(); });
     """)
     try:
-        install_browser_media(page, url, rom)
+        install_browser_media(page, url, rom_bytes)
         page.goto(url, timeout=SAMPLE_TIMEOUT * 1000)
         page.bring_to_front()
         page.wait_for_function("window.amigaGameFpsResult || window.amigaGameFpsLostFocus", polling=250,
@@ -594,11 +581,13 @@ def measure(row, case, host, directory, settings, native):
             compatibility["browser"] = chromium_settings(browser)
             if game:
                 for _ in range(SERIES):
-                    report = browser_game(url, browser, settings.kickstart_rom)
+                    report = browser_game(url, browser, settings.kickstart_bytes)
                     record_game_sample(row, report)
             else:
                 row["raw"] = browser_bench(url, browser)
     elif game:
+        rom = directory / KICKSTART_PATH.name
+        rom.write_bytes(settings.kickstart_bytes)
         build = command(["cargo", "build", "--locked", "--release", "-p", "gui", "--bin",
                          "amiga-studio", "--features", "game-fps-benchmark",
                          "--message-format=json-render-diagnostics"])
@@ -606,7 +595,7 @@ def measure(row, case, host, directory, settings, native):
         row["artifact_sha256"] = sha256(Path(executable))
         compatibility["build"]["features"] = ["game-fps-benchmark"]
         for index in range(SERIES):
-            report = native_game(executable, directory / f"game-{index}", settings.kickstart_rom)
+            report = native_game(executable, directory / f"game-{index}", rom)
             record_game_sample(row, report)
     else:
         row["raw"] = native_bench()
@@ -640,11 +629,11 @@ def print_report(rows):
             print(f"{label} {reason}")
 
 
-def private_path_pattern(settings):
+def private_path_pattern(settings, *additional_paths):
     # Child diagnostics may render paths with native separators, forward slashes
     # or escaped backslashes. Keep the surrounding failure details in the report.
     spellings = set()
-    for path in filter(None, (settings.kickstart_rom, settings.browser_executable)):
+    for path in filter(None, (settings.kickstart_rom, settings.browser_executable, *additional_paths)):
         for variant in (str(path), path.as_posix()):
             spellings.update((variant, json.dumps(variant, ensure_ascii=False)[1:-1]))
     if not spellings:
@@ -669,7 +658,7 @@ def redact_diagnostics(value, pattern):
                 redact_diagnostics(item, pattern)
 
 
-def run_measurement(output_path, settings, private_paths):
+def run_measurement(output_path, settings):
     resolved_output = output_path.resolve()
     if resolved_output == REFERENCE.resolve():
         raise ValueError("The report path must differ from the approved reference file.")
@@ -680,10 +669,12 @@ def run_measurement(output_path, settings, private_paths):
     host = host_identity()
     cases = {case: {"name": name} for case, name in CASES.items()}
     with tempfile.TemporaryDirectory(dir=TEMP_ROOT, prefix="run-") as staging:
+        directory = Path(staging)
+        private_paths = private_path_pattern(settings, directory / KICKSTART_PATH.name)
         for case, row in cases.items():
             print(f"[INFO] Measuring {case} {row['name']}", flush=True)
             try:
-                measure(row, case, host, Path(staging), settings, cases["FPS-01"])
+                measure(row, case, host, directory, settings, cases["FPS-01"])
             except Exception as error:
                 row["error"] = f"{type(error).__name__}: {error}"
         if source_identity() != source:
@@ -711,7 +702,7 @@ def run(results_dir=None):
         private_paths = private_path_pattern(settings)
         report_dir = TEMP_ROOT if results_dir is None else Path(results_dir) / "mixed-scene-fps"
         output_path = report_dir / "result.json"
-        return run_measurement(output_path, settings, private_paths)
+        return run_measurement(output_path, settings)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"[ERROR] {redact_paths(str(error), private_paths)}", flush=True)
         return 1

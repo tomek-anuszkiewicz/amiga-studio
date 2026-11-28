@@ -7,6 +7,7 @@ from repository import REPO_ROOT, workspace_packages
 CAPTURE_CONTRACTS = "Workflow capture contracts"
 PUBLIC_PROBE = "tools/verification/unused_public.py"
 FPS_WORKER = "--_mixed-scene-fps"
+DESKTOP_APPLICATIONS = "Windows desktop applications"
 
 
 def singlestep_command(profile="verification", case=None, exact=False):
@@ -21,6 +22,18 @@ def singlestep_command(profile="verification", case=None, exact=False):
 def full_singlestep():
     return ("Full SingleStepTests", singlestep_command(),
             {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"})
+
+
+def milestone_desktop_commands():
+    if sys.platform != "win32":
+        return []
+    cargo = ["cargo", "test", "--release", "--locked", "-p", "gui",
+             "--features", "desktop-app-tests", "--test", "test_desktop_floppy_apps",
+             "--", "--ignored", "--nocapture", "--exact"]
+    return [
+        ("APP-01 Workbench", [*cargo, "workbench"], {}),
+        ("APP-02 X-Copy DOSCOPY with Verify", [*cargo, "xcopy_ndos"], {}),
+    ]
 
 
 def select_coverage_commands(package=None):
@@ -131,7 +144,7 @@ PYTHON_INPUTS = {
     "Artifact report contracts": ("tools/artifacts/",),
     "Verification CLI contracts": ("tools/verification/", "tools/web.py", "tools/worktree.ps1", "tools/graphify_query.py",
                                    ".agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py",
-                                   ".gitignore"),
+                                   "tests/apps/", "tests/kickstarts/manifest.json", ".gitignore"),
     CAPTURE_CONTRACTS: ("tools/workflow/capture/", ".gitignore", *CAPTURE_TEST_INPUTS),
 
 }
@@ -363,7 +376,8 @@ def select_phases(args, changes=(), *, results_dir=None):
             if results_dir is not None:
                 sweep += ["--results-dir", str(results_dir)]
             return [("Preflight", [("Workspace unused public Rust functions", sweep, {})]),
-                    ("Verification", [full_singlestep()])]
+                    ("Verification", [full_singlestep()]),
+                    (DESKTOP_APPLICATIONS, milestone_desktop_commands())]
         harness = standard_harness(REPO_ROOT)
         if not harness:
             raise ValueError("No standard harness test targets in crates/test_runner/tests")

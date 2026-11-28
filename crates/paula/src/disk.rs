@@ -101,6 +101,13 @@ impl DiskEngine {
 }
 
 impl Paula {
+    /// A paused transfer or words still in the serializer belong to the same write.
+    pub fn disk_write_in_flight(&self) -> bool {
+        (self.is_dsk_write() && self.dma_active)
+            || self.disk.write_draining
+            || self.pins.disk_write_enable
+    }
+
     pub(super) fn disk_dma_enabled(&self) -> bool {
         self.dma_active && self.dma_master && self.dma_enables & dmacon::BIT_DSKEN != 0
     }

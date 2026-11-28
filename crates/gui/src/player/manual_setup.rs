@@ -5,6 +5,12 @@ use crate::app_host::HostEffect;
 use crate::host_commands::HostCommand;
 use crate::EmulatorApp;
 
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/src/file_actions/browser_files.js")]
+extern "C" {
+    pub(super) fn disk_selection_prefix() -> String;
+}
+
 impl EmulatorApp {
     pub(crate) fn manual_ready(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
@@ -57,7 +63,7 @@ impl EmulatorApp {
                             && self.player.setup_disks.iter().any(|disk| {
                                 &disk.id == id
                                     && disk.bytes.as_ref().is_some_and(|bytes| {
-                                        debugger::launch::disk_image_is_supported(bytes)
+                                        debugger::launch::validate_adf(bytes).is_ok()
                                     })
                             })
                     })
@@ -132,8 +138,13 @@ impl EmulatorApp {
             id.as_ref()
                 .and_then(|id| disks.iter().find(|disk| &disk.id == id))
         });
-        let media = selected_disks.map(|selected| selected.and_then(|disk| disk.bytes.clone()));
+        let media = selected_disks.map(|selected| {
+            selected
+                .filter(|disk| disk.file.is_none())
+                .and_then(|disk| disk.bytes.clone())
+        });
         let disk_names = selected_disks.map(|disk| disk.map(|disk| disk.label.clone()));
+        let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file.clone()));
         let association = debugger::SaveAssociation {
             game_id: None,
             mounted,
@@ -155,6 +166,7 @@ impl EmulatorApp {
                 association: association.clone(),
                 rom_name: source.name,
                 disk_names,
+                disk_files,
             },
             HostEffect::Player(PlayerEffect::Launch {
                 configuration,
@@ -175,11 +187,16 @@ impl EmulatorApp {
             self.file_error = Some("Invalid drive number".into());
             return;
         };
-        let id = format!("manual-{}", self.player.setup_disks.len());
+        #[cfg(not(target_arch = "wasm32"))]
+        let prefix = "manual-";
+        #[cfg(target_arch = "wasm32")]
+        let prefix = disk_selection_prefix();
+        let id = format!("{prefix}{}", self.player.setup_disks.len());
         self.player.setup_disks.push(SessionDisk {
             id: id.clone(),
             label: image.filename,
             bytes: Some(image.bytes),
+            file: image.file,
         });
         *mounted = Some(id);
     }

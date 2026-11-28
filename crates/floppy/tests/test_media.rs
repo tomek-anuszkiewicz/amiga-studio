@@ -18,6 +18,96 @@ fn spin_to_index(controller: &mut FloppyController, standard: config::VideoStand
 }
 
 #[test]
+fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
+    let mut drives = FloppyController::default();
+    drives.set_connections([true, false, true, false]).unwrap();
+    let adf = vec![0; FORMATTED_DISK_BYTES];
+    assert!(drives.drives[2].insert_disk(&adf));
+    drives.drives[2].cylinder = 9;
+    drives.pins.control_input = 0x7f;
+    drives.step_cck();
+    drives.pins.control_input = 0x5b; // DF2, upper surface, motor on.
+    let hz = config::VideoStandard::Pal.color_clock_hz();
+    for _ in 0..hz.div_ceil(2) {
+        drives.step_cck();
+    }
+    assert!(drives.drives[2].is_ready());
+    drives.enable_floppy_recording_observer();
+    for (surface, payload) in [(19, 0x73), (18, 0xb4), (19, 0x9e)] {
+        // Start each recording at the same angular position on surface 19.
+        assert!((0..=hz / 5).any(|_| {
+            let high = drives.pins.index_high;
+            drives.step_cck();
+            high && !drives.pins.index_high
+        }));
+        let raw = floppy::encode_amiga_sector(surface, 0, &[payload; 512]);
+        drives.pins.write_enable_high = false;
+        for byte in raw {
+            for bit in (0..8).rev() {
+                for tick in 0..7 {
+                    drives.pins.write_data_high = tick != 0 || byte & (1 << bit) == 0;
+                    drives.step_cck();
+                }
+            }
+        }
+        drives.pins.write_enable_high = true;
+        drives.step_cck();
+    }
+    let recordings = drives.take_floppy_recordings();
+    assert_eq!(recordings.len(), 3);
+    for (record, expected) in recordings.into_iter().zip([Some(0x73), None, Some(0x9e)]) {
+        assert_eq!(record.drive, 2);
+        if let Some(value) = expected {
+            assert_eq!(
+                record.sectors,
+                [floppy::RecordedSector {
+                    track: 19,
+                    sector: 0,
+                    data: [value; 512]
+                }]
+            );
+        } else {
+            assert!(
+                record.sectors.is_empty(),
+                "valid checksum for the wrong surface"
+            );
+        }
+    }
+    assert!(drives.take_floppy_recordings().is_empty());
+}
+
+#[test]
+fn ordinary_adf_length_does_not_admit_either_extended_format() {
+    let mut controller = FloppyController::default();
+    let drive = &mut controller.drives[0];
+    let ordinary = vec![0x39; FORMATTED_DISK_BYTES];
+    assert!(drive.insert_disk(&ordinary));
+    let mounted = drive.clone();
+
+    // One raw track with 16 meaningful bits. The track allocation's padding
+    // makes the container exactly as long as an ordinary double-density ADF.
+    let mut extended = vec![0; FORMATTED_DISK_BYTES];
+    extended[..12].copy_from_slice(b"UAE-1ADF\0\0\0\x01");
+    extended[15] = 1;
+    extended[16..20].copy_from_slice(&((FORMATTED_DISK_BYTES - 24) as u32).to_be_bytes());
+    extended[23] = 16;
+    extended[24..26].copy_from_slice(&[0x92, 0x49]);
+    for signature in [b"UAE-1ADF", b"UAE--ADF"] {
+        extended[..8].copy_from_slice(signature);
+        assert_eq!(
+            floppy::validate_adf(&extended),
+            Err("Unsupported Extended ADF format".into()),
+            "{signature:?}"
+        );
+        assert!(!drive.insert_disk(&extended));
+        assert!(
+            *drive == mounted,
+            "Rejected insertion changed the mounted disk"
+        );
+    }
+}
+
+#[test]
 fn independent_zero_sector_decodes_and_rejects_corrupt_checksums() {
     // Literal AmigaDOS sector: zero payload, FF00000B header, masked header XOR 4.
     // This fixture never calls the encoder being checked.
@@ -327,6 +417,100 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
         original.step_cck();
         assert_eq!(writable.pins.read_data_high, original.pins.read_data_high);
     }
+}
+
+#[test]
+fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recording() {
+    use floppy::FloppyDisk;
+
+    let standard = config::VideoStandard::Pal;
+    let lap = standard.color_clock_hz() / 5;
+    let normal = |value| vec![value; FORMATTED_DISK_BYTES];
+    let old = [normal(0), normal(0x55), normal(0x22)];
+    let current = [normal(0xee), normal(0xaa), normal(0x44)];
+    let mut writing = FloppyController::new(standard);
+    writing.set_connections([true, true, true, false]).unwrap();
+    for (drive, bytes) in writing.drives.iter_mut().zip(&old) {
+        assert!(drive.insert_disk(bytes));
+    }
+    writing.drives[2].write_protected = true;
+    spin_to_index(&mut writing, standard);
+    // DF0 already runs. Start DF1 and the protected DF2 at a different angle.
+    writing.pins.control_input = 0x47;
+    for _ in 0..standard.color_clock_hz().div_ceil(2) {
+        writing.step_cck();
+    }
+    writing.pins.control_input = 0x77;
+    assert!((0..=lap).any(|_| {
+        let high = writing.pins.index_high;
+        writing.step_cck();
+        high && !writing.pins.index_high
+    }));
+    for _ in 0..lap - 40_023 {
+        writing.step_cck();
+    }
+    writing.pins.control_input = 0x47;
+    writing.step_cck();
+    writing.enable_floppy_recording_observer();
+    let current_tracks = |index: usize| {
+        current
+            .get(index)
+            .map(|data| FloppyDisk::from_adf(data).unwrap().into_tracks())
+    };
+    let mut expected = writing.with_track_storage(current_tracks);
+    writing.pins.write_enable_high = false;
+    expected.pins.write_enable_high = false;
+    // A gate at the connector has contributed nothing before the first physical step.
+    assert_eq!(writing.floppy_recording_progress(), Default::default());
+    // The gate starts within the final normal sector and finishes within the first.
+    // This covers thousands of erased positions and samples already equal to the script.
+    for t in 0..51_517 {
+        let pulse = (57..51_480).contains(&t) && t % 23 == 1;
+        for controller in [&mut writing, &mut expected] {
+            controller.pins.write_data_high = !pulse;
+            controller.step_cck();
+        }
+    }
+    let captured = writing.floppy_recording_progress();
+    let mut restored = writing.with_track_storage(current_tracks);
+    assert!(restored.drives[0].tracks() != expected.drives[0].tracks());
+    assert!(restored.drives[1].tracks() != expected.drives[1].tracks());
+    let saved_pins_and_mechanics = restored.with_track_storage(|_| ());
+    restored.enable_floppy_recording_observer();
+    restored.restore_manual_recording_progress(captured);
+    assert_eq!(
+        saved_pins_and_mechanics,
+        restored.with_track_storage(|_| ())
+    );
+    // All samples and their neighbors, the second surface and other drives match
+    // a replay of exactly the scripted ticks on the current disks, before any step.
+    assert!(restored.drives == expected.drives);
+    assert!(restored.take_floppy_recordings().is_empty());
+    assert!(expected.take_floppy_recordings().is_empty());
+    for controller in [&mut restored, &mut expected, &mut writing] {
+        controller.pins.write_enable_high = true;
+        controller.step_cck();
+    }
+    assert!(restored.drives == expected.drives);
+    assert!(
+        expected.take_floppy_recordings().is_empty(),
+        "disabled observation"
+    );
+    let records = restored.take_floppy_recordings();
+    assert_eq!(records.iter().map(|r| r.drive).collect::<Vec<_>>(), [0, 1]);
+    // The pulse script changes the emulated tracks without writing valid sectors.
+    // Applying the two ordinary ADF recordings must leave their source files intact.
+    for (record, bytes) in records.iter().zip(&current) {
+        assert!(record.sectors.is_empty());
+        let mut published = bytes.clone();
+        record.apply_to(&mut published).unwrap();
+        assert_eq!(&published, bytes);
+    }
+    assert!(restored.take_floppy_recordings().is_empty());
+
+    // Installing state without explicit progress drops the previous run's queue.
+    writing.restore_floppy_recording_progress(Default::default());
+    assert!(writing.take_floppy_recordings().is_empty());
 }
 
 #[test]

@@ -1,9 +1,11 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 mod common;
+#[path = "common/disk_dma.rs"]
+mod disk_dma;
 use egui_kittest::kittest::NodeT;
 use gui::game_library::{GameDisk, GameLibrary, GameManifest, LibraryGame};
-use gui::host_commands::HostCommand;
+use gui::host_commands::{DiskFile, HostCommand};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
 use std::path::{Path, PathBuf};
@@ -70,8 +72,17 @@ fn library() -> (PathBuf, GameLibrary) {
     assert_eq!(library.games.len(), 2);
     (root, library)
 }
+
+fn write_game_manifest(game: &LibraryGame) {
+    std::fs::write(
+        game.directory.join("game.json"),
+        serde_json::to_vec(&game.manifest).unwrap(),
+    )
+    .unwrap();
+}
+
 #[test]
-fn launch_save_reopen_relocate_and_restore_verified_media() {
+fn launch_save_reopen_relocate_and_restore_current_media() {
     use egui_kittest::kittest::Queryable;
 
     let (root, library) = library();
@@ -113,7 +124,9 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
     let moved = moved_root.join("one");
     std::fs::rename(&library.games[0].directory, &moved).unwrap();
     std::fs::rename(&library.games[1].directory, moved_root.join("two")).unwrap();
-    std::fs::remove_file(moved.join("disks/Disk 1.adf")).unwrap();
+    let old_copy = root.join("Renamed disk.adf");
+    std::fs::rename(moved.join("disks/Disk 1.adf"), &old_copy).unwrap();
+    let old_disk = std::fs::read(&old_copy).unwrap();
     std::fs::remove_file(root.join("kick.rom")).unwrap();
     let library = GameLibrary::discover(&moved_root).unwrap();
     let mut game = library
@@ -155,10 +168,12 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
     }
     let unavailable = [
         ("catalog-old.json", br#"{"state":{"physical_memory":[1,2]},"header":{"version":15}}"#.as_slice(),
-            "found 15, supported 17"),
+            "found 15, supported 20"),
         ("catalog-v16.json", br#"{"state":{"floppy":{"drives":[{"track_data":{"modified_tracks":{}}}]}},"header":{"version":16}}"#.as_slice(),
-            "found 16, supported 17"),
-        ("catalog-corrupt.json", br#"{"header":{"version":17,"timestamp":0,"association":{"mounted":[null,null,null,null]},"screenshot_png":"%%%"},"state":{}}"#.as_slice(),
+            "found 16, supported 20"),
+        ("catalog-v18.json", br#"{"state":{"floppy":{"drives":[{"track_data":{"name":"missing.adf","sha256":"bad digest"}}]}},"header":{"version":18}}"#.as_slice(),
+            "found 18, supported 20"),
+        ("catalog-corrupt.json", br#"{"header":{"version":20,"timestamp":0,"read_only":[true,true,true,true],"association":{"mounted":[null,null,null,null]},"screenshot_png":"%%%"},"state":{}}"#.as_slice(),
             "serialization failed"),
     ];
     let original_files: Vec<_> = saves
@@ -222,21 +237,33 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
         .ports
         .swap(0, 1);
 
+    reopened.load_setup_disk(0, &old_copy);
+    assert!(reopened.file_error.is_none());
     let unchanged = common::snapshot(&mut reopened);
     let status = reopened.host.status;
     let renamed_rom = moved_root.join("Renamed Kickstart.rom");
     let renamed_disk = moved.join("disks/Renamed disk.adf");
     for (rom_bytes, disk_bytes, expected_error) in [
-        (None, None, "Kickstart ROM"),
-        (Some(vec![0x55; 262144]), None, "content does not match"),
-        (Some(rom()), None, "DF0"),
-        (Some(rom()), Some(vec![0x22; ADF_BYTES]), "ADF for DF0"),
+        (None, Some(old_disk.as_slice()), "Kickstart ROM"),
+        (
+            Some(vec![0x55; 262144]),
+            Some(old_disk.as_slice()),
+            "content does not match",
+        ),
+        (Some(rom()), None, "DF0 is unavailable"),
+        (
+            Some(rom()),
+            Some([0x22; 17].as_slice()),
+            "Unsupported ADF length: 17 bytes",
+        ),
     ] {
         if let Some(bytes) = rom_bytes {
             std::fs::write(&renamed_rom, bytes).unwrap();
         }
         if let Some(bytes) = disk_bytes {
             std::fs::write(&renamed_disk, bytes).unwrap();
+        } else {
+            std::fs::remove_file(&renamed_disk).unwrap();
         }
         reopened.start_library_game(game.clone(), Some(save_path.clone()), false);
         common::settle(&mut reopened, &ctx);
@@ -248,7 +275,7 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
         assert_eq!(common::snapshot(&mut reopened), unchanged);
         assert_eq!(std::fs::read(&save_path).unwrap(), save_bytes);
     }
-    let disk = vec![0x11; ADF_BYTES];
+    let disk = vec![0x22; ADF_BYTES];
     std::fs::write(&renamed_disk, &disk).unwrap();
     reopened.start_library_game(game, Some(save_path.clone()), false);
     common::settle(&mut reopened, &ctx);
@@ -263,6 +290,15 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
     );
     assert!(restored.floppy.drives[0].disk_inserted);
     assert_eq!(
+        restored.floppy.drives[0].tracks_match_adf(&disk),
+        Some(true)
+    );
+    assert_eq!(
+        restored.floppy.drives[0].tracks_match_adf(&old_disk),
+        Some(false)
+    );
+    assert_eq!(std::fs::read(&old_copy).unwrap(), old_disk);
+    assert_eq!(
         reopened.host.status.ports,
         [
             debugger::launch::DeviceKind::Joystick,
@@ -272,6 +308,12 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
     assert_eq!(reopened.player.mounted[0].as_deref(), Some("disk-one"));
     assert_eq!(std::fs::read(&save_path).unwrap(), save_bytes);
     assert_eq!(std::fs::read(&renamed_disk).unwrap(), disk);
+    assert!(reopened
+        .host
+        .status
+        .drives
+        .iter()
+        .all(|drive| drive.read_only));
     // A save from the other game fails before replacing the healthy paused machine.
     let other = library
         .games
@@ -285,13 +327,37 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
     assert_eq!(common::snapshot(&mut reopened), restored);
 
     reopened.file_error = None;
-    let generation = reopened.host.status.generation;
     let mut h = session_harness(reopened);
     common::settle_harness(&mut h);
+    let before_reset = h.state().host.status;
     std::fs::remove_file(&renamed_disk).unwrap();
-    h.state_mut().player.disks[0].bytes = None;
     h.get_by_label("Reset").click_accesskit();
-    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    let error = h.state().file_error.as_deref().unwrap();
+    assert!(
+        error.contains("DF1") && error.contains("unavailable"),
+        "{error}"
+    );
+    let rejected = h.state().host.status;
+    assert!(!rejected.running);
+    assert_eq!(rejected.generation, before_reset.generation);
+    assert_eq!(
+        rejected.drive_reset_sequence,
+        before_reset.drive_reset_sequence
+    );
+    assert_eq!(rejected.drives, before_reset.drives);
+    assert_eq!(h.state().player.mounted, state.header.association.mounted);
+    let unchanged = common::observe_save(h.state_mut());
+    assert_eq!(unchanged.header.association, state.header.association);
+    assert_eq!(*unchanged.state, restored);
+    h.get_by_label("Close").click_accesskit();
+    common::settle_harness(&mut h);
+
+    std::fs::write(&renamed_disk, &disk).unwrap();
+    h.get_by_label("Reset").click_accesskit();
+    common::wait_harness(&mut h, |app| {
+        app.host.status.generation > before_reset.generation
+    });
     assert!(h.state().host.status.running);
     assert_eq!(
         h.state().player.mounted,
@@ -299,6 +365,7 @@ fn launch_save_reopen_relocate_and_restore_verified_media() {
     );
     let reset = common::snapshot(h.state_mut());
     assert!(!reset.floppy.drives[0].disk_inserted);
+    assert!(reset.floppy.drives[1].disk_inserted);
     assert_eq!(reset.config, restored.config);
     assert_eq!(
         reset.physical_memory.kickstart_rom(),
@@ -328,6 +395,7 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
     assert!(common::command(
         &mut app,
         HostCommand::Launch {
+            disk_files: Default::default(),
             rom_name: None,
             disk_names: [None, None, None, None],
             setup,
@@ -340,6 +408,7 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
     assert!(common::command(
         &mut app,
         HostCommand::MountDisk {
+            file: None,
             name: None,
             drive: 0,
             bytes: Some(vec![0; 10]),
@@ -453,7 +522,7 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     other_app.start_library_game(second.clone(), None, false);
     common::command(&mut other_app, HostCommand::Pause);
     let json = common::snapshot_json(&mut other_app);
-    gui::game_library::persist_save(&second, &json).unwrap();
+    let path = gui::game_library::persist_save(&second, &json).unwrap();
 
     let mut app = game_app(&first_root);
     app.start_library_game(first.clone(), None, false);
@@ -467,6 +536,31 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     common::settle_harness(&mut h);
     common::select_library(&mut h, &second_root);
     common::wait_harness(&mut h, |app| app.player.library.games.len() == 2);
+
+    let active_disk = first.directory.join("disks/Disk 1.adf");
+    let selected_disk = second.directory.join("disks/Disk 1.adf");
+    let old = std::fs::read(&active_disk).unwrap();
+    assert_eq!(std::fs::read(&selected_disk).unwrap(), old);
+    std::fs::remove_file(&active_disk).unwrap();
+    common::command(h.state_mut(), HostCommand::Pause);
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    let before = common::snapshot(h.state_mut());
+    let generation = h.state().host.status.generation;
+    let original_save = std::fs::read(&path).unwrap();
+    h.state_mut().load_state_file(&path);
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    let message = h.state().file_error.as_deref().unwrap();
+    assert!(
+        message.contains("DF0") && message.contains("unavailable"),
+        "{message}"
+    );
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+    assert_eq!(std::fs::read(&selected_disk).unwrap(), old);
+    assert_eq!(std::fs::read(&path).unwrap(), original_save);
+    h.get_by_label("Close").click_accesskit();
+    common::settle_harness(&mut h);
+
     h.get_by_label("one").click_accesskit();
     common::settle_harness(&mut h);
     let generation = h.state().host.status.generation;
@@ -671,6 +765,7 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
         id: "disk-two".into(),
         filename: "Disk 2.adf".into(),
     });
+    write_game_manifest(game);
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
     app.player.library_root = Some(root.clone());
@@ -722,20 +817,25 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     });
     assert!(h.query_by_label("Replace session").is_none());
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
-    assert!(h.state().player.disks[1].bytes.is_none());
+    let offline_disk = &h.state().player.disks[1];
+    assert_eq!(offline_disk.id, "disk-two");
+    assert_eq!(offline_disk.file, Some(DiskFile::Native(source.clone())));
+    assert!(!source.try_exists().unwrap());
     open_player_drive(&mut h, "DF0:");
     h.get_by_label("2 - Disk 2.adf").click();
     common::settle_harness(&mut h);
-    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-two"));
+    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
+    assert!(h.state().file_error.is_some());
     assert_eq!(
         observe_drive(h.state_mut(), 0, Some(second_adf)),
-        (true, Some(true)),
-        "DF0 did not reinsert the detached disk's complete tracks"
+        (true, Some(false)),
+        "Rejected insertion kept the current disk instead of using a detached buffer"
     );
+    if h.state().file_error.is_some() {
+        h.get_by_label("Close").click_accesskit();
+        common::settle_harness(&mut h);
+    }
 
-    open_player_drive(&mut h, "DF0:");
-    h.get_by_label("Eject / Empty").click();
-    common::settle_harness(&mut h);
     let replacement_adf = vec![0x44; ADF_BYTES];
     std::fs::write(source, &replacement_adf).unwrap();
     h.state_mut().start_library_game(game.clone(), None, false);
@@ -747,7 +847,7 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     assert_eq!(
         observe_drive(h.state_mut(), 0, Some(replacement_adf)),
         (true, Some(true)),
-        "DF0 reused detached tracks instead of opening the new source"
+        "DF0 opened the current file when reinserting the disk"
     );
 }
 
@@ -797,6 +897,7 @@ fn manual_start_requires_valid_rom_media_attachment_and_available_sources() {
     h.run_steps(2);
     assert!(!h.get_by_label("Start").accesskit_node().is_disabled());
     h.state_mut().player.setup_disks = vec![SessionDisk {
+        file: None,
         id: "draft".into(),
         label: "Draft".into(),
         bytes: Some(vec![0; 12]),
@@ -1147,6 +1248,163 @@ fn press_frontend_shortcut(h: &egui_kittest::Harness<'_, EmulatorApp>, key: &str
     }
 }
 
+#[test]
+fn manual_quick_actions_restore_progress_with_the_saved_disk_or_empty_drive() {
+    use egui_kittest::kittest::Queryable;
+
+    const MARKER_ADDRESS: u32 = 0xc0_0100;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(root.join("kick.rom"), rom()).unwrap();
+    let first = root.join("First.adf");
+    let second = root.join("Second.adf");
+    let first_bytes = vec![0x31; ADF_BYTES];
+    let second_bytes = vec![0xa6; ADF_BYTES];
+    std::fs::write(&first, &first_bytes).unwrap();
+    std::fs::write(&second, &second_bytes).unwrap();
+    let mut app = game_app(root);
+    app.navigate_player(PlayerScreen::Setup);
+    app.load_setup_disk(0, &first);
+    app.load_setup_disk(0, &second);
+    let mut h = session_harness(app);
+    common::settle_harness(&mut h);
+    h.get_by_label("Start").click_accesskit();
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    assert_player_drive_text(&h, "DF0:", "Second.adf");
+    assert!(h.get_by_label("Quick load").accesskit_node().is_disabled());
+    let before = common::snapshot(h.state_mut());
+    let generation = h.state().host.status.generation;
+    press_frontend_shortcut(&h, "F9");
+    common::settle_harness(&mut h);
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+
+    let set_markers = |app: &mut EmulatorApp, value: u16| {
+        common::command(
+            app,
+            HostCommand::SetRegister {
+                register: gui::EditRegister::D(7),
+                value: u32::from(value),
+            },
+        )
+        .value
+        .unwrap();
+        common::command(
+            app,
+            HostCommand::WriteMemory {
+                address: MARKER_ADDRESS,
+                bytes: value.to_be_bytes().to_vec(),
+                restart_instruction: false,
+            },
+        )
+        .value
+        .unwrap();
+    };
+
+    for (save_button, marker, option, changed_id, expected_id, expected_label, expected_adf) in [
+        (
+            true,
+            0x1234u16,
+            "1 - First.adf",
+            Some("manual-0"),
+            Some("manual-1"),
+            "Second.adf",
+            Some(second_bytes.clone()),
+        ),
+        (
+            false,
+            0x5678,
+            "1 - First.adf",
+            Some("manual-0"),
+            None,
+            "Empty",
+            None,
+        ),
+    ] {
+        if !save_button {
+            open_player_drive(&mut h, "DF0:");
+            h.get_by_label("Eject / Empty").click();
+            common::wait_harness(&mut h, |app| app.player.mounted[0].is_none());
+        }
+        set_markers(h.state_mut(), marker);
+        let saved_cck = h.state().host.status.cck;
+        if save_button {
+            h.get_by_label("Quick save").click_accesskit();
+        } else {
+            press_frontend_shortcut(&h, "F6");
+        }
+        common::settle_harness(&mut h);
+        assert!(h.state().host.status.has_quicksave);
+        let generation = h.state().host.status.generation;
+        open_player_drive(&mut h, "DF0:");
+        h.get_by_label(option).click();
+        common::wait_harness(&mut h, |app| app.player.mounted[0].as_deref() == changed_id);
+        set_markers(h.state_mut(), !marker);
+        if save_button {
+            press_frontend_shortcut(&h, "F9");
+        } else {
+            h.get_by_label("Quick load").click_accesskit();
+        }
+        common::wait_harness(&mut h, |app| {
+            app.host.status.running
+                && app.host.status.generation > generation
+                && app.host.status.cck > saved_cck
+        });
+        assert_eq!(h.state().host.status.generation, generation + 1);
+        h.get_by_label("Pause").click_accesskit();
+        common::wait_harness(&mut h, |app| !app.host.status.running);
+        assert!(h.state().file_error.is_none());
+        assert!(h.state().host.status.cck >= saved_cck);
+        assert_eq!(h.state().player.mounted[0].as_deref(), expected_id);
+        assert_player_drive_text(&h, "DF0:", expected_label);
+        let inserted = expected_adf.is_some();
+        assert_eq!(
+            observe_drive(h.state_mut(), 0, expected_adf),
+            (inserted, inserted.then_some(true))
+        );
+        let exported = common::snapshot_json(h.state_mut());
+        let save: serde_json::Value = serde_json::from_str(&exported).unwrap();
+        assert_eq!(
+            save["header"]["association"]["mounted"][0],
+            serde_json::json!(expected_id)
+        );
+        let reference = &save["state"]["floppy"]["drives"][0]["track_data"];
+        if inserted {
+            let locator = Path::new(reference["locator"].as_str().unwrap());
+            assert_eq!(
+                locator.canonicalize().unwrap(),
+                second.canonicalize().unwrap()
+            );
+            assert_eq!(reference, &serde_json::json!({ "locator": locator }));
+        } else {
+            assert!(reference.is_null());
+        }
+        assert_eq!(
+            common::inspect(h.state_mut()).cpu.d_long(7),
+            u32::from(marker)
+        );
+        assert_eq!(
+            common::read_memory(h.state_mut(), MARKER_ADDRESS, 2),
+            marker.to_be_bytes()
+        );
+        if inserted {
+            assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0xa6; 512]);
+            common::settle_harness(&mut h);
+        }
+    }
+
+    h.get_by_label("Manual setup").click_accesskit();
+    common::settle_harness(&mut h);
+    h.get_by_label("Start").click_accesskit();
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    assert!(!h.state().host.status.has_quicksave);
+    assert!(h.get_by_label("Quick load").accesskit_node().is_disabled());
+    assert_eq!(std::fs::read(first).unwrap(), first_bytes);
+    assert_eq!(std::fs::read(second).unwrap(), second_bytes);
+}
+
 fn add_library_disk(game: &mut LibraryGame, id: &str, label: &str, fill: u8) -> PathBuf {
     let source = game.directory.join("disks").join(label);
     std::fs::write(&source, vec![fill; ADF_BYTES]).unwrap();
@@ -1172,6 +1430,7 @@ fn side_panel_stretches_short_long_and_empty_disk_selectors_equally() {
         None,
         None,
     ];
+    write_game_manifest(game);
     let mut app = game_app(&root);
     app.player.catalog.configurations[0].launch.drives = [true, true, true, false];
     app.start_library_game(game.clone(), None, false);
@@ -1267,9 +1526,26 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
     let mut saved = debugger::SaveState::capture(&machine.machine, &sources).unwrap();
     saved.header.association.game_id = Some(game.manifest.id.clone());
     saved.header.association.mounted = initial.map(|disk| disk.map(|(id, _, _)| id.to_owned()));
+    saved.header.read_only = [true, false, true, false];
     let initial_path = game.directory.join("initial.json");
     let initial_json = saved.to_json().unwrap();
     std::fs::write(&initial_path, &initial_json).unwrap();
+
+    let current = vec![0x55; ADF_BYTES];
+    let disk_path = game.directory.join("disks/Disk 3.adf");
+    std::fs::write(&disk_path, &current).unwrap();
+    let startup = [
+        startup[0],
+        None,
+        Some(("disk-three", "Disk 3.adf", 0x55)),
+        None,
+    ];
+    let initial = [
+        None,
+        initial[1],
+        None,
+        Some(("disk-three", "Disk 3.adf", 0x55)),
+    ];
 
     let mut app = game_app(&root);
     app.player.catalog.configurations[0].launch.drives = [true; 4];
@@ -1304,6 +1580,16 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
         INITIAL_D7
     );
 
+    assert!(h
+        .state()
+        .host
+        .status
+        .drives
+        .iter()
+        .all(|drive| drive.read_only));
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 3, 0), [0x55; 512]);
+    common::settle_harness(&mut h);
+
     let generation = h.state().host.status.generation;
     h.get_by_label("Reset").click_accesskit();
     h.step();
@@ -1331,6 +1617,7 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
         std::fs::read(&initial_path).unwrap(),
         initial_json.as_bytes()
     );
+    assert_eq!(std::fs::read(disk_path).unwrap(), current);
 
     std::fs::write(initial_path, b"invalid initial state").unwrap();
     h.get_by_label("Library").click_accesskit();
@@ -1432,6 +1719,7 @@ fn player_reset_runs_after_running_paused_and_loaded_sessions() {
                 (3, "disk-three", "Disk 3.adf", 0x33),
             ] {
                 app.player.setup_disks.push(gui::player::SessionDisk {
+                    file: None,
                     id: id.into(),
                     label: label.into(),
                     bytes: Some(vec![fill; 901120]),
@@ -1571,13 +1859,9 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
     use egui_kittest::kittest::{by, Queryable};
     let (root, library) = library();
     let mut game = library.games[0].clone();
-    let source = game.directory.join("disks/Disk 2.adf");
-    std::fs::write(&source, vec![0x22; 901120]).unwrap();
-    game.manifest.disks.push(GameDisk {
-        id: "disk-two".into(),
-        filename: "Disk 2.adf".into(),
-    });
+    let source = add_library_disk(&mut game, "disk-two", "Disk 2.adf", 0x22);
     add_library_disk(&mut game, "disk-three", "Disk 3.adf", 0x44);
+    write_game_manifest(&game);
     let mut app = game_app(&root);
     app.player.catalog.configurations[0].launch.drives = [true, true, true, false];
     app.start_library_game(game.clone(), None, true);
@@ -1598,15 +1882,20 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
         }
         game.manifest.mounted = [None, Some(earlier_disk.into()), None, None];
         game.manifest.mounted[drive] = Some("disk-two".into());
+        write_game_manifest(&game);
         let mut app = game_app(&root);
         app.player.catalog.configurations[0].launch.drives = [true, true, true, false];
         app.start_library_game(game.clone(), Some(save.clone()), false);
         let mut h = session_harness(app);
         common::wait_harness(&mut h, |app| app.host.status.running);
-        assert_eq!(
-            h.state().player.disks[1].bytes.as_deref(),
-            invalid.then_some(invalid_adf.as_slice())
-        );
+        let startup_disk = &h.state().player.disks[1];
+        assert_eq!(startup_disk.id, "disk-two");
+        assert_eq!(startup_disk.file, Some(DiskFile::Native(source.clone())));
+        if invalid {
+            assert_eq!(std::fs::read(&source).unwrap(), invalid_adf);
+        } else {
+            assert!(!source.try_exists().unwrap());
+        }
         let mounted = [Some("disk-one".into()), None, None, None];
         let before = common::snapshot(h.state_mut());
         assert!(before.floppy.drives[0].disk_inserted);
@@ -1659,6 +1948,7 @@ fn normal_boot_with_a_missing_or_invalid_required_adf_keeps_the_current_machine(
     let mut next = library.games[1].clone();
     let required = add_library_disk(&mut next, "required", "Required disk.adf", 0x33);
     next.manifest.mounted[2] = Some("required".into());
+    write_game_manifest(&next);
     std::fs::remove_file(&required).unwrap();
 
     let mut app = game_app(&root);
@@ -1743,6 +2033,10 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     assert_eq!(saved.cpu().d_long(7), SAVED_D7);
     assert_eq!(saved.header.version, debugger::SAVE_STATE_VERSION);
     assert!(h.state().player.saves[0].quicksave);
+    let disk_path = game.directory.join("disks/Disk 1.adf");
+    let current_disk = vec![0x5a; ADF_BYTES];
+    std::fs::write(&disk_path, &current_disk).unwrap();
+    let original_save = std::fs::read(&saved_path).unwrap();
     assert!(h.query_by_label("State").is_none());
     assert!(h.query_by_label("Save").is_none());
     assert!(h.query_by_label("Load").is_none());
@@ -1786,7 +2080,30 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
             debugger::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
         assert_eq!(restored.cpu().d_long(7), SAVED_D7);
         assert_eq!(restored.header.association, saved.header.association);
+        assert_eq!(
+            observe_drive(h.state_mut(), 0, Some(current_disk.clone())),
+            (true, Some(true))
+        );
+        if !running && action.is_some() {
+            assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x5a; 512]);
+            common::settle_harness(&mut h);
+        }
+        assert_eq!(std::fs::read(&disk_path).unwrap(), current_disk);
+        assert_eq!(std::fs::read(&saved_path).unwrap(), original_save);
     }
+
+    let generation = h.state().host.status.generation;
+    h.state_mut().load_state_file(&saved_path);
+    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert!(!h.state().host.status.running);
+    assert_eq!(h.state().host.status.cck, saved.cck());
+    assert_eq!(h.state().player.mounted, saved.header.association.mounted);
+    assert_eq!(common::inspect(h.state_mut()).cpu.d_long(7), SAVED_D7);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x5a; 512]);
+    common::settle_harness(&mut h);
+    assert_eq!(std::fs::read(&disk_path).unwrap(), current_disk);
+    assert_eq!(std::fs::read(&saved_path).unwrap(), original_save);
 
     // A file can change after being shown as loadable. The action revalidates it.
     set_marker(h.state_mut(), LIVE_D7);
@@ -2748,7 +3065,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
         .problem
         .as_deref()
         .unwrap()
-        .contains("found 15, supported 17"));
+        .contains("found 15, supported 20"));
     assert!(listing[3]
         .problem
         .as_deref()
@@ -2758,7 +3075,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
         .problem
         .as_deref()
         .unwrap()
-        .contains("found 17, supported 17"));
+        .contains("found 20, supported 20"));
     assert!(
         !directory.join("quicksave.txt").exists(),
         "Discovery wrote a designation"

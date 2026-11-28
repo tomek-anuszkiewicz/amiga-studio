@@ -9,19 +9,19 @@ use machine_loop::denise::{
     frame_builder::{FrameBuilder, FRAME_BUFFER_CAPACITY},
     Denise,
 };
-use machine_loop::floppy::{FloppyController, FloppyDrive};
+use machine_loop::floppy::{FloppyController, FloppyDrive, FloppyRecordingProgress};
 use machine_loop::physical_memory::{
     PhysicalMemory, CHIP_RAM_SIZE_512K, MAX_FAST_RAM_SIZE, SLOW_RAM_SIZE,
 };
-use machine_loop::{A500Machine, A500State};
+use machine_loop::{A500Machine, A500State, MachineProgress};
 use media::{DiskReference, RomReference};
-pub use media::{MediaSources, SourceImage};
+pub use media::{MediaSources, SavedDrive, SourceImage};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::fmt;
 
 /// Active schema format version for A500 save states
-pub const SAVE_STATE_VERSION: u32 = 17;
+pub const SAVE_STATE_VERSION: u32 = 20;
 
 /// Metadata header identifying state compatibility, creation time, and display preview
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +34,8 @@ pub struct SaveStateHeader {
     #[serde(with = "encoding::preview")]
     pub screenshot_png: Vec<u8>,
     pub association: SaveAssociation,
+    /// The player's requested tab positions, independent of host file access.
+    pub read_only: [bool; FLOPPY_DRIVE_COUNT],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
@@ -52,11 +54,11 @@ type FileMemory = PhysicalMemory<
     Required<RomReference>,
 >;
 type FileDisplay = Denise<FrameBuilder<Pixels>>;
-type FileDisk = FloppyController<FloppyDrive<Optional<DiskReference>>>;
-type FileMachine = A500State<FileMemory, FileDisplay, FileDisk>;
+type SavedFloppy = FloppyController<FloppyDrive<Optional<DiskReference>>>;
+type FileMachine = A500State<FileMemory, FileDisplay, SavedFloppy>;
 
-/// File metadata and guest state. External images are verified before the
-/// stored data can become a full machine snapshot.
+/// File metadata and guest state. The codec validates the ROM and resolved
+/// disk images before producing a full machine snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaveState {
     pub header: SaveStateHeader,
@@ -103,7 +105,7 @@ pub enum SaveStateError {
     DeserializationFailed(String),
     /// Corrupted or truncated payload
     CorruptedData(String),
-    /// A required source image was missing or could not be verified.
+    /// A required source image was missing or invalid.
     MediaUnavailable(String),
 }
 
@@ -143,17 +145,7 @@ impl SaveState {
             machine.physical_memory.kickstart_rom(),
             sources.rom.as_ref(),
         )?;
-        let mut disks: [_; FLOPPY_DRIVE_COUNT] = std::array::from_fn(|_| Optional(None));
-        for (index, (drive, source)) in machine.floppy.drives.iter().zip(&sources.disks).enumerate()
-        {
-            if let Some(tracks) = drive.tracks() {
-                disks[index] = Optional(Some(DiskReference::capture(
-                    index,
-                    tracks.len(),
-                    source.as_ref(),
-                )?));
-            }
-        }
+        let floppy = capture_floppy(machine, sources)?;
         let memory = machine.physical_memory.clone().map_storage(
             Bytes,
             |bank| Optional(bank.map(Bytes)),
@@ -162,15 +154,17 @@ impl SaveState {
         );
         let display =
             display.map_frame(|frame| frame.map_storage(|raster| Pixels(raster.into_vec())));
-        let floppy = machine.floppy.with_drives(std::array::from_fn(|index| {
-            machine.floppy.drives[index].with_tracks(Optional(disks[index].0.take()))
-        }));
         let state = machine.capture_with_storage(memory, display, floppy);
         let saved = Self {
             header: SaveStateHeader {
                 version: SAVE_STATE_VERSION,
                 timestamp: 0,
                 association: SaveAssociation::default(),
+                read_only: machine
+                    .floppy
+                    .drives
+                    .each_ref()
+                    .map(|drive| drive.write_protected),
                 description: None,
                 screenshot_png,
             },
@@ -192,24 +186,13 @@ impl SaveState {
         &self.state.game_ports
     }
 
-    /// Rebuilds media from verified sources without generating insertion edges.
+    /// Validates the ROM and rebuilds disks from the sources resolved for each drive.
+    /// Restores drive state without generating insertion edges.
     pub fn restore(self, sources: &MediaSources) -> Result<Box<A500State>, SaveStateError> {
         self.validate()?;
         let (_, _, _, Required(rom)) = self.state.physical_memory.storage();
         let rom = rom.restore(sources.rom.as_ref())?;
-        let mut disks: [_; FLOPPY_DRIVE_COUNT] = std::array::from_fn(|_| None);
-        for (index, (drive, source)) in self
-            .state
-            .floppy
-            .drives
-            .iter()
-            .zip(&sources.disks)
-            .enumerate()
-        {
-            if let Some(reference) = &drive.tracks().0 {
-                disks[index] = Some(reference.restore(index, source.as_ref())?);
-            }
-        }
+        let floppy = restore_floppy(&self.state.floppy, sources)?;
         Ok(Box::new(self.state.map_storage(
             |memory| {
                 memory.map_storage(
@@ -220,11 +203,7 @@ impl SaveState {
                 )
             },
             |denise| denise.map_frame(|frame| frame.map_storage(|pixels| pixels.0.into())),
-            |floppy| {
-                floppy.with_drives(std::array::from_fn(|index| {
-                    floppy.drives[index].with_tracks(disks[index].take())
-                }))
-            },
+            |_| floppy,
         )))
     }
 
@@ -238,32 +217,8 @@ impl SaveState {
         rom.matches(bytes)
     }
 
-    pub fn disk_matches(&self, drive: usize, bytes: &[u8]) -> bool {
-        self.state
-            .floppy
-            .drives
-            .get(drive)
-            .and_then(|drive| drive.tracks().0.as_ref())
-            .is_some_and(|reference| reference.matches(bytes))
-    }
-
-    pub fn disk_name(&self, drive: usize) -> Option<&str> {
-        self.state
-            .floppy
-            .drives
-            .get(drive)?
-            .tracks()
-            .0
-            .as_ref()?
-            .name()
-    }
-
-    pub fn disk_inserted(&self, drive: usize) -> bool {
-        self.state
-            .floppy
-            .drives
-            .get(drive)
-            .is_some_and(|drive| drive.disk_inserted)
+    pub fn saved_drives(&self) -> [SavedDrive<'_>; FLOPPY_DRIVE_COUNT] {
+        saved_drives(&self.state.floppy)
     }
 
     fn validate(&self) -> Result<(), SaveStateError> {
@@ -362,6 +317,79 @@ impl SaveState {
         saved.validate()?;
         Ok(saved)
     }
+}
+
+/// Manual player progress retains resident state, disk references and physically written samples.
+#[derive(Debug, Clone)]
+pub struct ManualProgress {
+    state: Box<MachineProgress<SavedFloppy>>,
+    recording: FloppyRecordingProgress,
+    rom: Option<SourceImage>,
+}
+
+impl ManualProgress {
+    pub fn capture(machine: &A500Machine, sources: &MediaSources) -> Result<Self, SaveStateError> {
+        Ok(Self {
+            state: Box::new(machine.capture_progress(capture_floppy(machine, sources)?)),
+            recording: machine.floppy.floppy_recording_progress(),
+            rom: sources.rom.clone(),
+        })
+    }
+
+    pub fn saved_drives(&self) -> [SavedDrive<'_>; FLOPPY_DRIVE_COUNT] {
+        saved_drives(&self.state.floppy)
+    }
+
+    pub fn rom_source(&self) -> Option<&SourceImage> {
+        self.rom.as_ref()
+    }
+
+    pub fn restore(&self, sources: &MediaSources) -> Result<Box<A500State>, SaveStateError> {
+        let floppy = restore_floppy(&self.state.floppy, sources)?;
+        Ok(Box::new(
+            self.state
+                .prepare_manual_load(floppy, self.recording.clone()),
+        ))
+    }
+}
+
+fn saved_drives(floppy: &SavedFloppy) -> [SavedDrive<'_>; FLOPPY_DRIVE_COUNT] {
+    floppy.drives.each_ref().map(|drive| SavedDrive {
+        inserted: drive.disk_inserted,
+        locator: drive.tracks().0.as_ref().and_then(DiskReference::locator),
+    })
+}
+
+fn capture_floppy(
+    machine: &A500Machine,
+    sources: &MediaSources,
+) -> Result<SavedFloppy, SaveStateError> {
+    let mut disks: [_; FLOPPY_DRIVE_COUNT] = std::array::from_fn(|_| None);
+    for (index, (drive, source)) in machine.floppy.drives.iter().zip(&sources.disks).enumerate() {
+        if let Some(tracks) = drive.tracks() {
+            disks[index] = Some(DiskReference::capture(
+                index,
+                tracks.len(),
+                source.as_ref(),
+            )?);
+        }
+    }
+    Ok(machine
+        .floppy
+        .with_track_storage(|index| Optional(disks[index].take())))
+}
+
+fn restore_floppy(
+    floppy: &SavedFloppy,
+    sources: &MediaSources,
+) -> Result<FloppyController, SaveStateError> {
+    let mut disks: [_; FLOPPY_DRIVE_COUNT] = std::array::from_fn(|_| None);
+    for (index, (drive, source)) in floppy.drives.iter().zip(&sources.disks).enumerate() {
+        if let Some(reference) = &drive.tracks().0 {
+            disks[index] = Some(reference.restore(index, source.as_ref())?);
+        }
+    }
+    Ok(floppy.with_track_storage(|index| disks[index].take()))
 }
 
 fn deserialization_error(error: serde_json::Error) -> SaveStateError {

@@ -224,6 +224,21 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     assert!(m.cia_b.set_prb(0x6f));
     m.paula.dskbytr = 0x8001;
     let before = m.paula.disk_activity.sequences;
+    let mut subsystems = m.clone();
+    subsystems.step_subsystems_cck();
+    assert_eq!(
+        subsystems.paula.disk_activity.sequences,
+        [before[0] + 1, before[1] + 1, 0, 0]
+    );
+    assert!(subsystems.floppy.drives[0].selected && !subsystems.floppy.drives[1].selected);
+    subsystems.step_subsystems_cck();
+    assert!(!subsystems.floppy.drives[0].selected && subsystems.floppy.drives[1].selected);
+    consume_byte(&mut subsystems);
+    assert_eq!(
+        subsystems.paula.disk_activity.sequences,
+        [before[0] + 1, before[1] + 2, 0, 0]
+    );
+
     m.step_cck();
     assert_eq!(m.cia_b.port_b_output_pins(), 0x6f);
     assert_eq!(m.paula.dskbytr & 0x8000, 0);
@@ -241,6 +256,7 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     restored.load_state(&state);
     for machine in [&mut *m, &mut restored] {
         machine.step_subsystems_cck();
+        assert!(!machine.floppy.drives[0].selected && machine.floppy.drives[1].selected);
         consume_byte(machine);
     }
     assert_eq!(m.save_state(), restored.save_state());

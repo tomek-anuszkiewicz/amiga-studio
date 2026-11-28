@@ -8,6 +8,11 @@ pub mod mfm;
 pub use mfm::*;
 mod media;
 pub use media::Track;
+mod recording;
+use recording::RecordingObserver;
+pub use recording::{FloppyRecording, FloppyRecordingProgress, RecordedSector};
+mod image;
+pub use image::validate_adf;
 
 use config::FLOPPY_DRIVE_COUNT;
 use serde::{Deserialize, Serialize};
@@ -52,13 +57,6 @@ impl FloppyDisk {
     pub fn into_tracks(self) -> Vec<Track> {
         self.tracks
     }
-
-    pub fn from_adf(data: &[u8]) -> Option<Self> {
-        (data.len() == FORMATTED_DISK_BYTES).then(|| Self {
-            tracks: media::encode_disk(data),
-            write_protected: false,
-        })
-    }
 }
 
 /// Individual 3.5-inch floppy disk drive (DF0: to DF3:)
@@ -83,6 +81,13 @@ pub struct FloppyDrive<Tracks = Option<Vec<Track>>> {
     pub disk_change_flip_flop: bool,
     /// Media storage for the live drives or a snapshot format.
     track_data: Tracks,
+    #[serde(flatten)]
+    motion: DriveMotion,
+}
+
+/// Drive timing in the configured video standard's CCK domain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct DriveMotion {
     clock_hz: u32,
     spindle_speed: u32,
     spindle_fraction: u32,
@@ -94,6 +99,23 @@ pub struct FloppyDrive<Tracks = Option<Vec<Track>>> {
     settle_cck: u32,
     read_recovery_cck: u32,
     writing: bool,
+}
+
+impl DriveMotion {
+    fn new(standard: config::VideoStandard) -> Self {
+        Self {
+            clock_hz: standard.color_clock_hz(),
+            spindle_speed: 0,
+            spindle_fraction: 0,
+            rotation_bit: 0,
+            cell_phase: 0,
+            index_window: false,
+            head_travel: None,
+            settle_cck: 0,
+            read_recovery_cck: 0,
+            writing: false,
+        }
+    }
 }
 
 impl<Tracks> FloppyDrive<Tracks> {
@@ -113,16 +135,7 @@ impl<Tracks> FloppyDrive<Tracks> {
             write_protected: self.write_protected,
             disk_change_flip_flop: self.disk_change_flip_flop,
             track_data: tracks,
-            clock_hz: self.clock_hz,
-            spindle_speed: self.spindle_speed,
-            spindle_fraction: self.spindle_fraction,
-            rotation_bit: self.rotation_bit,
-            cell_phase: self.cell_phase,
-            index_window: self.index_window,
-            head_travel: self.head_travel,
-            settle_cck: self.settle_cck,
-            read_recovery_cck: self.read_recovery_cck,
-            writing: self.writing,
+            motion: self.motion,
         }
     }
 }
@@ -139,16 +152,7 @@ impl Default for FloppyDrive {
             write_protected: false,
             disk_change_flip_flop: true, // Power-on with no disk inserted
             track_data: None,
-            clock_hz: config::VideoStandard::Pal.color_clock_hz(),
-            spindle_speed: 0,
-            spindle_fraction: 0,
-            rotation_bit: 0,
-            cell_phase: 0,
-            index_window: false,
-            head_travel: None,
-            settle_cck: 0,
-            read_recovery_cck: 0,
-            writing: false,
+            motion: DriveMotion::new(config::VideoStandard::Pal),
         }
     }
 }
@@ -159,11 +163,11 @@ impl FloppyDrive {
         self.side = LOWER_SIDE;
         self.motor_on = false;
         self.selected = false;
-        self.spindle_speed = 0;
-        self.head_travel = None;
-        self.settle_cck = 0;
-        self.read_recovery_cck = 0;
-        self.writing = false;
+        self.motion.spindle_speed = 0;
+        self.motion.head_travel = None;
+        self.motion.settle_cck = 0;
+        self.motion.read_recovery_cck = 0;
+        self.motion.writing = false;
     }
 
     /// Action method: sets head side (0 = lower head, 1 = upper head)
@@ -171,7 +175,8 @@ impl FloppyDrive {
     fn set_side(&mut self, side: u8) {
         if self.side != side {
             self.side = side;
-            self.read_recovery_cck = self
+            self.motion.read_recovery_cck = self
+                .motion
                 .read_recovery_cck
                 .max(self.delay_us(SIDE_READ_RECOVERY_US));
         }
@@ -188,47 +193,49 @@ impl FloppyDrive {
         } else {
             self.cylinder.saturating_sub(1)
         };
-        if next != self.cylinder && self.head_travel.is_none() {
-            self.head_travel = Some((next, self.delay_us(HEAD_TRAVEL_US)));
-            self.settle_cck = self.delay_us(HEAD_SETTLE_US);
+        if next != self.cylinder && self.motion.head_travel.is_none() {
+            self.motion.head_travel = Some((next, self.delay_us(HEAD_TRAVEL_US)));
+            self.motion.settle_cck = self.delay_us(HEAD_SETTLE_US);
         }
     }
 
     fn delay_us(&self, micros: u32) -> u32 {
-        (u64::from(self.clock_hz) * u64::from(micros)).div_ceil(1_000_000) as u32
+        (u64::from(self.motion.clock_hz) * u64::from(micros)).div_ceil(1_000_000) as u32
     }
 
     fn advance_head(&mut self) {
-        if let Some((next, remaining)) = &mut self.head_travel {
+        if let Some((next, remaining)) = &mut self.motion.head_travel {
             *remaining -= 1;
             if *remaining == 0 {
                 self.cylinder = *next;
-                self.head_travel = None;
+                self.motion.head_travel = None;
             }
-        } else if self.settle_cck != 0 {
-            self.settle_cck -= 1;
+        } else if self.motion.settle_cck != 0 {
+            self.motion.settle_cck -= 1;
         }
-        if self.read_recovery_cck != 0 {
-            self.read_recovery_cck -= 1;
+        if self.motion.read_recovery_cck != 0 {
+            self.motion.read_recovery_cck -= 1;
         }
     }
 
     fn has_spindle_work(&self) -> bool {
-        self.spindle_speed != 0 || (self.disk_inserted && self.motor_on) || self.writing
+        self.motion.spindle_speed != 0
+            || (self.disk_inserted && self.motor_on)
+            || self.motion.writing
     }
 
     fn needs_media_step(&self) -> bool {
         self.connected
             && (self.track_data.is_some()
                 || self.has_spindle_work()
-                || self.head_travel.is_some()
-                || self.settle_cck != 0
-                || self.read_recovery_cck != 0)
+                || self.motion.head_travel.is_some()
+                || self.motion.settle_cck != 0
+                || self.motion.read_recovery_cck != 0)
     }
 
     /// Inserts a floppy disk image into the drive
     pub fn insert_disk(&mut self, data: &[u8]) -> bool {
-        let Some(mut disk) = FloppyDisk::from_adf(data) else {
+        let Ok(mut disk) = FloppyDisk::from_adf(data) else {
             return false;
         };
         disk.write_protected = self.write_protected;
@@ -242,9 +249,9 @@ impl FloppyDrive {
     }
 
     /// Compares every stored track with the encoded ADF, including raw writes.
-    /// Returns `None` when the supplied bytes do not form a standard ADF.
+    /// Returns `None` when the supplied bytes do not form a supported ADF.
     pub fn tracks_match_adf(&self, data: &[u8]) -> Option<bool> {
-        let expected = FloppyDisk::from_adf(data)?;
+        let expected = FloppyDisk::from_adf(data).ok()?;
         Some(self.track_data.as_ref() == Some(&expected.tracks))
     }
 
@@ -255,13 +262,18 @@ impl FloppyDrive {
             write_protected: self.write_protected,
         });
         self.disk_inserted = disk.is_some();
-        self.disk_change_flip_flop = true;
-        self.writing = false;
+        self.signal_disk_change();
+        self.motion.writing = false;
         if let Some(disk) = disk {
             self.write_protected = disk.write_protected;
             self.track_data = Some(disk.tracks);
         }
         ejected
+    }
+
+    /// Asserts the change signal until a step pulse acknowledges the mounted disk.
+    pub fn signal_disk_change(&mut self) {
+        self.disk_change_flip_flop = true;
     }
 
     /// Returns true if the drive head is at Track 0 (cylinder 0)
@@ -273,7 +285,9 @@ impl FloppyDrive {
     /// Returns true if the drive is ready (spindle motor spinning and disk inserted)
     #[inline]
     pub fn is_ready(&self) -> bool {
-        self.motor_on && self.disk_inserted && self.spindle_speed == self.nominal_spindle_speed()
+        self.motor_on
+            && self.disk_inserted
+            && self.motion.spindle_speed == self.nominal_spindle_speed()
     }
 
     /// Returns true if the write protection tab is engaged
@@ -291,11 +305,17 @@ impl FloppyDrive {
 
 /// Decoded connector controls; motor latching uses the level before selection.
 #[derive(Debug, Clone, Copy)]
-pub struct DriveControl {
+struct DriveControl {
     pub selected: bool,
     pub motor_on: bool,
     pub side: u8,
     pub step: Option<bool>,
+}
+
+#[derive(Debug)]
+pub struct DiskControlActivity {
+    pub events: [bool; FLOPPY_DRIVE_COUNT],
+    pub recipients: [bool; FLOPPY_DRIVE_COUNT],
 }
 
 /// Four drives and the captured connector boundary; disk registers live in Paula.
@@ -306,19 +326,22 @@ pub struct FloppyController<Drive = FloppyDrive> {
     /// Last applied controls, for motor-selection and step edge detection.
     pub prev_ciab_prb: u8,
     media_output_active: bool,
+    #[serde(skip)]
+    observer: Option<RecordingObserver>,
 }
 
-impl<Drive> FloppyController<Drive> {
-    /// Converts drive storage independently of the saved connector delivery.
-    pub fn with_drives<Output>(
+impl<Tracks> FloppyController<FloppyDrive<Tracks>> {
+    /// Replace track storage for each drive while retaining its saved mechanics and pins.
+    pub fn with_track_storage<Output>(
         &self,
-        drives: [Output; FLOPPY_DRIVE_COUNT],
-    ) -> FloppyController<Output> {
+        mut tracks: impl FnMut(usize) -> Output,
+    ) -> FloppyController<FloppyDrive<Output>> {
         FloppyController {
             pins: self.pins,
-            drives,
+            drives: core::array::from_fn(|index| self.drives[index].with_tracks(tracks(index))),
             prev_ciab_prb: self.prev_ciab_prb,
             media_output_active: self.media_output_active,
+            observer: None,
         }
     }
 }
@@ -335,11 +358,12 @@ impl FloppyController {
             pins: FloppyPins::default(),
             drives: core::array::from_fn(|index| FloppyDrive {
                 connected: index == 0,
-                clock_hz: video.color_clock_hz(),
+                motion: DriveMotion::new(video),
                 ..FloppyDrive::default()
             }),
             prev_ciab_prb: CONTROL_RELEASED,
             media_output_active: false,
+            observer: None,
         }
     }
 
@@ -348,7 +372,11 @@ impl FloppyController {
         if !connected[0] {
             return Err("The internal DF0 drive must remain connected".into());
         }
-        for (drive, connected) in self.drives.iter_mut().zip(connected) {
+        for (index, connected) in connected.into_iter().enumerate() {
+            if !connected {
+                self.finish_floppy_recording(index);
+            }
+            let drive = &mut self.drives[index];
             drive.connected = connected;
             if !connected {
                 drive.reset();
@@ -359,6 +387,7 @@ impl FloppyController {
     }
 
     pub fn reset(&mut self) {
+        self.finish_floppy_recordings();
         self.pins = FloppyPins::default();
         self.prev_ciab_prb = CONTROL_RELEASED;
         self.media_output_active = false;
@@ -369,7 +398,7 @@ impl FloppyController {
 
     /// Projects the next connector control delivery from the existing mechanical state.
     /// The motherboard can inspect these transitions without applying them early.
-    pub fn control_states(&self, control: u8) -> [DriveControl; FLOPPY_DRIVE_COUNT] {
+    fn control_states(&self, control: u8) -> [DriveControl; FLOPPY_DRIVE_COUNT] {
         let previous = self.prev_ciab_prb;
         core::array::from_fn(|index| {
             let drive = &self.drives[index];
@@ -396,6 +425,38 @@ impl FloppyController {
                     None
                 },
             }
+        })
+    }
+
+    /// Routes control changes to host activity counters without stepping the connector.
+    pub fn observe_disk_controls(&self, levels: u8) -> Option<DiskControlActivity> {
+        if levels == self.prev_ciab_prb {
+            return None;
+        }
+        let controls = self.control_states(levels);
+        Some(DiskControlActivity {
+            events: core::array::from_fn(|index| {
+                let next = controls[index];
+                let drive = &self.drives[index];
+                drive.connected
+                    && (next.selected != drive.selected
+                        || next.motor_on != drive.motor_on
+                        || next.step.is_some())
+            }),
+            recipients: self.transfer_recipients(&controls),
+        })
+    }
+
+    pub fn disk_activity_recipients(&self, levels: u8) -> [bool; FLOPPY_DRIVE_COUNT] {
+        self.transfer_recipients(&self.control_states(levels))
+    }
+
+    fn transfer_recipients(
+        &self,
+        controls: &[DriveControl; FLOPPY_DRIVE_COUNT],
+    ) -> [bool; FLOPPY_DRIVE_COUNT] {
+        core::array::from_fn(|i| {
+            controls[i].selected && controls[i].motor_on && self.drives[i].disk_inserted
         })
     }
 
@@ -429,15 +490,19 @@ impl FloppyController {
         let mut attached = false;
         let mut read_high = true;
         let mut index_high = true;
-        for drive in &mut self.drives {
+        for (index, drive) in self.drives.iter_mut().enumerate() {
             if drive.connected {
                 attached |= drive.track_data.is_some();
                 drive.advance_head();
                 if !drive.has_spindle_work() {
                     continue;
                 }
-                let (transition, index) =
-                    drive.step_rotation(!self.pins.write_enable_high, !self.pins.write_data_high);
+                let (transition, index) = drive.step_rotation(
+                    !self.pins.write_enable_high,
+                    !self.pins.write_data_high,
+                    self.observer.as_mut(),
+                    index,
+                );
                 read_high &= !transition;
                 index_high &= !index;
             }

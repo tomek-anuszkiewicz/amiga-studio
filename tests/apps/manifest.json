@@ -1,0 +1,10 @@
+{
+  "tests/apps/workbench-1.3.adf": {
+    "bytes": 901120,
+    "sha256": "097d332a6443be8339ef686aea49be578988e6f0131eb6e6d36a47f246c9cae8"
+  },
+  "tests/apps/x-copy-1.2-19881001.adf": {
+    "bytes": 901120,
+    "sha256": "6e4365683bf9155dc338482692271d63a087fa0608870859793237cec17a86b3"
+  }
+}

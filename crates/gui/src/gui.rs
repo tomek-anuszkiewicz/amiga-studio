@@ -25,6 +25,7 @@ mod host_gamepads;
 pub mod host_input;
 pub mod host_inspection;
 pub mod host_keys;
+mod host_media;
 pub mod host_owner;
 pub mod host_runtime;
 pub mod host_video;

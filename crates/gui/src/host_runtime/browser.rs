@@ -114,6 +114,7 @@ pub(super) fn start_web(
         owner,
         shared,
         pending_reply: None,
+        pending_request: None,
     });
     drop(slot);
     // JavaScript owns the callbacks until it receives the worker's final message.

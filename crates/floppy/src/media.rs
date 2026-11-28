@@ -1,12 +1,12 @@
-//! Standard DD ADF preparation, spindle motion and magnetic transitions.
+//! Magnetic surfaces, DD sector preparation, spindle motion and magnetic transitions.
 
 use crate::{FloppyDrive, SECTORS_PER_TRACK, SECTOR_DATA_BYTES};
 use serde::{Deserialize, Serialize};
 
 /// 500,000 raw MFM cells/s at 300 RPM: 100,000 cells per revolution.
-const RAW_CELL_HZ: u32 = 500_000;
+pub(super) const RAW_CELL_HZ: u32 = 500_000;
 const TRACK_BYTES: usize = 12_500;
-const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
+pub(super) const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
 const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 const BIT_BYTE_MSB: u8 = 0x80;
 const INDEX_CELLS: u32 = 2_000;
@@ -78,7 +78,20 @@ enum TrackEncoding {
 }
 
 impl Track {
-    fn transition(&self, rotation_bit: u32, cell_phase: u32) -> bool {
+    /// Angular positions with a magnetic transition in this nominal cell.
+    pub(super) fn samples(&self, cell: usize) -> u8 {
+        let (TrackEncoding::Encoded(blocks) | TrackEncoding::Recorded(blocks)) = &self.0;
+        let byte = cell / 8;
+        match blocks.get(byte / BLOCK_BYTES) {
+            Some(TrackBlock::Encoded(bytes)) => {
+                u8::from(bytes[byte % BLOCK_BYTES] & (BIT_BYTE_MSB >> (cell % 8)) != 0)
+            }
+            Some(TrackBlock::Recorded(samples)) => samples[byte % BLOCK_BYTES][cell % 8],
+            None => 0,
+        }
+    }
+
+    pub(super) fn transition(&self, rotation_bit: u32, cell_phase: u32) -> bool {
         let blocks = match &self.0 {
             TrackEncoding::Encoded(_) if cell_phase >= RAW_CELL_HZ => return false,
             TrackEncoding::Encoded(blocks) | TrackEncoding::Recorded(blocks) => blocks,
@@ -90,7 +103,7 @@ impl Track {
             .is_some_and(|block| block.transition(byte % BLOCK_BYTES, cell % 8, cell_phase))
     }
 
-    fn record(&mut self, rotation_bit: u32, cell_phase: u32, pulse: bool) {
+    pub(super) fn record(&mut self, rotation_bit: u32, cell_phase: u32, pulse: bool) {
         let blocks = match &mut self.0 {
             TrackEncoding::Encoded(blocks) | TrackEncoding::Recorded(blocks) => blocks,
         };
@@ -105,6 +118,21 @@ impl Track {
             }
         }
     }
+}
+
+// Both configured clock frequencies are divisible by five. Integrating one
+// nominal CCK therefore visits each of these angular samples once per turn.
+pub(super) fn angular_tick(rotation_bit: u32, phase: u32, clock_hz: u32) -> u32 {
+    ((u64::from(rotation_bit) * u64::from(clock_hz) + u64::from(phase)) / u64::from(RAW_CELL_HZ))
+        as u32
+}
+
+pub(super) fn cell_at_tick(tick: u32, clock_hz: u32) -> (u32, u32) {
+    let angle = u64::from(tick) * u64::from(RAW_CELL_HZ);
+    (
+        (angle / u64::from(clock_hz)) as u32,
+        (angle % u64::from(clock_hz)) as u32,
+    )
 }
 
 fn magnetic_cell(rotation_bit: u32, cell_phase: u32) -> usize {
@@ -164,64 +192,80 @@ fn encoded_blocks(bytes: &[u8]) -> Vec<TrackBlock> {
 
 impl FloppyDrive {
     pub(super) fn nominal_spindle_speed(&self) -> u32 {
-        self.clock_hz * SPINDLE_SPEED_SCALE
+        self.motion.clock_hz * SPINDLE_SPEED_SCALE
     }
 
     /// True when the disk sweeps one nominal-speed CCK of angular distance.
     fn advance_spindle(&mut self) -> bool {
         let full_speed = self.nominal_spindle_speed();
         if self.motor_on {
-            if self.spindle_speed == full_speed {
+            if self.motion.spindle_speed == full_speed {
                 return true;
             }
-            self.spindle_speed =
-                (self.spindle_speed + SPINDLE_SPEED_SCALE * 1_000 / SPIN_UP_MS).min(full_speed);
+            self.motion.spindle_speed = (self.motion.spindle_speed
+                + SPINDLE_SPEED_SCALE * 1_000 / SPIN_UP_MS)
+                .min(full_speed);
         } else {
-            self.spindle_speed = self
+            self.motion.spindle_speed = self
+                .motion
                 .spindle_speed
                 .saturating_sub(SPINDLE_SPEED_SCALE * 1_000 / COAST_DOWN_MS);
         }
-        self.spindle_fraction += self.spindle_speed;
-        if self.spindle_fraction >= full_speed {
-            self.spindle_fraction -= full_speed;
+        self.motion.spindle_fraction += self.motion.spindle_speed;
+        if self.motion.spindle_fraction >= full_speed {
+            self.motion.spindle_fraction -= full_speed;
             true
         } else {
             false
         }
     }
 
-    pub(super) fn step_rotation(&mut self, gate: bool, pulse: bool) -> (bool, bool) {
+    pub(super) fn step_rotation(
+        &mut self,
+        gate: bool,
+        pulse: bool,
+        mut observer: Option<&mut crate::RecordingObserver>,
+        index_in_controller: usize,
+    ) -> (bool, bool) {
         let advanced = self.advance_spindle();
         if advanced {
-            self.cell_phase += RAW_CELL_HZ;
-            if self.cell_phase >= self.clock_hz {
-                self.cell_phase -= self.clock_hz;
-                self.rotation_bit += 1;
-                if self.rotation_bit == TRACK_BITS {
-                    self.rotation_bit = 0;
-                    self.index_window = true;
-                } else if self.rotation_bit == INDEX_CELLS {
-                    self.index_window = false;
+            self.motion.cell_phase += RAW_CELL_HZ;
+            if self.motion.cell_phase >= self.motion.clock_hz {
+                self.motion.cell_phase -= self.motion.clock_hz;
+                self.motion.rotation_bit += 1;
+                if self.motion.rotation_bit == TRACK_BITS {
+                    self.motion.rotation_bit = 0;
+                    self.motion.index_window = true;
+                } else if self.motion.rotation_bit == INDEX_CELLS {
+                    self.motion.index_window = false;
                 }
             }
         }
 
-        let readable_surface = self.selected && self.disk_inserted && self.spindle_speed != 0;
-        let index = readable_surface && self.index_window;
-        let accessible = readable_surface && self.settle_cck == 0 && self.head_travel.is_none();
+        let readable_surface =
+            self.selected && self.disk_inserted && self.motion.spindle_speed != 0;
+        let index = readable_surface && self.motion.index_window;
+        let accessible =
+            readable_surface && self.motion.settle_cck == 0 && self.motion.head_travel.is_none();
         let writing = accessible && gate && !self.write_protected;
-        if self.writing != writing {
+        if writing || self.motion.writing {
+            if let Some(observer) = observer.as_deref_mut() {
+                observer.finish_if_head_changed(index_in_controller, self, writing);
+            }
+        }
+        if self.motion.writing != writing {
             if !writing {
-                self.read_recovery_cck = self
+                self.motion.read_recovery_cck = self
+                    .motion
                     .read_recovery_cck
                     .max(self.delay_us(WRITE_READ_RECOVERY_US));
             }
-            self.writing = writing;
+            self.motion.writing = writing;
         }
         if !accessible || !(advanced || (writing && pulse)) {
             return (false, index);
         }
-        if !writing && (gate || self.read_recovery_cck != 0) {
+        if !writing && (gate || self.motion.read_recovery_cck != 0) {
             return (false, index);
         }
 
@@ -235,10 +279,26 @@ impl FloppyDrive {
             return (false, index);
         };
         if writing {
-            track.record(self.rotation_bit, self.cell_phase, pulse);
+            if let Some(observer) = observer {
+                let motion = &self.motion;
+                let tick = angular_tick(motion.rotation_bit, motion.cell_phase, motion.clock_hz);
+                let before = track.transition(motion.rotation_bit, motion.cell_phase);
+                observer.sample(
+                    index_in_controller,
+                    surface,
+                    motion.clock_hz / 5,
+                    tick,
+                    before,
+                    pulse,
+                );
+            }
+            track.record(self.motion.rotation_bit, self.motion.cell_phase, pulse);
             (false, index)
         } else {
-            (track.transition(self.rotation_bit, self.cell_phase), index)
+            (
+                track.transition(self.motion.rotation_bit, self.motion.cell_phase),
+                index,
+            )
         }
     }
 }

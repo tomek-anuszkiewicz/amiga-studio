@@ -236,20 +236,21 @@ fn try_delete_first_kickstart(harness: &mut Harness<'_, EmulatorApp>) {
     common::settle_harness(harness);
 }
 
-fn assert_session(harness: &Harness<'_, EmulatorApp>, title: &str, disk: &str, marker: u8) {
-    let app = harness.state();
+fn assert_session(harness: &mut Harness<'_, EmulatorApp>, title: &str, disk: &str, marker: u8) {
+    let app = harness.state_mut();
     assert_eq!(
         app.player.active_game.as_ref().unwrap().manifest.title,
         title
     );
     assert_eq!(app.player.mounted[0].as_deref(), Some(disk));
-    let mounted = app
-        .player
-        .disks
-        .iter()
-        .find(|entry| entry.id == disk)
-        .unwrap();
-    assert_eq!(mounted.bytes.as_deref().unwrap()[0], marker);
+    assert!(app.player.disks.iter().any(|entry| entry.id == disk));
+    let state = common::snapshot(app);
+    assert!(state.floppy.drives[0].disk_inserted);
+    assert_eq!(
+        state.floppy.drives[0].tracks_match_adf(&vec![marker; 901_120]),
+        Some(true),
+        "DF0 did not contain the selected library disk"
+    );
 }
 
 fn stop_and_check(harness: &mut Harness<'_, EmulatorApp>, marker: u8) {
@@ -672,7 +673,7 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
     click(&mut h, "Ordinary boot");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x2b);
-    assert_session(&h, "Ordinary boot", "startup", 0x2b);
+    assert_session(&mut h, "Ordinary boot", "startup", 0x2b);
     click(&mut h, "Manual setup");
     choose_rom(&mut h, "A.rom");
     click(&mut h, "Library");
@@ -686,7 +687,7 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
     click(&mut h, "Boot normally without initial state");
     stop_and_check(&mut h, 0x2b);
     assert_ne!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
-    assert_session(&h, "Demo", "startup", 0x39);
+    assert_session(&mut h, "Demo", "startup", 0x39);
 }
 
 #[test]
@@ -837,7 +838,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     click(&mut h, "Playing");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x31);
-    assert_session(&h, "Playing", second_disk_id, 0x22);
+    assert_session(&mut h, "Playing", second_disk_id, 0x22);
     let progress = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     let cck = h.state().host.status.cck;
@@ -855,7 +856,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     h.get_by_label(guidance);
     click(&mut h, "Close");
     click(&mut h, "Return to session");
-    assert_session(&h, "Playing", second_disk_id, 0x22);
+    assert_session(&mut h, "Playing", second_disk_id, 0x22);
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(h.state().host.status.cck, cck);
     assert_eq!(common::snapshot(h.state_mut()), progress);
@@ -874,7 +875,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     click(&mut h, "Needs firmware");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x31);
-    assert_session(&h, "Needs firmware", first_disk_id, 0x11);
+    assert_session(&mut h, "Needs firmware", first_disk_id, 0x11);
 }
 
 #[test]
@@ -1025,7 +1026,7 @@ fn deletion_removes_the_record_only_after_all_saved_choices_and_the_draft_releas
     let progress = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     let cck = h.state().host.status.cck;
-    assert_session(&h, "Playing", "startup", 0x42);
+    assert_session(&mut h, "Playing", "startup", 0x42);
 
     click(&mut h, "Library");
     click(&mut h, "Configurations");
@@ -1097,7 +1098,7 @@ fn deletion_removes_the_record_only_after_all_saved_choices_and_the_draft_releas
     assert_eq!(fs::read(manifest).unwrap(), original_manifest);
     click(&mut h, "Done");
     click(&mut h, "Return to session");
-    assert_session(&h, "Playing", "startup", 0x42);
+    assert_session(&mut h, "Playing", "startup", 0x42);
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(h.state().host.status.cck, cck);
     assert_eq!(common::snapshot(h.state_mut()), progress);

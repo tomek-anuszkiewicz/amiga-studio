@@ -6,12 +6,13 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-26
+updated: 2026-11-27
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
   - "crates/test_runner/tests"
   - "tools/verification"
+  - "tests/kickstarts/manifest.json"
   - "tools/bootstrap/tests"
   - "tools/bootstrap/conversion/tests"
   - "tools/bootstrap/html-to-markdown/tests"
@@ -103,10 +104,12 @@ block readiness even if the caller did not select repairs.
 
 The final phase of the commit profile runs four Mixed Scene FPS cases to compare
 release builds with approved references. Engineers can run the same group alone
-with `test fps`. Before measuring any case, the group requires a readable
-262144-byte Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the
-checkout. The operator supplies the ROM in this Git-ignored directory. A missing,
-unreadable or wrong-size file fails the group before any benchmark starts.
+with `test fps`. The operator supplies `tests/kickstarts/kickstart-1.3.rom` in
+the checkout. Before building or measuring any case, the runner reads the ROM
+and compares its size and SHA-256 with the tracked manifest. A missing,
+unreadable, wrong-size or wrong-checksum file fails the group. The desktop
+floppy application tests use the same check for their fixed ROM.
+[Kickstart manifest](../../../../tests/kickstarts/manifest.json)
 All four cases count completed emulated fields per host second. The native
 machine loop and browser worker run uncapped. The desktop and browser Game
 cases boot the same workload from DF0 with the local ROM, confirm guest progress

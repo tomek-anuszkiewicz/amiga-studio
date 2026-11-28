@@ -239,33 +239,8 @@ impl EmulatorApp {
     ) {
         self.file_error = None;
         if edits_active {
-            // The machine retains its mounted bytes. Newly imported disks become selectable.
-            for disk in &game.manifest.disks {
-                if !self
-                    .player
-                    .disks
-                    .iter()
-                    .any(|existing| existing.id == disk.id)
-                {
-                    self.player.disks.push(crate::player::SessionDisk {
-                        id: disk.id.clone(),
-                        label: disk.filename.clone(),
-                        bytes: disk
-                            .asset_path(&game.directory)
-                            .ok()
-                            .and_then(|path| std::fs::read(path).ok()),
-                    });
-                }
-            }
-            let renamed = self
-                .player
-                .active_game
-                .as_ref()
-                .is_some_and(|active| active.manifest.title != game.manifest.title);
-            self.player.active_game = Some(game.clone());
-            if renamed {
-                self.sync_session_title(ctx);
-            }
+            self.update_active_library_game(&game, ctx);
+            self.refresh_player_saves();
         }
         self.player
             .catalog

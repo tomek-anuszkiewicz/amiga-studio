@@ -8,7 +8,7 @@ in **Filter games** to find it, and clear the field to show all games again.
 To start standalone disks, choose **Manual setup**. The browser opens there.
 Add a 256 KiB image with **Add Kickstart** in **Configurations**. In Manual
 setup, choose a named configuration and an available Kickstart. Select any
-standard 880 KiB DD ADF images, then choose **Start**. You can leave drives empty.
+standard 880 KiB disk images, then choose **Start**. You can leave drives empty.
 
 Each configuration combines one of the three supported memory presets with a
 PAL/NTSC setting, ROM, attached drives and input mappings. DF0 is always attached.
@@ -174,7 +174,7 @@ and edit the description while the original images are offline.
 
 **Quick load** restores the designated quicksave. To open any compatible save,
 choose **Load state** on its row. Both actions verify the matching Kickstart
-and ADF sources before restoring the captured machine and resuming play with
+and open the current ADFs for the saved drive assignments before resuming with
 the current committed controls. An incompatible or damaged save
 shows its filename and the reason it cannot load. Use **Delete save** to remove
 a save. **Undo** keeps it if chosen within ten seconds. Closing the app during
@@ -185,15 +185,30 @@ designation cannot be cleared, the error dialog explains what happened. The
 designation still points to that missing file. Choose **Import state** or
 **Export state** in the game controls to work with a snapshot file directly.
 
-When an Amiga program writes to disk A, you can switch to disk B and reinsert
-A later in the same session. A still contains the program's changes, and the
-original ADF file stays unchanged. Opening a save file, including a durable
-quicksave or named start state, restores each mounted disk from its matching
-ADF. In a manual session, **Quick save** keeps the mounted disk contents in
-memory. **Quick load** during a session also keeps other disks already used
-in that session. On game Reset, the app uses matching copies from the session
-when available. If no matching copy is available for a startup disk, it
-prepares one from the source ADF bytes already loaded for the session.
+Each disk starts with **Read only** checked. To let an Amiga program save to a
+mounted ADF, clear that drive's checkbox in the player panel. A completed
+recording updates valid sectors. Manual play updates
+the selected ADF, and library play updates the game's copy. The browser
+requires permission to write the selected file. ADFs read directly from an
+archive remain protected.
+
+Changing a disk checks that drive's box, and reinserting a disk opens the
+current ADF. If a file update fails, the player identifies the drive and file.
+You can retry the update or discard it before changing that disk.
+
+Loading a saved state restores its drive assignments and **Read only** settings.
+The app uses the current file at the recorded desktop path or in the game's
+disk directory. In the browser, select the corresponding files on the current
+page. A later write to an ADF stays available when you load a save that uses
+that file. A drive without a writable binding remains readable.
+
+In a Manual session, **Quick save** keeps one machine state in memory.
+**Quick load** brings back the saved drives, including empty drives, and
+reads the current ADFs. A change recorded in the ADF stays available.
+If you saved during a recording, the drive restores the part its head had
+already written and can finish the recording when the guest resumes. Starting another Manual session clears the slot. Buttons and
+shortcuts use the running session. Loading the state itself leaves the ADF
+file contents intact.
 
 ## Keep named start states
 
@@ -229,5 +244,5 @@ from the current page after changing any saved profiles that use it. This
 iteration has no browser library, bundle loader or persistent browser save
 catalog.
 
-Saves use schema 17. The desktop catalog keeps older files visible as
+Saves use schema 19. The desktop catalog keeps older files visible as
 incompatible. Opening an older file reports its unsupported version.

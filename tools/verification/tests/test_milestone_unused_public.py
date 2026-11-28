@@ -32,6 +32,9 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.tools.mkdir(parents=True)
         for script in TOOLS.glob("*.py"):
             shutil.copyfile(script, self.tools / script.name)
+        # This workspace exercises the public scan and supplies no desktop application target.
+        self.write("tools/verification/commands.py",
+                   "\n\ndef milestone_desktop_commands():\n    return []\n", append=True)
         self.write("tools/verification/run_singlestep.py", """
 import json
 import os

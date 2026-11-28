@@ -1,6 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 mod common;
+#[path = "common/disk_dma.rs"]
+mod disk_dma;
 use common::TestContext as _;
 use egui_kittest::{kittest::Queryable, Harness};
 use gui::host_commands::HostCommand;
@@ -352,8 +354,21 @@ fn library_start_replaces_an_active_session_after_one_click() {
     assert!(h.query_by_label("Replace current session?").is_none());
 }
 #[test]
-fn durable_quicksave_loads_with_the_button_after_reopening() {
+fn durable_quicksave_loads_current_library_disk_with_the_button_after_reopening() {
     let root = root();
+    let original_path = root.join("Original.adf");
+    let original = vec![0x11; 901_120];
+    std::fs::write(&original_path, &original).unwrap();
+    let mut draft = gui::library_edit::GameDraft::new("standard".into());
+    draft.name = "Review game".into();
+    assert!(draft.add_disks(&[original_path.clone()]).is_empty());
+    let choice = draft.startup_choices().next().unwrap().0;
+    draft.select_startup_disk(0, Some(choice));
+    let game = draft.save(&root, [true; 4]).unwrap().game;
+    let disk_path = game
+        .directory
+        .join("disks")
+        .join(&game.manifest.disks[0].filename);
     let mut app = started(&root);
     common::command(
         &mut app,
@@ -368,7 +383,12 @@ fn durable_quicksave_loads_with_the_button_after_reopening() {
     common::wait_harness(&mut h, |app| {
         !app.player.busy && !app.player.saves.is_empty()
     });
+    let save_path = h.state().player.saves[0].path.clone();
+    let save_bytes = std::fs::read(&save_path).unwrap();
     drop(h);
+    let mut current = original.clone();
+    current[512..1024].fill(0x44);
+    std::fs::write(&disk_path, &current).unwrap();
     let app = started(&root);
     assert!(!app.host.status.has_quicksave);
     let mut h = harness(app);
@@ -385,6 +405,22 @@ fn durable_quicksave_loads_with_the_button_after_reopening() {
         common::read_memory(h.state_mut(), 0xc00100, 2),
         [0xca, 0xfe]
     );
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert_eq!(h.state().player.mounted, game.manifest.mounted);
+    let snapshot = common::snapshot(h.state_mut());
+    assert_eq!(
+        snapshot.floppy.drives[0].tracks_match_adf(&current),
+        Some(true)
+    );
+    assert_eq!(
+        snapshot.floppy.drives[0].tracks_match_adf(&original),
+        Some(false)
+    );
+    assert!(h.state().host.status.drives[0].read_only);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 1), [0x44; 512]);
+    assert_eq!(std::fs::read(disk_path).unwrap(), current);
+    assert_eq!(std::fs::read(original_path).unwrap(), original);
+    assert_eq!(std::fs::read(save_path).unwrap(), save_bytes);
 }
 #[test]
 fn focused_host_text_prevents_frontend_shortcuts() {

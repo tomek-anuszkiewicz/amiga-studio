@@ -18,6 +18,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
+from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_BYTES, ROM_PATH, write_manifest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mixed_scene_fps as fps
 import verify
@@ -35,10 +37,6 @@ from mixed_scene_fps import (
     validate_samples,
     verify_matching_work,
 )
-
-ROM_PATH = Path("tests/kickstarts/kickstart-1.3.rom")
-ROM_BYTES = 262144
-
 
 def game_run(count=120, seconds=10.5):
     return {
@@ -174,7 +172,7 @@ class MixedSceneFpsTests(unittest.TestCase):
             "browser_test_server": SimpleNamespace(serve_distribution=contextlib.nullcontext),
         }
         native = {**self.cases["FPS-01"], "raw": machine_report}
-        settings = fps.Settings(root / "fixture.rom", None)
+        settings = fps.Settings(root / "fixture.rom", None, MATCHING_ROM)
         with (
             patch.dict(sys.modules, modules),
             patch.object(sys, "path", sys.path.copy()),
@@ -186,13 +184,14 @@ class MixedSceneFpsTests(unittest.TestCase):
             patch.object(fps, "chromium", return_value=contextlib.nullcontext()),
             patch.object(fps, "chromium_settings", return_value={"engine": "fixture"}),
             patch.object(fps, "browser_bench", return_value=machine_report),
-            patch.object(fps, "browser_game", return_value=game_run(1000, 10)),
+            patch.object(fps, "browser_game", return_value=game_run(1000, 10)) as game,
         ):
             for case in browser_cases:
                 row = {}
                 measure(row, case, {}, root, settings, native)
                 self.cases[case] = row
             self.assertEqual({name: os.environ[name] for name in stale}, stale)
+            self.assertEqual([call.args[2] for call in game.call_args_list], [MATCHING_ROM] * fps.SERIES)
 
         self.assertEqual(set(builds), set(browser_cases))
         for case, (_, contents) in browser_cases.items():
@@ -489,14 +488,13 @@ class MixedSceneFpsTests(unittest.TestCase):
             }})
 
     def test_browser_receives_boot_inputs_via_private_page_routes(self):
-        rom = self.path.with_name("private-kickstart.rom")
         disk = self.path.with_name("scene.adf")
-        rom.write_bytes(b"test ROM")
+        rom_bytes = b"test ROM"
         disk.write_bytes(b"test disk")
         page = Mock()
         url = "http://127.0.0.1:48100/"
         with patch.object(fps, "ADF", disk):
-            install_browser_media(page, url, rom)
+            install_browser_media(page, url, rom_bytes)
         handlers = dict(call.args for call in page.route.call_args_list)
         self.assertEqual(set(handlers), {url + "game-fps-input/rom", url + "game-fps-input/disk"})
         for label, expected in (("rom", b"test ROM"), ("disk", b"test disk")):
@@ -508,7 +506,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertIn("window.amigaGameFpsMedia", script)
         self.assertIn("game-fps-input/rom", script)
         self.assertIn("game-fps-input/disk", script)
-        self.assertNotIn(rom.name, script)
+        self.assertNotIn(ROM_PATH.name, script)
         self.assertNotIn("test ROM", script)
 
     def test_browser_game_records_renderer_and_display_without_sampling_refresh(self):
@@ -523,7 +521,7 @@ class MixedSceneFpsTests(unittest.TestCase):
 
         page.goto.side_effect = load
         with patch.object(fps, "install_browser_media"):
-            report = fps.browser_game("http://localhost/", browser, self.path)
+            report = fps.browser_game("http://localhost/", browser, MATCHING_ROM)
         self.assertEqual(report, {**sample, "renderer": f"{sample['renderer']}: GPU"})
         page.bring_to_front.assert_called_once_with()
         page.wait_for_function.assert_called_once()
@@ -534,9 +532,10 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertNotIn("requestAnimationFrame", renderer_script)
         page.close.assert_called_once_with()
 
-    def supply_rom(self, root=None, contents=bytes(ROM_BYTES)):
-        path = (root if root is not None else self.path.parent) / ROM_PATH
-        path.parent.mkdir(parents=True, exist_ok=True)
+    def supply_rom(self, root=None, contents=MATCHING_ROM):
+        root = root if root is not None else self.path.parent
+        write_manifest(root)
+        path = root / ROM_PATH
         path.write_bytes(contents)
         return path.resolve()
 
@@ -585,6 +584,7 @@ class MixedSceneFpsTests(unittest.TestCase):
 
         def fixture(row, case, host, directory, runtime, native):
             self.assertEqual(runtime.kickstart_rom, rom)
+            self.assertEqual(runtime.kickstart_bytes, MATCHING_ROM)
             self.assertEqual(runtime.browser_executable, browser)
             row.update(deepcopy(self.cases[case]))
 
@@ -621,14 +621,15 @@ class MixedSceneFpsTests(unittest.TestCase):
                 if expected == "failed":
                     self.assertIn("[WARN] Warning: FPS-03 sample 1 reached 190.000 FPS", console)
 
-    def test_public_fps_rejects_missing_unreadable_and_wrong_size_rom_before_benchmarking(self):
+    def test_public_fps_rejects_invalid_rom_before_building_or_measuring(self):
         decoy = self.path.with_name("valid decoy.rom")
         decoy.write_bytes(bytes(ROM_BYTES))
-        for input_kind, size, reason in (
+        for input_kind, contents, reason in (
             ("missing", None, "The file is missing or unreadable"),
             ("directory", None, "The file is missing or unreadable"),
-            ("too small", 262143, "Found 262143 bytes"),
-            ("too large", 262145, "Found 262145 bytes"),
+            ("too small", bytes(262143), "Found 262143 bytes"),
+            ("too large", bytes(262145), "Found 262145 bytes"),
+            ("wrong checksum", ALTERED_ROM, "SHA-256 checksum failed"),
         ):
             with (
                 self.subTest(input_kind=input_kind),
@@ -640,15 +641,17 @@ class MixedSceneFpsTests(unittest.TestCase):
             ):
                 root = Path(checkout).resolve()
                 self.assertNotEqual(Path.cwd(), root)
+                write_manifest(root)
                 rom = root / ROM_PATH
                 if input_kind == "directory":
                     rom.mkdir(parents=True)
-                elif size is not None:
-                    self.supply_rom(root, bytes(size))
+                elif contents is not None:
+                    rom.write_bytes(contents)
                 code, console = self.run_public_fps({"AMIGA_FPS_KICKSTART_ROM": str(decoy)}, root=root)
                 self.assertEqual(code, 1)
                 self.assertIn("tests/kickstarts/kickstart-1.3.rom", console)
                 self.assertIn("262144-byte Kickstart 1.3 ROM", console)
+                self.assertIn("tests/kickstarts/manifest.json", console)
                 self.assertIn(reason, console)
                 self.assertNotIn(str(rom), console)
                 self.assertNotIn(str(decoy), console)
@@ -658,26 +661,6 @@ class MixedSceneFpsTests(unittest.TestCase):
                 browser.assert_not_called()
                 measured.assert_not_called()
 
-    def test_public_fps_accepts_distinct_rom_contents_of_exact_size(self):
-        self.save_reference()
-        for contents in (b"a" * ROM_BYTES, b"b" * ROM_BYTES):
-            with (
-                tempfile.TemporaryDirectory(dir=self.path.parent) as checkout,
-                patch.object(fps, "measure") as measured,
-                patch.object(fps.hashlib, "file_digest", side_effect=AssertionError("Preflight hashed input")),
-            ):
-                root = Path(checkout).resolve()
-                rom = self.supply_rom(root, contents)
-
-                def fixture(row, case, _host, _directory, runtime, _native):
-                    self.assertEqual(runtime.kickstart_rom, rom)
-                    row.update(deepcopy(self.cases[case]))
-
-                measured.side_effect = fixture
-                code, console = self.run_public_fps({}, root=root)
-                self.assertEqual(code, 0, console)
-                self.assertEqual([call.args[1] for call in measured.call_args_list], list(CASES))
-
     def test_public_runtime_settings_default_output_and_private_diagnostics(self):
         self.save_reference()
         root = self.path.parent
@@ -686,10 +669,11 @@ class MixedSceneFpsTests(unittest.TestCase):
         browser = root / "private browser.exe"
         supplied = {"AMIGA_FPS_BROWSER_EXECUTABLE": str(browser)}
 
-        def fixture(row, case, _host, _directory, runtime, _native):
+        def fixture(row, case, _host, directory, runtime, _native):
             row.update(deepcopy(self.cases[case]))
             if case == "FPS-03":
-                row["raw"][0]["error"] = f"Cannot open {runtime.kickstart_rom}"
+                staged = directory / ROM_PATH.name
+                row["raw"][0]["error"] = f"Cannot open {runtime.kickstart_rom} or {staged}"
             if case == "FPS-04":
                 raise RuntimeError(f"Cannot start {runtime.browser_executable.as_posix()}")
 
@@ -699,7 +683,8 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertIn(f"[INFO] Mixed Scene FPS report: {report}", console)
         content = report.read_text(encoding="utf-8")
         result = json.loads(content)
-        self.assertEqual(result["cases"]["FPS-03"]["raw"][0]["error"], "Cannot open [private path]")
+        self.assertEqual(result["cases"]["FPS-03"]["raw"][0]["error"],
+                         "Cannot open [private path] or [private path]")
         self.assertEqual(result["cases"]["FPS-04"]["reason"], "RuntimeError: Cannot start [private path]")
         for path in (rom, browser):
             self.assertNotIn(str(path), content + console)
@@ -719,12 +704,22 @@ class MixedSceneFpsTests(unittest.TestCase):
                 playwright.chromium.launch.assert_called_once()
                 self.assertEqual(playwright.chromium.launch.call_args.kwargs["executable_path"], expected)
 
-    def test_native_game_requests_foreground_and_returns_the_application_report(self):
+    def test_native_game_launches_with_checked_bytes_and_requests_foreground(self):
         root = self.path.parent
         rom = self.supply_rom()
+        program = root / "program.bin"
+        program.write_bytes(b"fixture program")
+        adf = root / "scene.adf"
+        adf.write_bytes(b"fixture disk")
+        executable = root / "fixture.exe"
+        executable.write_bytes(b"fixture application")
         sample = game_run()
+        row = {}
 
         def launch(_command, *, env, **_):
+            boot_rom = Path(env["AMIGA_GAME_FPS_ROM"])
+            self.assertNotEqual(boot_rom, rom)
+            self.assertEqual(boot_rom.read_bytes(), MATCHING_ROM)
             Path(env["AMIGA_GAME_FPS_RESULT"]).write_text(json.dumps(sample), encoding="utf-8")
             process = MagicMock()
             process.__enter__.return_value = process
@@ -734,15 +729,22 @@ class MixedSceneFpsTests(unittest.TestCase):
 
         with (
             patch.object(fps, "REPO_ROOT", root),
+            patch.object(fps, "PROGRAM", program),
+            patch.object(fps, "ADF", adf),
+            patch.object(fps, "build_settings", return_value={}),
+            patch.object(fps, "command"),
+            patch.object(fps, "find_executable", return_value=str(executable)),
             patch.object(fps.sys, "platform", "win32"),
             patch.object(fps.subprocess, "Popen", side_effect=launch),
             patch.object(fps, "windows_game_window", return_value=1),
             patch.object(fps, "request_windows_game_focus", return_value=False) as focus,
             contextlib.redirect_stdout(io.StringIO()) as console,
         ):
-            report = fps.native_game("fixture", root / "Game result", rom)
-        self.assertEqual(report, sample)
-        focus.assert_called_once_with(1)
+            settings = fps.load_settings()
+            rom.write_bytes(ALTERED_ROM)
+            fps.measure(row, "FPS-03", {}, root, settings, {})
+        self.assertEqual(row["raw"], [sample] * fps.SERIES)
+        self.assertEqual([call.args for call in focus.call_args_list], [(1,)] * fps.SERIES)
         self.assertIn("Bring the Amiga Studio Game window to the foreground", console.getvalue())
 
     def test_source_identity_excludes_only_the_current_untracked_command_log(self):
@@ -767,8 +769,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertNotEqual(observe(), original)
 
     def test_report_cannot_overwrite_private_rom(self):
-        contents = b"r" * ROM_BYTES
-        rom = self.supply_rom(contents=contents)
+        rom = self.supply_rom()
         with (
             patch.dict(os.environ, {}, clear=True),
             patch.object(fps, "REPO_ROOT", self.path.parent),
@@ -776,9 +777,9 @@ class MixedSceneFpsTests(unittest.TestCase):
         ):
             settings = fps.load_settings()
             with self.assertRaisesRegex(ValueError, "The report path must differ from the workload and boot media paths"):
-                fps.run_measurement(rom, settings, fps.private_path_pattern(settings))
+                fps.run_measurement(rom, settings)
         measured.assert_not_called()
-        self.assertEqual(rom.read_bytes(), contents)
+        self.assertEqual(rom.read_bytes(), MATCHING_ROM)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows job ownership requires Windows")

@@ -55,6 +55,13 @@ impl FileAction {
 pub(crate) enum FileCompletion {
     State(String),
     #[cfg(not(target_arch = "wasm32"))]
+    LibraryState {
+        message: String,
+        game: Box<crate::game_library::LibraryGame>,
+        disks: Vec<crate::player::SessionDisk>,
+    },
+    QuickLoad,
+    #[cfg(not(target_arch = "wasm32"))]
     Save(std::path::PathBuf),
     #[cfg(target_arch = "wasm32")]
     Download,
@@ -120,63 +127,55 @@ impl EmulatorApp {
         }
     }
 
-    fn prepare_state_import(&self, json: String) -> Result<HostCommand, String> {
-        let saved = debugger::SaveState::from_json(&json).map_err(|e| e.to_string())?;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(game) = &self.player.active_game {
-            game.manifest
-                .validate_association(&saved.header.association)?;
-        }
-        self.validate_current_input()?;
-        let media = self.file_import_media(&saved)?;
-        Ok(HostCommand::RestorePlayer {
-            json,
-            media,
-            game_id: saved.header.association.game_id,
-            ports: self.current_control_ports(),
-            resume: false,
-        })
-    }
-
-    fn file_import_media(
+    fn prepare_state_import(
         &self,
-        saved: &debugger::SaveState,
-    ) -> Result<crate::host_commands::RestoreMedia, String> {
-        let manual = saved.header.association.game_id.is_none();
-        let media = self.player.restore_media(
-            self.player.setup_disks.iter().chain(&self.player.disks),
-            manual,
-        );
-        #[cfg(not(target_arch = "wasm32"))]
-        let media = {
-            let mut media = media;
-            let game = self.player.active_game.as_ref().or_else(|| {
-                self.player.library.games.iter().find(|game| {
-                    Some(game.manifest.id.as_str()) == saved.header.association.game_id.as_deref()
-                })
-            });
-            if let Some(game) = game {
-                game.manifest
-                    .validate_association(&saved.header.association)?;
-                for disk in &game.manifest.disks {
-                    let path = disk.asset_path(&game.directory)?;
-                    if let Ok(bytes) = std::fs::read(path) {
-                        media.disks.push((
-                            disk.id.clone(),
-                            debugger::SourceImage {
-                                name: Some(disk.filename.clone()),
-                                bytes,
-                            },
-                        ));
-                    }
-                }
+        json: String,
+        message: String,
+    ) -> Result<(HostCommand, FileCompletion), String> {
+        let saved = debugger::SaveState::from_json(&json).map_err(|error| error.to_string())?;
+        let association = &saved.header.association;
+        self.validate_current_input()?;
+        #[cfg(target_arch = "wasm32")]
+        let (media, effect) = {
+            if association.game_id.is_some() {
+                return Err("Open this save from its game's desktop library".into());
             }
-            let root = if self.player.active_game.is_some() {
-                self.player.active_library_root.as_deref()
-            } else {
-                self.player.library_root.as_deref()
+            (
+                self.player.manual_restore_media(true),
+                FileCompletion::State(message),
+            )
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let (media, effect) = {
+            let game = match (&self.player.active_game, &association.game_id) {
+                (Some(active), Some(id)) if active.manifest.id == *id => {
+                    Some(self.current_library_game(active)?)
+                }
+                (Some(_), _) => return Err("Save belongs to another game".into()),
+                (None, Some(id)) => {
+                    let game = self
+                        .player
+                        .library
+                        .games
+                        .iter()
+                        .find(|game| game.manifest.id == *id)
+                        .ok_or("Open this save's game library in Configurations")?;
+                    Some(self.current_library_game(game)?)
+                }
+                (None, None) => None,
             };
+            let mut media = if let Some(game) = &game {
+                self.library_restore_media(game, association)?
+            } else {
+                self.player.manual_restore_media(true)
+            };
+            let root = game
+                .as_ref()
+                .and_then(|game| game.directory.parent())
+                .or(self.player.active_library_root.as_deref())
+                .or(self.player.library_root.as_deref());
             let configuration = game
+                .as_ref()
                 .and_then(|game| {
                     self.player
                         .catalog
@@ -201,9 +200,29 @@ impl EmulatorApp {
             {
                 crate::kickstarts::native::extend_restore_roms(opened, &mut media.roms);
             }
-            media
+            let effect = if let Some(game) = game {
+                let disks = game.session_disks()?;
+                FileCompletion::LibraryState {
+                    message,
+                    game: Box::new(game),
+                    disks,
+                }
+            } else {
+                FileCompletion::State(message)
+            };
+            (media, effect)
         };
-        Ok(media)
+        Ok((
+            HostCommand::RestorePlayer {
+                json,
+                media,
+                game_id: saved.header.association.game_id,
+                ports: self.current_control_ports(),
+                resume: false,
+                start: false,
+            },
+            effect,
+        ))
     }
 
     pub(crate) fn validate_current_input(&self) -> Result<(), String> {
@@ -248,21 +267,30 @@ impl EmulatorApp {
         value: Result<HostValue, String>,
         ctx: &egui::Context,
     ) {
+        if matches!(
+            action,
+            FileCompletion::QuickLoad | FileCompletion::QuickSave
+        ) {
+            self.player.busy = false;
+        }
         if let Err(error) = value {
             self.file_error = Some(format!("Could not complete file action: {error}"));
             return;
         }
         if let Ok(HostValue::PlayerRestored(association)) = &value {
-            for id in association.mounted.iter().flatten() {
-                if !self.player.disks.iter().any(|disk| &disk.id == id) {
-                    let selected = self.player.setup_disks.iter().find(|disk| &disk.id == id);
-                    self.player.disks.push(selected.cloned().unwrap_or_else(|| {
-                        crate::player::SessionDisk {
-                            id: id.clone(),
-                            label: id.clone(),
-                            bytes: None,
-                        }
-                    }));
+            if matches!(action, FileCompletion::State(_) | FileCompletion::QuickLoad) {
+                for id in association.mounted.iter().flatten() {
+                    if !self.player.disks.iter().any(|disk| &disk.id == id) {
+                        let selected = self.player.setup_disks.iter().find(|disk| &disk.id == id);
+                        self.player.disks.push(selected.cloned().unwrap_or_else(|| {
+                            crate::player::SessionDisk {
+                                id: id.clone(),
+                                label: id.clone(),
+                                bytes: None,
+                                file: None,
+                            }
+                        }));
+                    }
                 }
             }
             self.player.mounted = association.mounted.clone();
@@ -281,6 +309,26 @@ impl EmulatorApp {
                 }
                 self.state_loaded(message);
                 self.sync_session_title(ctx);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            FileCompletion::LibraryState {
+                message,
+                game,
+                disks,
+            } => {
+                if self.player.active_configuration.is_none() {
+                    self.player.activate_selected_configuration();
+                }
+                self.player.disks = disks;
+                self.player.active_library_root =
+                    game.directory.parent().map(std::path::Path::to_path_buf);
+                self.associate_library_game(Some(*game));
+                self.refresh_player_saves();
+                self.state_loaded(message);
+                self.sync_session_title(ctx);
+            }
+            FileCompletion::QuickLoad => {
+                self.state_loaded("Quicksave restored".into());
             }
             FileCompletion::QuickSave => {
                 self.toast_message = Some(("Progress saved".into(), TOAST_DURATION_FRAMES));
@@ -336,19 +384,12 @@ impl EmulatorApp {
             FileAction::SetupDisk(_) => {}
             FileAction::State => match String::from_utf8(data) {
                 Ok(json) => {
-                    let command = match self.prepare_state_import(json) {
-                        Ok(command) => command,
-                        Err(error) => {
-                            self.file_error = Some(error);
-                            return;
+                    match self.prepare_state_import(json, format!("State loaded from {name}")) {
+                        Ok((command, effect)) => {
+                            self.host.queue_effect(command, HostEffect::File(effect))
                         }
-                    };
-                    self.host.queue_effect(
-                        command,
-                        HostEffect::File(FileCompletion::State(format!(
-                            "State loaded from {name}"
-                        ))),
-                    )
+                        Err(error) => self.file_error = Some(error),
+                    }
                 }
                 Err(error) => self.file_error = Some(format!("Could not load {name}: {error}")),
             },
@@ -365,6 +406,12 @@ impl EmulatorApp {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl EmulatorApp {
+    /// Supplies the next Windows Add Kickstart picker result in a headless test.
+    #[cfg(all(windows, feature = "desktop-app-tests"))]
+    pub fn set_next_kickstart_picker_result(&mut self, path: std::path::PathBuf) {
+        self.player.kickstart_picker_result = Some(path);
+    }
+
     pub(crate) fn open_file_dialog(&mut self, action: FileAction) {
         self.player.captured = false;
         self.host.keyboard_pending.clear();
@@ -392,7 +439,14 @@ impl EmulatorApp {
                 .set_title(action.title())
                 .add_filter("Supported files", action.extensions()),
         };
-        if let Some(path) = dialog.pick_file() {
+        let selected = None;
+        #[cfg(all(windows, feature = "desktop-app-tests"))]
+        let selected = if matches!(action, FileAction::AddKickstart) {
+            self.player.kickstart_picker_result.take()
+        } else {
+            selected
+        };
+        if let Some(path) = selected.or_else(|| dialog.pick_file()) {
             match action {
                 FileAction::State => self.load_state_file(&path),
                 FileAction::AddKickstart => {
@@ -456,20 +510,13 @@ impl EmulatorApp {
     pub fn load_state_file(&mut self, path: &std::path::Path) {
         match std::fs::read_to_string(path) {
             Ok(json) => {
-                let command = match self.prepare_state_import(json) {
-                    Ok(command) => command,
-                    Err(error) => {
-                        self.file_error = Some(error);
-                        return;
+                let message = format!("State loaded from {}", path.display());
+                match self.prepare_state_import(json, message) {
+                    Ok((command, effect)) => {
+                        self.host.queue_effect(command, HostEffect::File(effect))
                     }
-                };
-                self.host.queue_effect(
-                    command,
-                    HostEffect::File(FileCompletion::State(format!(
-                        "State loaded from {}",
-                        path.display()
-                    ))),
-                )
+                    Err(error) => self.file_error = Some(error),
+                }
             }
             Err(error) => {
                 self.file_error = Some(format!("Could not load {}: {error}", path.display()))

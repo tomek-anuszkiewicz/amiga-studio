@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-11-25
+updated: 2026-11-28
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -43,11 +43,21 @@ validation rules still apply after the removal of direct file helpers.
 [frontend](GUI.md#input-and-output)
 
 The JSON envelope has a `header` and a `state` object. The loader checks
-schema version 17 before interpreting the state layout, regardless of member
+schema version 20 before interpreting the state layout, regardless of member
 order. Earlier files remain intact and report an unsupported version. Frontends
-and the debugger use the same file codec. An in-memory quicksave contains a
-complete machine snapshot with the prepared drives and actual ROM bytes.
+and the debugger use the same file codec. Version 19 included two fields
+that prevented a Manual load from recording the rest of an active write.
+Version 20 removes both fields. A full internal machine snapshot
+keeps prepared tracks and the actual ROM bytes. The Manual quicksave retains
+the actual ROM bytes and the saved drive state with disk references. Player loads prepare
+their tracks from the current sources.
 [Internal migration contract](../../../../.agents/references/internal-migrations.md)
+
+For a disk read, the version 20 DMA count includes words already queued
+for RAM. Subtracting the valid FIFO occupancy gives the number of input
+words Paula still needs to assemble. This also identifies a block whose
+input has ended while the last words await RAM service. Existing version
+20 files retain both quantities. [Paula disk engine](../Paula.md#reconstructed-disk-engine-contract)
 
 The state uses access timestamps in place of CPU admission countdowns
 and shared Chip RAM transfer descriptions. It retains the active CPU sequence
@@ -129,25 +139,58 @@ existing save referenced by legacy slot 1. An empty recorded designation keeps
 it cleared across restarts. Manual sessions retain one in-memory quicksave
 alongside file import and export on desktop and in the browser.
 
-A save file identifies the source Kickstart and each ADF inserted at capture.
-Guest recordings that exist only on the emulated disks survive in the current
-session and in full in-memory slots. A file load restores the disk contents
-from the verified source ADFs. The files can move or have new names. Desktop
-can resolve the stable disk IDs in the opened game library and find exact ROM
-bytes among managed Kickstarts or authorized configuration paths. The frontend
-also accepts matching images already supplied in the session or selected by the
-user. The recorded SHA-256 governs the match independently of the next boot
-selection. On a fresh browser page, add the matching Kickstart in
-**Configurations** and select disks in **Manual setup**. Choose **Return to
-session**, then **Import state**. The frontend uses content matches to bind
-mounted drives to the current page's selections.
+A Manual Quick save replaces a single in-memory slot. A new Manual launch
+clears the slot. The running session selects which Quick save and Quick load
+actions apply. The Manual slot retains the ROM and its source for later export.
 
-On a quick load within a session the player keeps available disks absent from
-the quicksave, including disks displaced from a drive by the load. When an
-existing copy uniquely matches a restored copy, the quicksave's contents take
-precedence. The drive assignment identifies independent copies with the same disk ID when
-placement resolves the match. A quicksave from an earlier manual session opens
-with its own mounted disks.
+Player loads restore the saved drive connections, disk assignments, disk-change
+latches and mechanics at the saved CCK. A saved empty drive returns empty. The
+frontend opens each saved source and uses its current bytes to prepare the
+tracks from the standard ADF's sector payloads.
+A full internal snapshot preserves the complete emulated surfaces, including
+the phase of each magnetic pulse.
+
+A native Manual load opens its recorded path among the disk sources available
+to the frontend. A library disk ID resolves in the saved game's current
+manifest and points into its disks directory. Normal library boot opens the
+current files for the manifest's startup assignments. For a file restore the
+frontend verifies the Kickstart by size and SHA-256.
+
+On a fresh browser page, add the matching Kickstart in **Configurations**
+and select disks in **Manual setup**. Choose **Return to session**, then
+**Import state**. The frontend resolves a recorded filename using current
+selections and their assignments. A picker handle supplies the current file
+when access allows it. A byte-only selection supports reads. Missing or
+unresolved ambiguous sources prevent the load.
+
+A file saves the requested **Read only** settings in `header.read_only`, in
+drive order from DF0 through DF3. A Manual slot also saves those settings.
+Loading progress applies them before guest execution. Starting a new game with its configured initial
+state checks all four boxes. An unchecked drive with a readable source and
+no writable binding keeps its checkbox clear and reports effective protection.
+Paths and locators grant no file access on their own. Host handles, permissions
+and pending file updates stay with the frontend.
+
+Before replacing the drives, the owner settles eligible changes from a live
+recording against its bound file. A failed update preserves the machine and
+binding for retry or explicit discard. Installing prepared drives advances
+no CCK, creates no connector edge and leaves their files intact.
+
+A Manual slot also retains the samples already written during each open
+recording, including erased pulses, equal-valued writes and samples on both
+sides of INDEX. A gate still awaiting delivery has written nothing. Quick
+load installs these samples at their original positions on the current
+source. Every unvisited sample keeps its current value. The slot carries
+neither completed recordings nor pending file updates.
+
+On the next CCK, saved DMA, serializer and connector state deliver the next
+signal at the saved spindle phase. The controller observes the resumed
+recording against the newly prepared source. At gate closure, the owner can
+publish an eligible sector change once through the restored
+binding. Current effective protection governs subsequent physical writes.
+A file load starts with the complete current source and continues its saved
+transfer normally. File saves and full internal snapshots exclude recording
+observations.
 
 Each native library game owns a collection of named start states outside its
 `saves/` directory. Each manifest entry has a stable file identity and a
@@ -163,7 +206,7 @@ independent.
 Named start states load only when selected explicitly. They use the same
 restore and play behavior as an ordinary save file. The frontend reports a
 missing matching Kickstart when the player requests a load. It prepares the
-disks in their saved drives from matching source ADFs. It validates the
+disks in their saved drives from the current sources. It validates the
 version, game/media association and committed input
 settings before replacing a live session. A successful restore resumes the
 saved machine with its captured hardware. A game with a legacy initial-state
@@ -195,32 +238,29 @@ NTSC image. The reader checks bank lengths and presence against the saved
 hardware and verifies the frame geometry. The preview remains an opaque PNG
 payload for the frontend.
 
-The ROM and each inserted disk store a SHA-256 digest of the exact source
-bytes in lowercase hexadecimal. They can carry a display name. The frontend
-uses its own authorized media sources and compares the digest after checking
-the image size. A Kickstart image has 262,144 bytes. A standard ADF has
-901,120 bytes. The built-in debugger ROM can be regenerated from its
-deterministic boot vectors and verified against its saved digest. Exporting
-a patched ROM requires a supplied source matching its current bytes.
+The ROM reference stores a lowercase SHA-256 digest (`sha256`), an optional
+display name (`name`), and a `synthetic` flag. The frontend checks the
+262,144-byte source against the digest. The debugger can regenerate its
+built-in ROM from deterministic boot vectors and verify the result.
+Exporting a patched ROM requires a source matching its current bytes.
 
-A media reference is a JSON object with the digest (`sha256`) and display
-name (`name`, or null). The ROM reference adds a `synthetic` flag. The reader
-requires these properties and rejects extra properties. Each inserted drive
-stores its reference in `track_data`. An attached empty
-drive and a disconnected drive both carry a null disk reference and retain
-their attachment state. Capture checks ADF size and hashes the source bytes
-without processing the mounted tracks. After verifying the source ADF on load,
-the drive prepares all its circular tracks from those bytes. The saved drive
-mechanics and in-flight controller state take effect against those tracks.
-Data already transferred into guest memory remains part of the saved state.
+An inserted drive stores a reference object in `track_data` with a single
+`locator` property. The locator is null for anonymous media supplied by drive.
+An empty or disconnected drive stores null in `track_data`. Capture checks
+source availability, the ADF layout and the mounted drive's track count.
+The frontend resolves the current source before preparing tracks. The floppy
+component accepts standard 901,120-byte ADF images and rejects malformed
+or unsupported images. ADF
+content plays no part in selecting a source.
 [Floppy](../Floppy.md)
 
-The frontend validates the file, required images and committed controls before
-it replaces the live machine and publishes the updated input generation.
-Restoration adopts the saved configuration, RAM, ROM, CPU micro-execution
-state, chip values, pending deliveries and drive mechanics. It resumes from
-the saved CCK without a boot or an insertion pulse. If a source is missing
-or its contents differ, the current machine and its running state stay intact.
+The frontend validates the selected state, required images and committed
+controls before replacing the live machine and publishing the updated input
+generation. Restoration adopts the saved configuration, RAM, ROM, CPU
+micro-execution state, chip values, pending deliveries and drive mechanics.
+It resumes from the saved CCK without a boot or an insertion pulse. A
+missing, unreadable or malformed required ADF leaves the current session
+intact. Data already transferred to guest memory remains in the saved state.
 
 ## 5. Reference Documentation & Upstream Ground Truth
 

@@ -81,11 +81,13 @@ observed events or counters, since register enable bits alone are insufficient.
 ### Run the FPS regression cases
 
 Place your own 256 KiB (262144-byte) Kickstart 1.3 ROM at
-`tests/kickstarts/kickstart-1.3.rom` in the checkout. Git ignores
-`/tests/kickstarts/`. When creating a task or test worktree, `tools/worktree.ps1`
-copies the ROM from the primary checkout if Git ignores the file in both
-checkouts. The group reports the required path and size and fails before any
-benchmark starts if the file is missing, unreadable or has the wrong size.
+`tests/kickstarts/kickstart-1.3.rom` in the checkout. Git ignores the ROM and
+tracks its expected size and SHA-256 in the manifest. When creating a task or
+test worktree, `tools/worktree.ps1` copies the ROM from the primary checkout
+if Git ignores the file in both checkouts. The FPS group checks the ROM before
+building or measuring any case and reports the required path and manifest if
+the file is missing, unreadable or has the wrong size or checksum.
+[Kickstart manifest](../kickstarts/manifest.json)
 From the repository root, run the group by itself with `test fps`. The `commit`
 profile runs the same group after its other phases.
 
@@ -122,8 +124,9 @@ measures the native machine loop by itself.
 The uncapped cases embed `program.bin`, replay deterministic connector input
 and drain digital audio after each line. They must produce matching guest
 progress and emulated clock counts. Each Game case runs three fresh sessions
-using Manual Setup with the checkout-local ROM and `mixed_scene.adf` in DF0.
-The browser receives the ROM through a private page route at runtime.
+using Manual Setup with the verified ROM and `mixed_scene.adf` in DF0.
+The desktop process reads a temporary copy. The browser receives the same
+verified bytes through a private page route at runtime.
 Each session confirms guest progress and uses the ordinary Faster command
 to reach 4×. Once the owner confirms 4×, the benchmark lets at least 32
 more fields complete. It divides the change in the owner's completed-field

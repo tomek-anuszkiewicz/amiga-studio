@@ -1,6 +1,6 @@
 ---
 name: TA-WF-Main-close-milestone
-description: Run the workspace public function scan and full SingleStepTests, remove completed roadmap work, compact its diary history, and report unusual word usage.
+description: Run milestone verification, remove completed roadmap work, compact its diary history, and report unusual word usage.
 ---
 
 # Close the selected verified roadmap milestone
@@ -19,15 +19,17 @@ milestone or remove an unfinished requirement implicitly.
    `--results-dir <path>` when selected, under the existing
    [verification command contract](../../../tools/verification/README.md#completion-verification).
    Verify first scans every Cargo workspace package for candidate unused public
-   functions. It runs full SingleStepTests after the scan passes. Wait for Verify
-   to exit, check its status and inspect the reports. If either check fails, is
-   interrupted or cannot run, leave the roadmap and diary in place and report
-   what happened. For each candidate, report the package, function, source
+   functions. After the scan passes, it runs full SingleStepTests and, on
+   Windows, the Workbench copy and X-Copy DOSCOPY with Verify cases. Confirm
+   their [desktop fixtures](../../../tests/apps/README.md) on Windows. Wait for
+   Verify to exit, check its status and inspect the reports. If any required
+   check fails, is interrupted or cannot run, leave the roadmap and diary in
+   place and report what happened. For each candidate, report the package, function, source
    location and report path. Tell the engineer to check callers and re-exports
    and remove confirmed unused code. For a failed probe, report the reason and
    any available log. The engineer directs repairs and commits. Rerun the full
    milestone profile after repairs before continuing with closure.
-3. After both checks pass, remove the selected completed section under the
+3. After all required checks pass, remove the selected completed section under the
    criteria below, update affected numbering and references, and run
    `python tools/verification/checks/check_roadmap.py`.
 4. Once verification succeeds and the selected scope is complete, consolidate

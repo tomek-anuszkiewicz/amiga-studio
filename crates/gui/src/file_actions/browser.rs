@@ -2,8 +2,9 @@
 
 use super::{EmulatorApp, FileAction};
 use crate::disk_import::{
-    check_disk_source_size, decode_disk_source, DiskSelection, MAX_DISK_CHOICES,
+    check_disk_source_size, decode_disk_source, is_adf, DiskSelection, MAX_DISK_CHOICES,
 };
+use crate::host_commands::DiskFile;
 use js_sys::{Array, Promise, Uint8Array};
 use std::{
     future::Future,
@@ -13,7 +14,7 @@ use std::{
 };
 use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Document, HtmlAnchorElement};
+use web_sys::{Document, File, FileSystemFileHandle, HtmlAnchorElement};
 
 #[wasm_bindgen(module = "/src/file_actions/browser_files.js")]
 extern "C" {
@@ -24,6 +25,12 @@ extern "C" {
         extensions: &Array,
         multiple: bool,
     ) -> Result<Promise, JsValue>;
+}
+
+#[wasm_bindgen(module = "/host_bridge.js")]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    fn register_disk_file(handle: &FileSystemFileHandle) -> Result<Promise, JsValue>;
 }
 
 struct SelectedFile {
@@ -108,8 +115,8 @@ async fn decode_selected_disks(sources: Array) -> DiskSelection {
             ));
             break;
         }
-        let file = match browser_disk_file(source).await {
-            Ok(file) => file,
+        let (file, handle) = match browser_disk_file(source).await {
+            Ok(selected) => selected,
             Err(error) => {
                 selection
                     .issues
@@ -124,7 +131,18 @@ async fn decode_selected_disks(sources: Array) -> DiskSelection {
         }
         match JsFuture::from(file.array_buffer()).await {
             Ok(buffer) => {
-                let decoded = decode_disk_source(&name, &name, Uint8Array::new(&buffer).to_vec());
+                let mut decoded =
+                    decode_disk_source(&name, &name, Uint8Array::new(&buffer).to_vec());
+                if is_adf(&name) {
+                    if let (Some(image), Some(handle)) = (decoded.images.first_mut(), handle) {
+                        match browser_disk_binding(&handle).await {
+                            Ok(file) => image.file = Some(file),
+                            Err(error) => decoded.issues.push(format!(
+                                "{name}: Could not keep access to the file: {error:?}"
+                            )),
+                        }
+                    }
+                }
                 selection.issues.extend(decoded.issues);
                 let remaining = MAX_DISK_CHOICES - selection.images.len();
                 if decoded.images.len() > remaining {
@@ -144,12 +162,22 @@ async fn decode_selected_disks(sources: Array) -> DiskSelection {
     selection
 }
 
-async fn browser_disk_file(source: JsValue) -> Result<web_sys::File, JsValue> {
-    if source.is_instance_of::<web_sys::File>() {
-        return source.dyn_into();
+async fn browser_disk_file(
+    source: JsValue,
+) -> Result<(File, Option<FileSystemFileHandle>), JsValue> {
+    if source.is_instance_of::<File>() {
+        return Ok((source.dyn_into()?, None));
     }
-    let handle: web_sys::FileSystemFileHandle = source.dyn_into()?;
-    JsFuture::from(handle.get_file()).await?.dyn_into()
+    let handle: FileSystemFileHandle = source.dyn_into()?;
+    let file = JsFuture::from(handle.get_file()).await?.dyn_into()?;
+    Ok((file, Some(handle)))
+}
+
+async fn browser_disk_binding(handle: &FileSystemFileHandle) -> Result<DiskFile, JsValue> {
+    let id = JsFuture::from(register_disk_file(handle)?).await?;
+    id.as_f64()
+        .map(|id| DiskFile::Browser(id as u32))
+        .ok_or_else(|| JsValue::from_str("The browser returned an invalid disk file reference."))
 }
 
 impl EmulatorApp {

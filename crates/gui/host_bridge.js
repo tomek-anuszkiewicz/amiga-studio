@@ -1,3 +1,93 @@
+const adfHandles = [];
+let nextRegistration = Promise.resolve();
+
+export function register_disk_file(handle) {
+    const registration = nextRegistration.then(async () => {
+        for (const [index, known] of adfHandles.entries()) {
+            if (await handle.isSameEntry(known)) return index + 1;
+        }
+        return adfHandles.push(handle);
+    });
+    nextRegistration = registration.catch(() => {});
+    return registration;
+}
+
+const adfOperations = new Map();
+// The worker owns format validation and the recording. The page owns the
+// selected handle and holds its exclusive writer from the current read to close.
+function pollAdf(operation, file, limit, apply) {
+    const key = `${operation}:${file}`;
+    const pending = adfOperations.get(key);
+    if (!pending) {
+        adfOperations.set(key, {});
+        globalThis.receiveAmigaAdfResult = receiveAdfResult;
+        postMessage({type: 'adf', operation, file, limit});
+        return undefined;
+    }
+    if (pending.current) {
+        const output = apply(pending.current);
+        delete pending.current;
+        postMessage({type: 'adf', operation: 'publish', file, output},
+            typeof output === 'string' ? [] : [output.buffer]);
+    }
+    if (pending.result === undefined) return undefined;
+    adfOperations.delete(key);
+    return pending.result;
+}
+
+export function poll_adf_read(file, limit) {
+    return pollAdf('read', file, limit);
+}
+
+export function poll_adf_write(file, limit, apply) {
+    return pollAdf('write', file, limit, apply);
+}
+
+function receiveAdfResult({operation, file, current, result}) {
+    const pending = adfOperations.get(`${operation}:${file}`);
+    if (pending) Object.assign(pending, {current, result});
+}
+
+async function updateAdf(worker, writers, {operation, file, limit, output}) {
+    const reply = operation === 'publish' ? 'write' : operation;
+    const send = (data, transfer = []) => worker.postMessage(
+        {type: 'adf-result', operation: reply, file, ...data}, transfer);
+    try {
+        if (operation === 'publish') {
+            const writer = writers.get(file);
+            if (!writer) throw new Error('The exclusive ADF writer is unavailable');
+            if (typeof output === 'string') throw new Error(output);
+            await writer.write(output);
+            await writer.close();
+            writers.delete(file);
+            send({result: [output, true]}, [output.buffer]);
+            return;
+        }
+        const handle = adfHandles[file - 1];
+        if (!handle) throw new Error('The selected ADF handle is unavailable');
+        let writable = false;
+        try {
+            writable = await handle.queryPermission({mode: 'readwrite'}) === 'granted';
+        } catch {
+            // A read-only grant can still supply the file.
+        }
+        if (operation === 'write') {
+            if (!writable) throw new Error('The browser has no write permission for this file');
+            writers.set(file, await handle.createWritable({mode: 'exclusive'}));
+        }
+        const source = await handle.getFile();
+        if (source.size > limit) throw new Error('ADF exceeds the input limit');
+        const bytes = new Uint8Array(await source.arrayBuffer());
+        send(operation === 'write' ? {current: bytes} : {result: [bytes, writable]}, [bytes.buffer]);
+    } catch (error) {
+        if (reply === 'write') {
+            await writers.get(file)?.abort().catch(() => {});
+            writers.delete(file);
+        }
+        send({result: String(error)});
+    }
+}
+
 // Host notifications carry no machine state or image pixels.
 export function start_machine_worker(module, memory, notify, finished, input) {
     if (!crossOriginIsolated || !(memory.buffer instanceof SharedArrayBuffer)) {
@@ -5,15 +95,19 @@ export function start_machine_worker(module, memory, notify, finished, input) {
     }
     const worker = new Worker(new URL('machine_worker.js', document.baseURI), {type: 'module'});
     const stopInput = startInput(input);
+    const writers = new Map();
     const complete = (success, message = '') => {
         worker.onmessage = null;
         worker.onerror = null;
         worker.terminate();
+        for (const writer of writers.values()) void writer.abort().catch(() => {});
+        writers.clear();
         stopInput();
         finished(success, message);
     };
     worker.onmessage = event => {
         if (event.data.type === 'output') notify();
+        else if (event.data.type === 'adf') void updateAdf(worker, writers, event.data);
         else if (event.data.type === 'stopped') complete(true);
         else if (event.data.type === 'failed') {
             console.error(event.data.message);

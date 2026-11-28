@@ -23,7 +23,7 @@ for associating a report with a task execution.
 | Sentence | Scope |
 | --- | --- |
 | `commit` | Completion profile including the four release FPS cases |
-| `milestone [singlestep]` | Workspace public function scan, then full SingleStep |
+| `milestone [singlestep]` | Workspace public function scan, full SingleStep, and two desktop floppy application cases on Windows |
 | `test fps` | Four release Mixed Scene FPS cases and reference comparison |
 | `test rust [unit|integration|all|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
@@ -470,13 +470,14 @@ execution. The profile runs these phases in order.
 The FPS group requires a compatible host, release toolchain and browser runtime.
 Place your own 256 KiB (262144-byte) Kickstart 1.3 ROM at
 `tests/kickstarts/kickstart-1.3.rom` in the checkout. Git ignores
-`/tests/kickstarts/`. A missing, unreadable or wrong-size file fails the group
-before it starts a benchmark. The desktop and browser Game cases require
+the ROM and tracks its expected size and SHA-256. A missing, unreadable,
+wrong-size or wrong-checksum file fails the group before building or measuring
+any case. The desktop and browser Game cases use the verified bytes and require
 foreground access and a renderer, viewport and scale that match the reference.
 Run `test fps` to measure just this group. The verifier shows each measured case
 verdict and the report path. The group passes when all four comparisons pass in
 the current invocation.
-[Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+[Kickstart manifest](../../tests/kickstarts/manifest.json) · [Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 
 The milestone profile first scans for candidate unused public functions in every
 Cargo workspace package. It starts full SingleStepTests only after every probe
@@ -491,8 +492,17 @@ Check callers and re-exports and remove confirmed unused code. For a failed or
 incomplete probe, consult the reported reason and any available build log. Each
 sweep keeps its package reports in a new `unused-public-workspace-*` directory
 under `.agent/tmp/verify/` or the selected `--results-dir <path>`. Rerun the
-milestone profile after addressing the findings. Use `--plan` to preview the two
-checks without executing them.
+milestone profile after addressing the findings.
+
+On Windows, the milestone also runs APP-01 Workbench and APP-02 X-Copy DOSCOPY
+with Verify. It selects one release test per case. Each case prepares its own
+verified media before launching the guest and prints its result, elapsed time
+and evidence directory. A missing or invalid fixture fails its case before
+guest launch. The other case still runs. The milestone fails if a required
+case fails or runs zero tests. On other hosts Verify reports these two cases
+as Windows-only. Routine commit and fast test selections omit these cases.
+Use `--plan` to preview both milestone forms without running checks or preparing
+media. [Desktop prerequisites and individual reruns](../../tests/apps/README.md)
 
 The caller chooses the checkout and keeps shared build and coverage outputs
 isolated. Each invocation executes its selected checks and reports the commands

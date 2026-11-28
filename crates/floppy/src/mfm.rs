@@ -26,11 +26,11 @@ const HEADER_MFM_LONGWORDS: usize = LABEL_MFM_LONGWORDS + 2;
 const LABEL_MFM_BYTES: usize = LABEL_MFM_LONGWORDS * 4;
 const PAYLOAD_LONGWORDS: usize = SECTOR_DATA_BYTES / 4;
 const PAYLOAD_MFM_LONGWORDS: usize = PAYLOAD_LONGWORDS * 2;
-const PREAMBLE_BYTES: usize = 4;
+pub(super) const PREAMBLE_BYTES: usize = 4;
 const ENCODED_SECTOR_BODY_BYTES: usize = 1080;
 
 /// Standard Amiga sync mark word ($4489)
-const MFM_SYNC_WORD: u16 = 0x4489;
+pub(super) const MFM_SYNC_WORD: u16 = 0x4489;
 
 /// Standard raw MFM sector size in bytes (sync + header + label + checksums + data)
 pub const RAW_MFM_SECTOR_BYTES: usize = 1088;

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-25
+updated: 2026-11-28
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -98,8 +98,11 @@ guest RESET use that same drive contract.
 
 On the physical drive, `DSKMOTOR*` also controls the front activity light
 ([HRM Chapter 8, Table 8-5](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem)).
-The [GUI activity indicator](Application/GUI.md) observes effective CIA-B control
-events and consumed Paula transfers. Selection with a latched running motor
+For the [GUI activity indicator](Application/GUI.md), the controller interprets
+effective CIA-B output changes after the CPU phase. It identifies selection,
+motor and step events, and the drives eligible for later Paula transfers.
+Mounting or ejecting a disk refreshes eligibility at the current control levels.
+Paula owns the transfer events and counters. Selection with a latched running motor
 keeps it active; deselected rotation alone does not. This presentation metadata
 belongs outside the drive mechanics and does not change the physical LED contract.
 
@@ -118,9 +121,11 @@ Attachments persist in snapshots and through reset.
 
 ## Autonomous ADF reads and continuation
 
-Insertion accepts only a standard 901,120-byte DD ADF and prepares all 160 raw
-tracks before execution. Invalid size leaves the current medium unchanged.
-Each sector has four preamble bytes, two $4489 sync words, odd/even header and
+Insertion validates the disk before replacing the mounted medium. A standard
+DD ADF supplies 901,120 sector bytes. The drive prepares surfaces 0 through
+159 before execution. Extended ADF signatures produce a format error.
+
+On a sector-backed track, each sector has four preamble bytes, two $4489 sync words, odd/even header and
 label data, masked XOR checksums and odd/even payload. Clock bits carry the
 preceding data bit across boundaries. Eleven 1,088-byte sectors and a 532-byte
 gap form a circular 12,500-byte track. At 300 RPM the drive reads 500,000 raw cells per second.
@@ -186,15 +191,40 @@ transition and the intervening positions are erased. The drive retains the
 position of each pulse to one CCK at nominal speed. This distinguishes
 Paula's write clock from the spacing of an ADF's prepared cells. The
 recorded interval may cross INDEX or end within a byte. All other positions
-retain their previous transitions. Writes change the in-memory raw track.
-The host ADF remains untouched.
+retain their previous transitions. The drive asserts active-low write
+protection on CIA-A PA3 and leaves the raw track intact when the medium is
+protected. Paula can finish disk DMA before the drive consumes the last write
+signal. The controller's optional recording observer captures the drive, surface and
+angular samples that the head writes, including erasures and repeated values.
+It closes an observation when the physical write ends or before the drive's
+medium or protection changes. Reset closes all open observations. The host
+collects them in order and processes them outside the emulated clock loop.
 
-A full in-memory snapshot holds the resulting raw tracks, including recorded
-pulse phases and gaps. Both full in-memory snapshots and save files preserve
-fractional spindle angle, speed, head travel, read recovery and connector
-levels. A save file identifies the source ADF. On file load, the drive
-rebuilds all tracks from the verified ADF and restores the saved mechanics
-without tripping the disk-change latch.
+For a writable ordinary ADF, the host decodes the affected sectors from the
+circular track. It checks the track and sector numbers and both sector
+checksums before changing the corresponding payloads in the current ADF.
+Unrelated sectors keep their file contents. The host uses the validated sector
+number to locate each payload in the ADF. It ignores changes to sector labels
+and physical layout without a message. Invalid or ambiguous sectors cannot
+replace the file's data. A recording with no eligible sector payload changes
+leaves the ADF intact. The drive retains its mounted raw tracks, including
+labels and recording phases, until ejection. Reinsertion prepares
+tracks from the current ADF. [Player disk controls](Application/GUI.md)
+
+A full internal machine snapshot holds the raw tracks, including recorded
+pulse phases and gaps. A player load, including Manual Quick load, opens the
+current ADF at the saved source and rebuilds its tracks. The Manual slot also holds the angular samples already written during each
+open gate, including the value at each visited position. Quick Load restores
+those samples over the current track. The remaining track and other surfaces
+come from the current files. It rebuilds observation against these current
+surfaces and preserves the receiving session's observer setting. Completed
+observations and pending host writes belong to the live session.
+
+The host settles live file updates before replacing any drive. Installation
+restores drive mechanics, clock domain, sampled connector levels and queued
+deliveries without stepping the machine. File loads continue from the rebuilt
+medium. Manual Quick Load continues from the overlaid medium. The next
+scheduled signal reaches the drive normally under current write protection.
 [Save state](Application/SaveState.md#4-file-loading-and-restoration)
 
 [Paula](Paula.md#reconstructed-disk-engine-contract) owns data separation,

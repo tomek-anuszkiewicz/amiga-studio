@@ -2,6 +2,7 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use config::{A500Config, A500Preset, VideoStandard};
+use machine_loop::floppy::FloppyDisk;
 use machine_loop::{A500Machine, A500State};
 use save_state::{MediaSources, SaveAssociation, SaveState, SaveStateError, SourceImage};
 use serde_json::{json, Value};
@@ -21,6 +22,87 @@ fn roundtrip_synthetic(machine: &A500Machine) -> Box<A500State> {
 
 const ROM_BYTES: usize = 262_144;
 const ADF_BYTES: usize = 901_120;
+
+fn send_disk_word(machine: &mut A500Machine, word: u16) {
+    for bit in (0..16).rev() {
+        machine.floppy.pins.read_data_high = word & (1 << bit) == 0;
+        machine.step_cck();
+        machine.floppy.pins.read_data_high = true;
+        machine.step_cycles(6);
+    }
+}
+
+#[test]
+fn version_20_disk_read_resumes_queued_words_before_and_after_final_assembly() {
+    use std::io::Read;
+
+    // Saved by the pre-correction controller at 8f61a6f. Bare PAL machine,
+    // synthetic ROM, no media. At line 100, HPOS 40, arm a four-word read
+    // to $2000, then clock $4489 (sync) and $9357 into the drive connector.
+    let fixture = include_bytes!("fixtures/paula-read-v20.json.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(fixture.as_slice())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let saved = SaveState::from_bytes(&bytes).unwrap();
+    assert_eq!(saved.header.version, 20);
+    let mut original = A500Machine::new(A500Config::default());
+    original.load_owned_state(*restore_synthetic(saved));
+    assert_eq!(original.agnus.dskpt, 0x2000);
+    assert_eq!(original.paula.dsklen, 0x8004);
+    assert_eq!(original.paula.disk.buffered_words(), 1);
+    assert_eq!(original.paula.disk_dma_word(), Some(0x9357));
+    for word in [0x2468, 0x5aa5, 0x3cc3] {
+        send_disk_word(&mut original, word);
+    }
+    assert_eq!(
+        original.physical_memory.read_chip_word_debug(0x2000),
+        0x9357
+    );
+    assert_eq!(
+        original.physical_memory.read_chip_word_debug(0x2002),
+        0x2468
+    );
+    assert_eq!(original.agnus.dskpt, 0x2004);
+    assert_eq!(original.paula.disk.buffered_words(), 2);
+    assert_eq!(original.paula.dsklen, 0x8002);
+    assert_eq!(original.paula.intreqr() & 2, 0);
+    let mut restored = A500Machine::new(A500Config::default());
+    restored.load_owned_state(*roundtrip_synthetic(&original));
+    for machine in [&mut original, &mut restored] {
+        let mut grants = Vec::new();
+        let mut completed = None;
+        for _ in 0..400 {
+            let address = machine.agnus.dskpt;
+            let block_set = machine.paula.intreqr() & 2 != 0;
+            machine.step_cck();
+            if address != machine.agnus.dskpt {
+                assert_eq!(machine.agnus.dskpt, address + 2);
+                grants.push((
+                    machine.cck,
+                    machine.agnus.hpos,
+                    address,
+                    machine.physical_memory.read_chip_word_debug(address),
+                ));
+            }
+            if !block_set && machine.paula.intreqr() & 2 != 0 {
+                assert!(completed.replace(machine.cck).is_none());
+                assert!(machine.paula.set_intreq(2));
+            }
+        }
+        assert_eq!(
+            grants,
+            [(650, 9, 0x2004, 0x5aa5), (652, 11, 0x2006, 0x3cc3)]
+        );
+        assert_eq!(completed, Some(652));
+        assert_eq!(machine.paula.intreqr() & 2, 0);
+        assert_eq!(machine.agnus.dskpt, 0x2008);
+        assert_eq!(machine.physical_memory.read_chip_word_debug(0x2008), 0);
+        assert_eq!(machine.paula.disk.buffered_words(), 0);
+        assert!(!machine.paula.dma_active);
+    }
+    assert_eq!(original.save_state(), restored.save_state());
+}
 
 fn patterned_bytes(size: usize, seed: u8) -> Vec<u8> {
     (0..size)
@@ -219,20 +301,26 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert_eq!(
         error.to_string(),
-        "ADF for DF0 must contain 901120 bytes; received 901119 bytes"
+        "ADF for DF0: Unsupported ADF length: 901119 bytes"
     );
 
     let error = saved.clone().restore(&sources).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert!(error
         .to_string()
-        .contains("ADF for DF0 (fixture.adf) must contain 901120 bytes; received 901119 bytes"));
-    sources.disks[0] = Some(image("fixture.adf", vec![0; ADF_BYTES]));
-    let error = saved.clone().restore(&sources).unwrap_err();
-    assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
-    assert!(error
-        .to_string()
-        .contains("ADF for DF0 (fixture.adf) content does not match"));
+        .contains("ADF for DF0 (fixture.adf): Unsupported ADF length: 901119 bytes"));
+    let current_bytes = patterned_bytes(ADF_BYTES, 83);
+    sources.disks[0] = Some(image("fixture.adf", current_bytes.clone()));
+    let mut expected = before.clone();
+    let current_tracks = FloppyDisk::from_adf(&current_bytes).unwrap().into_tracks();
+    assert!(before.floppy.drives[0].tracks().as_ref() != Some(&current_tracks));
+    expected.floppy.drives[0] = expected.floppy.drives[0].with_tracks(Some(current_tracks));
+    for decoded in [saved.clone(), SaveState::from_json(&bytes).unwrap()] {
+        let restored = decoded
+            .restore(&sources)
+            .expect("The current bytes at the saved disk source should load");
+        assert!(*restored == expected);
+    }
     sources.disks[0] = correct_disk;
 
     assert!(*saved.restore(&sources).unwrap() == before);
@@ -248,7 +336,7 @@ fn test_save_state_metadata_and_header() {
     let saved = capture_synthetic(&machine);
     let state = restore_synthetic(saved.clone());
 
-    assert_eq!(saved.header.version, 17);
+    assert_eq!(saved.header.version, 20);
     assert!(!saved.header.screenshot_png.is_empty());
     // PNG magic header: \x89PNG\r\n\x1a\n
     assert_eq!(&saved.header.screenshot_png[0..4], b"\x89PNG");
@@ -388,7 +476,7 @@ fn test_save_state_file_persistence() {
     std::fs::remove_file(&temp_path).unwrap();
     assert_eq!(file, pretty.as_bytes());
 
-    // The original labels are no longer available when restoring this file.
+    // The codec receives sources after the caller resolves the saved locators.
     sources.rom.as_mut().unwrap().name = Some("moved.rom".into());
     sources.disks[0].as_mut().unwrap().name = Some("renamed-second.adf".into());
     sources.disks[1].as_mut().unwrap().name = Some("renamed-first.adf".into());
@@ -400,7 +488,7 @@ fn test_save_state_file_persistence() {
     ] {
         let text = std::str::from_utf8(&bytes).unwrap();
         let document: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(document["header"]["version"], 17);
+        assert_eq!(document["header"]["version"], 20);
         assert_eq!(document["header"]["timestamp"], 1_700_001_234);
         assert_eq!(
             document["header"]["association"],
@@ -436,6 +524,8 @@ fn test_save_state_file_persistence() {
             &[0xd4, 0xc3, 0xb2, 0xa1]
         );
 
+        assert!(state["floppy"].get("suppress_restored_write").is_none());
+        assert!(state["paula"]["disk"].get("write_sequence").is_none());
         let drives = state["floppy"]["drives"].as_array().unwrap();
         assert_eq!(drives.len(), 4);
         for (drive, (connected, inserted)) in
@@ -446,20 +536,8 @@ fn test_save_state_file_persistence() {
             assert_eq!(drive["connected"], connected);
             assert_eq!(drive["disk_inserted"], inserted);
         }
-        assert_eq!(
-            drives[0]["track_data"],
-            json!({
-                "sha256": "708597cb9e6996f58d671f251d90fa3cc74dbe4d0d6a02b37d55b37da5125a8d",
-                "name": "second.adf",
-            })
-        );
-        assert_eq!(
-            drives[1]["track_data"],
-            json!({
-                "sha256": "f0fdbb654fd226e44e9cc4bc9a5fbbb09fcb01feab1c4a26839d4440534e17d2",
-                "name": "first.adf",
-            })
-        );
+        assert_eq!(drives[0]["track_data"], json!({"locator": "second.adf"}));
+        assert_eq!(drives[1]["track_data"], json!({"locator": "first.adf"}));
         assert_eq!(drives[2].get("track_data"), Some(&Value::Null));
         assert_eq!(drives[3].get("track_data"), Some(&Value::Null));
 
@@ -470,8 +548,12 @@ fn test_save_state_file_persistence() {
         ] {
             assert_eq!(parsed.header, saved.header);
             assert_eq!(parsed.cck(), 150);
-            assert!(parsed.disk_inserted(0) && parsed.disk_inserted(1));
-            assert!(!parsed.disk_inserted(2) && !parsed.disk_inserted(3));
+            assert!(parsed.saved_drives()[0].inserted && parsed.saved_drives()[1].inserted);
+            assert!(!parsed.saved_drives()[2].inserted && !parsed.saved_drives()[3].inserted);
+            assert_eq!(parsed.saved_drives()[0].locator, Some("second.adf"));
+            assert_eq!(parsed.saved_drives()[1].locator, Some("first.adf"));
+            assert_eq!(parsed.saved_drives()[2].locator, None);
+            assert_eq!(parsed.saved_drives()[3].locator, None);
             let restored = parsed.restore(&sources).unwrap();
             assert_eq!(restored.cpu.d_long(3), 0x1234_abcd);
             assert!(
@@ -588,16 +670,25 @@ fn unsupported_file_version_is_rejected_before_restore() {
         }}]}
     })
     .to_string();
-    for version in [1, 15, 16, 18] {
+    let version_18_state = json!({
+        "floppy": {"drives": [{"track_data": {
+            "sha256": "0".repeat(64), "name": "old.adf"
+        }}]}
+    })
+    .to_string();
+    for version in [1, 15, 16, 17, 18, 19, 21] {
         let header = format!(r#"{{"version":{version},"screenshot_png":[137,80,78,71]}}"#);
-        let state = if version == 16 {
-            &version_16_state
-        } else {
-            r#"{"physical_memory":{"chip_ram":[1,2,3],"kickstart_rom":[4,5,6]}}"#
+        let state: &str = match version {
+            16 => &version_16_state,
+            18 => &version_18_state,
+            19 => {
+                r#"{"floppy":{"suppress_restored_write":true},"paula":{"disk":{"write_sequence":3}}}"#
+            }
+            _ => r#"{"physical_memory":{"chip_ram":[1,2,3],"kickstart_rom":[4,5,6]}}"#,
         };
         let expected = SaveStateError::IncompatibleVersion {
             found: version,
-            supported: 17,
+            supported: 20,
         };
         for json in [
             format!(r#"{{"header":{header},"state":{state}}}"#),
@@ -658,7 +749,9 @@ fn invalid_current_fields_fail_both_file_readers() {
     };
     let original = serde_json::to_value(SaveState::capture(&machine, &sources).unwrap()).unwrap();
     let reference = original.pointer(INSERTED_DISK).unwrap();
-    assert_eq!(reference.get("name"), Some(&Value::Null));
+    assert_eq!(reference, &json!({"locator": null}));
+    let mut disk_with_digest = reference.clone();
+    disk_with_digest["sha256"] = json!("0".repeat(64));
     let mut rom_with_bytes = original.pointer(ROM).unwrap().clone();
     rom_with_bytes["bytes"] = json!("AA==");
     let mut disk_with_bytes = reference.clone();
@@ -684,6 +777,12 @@ fn invalid_current_fields_fail_both_file_readers() {
         ),
         ("missing preview", PREVIEW, None),
         ("null preview", PREVIEW, Some(Value::Null)),
+        ("missing player write protection", "/header/read_only", None),
+        (
+            "partial player write protection",
+            "/header/read_only",
+            Some(json!([true, false, true])),
+        ),
         (
             "truncated Chip RAM",
             CHIP,
@@ -728,19 +827,24 @@ fn invalid_current_fields_fail_both_file_readers() {
         ("ROM reference with source bytes", ROM, Some(rom_with_bytes)),
         ("missing empty drive reference field", EMPTY_DRIVE, None),
         (
-            "missing disk display name",
-            "/state/floppy/drives/1/track_data/name",
+            "missing disk locator",
+            "/state/floppy/drives/1/track_data/locator",
             None,
         ),
         (
-            "short disk digest",
-            "/state/floppy/drives/1/track_data/sha256",
-            Some(json!("00")),
+            "non-string disk locator",
+            "/state/floppy/drives/1/track_data/locator",
+            Some(json!(15)),
+        ),
+        (
+            "obsolete disk digest",
+            INSERTED_DISK,
+            Some(disk_with_digest),
         ),
         (
             "malformed drive reference",
             INSERTED_DISK,
-            Some(json!([1, 2, 3])),
+            Some(json!([null])),
         ),
         (
             "obsolete empty track map",
@@ -810,7 +914,8 @@ fn invalid_current_fields_fail_both_file_readers() {
     *empty_preview.pointer_mut(PREVIEW).unwrap() = json!("");
     let decoded = SaveState::from_json(&empty_preview.to_string()).unwrap();
     assert!(decoded.header.screenshot_png.is_empty());
-    assert_eq!(decoded.disk_name(1), None);
+    assert!(decoded.saved_drives()[1].inserted);
+    assert_eq!(decoded.saved_drives()[1].locator, None);
     assert!(*decoded.restore(&sources).unwrap() == machine.save_state());
 }
 
@@ -829,7 +934,7 @@ fn dma_registers_roundtrip_in_their_single_owner() {
     assert_eq!(machine.agnus.dma.planecount(), 2);
     let saved = capture_synthetic(&machine);
     let json = serde_json::to_value(&saved).unwrap();
-    assert_eq!(json["header"]["version"], 17);
+    assert_eq!(json["header"]["version"], 20);
     for (name, value) in [
         ("dmacon", 0x0300),
         ("bplcon0", 0x2004),
@@ -1216,10 +1321,7 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
         floppy.step_cck();
     }
 
-    let expected_reference = json!({
-        "sha256": "f0fdbb654fd226e44e9cc4bc9a5fbbb09fcb01feab1c4a26839d4440534e17d2",
-        "name": "gap.adf",
-    });
+    let expected_reference = json!({"locator": "gap.adf"});
     let clean_document =
         serde_json::to_value(SaveState::capture(&machine, &sources).unwrap()).unwrap();
     assert_eq!(

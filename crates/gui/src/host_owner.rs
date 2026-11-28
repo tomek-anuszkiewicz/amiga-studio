@@ -7,13 +7,47 @@ use crate::host_commands::{
 use crate::host_video::{FrameInfo, InterlacedPair, VideoExchange, VideoExchangeError};
 use crate::layout::left_dock::registers::EditRegister;
 use crate::playback::Playback;
-use debugger::{launch::DetachedDisks, DebuggerSession};
+use config::FLOPPY_DRIVE_COUNT;
+use debugger::{A500State, DebuggerSession, MediaSources, SaveAssociation, SaveState, SavedDrive};
+
+mod disks;
+use disks::PlayerDisks;
 use std::time::Duration;
 
 #[derive(Debug)]
-struct QuickSaveOrigin {
-    association: debugger::SaveAssociation,
-    disk_session: u64,
+struct ManualQuickSave {
+    progress: debugger::ManualProgress,
+    association: SaveAssociation,
+    read_only: [bool; FLOPPY_DRIVE_COUNT],
+}
+
+enum PlayerProgress<'a> {
+    File(SaveState),
+    Manual(&'a ManualQuickSave),
+}
+
+impl PlayerProgress<'_> {
+    fn disk_references(&self) -> ([SavedDrive<'_>; FLOPPY_DRIVE_COUNT], &SaveAssociation) {
+        match self {
+            Self::File(saved) => (saved.saved_drives(), &saved.header.association),
+            Self::Manual(saved) => (saved.progress.saved_drives(), &saved.association),
+        }
+    }
+}
+
+struct PreparedRestore {
+    state: Box<A500State>,
+    sources: MediaSources,
+    bindings: [Option<crate::host_media::BoundAdf>; FLOPPY_DRIVE_COUNT],
+    association: SaveAssociation,
+    read_only: [bool; FLOPPY_DRIVE_COUNT],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileLoad {
+    Start,
+    Explicit,
+    Quick,
 }
 
 #[derive(Debug)]
@@ -29,9 +63,8 @@ pub struct MachineOwner {
     shutdown: bool,
     revision: u64,
     association: debugger::SaveAssociation,
-    quicksave_origin: Option<QuickSaveOrigin>,
-    disk_session: u64,
-    detached_disks: DetachedDisks,
+    manual_quicksave: Option<ManualQuickSave>,
+    disks: PlayerDisks,
 }
 
 impl MachineOwner {
@@ -39,8 +72,10 @@ impl MachineOwner {
         self.session.machine.denise.frame_builder.storage_len()
     }
 
-    pub fn new(session: Box<DebuggerSession>) -> Self {
+    pub fn new(mut session: Box<DebuggerSession>) -> Self {
         let generation = 1;
+        let disks = PlayerDisks::new(&session);
+        session.machine.floppy.enable_floppy_recording_observer();
         let inspect = !session.is_running;
         let video_layout = (generation, session.machine.denise.frame_builder.layout);
         Self {
@@ -55,9 +90,8 @@ impl MachineOwner {
             shutdown: false,
             revision: 0,
             association: debugger::SaveAssociation::default(),
-            quicksave_origin: None,
-            disk_session: generation,
-            detached_disks: DetachedDisks::default(),
+            manual_quicksave: None,
+            disks,
         }
     }
 
@@ -96,11 +130,15 @@ impl MachineOwner {
                 crate::host_commands::DriveStatus {
                     connected: drive.connected,
                     inserted: drive.disk_inserted,
+                    read_only: self.disks.read_only[index],
+                    write_access: self.disks.write_access(index),
+                    write_conflict: self.disks.write_conflict(index),
+                    write_failed: self.disks.error(index).is_some(),
                     activity_sequence: self.session.machine.paula.disk_activity.sequences[index],
                     sustained_activity: drive.connected && drive.selected && drive.motor_on,
                 }
             }),
-            has_quicksave: self.quicksave_origin.is_some(),
+            has_quicksave: self.manual_quicksave.is_some(),
         }
     }
 
@@ -122,8 +160,11 @@ impl MachineOwner {
         } else if let HostCommand::Observe(observation) = request.command {
             self.observe(observation)
         } else {
-            self.apply(request.command)
+            self.check_disk_barrier(&request.command)
+                .and_then(|()| self.apply(request.command))
         };
+        self.collect_disk_writes();
+        self.service_disk_writes();
         if !observing && !self.session.is_running {
             self.playback.reset_timing();
         }
@@ -215,140 +256,128 @@ impl MachineOwner {
         self.playback.reset_timing();
     }
 
-    fn validate_game(&self, association: &debugger::SaveAssociation) -> Result<(), String> {
-        if self.association.game_id.is_some() && self.association.game_id != association.game_id {
-            return Err("This save belongs to a different game".into());
-        }
-        Ok(())
-    }
-
     fn finish_user_load(&mut self, ports: [debugger::launch::DeviceKind; 2]) {
         self.new_generation();
         debugger::launch::reconcile_ports(&mut self.session, ports);
     }
 
-    fn start_disk_session(&mut self, generation: u64) {
-        self.disk_session = generation;
-        self.detached_disks = DetachedDisks::default();
+    fn file_save_for_restore(
+        &self,
+        json: &str,
+        game_id: Option<&str>,
+        kind: FileLoad,
+    ) -> Result<SaveState, String> {
+        let saved = SaveState::from_json(json).map_err(|error| error.to_string())?;
+        if saved.header.association.game_id.as_deref() != game_id
+            || (kind == FileLoad::Quick && self.association.game_id.as_deref() != game_id)
+        {
+            return Err("This save belongs to a different game".into());
+        }
+        Ok(saved)
     }
 
-    fn restored_disk_ids<'a>(
-        state: &debugger::A500State,
-        association: &'a debugger::SaveAssociation,
-    ) -> [Option<&'a str>; config::FLOPPY_DRIVE_COUNT] {
-        std::array::from_fn(|index| {
-            if state.floppy.drives[index].disk_inserted {
-                association.mounted[index].as_deref()
-            } else {
-                None
+    fn manual_save_for_restore(&self) -> Result<&ManualQuickSave, String> {
+        let saved = self
+            .manual_quicksave
+            .as_ref()
+            .ok_or("No quicksave is available")?;
+        if self.association.game_id.is_some()
+            && self.association.game_id != saved.association.game_id
+        {
+            return Err("This save belongs to a different game".into());
+        }
+        Ok(saved)
+    }
+
+    fn prepare_player_restore(
+        &self,
+        saved: PlayerProgress<'_>,
+        candidates: &RestoreMedia,
+    ) -> Result<PreparedRestore, String> {
+        let read_only = match &saved {
+            PlayerProgress::File(saved) => saved.header.read_only,
+            PlayerProgress::Manual(saved) => saved.read_only,
+        };
+        let (drives, association) = saved.disk_references();
+        let mut association = association.clone();
+        let (disks, bindings) = self.resolve_player_disks(
+            drives,
+            &mut association,
+            candidates,
+            matches!(&saved, PlayerProgress::Manual(_)),
+        )?;
+        let mut sources = MediaSources { rom: None, disks };
+        let state = match saved {
+            PlayerProgress::File(saved) => {
+                if !saved.synthetic_rom() {
+                    let mut roms = candidates
+                        .roms
+                        .iter()
+                        .chain(&self.session.file_sources().rom);
+                    sources.rom = roms
+                        .clone()
+                        .find(|image| saved.rom_matches(&image.bytes))
+                        .or_else(|| roms.next())
+                        .cloned();
+                }
+                saved.restore(&sources)
             }
+            PlayerProgress::Manual(saved) => {
+                sources.rom = saved.progress.rom_source().cloned();
+                saved.progress.restore(&sources)
+            }
+        }
+        .map_err(|error| error.to_string())?;
+        Ok(PreparedRestore {
+            state,
+            sources,
+            bindings,
+            association,
+            read_only,
         })
     }
 
-    fn restore_player(
+    fn install_player_restore(
+        &mut self,
+        restore: PreparedRestore,
+        ports: [debugger::launch::DeviceKind; 2],
+        resume: bool,
+        keep_sources: bool,
+    ) -> HostValue {
+        self.session
+            .load_player_state(restore.state, restore.sources);
+        self.association = restore.association;
+        self.disks.read_only = restore.read_only;
+        self.disks.managed = [true; FLOPPY_DRIVE_COUNT];
+        if keep_sources {
+            self.install_disk_bindings(restore.bindings);
+        } else {
+            self.start_disk_bindings(restore.bindings);
+        }
+        self.finish_user_load(ports);
+        if resume {
+            self.session.toggle_run();
+        }
+        HostValue::PlayerRestored(self.association.clone())
+    }
+
+    fn restore_player_file(
         &mut self,
         json: &str,
         media: RestoreMedia,
         game_id: Option<&str>,
         ports: [debugger::launch::DeviceKind; 2],
         resume: bool,
-        quick_load: bool,
+        kind: FileLoad,
     ) -> Result<HostValue, String> {
-        let saved = debugger::SaveState::from_json(json).map_err(|e| e.to_string())?;
-        let mut association = saved.header.association.clone();
-        if association.game_id.as_deref() != game_id
-            || (quick_load && self.association.game_id.as_deref() != game_id)
-        {
-            return Err("This save belongs to a different game".into());
+        let saved = self.file_save_for_restore(json, game_id, kind)?;
+        let mut restore = self.prepare_player_restore(PlayerProgress::File(saved), &media)?;
+        if kind == FileLoad::Start {
+            restore.read_only = [true; FLOPPY_DRIVE_COUNT];
         }
-        let sources = self.resolve_file_media(&saved, &media, &mut association);
-        let state = saved.restore(&sources).map_err(|error| error.to_string())?;
-        if quick_load {
-            self.detached_disks.retain_before_quick_load(
-                &mut self.session,
-                &self.association.mounted,
-                Self::restored_disk_ids(&state, &association),
-            );
-        }
-        self.session.load_file_state(state, sources);
-        self.association = association;
-        self.finish_user_load(ports);
-        if !quick_load {
-            self.start_disk_session(self.generation);
-        }
-        if resume {
-            self.session.toggle_run();
-        }
-        Ok(HostValue::PlayerRestored(self.association.clone()))
-    }
-
-    fn resolve_file_media(
-        &self,
-        saved: &debugger::SaveState,
-        candidates: &RestoreMedia,
-        association: &mut debugger::SaveAssociation,
-    ) -> debugger::MediaSources {
-        let current = self.session.file_sources();
-        let roms = candidates.roms.iter().chain(&current.rom);
-        let rom = if saved.synthetic_rom() {
-            None
-        } else {
-            roms.clone()
-                .find(|image| saved.rom_matches(&image.bytes))
-                .or_else(|| roms.clone().next())
-                .cloned()
-        };
-        let supplied = candidates
-            .disks
-            .iter()
-            .map(|(id, image)| (Some(id.as_str()), image));
-        let mounted = self
-            .association
-            .mounted
-            .iter()
-            .zip(&current.disks)
-            .filter_map(|(id, image)| image.as_ref().map(|image| (id.as_deref(), image)));
-        let detached = self
-            .detached_disks
-            .file_sources()
-            .map(|(id, image)| (Some(id), image));
-        let available: Vec<_> = supplied.chain(mounted).chain(detached).collect();
-        let disks = std::array::from_fn(|drive| {
-            if !saved.disk_inserted(drive) {
-                return None;
-            }
-            let saved_id = association.mounted[drive].as_deref();
-            let selected = available
-                .iter()
-                .copied()
-                .filter(|(id, _)| id.is_some() && *id == saved_id)
-                .find(|(_, image)| saved.disk_matches(drive, &image.bytes))
-                .or_else(|| {
-                    available
-                        .iter()
-                        .copied()
-                        .find(|(_, image)| saved.disk_matches(drive, &image.bytes))
-                });
-            if let Some((id, image)) = selected {
-                if candidates.remap_manual_ids && association.game_id.is_none() {
-                    association.mounted[drive] = id.map(str::to_owned);
-                }
-                return Some(image.clone());
-            }
-            // Let the codec describe an incorrect authorized candidate precisely.
-            available
-                .iter()
-                .copied()
-                .find(|(id, image)| {
-                    (id.is_some() && *id == saved_id)
-                        || image
-                            .name
-                            .as_deref()
-                            .is_some_and(|name| saved.disk_name(drive) == Some(name))
-                })
-                .map(|(_, image)| image.clone())
-        });
-        debugger::MediaSources { rom, disks }
+        let keep_sources = kind == FileLoad::Quick
+            || (self.association.game_id.is_none() && restore.association.game_id.is_none());
+        Ok(self.install_player_restore(restore, ports, resume, keep_sources))
     }
 
     fn apply(&mut self, command: HostCommand) -> Result<HostValue, String> {
@@ -381,15 +410,7 @@ impl MachineOwner {
             }
             HostCommand::ResetPlayer(startup) => {
                 if let Some(startup) = startup {
-                    if self.association.game_id.as_ref() != Some(&startup.game_id) {
-                        return Err("Startup disks belong to a different game".into());
-                    }
-                    self.detached_disks.restore_startup(
-                        &mut self.session,
-                        &self.association.mounted,
-                        &startup.disks,
-                    )?;
-                    self.association.mounted = startup.disks.map(|disk| disk.map(|disk| disk.id));
+                    self.restore_startup_disks(startup)?;
                 }
                 self.session.reset();
                 self.new_generation();
@@ -410,6 +431,7 @@ impl MachineOwner {
                 .map_err(|error| error.to_string())?;
                 saved.header.timestamp = crate::host_clock::utc_now().max(0) as u64;
                 saved.header.association = self.association.clone();
+                saved.header.read_only = self.disks.read_only;
                 return saved
                     .to_json()
                     .map(HostValue::Snapshot)
@@ -421,8 +443,21 @@ impl MachineOwner {
                 game_id,
                 ports,
                 resume,
+                start,
             } => {
-                return self.restore_player(&json, media, game_id.as_deref(), ports, resume, false)
+                let kind = if start {
+                    FileLoad::Start
+                } else {
+                    FileLoad::Explicit
+                };
+                return self.restore_player_file(
+                    &json,
+                    media,
+                    game_id.as_deref(),
+                    ports,
+                    resume,
+                    kind,
+                );
             }
             HostCommand::LoadPlayerQuick {
                 json,
@@ -430,51 +465,45 @@ impl MachineOwner {
                 game_id,
                 ports,
             } => {
-                return self.restore_player(&json, media, Some(&game_id), ports, true, true);
+                return self.restore_player_file(
+                    &json,
+                    media,
+                    Some(&game_id),
+                    ports,
+                    true,
+                    FileLoad::Quick,
+                );
             }
             HostCommand::QuickSave => {
-                self.session.quick_save();
-                self.quicksave_origin = Some(QuickSaveOrigin {
+                self.manual_quicksave = Some(ManualQuickSave {
+                    progress: self
+                        .session
+                        .capture_manual_progress()
+                        .map_err(|error| error.to_string())?,
                     association: self.association.clone(),
-                    disk_session: self.disk_session,
+                    read_only: self.disks.read_only,
                 });
             }
-            HostCommand::QuickLoad { ports } => {
-                let origin = self
-                    .quicksave_origin
-                    .as_ref()
-                    .ok_or("No quicksave is available")?;
-                let state = self
-                    .session
-                    .quicksave()
-                    .ok_or("No quicksave is available")?;
-                self.validate_game(&origin.association)?;
-                if origin.disk_session == self.disk_session {
-                    let restored = Self::restored_disk_ids(state, &origin.association);
-                    self.detached_disks.retain_before_quick_load(
-                        &mut self.session,
-                        &self.association.mounted,
-                        restored,
-                    );
-                }
-                let disk_session = origin.disk_session;
-                self.session
-                    .quick_load()
-                    .map_err(|error| error.to_string())?;
-                self.association = origin.association.clone();
-                self.finish_user_load(ports);
-                if disk_session != self.disk_session {
-                    self.start_disk_session(disk_session);
-                }
-                self.session.toggle_run();
-                return Ok(HostValue::PlayerRestored(self.association.clone()));
+            HostCommand::QuickLoad { media, ports } => {
+                let saved = self.manual_save_for_restore()?;
+                let restore = self.prepare_player_restore(PlayerProgress::Manual(saved), &media)?;
+                let keep_sources = restore.association.game_id == self.association.game_id;
+                return Ok(self.install_player_restore(restore, ports, true, keep_sources));
             }
             HostCommand::Launch {
-                setup,
+                mut setup,
                 association,
                 rom_name,
-                disk_names,
+                mut disk_names,
+                disk_files,
             } => {
+                let display_names = disk_names.clone();
+                let bindings = self.resolve_launch_media(
+                    &mut setup,
+                    &association,
+                    &mut disk_names,
+                    &disk_files,
+                )?;
                 for (drive, id) in association.mounted.iter().enumerate() {
                     if let Some(id) = id {
                         if setup.disks[drive].is_none() {
@@ -482,8 +511,12 @@ impl MachineOwner {
                         }
                     }
                 }
-                let mut replacement = setup.prepare()?;
+                let mut replacement = setup.prepare_with_disk_names(&display_names)?;
                 replacement.name_file_sources(rom_name, disk_names);
+                replacement
+                    .machine
+                    .floppy
+                    .enable_floppy_recording_observer();
                 replacement
                     .machine
                     .rtc
@@ -496,30 +529,30 @@ impl MachineOwner {
                 replacement.toggle_run();
                 self.session = replacement;
                 self.association = association;
-                self.quicksave_origin = None;
+                self.manual_quicksave = None;
                 self.new_generation();
-                self.start_disk_session(self.generation);
+                self.disks.read_only = [true; config::FLOPPY_DRIVE_COUNT];
+                self.disks.managed = [true; config::FLOPPY_DRIVE_COUNT];
+                self.start_disk_bindings(bindings);
             }
             HostCommand::MountDisk {
                 drive,
                 bytes,
                 disk_id,
                 name,
+                file,
+            } => self.mount_player_disk(drive, bytes, disk_id, name, file)?,
+            HostCommand::SetDiskReadOnly { drive, read_only } => {
+                self.set_disk_read_only(drive, read_only)?
+            }
+            HostCommand::RetryDiskWrite { drive } => self.retry_disk_write(drive)?,
+            HostCommand::DiscardDiskWrite { drive } => self.discard_disk_write(drive)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RelocateLibraryDisks {
+                game_id,
+                disk_files,
             } => {
-                let mounted_id = self
-                    .association
-                    .mounted
-                    .get(drive)
-                    .and_then(Option::as_deref);
-                self.detached_disks.mount(
-                    &mut self.session,
-                    drive,
-                    mounted_id,
-                    disk_id.as_deref(),
-                    bytes.as_deref(),
-                    name.as_deref(),
-                )?;
-                self.association.mounted[drive] = disk_id;
+                self.relocate_library_disks(&game_id, &disk_files)?;
             }
             paused => {
                 if self.session.is_running {
@@ -646,7 +679,12 @@ impl MachineOwner {
 
     /// Runs due bounded work, preserving Playback's selected-image batch policy.
     pub fn advance(&mut self, now: f64, elapsed: impl Fn() -> f64) {
-        if self.session.is_running && !self.pending_image && !self.shutdown {
+        self.service_disk_writes();
+        if self.session.is_running
+            && !self.pending_image
+            && !self.shutdown
+            && !self.disks.waiting_for_write()
+        {
             let previous_field = self.session.machine.denise.frame_builder.frame_number;
             self.present_image |= self.playback.advance(now, &mut self.session, elapsed);
             let frame = &self.session.machine.denise.frame_builder;
@@ -666,6 +704,8 @@ impl MachineOwner {
                 self.pending_image = true;
                 self.present_image = true;
             }
+            self.collect_disk_writes();
+            self.service_disk_writes();
             if self.playback.reset_seen {
                 self.new_generation();
             }
@@ -730,7 +770,7 @@ impl MachineOwner {
         if self.pending_image || self.present_image {
             return Some(Duration::ZERO);
         }
-        if !self.session.is_running || self.shutdown {
+        if !self.session.is_running || self.shutdown || self.disks.waiting_for_write() {
             None
         } else {
             Some(

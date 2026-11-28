@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
+#[path = "common/disk_dma.rs"]
+mod disk_dma;
 use common::TestContext as _;
 
 use egui::{accesskit::Role, RawInput, ViewportCommand, ViewportEvent, ViewportId};
@@ -280,6 +282,17 @@ fn promotion_copies_ordinary_progress_and_current_quicksave_then_loads_the_named
         }
     }
 
+    let disk = moved.join("disks/disk.adf");
+    let original = fs::read(&disk).unwrap();
+    let mut current = original.clone();
+    current[..512].fill(0x55);
+    fs::write(&disk, &current).unwrap();
+    let manifest_path = moved.join("game.json");
+    let mut manifest: GameManifest =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest.mounted.swap(0, 1);
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
     let mut app = new_app(root.path());
     app.navigate_player(PlayerScreen::Library);
     let mut h = harness(app);
@@ -291,8 +304,15 @@ fn promotion_copies_ordinary_progress_and_current_quicksave_then_loads_the_named
     common::wait_harness(&mut h, |app| app.host.status.running);
     click(&mut h, "Pause");
     common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0);
-    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
+    let normal = common::snapshot(h.state_mut());
+    assert_eq!(normal.cpu.d_long(7), 0);
+    assert_eq!(h.state().player.mounted, manifest.mounted);
+    assert!(!normal.floppy.drives[0].disk_inserted);
+    assert_eq!(
+        normal.floppy.drives[1].tracks_match_adf(&current),
+        Some(true)
+    );
+    assert!(h.state().host.status.drives[1].read_only);
 
     click(&mut h, "Library");
     let generation = h.state().host.status.generation;
@@ -306,7 +326,38 @@ fn promotion_copies_ordinary_progress_and_current_quicksave_then_loads_the_named
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
     click(&mut h, "Pause");
     common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x2222_2222);
+    let restored = common::snapshot(h.state_mut());
+    assert_eq!(restored.cpu.d_long(7), 0x2222_2222);
+    assert_eq!(
+        restored.floppy.drives[0].tracks_match_adf(&current),
+        Some(true)
+    );
+    assert_eq!(
+        restored.floppy.drives[0].tracks_match_adf(&original),
+        Some(false)
+    );
+    assert!(!restored.floppy.drives[1].disk_inserted);
+    assert!(h.state().host.status.drives[0].read_only);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x55; 512]);
+    assert_eq!(fs::read(disk).unwrap(), current);
+    assert_eq!(
+        fs::read(
+            moved
+                .join("initial_states")
+                .join(format!("{}.json", entries[0].id))
+        )
+        .unwrap(),
+        ordinary_json.as_bytes()
+    );
+    assert_eq!(
+        fs::read(
+            moved
+                .join("initial_states")
+                .join(format!("{}.json", entries[1].id))
+        )
+        .unwrap(),
+        quick_json.as_bytes()
+    );
 }
 
 #[test]

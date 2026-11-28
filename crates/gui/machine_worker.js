@@ -41,7 +41,10 @@ onmessage = async event => {
     try {
         wasm = await init({module_or_path: event.data.module, memory: event.data.memory});
         host_worker_start();
-        onmessage = tick;
+        onmessage = event => {
+            if (event.data?.type === 'adf-result') globalThis.receiveAmigaAdfResult(event.data);
+            tick();
+        };
         tick();
     } catch (error) {
         postMessage({type: 'failed', message: globalThis.machineFailureMessage || String(error.stack || error)});

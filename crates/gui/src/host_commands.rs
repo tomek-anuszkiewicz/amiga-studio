@@ -23,13 +23,28 @@ pub enum HistoryCommand {
 pub struct GameStartup {
     pub game_id: String,
     pub disks: [Option<debugger::launch::StartupDisk>; config::FLOPPY_DRIVE_COUNT],
+    pub disk_files: [Option<DiskFile>; config::FLOPPY_DRIVE_COUNT],
+}
+
+/// An authorized source supplied by the frontend. Browser IDs name handles
+/// owned by JavaScript on the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiskFile {
+    #[cfg(not(target_arch = "wasm32"))]
+    Native(std::path::PathBuf),
+    #[cfg(target_arch = "wasm32")]
+    Browser(u32),
 }
 
 #[derive(Debug, Default)]
 pub struct RestoreMedia {
     pub roms: Vec<debugger::SourceImage>,
     pub disks: Vec<(String, debugger::SourceImage)>,
+    pub disk_files: Vec<(String, DiskFile)>,
     pub remap_manual_ids: bool,
+    pub manual_assignments: [Option<String>; config::FLOPPY_DRIVE_COUNT],
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) browser_selection_prefix: String,
 }
 
 #[derive(Debug)]
@@ -71,12 +86,29 @@ pub enum HostCommand {
         association: debugger::SaveAssociation,
         rom_name: Option<String>,
         disk_names: [Option<String>; config::FLOPPY_DRIVE_COUNT],
+        disk_files: [Option<DiskFile>; config::FLOPPY_DRIVE_COUNT],
     },
     MountDisk {
         drive: usize,
         bytes: Option<Vec<u8>>,
         disk_id: Option<String>,
         name: Option<String>,
+        file: Option<DiskFile>,
+    },
+    SetDiskReadOnly {
+        drive: usize,
+        read_only: bool,
+    },
+    RetryDiskWrite {
+        drive: usize,
+    },
+    DiscardDiskWrite {
+        drive: usize,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    RelocateLibraryDisks {
+        game_id: String,
+        disk_files: Vec<(String, DiskFile)>,
     },
     ReconfigurePorts([debugger::launch::DeviceKind; 2]),
     SaveSnapshot,
@@ -86,6 +118,7 @@ pub enum HostCommand {
         game_id: Option<String>,
         ports: [debugger::launch::DeviceKind; 2],
         resume: bool,
+        start: bool,
     },
     LoadPlayerQuick {
         json: String,
@@ -95,6 +128,7 @@ pub enum HostCommand {
     },
     QuickSave,
     QuickLoad {
+        media: RestoreMedia,
         ports: [debugger::launch::DeviceKind; 2],
     },
     SupplyUtc(i64),
@@ -208,6 +242,10 @@ pub struct HostReply {
 pub struct DriveStatus {
     pub connected: bool,
     pub inserted: bool,
+    pub read_only: bool,
+    pub write_access: bool,
+    pub write_conflict: bool,
+    pub write_failed: bool,
     pub activity_sequence: u64,
     pub sustained_activity: bool,
 }

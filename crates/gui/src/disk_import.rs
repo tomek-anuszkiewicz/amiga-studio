@@ -1,6 +1,6 @@
 //! Bounded host-side loading of plain ADFs and regular ADF members of archives.
 
-use debugger::launch::{disk_image_is_supported, ADF_BYTES};
+use debugger::launch::{validate_adf, ADF_BYTES};
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 
@@ -16,6 +16,7 @@ pub struct DiskImage {
     source: String,
     member: Option<String>,
     pub bytes: Vec<u8>,
+    pub(crate) file: Option<crate::host_commands::DiskFile>,
 }
 
 impl DiskImage {
@@ -58,8 +59,11 @@ pub fn is_adf(filename: &str) -> bool {
     extension(filename).is_some_and(|suffix| suffix.eq_ignore_ascii_case("adf"))
 }
 
-fn invalid_adf_length(size: u64) -> String {
-    format!("Unsupported ADF length ({size} bytes). Select a standard 880 KiB ADF.")
+fn check_adf_size(size: u64) -> Result<(), String> {
+    if size != ADF_BYTES as u64 {
+        return Err(format!("Unsupported ADF length: {size} bytes"));
+    }
+    Ok(())
 }
 
 pub fn check_disk_source_size(filename: &str, size: u64) -> Result<(), String> {
@@ -67,11 +71,7 @@ pub fn check_disk_source_size(filename: &str, size: u64) -> Result<(), String> {
         return Err("Select an ADF, ZIP or 7z file".into());
     };
     if extension.eq_ignore_ascii_case("adf") {
-        return if size == ADF_BYTES as u64 {
-            Ok(())
-        } else {
-            Err(invalid_adf_length(size))
-        };
+        return check_adf_size(size);
     }
     if extension.eq_ignore_ascii_case("zip") || extension.eq_ignore_ascii_case("7z") {
         return if size <= MAX_ARCHIVE_BYTES {
@@ -105,7 +105,14 @@ pub fn read_disk_path(path: &std::path::Path) -> DiskSelection {
         std::fs::File::open(path)
             .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
             .map_err(|error| format!("Could not read file: {error}"))?;
-        Ok(decode_disk_source(&source, filename, bytes))
+        let mut selection = decode_disk_source(&source, filename, bytes);
+        if is_adf(filename) {
+            if let Some(image) = selection.images.first_mut() {
+                let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+                image.file = Some(crate::host_commands::DiskFile::Native(path));
+            }
+        }
+        Ok(selection)
     };
     match read() {
         Ok(selection) => selection,
@@ -118,12 +125,16 @@ pub fn decode_disk_source(source: &str, filename: &str, bytes: Vec<u8>) -> DiskS
         return DiskSelection::issue(source, &error);
     }
     if is_adf(filename) {
+        if let Err(error) = validate_adf(&bytes) {
+            return DiskSelection::issue(source, &error);
+        }
         return DiskSelection {
             images: vec![DiskImage {
                 filename: filename.into(),
                 source: source.into(),
                 member: None,
                 bytes,
+                file: None,
             }],
             issues: Vec::new(),
         };
@@ -160,19 +171,18 @@ fn read_member(
     filename: &str,
     reader: &mut dyn Read,
 ) -> Result<DiskImage, String> {
-    let mut bytes = Vec::with_capacity(ADF_BYTES + 1);
+    let mut bytes = Vec::new();
     reader
-        .take((ADF_BYTES + 1) as u64)
+        .take(ADF_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Corrupt archive member: {error}"))?;
-    if !disk_image_is_supported(&bytes) {
-        return Err(invalid_adf_length(bytes.len() as u64));
-    }
+    validate_adf(&bytes)?;
     Ok(DiskImage {
         filename: filename.into(),
         source: source.into(),
         member: Some(member.into()),
         bytes,
+        file: None,
     })
 }
 
@@ -231,9 +241,7 @@ fn read_zip(source: &str, bytes: &[u8]) -> DiskSelection {
             if encrypted {
                 return Err("Encrypted ZIP member; choose an unencrypted archive".into());
             }
-            if size != ADF_BYTES as u64 {
-                return Err(invalid_adf_length(size));
-            }
+            check_adf_size(size)?;
             let mut entry = archive.by_index(index).map_err(|error| match error {
                 ZipError::UnsupportedArchive(_) | ZipError::CompressionMethodNotSupported(_) => {
                     format!("Unsupported ZIP member: {error}")
@@ -291,14 +299,12 @@ fn read_7z(source: &str, bytes: &[u8]) -> DiskSelection {
         {
             continue;
         }
-        let result = (|| {
+        let result: Result<(), String> = (|| {
             let filename = member_filename(&entry.name)?;
             if archive.is_file_encrypted(index) {
                 return Err("Encrypted 7z member; choose an unencrypted archive".into());
             }
-            if entry.size != ADF_BYTES as u64 {
-                return Err(invalid_adf_length(entry.size));
-            }
+            check_adf_size(entry.size)?;
             let block = archive.stream_map.file_block_index[index]
                 .ok_or("Corrupt 7z member: missing its data stream")?;
             members[block].push((index, filename));

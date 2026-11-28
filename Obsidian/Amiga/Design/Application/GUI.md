@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-26
+updated: 2026-11-27
 related: ["[egui Guidelines.md](../egui%20Guidelines.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -115,7 +115,7 @@ Cancel keeps that directory. If it is unavailable, the picker uses an existing
 parent or the system default.
 
 The host reads regular ADF members of archives and preserves their basenames.
-It validates each decoded image against the standard 880 KiB format. It reports
+The floppy codec accepts standard 880 KiB sector images. The host reports
 unusable inputs while keeping valid disks in the draft. Identical image bytes
 are already added when a pending or stored disk in the same game has them.
 Different images with a conflicting destination filename require the player
@@ -219,19 +219,39 @@ owned file once the deadline expires. Closing before the deadline cancels
 the deletion and keeps the entry and its file. Normal boot and Reset continue
 to use startup assignments. [Save state ownership and restore](SaveState.md#player-progress)
 
-When a guest writes to a player disk, the new contents follow that disk through
-ejection and reinsertion during the session. The original ADF stays unchanged.
-The player uses the disk ID when selecting a detached copy. It prefers the copy
-last removed from the requested drive. A single detached copy can move to
-another connected drive. If several copies are available from other drives,
-the player reports the ambiguity and leaves all drives as they were. Copies
-mounted simultaneously are independent. On player Reset, the owner first looks
-for matching mounted or detached copies. Copies already in their requested drive
-or last removed from it take priority. A remaining copy can move when its source
-and destination are unambiguous. When no matching copy is available, the owner
-prepares the disk from the source ADF bytes already loaded for the session.
-The [save state specification](SaveState.md#player-progress)
-defines what a quick load or saved file restores.
+Manual setup displays a fixed, checked **Read only** box for each drive. Every
+manual start and library start protects all four drives before guest execution,
+including a start from the game's legacy initial state. The running player
+displays the confirmed checkbox for DF0 through DF3. It explains when a drive
+is disconnected, empty or has no writable file. For an eligible mounted disk,
+clearing the box removes write protection and checking it prevents subsequent
+recording. When clearing the box makes a protected ADF writable, the drive
+signals a disk change so the guest can read the new protection state. The same
+ADF stays mounted, with its track data and drive position preserved.
+A successful insertion, replacement or ejection checks that drive's
+box. A failed change keeps the disk, assignment and checkbox. Cold, warm and
+guest electronic resets retain the protection of media that stay mounted.
+During the library player Reset, a changed startup assignment follows the
+usual insertion or ejection rule.
+
+Desktop manual play uses the selected ADF. Library play uses the library's
+copy and preserves the original import source. A library rename moves the
+existing disk files, and the player follows their new paths. The browser uses
+write permission for the selected file. Byte-only selections and files without
+write permission remain readable. Several drives can mount the same file
+while protected. A file opened for guest writing can be mounted in only one
+drive. The player reports a conflicting mount or change to write protection
+and keeps the existing assignments and settings.
+
+The host publishes valid recorded sectors. It applies each recording in order to the current authorized
+file, preserving unrelated tracks and edits outside the recording. The host
+finishes pending file updates before a change to protection or media, a
+launch, reset or restore can replace the binding. If an update fails, the
+player reports the drive and file and keeps the update available for retry
+or explicit discard. The last valid ADF stays available. Ejection releases
+the mounted track buffer, and reinsertion prepares tracks from the current
+ADF. [Floppy recording](../Floppy.md#spindle-heads-and-magnetic-recording) ·
+[Save state restoration](SaveState.md#player-progress)
 
 In a native library session, click **Screenshot** in the player panel to save
 the Amiga image displayed at the time of the click.
@@ -386,8 +406,8 @@ independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing
 parent or its default.
 
-A file restore uses its recorded ROM and disk references. Browser selection
-and download occur outside machine execution.
+A file restore verifies its recorded ROM and opens the current source for
+each recorded disk. Browser selection and download occur outside machine execution.
 [Firmware catalog](../Configuration.md#named-frontend-configurations) ·
 [File restoration](SaveState.md#4-file-loading-and-restoration) ·
 [Host file actions](../../../../crates/gui/src/file_actions.rs)
@@ -414,7 +434,7 @@ unassigns it.
 an available controller, the section explains why editing is disabled and
 retains the saved assignments. When a controller is available, the player
 can select it in place of an unavailable saved connection. Quick save and
-Quick load use the designated quicksave for both controller and keyboard shortcuts.
+Quick load use the running session for both controller and keyboard shortcuts.
 
 **Amiga keyboard remapping** sends an alternate host key to a named Amiga key
 in one direction. For example, select Amiga Escape and record a spare key.
@@ -528,9 +548,14 @@ affected list. Failure to perform a requested file operation is reported
 separately.
 
 **Quick save** and **Quick load** use the same actions as their configured
-shortcuts. The **Quick load** button requires a usable designated save. If a
-designation still refers to a removed file, the shortcut reports **Saved
-game state not found**. **Load state**
+shortcuts, even after visiting another setup screen. In a Manual session,
+Quick save replaces the in-memory slot. Quick load restores the saved
+machine and drive assignments and opens the current sources for those disks.
+For an open recording it restores the samples already written by the head.
+Resuming finishes that write through the restored drive and its current access.
+Starting a new Manual session clears the slot. In a library session, Quick
+load uses the designated save. If the designation refers to a removed file, the shortcut reports
+**Saved game state not found**. **Load state**
 and **Quick load** validate the selected machine, media and committed controls
 before replacing the machine and resuming execution. They keep the current
 execution state if validation fails. **Load** on a named start state restores
@@ -608,11 +633,11 @@ The emulation core generates audio samples. The GUI is intended to deliver
 those samples to the host playback device. [audio subsystem](../Audio.md)
 
 The Mixed Scene FPS group in `commit` and `test fps` boots its ADF from DF0
-through Manual Setup using a fixed checkout-local fixture. The operator supplies
-a 256 KiB (262144-byte) Kickstart 1.3 ROM at
-`tests/kickstarts/kickstart-1.3.rom` in the Git-ignored directory. The FPS group
-checks availability and size before any measurement. For an ordinary manual
-launch, add firmware in **Configurations** and select it in **Manual setup**.
+through Manual Setup using a fixed Kickstart 1.3 fixture. The FPS runner checks
+the ROM against the tracked size and SHA-256 before any measurement and supplies
+the verified bytes to both Game launches. For an ordinary manual launch, add
+firmware in **Configurations** and select it in **Manual setup**.
+[Kickstart manifest](../../../../tests/kickstarts/manifest.json)
 In the foreground desktop window and visible browser tab, each Game sample
 confirms guest progress and uses the ordinary Faster command to reach 4x.
 Once the running owner confirms 4x,
@@ -702,10 +727,16 @@ During continuous Run, the inspectors keep showing the prepared data. Game
 does not request inspector snapshots.
 
 Register edits, memory patches, breakpoints, history, file restoration and quick actions
-execute as owner commands. File selection, host file I/O and downloads
-remain host UI operations. The active machine's ROM filename changes after a
+execute as owner commands. File selection, save-state file I/O and downloads
+run through the host UI. The active machine's ROM filename changes after a
 successful owner reply. The Kickstart import picker directory changes after a
 successful catalog import.
+
+The machine owner sequences automatic writes to mounted ADFs between execution
+slices. The native host updates selected paths from the owner thread. In the
+browser, the page keeps the selected file handles and reports read and write
+results to the worker. The owner reports a media change after the pending file
+updates complete.
 
 The browser explicitly initializes one main Wasm instance. One worker instance
 shares its memory. The launcher rebuilds the Rust standard library with

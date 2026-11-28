@@ -120,6 +120,7 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
         execute(
             &mut owner,
             HostCommand::RestorePlayer {
+                start: false,
                 media: gui::host_commands::RestoreMedia::default(),
                 json: held.file.to_json().unwrap(),
                 game_id: None,
@@ -182,6 +183,8 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
         .set_mouse_buttons(0, true, true, false);
     session.machine.game_ports.set_joystick(1, [true; 6]);
     debugger::launch::mount(&mut session, 0, Some(&vec![0x33; 901120])).unwrap();
+    // The anonymous disk provides bytes without a writable host binding.
+    session.machine.floppy.drives[0].write_protected = true;
     let sources = session.file_sources().clone();
     let mut expected = session.machine.save_state();
     expected.keyboard.release_keys();
@@ -210,6 +213,7 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
     execute(
         &mut owner,
         HostCommand::QuickLoad {
+            media: gui::host_commands::RestoreMedia::default(),
             ports: [DeviceKind::Mouse, DeviceKind::Disconnected],
         },
     );
@@ -248,6 +252,7 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
         execute(
             &mut owner,
             HostCommand::RestorePlayer {
+                start: false,
                 media: gui::host_commands::RestoreMedia::default(),
                 json: saved.to_json().unwrap(),
                 game_id: Some(game.into()),
@@ -265,7 +270,10 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
     let rejected = owner.execute(HostRequest {
         id: 3,
         generation,
-        command: HostCommand::QuickLoad { ports },
+        command: HostCommand::QuickLoad {
+            ports,
+            media: gui::host_commands::RestoreMedia::default(),
+        },
     });
     assert!(rejected.value.unwrap_err().contains("different game"));
     assert_eq!(owner.status().generation, generation);

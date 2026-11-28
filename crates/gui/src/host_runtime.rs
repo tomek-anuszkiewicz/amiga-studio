@@ -24,6 +24,7 @@ struct Mailboxes {
     commands: VecDeque<HostRequest>,
     replies: VecDeque<HostReply>,
     status: HostStatus,
+    disk_write_errors: [Option<Arc<str>>; config::FLOPPY_DRIVE_COUNT],
     input: InputQueue,
     keyboard_enabled: bool,
     mouse_enabled: bool,
@@ -167,6 +168,7 @@ pub struct HostRuntime {
     #[cfg(target_arch = "wasm32")]
     worker: web_sys::Worker,
     status: HostStatus,
+    disk_write_errors: [Option<Arc<str>>; config::FLOPPY_DRIVE_COUNT],
     next_request: u64,
     generation_barrier: Option<u64>,
 }
@@ -180,6 +182,7 @@ impl HostRuntime {
                 commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 replies: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 status,
+                disk_write_errors: Default::default(),
                 input: Default::default(),
                 keyboard_enabled: false,
                 mouse_enabled: false,
@@ -211,6 +214,7 @@ impl HostRuntime {
             #[cfg(target_arch = "wasm32")]
             worker,
             status,
+            disk_write_errors: Default::default(),
             next_request: 1,
             generation_barrier: None,
         })
@@ -218,6 +222,13 @@ impl HostRuntime {
 
     pub fn status(&self) -> HostStatus {
         self.status
+    }
+
+    pub fn disk_write_error(&self, drive: usize) -> Option<String> {
+        self.disk_write_errors
+            .get(drive)?
+            .as_deref()
+            .map(str::to_owned)
     }
 
     pub fn input_sender(&self) -> HostInputSender {
@@ -340,6 +351,7 @@ impl HostRuntime {
             && mailboxes.status.revision >= self.status.revision
         {
             self.status = mailboxes.status;
+            self.disk_write_errors = mailboxes.disk_write_errors.clone();
         }
         if let Some(error) = self
             .shared
@@ -478,6 +490,8 @@ struct WorkerLoop {
     owner: MachineOwner,
     shared: Arc<SharedHost>,
     pending_reply: Option<HostReply>,
+    #[cfg(target_arch = "wasm32")]
+    pending_request: Option<HostRequest>,
 }
 
 enum WorkerWait {
@@ -493,10 +507,13 @@ impl WorkerLoop {
         }
         let previous_running = self.owner.status().running;
         let previous_generation = self.owner.status().generation;
+        let previous_drives = self.owner.status().drives;
         let Self {
             owner,
             shared,
             pending_reply,
+            #[cfg(target_arch = "wasm32")]
+            pending_request,
         } = self;
         let mut notify = false;
         let mut contended = false;
@@ -520,7 +537,13 @@ impl WorkerLoop {
                     if mailboxes.replies.len() == HOST_QUEUE_CAPACITY {
                         break;
                     }
-                    mailboxes.commands.pop_front()
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let request = mailboxes.commands.pop_front();
+                    #[cfg(target_arch = "wasm32")]
+                    let request = pending_request
+                        .take()
+                        .or_else(|| mailboxes.commands.pop_front());
+                    request
                 }
                 Err(TryLockError::WouldBlock) => {
                     contended = true;
@@ -531,7 +554,16 @@ impl WorkerLoop {
             let Some(request) = request else {
                 break;
             };
+            #[cfg(target_arch = "wasm32")]
+            if request.generation == owner.status().generation
+                && !owner.prepare_disk_command(&request.command)
+            {
+                *pending_request = Some(request);
+                break;
+            }
             *pending_reply = Some(owner.execute(request));
+            #[cfg(target_arch = "wasm32")]
+            owner.clear_disk_reads();
         }
         match shared.mailboxes.try_lock() {
             Ok(mut mailboxes) => {
@@ -550,7 +582,12 @@ impl WorkerLoop {
             Err(TryLockError::WouldBlock) => contended = true,
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
         }
+        #[cfg(not(target_arch = "wasm32"))]
         owner.advance(now, &elapsed);
+        #[cfg(target_arch = "wasm32")]
+        if pending_request.is_none() {
+            owner.advance(now, &elapsed);
+        }
         match shared.mailboxes.try_lock() {
             Ok(mut mailboxes) => {
                 match owner.publish(&shared.video) {
@@ -568,13 +605,23 @@ impl WorkerLoop {
                     }
                 }
                 mailboxes.status = status;
+                mailboxes.disk_write_errors =
+                    std::array::from_fn(|drive| owner.disk_write_error(drive));
             }
             Err(TryLockError::WouldBlock) => contended = true,
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
         }
         notify |= previous_running != owner.status().running;
+        notify |= previous_drives
+            .iter()
+            .zip(owner.status().drives)
+            .any(|(before, after)| before.write_failed != after.write_failed);
         if owner.status().shutdown && pending_reply.is_none() {
             return (notify, WorkerWait::Stop);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if pending_request.is_some() && !contended {
+            return (notify, WorkerWait::Event);
         }
         let wait = if contended {
             WorkerWait::Delay(HOST_RETRY_DELAY)

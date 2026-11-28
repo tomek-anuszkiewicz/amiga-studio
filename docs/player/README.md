@@ -37,7 +37,9 @@ there. **Quick save** captures progress and **Quick load** resumes from it.
 The buttons use the same actions as the configured shortcuts, which start
 at F6 and F9. On desktop, select **Load state** on a saved progress row to
 resume from that file. In a manual session, use **Export state** and **Import
-state** for files. A file restore needs its original Kickstart and disk bytes.
+state** for files. A file restore needs the matching Kickstart and the
+current sources of the saved disks. Manual Quick load also brings back the
+saved disk assignments and opens their current sources.
 On desktop, keep the ROM in the library or use **Supply Kickstart for restore**
 in **Configurations**. On a fresh browser page, add the matching Kickstart in
 **Configurations** and select the required disks in **Manual setup**. Choose

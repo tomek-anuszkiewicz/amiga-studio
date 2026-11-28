@@ -18,7 +18,7 @@ pub use physical_memory;
 pub use physical_memory::{AddressBus, BusResult, PhysicalMemory};
 pub use rtc;
 pub mod state;
-pub use state::A500State;
+pub use state::{A500State, MachineProgress};
 mod signals;
 
 use config::A500Config;
@@ -176,7 +176,7 @@ impl A500Machine {
     /// dispatching matured actions and arbitrating interrupts.
     pub fn step_subsystems_cck(&mut self) {
         self.advance_subsystems_cck();
-        self.observe_disk_controls();
+        self.route_disk_control_activity();
     }
 
     fn advance_subsystems_cck(&mut self) {
@@ -269,49 +269,24 @@ impl A500Machine {
             rtc: &mut self.rtc,
         };
         let completed = self.cpu.step_cck(&mut bus);
-        self.observe_disk_controls();
+        self.route_disk_control_activity();
         self.deliver_cpu_reset_pin(reset_was_asserted);
         completed
     }
 
-    /// Rebuilds transfer eligibility after a host media/attachment command.
-    /// This does not record control activity or advance the physical connector.
-    pub fn refresh_disk_activity_context(&mut self) {
-        let controls = self.floppy.control_states(self.cia_b.port_b_output_pins());
-        self.set_disk_activity_context(controls);
-    }
-
-    fn set_disk_activity_context(
-        &mut self,
-        controls: [floppy::DriveControl; config::FLOPPY_DRIVE_COUNT],
-    ) {
-        self.paula
-            .disk_activity
-            .set_recipients(core::array::from_fn(|index| {
-                let drive = &self.floppy.drives[index];
-                controls[index].selected && controls[index].motor_on && drive.disk_inserted
-            }));
-    }
-
-    /// Reuses the CIA output-change notification after the last source event of
-    /// this CCK. The new selection only labels transfers in the next CCK.
-    fn observe_disk_controls(&mut self) {
-        if let Some(control) = self.cia_b.poll_prb_output() {
-            if control == self.floppy.prev_ciab_prb {
-                return;
-            }
-            let controls = self.floppy.control_states(control);
-            for (index, next) in controls.iter().enumerate() {
-                let drive = &self.floppy.drives[index];
-                if drive.connected
-                    && (next.selected != drive.selected
-                        || next.motor_on != drive.motor_on
-                        || next.step.is_some())
-                {
-                    self.paula.disk_activity.record_control(index);
+    /// Route CIA-B's last output change after this CCK's disk transfers.
+    fn route_disk_control_activity(&mut self) {
+        if let Some(activity) = self
+            .cia_b
+            .poll_prb_output()
+            .and_then(|levels| self.floppy.observe_disk_controls(levels))
+        {
+            for (drive, event) in activity.events.into_iter().enumerate() {
+                if event {
+                    self.paula.disk_activity.record_control(drive);
                 }
             }
-            self.set_disk_activity_context(controls);
+            self.paula.disk_activity.set_recipients(activity.recipients);
         }
     }
 
@@ -370,11 +345,15 @@ impl A500Machine {
 
     /// Captures a pure machine snapshot without host I/O or preview encoding
     pub fn save_state(&self) -> A500State {
-        self.capture_with_storage(
-            self.physical_memory.clone(),
-            self.denise.clone(),
-            self.floppy.clone(),
+        self.capture_progress(
+            self.floppy
+                .with_track_storage(|drive| self.floppy.drives[drive].tracks().clone()),
         )
+    }
+
+    /// Captures resident memory, ROM and display with the supplied disk storage.
+    pub fn capture_progress<Disk>(&self, floppy: Disk) -> MachineProgress<Disk> {
+        self.capture_with_storage(self.physical_memory.clone(), self.denise.clone(), floppy)
     }
 
     /// Captures the motherboard and unaffected components alongside the
@@ -409,7 +388,7 @@ impl A500Machine {
     }
 
     /// Installs an owned full snapshot without copying prepared media.
-    pub fn load_owned_state(&mut self, state: A500State) {
+    pub fn load_owned_state(&mut self, mut state: A500State) {
         self.config = state.config;
         self.physical_memory = state.physical_memory;
         self.cck = state.cck;
@@ -421,6 +400,7 @@ impl A500Machine {
         self.paula = state.paula;
         self.cia_a = state.cia_a;
         self.cia_b = state.cia_b;
+        state.floppy.adopt_observer_setting(&self.floppy);
         self.floppy = state.floppy;
         self.keyboard = state.keyboard;
         self.game_ports = state.game_ports;

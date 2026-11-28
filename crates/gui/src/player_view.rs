@@ -1,5 +1,6 @@
 //! Library, manual setup and compact gameplay controls.
 
+use crate::host_commands::{DriveStatus, HostCommand};
 use crate::keyboard_input::KeyCommand;
 use crate::player::{PlayerScreen, SessionDisk};
 use crate::EmulatorApp;
@@ -15,6 +16,7 @@ const SIDE_PANEL_DEFAULT_WIDTH: f32 = 220.0;
 const SIDE_PANEL_MIN_WIDTH: f32 = 192.0;
 const SIDE_PANEL_MAX_WIDTH: f32 = 460.0;
 const DRIVE_LABELS: [&str; config::FLOPPY_DRIVE_COUNT] = ["DF0:", "DF1:", "DF2:", "DF3:"];
+const READ_ONLY_LABEL: &str = "Read only";
 
 impl EmulatorApp {
     pub(crate) fn render_player_screen(&mut self, ui: &mut egui::Ui) {
@@ -112,24 +114,32 @@ impl EmulatorApp {
         if let Some(error) = &self.player.kickstart_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        for drive in 0..4 {
+        for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("DF{drive}:"));
+                let drive_label = ui.label(label);
                 if configuration.launch.drives[drive] {
-                    disk_dropdown(
-                        ui,
-                        ("setup_drive", drive),
-                        &mut self.player.setup_mounted[drive],
-                        &self.player.setup_disks,
-                        110.0,
-                        "Empty",
-                    );
+                    ui.scope(|ui| {
+                        let width = 110.0;
+                        ui.set_max_width(width);
+                        disk_dropdown(
+                            ui,
+                            ("setup_drive", drive),
+                            &mut self.player.setup_mounted[drive],
+                            &self.player.setup_disks,
+                            width,
+                            "Empty",
+                        );
+                    });
                     if ui.button("Select disk...").clicked() {
                         self.open_setup_disk(drive);
                     }
                 } else {
                     ui.label("Disconnected");
                 }
+                let mut read_only = true;
+                ui.add_enabled(false, egui::Checkbox::new(&mut read_only, READ_ONLY_LABEL))
+                    .labelled_by(drive_label.id)
+                    .on_disabled_hover_text("Every new session starts with write protection.");
             });
         }
         if let Err(error) = self.player.catalog.validate(&configuration) {
@@ -278,48 +288,76 @@ impl EmulatorApp {
             .x;
         let row_height = ui.spacing().interact_size.y;
         let activity_width = ui.text_style_height(&egui::TextStyle::Body);
+        let selector_indent = label_width + activity_width + 2.0 * ui.spacing().item_spacing.x;
         for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
             let status = self.host.status.drives[drive];
-            ui.horizontal(|ui| {
-                let drive_label = ui.add_sized([label_width, row_height], egui::Label::new(label));
-                if status.connected {
-                    let mut selected = self.player.mounted[drive].clone();
-                    self.player.drive_activity[drive].show(
-                        ui,
-                        drive,
-                        (
-                            self.host.status.generation,
-                            self.host.status.drive_reset_sequence,
-                        ),
-                        status,
-                        self.theme.tokens(),
-                    );
-                    ui.add_enabled_ui(!self.player.busy, |ui| {
-                        let width = ui.available_width();
-                        disk_dropdown(
+            let drive_label = ui
+                .horizontal(|ui| {
+                    let drive_label =
+                        ui.add_sized([label_width, row_height], egui::Label::new(label));
+                    if status.connected {
+                        let mut selected = self.player.mounted[drive].clone();
+                        self.player.drive_activity[drive].show(
                             ui,
-                            ("game_drive", drive),
-                            &mut selected,
-                            &self.player.disks,
-                            width,
-                            if status.inserted {
-                                "Snapshot media"
-                            } else {
-                                "Empty"
-                            },
-                        )
-                        .labelled_by(drive_label.id);
-                    });
-                    if selected != self.player.mounted[drive] {
-                        self.mount_player_disk(drive, selected);
+                            drive,
+                            (
+                                self.host.status.generation,
+                                self.host.status.drive_reset_sequence,
+                            ),
+                            status,
+                            self.theme.tokens(),
+                        );
+                        ui.add_enabled_ui(!self.player.busy, |ui| {
+                            let width = ui.available_width();
+                            disk_dropdown(
+                                ui,
+                                ("game_drive", drive),
+                                &mut selected,
+                                &self.player.disks,
+                                width,
+                                if status.inserted {
+                                    "Snapshot media"
+                                } else {
+                                    "Empty"
+                                },
+                            )
+                            .labelled_by(drive_label.id);
+                        });
+                        if selected != self.player.mounted[drive] {
+                            self.mount_player_disk(drive, selected);
+                        }
+                    } else {
+                        ui.allocate_space(egui::vec2(activity_width, row_height));
+                        ui.label("Disconnected").on_hover_text(
+                            "This drive is disabled in the active hardware configuration.",
+                        );
                     }
-                } else {
-                    ui.allocate_space(egui::vec2(activity_width, row_height));
-                    ui.label("Disconnected").on_hover_text(
-                        "This drive is disabled in the active hardware configuration.",
-                    );
+                    drive_label.id
+                })
+                .inner;
+            ui.horizontal(|ui| {
+                ui.add_space(selector_indent);
+                let mut read_only = status.read_only;
+                let reason = self.disk_protection_reason(drive, status);
+                if ui
+                    .add_enabled(
+                        reason.is_none(),
+                        egui::Checkbox::new(&mut read_only, READ_ONLY_LABEL),
+                    )
+                    .labelled_by(drive_label)
+                    .on_hover_text(reason.unwrap_or("Protect the disk from guest writes."))
+                    .on_disabled_hover_text(reason.unwrap_or_default())
+                    .changed()
+                {
+                    self.queue_player_disk_control(HostCommand::SetDiskReadOnly {
+                        drive,
+                        read_only,
+                    });
                 }
             });
+            if status.write_failed {
+                self.render_disk_write_failure(ui, drive);
+            }
         }
         ui.separator();
         let execution_label = if self.host.status.running {
@@ -411,6 +449,23 @@ impl EmulatorApp {
                 self.apply_key_command(KeyCommand::LoadState, ui.ctx());
             }
         });
+        for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
+            let status = self.host.status.drives[drive];
+            if !status.connected || !status.inserted || status.write_failed {
+                continue;
+            }
+            let reason = if status.write_conflict {
+                Some("This ADF is also mounted in another drive.")
+            } else {
+                (!status.write_access).then(|| self.disk_write_access_reason(drive))
+            };
+            if let Some(reason) = reason {
+                ui.horizontal_top(|ui| {
+                    ui.label(label);
+                    ui.add(egui::Label::new(reason).wrap());
+                });
+            }
+        }
         ui.separator();
         #[cfg(not(target_arch = "wasm32"))]
         if ui
@@ -424,6 +479,68 @@ impl EmulatorApp {
         if let Some(game) = self.player.active_game.clone() {
             self.render_session_saves(ui, &game);
         }
+    }
+
+    fn disk_protection_reason(&self, drive: usize, status: DriveStatus) -> Option<&'static str> {
+        if !status.connected {
+            return Some("This drive is disconnected.");
+        }
+        if !status.inserted {
+            return Some("This drive is empty.");
+        }
+        if status.write_failed {
+            return Some("Retry or discard the failed disk write first.");
+        }
+        if self.player.busy {
+            return Some("Wait for the current operation to finish.");
+        }
+        (status.read_only && !status.write_access).then(|| self.disk_write_access_reason(drive))
+    }
+
+    fn disk_write_access_reason(&self, drive: usize) -> &'static str {
+        let has_file = self.player.mounted[drive].as_ref().is_some_and(|id| {
+            self.player
+                .disks
+                .iter()
+                .any(|disk| &disk.id == id && disk.file.is_some())
+        });
+        #[cfg(target_arch = "wasm32")]
+        if has_file {
+            return "The browser has not granted write permission for this ADF.";
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if has_file {
+            return "Write access to this ADF is unavailable.";
+        }
+        "This disk has no writable ADF file."
+    }
+
+    fn render_disk_write_failure(&mut self, ui: &mut egui::Ui, drive: usize) {
+        if let Some(error) = self
+            .host
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.disk_write_error(drive))
+        {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        ui.push_id(("disk-write-failure", drive), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!self.player.busy, egui::Button::new("Retry write"))
+                    .clicked()
+                {
+                    self.queue_player_disk_control(HostCommand::RetryDiskWrite { drive });
+                }
+                if ui
+                    .add_enabled(!self.player.busy, egui::Button::new("Discard write"))
+                    .on_hover_text("Keep the last valid ADF and discard the failed recording.")
+                    .clicked()
+                {
+                    self.queue_player_disk_control(HostCommand::DiscardDiskWrite { drive });
+                }
+            });
+        });
     }
 
     #[cfg(not(target_arch = "wasm32"))]

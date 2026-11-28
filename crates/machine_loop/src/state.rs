@@ -5,6 +5,9 @@ use cpu::CpuState;
 use physical_memory::PhysicalMemory;
 use serde::{Deserialize, Serialize};
 
+/// Machine progress with resident memory and display and a selectable disk representation.
+pub type MachineProgress<Disk> = A500State<PhysicalMemory, denise::Denise, Disk>;
+
 /// Master state container representing a full Amiga 500 machine snapshot
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct A500State<
@@ -54,5 +57,19 @@ impl<Memory, Display, Disk> A500State<Memory, Display, Disk> {
             keyboard: self.keyboard,
             game_ports: self.game_ports,
         }
+    }
+}
+
+impl<Disk: Clone> MachineProgress<Disk> {
+    /// Install samples from open gates on the current tracks before execution resumes.
+    pub fn prepare_manual_load(
+        &self,
+        mut floppy: floppy::FloppyController,
+        progress: floppy::FloppyRecordingProgress,
+    ) -> A500State {
+        floppy.enable_floppy_recording_observer();
+        floppy.restore_manual_recording_progress(progress);
+        self.clone()
+            .map_storage(|memory| memory, |display| display, |_| floppy)
     }
 }

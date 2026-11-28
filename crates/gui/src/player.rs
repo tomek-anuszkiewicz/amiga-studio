@@ -44,6 +44,23 @@ pub struct SessionDisk {
     pub id: String,
     pub label: String,
     pub bytes: Option<Vec<u8>>,
+    pub file: Option<crate::host_commands::DiskFile>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl SessionDisk {
+    pub(crate) fn from_library(
+        disk: &crate::game_library::GameDisk,
+        directory: &std::path::Path,
+    ) -> Result<Self, String> {
+        let path = disk.asset_path(directory)?;
+        Ok(Self {
+            id: disk.id.clone(),
+            label: disk.filename.clone(),
+            bytes: None,
+            file: Some(crate::host_commands::DiskFile::Native(path)),
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +70,8 @@ pub struct PlayerState {
     pub catalog: ConfigurationCatalog,
     pub editor: Option<crate::configuration_edit::ConfigurationEdit>,
     pub(crate) settings_dirty: bool,
+    #[cfg(all(windows, feature = "desktop-app-tests"))]
+    pub(crate) kickstart_picker_result: Option<std::path::PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     pub restore_kickstart: Option<debugger::SourceImage>,
     pub(crate) kickstarts: Vec<crate::kickstarts::Entry>,
@@ -140,6 +159,7 @@ pub(crate) enum PlayerEffect {
         drive: usize,
         id: Option<String>,
     },
+    DiskControl,
     Reset,
     #[cfg(not(target_arch = "wasm32"))]
     QuickSave {
@@ -187,11 +207,7 @@ impl PlayerState {
             .unwrap_or(&configuration.launch.rom)
     }
 
-    pub(crate) fn restore_media<'a>(
-        &self,
-        disks: impl IntoIterator<Item = &'a SessionDisk>,
-        remap_manual_ids: bool,
-    ) -> crate::host_commands::RestoreMedia {
+    pub(crate) fn restore_media(&self) -> crate::host_commands::RestoreMedia {
         #[cfg(not(target_arch = "wasm32"))]
         let roms = self.restore_kickstart.iter().cloned().collect();
         #[cfg(target_arch = "wasm32")]
@@ -202,20 +218,54 @@ impl PlayerState {
             .collect();
         crate::host_commands::RestoreMedia {
             roms,
-            disks: disks
-                .into_iter()
-                .filter_map(|disk| {
-                    Some((
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn manual_restore_media(
+        &self,
+        include_roms: bool,
+    ) -> crate::host_commands::RestoreMedia {
+        let mut media = if include_roms {
+            self.restore_media()
+        } else {
+            crate::host_commands::RestoreMedia::default()
+        };
+        media.remap_manual_ids = true;
+        media.manual_assignments.clone_from(&self.setup_mounted);
+        #[cfg(target_arch = "wasm32")]
+        {
+            media.browser_selection_prefix = manual_setup::disk_selection_prefix();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let manual_session = self.active_game.is_none();
+        #[cfg(target_arch = "wasm32")]
+        let manual_session = true;
+        for disk in self
+            .setup_disks
+            .iter()
+            .chain(self.disks.iter().filter(|_| manual_session))
+        {
+            if let Some(file) = &disk.file {
+                if !media.disk_files.iter().any(|(id, _)| *id == disk.id) {
+                    media.disk_files.push((disk.id.clone(), file.clone()));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                continue;
+            }
+            if !media.disks.iter().any(|(id, _)| *id == disk.id) {
+                if let Some(bytes) = &disk.bytes {
+                    media.disks.push((
                         disk.id.clone(),
                         debugger::SourceImage {
                             name: Some(disk.label.clone()),
-                            bytes: disk.bytes.clone()?,
+                            bytes: bytes.clone(),
                         },
-                    ))
-                })
-                .collect(),
-            remap_manual_ids,
+                    ));
+                }
+            }
         }
+        media
     }
 
     pub(crate) fn current_mappings(&self) -> &[JoystickMapping] {
@@ -403,6 +453,7 @@ impl EmulatorApp {
                 }
             }
             PlayerEffect::Mount { drive, id } => self.player.mounted[drive] = id,
+            PlayerEffect::DiskControl => {}
             PlayerEffect::Reset => {
                 if let HostValue::PlayerReset(mounted) = value {
                     self.player.mounted = mounted;
@@ -460,15 +511,37 @@ impl EmulatorApp {
     }
 
     pub(crate) fn mount_player_disk(&mut self, drive: usize, id: Option<String>) {
-        let (bytes, name) = if let Some(id) = &id {
-            let Some(disk) = self.player.disks.iter().find(|disk| &disk.id == id) else {
-                self.file_error = Some("Disk is unavailable; return to setup".into());
-                return;
-            };
-            (disk.bytes.clone(), Some(disk.label.clone()))
-        } else {
-            (None, None)
+        let lookup = || -> Result<Option<SessionDisk>, String> {
+            let Some(id) = &id else { return Ok(None) };
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(active) = &self.player.active_game {
+                let game = self.current_library_game(active)?;
+                let disk = game
+                    .manifest
+                    .disks
+                    .iter()
+                    .find(|disk| &disk.id == id)
+                    .ok_or("This disk is missing from the game's manifest")?;
+                return SessionDisk::from_library(disk, &game.directory).map(Some);
+            }
+            self.player
+                .disks
+                .iter()
+                .find(|disk| &disk.id == id)
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| "Disk is unavailable; return to setup".into())
         };
+        let disk = match lookup() {
+            Ok(disk) => disk,
+            Err(error) => {
+                self.file_error = Some(error);
+                return;
+            }
+        };
+        let (bytes, name, file) = disk.map_or((None, None, None), |disk| {
+            (disk.bytes, Some(disk.label), disk.file)
+        });
         self.player.captured = false;
         self.player.busy = true;
         self.host.queue_effect(
@@ -477,31 +550,31 @@ impl EmulatorApp {
                 bytes,
                 disk_id: id.clone(),
                 name,
+                file,
             },
             HostEffect::Player(PlayerEffect::Mount { drive, id }),
         );
     }
 
+    pub(crate) fn queue_player_disk_control(&mut self, command: HostCommand) {
+        self.player.busy = true;
+        self.host
+            .queue_effect(command, HostEffect::Player(PlayerEffect::DiskControl));
+    }
+
     pub(crate) fn reset_player(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        let startup = if let Some(game) = &self.player.active_game {
-            if let Err(error) = game.manifest.validate() {
-                self.file_error = Some(error);
-                return;
+        let startup = if let Some(active) = &self.player.active_game {
+            match self
+                .current_library_game(active)
+                .and_then(|game| game.startup_disks())
+            {
+                Ok(startup) => Some(startup),
+                Err(error) => {
+                    self.file_error = Some(error);
+                    return;
+                }
             }
-            Some(crate::host_commands::GameStartup {
-                game_id: game.manifest.id.clone(),
-                disks: game.manifest.mounted.each_ref().map(|id| {
-                    id.as_ref().map(|id| {
-                        let disk = self.player.disks.iter().find(|disk| &disk.id == id);
-                        debugger::launch::StartupDisk {
-                            id: id.clone(),
-                            bytes: disk.and_then(|disk| disk.bytes.clone()),
-                            name: disk.map(|disk| disk.label.clone()),
-                        }
-                    })
-                }),
-            })
         } else {
             None
         };
@@ -519,7 +592,14 @@ impl EmulatorApp {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(game) = self.player.active_game.clone() {
+        if let Some(active) = &self.player.active_game {
+            let game = match self.current_library_game(active) {
+                Ok(game) => game,
+                Err(error) => {
+                    self.file_error = Some(error);
+                    return;
+                }
+            };
             self.player.busy = true;
             self.host.queue_effect(
                 HostCommand::SaveSnapshot,
@@ -527,6 +607,7 @@ impl EmulatorApp {
             );
             return;
         }
+        self.player.busy = true;
         self.host.queue_effect(
             HostCommand::QuickSave,
             HostEffect::File(crate::file_actions::FileCompletion::QuickSave),
@@ -546,13 +627,13 @@ impl EmulatorApp {
             self.file_error = Some(error);
             return;
         }
+        self.player.busy = true;
         self.host.queue_effect(
             HostCommand::QuickLoad {
+                media: self.player.manual_restore_media(false),
                 ports: self.current_control_ports(),
             },
-            HostEffect::File(crate::file_actions::FileCompletion::State(
-                "Quicksave restored".into(),
-            )),
+            HostEffect::File(crate::file_actions::FileCompletion::QuickLoad),
         );
     }
 

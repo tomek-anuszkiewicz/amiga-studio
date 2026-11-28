@@ -250,7 +250,14 @@ struct Discovery {
     kickstarts: Result<Vec<crate::kickstarts::Entry>, String>,
     canonical_root: Option<PathBuf>,
     selected: Option<(String, SelectedGameDetails)>,
-    active: Option<(SaveReadTarget, Result<SaveCatalog, String>)>,
+    active: Option<ActiveGameDetails>,
+}
+
+#[derive(Debug)]
+struct ActiveGameDetails {
+    target: SaveReadTarget,
+    game: Option<LibraryGame>,
+    saves: Result<SaveCatalog, String>,
 }
 
 impl Discovery {
@@ -267,9 +274,37 @@ impl Discovery {
                 .find(|game| game.manifest.id == id)
                 .map(|game| (id, SelectedGameDetails::read(game)))
         });
-        let active = active.map(|game| {
-            let saves = game_library::saves_in(&game.directory, &game.manifest);
-            (game, saves)
+        let active = active.map(|target| {
+            let matching = |game: &&LibraryGame| game.manifest.id == target.manifest.id;
+            let current = library
+                .games
+                .iter()
+                .filter(matching)
+                .find(|game| game.directory == target.directory);
+            let game = current
+                .or_else(|| {
+                    let duplicate = format!("Duplicate game ID: {}", target.manifest.id);
+                    if target.directory.is_dir()
+                        || library
+                            .errors
+                            .iter()
+                            .any(|error| error.ends_with(&duplicate))
+                    {
+                        return None;
+                    }
+                    library.games.iter().find(matching)
+                })
+                .cloned();
+            let saves = if let Some(game) = &game {
+                game_library::saves(game)
+            } else {
+                game_library::saves_in(&target.directory, &target.manifest)
+            };
+            ActiveGameDetails {
+                target,
+                game,
+                saves,
+            }
         });
         Ok(Self {
             library,
@@ -563,14 +598,25 @@ impl crate::EmulatorApp {
                     }
                     _ => self.player.set_selected_details(None),
                 }
-                if let Some((target, saves)) = discovered.active {
+                if let Some(details) = discovered.active {
                     if self
                         .player
                         .active_game
                         .as_ref()
-                        .is_some_and(|game| target.matches(game))
+                        .is_some_and(|game| details.target.matches(game))
                     {
-                        self.player.set_session_saves(saves);
+                        if self.player.busy {
+                            if let Some(sync) = &mut self.player.library_sync {
+                                if sync.schedule.notifications().changed() {
+                                    ctx.request_repaint();
+                                }
+                            }
+                            return;
+                        }
+                        if let Some(game) = &details.game {
+                            self.update_active_library_game(game, ctx);
+                        }
+                        self.player.set_session_saves(details.saves);
                     }
                 }
             }

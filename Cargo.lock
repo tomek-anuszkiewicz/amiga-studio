@@ -1670,6 +1670,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "winapi-util",
  "windows",
  "winit",
  "zip",
@@ -3364,6 +3365,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "config",
+ "flate2",
  "image",
  "machine_loop",
  "serde",

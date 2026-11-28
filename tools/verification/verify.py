@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from case_report import CaseReport, run_reported
 from cli import parse_args
-from commands import FPS_WORKER, select_phases
+from commands import DESKTOP_APPLICATIONS, FPS_WORKER, select_phases
 from execution import COMMAND_LOG, execute_command, print_info, result_label
 from repository import REPO_ROOT, collect_changes
 from timing_report import measurement, publish
@@ -91,16 +91,21 @@ def run_verification(parser, args, started, archive=None):
                             if "tools/verification/run_singlestep.py" in command else overrides)
                            for name, command, overrides in commands])
                   for phase, commands in phases]
+    desktop_skip = "APP-01 Workbench and APP-02 X-Copy DOSCOPY with Verify run only on Windows."
     if args.plan:
         print("[PLAN] Preview only; no checks or tests will run.")
         if results_dir is not None:
             print(f"[PLAN] Verifier logs: {results_dir / 'verify'}")
         for phase, commands in phases:
+            if phase == DESKTOP_APPLICATIONS and not commands:
+                print(f"  [SKIP] {desktop_skip}")
             for name, command, overrides in commands:
                 print(f"  {phase}: {name}\n    {subprocess.list2cmdline(command)}")
                 if overrides:
                     print(f"    Environment: {overrides}")
         return 0
+    if any(phase == DESKTOP_APPLICATIONS and not commands for phase, commands in phases):
+        print(f"[SKIP] {desktop_skip}")
     if not any(commands for _, commands in phases):
         if archive:
             archive.event("empty_selection", started=0)
@@ -186,6 +191,8 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
     try:
         active = None
         for (phase, commands), rows in zip(phases, phase_timings):
+            if not commands:
+                continue
             if phase != "Preflight" and blocked:
                 print("[MISSING] Expensive checks deferred until preliminary blockers pass.")
                 continue

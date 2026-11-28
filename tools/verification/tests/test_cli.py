@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from git_fixtures import restore_repository
+from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_PATH, write_manifest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli import parse_args
 from commands import select_phases
@@ -41,6 +43,10 @@ PYTHON_GROUPS = (
 )
 FPS_GROUP = 'Mixed Scene FPS'
 FPS_COMMAND = [sys.executable, 'tools/verification/verify.py', '--_mixed-scene-fps']
+DESKTOP_CARGO = ['cargo', 'test', '--release', '--locked', '-p', 'gui',
+                 '--features', 'desktop-app-tests', '--test', 'test_desktop_floppy_apps',
+                 '--', '--ignored', '--nocapture', '--exact']
+DESKTOP_CASES = [('APP-01 Workbench', 'workbench'), ('APP-02 X-Copy DOSCOPY with Verify', 'xcopy_ndos')]
 STANDARD_TARGETS = ('test_benchmark_workloads', 'test_singlestep_mutations',
                     'test_singlestep_overrides', 'test_transactions')
 
@@ -236,16 +242,32 @@ class SelectionTests(unittest.TestCase):
             parse_args(['test', 'fps', 'case', 'FPS-03'])
 
     def test_milestone_retains_separate_scope(self):
-        for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md']):
+        for host in ('linux', 'win32'):
             for profile in ('milestone', 'milestone singlestep'):
-                with self.subTest(changes=changes, profile=profile):
-                    self.assertEqual(selected(profile, changes), [
+                with self.subTest(host=host, profile=profile), patch.object(sys, 'platform', host):
+                    expected = [
                         ('Workspace unused public Rust functions',
                          [sys.executable, 'tools/verification/unused_public_workspace.py'], {}),
                         ('Full SingleStepTests',
                          [sys.executable, 'tools/verification/run_singlestep.py', '--profile', 'verification'],
                          {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}),
-                    ])
+                    ]
+                    if host == 'win32':
+                        expected.extend((name, [*DESKTOP_CARGO, case], {}) for name, case in DESKTOP_CASES)
+                    for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md']):
+                        self.assertEqual(selected(profile, changes), expected)
+
+    def test_slow_desktop_cases_are_outside_routine_and_fast_selectors(self):
+        with patch.object(sys, 'platform', 'win32'):
+            for profile in ('commit', 'test rust all', 'test rust workspace',
+                            'test rust crate gui', 'test runner standard'):
+                with self.subTest(profile=profile):
+                    commands = selected(profile)
+                    self.assertTrue(commands)
+                    for _, command, _ in commands:
+                        self.assertNotIn('test_desktop_floppy_apps', command)
+                        self.assertNotIn('desktop-app-tests', command)
+                        self.assertNotIn('--ignored', command)
 
     def test_development_coverage_reuses_pipeline_without_completion_gates(self):
         for sentence, package in (('test coverage crate cpu', 'cpu'), ('test coverage workspace', None)):
@@ -535,6 +557,7 @@ class ExecutionTests(unittest.TestCase):
                         child = "import os; from pathlib import Path; out = Path(os.environ['SINGLESTEP_RESULTS_DIR']); out.mkdir(parents=True); [(out / name).write_text('{}') for name in ('run.json', 'timing.json', 'summary.json', 'execution.log')]"
                     return native([sys.executable, '-c', child], overrides, **options)
                 with (patch.object(verify, 'execute_command', side_effect=substitute),
+                      patch.object(sys, 'platform', 'linux'),
                       patch.object(execution, 'REPO_ROOT', self.root),
                       patch.object(subprocess, 'check_output', return_value='rustc 1.99.0') as compiler_probe,
                       patch('urllib.request.urlopen') as release_probe,
@@ -552,21 +575,105 @@ class ExecutionTests(unittest.TestCase):
                 self.assertEqual(command[-2:], ['--profile', 'verification'])
                 self.assertEqual([overrides[name] for name in ('SINGLESTEP_FULL', 'SINGLESTEP_LIMIT')], ['1', 'all'])
 
-    def test_milestone_preview_leaves_the_sweep_and_singlestep_unexecuted(self):
+    def test_milestone_preview_leaves_all_checks_and_media_preparation_unexecuted(self):
         results = self.root / 'reported'
         sweep = 'Preflight: Workspace unused public Rust functions'
         singlestep = 'Verification: Full SingleStepTests'
-        for arguments in (['milestone'], ['milestone', 'singlestep']):
-            with self.subTest(arguments=arguments), patch.object(verify, 'execute_command') as execute, \
-                 contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(verify.main([*arguments, '--results-dir', str(results), '--plan']), 0)
+        for host in ('linux', 'win32'):
+            for arguments in (['milestone'], ['milestone', 'singlestep']):
+                with (self.subTest(host=host, arguments=arguments), patch.object(sys, 'platform', host),
+                      patch.object(verify, 'execute_command') as execute,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main([*arguments, '--results-dir', str(results), '--plan']), 0)
                 execute.assert_not_called()
                 self.assertFalse(results.exists())
+                self.assertFalse((self.root / '.agent/tmp/desktop-floppy-apps').exists())
                 plan = output.getvalue()
                 self.assertLess(plan.index(sweep), plan.index(singlestep))
                 self.assertIn(subprocess.list2cmdline([
                     sys.executable, 'tools/verification/unused_public_workspace.py', '--results-dir', str(results),
                 ]), plan)
+                if host == 'win32':
+                    self.assertEqual(plan.count('cargo test --release'), 2)
+                    for name, case in DESKTOP_CASES:
+                        self.assertGreater(plan.index(name), plan.index(singlestep))
+                        self.assertEqual(plan.count(subprocess.list2cmdline([*DESKTOP_CARGO, case])), 1)
+                    self.assertNotIn('xcopy_scene', plan)
+                    self.assertNotIn('xcopy_nibble', plan)
+                    self.assertNotIn('desktop_child', plan)
+                else:
+                    self.assertIn('APP-01 Workbench and APP-02 X-Copy DOSCOPY with Verify run only on Windows.', plan)
+                    self.assertNotIn('cargo test', plan)
+
+    def test_failed_milestone_scan_prevents_singlestep_and_windows_cases(self):
+        with (patch.object(sys, 'platform', 'win32'),
+              patch.object(verify, 'execute_command', return_value=(1, 'scan failed', 0.25)) as execute,
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(verify.main(['milestone']), 1)
+        execute.assert_called_once()
+        self.assertIn('tools/verification/unused_public_workspace.py', execute.call_args.args[0])
+        report = self.read_diagnostic_report(output.getvalue())
+        for name in ('Full SingleStepTests', *(name for name, _ in DESKTOP_CASES)):
+            self.assertRegex(report, rf'\| {re.escape(name)} \| .* \| missing \|')
+
+    def test_milestone_reports_desktop_outcomes_and_runs_independent_cases(self):
+        cases = (
+            ('workbench', 'tests/apps/workbench-1.3.adf: presence check failed.', True),
+            ('xcopy_ndos', 'tests/apps/x-copy-1.2-19881001.adf: SHA-256 check failed.', True),
+            ('workbench', 'Missing amitools==0.9.1', True),
+            ('workbench', 'thread panicked: expected Workbench copy output', False),
+            ('workbench', '--exact selected 0 tests; expected one.', False),
+            (None, None, False),
+        )
+        native = verify.execute_command
+        for index, (failed, issue, fixture_failure) in enumerate(cases):
+            with self.subTest(issue=issue):
+                observed = []
+
+                def substitute(command, overrides, **options):
+                    observed.append(command)
+                    if command[:2] != ['cargo', 'test']:
+                        return 0, 'ok', 0.25
+                    case = command[-1]
+                    process = unittest.mock.MagicMock()
+                    process.__enter__.return_value = process
+                    if case == failed and issue.startswith('--exact'):
+                        process.stdout = ['running 0 tests\n']
+                        process.wait.return_value = 0
+                    else:
+                        process.stdout = ['running 1 test\n', f'[INFO] Evidence directory: {case}-evidence\n']
+                        if case == failed:
+                            if fixture_failure:
+                                process.stdout += [f'FAILED. Fixture preparation failed for {case}. '
+                                                   f'Guest checks did not run. {issue}\n']
+                            else:
+                                process.stdout += [f'{issue}\n']
+                            process.wait.return_value = 101
+                        else:
+                            process.stdout += [f'[INFO] Desktop floppy case {case} passed after 2.00s\n']
+                            process.wait.return_value = 0
+                    with patch.object(execution.subprocess, 'Popen', return_value=process):
+                        return native(command, overrides, **options)
+
+                result = f'profile-{index}'
+                with (patch.object(sys, 'platform', 'win32'),
+                      patch.object(verify, 'execute_command', side_effect=substitute),
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
+                self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
+                                 [[*DESKTOP_CARGO, case] for _, case in DESKTOP_CASES])
+                text = output.getvalue()
+                report = self.read_diagnostic_report(text)
+                for name, case in DESKTOP_CASES:
+                    self.assertIn(f"[{'FAIL' if case == failed else 'PASS'}] {name} (", text)
+                    self.assertRegex(report, rf"\| {re.escape(name)} \| .* \| "
+                                             rf"{'failed' if case == failed else 'executed'} \| \d+\.\d{{3}} \|")
+                    if case != failed:
+                        self.assertIn(f'Evidence directory: {case}-evidence', text)
+                        self.assertIn(f'Desktop floppy case {case} passed after 2.00s', text)
+                if issue:
+                    self.assertIn(issue, text)
+                self.assertEqual('Guest checks did not run.' in text, fixture_failure)
 
     def test_plan_shows_isolated_logs_and_singlestep_reports_without_writing(self):
         with patch.object(verify, 'execute_command') as execute, contextlib.redirect_stdout(io.StringIO()) as output:
@@ -719,8 +826,8 @@ class ExecutionTests(unittest.TestCase):
     def test_commit_checks_fixed_rom_when_the_final_group_runs(self):
         self.prepare_commit_checkout()
         self.assertNotEqual(Path.cwd(), self.root)
-        rom = self.root / 'tests/kickstarts/kickstart-1.3.rom'
-        rom.parent.mkdir(parents=True)
+        rom = self.root / ROM_PATH
+        write_manifest(self.root)
         decoy = self.root / 'decoy.rom'
         decoy.write_bytes(bytes(262144))
 
@@ -736,8 +843,8 @@ class ExecutionTests(unittest.TestCase):
             (None, 'The file is missing or unreadable'),
             (bytes(262143), 'Found 262143 bytes'),
             (bytes(262145), 'Found 262145 bytes'),
-            (b'a' * 262144, None),
-            (b'b' * 262144, None),
+            (MATCHING_ROM, None),
+            (ALTERED_ROM, 'SHA-256 checksum failed'),
         ):
             with (
                 self.subTest(issue=issue, input_start=contents[:1] if contents else None),
@@ -745,6 +852,8 @@ class ExecutionTests(unittest.TestCase):
                                         'AMIGA_FPS_BROWSER_EXECUTABLE': ''}),
                 patch.object(fps, 'REPO_ROOT', self.root),
                 patch.object(fps, 'run_measurement', return_value=0) as benchmark,
+                patch.object(fps, 'command') as build,
+                patch.object(fps, 'measure') as measure,
                 patch.object(verify, 'execute_command', side_effect=substitute) as execute,
                 contextlib.redirect_stdout(io.StringIO()) as output,
             ):
@@ -756,12 +865,16 @@ class ExecutionTests(unittest.TestCase):
                 if issue is None:
                     benchmark.assert_called_once()
                     self.assertEqual(benchmark.call_args.args[1].kickstart_rom, rom.resolve())
+                    self.assertEqual(benchmark.call_args.args[1].kickstart_bytes, MATCHING_ROM)
                     self.assert_commit_report(output.getvalue())
                 else:
                     benchmark.assert_not_called()
+                    build.assert_not_called()
+                    measure.assert_not_called()
                     console = output.getvalue()
                     self.assertIn('tests/kickstarts/kickstart-1.3.rom', console)
                     self.assertIn('262144-byte Kickstart 1.3 ROM', console)
+                    self.assertIn('tests/kickstarts/manifest.json', console)
                     self.assertIn(issue, console)
                     self.assertNotIn(str(rom), console)
                     self.assertNotIn(str(decoy), console)

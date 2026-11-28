@@ -3,8 +3,9 @@
 //! Unit tests for DebuggerSession save state and quicksave features
 
 use config::{A500Config, A500Preset, VideoStandard};
-use debugger::launch::{mount, ADF_BYTES};
+use debugger::launch::{mount, mount_with_name, ADF_BYTES};
 use debugger::{DebuggerSession, MediaSources, SaveStateError, SourceImage};
+use machine_loop::floppy::FloppyDisk;
 
 #[test]
 fn test_debugger_session_save_and_load() {
@@ -122,49 +123,7 @@ fn test_debugger_session_json_and_file() {
 }
 
 #[test]
-fn debugger_json_restore_returns_swapped_disks_to_their_saved_drives() {
-    let mut session = DebuggerSession::new();
-    session
-        .machine
-        .floppy
-        .set_connections([true, true, false, false])
-        .unwrap();
-    let first = vec![0x31; ADF_BYTES];
-    let second = vec![0x72; ADF_BYTES];
-    mount(&mut session, 0, Some(&first)).unwrap();
-    mount(&mut session, 1, Some(&second)).unwrap();
-    session.machine.step_cycles(120);
-    let saved = session.save_state();
-    assert_ne!(
-        saved.floppy.drives[0].tracks(),
-        saved.floppy.drives[1].tracks()
-    );
-    let json = session.save_state_to_json().unwrap();
-    let saved_sources = session.file_sources().clone();
-
-    mount(&mut session, 0, Some(&second)).unwrap();
-    mount(&mut session, 1, Some(&first)).unwrap();
-    session.machine.step_cycles(40);
-    assert_eq!(session.file_sources().disks[0], saved_sources.disks[1]);
-    assert_eq!(session.file_sources().disks[1], saved_sources.disks[0]);
-
-    let swapped_sources = session.file_sources().clone();
-    session.load_state_from_json(&json).unwrap();
-    assert_eq!(session.save_state(), saved);
-    assert_eq!(session.file_sources(), &saved_sources);
-    assert_eq!(session.debugger.current_cck, 120);
-    assert!(!session.is_running);
-
-    let mut reopened = DebuggerSession::new();
-    reopened
-        .load_state_from_json_with_sources(&json, swapped_sources)
-        .unwrap();
-    assert_eq!(reopened.save_state(), saved);
-    assert_eq!(reopened.file_sources(), &saved_sources);
-}
-
-#[test]
-fn debugger_json_restore_preserves_the_session_when_a_disk_has_no_match() {
+fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
     let mut session = DebuggerSession::new();
     session
         .machine
@@ -173,14 +132,73 @@ fn debugger_json_restore_preserves_the_session_when_a_disk_has_no_match() {
         .unwrap();
     let first = vec![0x31; ADF_BYTES];
     let second = vec![0x72; ADF_BYTES];
-    mount(&mut session, 0, Some(&first)).unwrap();
-    mount(&mut session, 1, Some(&second)).unwrap();
+    let updated_first = vec![0x19; ADF_BYTES];
+    let first_path = "Games/SuperFrog 1.adf";
+    let second_path = "Games/SuperFrog 2.adf";
+    let copy_path = "Backup/SuperFrog 1.adf";
+    mount_with_name(&mut session, 0, Some(&first), Some(first_path)).unwrap();
+    mount_with_name(&mut session, 1, Some(&second), Some(second_path)).unwrap();
+    session.machine.step_cycles(120);
+    let saved = session.save_state();
     let json = session.save_state_to_json().unwrap();
 
-    mount(&mut session, 0, None).unwrap();
+    mount_with_name(&mut session, 0, Some(&second), Some(second_path)).unwrap();
+    mount_with_name(&mut session, 1, Some(&updated_first), Some(first_path)).unwrap();
+    mount_with_name(&mut session, 3, Some(&first), Some(copy_path)).unwrap();
+    session.machine.step_cycles(40);
+    let swapped_sources = session.file_sources().clone();
+    let expected_sources = MediaSources {
+        disks: [
+            swapped_sources.disks[1].clone(),
+            swapped_sources.disks[0].clone(),
+            None,
+            None,
+        ],
+        ..MediaSources::default()
+    };
+    let mut expected = saved;
+    expected.floppy.drives[0] = expected.floppy.drives[0].with_tracks(Some(
+        FloppyDisk::from_adf(&updated_first).unwrap().into_tracks(),
+    ));
+
+    session.load_state_from_json(&json).unwrap();
+    assert!(session.save_state() == expected);
+    assert_eq!(session.file_sources(), &expected_sources);
+    assert_eq!(session.debugger.current_cck, 120);
+    assert!(!session.is_running);
+
+    let mut reopened = DebuggerSession::new();
+    reopened
+        .load_state_from_json_with_sources(&json, swapped_sources)
+        .unwrap();
+    assert!(reopened.save_state() == expected);
+    assert_eq!(reopened.file_sources(), &expected_sources);
+}
+
+#[test]
+fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable() {
+    let mut session = DebuggerSession::new();
+    session
+        .machine
+        .floppy
+        .set_connections([true, true, false, true])
+        .unwrap();
+    let first = vec![0x31; ADF_BYTES];
+    let second = vec![0x72; ADF_BYTES];
+    let second_path = "Games/SuperFrog 2.adf";
+    mount_with_name(&mut session, 0, Some(&first), Some("Games/SuperFrog 1.adf")).unwrap();
+    mount_with_name(&mut session, 1, Some(&second), Some(second_path)).unwrap();
+    let json = session.save_state_to_json().unwrap();
+
     let wrong_disk = vec![0x19; ADF_BYTES];
     mount(&mut session, 1, Some(&wrong_disk)).unwrap();
-    mount(&mut session, 3, Some(&first)).unwrap();
+    mount_with_name(
+        &mut session,
+        3,
+        Some(&second),
+        Some("Backup/SuperFrog 2.adf"),
+    )
+    .unwrap();
     session.machine.step_cycles(40);
     session.is_running = true;
     let previous = session.save_state();
@@ -188,10 +206,76 @@ fn debugger_json_restore_preserves_the_session_when_a_disk_has_no_match() {
 
     let error = session.load_state_from_json(&json).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
-        if message.contains("DF1 content does not match")));
-    assert_eq!(session.save_state(), previous);
+        if message == "ADF for DF1 (Games/SuperFrog 2.adf) source is unavailable"));
+
+    let mut malformed = previous_sources.clone();
+    malformed.disks[1] = Some(SourceImage {
+        name: Some(second_path.into()),
+        bytes: vec![0; ADF_BYTES - 1],
+    });
+    let error = session
+        .load_state_from_json_with_sources(&json, malformed)
+        .unwrap_err();
+    assert!(matches!(error, SaveStateError::MediaUnavailable(message)
+        if message == "ADF for DF1 (Games/SuperFrog 2.adf): Unsupported ADF length: 901119 bytes"));
+
+    let legacy = r#"{"state":{"floppy":{"drives":[{"track_data":{"name":"old.adf"}}]}},"header":{"version":18}}"#;
+    assert_eq!(
+        session.load_state_from_json(legacy).unwrap_err(),
+        SaveStateError::IncompatibleVersion {
+            found: 18,
+            supported: 20
+        },
+    );
+    assert!(session.save_state() == previous);
     assert_eq!(session.file_sources(), &previous_sources);
     assert!(session.is_running);
+}
+
+#[test]
+fn debugger_json_restore_uses_anonymous_bytes_only_from_the_saved_drive() {
+    let mut session = DebuggerSession::new();
+    session
+        .machine
+        .floppy
+        .set_connections([true, true, false, false])
+        .unwrap();
+    let original = vec![0x31; ADF_BYTES];
+    let current = vec![0x72; ADF_BYTES];
+    mount(&mut session, 0, Some(&original)).unwrap();
+    session.machine.step_cycles(120);
+    let saved = session.save_state();
+    let json = session.save_state_to_json().unwrap();
+
+    mount(&mut session, 0, None).unwrap();
+    mount(&mut session, 1, Some(&original)).unwrap();
+    session.machine.step_cycles(40);
+    let previous = session.save_state();
+    let previous_sources = session.file_sources().clone();
+    let error = session.load_state_from_json(&json).unwrap_err();
+    assert!(matches!(error, SaveStateError::MediaUnavailable(message)
+        if message == "ADF for DF0 source is unavailable"));
+    assert!(session.save_state() == previous);
+    assert_eq!(session.file_sources(), &previous_sources);
+
+    let mut current_sources = previous_sources;
+    current_sources.disks[0] = Some(SourceImage {
+        name: None,
+        bytes: current.clone(),
+    });
+    session
+        .load_state_from_json_with_sources(&json, current_sources)
+        .unwrap();
+    let mut expected = saved;
+    expected.floppy.drives[0] = expected.floppy.drives[0]
+        .with_tracks(Some(FloppyDisk::from_adf(&current).unwrap().into_tracks()));
+    assert!(session.save_state() == expected);
+    assert_eq!(
+        session.file_sources().disks[0].as_ref().unwrap().bytes,
+        current
+    );
+    assert!(session.file_sources().disks[1].is_none());
+    assert_eq!(session.debugger.current_cck, 120);
 }
 
 #[test]
@@ -248,6 +332,19 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
         .write_byte_debug(config::address_map::KICKSTART_BASE + 0x200, 0x63);
     rom[0x200] = 0x63;
     let patched = session.machine.save_state();
+    let manual = session.capture_manual_progress().unwrap();
+    let manual_sources = MediaSources {
+        rom: manual.rom_source().cloned(),
+        ..MediaSources::default()
+    };
+    let manual_state = manual.restore(&manual_sources).unwrap();
+    reopened.load_player_state(manual_state, manual_sources);
+    assert_eq!(reopened.machine.save_state(), patched);
+    assert_eq!(reopened.file_sources().rom, session.file_sources().rom);
+    assert!(matches!(
+        reopened.save_state_to_json(),
+        Err(SaveStateError::MediaUnavailable(_))
+    ));
     session.quick_save();
     let error = session.save_state_to_json().unwrap_err();
     assert!(error

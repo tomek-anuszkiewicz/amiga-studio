@@ -239,14 +239,10 @@ fn validate_media(
     }
     for disk in &game.manifest.disks {
         let path = disk.asset_path(&game.directory)?;
-        let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", disk.filename))?;
-        if !debugger::launch::disk_image_is_supported(&bytes) {
-            return Err(format!(
-                "{} is an unsupported ADF ({} bytes)",
-                disk.filename,
-                bytes.len()
-            ));
-        }
+        let bytes = crate::host_media::read_native_adf(&path)
+            .map_err(|error| format!("{}: {error}", disk.filename))?;
+        debugger::launch::validate_adf(&bytes)
+            .map_err(|error| format!("{} is an unsupported ADF: {error}", disk.filename))?;
     }
     Ok(())
 }

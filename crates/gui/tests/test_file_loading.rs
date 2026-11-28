@@ -271,11 +271,14 @@ fn exchange_browser_save_through_native_player() {
     let original = std::fs::read(&source_path).unwrap();
     let saved = debugger::SaveState::from_bytes(&original).unwrap();
     let expected_header = saved.header.clone();
-    assert_eq!(expected_header.version, 17);
+    assert_eq!(expected_header.version, 20);
+    let browser_json: serde_json::Value = serde_json::from_slice(&original).unwrap();
     assert_eq!(
-        expected_header.association.mounted[0].as_deref(),
-        Some("manual-1")
+        browser_json["state"]["floppy"]["drives"][0]["track_data"],
+        serde_json::json!({ "locator": "second.adf" })
     );
+    let browser_id = expected_header.association.mounted[0].as_deref().unwrap();
+    assert!(browser_id.starts_with("browser-"), "{browser_id}");
     let sources = debugger::MediaSources {
         rom: Some(debugger::SourceImage {
             name: Some("test.rom".into()),
@@ -323,14 +326,27 @@ fn exchange_browser_save_through_native_player() {
     assert_eq!(app.host.status.generation, generation + 1);
     assert_eq!(app.host.status.cck, expected.cck);
     assert!(!app.host.status.running);
-    assert_eq!(app.player.mounted, expected_header.association.mounted);
+    let mut expected_association = expected_header.association.clone();
+    expected_association.mounted[0] = Some("manual-1".into());
+    assert_ne!(expected_association.mounted[0].as_deref(), Some(browser_id));
+    assert_eq!(app.player.mounted, expected_association.mounted);
     assert_eq!(common::snapshot(&mut app), *expected);
 
     app.save_state_file(&output);
     common::settle(&mut app, &ctx);
     assert!(app.file_error.is_none(), "{:?}", app.file_error);
-    let reopened = debugger::SaveState::from_bytes(&std::fs::read(&output).unwrap()).unwrap();
-    assert_eq!(reopened.header.association, expected_header.association);
+    let native_bytes = std::fs::read(&output).unwrap();
+    let reopened = debugger::SaveState::from_bytes(&native_bytes).unwrap();
+    let native_json: serde_json::Value = serde_json::from_slice(&native_bytes).unwrap();
+    let reference = &native_json["state"]["floppy"]["drives"][0]["track_data"];
+    let locator = std::path::Path::new(reference["locator"].as_str().unwrap());
+    assert!(locator.is_absolute());
+    assert_eq!(
+        locator.canonicalize().unwrap(),
+        second_path.canonicalize().unwrap()
+    );
+    assert_eq!(reference, &serde_json::json!({ "locator": locator }));
+    assert_eq!(reopened.header.association, expected_association);
     assert_eq!(
         reopened.header.screenshot_png,
         expected_header.screenshot_png

@@ -6,7 +6,7 @@
 use config::A500Config;
 use machine_loop::{A500Machine, A500State};
 use physical_memory::PhysicalMemory;
-use save_state::{MediaSources, SaveState, SaveStateError, SourceImage};
+use save_state::{ManualProgress, MediaSources, SaveState, SaveStateError, SourceImage};
 
 use crate::loader::inject_binary;
 use crate::stepping::Debugger;
@@ -501,6 +501,13 @@ impl DebuggerSession {
         &self.file_sources
     }
 
+    /// Records the source bytes published by a guest write to the host ADF.
+    pub fn update_disk_source(&mut self, index: usize, bytes: Vec<u8>) {
+        if let Some(Some(source)) = self.file_sources.disks.get_mut(index) {
+            source.bytes = bytes;
+        }
+    }
+
     pub fn name_file_sources(
         &mut self,
         rom: Option<String>,
@@ -560,45 +567,56 @@ impl DebuggerSession {
         SaveState::capture(&self.machine, sources)?.to_json_pretty()
     }
 
-    /// Restores a JSON snapshot using matching images mounted in the current session.
+    /// Restores a JSON snapshot using sources present in the current session.
     pub fn load_state_from_json(&mut self, json_str: &str) -> Result<(), SaveStateError> {
         self.load_state_from_json_with_sources(json_str, self.file_sources.clone())
     }
 
-    /// Restores a JSON snapshot by matching supplied disk images to saved drives.
+    /// Resolves named disks by locator and anonymous disks from their saved drives.
     pub fn load_state_from_json_with_sources(
         &mut self,
         json: &str,
         mut sources: MediaSources,
     ) -> Result<(), SaveStateError> {
         let saved = SaveState::from_json(json)?;
+        let drives = saved.saved_drives();
         sources.disks = std::array::from_fn(|drive| {
-            if !saved.disk_inserted(drive) {
+            if !drives[drive].inserted {
                 return None;
             }
-            let (earlier, from_target) = sources.disks.split_at(drive);
-            from_target
-                .iter()
-                .chain(earlier)
-                .flatten()
-                .find(|image| saved.disk_matches(drive, &image.bytes))
-                // Retain the codec's mismatch error for an incorrect image in this drive.
-                .or(sources.disks[drive].as_ref())
-                .cloned()
+            match drives[drive].locator {
+                Some(locator) => {
+                    let (earlier, from_target) = sources.disks.split_at(drive);
+                    from_target
+                        .iter()
+                        .chain(earlier)
+                        .flatten()
+                        .find(|image| image.name.as_deref() == Some(locator))
+                }
+                None => sources.disks[drive]
+                    .as_ref()
+                    .filter(|image| image.name.is_none()),
+            }
+            .cloned()
         });
         if saved.synthetic_rom() {
             sources.rom = None;
         }
         let state = saved.restore(&sources)?;
-        self.load_file_state(state, sources);
+        self.load_player_state(state, sources);
         Ok(())
     }
 
-    /// Installs an already resolved file snapshot and keeps its verified media.
-    pub fn load_file_state(&mut self, state: Box<A500State>, sources: MediaSources) {
+    /// Installs an already resolved player snapshot and keeps its source images.
+    pub fn load_player_state(&mut self, state: Box<A500State>, sources: MediaSources) {
         self.machine.load_owned_state(*state);
         self.file_sources = sources;
         self.finish_state_load();
+    }
+
+    /// Capture Manual progress and the ROM source needed for later file export.
+    pub fn capture_manual_progress(&self) -> Result<ManualProgress, SaveStateError> {
+        ManualProgress::capture(&self.machine, &self.file_sources)
     }
 
     /// Replace the single in-memory quicksave with the current machine state.

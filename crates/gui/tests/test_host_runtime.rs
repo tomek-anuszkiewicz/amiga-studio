@@ -662,6 +662,7 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
         10,
         reset.status.generation,
         HostCommand::RestorePlayer {
+            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: debugger::SaveState::capture(&checkpoint.machine, checkpoint.file_sources())
                 .unwrap()
@@ -960,6 +961,7 @@ fn invalid_rom_does_not_mutate_any_running_machine_state_at_the_command_boundary
 
 fn invalid_rom_launch(size: usize) -> HostCommand {
     HostCommand::Launch {
+        disk_files: Default::default(),
         setup: debugger::launch::MachineSetup {
             config: config::A500Config::default(),
             ports: [debugger::launch::DeviceKind::Disconnected; 2],
@@ -1238,6 +1240,7 @@ fn runtime_input_capture_pause_reset_and_load_release_obsolete_controls() {
     for command in [
         HostCommand::ResetWarm,
         HostCommand::RestorePlayer {
+            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: held.to_json().unwrap(),
             game_id: None,
@@ -1361,6 +1364,7 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
             assert!(wait_reply(
                 &mut host,
                 HostCommand::RestorePlayer {
+                    start: false,
                     media: gui::host_commands::RestoreMedia::default(),
                     json: neutral.to_json().unwrap(),
                     game_id: None,

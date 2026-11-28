@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "machine_loop"
 status: "active"
 created: 2026-08-31
-updated: 2026-11-17
+updated: 2026-11-27
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[DMA.md](DMA.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[RTC.md](RTC.md)"]
 tracked_paths:
   - "crates/machine_loop"
@@ -224,16 +224,18 @@ for missing fields. The snapshot stores no host handles.
 
 Disk activity is observation metadata that travels separately from the
 physical connector pins. After the CPU phase, or at the non-CPU stepping
-boundary, the board reuses CIA-B's effective-output notification to record
-control events and establish the recipients for subsequent Paula transfers.
-Any disk activity from a CPU read in CCK n is recorded for the drives
-designated before those controls were captured. Control decoding uses the
-drive's motor latch and edge interpretation while leaving the mechanics on
-their existing schedule.
+boundary, the board passes CIA-B's effective port-B output change to the
+floppy controller. The controller uses attachment, selection, the motor
+latch and step edges to identify control events. A selected drive with its
+motor on and media present can receive transfer activity. The board passes
+these results to Paula, which counts events for each drive. A CPU read in
+CCK n still counts for the selection in effect before that boundary. The
+physical controls reach the drives on their scheduled CCK. Mounting or
+ejecting a disk updates the eligible recipients without adding a control
+event.
 
 Source counters keep events between publications, so the model needs no
-activity collector each CCK. Host media changes refresh which recipients
-are eligible without generating control events. The GUI owns sustained
+activity collector each CCK. The GUI owns sustained
 indication and hold timing. [GUI](Application/GUI.md)
 
 ## RGA synchronization transport
