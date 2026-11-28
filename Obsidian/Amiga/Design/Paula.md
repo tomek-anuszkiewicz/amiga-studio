@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "paula"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-23
+updated: 2026-11-28
 related: ["[Audio.md](Audio.md)", "[Interrupts.md](Interrupts.md)", "[Floppy.md](Floppy.md)", "[Game Ports.md](Game%20Ports.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula"
@@ -190,19 +190,26 @@ that clears on a read, sync comparison, two-write arming, and word count.
 It encodes three direction and request pairs on DMAL. Agnus supplies all
 memory addresses.
 
-On a read selection, the machine transfers the word Paula presents on
-DSKDATR into RAM and consumes it. On a write selection, the machine
-fetches a word from RAM and sends it through the queued DSKDAT path.
-The pointer and count advance only on actual transfers. Paula requests
-DSKBLK when the count reaches zero, and any write words already in the
-FIFO continue through the serial output.
+During a read, Paula counts each complete incoming word once the DMA gates
+and synchronization permit it and the FIFO has room. If the FIFO is empty
+when the last word assembles, Paula omits that word and requests the
+disk-block interrupt (DSKBLK) immediately. If earlier words are still
+queued, it accepts the last word and closes input to the block. Paula
+continues to request slots until RAM has accepted every queued word in
+order, then requests DSKBLK. In either case, byte and sync detection continue.
+[Disk-read evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#final-word-of-a-disk-read)
+
+Agnus advances the pointer for each word actually written to RAM from
+DSKDATR. During a disk write, Agnus fetches the word from RAM and delivers
+it through DSKDAT. Paula counts words accepted into its write FIFO,
+requests DSKBLK at zero, and finishes serializing the buffered words.
 
 With WORDSYNC enabled, Paula waits for the first DSKSYNC match and starts
 read DMA with the following word. Each later match sets the boundary for
-the next word. If the match completes a word, Paula queues it when space is available.
+the next word. A word completed by a later match follows the same DMA count and FIFO rules.
 If it ends between word boundaries, Paula discards the partial word.
 If a read starts on the first of two consecutive `$4489` sync marks,
-the second mark is the first DMA word.
+the second mark is the first eligible DMA word.
 [HRM Chapter 8, DSKSYNC](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#dsksync--disk-input-synchronizer)
 and [Inside Paula's Floppy Controller, Part I, section 4.9 and Figure 4-4](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=28)
 
@@ -215,9 +222,9 @@ slow bit cells. A falling read pulse re-anchors the cell, and the separator
 samples near its center. The model handles deterministic inputs. Analog PLL
 calibration and decoding from flux media are outside its scope. If the FIFO
 overflows, Paula keeps the buffered words and discards the newly completed
-word. Sub-CCK precompensation and the manual's timing-dependent loss of the
-final bit or read word remain uncalibrated. ADKCON retains their control
-bits. The model provides no measurement of pulse shifts.
+word without counting it. Sub-CCK precompensation and the manual's
+reported loss of the final write bits remain uncalibrated. ADKCON retains
+the precompensation control bits. The model provides no measurement of pulse shifts.
 
 Paula handles raw MFM words and does not decode them into sectors. The
 autonomous floppy read stream delivers nominal two-microsecond cells

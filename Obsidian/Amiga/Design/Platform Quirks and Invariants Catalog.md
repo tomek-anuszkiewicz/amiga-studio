@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-09-12
-updated: 2026-11-12
+updated: 2026-11-28
 related: ["[General Architecture.md](General%20Architecture.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](CPU%20Micro-Step%20State%20Machine.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
@@ -127,6 +127,30 @@ separate rules. [Motherboard decoder](MemoryBus.md#cia-and-boot-overlay)
 
 Additional model-dependent mirrors, data retention and decay, and external
 bus-error behavior remain deferred. [Roadmap 12.1](../../../ROADMAP.md)
+
+### Final word of a disk read
+
+When a program asks Paula to read a block, the final two bytes of its
+destination buffer can retain their old contents. If no earlier word is
+waiting for RAM when Paula assembles the last word, Agnus receives no
+request for it and leaves the pointer two bytes short. If an earlier word
+is pending and the FIFO has space, both words reach RAM before Paula
+signals completion. [Paula](Paula.md#reconstructed-disk-engine-contract)
+and [DMA](DMA.md#paula-request-framing-and-state-ownership)
+
+Commodore documents the possible missing word. A logic-analyzer capture on
+a PAL A500 with a Gotek recorded 7,357 consecutive transfers for a request
+of 7,358, followed by the block interrupt. The capture locates the loss at
+the end. Keith Monahan's analysis of the 8364R7 circuit explains how the
+final count and the earlier words in the FIFO determine the outcome.
+[Hardware Reference Manual, chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#disk-dma-channel-control),
+[physical capture, steps 14–15](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/)
+and [circuit analysis, section 6.3](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=39)
+
+With the corrected native controller, a four-word PAL read of the same
+ordinary ADF header delivered three words when the FIFO was empty and
+four when one word was pending. The disk pointer advanced six and eight
+bytes respectively. [Mounted-drive test](../../../crates/machine_loop/tests/test_floppy_media_dma.rs)
 
 ## 4. Reference Documentation & Evidence
 

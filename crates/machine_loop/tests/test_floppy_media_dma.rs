@@ -62,8 +62,64 @@ fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
 
 fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
     let mut machine = mounted(standard, side, &vec![0; floppy::FORMATTED_DISK_BYTES]);
+    // Keep an earlier word queued at the end of the header and wrap reads.
+    machine.agnus.hpos = 120;
     start_dma(&mut machine, 0x2000, 0x8000 | words, 0x4489);
     machine
+}
+
+#[test]
+fn final_header_word_depends_on_pending_disk_words() {
+    let ready = mounted(
+        VideoStandard::Pal,
+        1,
+        &vec![0; floppy::FORMATTED_DISK_BYTES],
+    );
+    for (phase, pending, expected_pointer) in [(0, 1, 0x2008), (140, 0, 0x2006)] {
+        let mut m = ready.clone();
+        m.agnus.hpos = phase;
+        for address in (0x2000..=0x2008).step_by(2) {
+            m.physical_memory.write_chip_word_debug(address, 0xdead);
+        }
+        start_dma(&mut m, 0x2000, 0x8004, 0x4489);
+        // The final header byte changes from $55 to $29 regardless of DMA admission.
+        let mut saw_final_byte = false;
+        let mut completions = 0;
+        for _ in 0..1_200 {
+            let prior_byte = m.paula.peek_dskbytr() as u8;
+            let prior_words = m.paula.disk.buffered_words();
+            let prior_pointer = m.agnus.dskpt;
+            let block_set = m.paula.intreqr() & 2 != 0;
+            m.step_cck();
+            if prior_byte == 0x55 && m.paula.peek_dskbytr() as u8 == 0x29 {
+                assert!(!saw_final_byte);
+                saw_final_byte = true;
+                assert_eq!(prior_words, pending);
+                assert_eq!(prior_pointer, 0x2006 - 2 * pending as u32);
+                assert_eq!(m.agnus.dskpt, prior_pointer, "no concurrent RAM grant");
+                assert_eq!(
+                    m.paula.disk.buffered_words(),
+                    if pending == 0 { 0 } else { 2 }
+                );
+                assert_eq!(m.paula.intreqr() & 2 != 0, pending == 0);
+            }
+            if !block_set && m.paula.intreqr() & 2 != 0 {
+                completions += 1;
+                assert!(saw_final_byte);
+                assert_eq!(m.agnus.dskpt, expected_pointer);
+                assert!(m.paula.set_intreq(2));
+            }
+        }
+        assert!(saw_final_byte);
+        assert_eq!(completions, 1);
+        assert!(!m.paula.dma_active);
+        assert_eq!(m.agnus.dskpt, expected_pointer);
+        assert_eq!(m.paula.intreqr() & 2, 0);
+        let words = [0x2000, 0x2002, 0x2004, 0x2006, 0x2008]
+            .map(|address| m.physical_memory.read_chip_word_debug(address));
+        let final_word = if pending == 0 { 0xdead } else { 0x5529 };
+        assert_eq!(words, [0x4489, 0x552a, 0xaaa5, final_word, 0xdead]);
+    }
 }
 
 fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
@@ -297,6 +353,8 @@ fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() 
             m.step_cycles(356);
         }
         align_to_index(&mut m, standard);
+        // The sector decoder needs the final word of each selected surface.
+        m.agnus.hpos = 120;
         start_dma(&mut m, 0x2000, 0x8000 | 541, 0x4489);
         let mut sector = vec![0xaa, 0xaa, 0xaa, 0xaa, 0x44, 0x89];
         for (_, word) in complete(&mut m) {

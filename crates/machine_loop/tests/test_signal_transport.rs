@@ -23,16 +23,16 @@ fn disk_request_crosses_dmal_before_the_granted_ram_transfer() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         for start_line in [0, 12, 100] {
             let mut machine = idle(standard);
-            machine.agnus.hpos = 40;
+            machine.agnus.hpos = 150;
             machine.agnus.vpos = start_line;
             machine.agnus.dskpt = 0x2000;
             machine.agnus.dma.write_dmacon(0x8210);
             assert!(machine.paula.set_dmacon(0x8210));
             assert!(machine.paula.set_adkcon(0x8500));
-            assert!(machine.paula.set_dsklen(0x8001));
+            assert!(machine.paula.set_dsklen(0x8002));
             assert!(machine.paula.set_intena(0xc002));
             machine.step_cycles(3);
-            assert!(machine.paula.set_dsklen(0x8001));
+            assert!(machine.paula.set_dsklen(0x8002));
             machine.step_cck();
             disk_word(&mut machine, 0x4489);
             disk_word(&mut machine, 0x5a42);
@@ -47,15 +47,27 @@ fn disk_request_crosses_dmal_before_the_granted_ram_transfer() {
             assert_eq!(machine.agnus.dskpt, 0x2002);
             assert_eq!(machine.physical_memory.read_chip_word_debug(0x2000), 0x5a42);
             assert_eq!(machine.paula.disk.buffered_words(), 0);
-            assert!(!machine.paula.dma_active);
-            assert_eq!(machine.paula.disk.irq_pending & 2, 0);
-            assert_eq!(machine.cpu.state.ipl(), 1);
+            assert!(machine.paula.dma_active);
+            assert_eq!(machine.paula.intreqr() & 2, 0);
+            assert_eq!(machine.cpu.state.ipl(), 0);
             machine.step_cck();
             assert!(machine
                 .agnus
                 .disk_dma_requests
                 .iter()
                 .all(|request| !request));
+            assert_eq!(machine.agnus.dskpt, 0x2002);
+            // The idle connector supplies the last word after the first grant.
+            for _ in 0..112 {
+                machine.step_cck();
+                if !machine.paula.dma_active {
+                    break;
+                }
+            }
+            assert!(!machine.paula.dma_active);
+            assert_eq!(machine.paula.disk.irq_pending & 2, 0);
+            assert_eq!(machine.paula.intreqr() & 2, 2);
+            assert_eq!(machine.cpu.state.ipl(), 1);
             assert_eq!(machine.agnus.dskpt, 0x2002);
         }
     }

@@ -138,6 +138,22 @@ impl Paula {
         }
     }
 
+    fn queue_disk_read_word(&mut self) -> bool {
+        if !self.disk_dma_enabled() || self.disk.sync_wait {
+            return false;
+        }
+        // The saved count includes words still in the FIFO awaiting RAM.
+        let outstanding = usize::from(self.dsklen & MASK_DSKLEN_LENGTH);
+        match outstanding.saturating_sub(self.disk.count) {
+            0 => false,
+            1 if self.disk.count == 0 => {
+                self.count_disk_word();
+                false
+            }
+            _ => self.disk.push(self.disk.data_shift),
+        }
+    }
+
     /// Presents the bus word without consuming it before RAM admission succeeds.
     pub fn disk_dma_word(&self) -> Option<u16> {
         if !self.disk_dma_enabled() || self.is_dsk_write() || self.disk.count == 0 {
@@ -202,12 +218,8 @@ impl Paula {
         }
         if self.disk.word_bits == WORD_BITS {
             self.disk.word_bits = 0;
-            if self.disk_dma_enabled()
-                && !self.disk.sync_wait
-                && self.disk.count < usize::from(self.dsklen & MASK_DSKLEN_LENGTH)
-            {
-                self.disk.push(self.disk.data_shift);
-            }
+            let queued = self.queue_disk_read_word();
+            let _ = queued;
         }
         if matched && self.adkcon & BIT_WORD_SYNC != 0 {
             self.disk.sync_wait = false;

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "agnus"
 status: "draft"
 created: 2026-09-19
-updated: 2026-11-25
+updated: 2026-11-28
 related: ["[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)"]
 tracked_paths:
   - "crates/agnus/src/dma.rs"
@@ -90,7 +90,7 @@ algorithm unverified.
 | User | Eligibility / opportunity | Transfer and advancement | Retention / competing work |
 | --- | --- | --- | --- |
 | Refresh | Periodic four refresh opportunities, independent of software DMA enables. | Agnus supplies DRAM row strobes; no receiving peripheral word. | Highest reserved memory work. Null RGA and refresh strobes differ from data delivery. |
-| Disk | Master and DSKEN enabled; Paula's armed/active count, direction, sync state and word availability permit a request. Reference positions `$07/$09/$0B`. | Agnus addresses Chip RAM; read-from-drive uses Paula's DSKDATR supply and writes RAM, write-to-drive reads RAM into Paula's DSKDAT. Advance the pointer and count on a real transfer. | An unused opportunity is available to another eligible user. Mounted media supplies raw read transitions and records Paula's serialized writes. [Drive operation](Floppy.md#spindle-heads-and-magnetic-recording) |
+| Disk | Master and DSKEN enabled, disk DMA active. A read requests service for queued words even after its input count reaches zero. A write requests words while the count and FIFO space permit. Reference positions `$07/$09/$0B`. | Agnus writes each word from DSKDATR to Chip RAM or fetches a word for DSKDAT. Each actual RAM transfer advances the pointer. Paula counts eligible incoming read words at assembly and write words on admission to its FIFO. | An unused opportunity is available to another eligible user. Mounted media supplies raw read transitions and records Paula's serialized writes. [Drive operation](Floppy.md#spindle-heads-and-magnetic-recording) |
 | Audio 0-3 | Master/channel enables plus the channel's retained data/restart request. Reference positions `$0D/$0F/$11/$13`, one word per channel opportunity. | Agnus chooses active or reload address, reads a word and selects AUDxDAT. Paula captures it and advances its local holding/count/reload state; later sample output is a separate operation. | A pending request survives until its matching transfer or a source-supported cancellation. Enabling alone must not fabricate a supplied word. Request snapshots and active-enable changes follow the channel transitions described in [Audio](Audio.md). |
 | Sprites 0-7 | Master/SPREN plus sprite vertical/control state; two word opportunities per sprite, reference odd positions `$15-$33`. | Agnus selects pointer and POS/CTL or DATA/DATB destination; RAM supplies distinct words; Denise captures selected latches. Pointer/state advance follows each granted word. | Display fetches can preempt a sprite opportunity under the documented display overlap conditions. Whether a missed opportunity is retried follows sprite state, not a motherboard queue invented by the coordinator. |
 | Bitplanes | Master/BPLEN, vertical DIW state, horizontal DDF window, resolution and plane count. | Agnus fetches selected planes, advances their pointers and applies the appropriate odd/even modulo at the line's final block. BPLxDAT captures data in Denise; BPL1DAT's local load/arm sequence and pixel shifting occur later. | Display priority can steal CPU/Copper/Blitter slots, and under overlap can outrank sprites. No return request/grant wire from Denise. The reconstructed shifter and fetch engines retain distinct ownership. |
@@ -171,8 +171,9 @@ per CCK. A CPU grant or a cycle without a request clears the count. BLTPRI
 lets the Blitter keep using eligible cycles without yielding to the CPU, while
 the other DMA priorities still apply. [MemoryBus](MemoryBus.md)
 
-Paula generates the audio and disk requests. When a grant brings a word over
-the shared bus, Paula advances its own count and latch state.
+Paula generates the audio and disk requests. Its disk read count follows
+word assembly, so it can expire before the final RAM grant.
+[Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
 
 Bitplane allocation follows HRM Figures 6-11 and 6-12. Each eight-CCK group
 fetches one word per low-resolution plane or two per high-resolution plane.

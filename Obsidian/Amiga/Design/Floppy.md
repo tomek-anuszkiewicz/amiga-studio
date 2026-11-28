@@ -41,9 +41,10 @@ use the Blitter to help process the encoded data.
 
 For each eligible disk DMA transfer, Paula supplies a ready word and
 [Agnus](Agnus.md) grants a bus opportunity and generates the Chip RAM address.
-After the write, Agnus advances the transfer position. The transfer ends
-when it reaches the configured word count and can raise a completion
-interrupt at that point.
+After the write, Agnus advances the transfer position. Paula signals
+completion when the input count has expired and the read FIFO is empty.
+The final input word can be lost, leaving the last destination untouched.
+[Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
 A matching sync pattern can signal the CPU separately. If synchronization
 is enabled, the match can also determine when read DMA starts. When writing
 a track, Agnus fetches raw encoded words from Chip RAM and Paula sends them

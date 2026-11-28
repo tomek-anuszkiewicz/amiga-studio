@@ -4,11 +4,11 @@
 use config::{custom_reg, A500Config, VideoStandard};
 use machine_loop::{A500Machine, A500State};
 
-fn active(standard: VideoStandard, length: u16, control: u16) -> A500Machine {
+fn active(standard: VideoStandard, hpos: u16, length: u16, control: u16) -> A500Machine {
     let mut machine = A500Machine::new(A500Config::bare_512k(standard));
     machine.cpu.state.set_stopped(true);
     machine.agnus.vpos = 100;
-    machine.agnus.hpos = 40;
+    machine.agnus.hpos = hpos;
     machine.agnus.dskpt = 0x2000;
     assert!(machine.memory_bus().write_custom_word(
         custom_reg::agnus::REGISTER_DMACON,
@@ -35,7 +35,8 @@ fn bits(machine: &mut A500Machine, value: u16, count: u8) {
 #[test]
 fn read_dma_resumes_partial_input_and_transfers_distinct_fifo_words_once() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
-        let mut machine = active(standard, 0x8003, 0x0500);
+        // Leave the second word waiting for RAM when the third assembles.
+        let mut machine = active(standard, 150, 0x8003, 0x0500);
         bits(&mut machine, 0x4489, 16);
         bits(&mut machine, 0x5a42 >> 11, 5);
         assert_eq!(machine.agnus.dskpt, 0x2000);
@@ -72,7 +73,7 @@ fn read_dma_resumes_partial_input_and_transfers_distinct_fifo_words_once() {
 #[test]
 fn write_dma_fetches_ram_into_paula_and_serializes_all_buffered_words() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
-        let mut machine = active(standard, 0xc003, 0x0100);
+        let mut machine = active(standard, 40, 0xc003, 0x0100);
         let words = [0x8001u16, 0x5a42, 0xffff];
         for (index, word) in words.into_iter().enumerate() {
             machine

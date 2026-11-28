@@ -39,7 +39,7 @@ fn read_requests_use_the_last_available_disk_slots() {
 }
 
 #[test]
-fn read_fifo_resynchronizes_and_counts_only_selected_dma_words() {
+fn read_fifo_resynchronizes_and_counts_incoming_words_before_ram_service() {
     for (control, clocks) in [(0x0500, 7), (0x0400, 14)] {
         let mut paula = arm(0x8004, control);
         paula
@@ -57,13 +57,13 @@ fn read_fifo_resynchronizes_and_counts_only_selected_dma_words() {
         send_bits(&mut paula, 0x4489, 16, clocks);
         assert_eq!(paula.disk.buffered_words(), 2);
         assert_eq!(paula.interrupts.intreq & 0x1000, 0x1000);
-        assert_eq!(paula.dsklen, 0x8004);
+        assert_read_count(&paula, 2);
         assert_eq!(paula.disk_activity.sequences, [0; 4]);
-        check_read_transfer(&mut paula, 0x5a42, 3, 1);
+        check_read_transfer(&mut paula, 0x5a42, 2, 1);
         send_bits(&mut paula, 0xa55a, 16, clocks);
         send_bits(&mut paula, 0xffff, 16, clocks);
         assert_eq!(paula.disk.buffered_words(), 3);
-        assert_eq!(paula.dsklen, 0x8003);
+        assert_read_count(&paula, 0);
         assert_eq!(paula.disk_activity.sequences, [1, 0, 1, 0]);
         assert_eq!(paula.peek_dskbytr(), 0xc0ff);
         assert_eq!(paula.read_dskbytr(), 0xc0ff);
@@ -72,8 +72,8 @@ fn read_fifo_resynchronizes_and_counts_only_selected_dma_words() {
         assert_eq!(paula.disk_activity.sequences, [2, 0, 2, 0]);
         paula.strobe_sync(0x03c);
         assert_eq!(paula.sync.dmal_frame & 0xff, 0xa8);
-        for (word, remaining, events) in [(0x4489, 2, 3), (0xa55a, 1, 4), (0xffff, 0, 5)] {
-            check_read_transfer(&mut paula, word, remaining, events);
+        for (word, events) in [(0x4489, 3), (0xa55a, 4), (0xffff, 5)] {
+            check_read_transfer(&mut paula, word, 0, events);
         }
         assert_eq!(paula.disk_dma_word(), None);
         assert_eq!(paula.take_disk_dma_word(), None);
@@ -85,7 +85,14 @@ fn read_fifo_resynchronizes_and_counts_only_selected_dma_words() {
     }
 }
 
-fn check_read_transfer(paula: &mut Paula, word: u16, remaining: u16, events: u64) {
+fn assert_read_count(paula: &Paula, input_words: usize) {
+    assert_eq!(
+        usize::from(paula.dsklen & 0x3fff),
+        input_words + paula.disk.buffered_words()
+    );
+}
+
+fn check_read_transfer(paula: &mut Paula, word: u16, remaining: usize, events: u64) {
     let before = (paula.disk.buffered_words(), paula.dsklen, paula.dskdat);
     let activity = paula.disk_activity.sequences;
     assert_eq!(paula.disk_dma_word(), Some(word));
@@ -97,12 +104,93 @@ fn check_read_transfer(paula: &mut Paula, word: u16, remaining: u16, events: u64
     assert_eq!(paula.disk_activity.sequences, activity);
     assert_eq!(paula.take_disk_dma_word(), Some(word));
     assert_eq!(paula.disk_activity.sequences, [events, 0, events, 0]);
-    assert_eq!(paula.dsklen & 0x3fff, remaining);
+    assert_read_count(paula, remaining);
+}
+
+#[test]
+fn empty_fifo_omits_the_final_word_and_completes_at_assembly() {
+    for length in [1, 4] {
+        let mut paula = arm(0x8000 | length, 0x0500);
+        paula
+            .disk_activity
+            .set_recipients([true, false, false, false]);
+        send_bits(&mut paula, 0x4489, 16, 7);
+        for word in [0x9357, 0x2468, 0x5aa5]
+            .into_iter()
+            .take(usize::from(length - 1))
+        {
+            send_bits(&mut paula, word, 16, 7);
+            assert_eq!(paula.take_disk_dma_word(), Some(word));
+        }
+        send_bits(&mut paula, 0x3cc3 >> 1, 15, 7);
+        assert_read_count(&paula, 1);
+        assert_eq!(paula.disk.buffered_words(), 0);
+        assert_eq!(paula.intreqr() & 2, 0);
+        send_bits(&mut paula, 1, 1, 7);
+        assert_eq!(paula.intreqr() & 2, 2);
+        assert_read_count(&paula, 0);
+        assert!(!paula.dma_active);
+        assert!(paula.set_intreq(2));
+        send_bits(&mut paula, 0x8bb8, 16, 7);
+        paula.strobe_sync(0x03c);
+        assert_eq!(paula.sync.dmal_frame & 0xff, 0);
+        assert_eq!(paula.disk_dma_word(), None);
+        assert_eq!(paula.take_disk_dma_word(), None);
+        assert_eq!(paula.disk.buffered_words(), 0);
+        assert_eq!(
+            paula.disk_activity.sequences,
+            [u64::from(length - 1), 0, 0, 0]
+        );
+        assert_eq!(paula.intreqr() & 2, 0);
+    }
+}
+
+#[test]
+fn pending_read_words_drain_in_order_after_final_assembly() {
+    let mut paula = arm(0x8004, 0x0500);
+    send_bits(&mut paula, 0x4489, 16, 7);
+    for word in [0x9357, 0x2468] {
+        send_bits(&mut paula, word, 16, 7);
+        assert_eq!(paula.take_disk_dma_word(), Some(word));
+    }
+    send_bits(&mut paula, 0x5aa5, 16, 7);
+    assert_eq!(paula.disk.buffered_words(), 1);
+    assert_read_count(&paula, 1);
+    send_bits(&mut paula, 0x3cc3, 16, 7);
+    assert_read_count(&paula, 0);
+    send_bits(&mut paula, 0x8bb8, 16, 7);
+    assert_eq!(paula.peek_dskbytr() as u8, 0xb8);
+    assert_eq!(paula.disk.buffered_words(), 2);
+    paula.strobe_sync(0x03c);
+    assert_eq!(paula.sync.dmal_frame & 0xff, 0xa0);
+    assert_eq!(paula.disk_dma_word(), Some(0x5aa5));
+    assert_eq!(paula.disk_dma_word(), Some(0x5aa5));
+    assert_eq!(paula.take_disk_dma_word(), Some(0x5aa5));
+    paula.step_cck();
+    assert!(paula.dma_active);
+    assert_eq!(paula.intreqr() & 2, 0);
+    assert_eq!(paula.take_disk_dma_word(), Some(0x3cc3));
+    paula.step_cck();
+    assert!(!paula.dma_active);
+    assert_eq!(paula.intreqr() & 2, 2);
+    assert!(paula.set_intreq(2));
+    send_bits(&mut paula, 0xa55a, 16, 7);
+    paula.strobe_sync(0x03c);
+    assert_eq!(paula.sync.dmal_frame & 0xff, 0);
+    assert_eq!(paula.intreqr() & 2, 0);
+    for _ in 0..2 {
+        assert!(paula.set_dsklen(0x8004));
+        paula.step_cck();
+    }
+    assert!(paula.dma_active);
+    assert_eq!(paula.disk.buffered_words(), 0);
+    assert_eq!(paula.disk_dma_word(), None);
+    assert_read_count(&paula, 4);
 }
 
 #[test]
 fn byte_sync_skips_leading_zeroes_and_word_match_does_not_need_wordsync() {
-    let mut paula = arm(0x8001, 0x0200);
+    let mut paula = arm(0x8002, 0x0200);
     send_bits(&mut paula, 0, 5, 14);
     send_bits(&mut paula, 0xa5, 8, 14);
     send_bits(&mut paula, 0, 3, 14);
@@ -120,7 +208,7 @@ fn byte_sync_skips_leading_zeroes_and_word_match_does_not_need_wordsync() {
 
 #[test]
 fn wordsync_detects_a_second_match_between_software_word_boundaries() {
-    let mut paula = arm(0x8001, 0x0500);
+    let mut paula = arm(0x8002, 0x0500);
     // $448912345678 contains another $4489 ending seven bits after the first.
     // The following sixteen bits are $1A2B, not the software-framed $1234.
     for word in [0x4489, 0x1234, 0x5678] {
