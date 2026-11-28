@@ -3,9 +3,10 @@
 //! Unit tests for DebuggerSession save state and quicksave features
 
 use config::{A500Config, A500Preset, VideoStandard};
-use debugger::launch::{mount, mount_with_name, ADF_BYTES};
+use debugger::launch::{mount, mount_with_name};
 use debugger::{DebuggerSession, MediaSources, SaveStateError, SourceImage};
 use machine_loop::floppy::FloppyDisk;
+use machine_loop::floppy::FORMATTED_DISK_BYTES;
 
 #[test]
 fn test_debugger_session_save_and_load() {
@@ -130,9 +131,9 @@ fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
         .floppy
         .set_connections([true, true, false, true])
         .unwrap();
-    let first = vec![0x31; ADF_BYTES];
-    let second = vec![0x72; ADF_BYTES];
-    let updated_first = vec![0x19; ADF_BYTES];
+    let first = vec![0x31; FORMATTED_DISK_BYTES];
+    let second = vec![0x72; FORMATTED_DISK_BYTES];
+    let updated_first = vec![0x19; FORMATTED_DISK_BYTES];
     let first_path = "Games/SuperFrog 1.adf";
     let second_path = "Games/SuperFrog 2.adf";
     let copy_path = "Backup/SuperFrog 1.adf";
@@ -183,14 +184,14 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         .floppy
         .set_connections([true, true, false, true])
         .unwrap();
-    let first = vec![0x31; ADF_BYTES];
-    let second = vec![0x72; ADF_BYTES];
+    let first = vec![0x31; FORMATTED_DISK_BYTES];
+    let second = vec![0x72; FORMATTED_DISK_BYTES];
     let second_path = "Games/SuperFrog 2.adf";
     mount_with_name(&mut session, 0, Some(&first), Some("Games/SuperFrog 1.adf")).unwrap();
     mount_with_name(&mut session, 1, Some(&second), Some(second_path)).unwrap();
     let json = session.save_state_to_json().unwrap();
 
-    let wrong_disk = vec![0x19; ADF_BYTES];
+    let wrong_disk = vec![0x19; FORMATTED_DISK_BYTES];
     mount(&mut session, 1, Some(&wrong_disk)).unwrap();
     mount_with_name(
         &mut session,
@@ -211,7 +212,7 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
     let mut malformed = previous_sources.clone();
     malformed.disks[1] = Some(SourceImage {
         name: Some(second_path.into()),
-        bytes: vec![0; ADF_BYTES - 1],
+        bytes: vec![0; FORMATTED_DISK_BYTES - 1],
     });
     let error = session
         .load_state_from_json_with_sources(&json, malformed)
@@ -240,8 +241,8 @@ fn debugger_json_restore_uses_anonymous_bytes_only_from_the_saved_drive() {
         .floppy
         .set_connections([true, true, false, false])
         .unwrap();
-    let original = vec![0x31; ADF_BYTES];
-    let current = vec![0x72; ADF_BYTES];
+    let original = vec![0x31; FORMATTED_DISK_BYTES];
+    let current = vec![0x72; FORMATTED_DISK_BYTES];
     mount(&mut session, 0, Some(&original)).unwrap();
     session.machine.step_cycles(120);
     let saved = session.save_state();

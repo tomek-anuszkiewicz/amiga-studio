@@ -74,9 +74,6 @@ pub fn reconcile_ports(session: &mut DebuggerSession, kinds: [DeviceKind; 2]) {
     }
 }
 
-/// Byte length of the standard double-density ADF accepted by the machine.
-pub const ADF_BYTES: usize = machine_loop::floppy::FORMATTED_DISK_BYTES;
-
 /// Validated tracks and the corresponding source for subsequent player saves.
 #[derive(Debug)]
 pub struct PreparedDisk {
