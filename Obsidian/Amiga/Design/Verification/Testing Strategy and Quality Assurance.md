@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-27
+updated: 2026-11-28
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -33,7 +33,11 @@ preflight quality checks, Clippy and the production browser build, ordinary
 workspace tests with coverage, the standard harness, every registered Python
 suite and the Mixed Scene FPS group in that order. `commit --plan` shows the same commands without running them.
 A missing suite directory or an empty standard harness selection fails selection.
-The milestone profile runs the workspace public function scan and full SingleStep.
+The milestone profile starts with the workspace scan for potentially unused
+public Rust functions. If the scan passes, it runs the full SingleStep CPU tests.
+On Windows, it then runs Workbench, X-Copy DOSCOPY with Verify, and Vigilante
+in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
+lists the required media and the approved Vigilante reference.
 The engineer can also request the full vectors for diagnosis or run benchmarks as explicit
 measurements. Commit, publication and plan closure are separate operations.
 The whole-machine capture comparator is unavailable to either profile.
