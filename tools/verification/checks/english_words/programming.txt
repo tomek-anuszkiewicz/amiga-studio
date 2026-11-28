@@ -537,3 +537,7 @@ prereleases
 releaselevel
 semver
 shlex
+concat
+dedup
+divmod
+rebases

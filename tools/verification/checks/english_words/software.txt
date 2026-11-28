@@ -538,7 +538,6 @@ quantizes
 queryable
 quicksave
 quicksaves
-racecar
 rad
 rasterization
 rasterizing
@@ -587,7 +586,6 @@ rowspan
 rpc
 rpm
 rtc
-rulez
 runtime
 runtimes
 rustflags
@@ -743,7 +741,6 @@ validator
 validators
 vc
 venv
-versioned
 vertb
 vflg
 vhposr
@@ -846,3 +843,13 @@ backlinks
 uninspected
 unprovisioned
 zlib
+adfs
+amitools
+deinterlacing
+doscopy
+ndos
+uae
+unformatted
+winapi
+xcopy
+xdftool

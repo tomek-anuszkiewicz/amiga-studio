@@ -86,3 +86,5 @@ sci
 rdev
 culligan
 ngsl
+gotek
+monahan

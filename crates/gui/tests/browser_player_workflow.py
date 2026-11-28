@@ -1052,7 +1052,7 @@ def check_archive_imports(browser, url, output):
 
 
 def encode_sector_zero(payload):
-    """Prepare a checksummed AmigaDOS sector independently of the emulator."""
+    """Encode an AmigaDOS sector with an independently computed checksum."""
     mask = 0x55555555
 
     def halves(value):
@@ -1074,7 +1074,7 @@ def encode_sector_zero(payload):
 
 
 def disk_recording_rom(payload=None):
-    """Read sectors in a loop, or write once and read it back regardless of DSKPROT."""
+    """Loop over reads, or attempt one write regardless of protection and read back."""
     rom = bytearray(256 * 1024)
     rom[:8] = pack(">II", 0x7F000, 0xFC0100)
     program = BytesIO()
