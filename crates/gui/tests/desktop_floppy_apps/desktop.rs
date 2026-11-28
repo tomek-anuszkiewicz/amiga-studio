@@ -87,7 +87,12 @@ impl Desktop {
         let context = egui::Context::default();
         let mut creation = eframe::CreationContext::_new_kittest(context);
         creation.storage = Some(&profile);
-        let app = EmulatorApp::new(&creation);
+        let mut kickstart =
+            (phase != Phase::ColdBoot).then(|| case.directory.join("kickstart.rom"));
+        let app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+            assert!(kickstart.is_some(), "Unexpected open-file dialog");
+            kickstart.take()
+        });
         let harness = Harness::builder()
             .with_size(egui::vec2(1366.0, 900.0))
             .renderer(common::TextureUploads)
@@ -113,9 +118,6 @@ impl Desktop {
             common::select_library(&mut self.harness, &library);
             self.frontend_button("Configurations");
             common::settle_harness(&mut self.harness);
-            self.harness
-                .state_mut()
-                .set_next_kickstart_picker_result(case.directory.join("kickstart.rom"));
             self.frontend_button("Add Kickstart");
             self.wait_desktop("Kickstart import", |app| {
                 app.file_history.rom_picker_directory() == Some(case.directory.as_path())

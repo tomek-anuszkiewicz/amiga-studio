@@ -109,6 +109,8 @@ pub struct EmulatorApp {
     pub(crate) game_fps: Option<Box<crate::game_fps::GameFps>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub file_history: crate::file_actions::FileHistory,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) native_file_picker: crate::file_actions::NativeFilePicker,
     #[cfg(target_arch = "wasm32")]
     pub(crate) browser_file_task: Option<crate::file_actions::BrowserFileTask>,
 
@@ -176,6 +178,8 @@ impl Default for EmulatorApp {
             game_fps: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_history: crate::file_actions::FileHistory::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            native_file_picker: crate::file_actions::NativeFilePicker::default(),
             #[cfg(target_arch = "wasm32")]
             browser_file_task: None,
             theme: AppTheme::Dark,
@@ -223,9 +227,32 @@ impl EmulatorApp {
         });
     }
 
-    /// Initializes a new EmulatorApp instance with headless session
+    /// Initializes the application from the host creation context.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut app = Self::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Self::with_native_file_picker(cc, rfd::FileDialog::pick_file)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self::initialize(Self::default(), cc)
+        }
+    }
+
+    /// Uses the host's open-file dialog callback for the application's file actions.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_native_file_picker(
+        cc: &eframe::CreationContext<'_>,
+        pick_file: impl FnMut(rfd::FileDialog) -> Option<std::path::PathBuf> + Send + Sync + 'static,
+    ) -> Self {
+        let app = Self {
+            native_file_picker: crate::file_actions::NativeFilePicker(Box::new(pick_file)),
+            ..Self::default()
+        };
+        Self::initialize(app, cc)
+    }
+
+    fn initialize(mut app: Self, cc: &eframe::CreationContext<'_>) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         {
             app.host.native_gamepads = true;

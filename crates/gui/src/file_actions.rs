@@ -29,6 +29,25 @@ pub(crate) enum NativeDialog {
     Save,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct NativeFilePicker(
+    pub(crate) Box<dyn FnMut(rfd::FileDialog) -> Option<std::path::PathBuf> + Send + Sync>,
+);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for NativeFilePicker {
+    fn default() -> Self {
+        Self(Box::new(rfd::FileDialog::pick_file))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Debug for NativeFilePicker {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.debug_struct("NativeFilePicker").finish_non_exhaustive()
+    }
+}
+
 impl FileAction {
     fn title(self) -> &'static str {
         match self {
@@ -406,12 +425,6 @@ impl EmulatorApp {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl EmulatorApp {
-    /// Supplies the next Windows Add Kickstart picker result in a headless test.
-    #[cfg(all(windows, feature = "desktop-app-tests"))]
-    pub fn set_next_kickstart_picker_result(&mut self, path: std::path::PathBuf) {
-        self.player.kickstart_picker_result = Some(path);
-    }
-
     pub(crate) fn open_file_dialog(&mut self, action: FileAction) {
         self.player.captured = false;
         self.host.keyboard_pending.clear();
@@ -439,14 +452,7 @@ impl EmulatorApp {
                 .set_title(action.title())
                 .add_filter("Supported files", action.extensions()),
         };
-        let selected = None;
-        #[cfg(all(windows, feature = "desktop-app-tests"))]
-        let selected = if matches!(action, FileAction::AddKickstart) {
-            self.player.kickstart_picker_result.take()
-        } else {
-            selected
-        };
-        if let Some(path) = selected.or_else(|| dialog.pick_file()) {
+        if let Some(path) = (self.native_file_picker.0)(dialog) {
             match action {
                 FileAction::State => self.load_state_file(&path),
                 FileAction::AddKickstart => {

@@ -70,8 +70,6 @@ pub struct PlayerState {
     pub catalog: ConfigurationCatalog,
     pub editor: Option<crate::configuration_edit::ConfigurationEdit>,
     pub(crate) settings_dirty: bool,
-    #[cfg(all(windows, feature = "desktop-app-tests"))]
-    pub(crate) kickstart_picker_result: Option<std::path::PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     pub restore_kickstart: Option<debugger::SourceImage>,
     pub(crate) kickstarts: Vec<crate::kickstarts::Entry>,
