@@ -14,7 +14,7 @@ use debugger::{
     launch::{DeviceKind, MachineSetup},
     DebuggerSession,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -36,28 +36,56 @@ const WRITE_DIRECTION: u16 = 0x4000;
 const COUNT_MASK: u16 = 0x3fff;
 const DISK_BLOCK_IRQ: u16 = 0x0002;
 
-const CAPTURES: [(&str, usize); 8] = [
-    ("firmware-chip.bin", RAM_BYTES),
-    ("firmware-slow.bin", RAM_BYTES),
-    ("game-chip.bin", RAM_BYTES),
-    ("game-slow.bin", RAM_BYTES),
-    ("title-chip.bin", RAM_BYTES),
-    ("title-slow.bin", RAM_BYTES),
-    ("title.rgb", WIDTH * HEIGHT * 3),
-    ("dma.bin", 0),
-];
+const FIRMWARE_RAM: [&str; 2] = ["firmware-chip.bin", "firmware-slow.bin"];
+const GAME_RAM: [&str; 2] = ["game-chip.bin", "game-slow.bin"];
+const TITLE_RAM: [&str; 2] = ["title-chip.bin", "title-slow.bin"];
+const TITLE_FRAME: &str = "title.rgb";
+const DMA_CAPTURE: &str = "dma.bin";
 
 #[derive(Deserialize)]
 struct Reference {
     title_fields_after_read: u32,
-    files: BTreeMap<String, ReferenceFile>,
+    files: BTreeMap<String, CaptureDigest>,
 }
 
-#[derive(Deserialize)]
-struct ReferenceFile {
+impl Reference {
+    fn digest(&self, name: &str) -> &CaptureDigest {
+        let digest = self
+            .files
+            .get(name)
+            .unwrap_or_else(|| panic!("Reference fixture entry missing: {name}"));
+        assert!(
+            digest.sha256.len() == 64
+                && digest
+                    .sha256
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+            "Reference fixture {name}: invalid SHA-256"
+        );
+        digest
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct CaptureDigest {
     bytes: usize,
     sha256: String,
 }
+
+impl CaptureDigest {
+    fn from_bytes(bytes: &[u8]) -> Self {
+        Self::from_hash(bytes.len(), &Sha256::digest(bytes))
+    }
+
+    fn from_hash(bytes: usize, hash: &[u8]) -> Self {
+        Self {
+            bytes,
+            sha256: hash.iter().map(|byte| format!("{byte:02x}")).collect(),
+        }
+    }
+}
+
+type CaptureDigests = BTreeMap<&'static str, CaptureDigest>;
 
 fn repository() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -93,12 +121,16 @@ fn prepare(input_root: &Path, dir: &Path) {
     );
 }
 
-fn snapshot_ram(session: &DebuggerSession, dir: &Path, checkpoint: &str) {
+fn record_ram_digests(
+    session: &DebuggerSession,
+    digests: &mut CaptureDigests,
+    [chip_name, slow_name]: [&'static str; 2],
+) {
     let (chip, slow, _, _) = session.machine.physical_memory.storage();
     let slow = slow.as_deref().expect("Missing slow RAM");
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
-    fs::write(dir.join(format!("{checkpoint}-chip.bin")), chip).unwrap();
-    fs::write(dir.join(format!("{checkpoint}-slow.bin")), slow).unwrap();
+    digests.insert(chip_name, CaptureDigest::from_bytes(chip));
+    digests.insert(slow_name, CaptureDigest::from_bytes(slow));
 }
 
 fn frame_rgb(session: &DebuggerSession) -> Vec<u8> {
@@ -116,21 +148,24 @@ fn frame_rgb(session: &DebuggerSession) -> Vec<u8> {
     rgb
 }
 
-fn words(bytes: &[u8]) -> (u16, u32, u16) {
-    (
-        u16::from_be_bytes(bytes[0..2].try_into().unwrap()),
-        u32::from_be_bytes(bytes[2..6].try_into().unwrap()),
-        u16::from_be_bytes(bytes[6..8].try_into().unwrap()),
-    )
+enum Read {
+    Other,
+    Checkpoint {
+        name: &'static str,
+        ram: [&'static str; 2],
+        expected_count: usize,
+        writes: Vec<(u32, u16)>,
+    },
 }
 
-struct Read {
-    first_write: usize,
-    checkpoint: Option<&'static str>,
-}
-
-fn capture(session: &mut DebuggerSession, dir: &Path, title_fields_after_read: u32) {
-    let mut dma = Vec::new();
+fn capture(
+    session: &mut DebuggerSession,
+    dir: &Path,
+    title_fields_after_read: u32,
+) -> CaptureDigests {
+    let mut digests = CaptureDigests::new();
+    let mut dma = Sha256::new();
+    let mut dma_writes = 0;
     let mut active = None::<Read>;
     let mut read_number = 0u16;
     let mut game_end = None;
@@ -175,9 +210,15 @@ fn capture(session: &mut DebuggerSession, dir: &Path, title_fields_after_read: u
                     "Ambiguous DMA write at CCK {} to ${address:06X}. FIFO ${value:04X}, RAM ${actual:04X}.",
                     machine.cck
                 );
-                dma.extend_from_slice(&read_number.to_be_bytes());
-                dma.extend_from_slice(&address.to_be_bytes());
-                dma.extend_from_slice(&value.to_be_bytes());
+                let mut record = [0; WRITE_BYTES];
+                record[..2].copy_from_slice(&read_number.to_be_bytes());
+                record[2..6].copy_from_slice(&address.to_be_bytes());
+                record[6..].copy_from_slice(&value.to_be_bytes());
+                dma.update(record);
+                dma_writes += 1;
+                if let Some(Read::Checkpoint { writes, .. }) = &mut active {
+                    writes.push((address, value));
+                }
             }
         }
 
@@ -192,29 +233,28 @@ fn capture(session: &mut DebuggerSession, dir: &Path, title_fields_after_read: u
                 0,
                 "Read {read_number} ended without DSKBLK"
             );
-            if let Some(checkpoint) = read.checkpoint {
-                let block = &dma[read.first_write..];
-                let expected_count = if checkpoint == "firmware" { 7357 } else { 6004 };
-                assert_eq!(
-                    block.len() / WRITE_BYTES,
-                    expected_count,
-                    "{checkpoint} write count"
-                );
-                for entry in block.chunks_exact(WRITE_BYTES) {
-                    let (_, address, value) = words(entry);
+            if let Read::Checkpoint {
+                name,
+                ram,
+                expected_count,
+                writes,
+            } = read
+            {
+                assert_eq!(writes.len(), expected_count, "{name} write count");
+                for (address, value) in writes {
                     let actual = machine.physical_memory.read_chip_word_debug(address);
-                    assert_eq!(actual, value, "{checkpoint} completion RAM ${address:06X}");
+                    assert_eq!(actual, value, "{name} completion RAM ${address:06X}");
                 }
                 println!(
-                    "{checkpoint} DMA completed at CCK {} after {expected_count} writes",
+                    "{name} DMA completed at CCK {} after {expected_count} writes",
                     machine.cck
                 );
-                if checkpoint == "firmware" {
+                if name == "firmware" {
                     firmware_seen = true;
                 } else {
                     game_end = Some((machine.denise.frame_builder.frame_number, machine.cck));
                 }
-                snapshot_ram(session, dir, checkpoint);
+                record_ram_digests(session, &mut digests, ram);
             }
         }
 
@@ -247,13 +287,18 @@ fn capture(session: &mut DebuggerSession, dir: &Path, title_fields_after_read: u
                 machine.agnus.dskpt,
                 drive.selected,
             ) {
-                (0xFEA22E, 0x9CBE, 0, 0x2064, true) => Some("firmware"),
-                (0x0006F8, 0x9774, 78, 0x2110, true) => Some("game"),
+                (0xFEA22E, 0x9CBE, 0, 0x2064, true) => Some(("firmware", FIRMWARE_RAM, 7357)),
+                (0x0006F8, 0x9774, 78, 0x2110, true) => Some(("game", GAME_RAM, 6004)),
                 _ => None,
             };
-            active = Some(Read {
-                first_write: dma.len(),
-                checkpoint,
+            active = Some(match checkpoint {
+                Some((name, ram, expected_count)) => Read::Checkpoint {
+                    name,
+                    ram,
+                    expected_count,
+                    writes: Vec::with_capacity(expected_count),
+                },
+                None => Read::Other,
             });
         }
 
@@ -264,15 +309,23 @@ fn capture(session: &mut DebuggerSession, dir: &Path, title_fields_after_read: u
                 if field >= end_field + u64::from(title_fields_after_read) {
                     let instruction = machine.cpu.state.instruction_pc();
                     assert!(
-                        firmware_seen && (0x7070..=0x708A).contains(&instruction)
+                        firmware_seen
+                            && (0x7070..=0x708A).contains(&instruction)
                             && !machine.floppy.drives[0].selected,
                         "Vigilante did not reach its title wait at field {field}, PC ${instruction:06X}"
                     );
-                    println!("Title field {field}, PC ${instruction:06X}, CCK {} (+{} after DMA completion)", machine.cck, machine.cck - end_cck);
-                    snapshot_ram(session, dir, "title");
-                    fs::write(dir.join("title.rgb"), frame_rgb(session)).unwrap();
-                    fs::write(dir.join("dma.bin"), dma).unwrap();
-                    return;
+                    println!(
+                        "Title field {field}, PC ${instruction:06X}, CCK {} (+{} after DMA completion)",
+                        machine.cck,
+                        machine.cck - end_cck
+                    );
+                    record_ram_digests(session, &mut digests, TITLE_RAM);
+                    digests.insert(
+                        DMA_CAPTURE,
+                        CaptureDigest::from_hash(dma_writes * WRITE_BYTES, &dma.finalize()),
+                    );
+                    fs::write(dir.join(TITLE_FRAME), frame_rgb(session)).unwrap();
+                    return digests;
                 }
             }
         }
@@ -281,11 +334,12 @@ fn capture(session: &mut DebuggerSession, dir: &Path, title_fields_after_read: u
     fs::write(dir.join("last-field.rgb"), frame_rgb(session)).unwrap();
     panic!(
         "Title checkpoint not reached. CCK {}, PC ${:06X}, {read_number} disk reads started. See last-field.rgb.",
-        machine.cck, machine.cpu.state.instruction_pc()
+        machine.cck,
+        machine.cpu.state.instruction_pc()
     );
 }
 
-fn run(input_root: &Path, title_fields_after_read: u32) -> PathBuf {
+fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDigests) {
     let started = Instant::now();
     let dir = evidence_directory().keep();
     println!("[INFO] Vigilante evidence directory: {}", dir.display());
@@ -311,7 +365,12 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> PathBuf {
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     assert!(chip.iter().chain(slow).all(|&byte| byte == 0));
     assert_eq!(machine.floppy.drives[0].tracks_match_adf(&disk), Some(true));
-    capture(&mut session, &dir, title_fields_after_read);
+    let digests = capture(&mut session, &dir, title_fields_after_read);
+    fs::write(
+        dir.join("digests.json"),
+        serde_json::to_vec_pretty(&digests).unwrap(),
+    )
+    .unwrap();
     let drive = &session.machine.floppy.drives[0];
     assert!(drive.write_protected);
     assert_eq!(drive.tracks_match_adf(&disk), Some(true));
@@ -331,7 +390,12 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> PathBuf {
         "[INFO] EXT-06 native cold boot elapsed {:.2?}",
         started.elapsed()
     );
-    dir
+    (dir, digests)
+}
+
+fn compare_digest(name: &str, expected: &CaptureDigest, actual: &CaptureDigest) {
+    assert_eq!(actual.bytes, expected.bytes, "{name}: byte length");
+    assert_eq!(actual.sha256, expected.sha256, "{name}: SHA-256 mismatch");
 }
 
 fn compare_bytes(name: &str, expected: &[u8], actual: &[u8]) {
@@ -343,14 +407,7 @@ fn compare_bytes(name: &str, expected: &[u8], actual: &[u8]) {
     else {
         return;
     };
-    if name == "dma.bin" {
-        let record = offset / WRITE_BYTES;
-        let range = record * WRITE_BYTES..(record + 1) * WRITE_BYTES;
-        let (want_block, want_address, want_value) = words(&expected[range.clone()]);
-        let (got_block, got_address, got_value) = words(&actual[range]);
-        panic!("DMA record {record}: expected read {want_block}, ${want_address:06X} = ${want_value:04X}. Got read {got_block}, ${got_address:06X} = ${got_value:04X}.");
-    }
-    if name == "title.rgb" {
+    if name == TITLE_FRAME {
         let pixel = offset / 3;
         let range = pixel * 3..(pixel + 1) * 3;
         panic!(
@@ -361,13 +418,8 @@ fn compare_bytes(name: &str, expected: &[u8], actual: &[u8]) {
             &actual[range]
         );
     }
-    let address = if name.ends_with("-slow.bin") {
-        0xC00000 + offset
-    } else {
-        offset
-    };
     panic!(
-        "{name} at ${address:06X}: expected ${:02X}, got ${:02X}",
+        "{name} at ${offset:06X}: expected ${:02X}, got ${:02X}",
         expected[offset], actual[offset]
     );
 }
@@ -392,45 +444,45 @@ fn vigilante() {
         (1..=50).contains(&reference.title_fields_after_read),
         "Invalid reference title field offset"
     );
-    let files: Vec<_> = CAPTURES
-        .iter()
-        .map(|&(name, length)| {
-            let entry = reference
-                .files
-                .get(name)
-                .unwrap_or_else(|| panic!("Reference fixture entry missing: {name}"));
-            let path = baseline.join(name);
-            let bytes = fs::read(&path)
-                .unwrap_or_else(|error| panic!("Reference fixture {}: {error}", path.display()));
-            assert_eq!(
-                bytes.len(),
-                entry.bytes,
-                "Reference fixture {name}: manifest length"
-            );
-            if name == "dma.bin" {
-                assert!(
-                    !bytes.is_empty() && bytes.len().is_multiple_of(WRITE_BYTES),
-                    "Reference fixture {name}: incomplete DMA records"
-                );
-            } else {
-                assert_eq!(
-                    bytes.len(),
-                    length,
-                    "Reference fixture {name}: capture length"
-                );
-            }
-            let digest: String = Sha256::digest(&bytes)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
-            assert_eq!(digest, entry.sha256, "Reference fixture {name}: SHA-256");
-            (name, bytes)
-        })
-        .collect();
-    let output = run(repository(), reference.title_fields_after_read);
-    for (name, expected) in files {
-        compare_bytes(name, &expected, &fs::read(output.join(name)).unwrap());
+    let mut expected = BTreeMap::new();
+    for name in [FIRMWARE_RAM, GAME_RAM, TITLE_RAM].into_iter().flatten() {
+        let digest = reference.digest(name);
+        assert_eq!(
+            digest.bytes, RAM_BYTES,
+            "Reference fixture {name}: capture length"
+        );
+        expected.insert(name, digest);
     }
+    let dma = reference.digest(DMA_CAPTURE);
+    assert!(
+        dma.bytes > 0 && dma.bytes.is_multiple_of(WRITE_BYTES),
+        "Reference fixture {DMA_CAPTURE}: incomplete DMA records"
+    );
+    expected.insert(DMA_CAPTURE, dma);
+
+    let frame_path = baseline.join(TITLE_FRAME);
+    let frame = fs::read(&frame_path)
+        .unwrap_or_else(|error| panic!("Reference fixture {}: {error}", frame_path.display()));
+    assert_eq!(
+        frame.len(),
+        WIDTH * HEIGHT * 3,
+        "Reference fixture {TITLE_FRAME}: capture length"
+    );
+    compare_digest(
+        "Reference fixture title.rgb",
+        reference.digest(TITLE_FRAME),
+        &CaptureDigest::from_bytes(&frame),
+    );
+
+    let (output, actual) = run(repository(), reference.title_fields_after_read);
+    for (name, digest) in expected {
+        compare_digest(name, digest, &actual[name]);
+    }
+    compare_bytes(
+        TITLE_FRAME,
+        &frame,
+        &fs::read(output.join(TITLE_FRAME)).unwrap(),
+    );
 }
 
 #[test]

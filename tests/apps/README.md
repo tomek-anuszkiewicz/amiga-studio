@@ -9,9 +9,10 @@ use the native desktop player.
   from protected DF1 to writable DF2. The source is a standard 880 KiB ADF
   with deterministic data in all 1,760 sectors and no AmigaDOS filesystem
   (NDOS). The guest must show 80 green zeroes per side.
-- EXT-06 Vigilante cold-boots the game from an Extended ADF and compares
-  disk DMA writes, physical RAM and the title image with the approved native
-  baseline. [Vigilante native regression](vigilante-reference.md)
+- EXT-06 Vigilante cold-boots the game from an Extended ADF and compares the
+  SHA-256 digests of disk DMA writes and physical RAM with the approved native
+  baseline. It compares the title image pixel by pixel.
+  [Vigilante native regression](vigilante-reference.md)
 
 ## Set up the run
 
@@ -59,8 +60,8 @@ workspace public function scan and full SingleStepTests.
 
 ## Inspect the evidence
 
-Vigilante prints the cold-boot time and the path to its captured memory,
-frame and DMA writes. [Vigilante evidence](vigilante-reference.md#run-the-regression)
+Vigilante prints the cold-boot time and the path to its digest report
+and title image. [Vigilante evidence](vigilante-reference.md#run-the-regression)
 
 Workbench and X-Copy print the case directory under `.agent/tmp/desktop-floppy-apps/`,
 the result and the elapsed time. The directory keeps the summary in `case.txt`
