@@ -48,6 +48,16 @@ fn advance_until(machine: &mut A500Machine, condition: impl Fn(&A500Machine) -> 
     panic!("disk transfer timed out");
 }
 
+fn disk_write_in_flight(machine: &A500Machine) -> bool {
+    let paula = &machine.paula;
+    // A paused transfer or queued serializer data can outlast the write gate.
+    (paula.is_dsk_write() && paula.dma_active)
+        || paula.pins.disk_write_enable
+        || serde_json::to_value(&paula.disk).unwrap()["write_draining"]
+            .as_bool()
+            .unwrap()
+}
+
 fn finish_with_reference(live: &mut A500Machine, original: &mut A500Machine) {
     let mut gate_seen = false;
     for _ in 0..120_000 {
@@ -80,14 +90,11 @@ fn finish_with_reference(live: &mut A500Machine, original: &mut A500Machine) {
             original.floppy.pins.write_enable_high
         );
         gate_seen |= !original.floppy.pins.write_enable_high;
-        if gate_seen
-            && original.floppy.pins.write_enable_high
-            && !original.paula.disk_write_in_flight()
-        {
+        if gate_seen && original.floppy.pins.write_enable_high && !disk_write_in_flight(original) {
             break;
         }
     }
-    assert!(gate_seen && live.floppy.pins.write_enable_high && !live.paula.disk_write_in_flight());
+    assert!(gate_seen && live.floppy.pins.write_enable_high && !disk_write_in_flight(live));
     assert_ne!(live.paula.interrupts.intreq & 2, 0);
     assert_eq!(live.paula.dsklen & 0x3fff, 0);
 }
@@ -158,7 +165,7 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
     assert!(m.paula.disk.buffered_words() > 0);
     let draining = m.clone();
     advance_until(&mut m, |m| {
-        m.floppy.pins.write_enable_high && !m.paula.disk_write_in_flight()
+        m.floppy.pins.write_enable_high && !disk_write_in_flight(m)
     });
     assert!(!m.floppy.take_floppy_recordings().is_empty());
     assert!(m.floppy.drives[0].insert_disk(&vec![0x2b; floppy::FORMATTED_DISK_BYTES]));
