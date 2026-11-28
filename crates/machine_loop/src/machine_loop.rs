@@ -400,7 +400,9 @@ impl A500Machine {
         self.paula = state.paula;
         self.cia_a = state.cia_a;
         self.cia_b = state.cia_b;
-        state.floppy.adopt_observer_setting(&self.floppy);
+        state
+            .floppy
+            .reuse_floppy_recording_observer(&mut self.floppy);
         self.floppy = state.floppy;
         self.keyboard = state.keyboard;
         self.game_ports = state.game_ports;

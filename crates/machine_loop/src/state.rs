@@ -67,7 +67,6 @@ impl<Disk: Clone> MachineProgress<Disk> {
         mut floppy: floppy::FloppyController,
         progress: floppy::FloppyRecordingProgress,
     ) -> A500State {
-        floppy.enable_floppy_recording_observer();
         floppy.restore_manual_recording_progress(progress);
         self.clone()
             .map_storage(|memory| memory, |display| display, |_| floppy)

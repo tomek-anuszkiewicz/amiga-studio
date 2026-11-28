@@ -206,8 +206,12 @@ protected. Paula can finish disk DMA before the drive consumes the last write
 signal. The controller's optional recording observer captures the drive, surface and
 angular samples that the head writes, including erasures and repeated values.
 It closes an observation when the physical write ends or before the drive's
-medium or protection changes. Reset closes all open observations. The host
-collects them in order and processes them outside the emulated clock loop.
+medium or protection changes. Reset closes all open observations. An observing
+session reserves and reuses the sample and track storage for all drives from
+startup, including empty drives. A head change can close one recording and start
+another in the same CCK. A reset later in that CCK can close the new recording as
+well. The host collects finished observations in order before the next CCK and
+decodes them outside the emulated clock loop.
 
 For a writable ordinary ADF, the host decodes the affected sectors from the
 circular track. It checks the track and sector numbers and both sector

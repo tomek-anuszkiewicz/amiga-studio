@@ -516,7 +516,7 @@ impl MachineOwner {
                 replacement
                     .machine
                     .floppy
-                    .enable_floppy_recording_observer();
+                    .reuse_floppy_recording_observer(&mut self.session.machine.floppy);
                 replacement
                     .machine
                     .rtc

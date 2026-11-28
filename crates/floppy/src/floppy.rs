@@ -9,8 +9,8 @@ pub use mfm::*;
 mod media;
 pub use media::Track;
 mod recording;
-use recording::RecordingObserver;
 pub use recording::{FloppyRecording, FloppyRecordingProgress, RawTrackRecording, RecordedSector};
+use recording::{Recording, RecordingObserver};
 mod image;
 pub use image::{validate_adf, MAX_ADF_BYTES};
 
@@ -327,7 +327,7 @@ pub struct FloppyController<Drive = FloppyDrive> {
     pub prev_ciab_prb: u8,
     media_output_active: bool,
     #[serde(skip)]
-    observer: Option<RecordingObserver>,
+    recording: Recording,
 }
 
 impl<Tracks> FloppyController<FloppyDrive<Tracks>> {
@@ -341,7 +341,7 @@ impl<Tracks> FloppyController<FloppyDrive<Tracks>> {
             drives: core::array::from_fn(|index| self.drives[index].with_tracks(tracks(index))),
             prev_ciab_prb: self.prev_ciab_prb,
             media_output_active: self.media_output_active,
-            observer: None,
+            recording: Recording::Disabled,
         }
     }
 }
@@ -363,7 +363,7 @@ impl FloppyController {
             }),
             prev_ciab_prb: CONTROL_RELEASED,
             media_output_active: false,
-            observer: None,
+            recording: Recording::Disabled,
         }
     }
 
@@ -500,7 +500,7 @@ impl FloppyController {
                 let (transition, index) = drive.step_rotation(
                     !self.pins.write_enable_high,
                     !self.pins.write_data_high,
-                    self.observer.as_mut(),
+                    self.recording.observer(),
                     index,
                 );
                 read_high &= !transition;

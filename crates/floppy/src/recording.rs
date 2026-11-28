@@ -1,12 +1,17 @@
 //! Host observations of the magnetic medium before and after a write gate.
 
-use crate::media::{cell_at_tick, RAW_CELL_HZ, TRACK_BITS};
+use crate::media::{cell_at_tick, TrackSnapshot, RAW_CELL_HZ, TRACK_BITS};
 use crate::mfm::{MFM_SYNC_WORD, PREAMBLE_BYTES, RAW_MFM_SECTOR_BYTES};
 use crate::{
     decode_amiga_sector, FloppyController, FloppyDrive, Track, HEADS_PER_DISK, SECTORS_PER_TRACK,
     SECTOR_DATA_BYTES,
 };
-use config::FLOPPY_DRIVE_COUNT;
+use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
+
+const SAMPLE_BYTES: usize = (VideoStandard::Ntsc.color_clock_hz() / 5).div_ceil(4) as usize;
+// A head change and the subsequent motherboard reset can each close a gate
+// in the same machine CCK. Every connected drive may be selected.
+const COMPLETED_GATES: usize = 2 * FLOPPY_DRIVE_COUNT;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedSector {
@@ -45,10 +50,28 @@ struct OpenRecording {
     first_tick: u32,
     count: u32,
     // Two bits per visited angular sample: its original and most recent value.
-    samples: Vec<u8>,
+    samples: Box<[u8]>,
 }
 
 impl OpenRecording {
+    fn new() -> Self {
+        Self {
+            surface: 0,
+            first_tick: 0,
+            count: 0,
+            samples: vec![0; SAMPLE_BYTES].into_boxed_slice(),
+        }
+    }
+
+    fn progress(&self) -> Option<Self> {
+        (self.count != 0).then(|| Self {
+            surface: self.surface,
+            first_tick: self.first_tick,
+            count: self.count,
+            samples: Box::from(&self.samples[..self.count.div_ceil(4) as usize]),
+        })
+    }
+
     fn offset(&self, tick: u32, lap: u32) -> u32 {
         if tick >= self.first_tick {
             tick - self.first_tick
@@ -62,8 +85,8 @@ impl OpenRecording {
         let byte = (offset / 4) as usize;
         if offset == self.count {
             self.count += 1;
-            if byte == self.samples.len() {
-                self.samples.push(0);
+            if shift == 0 {
+                self.samples[byte] = 0;
             }
             self.samples[byte] |= u8::from(before) << shift;
         }
@@ -101,13 +124,31 @@ struct ClosedRecording {
     drive: usize,
     clock_hz: u32,
     open: OpenRecording,
-    after: Track,
+    after: TrackSnapshot,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Recording {
+    #[default]
+    Disabled,
+    Prepared(Box<FloppyRecordingProgress>),
+    Live(Box<RecordingObserver>),
+}
+
+impl Recording {
+    pub(super) fn observer(&mut self) -> Option<&mut RecordingObserver> {
+        match self {
+            Self::Live(observer) => Some(observer),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RecordingObserver {
-    progress: FloppyRecordingProgress,
-    closed: Vec<ClosedRecording>,
+    active: [OpenRecording; FLOPPY_DRIVE_COUNT],
+    closed: [ClosedRecording; COMPLETED_GATES],
+    closed_count: usize,
 }
 
 /// Only the sample intervals physically reached by currently open write gates.
@@ -118,30 +159,41 @@ pub struct FloppyRecordingProgress {
 
 impl FloppyController {
     pub fn enable_floppy_recording_observer(&mut self) {
-        self.observer.get_or_insert_with(RecordingObserver::default);
-    }
-
-    /// Keep the receiving session's host observation setting when installing state.
-    pub fn adopt_observer_setting(&mut self, previous: &Self) {
-        if previous.observer.is_some() {
-            self.enable_floppy_recording_observer();
-        } else {
-            self.observer = None;
+        if !matches!(self.recording, Recording::Live(_)) {
+            let mut observer = Box::new(RecordingObserver::new());
+            if let Recording::Prepared(progress) = core::mem::take(&mut self.recording) {
+                observer.restore(*progress);
+            }
+            self.recording = Recording::Live(observer);
         }
     }
 
+    /// Move the running session's reservation into its replacement after a load.
+    pub fn reuse_floppy_recording_observer(&mut self, previous: &mut Self) {
+        let Recording::Live(observer) = core::mem::take(&mut previous.recording) else {
+            self.recording = Recording::Disabled;
+            return;
+        };
+        let progress = match core::mem::replace(&mut self.recording, Recording::Live(observer)) {
+            Recording::Prepared(progress) => *progress,
+            Recording::Live(incoming) => incoming.progress(),
+            Recording::Disabled => FloppyRecordingProgress::default(),
+        };
+        self.restore_floppy_recording_progress(progress);
+    }
+
     pub fn floppy_recording_progress(&self) -> FloppyRecordingProgress {
-        self.observer
-            .as_ref()
-            .map(|o| o.progress.clone())
-            .unwrap_or_default()
+        match &self.recording {
+            Recording::Live(observer) => observer.progress(),
+            Recording::Prepared(progress) => (**progress).clone(),
+            Recording::Disabled => FloppyRecordingProgress::default(),
+        }
     }
 
     /// A full snapshot already contains the magnetic changes made before capture.
     pub fn restore_floppy_recording_progress(&mut self, progress: FloppyRecordingProgress) {
-        if let Some(observer) = &mut self.observer {
-            observer.closed.clear();
-            observer.progress = progress;
+        if let Some(observer) = self.recording.observer() {
+            observer.restore(progress);
         }
     }
 
@@ -160,16 +212,25 @@ impl FloppyController {
                 }
             }
         }
-        self.restore_floppy_recording_progress(progress);
+        if let Some(observer) = self.recording.observer() {
+            observer.restore(progress);
+        } else {
+            self.recording = Recording::Prepared(Box::new(progress));
+        }
+    }
+
+    /// The live owner must collect these observations before stepping another CCK.
+    pub fn has_floppy_recordings(&self) -> bool {
+        matches!(&self.recording, Recording::Live(observer) if observer.closed_count != 0)
     }
 
     pub fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
-        self.observer
-            .as_mut()
+        self.recording
+            .observer()
             .map(|observer| {
-                observer
-                    .closed
-                    .drain(..)
+                let count = core::mem::take(&mut observer.closed_count);
+                observer.closed[..count]
+                    .iter()
                     .map(ClosedRecording::decode)
                     .collect()
             })
@@ -177,13 +238,13 @@ impl FloppyController {
     }
 
     pub fn finish_floppy_recording(&mut self, index: usize) {
-        if let (Some(observer), Some(drive)) = (&mut self.observer, self.drives.get(index)) {
+        if let (Some(observer), Some(drive)) = (self.recording.observer(), self.drives.get(index)) {
             observer.finish(index, drive);
         }
     }
 
     pub fn finish_floppy_recordings(&mut self) {
-        if let Some(observer) = &mut self.observer {
+        if let Some(observer) = self.recording.observer() {
             for (index, drive) in self.drives.iter().enumerate() {
                 observer.finish(index, drive);
             }
@@ -192,6 +253,38 @@ impl FloppyController {
 }
 
 impl RecordingObserver {
+    fn new() -> Self {
+        Self {
+            active: core::array::from_fn(|_| OpenRecording::new()),
+            closed: core::array::from_fn(|_| ClosedRecording {
+                drive: 0,
+                clock_hz: 0,
+                open: OpenRecording::new(),
+                after: TrackSnapshot::new(),
+            }),
+            closed_count: 0,
+        }
+    }
+
+    fn progress(&self) -> FloppyRecordingProgress {
+        FloppyRecordingProgress {
+            active: self.active.each_ref().map(OpenRecording::progress),
+        }
+    }
+
+    fn restore(&mut self, progress: FloppyRecordingProgress) {
+        self.closed_count = 0;
+        for (open, saved) in self.active.iter_mut().zip(progress.active) {
+            open.count = 0;
+            if let Some(saved) = saved {
+                open.surface = saved.surface;
+                open.first_tick = saved.first_tick;
+                open.count = saved.count;
+                open.samples[..saved.samples.len()].copy_from_slice(&saved.samples);
+            }
+        }
+    }
+
     pub(super) fn sample(
         &mut self,
         index: usize,
@@ -201,12 +294,11 @@ impl RecordingObserver {
         before: bool,
         pulse: bool,
     ) {
-        let open = self.progress.active[index].get_or_insert_with(|| OpenRecording {
-            surface,
-            first_tick: tick,
-            count: 0,
-            samples: Vec::with_capacity(lap.div_ceil(4) as usize),
-        });
+        let open = &mut self.active[index];
+        if open.count == 0 {
+            open.surface = surface;
+            open.first_tick = tick;
+        }
         open.record(open.offset(tick, lap), before, pulse);
     }
 
@@ -218,30 +310,34 @@ impl RecordingObserver {
     ) {
         let surface =
             usize::from(drive.cylinder) * usize::from(HEADS_PER_DISK) + usize::from(drive.side);
-        if self.progress.active[index]
-            .as_ref()
-            .is_some_and(|open| !writing || open.surface != surface)
-        {
+        let open = &self.active[index];
+        if open.count != 0 && (!writing || open.surface != surface) {
             self.finish(index, drive);
         }
     }
 
     fn finish(&mut self, index: usize, drive: &FloppyDrive) {
-        let Some(open) = self.progress.active[index].take() else {
+        let open = &mut self.active[index];
+        if open.count == 0 {
             return;
-        };
+        }
         if let Some(after) = drive
             .tracks()
             .as_ref()
             .and_then(|tracks| tracks.get(open.surface))
         {
-            self.closed.push(ClosedRecording {
-                drive: index,
-                clock_hz: drive.motion.clock_hz,
-                open,
-                after: after.clone(),
-            });
+            let Some(slot) = self.closed.get_mut(self.closed_count) else {
+                config::fatal_emulation_error(format_args!(
+                    "Completed floppy recordings must be collected before continuing execution"
+                ));
+            };
+            core::mem::swap(open, &mut slot.open);
+            slot.drive = index;
+            slot.clock_hz = drive.motion.clock_hz;
+            slot.after.capture(after);
+            self.closed_count += 1;
         }
+        open.count = 0;
     }
 }
 
@@ -337,7 +433,7 @@ fn sectors_on_track(track: &Track, surface: u8, clock_hz: u32) -> Vec<SectorOnTr
 }
 
 impl ClosedRecording {
-    fn project_raw(&self, bits: u32) -> Option<RawTrackRecording> {
+    fn project_raw(&self, track: &Track, bits: u32) -> Option<RawTrackRecording> {
         let bytes = bits.div_ceil(8) as usize;
         let mut mask = vec![0; bytes];
         let mut before = vec![0; bytes];
@@ -361,7 +457,7 @@ impl ClosedRecording {
                 self.open.sample(offset)
             } else {
                 let (cell, phase) = cell_at_tick(tick, self.clock_hz);
-                let pulse = self.after.transition(cell, phase, self.clock_hz);
+                let pulse = track.transition(cell, phase, self.clock_hz);
                 (pulse, pulse)
             };
             if old {
@@ -387,7 +483,7 @@ impl ClosedRecording {
         })
     }
 
-    fn decode(self) -> FloppyRecording {
+    fn decode(&self) -> FloppyRecording {
         let mut result = FloppyRecording {
             drive: self.drive,
             sectors: Vec::new(),
@@ -399,11 +495,11 @@ impl ClosedRecording {
         }) {
             return result;
         }
-        if let Some(bits) = self.after.extended_bit_count() {
-            result.raw = self.project_raw(bits);
+        let after = self.after.to_track();
+        if let Some(bits) = after.extended_bit_count() {
+            result.raw = self.project_raw(&after, bits);
             return result;
         }
-        let after = self.after;
         let mut before = after.clone();
         for offset in 0..self.open.count {
             let tick = (self.open.first_tick + offset) % (self.clock_hz / 5);

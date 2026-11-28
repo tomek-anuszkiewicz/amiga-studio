@@ -176,7 +176,7 @@ impl MachineOwner {
     }
 
     pub(super) fn collect_disk_writes(&mut self) {
-        for recording in self.session.machine.floppy.take_floppy_recordings() {
+        for recording in self.session.take_floppy_recordings() {
             let drive = recording.drive;
             if !recording.is_empty()
                 && !self.disks.read_only[drive]

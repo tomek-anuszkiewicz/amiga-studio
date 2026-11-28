@@ -4,7 +4,7 @@
 //! headless execution controller decoupled from GUI frameworks.
 
 use config::A500Config;
-use machine_loop::{A500Machine, A500State};
+use machine_loop::{floppy::FloppyRecording, A500Machine, A500State};
 use physical_memory::PhysicalMemory;
 use save_state::{ManualProgress, MediaSources, SaveState, SaveStateError, SourceImage};
 
@@ -44,6 +44,7 @@ pub struct DebuggerSession {
     pub prev_hex_base: u32,
 
     pub(crate) file_sources: MediaSources,
+    completed_floppy_recordings: Vec<FloppyRecording>,
     /// Full in-memory snapshot and its original images for subsequent file export.
     quicksave: Option<(Box<A500State>, MediaSources)>,
     /// Live CPU state preserved while scrubbing historical frames
@@ -81,6 +82,7 @@ impl DebuggerSession {
             prev_hex_bytes: [0; MEMORY_DIFF_BYTES],
             prev_hex_base: 0,
             file_sources: MediaSources::default(),
+            completed_floppy_recordings: Vec::new(),
             quicksave: None,
             live_cpu_state: None,
         }
@@ -163,11 +165,30 @@ impl DebuggerSession {
         self.prev_cpu_state = Some(self.machine.cpu.state.clone());
 
         self.record_instruction();
-        self.machine.step_instruction();
+        self.collect_floppy_recordings();
+        while !self.step_instruction_chunk() {
+            self.collect_floppy_recordings();
+        }
+        self.collect_floppy_recordings();
         self.instruction_started = false;
         self.instruction_recorded = false;
         self.debugger.current_cck = self.machine.cck;
         self.instructions_executed = self.instructions_executed.saturating_add(1);
+    }
+
+    fn step_instruction_chunk(&mut self) -> bool {
+        loop {
+            let completed = self.machine.step_cck();
+            if completed
+                || self.machine.cpu.state.is_halted()
+                || self.machine.cpu.state.is_stopped()
+            {
+                return true;
+            }
+            if self.machine.floppy.has_floppy_recordings() {
+                return false;
+            }
+        }
     }
 
     /// Restarts breakpoint and history checks after a host edit replaces CPU execution.
@@ -212,7 +233,9 @@ impl DebuggerSession {
         self.prev_cpu_state = Some(self.machine.cpu.state.clone());
 
         self.record_instruction();
+        self.collect_floppy_recordings();
         self.advance_cck();
+        self.collect_floppy_recordings();
     }
 
     fn advance_cck(&mut self) {
@@ -241,9 +264,45 @@ impl DebuggerSession {
                 .pc_breakpoints
                 .iter()
                 .any(|bp| bp.enabled);
-        let initial_frame = self.machine.denise.frame_builder.frame_number;
         let mut retired = 0;
-        for _ in 0..max_cck {
+        let mut remaining = max_cck;
+        self.collect_floppy_recordings();
+        loop {
+            let resume =
+                self.run_frame_chunk(remaining, diagnostics, check_breakpoints, &mut retired);
+            self.collect_floppy_recordings();
+            let Some(left) = resume else {
+                break;
+            };
+            remaining = left;
+        }
+        // Bookkeeping is independent of diagnostic collection, including Game intervals.
+        self.unpublished_instructions =
+            self.unpublished_instructions.saturating_add(retired as u64);
+        if self.debugger_enabled {
+            self.instructions_executed = self
+                .instructions_executed
+                .saturating_add(self.unpublished_instructions);
+            self.unpublished_instructions = 0;
+            self.debugger.current_cck = self.machine.cck;
+        }
+        if !self.is_running {
+            self.finish_run();
+        }
+        retired
+    }
+
+    // Stop the clock loop at the end of a CCK that finished a gate. The caller
+    // collects observations before resuming the unused part of this slice.
+    fn run_frame_chunk(
+        &mut self,
+        budget: usize,
+        diagnostics: bool,
+        check_breakpoints: bool,
+        retired: &mut usize,
+    ) -> Option<usize> {
+        let initial_frame = self.machine.denise.frame_builder.frame_number;
+        for left in (0..budget).rev() {
             if self.machine.cpu.state.is_halted() {
                 self.is_running = false;
                 break;
@@ -279,7 +338,7 @@ impl DebuggerSession {
             if completed {
                 self.instruction_recorded = false;
             }
-            retired += usize::from(completed);
+            *retired += usize::from(completed);
             if self.debugger_enabled && self.machine.cpu.state.is_halted() {
                 self.is_running = false;
                 break;
@@ -290,21 +349,24 @@ impl DebuggerSession {
                 }
                 break;
             }
+            if left != 0 && self.machine.floppy.has_floppy_recordings() {
+                return Some(left);
+            }
         }
-        // Bookkeeping is independent of diagnostic collection, including Game intervals.
-        self.unpublished_instructions =
-            self.unpublished_instructions.saturating_add(retired as u64);
-        if self.debugger_enabled {
-            self.instructions_executed = self
-                .instructions_executed
-                .saturating_add(self.unpublished_instructions);
-            self.unpublished_instructions = 0;
-            self.debugger.current_cck = self.machine.cck;
+        None
+    }
+
+    fn collect_floppy_recordings(&mut self) {
+        if self.machine.floppy.has_floppy_recordings() {
+            self.completed_floppy_recordings
+                .extend(self.machine.floppy.take_floppy_recordings());
         }
-        if !self.is_running {
-            self.finish_run();
-        }
-        retired
+    }
+
+    /// Return the decoded writes in completion order, including host-driven closures.
+    pub fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
+        self.collect_floppy_recordings();
+        core::mem::take(&mut self.completed_floppy_recordings)
     }
 
     /// Rewinds 1 step backward in execution history
@@ -536,6 +598,7 @@ impl DebuggerSession {
     }
 
     fn finish_state_load(&mut self) {
+        self.completed_floppy_recordings.clear();
         self.pause_at_frame = false;
         self.stepping_frame = false;
         self.enable_debugger_on_pause = false;

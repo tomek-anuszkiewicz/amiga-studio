@@ -51,6 +51,103 @@ fn bit(bytes: &[u8], index: u32) -> bool {
     bytes[(index / 8) as usize] & (0x80 >> (index % 8)) != 0
 }
 
+#[test]
+fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
+    const COUNT: u32 = 160_000;
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let mut drive = FloppyController::new(standard);
+        drive.enable_floppy_recording_observer();
+        let mut current = image(&[(1, COUNT, vec![0xff; 20_000])]);
+        assert!(drive.drives[0].insert_disk(&current));
+        nominal_index(&mut drive, standard);
+        let lap = standard.color_clock_hz() / 5;
+        let mut expected = vec![0; 20_000];
+
+        // First erase the whole turn. On the next turn record a pulse at bit 7's boundary.
+        drive.pins.write_enable_high = false;
+        for _ in 0..lap {
+            drive.step_cck();
+        }
+        let pulse_tick = (8 * lap).div_ceil(COUNT);
+        for tick in 1..=pulse_tick {
+            drive.pins.write_data_high = tick != pulse_tick;
+            drive.step_cck();
+        }
+        drive.pins.write_enable_high = true;
+        drive.step_cck();
+        let recordings = drive.take_floppy_recordings();
+        assert_eq!(recordings.len(), 1);
+        set_bit(&mut expected, 7, true);
+        recordings[0].apply_to(&mut current).unwrap();
+        assert_eq!(current, image(&[(1, COUNT, expected)]));
+        assert!(drive.take_floppy_recordings().is_empty());
+
+        // Reuse the same observation slot and begin with an erasure in its first byte.
+        // The previous gate's packed samples must not affect this write.
+        next_index(&mut drive, standard);
+        drive.pins.write_enable_high = false;
+        drive.pins.write_data_high = true;
+        for _ in 0..pulse_tick {
+            drive.step_cck();
+        }
+        drive.pins.write_enable_high = true;
+        drive.step_cck();
+        let recordings = drive.take_floppy_recordings();
+        assert_eq!(recordings.len(), 1);
+        recordings[0].apply_to(&mut current).unwrap();
+        assert_eq!(current, image(&[(1, COUNT, vec![0; 20_000])]));
+        assert!(drive.take_floppy_recordings().is_empty());
+    }
+}
+
+#[test]
+fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_order() {
+    const COUNT: u32 = 160_000;
+    let empty = (1, COUNT, vec![0; 20_000]);
+    let original = image(&[empty.clone(), empty.clone()]);
+    let standard = VideoStandard::Pal;
+    let mut drives = FloppyController::new(standard);
+    drives.enable_floppy_recording_observer();
+    drives.set_connections([true; 4]).unwrap();
+    for drive in &mut drives.drives {
+        assert!(drive.insert_disk(&original));
+    }
+    drives.pins.control_input = 0x7f;
+    drives.step_cck();
+    drives.pins.control_input = 0x07;
+    for _ in 0..standard.color_clock_hz().div_ceil(2) {
+        drives.step_cck();
+    }
+    assert!(drives.drives.iter().all(|drive| drive.is_ready()));
+    next_index(&mut drives, standard);
+    drives.pins.write_enable_high = false;
+    drives.pins.write_data_high = false;
+    drives.step_cck();
+    assert!(drives.take_floppy_recordings().is_empty());
+
+    // A machine CCK advances the floppy before delivering CPU or keyboard reset.
+    // Changing side ends the first write and records on the other surface.
+    drives.pins.control_input = 0x03;
+    drives.step_cck();
+    drives.reset();
+    let recordings = drives.take_floppy_recordings();
+    assert_eq!(recordings.len(), 8);
+    let mut changed = empty.clone();
+    set_bit(&mut changed.2, COUNT as usize - 1, true);
+    for (index, recording) in recordings.iter().enumerate() {
+        assert_eq!(recording.drive, index % 4);
+        let mut file = original.clone();
+        recording.apply_to(&mut file).unwrap();
+        let expected = if index < 4 {
+            image(&[changed.clone(), empty.clone()])
+        } else {
+            image(&[empty.clone(), changed.clone()])
+        };
+        assert_eq!(file, expected);
+    }
+    assert!(drives.take_floppy_recordings().is_empty());
+}
+
 // The trailing edge of bit i occurs at (i + 1) / count revolutions.
 // The oracle advances through those edges independently of the drive's clock integrator.
 fn read_one_turn(
