@@ -12,14 +12,14 @@ import argparse
 from contextlib import nullcontext
 import json
 from pathlib import Path
+from struct import pack
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
 from browser_player_workflow import (
-    click, create_media_fixtures, export_state, player_context, start_page,
-    supply_kickstart, wait_generation,
+    click, export_state, player_context, start_page, supply_kickstart, wait_generation,
 )
 
 
@@ -104,7 +104,12 @@ def check_unread_video(browser, url):
     try:
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            rom, *_ = create_media_fixtures(directory)
+            rom = directory / "unread-video.rom"
+            image = bytearray(256 * 1024)
+            image[:8] = pack(">II", 0x7F000, 0xF80100)
+            # Set D0 to $2A, set COLOR00 to RGB $19E, then loop without using a disk.
+            image[0x100:0x10C] = bytes.fromhex("702a 33fc 019e 00dff180 60fe")
+            rom.write_bytes(image)
             page = start_page(context, url, errors)
             supply_kickstart(page, rom)
             click(page, "Start")
@@ -120,10 +125,13 @@ def check_unread_video(browser, url):
             page.wait_for_timeout(400)
             saved = export_state(page, directory / "paused.json")
             frame = saved["state"]["denise"]["frame_builder"]
-            assert frame["frame_number"] >= 5 and saved["state"]["cpu"]["d"][0] == 0x2a
+            frame_number = frame["frame_number"]
+            d0 = saved["state"]["cpu"]["d"][0]
+            assert frame_number >= 5, f"Only {frame_number} fields completed before pause"
+            assert d0 == 0x2A, f"Guest did not set D0 to $2A (observed ${d0:X})"
             assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
             assert not errors and not page.evaluate("workerReport.failures"), errors
-            return {"outputs_while_window_held": outputs, "paused_field": frame["frame_number"]}
+            return {"outputs_while_window_held": outputs, "paused_field": frame_number}
     finally:
         context.close()
 
