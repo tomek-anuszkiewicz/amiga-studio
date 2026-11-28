@@ -74,6 +74,19 @@ CONTROL_POINTS = {
 BROWSER_FLAGS = [
     "--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 ]
+# Visible text and its pixel mask in the fixed viewport at 100% zoom.
+WRITE_PROTECTION_REASONS = {
+    "denied": (
+        "The browser has not granted write permission for this ADF.",
+        839,
+        "2c53854eb82fa82682204683d8d92495731e6c073b2572135f23f4963416d74c",
+    ),
+    "byte-only": (
+        "This disk has no writable ADF file.",
+        987,
+        "6ef5567f0432955bf8a677471222af0004c5830e83804fbfa3fcf0b3ee9c1a4d",
+    ),
+}
 
 
 def disk_reference(snapshot):
@@ -1278,6 +1291,57 @@ def raw_recording_image(sector):
     return b"UAE-1ADF" + pack(">HH", 0, 160) + descriptor * 160 + track + other_track * 159
 
 
+def check_write_protection_tooltip(page, permission, screenshot):
+    reason, left, expected_mask = WRITE_PROTECTION_REASONS[permission]
+    # Include the left edge of the popup so a longer message with the same
+    # ending changes the mask. The standing DF0 explanation is below this crop.
+    clip = {"x": left, "y": 123, "width": 1194 - left, "height": 16}
+
+    def visible_mask():
+        encoded = b64encode(page.screenshot(clip=clip)).decode("ascii")
+        mask = page.evaluate("""async encoded => {
+            const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+            const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+            const {width, height} = bitmap;
+            const context = new OffscreenCanvas(width, height).getContext("2d");
+            context.drawImage(bitmap, 0, 0);
+            bitmap.close();
+            const pixels = context.getImageData(0, 0, width, height).data;
+            return Array.from({length: width * height}, (_, index) => {
+                const offset = index * 4;
+                return Math.max(pixels[offset], pixels[offset + 1], pixels[offset + 2]) < 175 ? 1 : 0;
+            });
+        }""", encoded)
+        return sha256(bytes(mask)).hexdigest()
+
+    x, y = CONTROL_POINTS["DF0 Read only"]
+    page.mouse.move(1040, y)
+    assert visible_mask() != expected_mask, f"DF0 tooltip appeared without hovering: {reason}"
+    page.mouse.move(x, y)
+    for _ in range(20):
+        actual_mask = visible_mask()
+        if actual_mask == expected_mask:
+            break
+        page.wait_for_timeout(100)
+    page.screenshot(path=str(screenshot))
+    assert actual_mask == expected_mask, f"Hovering DF0 Read only did not show: {reason}"
+
+
+def check_restored_write_protection_reason(page, permission):
+    reason, _, _ = WRITE_PROTECTION_REASONS[permission]
+    # The restored checkbox can be rechecked. The wrapped DF0 label below
+    # Import state still explains why the disk is effectively protected.
+    page.evaluate("globalThis.copiedText = ''")
+    page.mouse.move(1103, 384)
+    page.mouse.down()
+    page.mouse.move(1268, 415, steps=12)
+    page.mouse.up()
+    page.keyboard.press("Control+c")
+    page.wait_for_function("globalThis.copiedText.length > 0", timeout=5000)
+    text = page.evaluate("globalThis.copiedText")
+    assert " ".join(text.split()) == reason, text
+
+
 def check_browser_disk_write_back(chromium, executable, url, output):
     output.mkdir(parents=True, exist_ok=True)
     source_sector = bytes(range(256)) * 2
@@ -1343,9 +1407,7 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     check_source(reopened, rom, disk, disk_id)
                     assert disk.read_bytes() == expected
                 else:
-                    page.mouse.move(*CONTROL_POINTS["DF0 Read only"])
-                    page.wait_for_timeout(850)
-                    page.screenshot(path=str(case / "write-protection-reason.png"))
+                    check_write_protection_tooltip(page, permission, case / "write-protection-reason.png")
                     toggled = export_state(page, case / "toggle.json")
                     check_restored_state(toggled, protected)
                     assert toggled["header"]["read_only"] == [True] * 4
@@ -1357,6 +1419,7 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     assert denied["header"]["read_only"] == [False, True, True, True]
                     assert denied["state"]["floppy"]["drives"][0]["write_protected"]
                     assert disk.read_bytes() == original
+                    check_restored_write_protection_reason(page, permission)
                     import_state(page, output / "granted" / "before-writable-recording.json", 4)
                     page.keyboard.press("F6")
                     click(page, "Quick load")
