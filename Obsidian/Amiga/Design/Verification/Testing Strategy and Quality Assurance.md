@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-28
+updated: 2026-11-29
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -39,7 +39,8 @@ On Windows, it then runs Workbench, X-Copy DOSCOPY with Verify, and Vigilante
 in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
 lists the required media and the approved Vigilante reference.
 The engineer can also request the full vectors for diagnosis or run benchmarks as explicit
-measurements. Commit, publication and plan closure are separate operations.
+measurements. Commit, publication and plan closure each require authorization.
+The engineer can select closure and publication together.
 The whole-machine capture comparator is unavailable to either profile.
 Select language scans separately through
 `python tools/verification/verify.py check english`.
@@ -142,15 +143,17 @@ complete. Keep unfinished requirements when removing completed roadmap work.
 If the engineer selects a stage-wide assessment, review interactions throughout
 the stage. Checking only changed files cannot establish that wider coverage.
 
-There is no fixed sequence of review lanes, checkpoints, frozen candidates or
-publication receipts. Selected task delivery uses ordinary Git merge and
-a separate closure operation. Run final tests and independent review on local
-master and verify any corrective commits before closure. Closure preserves
-outputs and context, removes the selected merged task resources and refreshes
-the project Graphify structure on final master. Failed or incomplete final
-evidence blocks closure. If the graph refresh fails, closure is partial and
-the completed cleanup stands. The report records the freshness of document
-semantics separately from the structural refresh.
+Choose review lanes for the delivered change. Run final tests and independent
+review on local master, including verification of corrective commits. Record
+the exact master commit the evidence covers in the task plan. Failed or
+incomplete required evidence blocks closure. Selected closure preserves the
+results and plan, removes eligible task resources and refreshes the project
+Graphify structure on final local master. When publication is selected too,
+closure confirms the remote outcome for the verified commit before cleanup.
+A later refresh failure leaves completed cleanup and publication standing.
+The report identifies the structural refresh source and the freshness of
+document semantics.
+[Verify Master](../../../../.agents/skills/TA-WF-Main-verify-master/SKILL.md) ·
 [Task closure](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md)
 [Milestone closure](../../../../.agents/skills/TA-WF-Main-close-milestone/SKILL.md) runs the
 full milestone profile, removes the selected completed roadmap item after

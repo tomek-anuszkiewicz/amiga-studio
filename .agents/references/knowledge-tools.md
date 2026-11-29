@@ -19,7 +19,8 @@ sources relevant to your question and keep their provenance separate.
 - [TA-Graphify-find-path](../skills/TA-Graphify-find-path/SKILL.md) finds a relationship
   path between two supplied symbols.
 - [TA-Graphify-refresh](../skills/TA-Graphify-refresh/SKILL.md) refreshes one selected
-  graph's structure. Task closure includes the project refresh on verified master.
+  graph's structure. Task closure includes the project refresh after cleanup on
+  final local master, which can be newer than the published cutoff.
 - [TA-Graphify-extract-semantics](../skills/TA-Graphify-extract-semantics/SKILL.md)
   updates selected project document semantics when separately selected.
 

@@ -8,9 +8,9 @@ Use the existing producer to refresh the explicitly selected graph from its
 stated source root. For a project refresh, run it in the primary checkout or
 the selected task checkout and report which sources it covered. The refresh
 requires neither publication nor a language receipt. During task closure,
-refresh only the project graph in the primary checkout on final master. Do
-this after the final tests and review succeed and any corrective commits are
-in place.
+refresh only the project graph in the primary checkout on final local master.
+The [closure procedure](../../TA-WF-Main-close-task/SKILL.md#keep-the-final-plan-and-clean-up-selected-resources)
+defines when cleanup is complete and which source to record.
 Task worktrees use copied graphs and direct source inspection if needed.
 The reference refresh remains an explicitly selected manual operation. Bootstrap
 `-Graphify` and the Graphify stage of `-All` explicitly produce both datasets;

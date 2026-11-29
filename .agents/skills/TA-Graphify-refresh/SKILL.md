@@ -7,8 +7,11 @@ description: Structurally refresh one explicitly selected graph using the existi
 
 Apply the [result contract](../../references/workflow-contract.md).
 Use the explicitly selected project or reference graph, source root and output
-scope. When task closure is selected, refresh the project graph on final
-verified master. The reference graph requires a separate explicit selection.
+scope. Task closure refreshes the project graph on final local master after
+cleanup. Record the checkout, actual SHA and applicable working inputs,
+including when the source is newer than the published cutoff. The reference
+graph requires a separate explicit selection.
+[Close Task](../TA-WF-Main-close-task/SKILL.md)
 Use [the structural procedure](references/update.md).
 
 Confirm the selected existing graph/configuration and source scope. Run

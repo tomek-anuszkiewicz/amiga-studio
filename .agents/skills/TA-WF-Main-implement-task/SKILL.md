@@ -16,10 +16,11 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    Inspect the current Git checkout, branch and existing worktrees. Establish
    the intended checkout and branch before writing. For a resume, use the
    recorded checkout and branch unless the engineer selected another location.
-   Check the approved inputs and identify the last completed step and the next
-   unfinished step. Reuse approved scenarios, including attachments of older
-   plans. Resolve material ambiguities and missing behavior decisions before
-   the work that depends on them.
+   Check approved inputs, reconcile plan copies and record the last completed
+   and next unfinished steps in the primary plan.
+   Reuse approved scenarios, including attachments of older plans. Resolve
+   material ambiguities and missing behavior decisions before dependent work.
+   [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
 2. Use [TA-WF-Step-register-execution](../TA-WF-Step-register-execution/SKILL.md)
    against the primary checkout, including when implementation will run
    elsewhere. Keep the plan's task ID and identify the actual initiating VS Code
@@ -62,9 +63,10 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    assignments, challenges, aggregate profiles and standalone build or quality
    gates are outside Implement Task.
 2. Collect the command, test scope, actual test outcomes and any interruption
-   or unrun work. Finish testing as soon as all applicable tests pass. If no
-   tests apply, explain why. If a run is blocked or a required outcome is
-   unavailable, report what is missing, the cause and any completed results.
+   or unrun work. Record findings, required gaps and the outcomes of repairs
+   in the primary plan as they become known. Finish testing as soon as all
+   applicable tests pass. Explain when no tests apply. If a run is blocked or
+   a required outcome is unavailable, report the gap, cause and completed results.
    If a build error prevents cases from starting, report the compiler
    diagnostics and the unrun cases. An export failure after a recorded test
    pass is a tooling limitation. Report both the command outcome and any

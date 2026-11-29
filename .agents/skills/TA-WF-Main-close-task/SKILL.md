@@ -1,60 +1,93 @@
 ---
 name: TA-WF-Main-close-task
-description: After successful final master checks, preserve task outputs, remove the merged worktree/branch/plan and refresh the project Graphify graph on final master.
+description: Close selected tasks through a verified master commit, preserve their records, publish that commit if requested and refresh the project graph after local cleanup.
 ---
 
-# Close the verified task and refresh its project graph
+# Close tasks through the verified master commit
 
 Apply the [result contract](../../references/workflow-contract.md). Use the
-primary checkout, completed plan paths, archive location and successful final
-master test and review evidence for the delivered scope. Identify the selected
-task worktree and branch if the task used them.
-Use the existing task/execution archive under `.agent/task-archives/` when available;
-otherwise use the explicitly selected task archive there. This stage authorizes
-the selected preservation, cleanup and project graph refresh. Integration and
-final master tests/review, including verification of any corrective commits,
-must already be complete. Missing, failed or stale required evidence stops
-closure; this skill does not run those tests or reviewers itself.
+primary checkout, selected tasks, their plan paths and their existing task or
+execution archives under `.agent/task-archives/`. If an existing archive is
+unavailable, use the selected task archive there. Closure authorizes the
+selected preservation, cleanup and project graph refresh. A request for
+closure with publication also authorizes the scoped remote update.
 
-1. Inspect the Git and worktree state and the supplied final master evidence.
-   Confirm the evidence covers the current delivered behavior after all
-   corrections. Limit any readiness claim to what the evidence covers so it
-   does not silently include unrelated later changes. For a task branch,
-   confirm that master includes its work. Preserve later commits and uncommitted
-   work, along with unrelated files, plans and index entries. Stop if the
-   selected work is absent from master or unfinished. Before copying the
-   selected outputs, confirm that the processes producing them have finished.
-2. Use [TA-WF-Step-collect-task-records](../TA-WF-Step-collect-task-records/SKILL.md)
-   to preserve the task's results and logs. Include final master test and review
-   outputs from the primary checkout and any working plan or context needed
-   after cleanup. Use explicit paths for outputs from the shared primary
-   checkout. Record the locations of reports already in the selected archive.
-   Inspect the destination paths and continue to cleanup after all selected
-   copies succeed.
-3. For a task with a selected worktree, run `./tools/worktree.ps1 remove <selected-worktree>`
-   from a surviving checkout using the script's accepted name or path. Follow
-   the script's checks and preserve leftovers after failure. Confirm the
-   directory and Git registration outcomes separately.
-4. Delete the selected merged local branch if the task used one. Remove only the
-   authorized completed-plan copies. Preserve unrelated or later-edited plans.
-   If a plan is tracked on master, commit only its selected removal as closure
-   housekeeping, preserving the unrelated index; do not leave that deletion as
-   an unnoticed dirty change. Check the scoped housekeeping diff; do not commit
-   code or change the verified behavior here.
-5. In the primary checkout on final local `master`, run
-   [TA-Graphify-refresh](../TA-Graphify-refresh/SKILL.md) for `project` using
-   `python tools/graphify/refresh.py --graph project`. Await the real result and
-   record the source checkout and the final master SHA, including any authorized
-   plan-removal commit. Keep the refresh limited to the project graph. It
-   updates the graph structure, so report the freshness of document semantics
-   separately and leave semantic extraction to its selected operation. If the
-   refresh fails, report partial closure and preserve its diagnostics. On retry,
-   preserve completed cleanup and leave removed resources removed.
-6. Return archive/report and retained plan locations, worktree/Git-registration,
-   branch and plan outcomes, project graph command/result, semantic limits and
-   any partial failure under the shared result contract. Preserve the archive and execution
-   context. Resume only missing closure work after a partial failure; do not
-   recreate removed resources or stop shared services.
+## Select the commit and preserve the records
 
-Stop after closure. Do not merge, run tests/reviewers, repair source, compact the
-diary, close a milestone, push or invoke final master verification automatically.
+1. In the primary plan for each task, record the selected tasks, the verified
+   master commit P by full SHA, and the evidence that covers the selected
+   work after all corrections. Confirm that P is reachable from local master
+   and contains each task's integrated commits and required fixes. Required
+   evidence that is missing, failed or stale stops closure. Identify the
+   selected worktrees, branch refs and completed plan copies, with their
+   ownership and current state. Preserve later commits and unrelated files,
+   plans and index entries. [Verified cutoff](../TA-WF-Main-verify-master/SKILL.md#record-the-verified-cutoff)
+2. Once producers finish, use
+   [TA-WF-Step-collect-task-records](../TA-WF-Step-collect-task-records/SKILL.md)
+   to preserve the selected outputs, test and review evidence, and context
+   needed after cleanup. Use explicit paths for reports from the shared
+   primary checkout and record reports already in the archive. Inspect
+   destination paths and copies. Keep sources and earlier successful copies
+   if any copy fails. An existing ignored, untracked archive can be used
+   without configuring capture for file preservation.
+   [Archive decision RD-003](../../references/review-decisions.md#rd-003-prepared-and-unchanged-workflow-environment)
+3. For closure with publication, record the intended destination and previous
+   verified and confirmed published cutoff. Use the
+   [publication procedure](references/local-integration.md#publish-the-selected-verified-commit)
+   for the fixed P. Keep the plans and defer cleanup until publication is
+   confirmed. For closure alone, proceed to cleanup using the verified P.
+
+## Keep the final plan and clean up selected resources
+
+1. Before removing any active plan copy, reconcile decisions and evidence
+   from the working copies. Record final verification, closure progress and,
+   when selected, the publication target, P and actual remote outcome.
+   Copy the primary plan by exact path using the artifact tool and
+   record its actual archive path. Confirm its bytes match and that this
+   destination survives cleanup. If earlier content occupies the destination,
+   keep it and verify the new copy at the distinct path returned by the tool.
+   Save later closure outcomes in the surviving plan and carry them into the
+   archived plan before the last active copy is removed. After removal use
+   that verified archive copy for remaining status updates. Keep partial
+   results where the next session can find them.
+   [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+2. Recheck resources immediately before removing them. Verify the worktree
+   registration, path, branch, HEAD, contents and ownership, including
+   ignored files Git would remove. Preserve changed or reused resources,
+   shared worktrees and branches with any commit outside P, even if newer
+   local master includes those commits. If the selected checkout is still
+   eligible, run `./tools/worktree.ps1 remove <selected-path> -ExpectedBranch
+   <full-branch-ref>` from a surviving checkout for a branch worktree.
+   Follow the [worktree procedure](references/local-integration.md#worktree-removal)
+   and record directory and Git-registration outcomes separately.
+3. Delete only an eligible selected merged branch after checking its exact
+   tip and current registrations. Before removing each completed plan copy,
+   check its ownership and bytes against the selected or reconciled version.
+   Keep a later-edited copy for reconciliation. For a tracked plan, check
+   the scoped deletion and commit only that authorized removal as local
+   housekeeping on current master. Preserve unrelated working bytes and staged
+   versions. The housekeeping commit stays beyond P. Record the removal and
+   the housekeeping outcome separately so a failed commit can be retried.
+4. Refresh only the project graph from the primary checkout on final local
+   master with `python tools/graphify/refresh.py --graph project`.
+   Record the actual checkout, master SHA including housekeeping, and
+   applicable working inputs. This source can be newer than P. Await the
+   command result and describe structural freshness and the limits of
+   retained document semantics.
+   [Graphify refresh](../TA-Graphify-refresh/SKILL.md)
+
+## Resume and report
+
+On retry, start with the surviving plans and archive paths. Reuse completed
+copies and confirmed publication. Retry an unresolved publication against
+fresh remote state using the same authorized P. Recheck eligibility and
+retry only outstanding cleanup or graph work. Leave removed resources
+removed, retain leftovers after failure and keep shared services running.
+A later cleanup or graph failure leaves confirmed publication in place.
+
+Report P, publication when selected, archived plan and evidence locations,
+branch, plan and separate worktree outcomes, any housekeeping commit, and
+graph source and result. Identify the exact part still pending. This
+operation uses existing evidence and ends after the selected closure work.
+Integration, tests, reviewer assignments, source repair, diary compaction
+and milestone closure require their own selection.

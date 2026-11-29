@@ -17,8 +17,9 @@ Findings alone do not expand the authorized scope.
 
 The engineer can plan a change, execute an existing approved plan or select
 a later operation directly. The arrows below apply only when the engineer
-authorizes the next stage. [Milestone closure](#close-milestone) is a separate
-operation, and push requires its own authorization.
+authorizes the next stage. A request for [closure with publication](#close-task)
+also selects a scoped push. [Milestone closure](#close-milestone) is a separate
+operation.
 
 ```mermaid
 flowchart TD
@@ -47,8 +48,10 @@ to create or amend the plan and use
 [TA-WF-Step-design-tests](TA-WF-Step-design-tests/SKILL.md) in the same
 assignment. The planner puts the change, acceptance criteria, scenarios and
 expected observations in one draft or one requested plan file. On amendment,
-they reconcile affected scenarios and retain applicable IDs. Planning ends
-with that result.
+they reconcile affected scenarios and retain applicable IDs. The main session
+keeps [task status](../references/workflow-contract.md#task-status-in-the-primary-plan)
+in the primary plan, including when work resumes or a status question changes
+its conclusion.
 
 ### Implement task
 
@@ -88,15 +91,20 @@ reports a recorded pass and any export failure separately.
 diff, groups and stages only the selected changes, creates commits with English
 messages and integrates a task branch into local master. Use a fast-forward
 when possible and a merge otherwise. Reconcile selected conflicts within scope.
-A scoped commit already on master needs no merge. The result reports the actual
-Git outcome and available checks. A separately selected Verify Master checks
-the integrated files, including conflict resolutions.
+A scoped commit already on master needs no merge. The main session records
+the commits and actual integration outcome in each affected plan. A separately
+selected Verify Master checks the integrated files, including conflict
+resolutions.
 
 ### Verify master
 
 [TA-WF-Main-verify-master](TA-WF-Main-verify-master/SKILL.md) owns the review
 rounds below. Tests and reviews use the delivered scope directly on master.
 The main session includes applicable pending files and preserves unrelated work.
+It records findings and their dispositions in each affected plan and identifies
+the exact master commit covered by verification. After a prior publication,
+review from the recorded verified and confirmed published commit through the
+selected candidate.
 
 Run a full English scan with validated dictionary maintenance before each
 review round. When a review follows a corrective pass, run that scan after
@@ -135,10 +143,17 @@ vectors here only when requested.
 
 ### Close task
 
-Task closure requires successful final master evidence that covers the delivered
-scope after all corrections. The operation preserves outputs before removing
-the selected task resources. See
-[TA-WF-Main-close-task](TA-WF-Main-close-task/SKILL.md).
+[TA-WF-Main-close-task](TA-WF-Main-close-task/SKILL.md) uses a specific verified
+master commit that includes the selected tasks and their corrections. It
+preserves the outputs and final plan before removing eligible task resources.
+The diagram shows closure alone.
+
+When the engineer selects closure with publication, the main session also
+checks all outgoing commits against the actual destination, publishes the
+fixed verified SHA and confirms the remote result before cleanup. The final
+archived plan retains the confirmation for the next review. Later local tasks
+and a plan-removal commit can remain ahead of publication.
+[Publication procedure](TA-WF-Main-close-task/references/local-integration.md#publish-the-selected-verified-commit)
 
 ```mermaid
 flowchart TD
@@ -158,8 +173,8 @@ ordinary Git and file operations preserve and remove the selected resources.
 For a selected tracked plan, commit only its removal as housekeeping. Stop
 closure if required evidence is missing or stale. After a partial failure,
 report the completed steps so the next attempt picks up the remaining work.
-Report how current the document semantics are separately from the structural
-graph refresh.
+Report the actual local graph source and how current its document semantics are.
+The graph can cover later local files and commits beyond the published cutoff.
 
 ### Close milestone
 

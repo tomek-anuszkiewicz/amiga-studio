@@ -21,9 +21,10 @@ During task closure, the
 [TA-WF-Main-close-task](../../.agents/skills/TA-WF-Main-close-task/SKILL.md) skill
 invokes [TA-Graphify-refresh](../../.agents/skills/TA-Graphify-refresh/SKILL.md).
 That skill runs `python tools/graphify/refresh.py --graph project` once in the
-primary checkout on local `master`, after the final master tests and review
-succeed and any corrective commits are in place. Closure records the final
-SHA, including any plan-removal commit.
+primary checkout on final local `master` after cleanup. Closure records the
+actual checkout, SHA including any plan-removal commit, and working inputs
+used. The source can be newer than the verified commit selected for closure
+and publication.
 
 Worktree creation copies both existing graph directories from the primary
 checkout. If a copy is missing or stale, use `rg` and inspect the source

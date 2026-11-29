@@ -49,11 +49,15 @@ using the author's reasoning or another reviewer's verdict as that conclusion.
 Schedule within available runtime slots. If independent contexts are unavailable,
 report the gap instead of claiming independent review.
 
-Collect the reviewers' written findings and structured results. Explain concrete
-consequences and reconcile overlapping claims while retaining each distinct issue.
-Report the combined assessment to the engineer in plain language. Include
-unreadable inputs, uninspected scope and missing results. Use the shared result
-contract for any requested saved result.
+Collect the reviewers' findings and structured results. Retain each distinct
+issue, its original ID, candidate, scope, consequence and evidence pointer
+when reconciling overlapping claims. Give the main session the affected tasks
+and evidence needed to update each primary plan before reporting. For a joint
+review, one shared report can supply the evidence.
+[Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+Report the combined assessment in plain language, including unreadable inputs,
+uninspected scope and missing results. Use the shared result contract for any
+requested saved result.
 There is no mandatory four-reviewer set, routing ledger or candidate seal.
 
 Stop after review. Do not repair, stage, commit or start another stage. An outer

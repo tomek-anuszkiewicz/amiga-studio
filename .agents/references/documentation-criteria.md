@@ -67,8 +67,9 @@ the delivered commit range and any selected working changes, including merge
 resolutions. Review the complete intended result in the selected checkout.
 Report anything that interferes with the assessment or leaves part of the
 comparison undefined.
-No frozen baseline copy or publication control record is required. Use
-`--no-renames` when selecting paths to expose both endpoints.
+The task plan and its archive retain verification and confirmed publication
+evidence. A frozen baseline copy or separate publication record is unnecessary.
+Use `--no-renames` when selecting paths to expose both endpoints.
 For an initial commit inspect the intended candidate without assuming HEAD exists.
 
 Collect `tracked_paths` from Design frontmatter. Normalize slash paths and match an
@@ -119,6 +120,11 @@ it and confirm that its rules come from the sources that own them. Check which
 scope and inputs it uses, which evidence it requires, what happens on failure
 and where it stops. Look for duplicate readers, contradictory transitions,
 unreachable steps and examples that still direct readers to retired mechanisms.
+For task status and combined closure, trace whether a later reader can recover
+the remaining blockers, selected verified commit, confirmed remote result and
+cleanup progress from the surviving plans and reports.
+[Task status](workflow-contract.md#task-status-in-the-primary-plan) ·
+[Close Task](../skills/TA-WF-Main-close-task/SKILL.md)
 Shortening the root instructions preserves selective reading only if the linked
 references do not introduce a compulsory reading chain. Check runtime isolation
 from actual behavior. Review labels and filenames cannot establish it.
@@ -131,12 +137,14 @@ switches in mixed scripts; reference counts alone do not decide placement.
 
 For selected Git/documentation changes, assess the intended combined result,
 including conflict-free changed Markdown. Preserve unfinished plans and useful
-outputs before an authorized worktree removal. No publication control record,
-sealed candidate or fixed sequence of reviews is required.
+outputs before an authorized worktree removal. Use the plan for task status
+and publication evidence. The work requires no separate publication control
+record, sealed candidate or fixed sequence of reviews.
 
 Graph criteria include explicit project/reference roots, read-only queries,
-worktree copies of existing graphs, project refresh within verified task closure,
-separately selected reference refresh/production and
+worktree copies of existing graphs, project refresh on final local master after
+task cleanup, its actual source relative to any published cutoff, separately
+selected reference refresh/production and
 distinct structural/semantic freshness. Preserve the repository-owned skill on
 installation. Relevant vault metadata/link semantics use the
 [shared vault reference](vault-metadata.md).

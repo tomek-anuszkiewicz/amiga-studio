@@ -53,6 +53,10 @@ applicable scenarios from any older linked test-design document. If the user
 explicitly asks for a chat-only draft, present the plan and scenarios in the
 conversation.
 
+The main session starts or reconciles operational status in the primary plan
+when it receives the saved plan. Keep prior status and decisions when amending
+an older plan. [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+
 The planner returns the summary, risks, decisions and path of each saved plan
 to the main session. List unresolved behavior and missing authorization among
 the open decisions. The main session links each saved plan in its reply.

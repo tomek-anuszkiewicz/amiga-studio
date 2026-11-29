@@ -46,6 +46,45 @@ of the next step to the authorized work. Report missing inputs and stop the
 work that depends on them. Respect a round limit only when the assignment
 supplies one.
 
+## Task status in the primary plan
+
+The main session keeps operational status in the existing task plan under
+`.agent/tasks/` in the primary checkout. Start a new plan with pending work and
+add status to an older plan when next handling that task. Fit the record to the
+plan and keep its task ID, approved scope, scenario IDs and unfinished work.
+On resume, reconcile the working copy with the primary plan using current Git
+state, evidence and decisions. Keep newer edits from either copy. Coordinate
+overlapping writes with the other session, reread the current plan before
+saving and reconcile any intervening changes. A repeated result must leave
+newer evidence and decisions in place.
+
+Update the plan when a commit, check, finding or decision changes the task's
+status, including before reporting a partial failure. Record what changed,
+which candidate and scope it affects, what it blocks and a durable pointer to
+the evidence. Keep original finding IDs and failed attempts visible. Use Git
+commits, archived report paths with sections, or the engineer's decision and
+its scope recorded in the plan. Preserve evidence needed after temporary
+reports disappear using [task record collection](../skills/TA-WF-Step-collect-task-records/SKILL.md).
+For a shared review, each affected plan states its own blockers and points to
+the relevant evidence in the common report.
+
+- A confirmed fix names the correction and the check or review confirming it.
+  Until then, record the correction as pending confirmation.
+- A dismissal gives its basis. A deferral records the engineer's decision and
+  remaining work. An explicit acceptance of retained evidence names the
+  result, why it applies and what remains unverified.
+- A skipped required check remains an evidence gap. Silence and a reviewer's
+  completed status cannot settle an issue. Dismissing a finding leaves the
+  actual check outcome as recorded.
+
+When concluding that no in-scope changes remain, including in response to a
+status question, reconcile the plan with the latest Git state, results and
+decisions, then record the scoped conclusion before answering. Report open
+corrections, required checks and reviews, eligibility for closure and confirmed
+publication separately. Identify missing evidence. The plan must answer these
+questions without prior chat, temporary logs or JSON handoffs. That update
+belongs to the status request itself and grants no new delivery authority.
+
 ## Independent operations
 
 ### Vocabulary-only maintenance

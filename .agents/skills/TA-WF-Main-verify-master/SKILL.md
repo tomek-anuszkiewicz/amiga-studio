@@ -18,6 +18,18 @@ for each assignment, including repairs.
 alone start no scan, checks, review or corrective pass. Follow the steps below
 for the assessment independently required by the delivered change.
 
+## Select the master scope
+
+Identify the master commit and all delivered changes under review. After a
+prior publication, recover the last recorded verified and confirmed published
+cutoff from the archived task plans and confirm it is an ancestor of the
+selected master commit. Review the changes from that cutoff through the
+candidate, including commits reached through merge parents, merge resolutions
+and affected interactions. A remote tip set by another actor supplies no
+verification evidence. If the recorded cutoff cannot be established, assess
+the unaccounted changes from a supported base or report the missing input.
+That range scopes review. Run full checks where required.
+
 ## Prepare the evidence for each review
 
 1. Before each review round, including the final full review on unchanged
@@ -56,10 +68,12 @@ for the assessment independently required by the delivered change.
    so each selected suite runs once on the same inputs. Schedule the checks
    that supply round evidence after the English operation and scoped commits.
    Keep required reproductions or runs under different conditions. Refresh reports
-   when code, tests, build inputs or measurement scope change. If prior
-   results still apply, identify their original run and retain them. If the
-   final round's language operation changes evidence inputs, refresh the
-   affected results before review.
+   when behavior, tests, reference data, build or policy inputs, or measurement
+   scope change. For each retained result, identify the original run and
+   inputs, material differences from the candidate and why they leave the
+   result applicable. A comparison of retained measurements is distinct from
+   a new run. If the final round's language operation changes evidence inputs,
+   refresh the affected results before review.
 
 ## Review, challenge and repair
 
@@ -76,8 +90,13 @@ behavior. [Testing criteria](../../references/testing-criteria.md#coverage-and-a
 In each round, send reviewer findings and reported check failures with their
 evidence to a fresh independent `TA-code-reviewer` using
 [TA-WF-Step-challenge-findings](../TA-WF-Step-challenge-findings/SKILL.md).
-Retain finding IDs, challenge decisions and required evidence gaps. A challenge
-verdict leaves actual check results as recorded.
+Record problems in the primary plan when the main session receives them, and
+record dispositions as evidence or decisions settle them. Keep finding IDs,
+failed checks and earlier attempts. Name the confirming check or review for
+each fixed issue and name the scope and basis of accepted evidence, dismissals
+and deferrals. A challenge verdict leaves actual check results as recorded.
+For shared verification, update each affected plan before reporting.
+[Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
 
 1. **Initial review.** Use all applicable review assignments on the delivered
    change and affected interactions. Keep the assignment scopes for the final
@@ -106,8 +125,30 @@ total. New findings or failures use the remaining allowance. Return missing
 requirements, protected changes and out-of-scope work for the engineer's
 decision before work that depends on them.
 
+## Record the verified cutoff
+
+Record the exact master commit P covered by successful applicable evidence.
+In the primary plans, give its full SHA, included changes, required checks
+and reviews, evidence locations, restrictions and findings resolved or
+explicitly accepted for that scope. Compare the actual evidence inputs with
+P, including applicable pending files. Identify differences in source,
+tests, reference data, build inputs and policy inputs, and record which
+results apply and why. Verify a result on inputs that support P where a
+difference affects it. Unrelated pending files alone leave applicable
+evidence usable. [Working-tree decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
+
+Later unrelated commits leave P's results in place. If a later commit fixes
+a required issue, refresh affected checks and complete the applicable review
+steps for the new candidate. Retain unaffected evidence with its original
+inputs and reasons. Advance P only when the evidence and authorization cover
+every change through the new commit, including intervening tasks and commits
+reached through any merge parent. A confirmed fix can settle its finding
+while an uncovered intervening change still blocks advancing P. The earlier
+P cannot close a task that requires that later fix.
+
 Report scans, tests, gates and coverage, review rounds, findings and challenge
-decisions, corrective changes and commits, report locations and remaining work.
-If verification fails or is incomplete, leave the delivered work in place and
-report that readiness is unverified. Successful final evidence is required
-before separately selected task closure.
+decisions, corrective commits, report locations and remaining work. A required
+failure or missing evidence leaves readiness unverified for the affected scope.
+Record a scoped conclusion before reporting, with closure eligibility and
+publication status shown separately. Closure and publication follow their
+selected scope. [Close Task](../TA-WF-Main-close-task/SKILL.md)

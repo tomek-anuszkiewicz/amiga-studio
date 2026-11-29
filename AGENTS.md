@@ -23,10 +23,9 @@ establishes readiness. Follow the approval rules for architecture checkers
 and their policy data, weakening verification gates, and protected references.
 [Explicit approval boundaries](.agents/references/protected-verification.md#protected-verification)
 
-Store active, paused and blocked plans in `.agent/tasks/`. Put temporary
-diagnostics in `.agent/tmp/`. Keep the task ID when you copy a plan or resume a
-task. When resuming, verify the versions of the approved inputs and record where
-the earlier work ended and where you are picking it up.
+Keep active, paused and blocked plans in the primary checkout's `.agent/tasks/`
+and temporary diagnostics in `.agent/tmp/`. Keep the task ID in copies and on
+resume. Reconcile plan copies, check approved inputs and record where work resumes.
 
 Check the inputs to an older artifact before you rely on it. Run commands
 explicitly. Do not install, configure or use lifecycle, code or Git hooks.
@@ -84,8 +83,9 @@ Lead with the requested operation's outcome. Describe any failure the user
 would observe. Say what you ran and what remains unverified, then report which
 component tests passed and what they establish.
 
-When the user questions a conclusion, recheck the evidence for the operation
-they mean. State what still holds, correct errors and identify what remains unknown.
+When asked what remains, reconcile the task's plan with current evidence and
+decisions before answering. Recheck questioned conclusions, state what still
+holds, correct errors and identify what remains unknown.
 
 Say what you did and why. Use familiar, concrete words and precise technical
 terms, explaining them on first use. Check for an existing term before coining
@@ -138,9 +138,11 @@ to provide them.
 
 ## User-Selected Operations
 
-The user chooses the outcome and scope in ordinary language or by naming a
-skill. The main session reads the selected skill and coordinates its steps.
-Running `verify.py check all` includes completing its English operation.
+The user selects scope and operations in ordinary language or by naming a skill.
+The main session reads the selected skill, coordinates its steps and records
+status changes in the primary plan before reporting.
+[Task status](.agents/references/workflow-contract.md#task-status-in-the-primary-plan)
+Running `verify.py check all` includes its English operation.
 [Workflow English checks](.agents/references/workflow-contract.md#workflow-english-checks)
 
 | Request | Main skill | Result |
@@ -148,28 +150,26 @@ Running `verify.py check all` includes completing its English operation.
 | Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft when explicitly requested. |
 | Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes and applicable test outcomes |
 | Commit and integrate selected work | [TA-WF-Main-commit-changes](.agents/skills/TA-WF-Main-commit-changes/SKILL.md) | Selected commits and actual local integration outcome |
-| Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Checks, review findings and any scoped corrective commits |
+| Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Checks, review findings, corrective commits and verified cutoff |
+| Close tasks, with publication if requested | [TA-WF-Main-close-task](.agents/skills/TA-WF-Main-close-task/SKILL.md) | Archive and cleanup, plus confirmed publication when selected |
 
-An existing approved plan enters Implement Task directly. When the user
-authorizes implementation, local delivery and final verification together, run
-Implement Task, Commit Changes and Verify Master in that order. A request for
-one stage ends at its result. Required failures or missing evidence stop the work
-that depends on them.
+Start an approved plan with Implement Task. When the user selects implementation,
+local delivery and final verification together, run Implement Task, Commit Changes
+and Verify Master in order. A single stage ends at its result. Required failures
+and missing evidence stop dependent work.
 
-Use the repair mode of `TA-WF-Step-implement-change` to fix identified errors
-in an active task. A request for an explanation or assessment authorizes
-inspection. Match other requests to the relevant skill descriptions and resolve
-missing scope before dependent work. Findings and recommendations are results.
-Commit, publish and clean up only within the scope authorized for each action.
+Use `TA-WF-Step-implement-change` in repair mode for errors in an active task.
+Explanation and assessment requests authorize inspection. Match other requests
+to skill descriptions and resolve missing scope before dependent work. Findings
+and recommendations are results. Commit, publish and clean up only as authorized.
 
 If the user redirects work beyond its approved scope, behavior or acceptance
 criteria, identify which requirement changed and update any active plan to
 reflect the user's decision.
 
-The repository defines agent roles in `.codex/agents/`. Runtime roles and
-installed plugin skills are separate. Give each independent review a fresh
-context. Report limits on filesystem access, context or budget only as far as
-you observe the runtime enforce them.
+Agent roles live in `.codex/agents/`. Runtime roles and installed plugin skills
+are separate. Start independent reviews in fresh contexts. Report filesystem,
+context or budget limits only when observed.
 
 ### Subagent assignment and model selection
 
@@ -272,5 +272,5 @@ that no longer applies or an assessment alone leaves readiness unverified.
 
 Prepare changes, review, commit, publish and clean up only within the scope the
 user selected for each action. Choosing a workflow leaves that scope as given.
-Before reporting completion, review the diff against the user's request and
-state which checks ran and what limits still apply.
+Before reporting completion, compare the diff with the request and state
+which checks ran and what limits apply.

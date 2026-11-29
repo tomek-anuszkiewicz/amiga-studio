@@ -20,7 +20,12 @@ commits and local merge. It does not authorize a push or cleanup.
    history without that authorization. Preserve unrelated files and staged versions.
 2. Review `git diff --check` and the selected diff. Stage the selected changes
    and create meaningful commits with English messages. Preserve unrelated index
-   entries.
+   entries. When a commit is created or replaced in an authorized rewrite,
+   record its full SHA, selected scope, any replaced SHA and the finding or
+   check it addresses in the primary plan at that point. Keep a successful
+   commit and pending integration visible if interrupted. Keep the plan
+   status current without amending a commit just to put its SHA inside it.
+   [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
    A commit does not require a diary entry. Include diary changes only when they
    are already part of the selected work or explicitly requested.
 3. In the primary checkout on local `master`, integrate the selected task branch
@@ -32,10 +37,12 @@ commits and local merge. It does not authorize a push or cleanup.
    to resolve ordinary conflicts within scope. Stop the dependent work if
    a behavior decision is needed or interference makes integration unsafe.
    Reconcile overlapping diary and other text changes within the selected scope.
-4. Return the commits created, scope included, integration outcome, check results
-   and remaining work. When working directly on `master` for selected
-   final-review corrections, commit just those corrections there and skip
-   the merge.
+4. Record the actual resulting master SHA and integration outcome in the
+   primary plan after a direct commit, fast-forward or merge. If integration
+   fails, record the failure and keep integration pending. Return the commits
+   created, scope included, check results and remaining work.
+   For selected final-review corrections directly on `master`, commit just
+   those corrections there and skip the merge.
    Report passing tests on master only when there is test evidence for that claim.
 
 Stop with the actual Git outcome or an explained partial failure. English scans
