@@ -137,7 +137,7 @@
       }
     },
     "FPS-03": {
-      "reference_fps": 103.8790725220497,
+      "reference_fps": 96.11716046408245,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -187,36 +187,42 @@
         }
       },
       "calibration": {
+        "source": {
+          "revision": "e293e969f3b5cc852647c3d03ed3de038c41d149",
+          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "dirty": false
+        },
+        "report_sha256": "ad2979969585cd855ac87698b231147cedd3f753daaa849643abd8561b2243ba",
         "samples": [
           {
-            "end_field": 1281,
-            "seconds": 10.0041063,
+            "end_field": 1225,
+            "seconds": 10.0000505,
             "speed": 4.0,
-            "start_field": 254,
-            "warmup_start_field": 221,
-            "count": 1027,
-            "fps": 102.65784560885763
+            "start_field": 249,
+            "warmup_start_field": 217,
+            "count": 976,
+            "fps": 97.59950712248903
           },
           {
-            "end_field": 1295,
-            "seconds": 10.0035873,
+            "end_field": 1211,
+            "seconds": 10.008618599999998,
             "speed": 4.0,
-            "start_field": 254,
-            "warmup_start_field": 221,
-            "count": 1041,
-            "fps": 104.06266959853492
+            "start_field": 249,
+            "warmup_start_field": 217,
+            "count": 962,
+            "fps": 96.11716046408245
           },
           {
-            "end_field": 1292,
-            "seconds": 10.0020146,
+            "end_field": 1197,
+            "seconds": 10.0008257,
             "speed": 4.0,
-            "start_field": 253,
-            "warmup_start_field": 221,
-            "count": 1039,
-            "fps": 103.8790725220497
+            "start_field": 249,
+            "warmup_start_field": 217,
+            "count": 948,
+            "fps": 94.79217301027454
           }
         ],
-        "artifact_sha256": "79bf4f449a6f6a721a888bc41cefcc3bf50c058fccff21c5f8ce830269f039bd"
+        "artifact_sha256": "b0848e2d48e44d79693a7d71655e1ff69d3223bcb37056631cbdb0005c6a3bba"
       }
     },
     "FPS-04": {
