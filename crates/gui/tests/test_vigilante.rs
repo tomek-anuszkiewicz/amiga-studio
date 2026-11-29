@@ -278,7 +278,7 @@ fn capture(
             );
             assert!(machine.paula.dma_active, "Read did not activate");
             read_number += 1;
-            let drive = &machine.floppy.drives[0];
+            let drive = &machine.floppy.drive(0);
             let surface = 2 * drive.cylinder + drive.side;
             let checkpoint = match (
                 instruction,
@@ -311,7 +311,7 @@ fn capture(
                     assert!(
                         firmware_seen
                             && (0x7070..=0x708A).contains(&instruction)
-                            && !machine.floppy.drives[0].selected,
+                            && !machine.floppy.drive(0).selected,
                         "Vigilante did not reach its title wait at field {field}, PC ${instruction:06X}"
                     );
                     println!(
@@ -357,21 +357,21 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     .unwrap();
     let machine = &mut session.machine;
     machine.rtc.set_time(RTC_UTC);
-    machine.floppy.drives[0].write_protected = true;
+    machine.floppy.drive_mut(0).write_protected = true;
     let (chip, slow, fast, _) = machine.physical_memory.storage();
     assert_eq!(machine.cck, 0);
     assert!(fast.is_none());
     let slow = slow.as_deref().unwrap();
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     assert!(chip.iter().chain(slow).all(|&byte| byte == 0));
-    assert_eq!(machine.floppy.drives[0].tracks_match_adf(&disk), Some(true));
+    assert_eq!(machine.floppy.drive(0).tracks_match_adf(&disk), Some(true));
     let digests = capture(&mut session, &dir, title_fields_after_read);
     fs::write(
         dir.join("digests.json"),
         serde_json::to_vec_pretty(&digests).unwrap(),
     )
     .unwrap();
-    let drive = &session.machine.floppy.drives[0];
+    let drive = &session.machine.floppy.drive(0);
     assert!(drive.write_protected);
     assert_eq!(drive.tracks_match_adf(&disk), Some(true));
     for (path, expected) in [

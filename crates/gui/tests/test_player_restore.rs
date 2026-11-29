@@ -184,7 +184,7 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
     session.machine.game_ports.set_joystick(1, [true; 6]);
     debugger::launch::mount(&mut session, 0, Some(&vec![0x33; 901120])).unwrap();
     // The anonymous disk provides bytes without a writable host binding.
-    session.machine.floppy.drives[0].write_protected = true;
+    session.machine.floppy.drive_mut(0).write_protected = true;
     let sources = session.file_sources().clone();
     let mut expected = session.machine.save_state();
     expected.keyboard.release_keys();

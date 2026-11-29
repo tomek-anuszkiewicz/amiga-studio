@@ -25,9 +25,9 @@ fn active(standard: VideoStandard, hpos: u16, length: u16, control: u16) -> A500
 
 fn bits(machine: &mut A500Machine, value: u16, count: u8) {
     for bit in (0..count).rev() {
-        machine.floppy.pins.read_data_high = value & (1 << bit) == 0;
+        machine.floppy.supply_read_data(value & (1 << bit) == 0);
         machine.step_cck();
-        machine.floppy.pins.read_data_high = true;
+        machine.floppy.supply_read_data(true);
         machine.step_cycles(6);
     }
 }
@@ -110,7 +110,7 @@ fn write_dma_fetches_ram_into_paula_and_serializes_all_buffered_words() {
         assert!(machine.floppy.pins.write_enable_high);
         assert!(machine
             .floppy
-            .drives
+            .drives()
             .iter()
             .all(|drive| !drive.disk_inserted));
     }

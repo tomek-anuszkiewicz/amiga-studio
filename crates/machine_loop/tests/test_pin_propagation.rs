@@ -15,7 +15,7 @@ fn fire_is_current_while_drive_sense_waits_for_captured_delivery() {
     if let game_ports::PortDevice::Joystick(ref mut joystick) = machine.game_ports.state.port2 {
         joystick.fire1 = true;
     }
-    machine.floppy.drives[0].selected = true;
+    machine.floppy.drive_mut(0).selected = true;
     machine.step_cck();
     assert_eq!(
         machine.cia_a.pins.port_a_input & 0x90,
@@ -125,14 +125,14 @@ fn connector_control_and_sense_form_separate_captured_hops() {
     machine.cia_b.prb = 0x7f; // HRM: establish motor data before selecting a drive.
     machine.step_cycles(2);
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
-    assert!(!machine.floppy.drives[0].motor_on);
+    assert!(!machine.floppy.drive(0).motor_on);
     machine.cia_b.prb = 0x77; // Assert motor and select DF0, without a step edge.
     machine.step_cck();
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
-    assert!(!machine.floppy.drives[0].selected);
+    assert!(!machine.floppy.drive(0).selected);
     machine.step_cck();
     assert_eq!(machine.floppy.pins.control_input, 0x77);
-    assert!(machine.floppy.drives[0].selected);
+    assert!(machine.floppy.drive(0).selected);
     assert_ne!(machine.cia_a.pins.port_a_input & 0x10, 0);
     machine.step_cck();
     assert_eq!(machine.cia_a.pins.port_a_input & 0x10, 0);

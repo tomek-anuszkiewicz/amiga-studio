@@ -137,7 +137,7 @@
       }
     },
     "FPS-03": {
-      "reference_fps": 103.8790725220497,
+      "reference_fps": 105.49505228204796,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -147,7 +147,7 @@
           "memory_mib": 1,
           "model": "A500",
           "boot_mode": "manual-setup-df0",
-          "adf_sha256": "c1b90bbc7bbf6b63eef2b03013943d55dc6cea611031c8371f2b9e2218bce024"
+          "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591"
         },
         "host": {
           "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
@@ -187,40 +187,46 @@
         }
       },
       "calibration": {
+        "source": {
+          "revision": "8e629311088d2d9af3509dd9be2ff16c38153bde",
+          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "dirty": false
+        },
+        "report_sha256": "09c1f55c59f21afaeb52237f65e1ea80470e41acd6ceeb0a359cb17ae1a31e07",
         "samples": [
           {
-            "end_field": 1281,
-            "seconds": 10.0041063,
+            "end_field": 1280,
+            "seconds": 10.0074586,
             "speed": 4.0,
-            "start_field": 254,
-            "warmup_start_field": 221,
-            "count": 1027,
-            "fps": 102.65784560885763
+            "start_field": 250,
+            "warmup_start_field": 218,
+            "count": 1030,
+            "fps": 102.92323367692973
           },
           {
-            "end_field": 1295,
-            "seconds": 10.0035873,
+            "end_field": 1324,
+            "seconds": 10.0002529,
             "speed": 4.0,
-            "start_field": 254,
-            "warmup_start_field": 221,
-            "count": 1041,
-            "fps": 104.06266959853492
+            "start_field": 250,
+            "warmup_start_field": 218,
+            "count": 1074,
+            "fps": 107.3972839226896
           },
           {
-            "end_field": 1292,
-            "seconds": 10.0020146,
+            "end_field": 1305,
+            "seconds": 10.000469,
             "speed": 4.0,
-            "start_field": 253,
-            "warmup_start_field": 221,
-            "count": 1039,
-            "fps": 103.8790725220497
+            "start_field": 250,
+            "warmup_start_field": 218,
+            "count": 1055,
+            "fps": 105.49505228204796
           }
         ],
-        "artifact_sha256": "79bf4f449a6f6a721a888bc41cefcc3bf50c058fccff21c5f8ce830269f039bd"
+        "artifact_sha256": "91a9ff520ca399280f53b906a9cd5c2c7f699ebc5b2994e8664bc0c10265119f"
       }
     },
     "FPS-04": {
-      "reference_fps": 79.76035910153604,
+      "reference_fps": 80.09823783901581,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -230,7 +236,7 @@
           "memory_mib": 1,
           "model": "A500",
           "boot_mode": "manual-setup-df0",
-          "adf_sha256": "c1b90bbc7bbf6b63eef2b03013943d55dc6cea611031c8371f2b9e2218bce024"
+          "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591"
         },
         "host": {
           "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
@@ -283,36 +289,42 @@
         }
       },
       "calibration": {
+        "source": {
+          "revision": "8e629311088d2d9af3509dd9be2ff16c38153bde",
+          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "dirty": false
+        },
+        "report_sha256": "09c1f55c59f21afaeb52237f65e1ea80470e41acd6ceeb0a359cb17ae1a31e07",
         "samples": [
           {
-            "end_field": 1055,
-            "seconds": 10.003804999999701,
-            "speed": 4.0,
-            "start_field": 253,
-            "warmup_start_field": 220,
-            "count": 802,
-            "fps": 80.169495506962
-          },
-          {
             "end_field": 1050,
-            "seconds": 10.004969999998808,
+            "seconds": 10.000219999969005,
             "speed": 4.0,
-            "start_field": 252,
-            "warmup_start_field": 220,
-            "count": 798,
-            "fps": 79.76035910153604
+            "start_field": 249,
+            "warmup_start_field": 217,
+            "count": 801,
+            "fps": 80.09823783901581
           },
           {
-            "end_field": 1047,
-            "seconds": 10.004080000001938,
+            "end_field": 1058,
+            "seconds": 10.008784999966622,
             "speed": 4.0,
-            "start_field": 253,
-            "warmup_start_field": 220,
-            "count": 794,
-            "fps": 79.36761801183579
+            "start_field": 249,
+            "warmup_start_field": 217,
+            "count": 809,
+            "fps": 80.82899173103408
+          },
+          {
+            "end_field": 1044,
+            "seconds": 10.000224999964239,
+            "speed": 4.0,
+            "start_field": 251,
+            "warmup_start_field": 218,
+            "count": 793,
+            "fps": 79.2982157904283
           }
         ],
-        "artifact_sha256": "04c0471d722906fd070a1d30193695904970d708b42f3ca8c2f0620fed2a6c89"
+        "artifact_sha256": "e25ce5452bd0cdb725e407bf6ecdec4a3e90eab4d654c9215a8f6963a460e869"
       }
     }
   }

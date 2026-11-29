@@ -102,15 +102,19 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
     assert_eq!(app.player.mounted, expected_ids);
     let mut expected = debugger::DebuggerSession::new();
     expected.machine.floppy.set_connections([true; 4]).unwrap();
-    let expected = &mut expected.machine.floppy.drives;
-    assert!(expected[2].insert_disk(&std::fs::read(third).unwrap()));
-    assert!(expected[3].insert_disk(&std::fs::read(second).unwrap()));
-    for (actual, expected) in state.floppy.drives.iter().zip(expected) {
+    let expected = &mut expected.machine.floppy;
+    assert!(expected
+        .drive_mut(2)
+        .insert_disk(&std::fs::read(third).unwrap()));
+    assert!(expected
+        .drive_mut(3)
+        .insert_disk(&std::fs::read(second).unwrap()));
+    for (actual, expected) in state.floppy.drives.iter().zip(expected.drives()) {
         assert_eq!(actual.connected, expected.connected);
         assert_eq!(actual.disk_inserted, expected.disk_inserted);
         assert_eq!(
             serde_json::to_value(actual).unwrap()["track_data"],
-            serde_json::to_value(expected).unwrap()["track_data"]
+            serde_json::to_value(&expected).unwrap()["track_data"]
         );
     }
 }
@@ -1068,10 +1072,14 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     let state = common::snapshot(harness.state_mut());
     assert!(!state.floppy.drives[0].disk_inserted);
     let mut expected = debugger::DebuggerSession::new();
-    assert!(expected.machine.floppy.drives[1].insert_disk(&vec![0x55; 901120]));
+    assert!(expected
+        .machine
+        .floppy
+        .drive_mut(1)
+        .insert_disk(&vec![0x55; 901120]));
     assert_eq!(
         serde_json::to_value(&state.floppy.drives[1]).unwrap()["track_data"],
-        serde_json::to_value(&expected.machine.floppy.drives[1]).unwrap()["track_data"]
+        serde_json::to_value(&expected.machine.floppy.drive(1)).unwrap()["track_data"]
     );
 }
 

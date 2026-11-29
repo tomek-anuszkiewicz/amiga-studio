@@ -61,8 +61,7 @@ impl PlayerDisks {
             read_only: session
                 .machine
                 .floppy
-                .drives
-                .each_ref()
+                .drives()
                 .map(|drive| !drive.disk_inserted || drive.write_protected),
             managed: [false; FLOPPY_DRIVE_COUNT],
             mounted: Default::default(),
@@ -152,9 +151,10 @@ impl PlayerDisks {
 
 impl MachineOwner {
     fn refresh_disk_protection(&mut self) {
-        for (index, drive) in self.session.machine.floppy.drives.iter_mut().enumerate() {
-            if self.disks.managed[index] && drive.disk_inserted {
-                drive.write_protected = self.disks.read_only[index]
+        for index in 0..FLOPPY_DRIVE_COUNT {
+            if self.disks.managed[index] && self.session.machine.floppy.drive(index).disk_inserted {
+                self.session.machine.floppy.drive_mut(index).write_protected = self.disks.read_only
+                    [index]
                     || !self.disks.write_access(index)
                     || self.disks.write_conflict(index)
                     || self.disks.error(index).is_some();
@@ -426,7 +426,7 @@ impl MachineOwner {
     fn same_mounted_disk(&self, drive: usize, id: Option<&str>, file: Option<&DiskFile>) -> bool {
         id.is_some()
             && self.association.mounted[drive].as_deref() == id
-            && self.session.machine.floppy.drives[drive].disk_inserted
+            && self.session.machine.floppy.drive(drive).disk_inserted
             && file.is_none_or(|file| {
                 self.disks.mounted[drive]
                     .as_ref()
@@ -493,7 +493,7 @@ impl MachineOwner {
         read_only: bool,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
-        let physical = &self.session.machine.floppy.drives[drive];
+        let physical = &self.session.machine.floppy.drive(drive);
         if !physical.connected || !physical.disk_inserted {
             return Err(format!("DF{drive} has no mounted disk"));
         }
@@ -527,7 +527,7 @@ impl MachineOwner {
         }
         self.disks.read_only[drive] = read_only;
         self.refresh_disk_protection();
-        let physical = &mut self.session.machine.floppy.drives[drive];
+        let mut physical = self.session.machine.floppy.drive_mut(drive);
         if was_write_protected && !physical.write_protected {
             physical.signal_disk_change();
         }
@@ -636,7 +636,7 @@ impl MachineOwner {
         let mut prepared: DriveArray<(Option<launch::PreparedDisk>, Option<BoundAdf>)> =
             Default::default();
         for (drive, (disk, file)) in startup.disks.iter().zip(&startup.disk_files).enumerate() {
-            let physical = &self.session.machine.floppy.drives[drive];
+            let physical = &self.session.machine.floppy.drive(drive);
             unchanged[drive] = self.same_mounted_disk(drive, ids[drive], file.as_ref())
                 || (disk.is_none() && !physical.disk_inserted);
             let Some(disk) = disk else { continue };

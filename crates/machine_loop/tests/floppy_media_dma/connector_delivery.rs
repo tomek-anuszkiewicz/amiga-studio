@@ -1,0 +1,169 @@
+use super::{align_to_index, common, A500Machine, A500State, VideoStandard};
+use config::cia_reg::cia_b::REGISTER_PRB;
+
+const BOTH: u8 = 0x67;
+const DF0: u8 = 0x77;
+const OPEN_TICKS: u64 = 21;
+
+fn capture_deselection_and_write_gate() -> A500Machine {
+    let standard = VideoStandard::Pal;
+    let mut m = A500Machine::new(config::A500Config::standard_1mb(standard));
+    m.cpu.state.set_stopped(true);
+    let mut image = b"UAE-1ADF\0\0\0\x01".to_vec();
+    image.extend([0, 0, 0, 1]);
+    image.extend(12_500u32.to_be_bytes());
+    image.extend(100_000u32.to_be_bytes());
+    image.resize(image.len() + 12_500, 0xff);
+    m.floppy
+        .set_connections([true, true, false, false])
+        .unwrap();
+    for index in 0..2 {
+        assert!(m.floppy.drive_mut(index).insert_disk(&image));
+    }
+    m.floppy.enable_floppy_recording_observer();
+    common::cia::configure_drive_control_outputs(&mut m);
+    common::cia::write_byte(&mut m, REGISTER_PRB, 0x7f);
+    common::cia::write_byte(&mut m, REGISTER_PRB, BOTH);
+    m.step_cycles(2);
+    for _ in 0..standard.color_clock_hz().div_ceil(2) {
+        m.floppy.step_mechanics_cck();
+    }
+    m.floppy.rebase_cck(m.cck);
+    assert!(m.floppy.drive(0).is_ready() && m.floppy.drive(1).is_ready());
+
+    // Park the motherboard one CCK before the CIA's write takes effect.
+    // Align both drives so their first raw transition after INDEX is due at N+1.
+    common::cia::accept_write(&mut m, REGISTER_PRB, DF0);
+    align_to_index(&mut m, standard);
+    for _ in 0..6 {
+        m.floppy.step_mechanics_cck();
+    }
+    m.floppy.rebase_cck(m.cck);
+    for select in [DF0, 0x6f] {
+        let mut separate = m.floppy.clone();
+        separate.incoming_inputs().control = select;
+        separate.step_cck();
+        assert!(separate.pins.read_data_high);
+        separate.step_cck();
+        assert!(!separate.pins.read_data_high);
+    }
+
+    // Supply Paula's output levels at their source. The motherboard captures
+    // them along with the CIA's completed write at the end of N.
+    m.paula.pins.disk_write_enable = true;
+    m.step_cck();
+    assert_eq!(m.floppy.pins.control_input, BOTH);
+    assert!(m.floppy.pins.write_enable_high && m.floppy.pins.read_data_high);
+    assert!(m.floppy.drive(0).selected && m.floppy.drive(1).selected);
+    assert_eq!(
+        m.floppy.pins.incoming,
+        Some(floppy::FloppyInputs {
+            control: DF0,
+            write_enable_high: false,
+            write_data_high: true,
+        })
+    );
+    assert_eq!(m.paula.disk_activity.sequences, [1, 2, 0, 0]);
+    m
+}
+
+fn observe_delivery(m: &mut A500Machine, repeated_writes: bool) -> Vec<(u64, bool, bool)> {
+    const TRACK_BITS: u64 = 100_000;
+    let turn = u64::from(VideoStandard::Pal.color_clock_hz() / 5);
+    let boundary = |cell: u64| (cell * turn).div_ceil(TRACK_BITS);
+    let recovery = (u64::from(VideoStandard::Pal.color_clock_hz()) * 1_200).div_ceil(1_000_000);
+    // Tick 1 is angular tick 8 from INDEX. Gate closure starts the full recovery delay.
+    let eligible = 7 + OPEN_TICKS + 1 + recovery;
+    let first_read = boundary((eligible * TRACK_BITS).div_ceil(turn)) - 7;
+    let mut edges = Vec::new();
+    let mut levels = (true, true);
+    for tick in 1..=first_read + 2 {
+        // The pulse captured on tick 1 arrives on tick 2, one CCK beyond
+        // the original bit boundary. High data erases the other positions.
+        m.paula.pins.disk_write_high = tick != 1;
+        m.paula.pins.disk_write_enable = tick < OPEN_TICKS;
+        if repeated_writes && (tick == 4 || tick == 14) {
+            assert!(m.cia_b.set_prb(DF0));
+        }
+        m.step_cck();
+        assert!(m.floppy.drive(0).selected && !m.floppy.drive(1).selected);
+        assert_eq!(
+            m.floppy.pins.write_enable_high,
+            tick > OPEN_TICKS,
+            "gate at {tick}"
+        );
+        assert_eq!(
+            m.floppy.pins.write_data_high,
+            tick != 2,
+            "write data at {tick}"
+        );
+        assert_eq!(
+            m.floppy.pins.read_data_high,
+            tick != first_read,
+            "read at {tick}"
+        );
+        assert_eq!(m.paula.disk_activity.sequences, [1, 2, 0, 0]);
+        let next = (
+            m.floppy.pins.write_enable_high,
+            m.floppy.pins.read_data_high,
+        );
+        if next != levels {
+            edges.push((tick, next.0, next.1));
+            levels = next;
+        }
+    }
+    edges
+}
+
+#[test]
+fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
+    let mut original = capture_deselection_and_write_gate();
+    let original_df1 = original.floppy.tracks(1).clone();
+    let mut duplicate = original.clone();
+    let mut repeated = original.clone();
+    let saved: A500State =
+        serde_json::from_slice(&serde_json::to_vec(&original.save_state()).unwrap()).unwrap();
+    assert!(saved.floppy.drives[0].selected && saved.floppy.drives[1].selected);
+    assert!(saved.floppy.pins.write_enable_high);
+    let mut restored = A500Machine::new(saved.config.clone());
+    restored.floppy.enable_floppy_recording_observer();
+    restored.load_owned_state(saved);
+
+    let edges = observe_delivery(&mut original, false);
+    assert_eq!(edges.len(), 4);
+    assert_eq!(observe_delivery(&mut duplicate, false), edges);
+    assert_eq!(observe_delivery(&mut repeated, true), edges);
+    assert_eq!(observe_delivery(&mut restored, false), edges);
+    let records = original.floppy.take_floppy_recordings();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].drive, 0);
+    for m in [&mut duplicate, &mut repeated, &mut restored] {
+        assert_eq!(m.floppy.take_floppy_recordings(), records);
+        assert!(m.floppy == original.floppy);
+    }
+    assert_eq!(original.floppy.tracks(1), &original_df1);
+    assert_ne!(original.floppy.tracks(0), &original_df1);
+    // Read the same physical positions after one turn, separately for each
+    // drive. DF0 must have the new off-boundary pulse and three erased ones.
+    for (index, select) in [(0, DF0), (1, 0x6f)] {
+        let mut m = original.clone();
+        common::cia::write_byte(&mut m, REGISTER_PRB, select);
+        m.step_cycles(2);
+        align_to_index(&mut m, VideoStandard::Pal);
+        let mut pulses = Vec::new();
+        for angle in 1..=30 {
+            m.step_cck();
+            if !m.floppy.pins.read_data_high {
+                pulses.push(angle);
+            }
+        }
+        assert_eq!(
+            pulses,
+            if index == 0 {
+                vec![9, 29]
+            } else {
+                vec![8, 15, 22, 29]
+            }
+        );
+    }
+}

@@ -9,6 +9,8 @@ ALLOC_ABS       equ -204
 FREE_MEM        equ -210
 DO_IO           equ -456
 SUPERVISOR      equ -30
+CMD_READ        equ 2
+TD_MOTOR        equ 9
 IO_COMMAND      equ 28
 IO_LENGTH       equ 36
 IO_DATA         equ 40
@@ -24,10 +26,17 @@ boot:
     move.l (sp)+,a1
     tst.l d0
     beq.s failed
-    move.w #2,IO_COMMAND(a1)       ; CMD_READ
+    move.w #CMD_READ,IO_COMMAND(a1)
     move.l #READ_SIZE,IO_LENGTH(a1)
     move.l d0,IO_DATA(a1)
     move.l #BOOT_SIZE,IO_OFFSET(a1)
+    move.l a1,-(sp)
+    jsr DO_IO(a6)
+    move.l (sp)+,a1
+    tst.l d0
+    bne.s release_staging
+    move.w #TD_MOTOR,IO_COMMAND(a1)
+    clr.l IO_LENGTH(a1)            ; Request motor off before Kickstart closes the device.
     jsr DO_IO(a6)
     tst.l d0
     bne.s release_staging

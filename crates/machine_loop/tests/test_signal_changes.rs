@@ -18,8 +18,9 @@ fn assert_level_delivery(machine: &A500Machine) {
     assert!(machine.paula.pins.incoming.is_some());
     for cia in [&machine.cia_a, &machine.cia_b] {
         assert!(cia.pins.incoming.is_some());
-        assert!(cia.pins.incoming_port_a.is_some());
     }
+    assert!(machine.cia_b.pins.incoming_port_a.is_some());
+    assert_eq!(machine.cia_a.pins.incoming_port_a, None);
     assert!(machine.cia_a.pins.incoming_flag_high.is_none());
     assert!(machine.cia_b.pins.incoming_flag_high.is_some());
     assert!(machine.floppy.pins.incoming.is_some());
@@ -36,14 +37,55 @@ fn unchanged_levels_remain_delivered_with_buttons_held() {
             .game_ports
             .set_joystick(1, [true, false, false, true, true, true]);
         machine.cia_b.ddrb = 0xff;
-        machine.cia_b.prb = 0x77; // Select DF0; allow both connector hops to settle.
-        machine.step_cycles(4);
+        machine.cia_b.prb = 0x77; // Select DF0 through the captured control pins.
+        assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xff));
+        machine.step_cck();
+        assert!(!machine.floppy.drive(0).selected);
+        assert_eq!(machine.cia_a.pins.port_a_input, 0x3f);
+        assert_level_delivery(&machine);
+        machine.step_cck();
+        assert!(machine.floppy.drive(0).selected);
+        assert_eq!(machine.cia_a.pins.port_a_input, 0x3f);
+        assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xeb));
+        machine.game_ports.set_mouse_buttons(0, false, true, true);
+        machine.step_cck();
+        assert_eq!(machine.cia_a.pins.port_a_input, 0x6b);
+        assert_level_delivery(&machine);
+        machine.game_ports.set_mouse_buttons(0, true, true, true);
+        machine.step_cck();
         for _ in 0..16 {
             assert_level_delivery(&machine);
             assert_eq!(machine.cia_a.pins.port_a_input & 0xc0, 0);
+            assert_eq!(machine.cia_a.pra() & 0x10, 0);
             assert_eq!(machine.paula.potgor() & 0x4500, 0);
-            assert!(machine.floppy.drives[0].selected);
+            assert!(machine.floppy.drive(0).selected);
             machine.step_cck();
+        }
+    }
+}
+
+#[test]
+fn construction_and_host_resets_capture_released_status_once() {
+    let mut machine = idle(VideoStandard::Pal);
+    assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xff));
+    machine.step_subsystems_cck();
+    assert_eq!(machine.cia_a.pins.port_a_input, 0xff);
+    assert_level_delivery(&machine);
+    for reset in [A500Machine::reset, A500Machine::reset_warm] {
+        for change_in_flight in [false, true] {
+            if change_in_flight {
+                machine.floppy.drive_mut(0).selected = true;
+                machine.step_subsystems_cck();
+                assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xeb));
+                assert_eq!(machine.cia_a.pins.port_a_input, 0xff);
+            }
+            reset(&mut machine);
+            assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xff));
+            for _ in 0..2 {
+                machine.step_subsystems_cck();
+                assert_eq!(machine.cia_a.pins.port_a_input, 0xff);
+                assert_level_delivery(&machine);
+            }
         }
     }
 }
@@ -115,7 +157,7 @@ fn restored_quiet_inputs_accept_new_edges_at_the_original_phase() {
         for target in [&mut machine, &mut restored] {
             target.keyboard.pins.data_high = false;
             target.keyboard.pins.clock_high = false;
-            target.floppy.pins.index_high = false;
+            target.floppy.supply_index(false);
             target.game_ports.set_mouse_buttons(0, true, true, false);
             target.step_cck();
             assert!(target.cia_a.pins.sp_input_high);
@@ -126,7 +168,7 @@ fn restored_quiet_inputs_accept_new_edges_at_the_original_phase() {
             // Releasing sources cannot cancel the changes already in flight.
             target.keyboard.pins.data_high = true;
             target.keyboard.pins.clock_high = true;
-            target.floppy.pins.index_high = true;
+            target.floppy.supply_index(true);
             target.step_cck();
             assert!(!target.cia_a.pins.sp_input_high);
             assert!(!target.cia_a.pins.cnt_input_high);

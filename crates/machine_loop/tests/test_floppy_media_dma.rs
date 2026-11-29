@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "floppy_media_dma/connector_delivery.rs"]
+mod connector_delivery;
 #[path = "floppy_media_dma/manual_progress.rs"]
 mod manual_progress;
 use common::MachineHarness;
@@ -17,16 +19,16 @@ fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Machine {
     // CPU contends for Chip RAM while incrementing D0.
     harness.load_cpu_code(0x10000, &[0x7000, 0x5280, 0x60fc]);
     let m = &mut harness.machine;
-    assert!(m.floppy.drives[0].insert_disk(adf));
+    assert!(m.floppy.drive_mut(0).insert_disk(adf));
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
     common::cia::write_byte(m, 0xbfd100, if side == 0 { 0x77 } else { 0x73 });
     m.step_cycles(2);
     // Prepare a steady drive aligned to sector zero before timing the RAM transfer.
     for _ in 0..standard.color_clock_hz().div_ceil(2) {
-        m.floppy.step_cck();
+        m.floppy.step_mechanics_cck();
     }
-    assert!(m.floppy.drives[0].is_ready());
+    assert!(m.floppy.drive(0).is_ready());
     align_to_index(m, standard);
     harness.machine
 }
@@ -35,13 +37,14 @@ fn align_to_index(m: &mut A500Machine, standard: VideoStandard) {
     let mut ticks = 0;
     loop {
         let released = m.floppy.pins.index_high;
-        m.floppy.step_cck();
+        m.floppy.step_mechanics_cck();
         ticks += 1;
         if released && !m.floppy.pins.index_high {
             break;
         }
         assert!(ticks <= standard.color_clock_hz() / 5);
     }
+    m.floppy.rebase_cck(m.cck);
 }
 
 fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
@@ -193,15 +196,12 @@ fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labele
     let mut m = mounted(VideoStandard::Pal, 0, &adf);
     m.floppy.enable_floppy_recording_observer();
     let mut protected = m.clone();
-    protected.floppy.drives[0].write_protected = true;
+    protected.floppy.drive_mut(0).write_protected = true;
     write_sector(&mut protected, &raw);
     assert_eq!(protected.cia_a.pins.port_a_input & 8, 0);
     finish_sector(&mut protected);
     assert!(protected.floppy.take_floppy_recordings().is_empty());
-    assert_eq!(
-        protected.floppy.drives[0].tracks(),
-        m.floppy.drives[0].tracks()
-    );
+    assert_eq!(protected.floppy.tracks(0), m.floppy.tracks(0));
 
     write_sector(&mut m, &raw);
     assert_eq!(m.cia_a.pins.port_a_input & 8, 8);
@@ -249,8 +249,9 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
     start.floppy.enable_floppy_recording_observer();
     // Write through INDEX from the gap into sector zero.
     for _ in 0..standard.color_clock_hz() / 5 - 800 {
-        start.floppy.step_cck();
+        start.floppy.step_mechanics_cck();
     }
+    start.floppy.rebase_cck(start.cck);
     for (number, payload, corrupt, valid) in [
         (0, 0x59, false, true),
         (0, 0, false, true),
@@ -353,7 +354,7 @@ fn image_alone_supplies_exact_words_on_both_surfaces_and_video_clocks() {
                 0xaaaa,
             ];
             assert_eq!(actual, expected);
-            assert_eq!(m.floppy.drives[0].side, side);
+            assert_eq!(m.floppy.drive(0).side, side);
             assert_eq!(m.agnus.dskpt, 0x201a);
             assert_eq!(m.paula.disk_activity.sequences[0], 14);
             assert!(m.paula.disk_activity.sequences[1..]
@@ -387,7 +388,7 @@ fn serialized_mid_transfer_resumes_media_and_exact_completion_cck() {
     let original_words = complete(&mut m);
     assert_eq!(complete(&mut restored), original_words);
     assert_eq!(m.save_state(), restored.save_state());
-    assert!(restored.floppy.drives[0].disk_inserted);
+    assert!(restored.floppy.drive(0).disk_inserted);
 }
 
 #[test]
@@ -485,7 +486,7 @@ fn reset_cancels_active_dma_but_preserves_media_without_false_completion() {
     while m.agnus.dskpt < 0x2006 {
         m.step_cck();
     }
-    m.floppy.pins.incoming = Some(floppy::FloppyInputs {
+    m.floppy.capture_inputs(floppy::FloppyInputs {
         control: 0x74,
         write_data_high: false,
         write_enable_high: false,
@@ -495,8 +496,8 @@ fn reset_cancels_active_dma_but_preserves_media_without_false_completion() {
     m.reset_warm();
     for machine in [&mut cold, &mut m] {
         machine.cpu.state.set_stopped(true);
-        assert!(machine.floppy.drives[0].disk_inserted);
-        assert!(!machine.floppy.drives[0].motor_on);
+        assert!(machine.floppy.drive(0).disk_inserted);
+        assert!(!machine.floppy.drive(0).motor_on);
         machine.step_cycles(1000);
         assert_eq!(machine.agnus.dskpt, 0);
         assert!(!machine.paula.dma_active);
@@ -522,8 +523,8 @@ fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() 
         m.step_cycles(10);
         common::cia::write_byte(&mut m, 0xbfd100, 0x75);
         m.step_cycles(10_643);
-        assert_eq!(m.floppy.drives[0].cylinder, cylinder);
-        assert!(m.floppy.drives[0].is_ready());
+        assert_eq!(m.floppy.drive(0).cylinder, cylinder);
+        assert!(m.floppy.drive(0).is_ready());
     }
     m.step_cycles(53_204);
     common::cia::write_byte(&mut m, 0xbfd100, 0x77);
@@ -532,7 +533,7 @@ fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() 
     m.step_cycles(10);
     common::cia::write_byte(&mut m, 0xbfd100, 0x77);
     m.step_cycles(63_847); // 3 ms travel and 15 ms settling.
-    assert_eq!(m.floppy.drives[0].cylinder, 3);
+    assert_eq!(m.floppy.drive(0).cylinder, 3);
     for track in [6, 6, 7] {
         if track == 7 {
             common::cia::write_byte(&mut m, 0xbfd100, 0x73);
@@ -552,6 +553,125 @@ fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() 
             Ok((track, 0, [track; 512]))
         );
     }
+}
+
+#[test]
+fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
+    const TRACK_BITS: u64 = 100_000;
+    const TRACK_BYTES: u32 = TRACK_BITS as u32 / 8;
+    const HEAD_ARRIVAL: u64 = 10_641;
+    const READ_ELIGIBLE: u64 = HEAD_ARRIVAL + 53_204;
+    const CLEAR_SYNC: u64 = 16 * 8 + 1;
+    const SYNC_REQUEST: u16 = 0x1000;
+    const CIAB_PRB: u32 = config::cia_reg::cia_b::REGISTER_PRB;
+
+    // Three raw track descriptors. The unselected side of cylinder 0 is empty.
+    let mut adf = b"UAE-1ADF\0\0\0\x03".to_vec();
+    for bytes in [TRACK_BYTES, 0, TRACK_BYTES] {
+        adf.extend([0, 0, 0, 1]);
+        adf.extend(bytes.to_be_bytes());
+        adf.extend((8 * bytes).to_be_bytes());
+    }
+    adf.resize(adf.len() + TRACK_BYTES as usize, 0xff);
+    adf.resize(adf.len() + TRACK_BYTES as usize, 0x88);
+
+    let standard = VideoStandard::Pal;
+    let mut m = mounted(standard, 0, &adf);
+    assert!(!m.floppy.pins.index_high);
+    let index_cck = m.cck;
+    let turn_cck = u64::from(standard.color_clock_hz() / 5);
+    let boundary = |bit: u64| ((bit + 1) * turn_cck).div_ceil(TRACK_BITS);
+    assert!(m.paula.set_adkcon(0x8100));
+    assert!(m.paula.set_dsksync(0x0001));
+
+    m.step_cycles(boundary(0));
+    assert!(!m.floppy.pins.read_data_high);
+    assert!(m.paula.pins.disk_read_high);
+    m.step_cck();
+    assert!(m.floppy.pins.read_data_high);
+    assert!(!m.paula.pins.disk_read_high);
+    m.step_cck();
+    assert!(m.paula.pins.disk_read_high);
+    m.step_cycles(index_cck + boundary(17) + 4 - m.cck);
+    assert_eq!(m.paula.read_dskbytr() & 0x80ff, 0x80ff);
+    assert_eq!(m.paula.intreqr() & SYNC_REQUEST, SYNC_REQUEST);
+
+    common::cia::write_byte(&mut m, CIAB_PRB, 0x75); // Set the direction inward.
+    m.step_cycles(10);
+    common::cia::write_byte(&mut m, CIAB_PRB, 0x74);
+    m.step_cycles(10);
+
+    // At this E-clock phase, releasing STEP reaches the drive six CCKs later.
+    // Delay by whole E-clock periods so the first eligible CCK has a $88 pulse.
+    let earliest_read = m.cck - index_cck + 6 + READ_ELIGIBLE - 1;
+    let first_bit = (0..TRACK_BITS)
+        .step_by(4) // $88 records a transition on bits 0 and 4 of every byte.
+        .find(|&bit| {
+            let angle = boundary(bit);
+            angle >= earliest_read && (angle - earliest_read) % 5 == 0
+        })
+        .expect("seek stays within the starting revolution");
+    let first_pulse = boundary(first_bit);
+    let second_pulse = boundary(first_bit + 4);
+    m.step_cycles(first_pulse - earliest_read);
+    common::cia::write_byte(&mut m, CIAB_PRB, 0x75);
+    assert_eq!(m.floppy.pins.control_input, 0x74);
+    assert!(m.floppy.drive(0).is_disk_changed());
+    let last_old_pin_high = m.floppy.pins.read_data_high;
+
+    // The delivered rising STEP counts as tick one. Rotation continues from INDEX.
+    let step_angle = m.cck + 1 - index_cck;
+    assert_eq!(first_pulse, step_angle + READ_ELIGIBLE - 1);
+
+    for angle in step_angle..=second_pulse + 4 {
+        let tick = angle - step_angle + 1;
+        m.step_cck();
+        assert_eq!(m.floppy.pins.control_input, 0x75, "travel tick {tick}");
+        assert!(!m.floppy.drive(0).is_disk_changed(), "travel tick {tick}");
+        assert_eq!(
+            m.floppy.drive(0).cylinder,
+            u8::from(tick >= HEAD_ARRIVAL),
+            "travel tick {tick}"
+        );
+        assert_eq!(
+            m.cia_a.pins.port_a_input & 0x20,
+            0,
+            "READY at travel tick {tick}"
+        );
+
+        assert_eq!(
+            m.floppy.pins.read_data_high,
+            angle != first_pulse && angle != second_pulse,
+            "drive at travel tick {tick}"
+        );
+        let paula_pin_high = if tick == 1 {
+            last_old_pin_high
+        } else {
+            angle != first_pulse + 1 && angle != second_pulse + 1
+        };
+        assert_eq!(
+            m.paula.pins.disk_read_high, paula_pin_high,
+            "Paula at travel tick {tick}"
+        );
+        assert_eq!(
+            m.paula.peek_dskbytr() & 0x1000 != 0,
+            (first_pulse + 4..first_pulse + 11).contains(&angle),
+            "WORDEQUAL at travel tick {tick}"
+        );
+        if tick == CLEAR_SYNC {
+            assert_eq!(m.paula.peek_dskbytr() & 0x80ff, 0x8000);
+            assert_eq!(m.paula.intreqr() & SYNC_REQUEST, SYNC_REQUEST);
+            assert!(m.paula.set_intreq(SYNC_REQUEST));
+        }
+        if tick > CLEAR_SYNC {
+            assert_eq!(
+                m.paula.intreqr() & SYNC_REQUEST != 0,
+                angle >= first_pulse + 4,
+                "DSKSYN at travel tick {tick}"
+            );
+        }
+    }
+    assert!(!m.paula.dma_active);
 }
 
 #[test]
@@ -586,10 +706,7 @@ fn compare_snapshot(m: &mut A500Machine, ticks: u32) {
         resumed.step_cck();
         assert_eq!(m.floppy.pins, resumed.floppy.pins);
         assert_eq!(m.cia_a.pins.port_a_input, resumed.cia_a.pins.port_a_input);
-        assert_eq!(
-            m.floppy.drives[0].cylinder,
-            resumed.floppy.drives[0].cylinder
-        );
+        assert_eq!(m.floppy.drive(0).cylinder, resumed.floppy.drive(0).cylinder);
     }
     assert_eq!(m.save_state(), resumed.save_state());
 }
@@ -606,15 +723,15 @@ fn snapshots_preserve_transient_motion_head_activity_and_the_asserted_index() {
     common::cia::write_byte(&mut m, 0xbfd100, 0x7f);
     common::cia::write_byte(&mut m, 0xbfd100, 0x75);
     m.step_cycles(1700);
-    assert!(!m.floppy.drives[0].is_ready());
+    assert!(!m.floppy.drive(0).is_ready());
     compare_snapshot(&mut m, 42_000);
-    assert!(m.floppy.drives[0].is_ready());
+    assert!(m.floppy.drive(0).is_ready());
     common::cia::write_byte(&mut m, 0xbfd100, 0x74);
     m.step_cycles(10);
     common::cia::write_byte(&mut m, 0xbfd100, 0x75);
     m.step_cycles(397);
     compare_snapshot(&mut m, 10_641);
-    assert_eq!(m.floppy.drives[0].cylinder, 1);
+    assert_eq!(m.floppy.drive(0).cylinder, 1);
     compare_snapshot(&mut m, 53_204);
 }
 
@@ -622,8 +739,11 @@ fn snapshots_preserve_transient_motion_head_activity_and_the_asserted_index() {
 fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_angle() {
     let mut reference = common::continuation::rom_machine(&[0x4e70, 0x60fe]);
     reference.cpu.state.set_stopped(true);
-    assert!(reference.floppy.drives[0].insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
-    reference.floppy.drives[0].cylinder = 23;
+    assert!(reference
+        .floppy
+        .drive_mut(0)
+        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    reference.floppy.drive_mut(0).cylinder = 23;
     common::cia::configure_drive_control_outputs(&mut reference);
     common::cia::write_byte(&mut reference, 0xbfd100, 0x7f);
     common::cia::write_byte(&mut reference, 0xbfd100, 0x75);
@@ -638,7 +758,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
     common::cia::write_byte(&mut reference, 0xbfd100, 0x74);
     reference.step_cycles(10);
     common::cia::write_byte(&mut reference, 0xbfd100, 0x75);
-    reference.floppy.drives[0].write_protected = true;
+    reference.floppy.drive_mut(0).write_protected = true;
 
     // The drive advances before the CPU in each CCK. Keep the reference
     // running up to the same physical instant at which the guest asserts RESET.
@@ -660,7 +780,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
         .incoming
         .is_some_and(|input| !input.write_enable_high));
 
-    let before = serde_json::to_value(&reference.floppy.drives[0]).unwrap();
+    let before = serde_json::to_value(&reference.floppy.drive(0)).unwrap();
     assert_ne!(before["spindle_speed"], 0);
     assert_eq!(before["head_travel"][0], 24);
     assert_eq!(before["cylinder"], 23);
@@ -695,7 +815,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
             assert_eq!(machine.paula.interrupts.intreq & 0x1002, 0);
         }
         assert_eq!(machine.paula.disk.buffered_words(), 0);
-        let drive = &machine.floppy.drives[0];
+        let drive = &machine.floppy.drive(0);
         assert!(drive.connected && drive.disk_inserted && drive.write_protected);
         assert!(!drive.motor_on && !drive.selected && !drive.is_ready());
         let after = serde_json::to_value(drive).unwrap();
@@ -725,29 +845,31 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
 
 #[test]
 fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_pending_work() {
-    let mut controller = floppy::FloppyController::default();
-    assert!(controller.drives[0].insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
-    controller.pins.control_input = 0x7f;
+    let mut controller = floppy::ScheduledFloppy::default();
+    assert!(controller
+        .drive_mut(0)
+        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    controller.incoming_inputs().control = 0x7f;
     controller.step_cck();
-    controller.pins.control_input = 0x75;
-    controller.pins.write_enable_high = false;
-    controller.pins.write_data_high = false;
+    controller.incoming_inputs().control = 0x75;
+    controller.incoming_inputs().write_enable_high = false;
+    controller.incoming_inputs().write_data_high = false;
     for _ in 0..9_567 {
         controller.step_cck();
     }
-    controller.pins.control_input = 0x74;
+    controller.incoming_inputs().control = 0x74;
     controller.step_cck();
-    controller.pins.control_input = 0x75;
+    controller.incoming_inputs().control = 0x75;
     controller.step_cck();
-    controller.pins.incoming = Some(floppy::FloppyInputs {
+    controller.capture_inputs(floppy::FloppyInputs {
         control: 0x74,
         write_data_high: false,
         write_enable_high: false,
     });
-    controller.drives[0].write_protected = true;
+    controller.drive_mut(0).write_protected = true;
     // Read the saved representation to observe fractional angle and recorded
     // media without adding debugger accessors to the drive's execution path.
-    let before = serde_json::to_value(&controller.drives[0]).unwrap();
+    let before = serde_json::to_value(&controller.drive(0)).unwrap();
     assert!(before["head_travel"].is_array());
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
@@ -761,7 +883,7 @@ fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_p
         controller.sample_input_pins();
         controller.step_cck();
     }
-    let drive = &controller.drives[0];
+    let drive = &controller.drive(0);
     let after = serde_json::to_value(drive).unwrap();
     assert!(drive.connected && drive.disk_inserted && drive.write_protected);
     for field in [

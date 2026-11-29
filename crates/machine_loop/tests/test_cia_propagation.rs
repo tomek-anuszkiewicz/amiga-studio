@@ -18,6 +18,93 @@ fn serialized_copy(machine: &A500Machine) -> A500Machine {
 }
 
 #[test]
+fn port_a_direction_selects_between_the_held_track_zero_pin_and_the_written_latch() {
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let mut machine = A500Machine::new(A500Config::bare_512k(standard));
+        machine.cpu.state.set_stopped(true);
+        common::cia::configure_drive_control_outputs(&mut machine);
+        common::cia::write_byte(&mut machine, cia_reg::cia_b::REGISTER_PRB, 0xf7);
+        machine.step_cycles(2);
+        let pra = cia_reg::cia_a::REGISTER_PRA;
+        let ddra = cia_reg::cia_a::REGISTER_DDRA;
+        assert_eq!(machine.cia_a.pins.port_a_input & 0x10, 0);
+        assert_eq!(machine.cia_a.pra & 0x10, 0);
+        assert_eq!(
+            common::cia::accept_write(&mut machine, pra, 0x10),
+            BusResult::Ready(())
+        );
+        assert_eq!(machine.cia_a.pra & 0x10, 0);
+        machine.step_cck();
+        assert_eq!(machine.cia_a.pra & 0x10, 0x10);
+        for (direction, expected) in [(0, 0), (0x10, 0x10), (0, 0)] {
+            assert_eq!(
+                common::cia::write_byte(&mut machine, ddra, direction),
+                BusResult::Ready(())
+            );
+            assert_eq!(machine.cia_a.ddra(), direction);
+            assert_eq!(machine.cia_a.pins.port_a_input & 0x10, 0);
+            let BusResult::Ready(value) = common::cia::read_byte(&mut machine, pra) else {
+                panic!("PRA read did not complete");
+            };
+            assert_eq!(value & 0x10, expected);
+            assert_eq!(machine.cia_a.pins.incoming_port_a, None);
+        }
+    }
+}
+
+#[test]
+fn clone_and_json_resume_drive_status_at_the_saved_capture_and_delivery_phases() {
+    // Each observation gives the drive levels, delivered port A and pending port A.
+    fn check(machine: &mut A500Machine, observations: &[(u8, u8, Option<u8>)]) {
+        let mut clone = machine.clone();
+        let mut restored = serialized_copy(machine);
+        for (offset, &expected) in observations.iter().enumerate() {
+            for target in [&mut *machine, &mut clone, &mut restored] {
+                if offset != 0 {
+                    target.step_cck();
+                }
+                assert_eq!(
+                    (
+                        target.floppy.sample_ciaa_port_a_inputs(),
+                        target.cia_a.pins.port_a_input,
+                        target.cia_a.pins.incoming_port_a,
+                    ),
+                    expected,
+                    "CCK offset {offset}"
+                );
+            }
+        }
+    }
+    let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
+    machine.cpu.state.set_stopped(true);
+    machine.game_ports.set_mouse_buttons(0, true, false, false);
+    machine.step_cck(); // Held FIRE affects the delivered byte independently of the drive.
+    let quiet = (0x3c, 0xbf, None);
+    let asserted = (0x28, 0xab, None);
+    let in_flight = (0x28, 0xbf, Some(0xeb));
+    check(&mut machine, &[quiet, quiet]);
+    machine.floppy.drive_mut(0).selected = true;
+    let mut before_capture = machine.clone();
+    check(
+        &mut before_capture,
+        &[(0x28, 0xbf, None), in_flight, asserted, asserted],
+    );
+    machine.step_cck();
+    let mut before_delivery = machine.clone();
+    check(&mut before_delivery, &[in_flight, asserted, asserted]);
+    machine.floppy.drive_mut(0).selected = false;
+    check(
+        &mut machine,
+        &[
+            (0x3c, 0xbf, Some(0xeb)),
+            (0x3c, 0xab, Some(0xff)),
+            quiet,
+            quiet,
+        ],
+    );
+}
+
+#[test]
 fn restoration_does_not_consume_unrouted_cia_output() {
     let mut machine = A500Machine::new(A500Config::default());
     machine.cpu.state.set_stopped(true);
@@ -31,7 +118,7 @@ fn restoration_does_not_consume_unrouted_cia_output() {
         machine.cia_b.step_cck();
     }
     assert!(machine.cia_b.prb_mutated);
-    assert!(!machine.floppy.drives[0].motor_on);
+    assert!(!machine.floppy.drive(0).motor_on);
     let mut restored = serialized_copy(&machine);
     machine.step_cck();
     restored.step_cck();
@@ -39,12 +126,12 @@ fn restoration_does_not_consume_unrouted_cia_output() {
         machine.save_state() == restored.save_state(),
         "serialized continuation differs"
     );
-    assert!(!restored.floppy.drives[0].motor_on);
+    assert!(!restored.floppy.drive(0).motor_on);
     assert!(!restored.cia_b.prb_mutated);
     machine.step_cck();
     restored.step_cck();
     assert!(machine.save_state() == restored.save_state());
-    assert!(restored.floppy.drives[0].motor_on);
+    assert!(restored.floppy.drive(0).motor_on);
 }
 
 #[test]
@@ -172,7 +259,7 @@ fn input_port_b_releases_drive_control_without_selecting_or_starting_drives() {
     assert_eq!(machine.cia_b.prb, 0);
     assert_eq!(machine.cia_b.ddrb(), 0);
     common::cia::write_byte(&mut machine, cia_reg::cia_b::REGISTER_DDRB, 0);
-    for (index, drive) in machine.floppy.drives.iter().enumerate() {
+    for (index, drive) in machine.floppy.drives().iter().enumerate() {
         assert!(!drive.selected, "DF{index} selected by an input pin");
         assert!(!drive.motor_on, "DF{index} motor started by an input pin");
         assert_eq!(drive.cylinder, 0);

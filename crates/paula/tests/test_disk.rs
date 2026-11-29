@@ -244,6 +244,134 @@ fn fast_changes_preserve_mid_cell_sampling_without_dma() {
 }
 
 #[test]
+fn pulse_gap_inside_a_fast_byte_preserves_bits_and_byte_ready_timing() {
+    for (prefix, expected_byte) in (1..=7).zip([0xbf, 0xdf, 0xef, 0xf7, 0xfb, 0xfd, 0xfe]) {
+        let mut paula = Paula::default();
+        assert!(paula.set_adkcon(0x8100));
+        paula.step_cck();
+        send_bits(&mut paula, 0x96, 8, 7);
+        assert_eq!(paula.read_dskbytr(), 0x8096);
+        for _ in 0..prefix {
+            send_bits(&mut paula, 1, 1, 7);
+            assert_eq!(paula.peek_dskbytr(), 0x0096);
+        }
+
+        // CCKs are relative to the last prefix pulse. A zero is sampled at 10.
+        // The pulse at 16 replaces the free-running sample at 17 with one at 19.
+        let first_ready = if prefix == 7 {
+            10
+        } else {
+            19 + (6 - prefix) * 7
+        };
+        let next_byte_start = 16 + (7 - prefix) * 7;
+        let next_ready = next_byte_start + 7 * 7 + 3;
+        let mut pulses = (0..7 - prefix)
+            .map(|bit| 16 + bit * 7)
+            .chain([0, 2, 5, 7].map(|bit| next_byte_start + bit * 7))
+            .peekable();
+        for cck in 7..=next_ready {
+            let pulse = pulses.next_if_eq(&cck).is_some();
+            paula.pins.disk_read_high = !pulse;
+            paula.step_cck();
+
+            let label = format_args!("prefix {prefix}, CCK {cck}");
+            let expected = if cck < first_ready {
+                0x96
+            } else {
+                expected_byte
+            };
+            if cck == first_ready || cck == next_ready {
+                let byte = if cck == next_ready {
+                    0xa5
+                } else {
+                    expected_byte
+                };
+                let ready = 0x8000 | byte;
+                assert_eq!(paula.peek_dskbytr(), ready, "{label}");
+                assert_eq!(paula.peek_dskbytr(), ready, "{label}");
+                assert_eq!(paula.read_dskbytr(), ready, "{label}");
+                assert_eq!(paula.peek_dskbytr(), byte, "{label}");
+            } else {
+                assert_eq!(paula.peek_dskbytr(), expected, "{label}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dsksync_write_at_quiet_sample_boundary_uses_the_effective_register() {
+    const SYNC_REQUEST: u16 = 0x1000;
+    for (commit, first_match) in [(6, 7), (7, 21)] {
+        let mut paula = Paula::default();
+        assert!(paula.pins.disk_read_high);
+        assert!(paula.set_intena(0xc000 | SYNC_REQUEST));
+        for cck in 1..=first_match + 28 {
+            if cck == commit {
+                assert_eq!(paula.dsksync, 0x4489);
+                assert!(paula.set_dsksync(0));
+            }
+            let clear = cck == first_match + 1 || cck == first_match + 28;
+            if clear {
+                assert!(paula.set_intreq(SYNC_REQUEST));
+            }
+            let writes = paula.step_cck();
+            if clear {
+                assert!(
+                    writes.contains(&(config::custom_reg::paula::REGISTER_INTREQ, SYNC_REQUEST))
+                );
+            }
+
+            assert_eq!(paula.dsksync, if cck < commit { 0x4489 } else { 0 });
+            assert_eq!(
+                paula.peek_dskbytr() & 0x1000 != 0,
+                cck >= first_match,
+                "WORDEQUAL for commit CCK {commit} at CCK {cck}"
+            );
+            let requested = cck == first_match || cck >= first_match + 14;
+            assert_eq!(
+                paula.intreqr() & SYNC_REQUEST != 0,
+                requested,
+                "commit CCK {commit} at CCK {cck}"
+            );
+            assert_eq!(
+                paula.pending_interrupt_level(),
+                if requested { 5 } else { 0 }
+            );
+        }
+    }
+}
+
+#[test]
+fn quiet_samples_match_a_nonzero_sync_word_mid_byte_after_clone() {
+    let mut paula = Paula::default();
+    assert!(paula.set_adkcon(0x8100));
+    assert!(paula.set_dsksync(0x0408));
+    paula.step_cck();
+    send_bits(&mut paula, 0x81, 8, 7);
+    assert_eq!(paula.read_dskbytr(), 0x8081);
+
+    // The last falling pulse was six CCKs ago. Quiet samples follow in 4, 11, 18, ... CCKs.
+    for _ in 1..=15 {
+        paula.step_cck();
+        assert_eq!(paula.peek_dskbytr(), 0x0081);
+        assert_eq!(paula.intreqr() & 0x1000, 0);
+    }
+    let mut resumed = paula.clone();
+    for cck in 16..=53 {
+        for chip in [&mut paula, &mut resumed] {
+            chip.step_cck();
+            let expected = match cck {
+                18..=24 => 0x1081, // Three zeros shift $0081 to $0408.
+                53 => 0x8000,      // The eighth zero publishes the next byte.
+                _ => 0x0081,
+            };
+            assert_eq!(chip.peek_dskbytr(), expected, "CCK {cck}");
+            assert_eq!(chip.intreqr() & 0x1000 != 0, cck >= 18, "CCK {cck}");
+        }
+    }
+}
+
+#[test]
 fn write_fifo_drains_msb_first_after_dma_count_reaches_zero() {
     for (control, clocks) in [(0x0100, 7), (0, 14)] {
         let mut paula = arm(0xc003, control);

@@ -1,5 +1,5 @@
 use config::VideoStandard;
-use floppy::{decode_amiga_sector, validate_adf, FloppyController, FORMATTED_DISK_BYTES};
+use floppy::{decode_amiga_sector, validate_adf, ScheduledFloppy, FORMATTED_DISK_BYTES};
 
 type Entry = (u8, u32, Vec<u8>);
 
@@ -19,18 +19,18 @@ fn image(entries: &[Entry]) -> Vec<u8> {
     bytes
 }
 
-fn nominal_index(controller: &mut FloppyController, standard: VideoStandard) {
-    controller.pins.control_input = 0x7f;
+fn nominal_index(controller: &mut ScheduledFloppy, standard: VideoStandard) {
+    controller.incoming_inputs().control = 0x7f;
     controller.step_cck();
-    controller.pins.control_input = 0x77;
+    controller.incoming_inputs().control = 0x77;
     for _ in 0..standard.color_clock_hz().div_ceil(2) {
         controller.step_cck();
     }
-    assert!(controller.drives[0].is_ready());
+    assert!(controller.drive(0).is_ready());
     next_index(controller, standard);
 }
 
-fn next_index(controller: &mut FloppyController, standard: VideoStandard) {
+fn next_index(controller: &mut ScheduledFloppy, standard: VideoStandard) {
     assert!((0..=standard.color_clock_hz() / 5).any(|_| {
         let high = controller.pins.index_high;
         controller.step_cck();
@@ -55,25 +55,25 @@ fn bit(bytes: &[u8], index: u32) -> bool {
 fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
     const COUNT: u32 = 160_000;
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
-        let mut drive = FloppyController::new(standard);
+        let mut drive = ScheduledFloppy::new(standard);
         drive.enable_floppy_recording_observer();
         let mut current = image(&[(1, COUNT, vec![0xff; 20_000])]);
-        assert!(drive.drives[0].insert_disk(&current));
+        assert!(drive.drive_mut(0).insert_disk(&current));
         nominal_index(&mut drive, standard);
         let lap = standard.color_clock_hz() / 5;
         let mut expected = vec![0; 20_000];
 
         // First erase the whole turn. On the next turn record a pulse at bit 7's boundary.
-        drive.pins.write_enable_high = false;
+        drive.incoming_inputs().write_enable_high = false;
         for _ in 0..lap {
             drive.step_cck();
         }
         let pulse_tick = (8 * lap).div_ceil(COUNT);
         for tick in 1..=pulse_tick {
-            drive.pins.write_data_high = tick != pulse_tick;
+            drive.incoming_inputs().write_data_high = tick != pulse_tick;
             drive.step_cck();
         }
-        drive.pins.write_enable_high = true;
+        drive.incoming_inputs().write_enable_high = true;
         drive.step_cck();
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
@@ -85,12 +85,12 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
         // Reuse the same observation slot and begin with an erasure in its first byte.
         // The previous gate's packed samples must not affect this write.
         next_index(&mut drive, standard);
-        drive.pins.write_enable_high = false;
-        drive.pins.write_data_high = true;
+        drive.incoming_inputs().write_enable_high = false;
+        drive.incoming_inputs().write_data_high = true;
         for _ in 0..pulse_tick {
             drive.step_cck();
         }
-        drive.pins.write_enable_high = true;
+        drive.incoming_inputs().write_enable_high = true;
         drive.step_cck();
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
@@ -106,28 +106,28 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
     let empty = (1, COUNT, vec![0; 20_000]);
     let original = image(&[empty.clone(), empty.clone()]);
     let standard = VideoStandard::Pal;
-    let mut drives = FloppyController::new(standard);
+    let mut drives = ScheduledFloppy::new(standard);
     drives.enable_floppy_recording_observer();
     drives.set_connections([true; 4]).unwrap();
-    for drive in &mut drives.drives {
-        assert!(drive.insert_disk(&original));
+    for index in 0..config::FLOPPY_DRIVE_COUNT {
+        assert!(drives.drive_mut(index).insert_disk(&original));
     }
-    drives.pins.control_input = 0x7f;
+    drives.incoming_inputs().control = 0x7f;
     drives.step_cck();
-    drives.pins.control_input = 0x07;
+    drives.incoming_inputs().control = 0x07;
     for _ in 0..standard.color_clock_hz().div_ceil(2) {
         drives.step_cck();
     }
-    assert!(drives.drives.iter().all(|drive| drive.is_ready()));
+    assert!(drives.drives().iter().all(|drive| drive.is_ready()));
     next_index(&mut drives, standard);
-    drives.pins.write_enable_high = false;
-    drives.pins.write_data_high = false;
+    drives.incoming_inputs().write_enable_high = false;
+    drives.incoming_inputs().write_data_high = false;
     drives.step_cck();
     assert!(drives.take_floppy_recordings().is_empty());
 
     // A machine CCK advances the floppy before delivering CPU or keyboard reset.
     // Changing side ends the first write and records on the other surface.
-    drives.pins.control_input = 0x03;
+    drives.incoming_inputs().control = 0x03;
     drives.step_cck();
     drives.reset();
     let recordings = drives.take_floppy_recordings();
@@ -150,11 +150,7 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
 
 // The trailing edge of bit i occurs at (i + 1) / count revolutions.
 // The oracle advances through those edges independently of the drive's clock integrator.
-fn read_one_turn(
-    controller: &mut FloppyController,
-    count: u32,
-    standard: VideoStandard,
-) -> Vec<u8> {
+fn read_one_turn(controller: &mut ScheduledFloppy, count: u32, standard: VideoStandard) -> Vec<u8> {
     let lap = u64::from(standard.color_clock_hz() / 5);
     let mut next_bit = 0;
     let mut bytes = vec![0; count.div_ceil(8) as usize];
@@ -182,17 +178,17 @@ fn read_one_turn(
 fn an_old_signature_cannot_mount_as_an_ordinary_disk() {
     let mut padded = vec![0; FORMATTED_DISK_BYTES];
     padded[..8].copy_from_slice(b"UAE--ADF");
-    let mut drives = FloppyController::default();
-    assert!(!drives.drives[0].insert_disk(&padded));
-    assert!(!drives.drives[0].disk_inserted);
+    let mut drives = ScheduledFloppy::default();
+    assert!(!drives.drive_mut(0).insert_disk(&padded));
+    assert!(!drives.drive(0).disk_inserted);
     assert!(validate_adf(&padded)
         .unwrap_err()
         .contains("older UAE--ADF"));
 
     let valid = image(&[(1, 8, vec![0x18, 0x71])]);
-    let mut drive = FloppyController::default();
-    assert!(drive.drives[0].insert_disk(&valid));
-    let original = drive.drives[0].clone();
+    let mut drive = ScheduledFloppy::default();
+    assert!(drive.drive_mut(0).insert_disk(&valid));
+    let original = drive.clone();
     let mut malformed = vec![
         (b"UAE-1ADF".to_vec(), "header"),
         (valid[..20].to_vec(), "descriptor table"),
@@ -211,8 +207,8 @@ fn an_old_signature_cannot_mount_as_an_ordinary_disk() {
     malformed.push((padded, "Unexpected data"));
     for (bad, reason) in malformed {
         assert!(validate_adf(&bad).unwrap_err().contains(reason), "{reason}");
-        assert!(!drive.drives[0].insert_disk(&bad));
-        assert!(drive.drives[0] == original);
+        assert!(!drive.drive_mut(0).insert_disk(&bad));
+        assert!(drive.drive(0) == original.drive(0));
     }
 }
 
@@ -229,8 +225,8 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     let other = (1, 15, vec![0x31, 0xbc, 0x44, 0x52]);
     let current = image(&[(1, COUNT, data.clone()), other]);
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
-        let mut drive = FloppyController::new(standard);
-        assert!(drive.drives[0].insert_disk(&current));
+        let mut drive = ScheduledFloppy::new(standard);
+        assert!(drive.drive_mut(0).insert_disk(&current));
         nominal_index(&mut drive, standard);
         let turn = read_one_turn(&mut drive, COUNT, standard);
         for i in 0..COUNT {
@@ -243,12 +239,12 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         for _ in 0..standard.color_clock_hz() / 5 - 11 {
             drive.step_cck();
         }
-        drive.pins.write_enable_high = false;
+        drive.incoming_inputs().write_enable_high = false;
         for t in -10..=18 {
-            drive.pins.write_data_high = ![-6, 2, 16].contains(&t);
+            drive.incoming_inputs().write_data_high = ![-6, 2, 16].contains(&t);
             drive.step_cck();
         }
-        drive.pins.write_enable_high = true;
+        drive.incoming_inputs().write_enable_high = true;
         drive.step_cck();
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
@@ -264,8 +260,8 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         }
         recordings[0].apply_to(&mut reopened).unwrap();
         assert_eq!(reopened, expected);
-        let mut installed = FloppyController::new(standard);
-        assert!(installed.drives[0].insert_disk(&reopened));
+        let mut installed = ScheduledFloppy::new(standard);
+        assert!(installed.drive_mut(0).insert_disk(&reopened));
         nominal_index(&mut installed, standard);
         let actual = read_one_turn(&mut installed, COUNT, standard);
         for i in 0..COUNT {
@@ -273,17 +269,17 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         }
     }
     // A second pulse two CCK before an untouched one cannot be represented.
-    let mut drive = FloppyController::default();
-    assert!(drive.drives[0].insert_disk(&current));
+    let mut drive = ScheduledFloppy::default();
+    assert!(drive.drive_mut(0).insert_disk(&current));
     nominal_index(&mut drive, VideoStandard::Pal);
     drive.enable_floppy_recording_observer();
     for _ in 0..5 {
         drive.step_cck();
     }
-    drive.pins.write_enable_high = false;
-    drive.pins.write_data_high = false;
+    drive.incoming_inputs().write_enable_high = false;
+    drive.incoming_inputs().write_data_high = false;
     drive.step_cck(); // angle 6, original bit zero still has its pulse at angle 8
-    drive.pins.write_enable_high = true;
+    drive.incoming_inputs().write_enable_high = true;
     drive.step_cck();
     let recordings = drive.take_floppy_recordings();
     assert_eq!(recordings.len(), 1);
@@ -306,8 +302,8 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     entries[164] = (1, 16, vec![0xa5, 0xc3]);
     let original = image(&entries);
     let standard = VideoStandard::Pal;
-    let mut drive = FloppyController::new(standard);
-    assert!(drive.drives[0].insert_disk(&original));
+    let mut drive = ScheduledFloppy::new(standard);
+    assert!(drive.drive_mut(0).insert_disk(&original));
     nominal_index(&mut drive, standard);
     let source = read_one_turn(&mut drive, 100_000, standard);
     assert_eq!(
@@ -320,12 +316,12 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     for (i, value) in [false, false, true, true].into_iter().enumerate() {
         set_bit(&mut expected_raw, i, value);
     }
-    drive.pins.write_enable_high = false;
+    drive.incoming_inputs().write_enable_high = false;
     for t in 1..=31 {
-        drive.pins.write_data_high = ![22, 29].contains(&t);
+        drive.incoming_inputs().write_data_high = ![22, 29].contains(&t);
         drive.step_cck();
     }
-    drive.pins.write_enable_high = true;
+    drive.incoming_inputs().write_enable_high = true;
     drive.step_cck();
     let changes = drive.take_floppy_recordings();
     assert_eq!(changes.len(), 1);
@@ -334,7 +330,7 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     entries[0] = (1, 100_000, expected_raw);
     assert_eq!(current, image(&entries));
     // On the other side the second allocation still delivers all 21 actual bits.
-    drive.pins.control_input = 0x73;
+    drive.incoming_inputs().control = 0x73;
     for _ in 0..500 {
         drive.step_cck();
     }
@@ -342,5 +338,58 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     let side = read_one_turn(&mut drive, 21, standard);
     for i in 0..21 {
         assert_eq!(bit(&side, i), bit(&entries[1].2, i));
+    }
+}
+
+#[test]
+fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
+    let standard = VideoStandard::Pal;
+    let turn = standard.color_clock_hz() / 5;
+    // Bit 63 of 128 crosses the reading head exactly halfway through the turn.
+    let mut data = vec![0; 16];
+    data[7] = 1;
+    let blank = (1, 128, vec![0; 16]);
+    let reader = image(&[blank.clone(), blank.clone(), (1, 128, data)]);
+    let seek = image(&[blank.clone(), blank.clone(), blank]);
+    for reading_drive in [0, 1] {
+        let moving_drive = 1 - reading_drive;
+        let mut drives = ScheduledFloppy::new(standard);
+        drives.set_connections([true, true, false, false]).unwrap();
+        assert!(drives.drive_mut(reading_drive).insert_disk(&reader));
+        assert!(drives.drive_mut(moving_drive).insert_disk(&seek));
+        for index in 0..2 {
+            drives.drive_mut(index).cylinder = 1;
+        }
+        drives.incoming_inputs().control = 0x7f;
+        drives.step_cck();
+        drives.incoming_inputs().control = 0x67;
+        for _ in 0..standard.color_clock_hz().div_ceil(2) {
+            drives.step_cck();
+        }
+        next_index(&mut drives, standard);
+        let edge = turn.div_ceil(2);
+        let first_travel = edge - 10_641 + 1;
+        let only_seeker = 0x7f & !(0x08 << moving_drive);
+        for tick in 1..=edge + 1 {
+            if tick == first_travel - 10 {
+                drives.incoming_inputs().control = only_seeker & !1;
+            }
+            if tick == first_travel {
+                drives.incoming_inputs().control = only_seeker;
+            }
+            if tick == first_travel + 1 {
+                drives.incoming_inputs().control = 0x67;
+            }
+            drives.step_cck();
+            let sense = drives.sample_ciaa_port_a_inputs();
+            assert_eq!(sense & 0x10 == 0, tick >= edge, "TRACK0 at {tick}");
+            assert_eq!(
+                !drives.pins.read_data_high,
+                tick == edge,
+                "READ DATA at {tick}"
+            );
+        }
+        assert_eq!(drives.drive(reading_drive).cylinder, 1);
+        assert_eq!(drives.drive(moving_drive).cylinder, 0);
     }
 }

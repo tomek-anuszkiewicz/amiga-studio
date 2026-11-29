@@ -1,6 +1,5 @@
 //! Motherboard-facing signal state for FloppyController.
 
-use crate::FloppyController;
 use serde::{Deserialize, Serialize};
 
 /// Incoming values retained until the next input sampling phase.
@@ -35,17 +34,5 @@ impl Default for FloppyPins {
             write_enable_high: true,
             index_high: true,
         }
-    }
-}
-
-impl FloppyController {
-    /// Samples retained inputs before engine work; source changes cannot alter them.
-    pub fn sample_input_pins(&mut self) {
-        let Some(input) = self.pins.incoming.take() else {
-            return;
-        };
-        self.pins.control_input = input.control;
-        self.pins.write_data_high = input.write_data_high;
-        self.pins.write_enable_high = input.write_enable_high;
     }
 }

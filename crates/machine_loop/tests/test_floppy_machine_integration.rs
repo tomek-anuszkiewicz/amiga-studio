@@ -37,8 +37,8 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     common::cia::write_byte(&mut harness.machine, 0xBFD100, 0x7f);
     common::cia::write_byte(&mut harness.machine, 0xBFD100, 0x77);
     harness.machine.step_cck(); // Propagate CIA-B PRB to Floppy
-    assert!(harness.machine.floppy.drives[0].selected);
-    assert!(harness.machine.floppy.drives[0].motor_on);
+    assert!(harness.machine.floppy.drive(0).selected);
+    assert!(harness.machine.floppy.drive(0).motor_on);
 
     // 3. Configure Chip RAM destination DSKPTH/DSKPTL = $002000
     harness.machine.memory_bus().write_custom_word(
@@ -115,12 +115,15 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     while harness.machine.paula.dma_active && steps < 100_000 {
         let bit = (steps / 7) % (raw.len() * 8);
         let transition = raw[bit / 8] & (0x80 >> (bit % 8)) != 0;
-        harness.machine.floppy.pins.read_data_high = !(steps % 7 == 0 && transition);
+        harness
+            .machine
+            .floppy
+            .supply_read_data(!(steps % 7 == 0 && transition));
         harness.machine.step_cck();
         steps += 1;
     }
 
-    harness.machine.floppy.pins.read_data_high = true;
+    harness.machine.floppy.supply_read_data(true);
 
     // DMA must have completed
     assert!(

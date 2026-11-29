@@ -74,6 +74,10 @@ if it can move. [Service manual, Interface Signals, p. 2-4](https://markfixesstu
 SIDE selects the surface. A low level from a
 selected sense output takes precedence over a high level. The motherboard
 captures control delivery and the resulting status return as separate hops.
+The controller publishes the combined status once after construction or
+reset. At later captures it publishes only a change from the last captured
+levels. If several drive changes occur before capture, only their final
+combined levels count. Reading the current status leaves capture pending.
 HRM Chapter 8 Table 8-5 requires separate writes to establish MOTOR before
 the selection edge that latches it. The transport regression tests preserve
 that setup sequence.
@@ -163,9 +167,16 @@ angle. A deselected drive continues moving. Selecting a drive with media at
 operating speed can return READY immediately. Ejection releases media signals
 while the spindle continues.
 
-Each CCK the drive samples its delivered controls, advances mechanical
-timers and speed, then integrates the resulting speed into angular position.
-It retains fractional motion between ticks. A full turn at speed takes
+The drive applies delivered controls before advancing its mechanical timers
+and speed for that CCK. Angular motion uses the updated speed and retains its
+fractional carry. Between observable events, the controller computes the same
+motion from the elapsed CCKs. Each drive contributes its next physical action
+to one array ordered by CCK and then by drive number. At the start of a CCK,
+a delivered control or write-gate change updates the affected mechanisms
+before they produce output for that clock. Drives due together complete their
+work before the controller resolves the shared pins. On a quiet CCK the drive
+step checks the first entry and reuses the connector levels. Writes still
+sample every CCK under an open gate. A full turn at speed takes
 one fifth of the configured PAL or NTSC color-clock frequency in CCK.
 The initial head position is at the start of sector zero. Each crossing of
 that position starts an INDEX pulse. The aperture covers 2,000 of the

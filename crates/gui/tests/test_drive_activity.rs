@@ -211,7 +211,7 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
         m.step_cck();
     }
     m.step_cycles(2);
-    assert!(m.floppy.drives[0].selected && m.floppy.drives[0].motor_on);
+    assert!(m.floppy.drive(0).selected && m.floppy.drive(0).motor_on);
     let json = session.save_state_to_json().unwrap();
     let m = &mut session.machine;
     // Leave a real CIA capture pending for the first explicit owner step.

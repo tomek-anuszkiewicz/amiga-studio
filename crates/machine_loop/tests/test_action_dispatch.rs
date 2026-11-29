@@ -234,11 +234,14 @@ fn test_end_to_end_floppy_bus_control_and_sensor_readback() {
     common::cia::configure_drive_control_outputs(&mut machine);
 
     // Insert formatted disk into DF0
-    assert!(machine.floppy.drives[0].insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    assert!(machine
+        .floppy
+        .drive_mut(0)
+        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
 
     // Initially, DF0 head is at cylinder 0, disk inserted
-    assert_eq!(machine.floppy.drives[0].cylinder, 0);
-    assert!(machine.floppy.drives[0].disk_inserted);
+    assert_eq!(machine.floppy.drive(0).cylinder, 0);
+    assert!(machine.floppy.drive(0).disk_inserted);
 
     // HRM Table 8-5: establish MOTOR before the selection edge latches it.
     assert_eq!(
@@ -257,7 +260,7 @@ fn test_end_to_end_floppy_bus_control_and_sensor_readback() {
     );
     machine.step_cck();
 
-    assert!(machine.floppy.drives[0].motor_on);
+    assert!(machine.floppy.drive(0).motor_on);
 
     // Step 2: Pulse _STEP low (bit 0 = 0 -> 0x74)
     assert_eq!(
@@ -274,9 +277,9 @@ fn test_end_to_end_floppy_bus_control_and_sensor_readback() {
     );
     machine.step_cck();
 
-    assert_eq!(machine.floppy.drives[0].cylinder, 0);
+    assert_eq!(machine.floppy.drive(0).cylinder, 0);
     machine.step_cycles(10_641); // 3 ms of physical travel at the PAL clock.
-    assert_eq!(machine.floppy.drives[0].cylinder, 1);
+    assert_eq!(machine.floppy.drive(0).cylinder, 1);
 
     // Step CCK updates peripheral pins into CIA-A
     machine.step_cck();
@@ -463,7 +466,7 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
     machine.step_cck();
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
     assert!(
-        !machine.floppy.drives[0].motor_on,
+        !machine.floppy.drive(0).motor_on,
         "no select edge has latched the motor"
     );
 
@@ -475,7 +478,7 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
 
     // The accepted write is pending; pins and drive control have not changed.
     assert!(!machine.cia_b.prb_mutated);
-    assert!(!machine.floppy.drives[0].motor_on);
+    assert!(!machine.floppy.drive(0).motor_on);
     assert_eq!(machine.cia_b.mutations.len(), 1);
 
     // CIA capture changes the source latch first. The retained connector frame
@@ -483,10 +486,10 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
     machine.step_cck();
     assert!(!machine.cia_b.prb_mutated);
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
-    assert!(!machine.floppy.drives[0].motor_on);
+    assert!(!machine.floppy.drive(0).motor_on);
     machine.step_cck();
     assert_eq!(machine.floppy.pins.control_input, 0x75);
-    assert!(machine.floppy.drives[0].motor_on);
+    assert!(machine.floppy.drive(0).motor_on);
 
     // Deterministic raw input, with repeated sync aligning the byte stream.
     assert!(machine.paula.set_adkcon(0x8500));
@@ -494,9 +497,9 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
     machine.step_cycles(2);
     for _ in 0..2 {
         for bit in (0..16).rev() {
-            machine.floppy.pins.read_data_high = 0x5a42 & (1 << bit) == 0;
+            machine.floppy.supply_read_data(0x5a42 & (1 << bit) == 0);
             machine.step_cck();
-            machine.floppy.pins.read_data_high = true;
+            machine.floppy.supply_read_data(true);
             machine.step_cycles(6);
         }
     }

@@ -26,9 +26,9 @@ const ADF_BYTES: usize = 901_120;
 
 fn send_disk_word(machine: &mut A500Machine, word: u16) {
     for bit in (0..16).rev() {
-        machine.floppy.pins.read_data_high = word & (1 << bit) == 0;
+        machine.floppy.supply_read_data(word & (1 << bit) == 0);
         machine.step_cck();
-        machine.floppy.pins.read_data_high = true;
+        machine.floppy.supply_read_data(true);
         machine.step_cycles(6);
     }
 }
@@ -249,7 +249,7 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
         .physical_memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
-    assert!(machine.floppy.drives[0].insert_disk(&disk.bytes));
+    assert!(machine.floppy.drive_mut(0).insert_disk(&disk.bytes));
     let mut sources = MediaSources {
         rom: Some(rom),
         disks: [Some(disk), None, None, None],
@@ -476,9 +476,9 @@ fn test_save_state_file_persistence() {
         .floppy
         .set_connections([true, true, true, false])
         .unwrap();
-    assert!(machine.floppy.drives[0].insert_disk(&first_disk.bytes));
-    assert!(machine.floppy.drives[0].insert_disk(&second_disk.bytes));
-    assert!(machine.floppy.drives[1].insert_disk(&first_disk.bytes));
+    assert!(machine.floppy.drive_mut(0).insert_disk(&first_disk.bytes));
+    assert!(machine.floppy.drive_mut(0).insert_disk(&second_disk.bytes));
+    assert!(machine.floppy.drive_mut(1).insert_disk(&first_disk.bytes));
     let mut sources = MediaSources {
         rom: Some(rom),
         disks: [Some(second_disk), Some(first_disk), None, None],
@@ -737,7 +737,7 @@ fn invalid_current_fields_fail_both_file_readers() {
         name: None,
         bytes: patterned_bytes(ADF_BYTES, 49),
     };
-    assert!(machine.floppy.drives[1].insert_disk(&disk.bytes));
+    assert!(machine.floppy.drive_mut(1).insert_disk(&disk.bytes));
     let sources = MediaSources {
         disks: [None, Some(disk), None, None],
         ..MediaSources::default()
@@ -1289,21 +1289,21 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     };
 
     let floppy = &mut machine.floppy;
-    assert!(floppy.drives[0].insert_disk(&adf));
-    assert!(floppy.drives[0].disk_change_flip_flop);
-    let clean_tracks = floppy.drives[0].tracks().clone();
+    assert!(floppy.drive_mut(0).insert_disk(&adf));
+    assert!(floppy.drive(0).disk_change_flip_flop);
+    let clean_tracks = floppy.tracks(0).clone();
     // Select DF0 with the motor on. An outward step clears the latch at track zero.
     for control in [0x7f, 0x76, 0x77] {
-        floppy.pins.control_input = control;
+        floppy.incoming_inputs().control = control;
         floppy.step_cck();
     }
-    assert!(!floppy.drives[0].disk_change_flip_flop);
-    assert_eq!(floppy.drives[0].side, 0);
-    assert_eq!(floppy.drives[0].cylinder, 0);
+    assert!(!floppy.drive(0).disk_change_flip_flop);
+    assert_eq!(floppy.drive(0).side, 0);
+    assert_eq!(floppy.drive(0).cylinder, 0);
     for _ in 0..clock_hz.div_ceil(2) {
         floppy.step_cck();
     }
-    assert!(floppy.drives[0].is_ready());
+    assert!(floppy.drive(0).is_ready());
     let mut found_index = false;
     for _ in 0..clock_hz.div_ceil(5) {
         let previous = floppy.pins.index_high;
@@ -1326,10 +1326,10 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
         expected_reference
     );
 
-    machine.floppy.pins.write_enable_high = false;
-    machine.floppy.pins.write_data_high = false;
+    machine.floppy.incoming_inputs().write_enable_high = false;
+    machine.floppy.incoming_inputs().write_data_high = false;
     machine.floppy.step_cck();
-    assert!(machine.floppy.drives[0].tracks() != &clean_tracks);
+    assert!(machine.floppy.tracks(0) != &clean_tracks);
 
     let written = machine.save_state();
     assert_eq!(written.cck, 150);
@@ -1369,8 +1369,8 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let mut resumed_write = resumed.floppy.clone();
     for tick in 0..128 {
         for target in [&mut live_write, &mut resumed_write] {
-            target.pins.write_data_high = tick % 7 != 0;
-            target.pins.write_enable_high = tick >= 28;
+            target.incoming_inputs().write_data_high = tick % 7 != 0;
+            target.incoming_inputs().write_enable_high = tick >= 28;
             target.step_cck();
         }
         assert_eq!(resumed_write.pins, live_write.pins);
@@ -1378,13 +1378,14 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     assert!(resumed_write == live_write);
 
     // Release recording, then read the first sector and the gap on the next revolution.
-    let mut file_floppy = restored.floppy;
+    let mut file_floppy =
+        machine_loop::floppy::ScheduledFloppy::from_state(restored.floppy, restored.cck);
     let mut sector = [0u8; 1088];
     let revolution_ticks = TRACK_CELLS * clock_hz / CELL_HZ;
     for tick in 1..=revolution_ticks {
         for target in [&mut machine.floppy, &mut resumed.floppy, &mut file_floppy] {
-            target.pins.write_enable_high = true;
-            target.pins.write_data_high = true;
+            target.incoming_inputs().write_enable_high = true;
+            target.incoming_inputs().write_data_high = true;
             target.step_cck();
         }
         assert_eq!(resumed.floppy.pins, machine.floppy.pins);
