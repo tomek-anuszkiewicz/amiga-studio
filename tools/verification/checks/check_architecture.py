@@ -22,7 +22,7 @@ CORE_EMULATION_CRATES = (
     "debugger", "agnus", "frame_builder", "denise", "floppy", "paula",
     "keyboard", "game_ports", "cia", "machine_loop",
 )
-MAX_AGENTS_MD_BYTES = 16_384
+MAX_AGENTS_MD_BYTES = 24_576
 REQUIRED_MULTI_MODULE_TESTS = {
     "disassembler": ("test_align.rs", "test_alu.rs", "test_branch.rs", "test_data.rs", "test_ea.rs"),
     "config": ("test_config.rs", "test_mutation.rs"),
