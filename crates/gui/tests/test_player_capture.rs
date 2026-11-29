@@ -14,10 +14,10 @@ fn running_with(
     captured: bool,
     configuration: gui::player_config::NamedConfiguration,
 ) -> (EmulatorApp, egui::Context) {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    debugger::launch::reconcile_ports(
-        &mut session,
+    save_state::launch::reconcile_ports(
+        &mut session.machine,
         configuration
             .controls
             .ports
@@ -141,7 +141,7 @@ fn guest_key_held(app: &mut EmulatorApp, code: u8) -> bool {
     common::observe_input(app, Some(code)).key_held.unwrap()
 }
 
-fn saved_key_held(state: &debugger::A500State, code: usize) -> bool {
+fn saved_key_held(state: &machine_loop::A500State, code: usize) -> bool {
     let keyboard = serde_json::to_value(&state.keyboard).unwrap();
     keyboard["held"][code / 64].as_u64().unwrap() & (1 << (code % 64)) != 0
 }
@@ -654,7 +654,7 @@ fn fire(app: &mut EmulatorApp) -> bool {
 fn observed_fire(app: &mut EmulatorApp) -> bool {
     common::observe_input(app, None).ciaa_port_a_inputs & 0x80 == 0
 }
-fn owner_snapshot(app: &mut EmulatorApp) -> Box<debugger::A500State> {
+fn owner_snapshot(app: &mut EmulatorApp) -> Box<machine_loop::A500State> {
     let reply = common::idle_command(
         app,
         HostCommand::Observe(gui::host_commands::HostObservation::MachineState),
@@ -697,7 +697,7 @@ fn click_view_toolbar(app: &mut EmulatorApp, ctx: &egui::Context) {
 }
 
 #[track_caller]
-fn assert_held_view_controls(snapshot: &debugger::A500State, held: bool) {
+fn assert_held_view_controls(snapshot: &machine_loop::A500State, held: bool) {
     assert_eq!(saved_key_held(snapshot, 0x20), held, "Amiga A key");
     assert_eq!(
         snapshot.game_ports.pins.direction_pins[0] & 1 == 0,
@@ -1254,8 +1254,8 @@ fn a_consumed_quick_save_press_cannot_type_when_an_editor_gains_focus() {
         HostCommand::QuickLoad {
             media: gui::host_commands::RestoreMedia::default(),
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
         },
     );
@@ -1366,8 +1366,8 @@ fn save_description_harness(
     )
     .unwrap();
     let game = GameLibrary::discover(library).unwrap().games.remove(0);
-    let session = gui::DebuggerSession::new();
-    let mut saved = debugger::SaveState::capture(&session.machine, session.file_sources()).unwrap();
+    let session = debugger::DebuggerSession::new();
+    let mut saved = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
     saved.header.association.game_id = Some(game.manifest.id.clone());
     saved.header.screenshot_png.clear();
     gui::game_library::persist_save(&game, &saved.to_json().unwrap()).unwrap();

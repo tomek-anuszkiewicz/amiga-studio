@@ -1,7 +1,7 @@
 //! Authorized ADF sources and file commits outside machine execution.
 
 use crate::host_commands::DiskFile;
-use debugger::launch::{FloppyRecording, MAX_ADF_BYTES};
+use machine_loop::floppy::{FloppyRecording, MAX_ADF_BYTES};
 use std::task::Poll;
 
 #[derive(Debug, Clone)]

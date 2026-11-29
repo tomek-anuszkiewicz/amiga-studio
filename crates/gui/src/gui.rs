@@ -2,7 +2,7 @@
 //!
 //! Immediate-mode user interface using eframe and egui for native desktop and WebAssembly.
 //! Acts purely as the visual presentation and interaction layer (View), delegating
-//! execution orchestration to headless `debugger::DebuggerSession`.
+//! execution orchestration to the resident machine owner.
 
 pub mod app;
 pub mod app_host;
@@ -51,16 +51,16 @@ mod shortcuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod start_state_storage;
 pub mod theme;
+mod video_frame;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window_keyboard;
 pub mod window_pointer;
 
-pub use app::{EmulatorApp, UserPreferences, ViewMode};
-pub use debugger::DebuggerSession;
+pub use app::{EmulatorApp, UserPreferences, ViewAppearance, ViewMode};
 pub use layout::left_dock::disassembly::DisasmEditState;
 pub use layout::left_dock::registers::EditRegister;
-pub use layout::main_viewport::amiga_screen::ScreenScale;
 pub use theme::AppTheme;
+pub use video_frame::ScreenScale;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;

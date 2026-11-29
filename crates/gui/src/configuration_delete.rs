@@ -241,7 +241,7 @@ fn validate_media(
         let path = disk.asset_path(&game.directory)?;
         let bytes = crate::host_media::read_native_adf(&path)
             .map_err(|error| format!("{}: {error}", disk.filename))?;
-        debugger::launch::validate_adf(&bytes)
+        machine_loop::floppy::validate_adf(&bytes)
             .map_err(|error| format!("{} is an unsupported ADF: {error}", disk.filename))?;
     }
     Ok(())

@@ -104,7 +104,7 @@ impl GameManifest {
 
     pub fn validate_association(
         &self,
-        association: &debugger::SaveAssociation,
+        association: &save_state::SaveAssociation,
     ) -> Result<(), String> {
         if association.game_id.as_deref() != Some(&self.id) {
             return Err("Save belongs to another game".into());

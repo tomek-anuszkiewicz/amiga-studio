@@ -3,18 +3,18 @@
 mod common;
 
 use config::{A500Config, VideoStandard};
+use debugger::DebuggerSession;
 use gui::host_commands::{HostCommand, HostRequest};
 use gui::host_input::{HostInputEvent, InputConsumer, InputQueue, INPUT_QUEUE_CAPACITY};
 use gui::host_owner::MachineOwner;
 use gui::host_video::{VideoExchange, VideoRead};
-use gui::DebuggerSession;
 
 fn session(standard: VideoStandard) -> Box<DebuggerSession> {
     let mut session = Box::new(DebuggerSession::from_config(A500Config::standard_1mb(
         standard,
     )));
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    session.set_debugger_enabled(false);
+
     session
 }
 
@@ -76,7 +76,12 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
     ] {
         input.pending.push(event);
     }
-    input.run_slice(&mut session, 1);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        1,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0);
     assert_eq!(session.machine.paula.pins.pot_input_high & 0x0500, 0);
     assert_eq!(
@@ -84,7 +89,12 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
         0
     );
     assert_eq!(session.machine.game_ports.potgor() & 0x0500, 0);
-    input.run_slice(&mut session, 1);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        1,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0x40);
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x40,
@@ -97,7 +107,12 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
         right: false,
         middle: false,
     });
-    input.run_slice(&mut session, 2);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        2,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x40,
         0
@@ -147,7 +162,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     );
                     (probe.cck, probe.denise.frame_builder.field_odd)
                 };
-                let mut owner = MachineOwner::new(source);
+                let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::ScreenOnly);
                 let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
                 let initial = owner.status();
                 let generation = initial.generation;
@@ -159,6 +174,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                 let run = owner.execute(HostRequest {
                     id: 1,
                     generation,
+                    view_epoch: 0,
                     command: HostCommand::Run,
                 });
                 assert!(run.value.is_ok() && run.status.running, "{variant:?}");
@@ -271,13 +287,14 @@ fn guest_beam_restarts_do_not_starve_host_input_and_keyboard_reset_changes_gener
             true,
         )
         .unwrap();
-    let mut owner = MachineOwner::new(source);
+    let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::ScreenOnly);
     let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
     owner.publish(&video).unwrap();
     video.try_consume(1, |_, _| ()).unwrap();
     owner.execute(HostRequest {
         id: 1,
         generation: 1,
+        view_epoch: 0,
         command: HostCommand::Run,
     });
     for tick in 0..100 {
@@ -387,7 +404,12 @@ fn admitted_key_releases_and_joystick_events_reach_device_pins() {
         fire1: true,
         fire2: true,
     });
-    input.run_slice(&mut session, 6);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        6,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(
         session.machine.cck, 6,
         "Released Ctrl must prevent the reset combination"
@@ -398,7 +420,12 @@ fn admitted_key_releases_and_joystick_events_reach_device_pins() {
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x80, 0);
     assert_eq!(session.machine.paula.pins.pot_input_high & 0x4000, 0);
     input.pending.push(HostInputEvent::ReleaseAll);
-    input.run_slice(&mut session, 1);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        1,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(session.machine.game_ports.pins.direction_pins[1], 0x0f);
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x80, 0x80);
     assert_eq!(session.machine.paula.pins.pot_input_high & 0x4000, 0x4000);
@@ -410,7 +437,7 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
     session.toggle_run();
     let initial_field = session.machine.denise.frame_builder.frame_number;
     let mut saw_field_start = false;
-    let before_boundary = (0..debugger::session::MAX_FRAME_SLICE_CCK).any(|_| {
+    let before_boundary = (0..machine_loop::execution::MAX_FRAME_SLICE_CCK).any(|_| {
         let mut sync = session.machine.denise.sync;
         if sync.field_started() {
             saw_field_start = true;
@@ -444,7 +471,12 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
             middle: false,
         });
     }
-    input.run_slice(&mut session, 8);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        8,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(session.machine.cck, boundary);
     assert!(session.at_frame_boundary());
     assert_eq!(
@@ -453,7 +485,12 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
     );
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0);
     assert!(!input.pending.is_empty());
-    input.run_slice(&mut session, 1);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        1,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(session.machine.cck, boundary + 1);
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0x40);
     assert!(input.pending.is_empty());
@@ -520,7 +557,12 @@ fn full_release_survives_mouse_release_and_clears_held_controller_contacts() {
             fire1: true,
             fire2: false,
         });
-        input.run_slice(&mut session, 1);
+        input.run_slice(
+            &mut session.machine,
+            &mut session.execution,
+            1,
+            machine_loop::execution::Execution::run_slice,
+        );
         assert_eq!(
             session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x80,
             0
@@ -538,7 +580,12 @@ fn full_release_survives_mouse_release_and_clears_held_controller_contacts() {
         }
         input.pending.push(HostInputEvent::ReleaseMouse { port: 0 });
         assert_eq!(input.pending.first(), Some(HostInputEvent::ReleaseAll));
-        input.run_slice(&mut session, 1);
+        input.run_slice(
+            &mut session.machine,
+            &mut session.execution,
+            1,
+            machine_loop::execution::Execution::run_slice,
+        );
         assert_eq!(
             session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x80,
             0x80
@@ -570,7 +617,12 @@ fn mouse_release_keeps_fresh_keys_and_controller_edges_after_a_full_release() {
     });
     input.pending.push(HostInputEvent::ReleaseMouse { port: 0 });
     assert_eq!(input.pending.first(), Some(HostInputEvent::ReleaseAll));
-    input.run_slice(&mut session, 4);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        4,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x80,
         0
@@ -607,7 +659,12 @@ fn mouse_release_discards_stale_motion_and_buttons_but_keeps_joystick_edges() {
         middle: false,
     });
     input.pending.push(HostInputEvent::ReleaseMouse { port: 0 });
-    input.run_slice(&mut session, 3);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        3,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0xc0,
         0x40
@@ -618,9 +675,12 @@ fn mouse_release_discards_stale_motion_and_buttons_but_keeps_joystick_edges() {
 
 #[test]
 fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasing_joystick() {
-    use debugger::launch::DeviceKind;
+    use save_state::launch::DeviceKind;
     let mut session = session(VideoStandard::Pal);
-    debugger::launch::reconcile_ports(&mut session, [DeviceKind::Joystick, DeviceKind::Mouse]);
+    save_state::launch::reconcile_ports(
+        &mut session.machine,
+        [DeviceKind::Joystick, DeviceKind::Mouse],
+    );
     session.toggle_run();
     let mut input = InputConsumer::default();
     input.pending.push(HostInputEvent::Joystick {
@@ -643,7 +703,12 @@ fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasin
         dx: 100,
         dy: 0,
     });
-    input.run_slice(&mut session, 3);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        3,
+        machine_loop::execution::Execution::run_slice,
+    );
     let before = serde_json::to_value(session.machine.game_ports.state.port2).unwrap();
     assert_eq!(before["Mouse"]["pending_x"], 99);
     assert_ne!(before["Mouse"]["phase_x"], 0);
@@ -655,7 +720,12 @@ fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasin
     let release = HostInputEvent::ReleaseMouse { port: 1 };
     input.pending.push(release);
     input.pending.push(release);
-    input.run_slice(&mut session, 4);
+    input.run_slice(
+        &mut session.machine,
+        &mut session.execution,
+        4,
+        machine_loop::execution::Execution::run_slice,
+    );
     let after = serde_json::to_value(session.machine.game_ports.state.port2).unwrap();
     assert_eq!(after["Mouse"]["phase_x"], before["Mouse"]["phase_x"]);
     assert_eq!(after["Mouse"]["pending_x"], 0);
@@ -682,7 +752,7 @@ fn accelerated_second(standard: VideoStandard, speed: u64, interlace: bool) {
     source
         .machine
         .step_cycles(u64::from(source.machine.agnus.field_ccks()) / 2);
-    let mut owner = MachineOwner::new(source);
+    let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::ScreenOnly);
     let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
     let initial_field = owner.status().field_number;
     assert!(owner.publish(&video).unwrap());
@@ -692,6 +762,7 @@ fn accelerated_second(standard: VideoStandard, speed: u64, interlace: bool) {
             .execute(HostRequest {
                 id: u64::from(id),
                 generation: 1,
+                view_epoch: 0,
                 command: HostCommand::Faster
             })
             .value
@@ -701,6 +772,7 @@ fn accelerated_second(standard: VideoStandard, speed: u64, interlace: bool) {
         .execute(HostRequest {
             id: 3,
             generation: 1,
+            view_epoch: 0,
             command: HostCommand::Run
         })
         .value

@@ -8,7 +8,7 @@ use gui::{DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
 #[test]
 fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session
         .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
         .unwrap();
@@ -47,7 +47,7 @@ fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
 #[test]
 fn breakpoint_form_reaches_the_owner_and_stops_before_execution() {
     use egui_kittest::{kittest::Queryable, Harness};
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session
         .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
         .unwrap();
@@ -120,14 +120,14 @@ fn instruction_editor_patches_rom_without_requiring_a_complete_firmware_image() 
 #[test]
 fn replacing_a_partial_instruction_checks_its_breakpoint_before_execution() {
     for patch_instruction in [false, true] {
-        let mut session = Box::new(gui::DebuggerSession::new());
+        let mut session = Box::new(debugger::DebuggerSession::new());
         session
             .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
             .unwrap();
         session
             .load_binary(0x2000, &[0x52, 0x80, 0x60, 0xfc], false)
             .unwrap();
-        session.step_cck();
+        session.control().step_cck();
         let mut app = EmulatorApp::with_session(session);
         app.set_view_mode(ViewMode::Developer);
         let ctx = egui::Context::default();

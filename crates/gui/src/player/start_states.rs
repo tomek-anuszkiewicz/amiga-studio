@@ -9,11 +9,17 @@ use std::time::{Duration, Instant};
 const UNDO_PERIOD: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
-pub(super) struct NameEdit {
+pub(crate) struct NameEdit {
     action: NameAction,
-    name: String,
-    error: Option<String>,
-    focus_name: bool,
+    pub(crate) name: String,
+    pub(crate) error: Option<String>,
+    pub(crate) focus_name: bool,
+}
+
+impl NameEdit {
+    pub(crate) fn is_promotion(&self) -> bool {
+        matches!(self.action, NameAction::Promote { .. })
+    }
 }
 
 #[derive(Debug)]
@@ -28,10 +34,10 @@ enum NameAction {
 }
 
 #[derive(Debug)]
-pub(super) struct PendingDeletion {
+pub(crate) struct PendingDeletion {
     target: StartStateTarget,
-    label: String,
-    deadline: Instant,
+    pub(crate) label: String,
+    pub(crate) deadline: Instant,
 }
 
 enum StateAction {
@@ -96,9 +102,12 @@ impl EmulatorApp {
                 cancel = ui.button("Cancel").clicked();
             });
         });
-        if cancel || modal.should_close() {
-            return;
+        if !cancel && !modal.should_close() {
+            self.complete_start_state_name(edit, confirm);
         }
+    }
+
+    pub(crate) fn complete_start_state_name(&mut self, mut edit: NameEdit, confirm: bool) {
         if confirm {
             let name = edit.name.trim().to_owned();
             let (directory, result) = match &edit.action {

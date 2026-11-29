@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-10
-updated: 2026-11-16
+updated: 2026-11-29
 related: ["[GUI.md](Application/GUI.md)", "[Rust Guidelines.md](Rust%20Guidelines.md)"]
 ---
 
@@ -110,16 +110,20 @@ browser viewports.
   uses bilinear sampling. Fixed scales use nearest-neighbor sampling in
   physical host pixels, align the origin to a pixel and clip to the display
   area. Tool panels scale with the host display.
-  [`amiga_screen.rs`](../../../crates/gui/src/layout/main_viewport/amiga_screen.rs),
+  [Game display](../../../crates/gui/src/layout/game/screen.rs),
+  [Studio display](../../../crates/gui/src/layout/studio/screen.rs),
   [image scaling contract](Application/GUI.md#scaling-and-appearance)
 
 ---
 
 ## 6. Theme, Semantic Design Tokens & Visual Styling
 
-- **Centralized Design Tokens (`ColorTokens`):**
-  - All panels, surfaces, text, diffs, and condition code badges use the immutable `ColorTokens` struct ([`tokens.rs`](../../../crates/gui/src/theme/tokens.rs)).
-  - Supported palettes: **Retro Studio Pro Dark** (default), **Clean Light**, and **Classic Amiga Workbench 1.3** ([`theme.rs`](../../../crates/gui/src/theme.rs)).
+- Panels use the named color roles in [`ColorTokens`](../../../crates/gui/src/theme/tokens.rs)
+  for surfaces, text and state indicators. Game and Developer Studio define
+  and apply their own palettes. The available choices are dark (the default),
+  light and Classic Amiga Workbench 1.3.
+  [Game palettes](../../../crates/gui/src/layout/game/appearance.rs)
+  · [Studio palettes](../../../crates/gui/src/layout/studio/appearance.rs)
 - **Visual Feedback & State Diffing:** Changes, the active PC, CCR state and
   breakpoints need distinct visual cues. Use the named semantic tokens in
   [`tokens.rs`](../../../crates/gui/src/theme/tokens.rs), preserving their roles

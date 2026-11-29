@@ -1,4 +1,4 @@
-"""Check shared-memory worker startup, idle notifications and video in Chromium.
+"""Check shared-memory worker startup, view changes, idle notifications and video in Chromium.
 
 Build with python tools/web.py build. Use --dist to serve it on loopback.
 
@@ -20,11 +20,13 @@ from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
 from browser_player_workflow import (
-    click, export_state, player_context, start_page, supply_kickstart, wait_generation,
+    click, export_state, player_context, start_page, supply_kickstart, wait_for_gui_draw,
+    wait_for_worker_output, wait_gameplay_input, wait_generation,
 )
 
 
 FIRST_FIELD_COLOR = 0xF00
+PAL_LINE_CCKS = 227
 
 
 def check_startup(browser, url, delayed):
@@ -158,6 +160,202 @@ def write_field_color_rom(path):
     path.write_bytes(rom)
 
 
+def control_worker_mode_ticks(route):
+    response = route.fetch()
+    source = response.text()
+    # Hold the real owner between slices, with its command queue and the DOM
+    # bridge still active. Observe when it returns to waiting for more work.
+    replacements = {
+        "let wasm;": "let wasm;\nlet testOwnerHeld = false;",
+        "    schedule++;": "    schedule++;\n    if (testOwnerHeld) return;",
+        "        const delay = host_worker_tick();": """        const delay = host_worker_tick();
+        if (delay === WAIT_FOR_EVENT) postMessage({type: 'test-owner-idle'});""",
+        "        onmessage = event => {": """        onmessage = event => {
+            if (event.data?.type === 'test-hold-owner') {
+                testOwnerHeld = true;
+                postMessage({type: 'test-owner-held'});
+            } else if (event.data?.type === 'test-release-owner') {
+                testOwnerHeld = false;
+            }""",
+    }
+    for marker, replacement in replacements.items():
+        assert source.count(marker) == 1, f"Worker scheduling boundary changed at {marker!r}"
+        source = source.replace(marker, replacement)
+    route.fulfill(response=response, body=source)
+
+
+def hold_mode_worker(page):
+    holds = page.evaluate("modeWorkerReport.holds")
+    page.evaluate("modeWorker.postMessage({type: 'test-hold-owner'})")
+    page.wait_for_function("holds => modeWorkerReport.holds > holds", arg=holds, timeout=30000)
+
+
+def wait_for_playback(page):
+    # Input arrives before a bounded execution slice, while a save command can
+    # read state before the next input delivery. Wait for continuing video first.
+    outputs = page.evaluate("workerReport.outputs")
+    page.wait_for_function("outputs => workerReport.outputs >= outputs + 3",
+                           arg=outputs, timeout=30000)
+
+
+def assert_play_controls(snapshot, *, key, up, mouse=False):
+    state = snapshot["state"]
+    # Amiga A and B are raw keys $20 and $35. The default Port 2 joystick
+    # uses the host arrow keys, with its Up contact wired to pin 1.
+    held = state["keyboard"]["held"][0]
+    assert bool(held & (1 << 0x20)) == key, "Unexpected Amiga A key state"
+    assert not held & (1 << 0x35), "A key pressed while switching reached the Amiga"
+    ports = state["game_ports"]["state"]
+    assert ports["port2"]["Joystick"]["direction_contacts"] == int(up)
+    assert ports["port1"]["Mouse"]["left_button"] == mouse
+
+
+def check_game_studio_transitions(browser, url):
+    """Switch the live browser machine and exercise input and paused stepping."""
+    context = player_context(browser)
+    context.route("**/machine_worker.js", control_worker_mode_ticks)
+    context.add_init_script("""
+        const ModeTestWorker = Worker;
+        const utcNow = Date.now();
+        Date.now = () => utcNow;
+        window.modeWorkerReport = {holds: 0, idle: 0};
+        window.Worker = class extends ModeTestWorker {
+            constructor(url, options) {
+                super(url, options);
+                window.modeWorker = this;
+                this.addEventListener('message', event => {
+                    if (event.data.type === 'test-owner-held') modeWorkerReport.holds++;
+                    if (event.data.type === 'test-owner-idle') modeWorkerReport.idle++;
+                });
+            }
+        };
+    """)
+    errors = []
+    try:
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            rom = directory / "game-studio.rom"
+            write_field_color_rom(rom)
+            page = start_page(context, url, errors)
+            supply_kickstart(page, rom)
+            click(page, "Start")
+            wait_generation(page, 2)
+            wait_gameplay_input(page, True)
+
+            page.mouse.move(640, 425)
+            wait_for_gui_draw(page)
+            page.mouse.click(640, 425, delay=80)
+            page.wait_for_function("document.pointerLockElement?.id === 'amiga_canvas'", timeout=30000)
+            assert page.evaluate("observedInput.mouse"), "Game did not request pointer capture"
+            page.mouse.down()
+            page.keyboard.down("a")
+            page.keyboard.down("ArrowUp")
+            wait_for_playback(page)
+            game_running = export_state(page, directory / "game-running.json", via_shortcut=True)
+            assert_play_controls(game_running, key=True, up=True, mouse=True)
+
+            hold_mode_worker(page)
+            outputs = page.evaluate("workerReport.outputs")
+            page.keyboard.press("F12")
+            wait_gameplay_input(page, False)
+            page.wait_for_function("!document.pointerLockElement", timeout=30000)
+            assert not page.evaluate("observedInput.mouse"), "The pending switch kept mouse input enabled"
+            page.mouse.up()
+            page.keyboard.down("b")
+            page.keyboard.press("F11")
+            assert page.evaluate("workerReport.outputs") == outputs, "The held owner acknowledged a switch"
+
+            idle = page.evaluate("modeWorkerReport.idle")
+            page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})")
+            page.wait_for_function("idle => modeWorkerReport.idle > idle", arg=idle, timeout=30000)
+            wait_for_gui_draw(page)
+            stopped = export_state(page, directory / "studio-stopped.json", via_shortcut=True)
+            assert stopped["state"]["cck"] >= game_running["state"]["cck"]
+            assert stopped["state"]["denise"]["frame_cursor"]["field_finished"]
+            assert_play_controls(stopped, key=False, up=False)
+
+            page.keyboard.press("F11")
+            stepped = export_state(page, directory / "studio-stepped.json", via_shortcut=True)
+            assert stepped["state"]["cck"] == stopped["state"]["cck"] + 1
+            assert_play_controls(stepped, key=False, up=False)
+            before_line = stepped["state"]["agnus"]
+            assert 0 < before_line["hpos"] < PAL_LINE_CCKS, "Fixture should be partway through a line"
+            click(page, "Studio Step Line")
+            line_step = export_state(page, directory / "studio-step-line.json", via_shortcut=True)
+            line_cck = line_step["state"]["cck"]
+            expected_line_cck = stepped["state"]["cck"] + PAL_LINE_CCKS - before_line["hpos"]
+            assert line_cck == expected_line_cck, f"Step Line stopped at CCK {line_cck}, expected {expected_line_cck}"
+            assert line_step["state"]["agnus"]["hpos"] == 0
+            assert line_step["state"]["agnus"]["vpos"] == before_line["vpos"] + 1
+            assert_play_controls(line_step, key=False, up=False)
+
+            wait_for_worker_output(page, lambda: click(page, "Studio Game View"))
+            wait_gameplay_input(page, False)
+            paused_game = export_state(page, directory / "game-paused.json")
+            assert paused_game["state"] == line_step["state"], "Leaving paused Studio changed the machine"
+
+            # A paused Game repaint has no inspection to refresh. The owner
+            # has already supplied this game image and the test keeps UTC fixed.
+            wait_for_gui_draw(page)
+            idle_output = page.evaluate("workerReport.outputs")
+            page.set_viewport_size({"width": 1360, "height": 840})
+            wait_for_gui_draw(page)
+            page.set_viewport_size({"width": 1280, "height": 800})
+            wait_for_gui_draw(page)
+            assert page.evaluate("workerReport.outputs") == idle_output, "Game resize requested owner work"
+
+            # Queue both F12 requests before the owner can acknowledge either.
+            # The older Studio request must leave the paused Game intact.
+            hold_mode_worker(page)
+            page.keyboard.press("F12")
+            wait_for_gui_draw(page)
+            page.keyboard.press("F12")
+            wait_for_gui_draw(page)
+            wait_for_worker_output(page, lambda: page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})"))
+            page.keyboard.press("F11")
+            still_paused = export_state(page, directory / "game-after-studio-shortcut.json")
+            assert still_paused["state"] == paused_game["state"], "The earlier Studio request or shortcut changed Game"
+
+            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+            page.keyboard.press("F5")
+            wait_gameplay_input(page, True)
+            page.keyboard.down("a")
+            page.keyboard.down("ArrowUp")
+            page.keyboard.down("b")
+            wait_for_playback(page)
+            repeats = export_state(page, directory / "studio-held-repeats.json", via_shortcut=True)
+            assert_play_controls(repeats, key=False, up=False)
+            for host_key in ("a", "ArrowUp", "b"):
+                page.keyboard.up(host_key)
+            page.keyboard.down("a")
+            page.keyboard.down("ArrowUp")
+            wait_for_playback(page)
+            fresh_studio = export_state(page, directory / "studio-fresh-input.json", via_shortcut=True)
+            assert fresh_studio["state"]["cck"] > line_cck
+            assert_play_controls(fresh_studio, key=True, up=True)
+
+            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+            wait_gameplay_input(page, True)
+            returned = export_state(page, directory / "game-returned-running.json")
+            assert returned["state"]["cck"] > fresh_studio["state"]["cck"], "Returning to Game ended Run"
+            assert_play_controls(returned, key=False, up=False)
+            assert page.evaluate("observedGeneration") == 2, "View changes replaced the runtime generation"
+            worker_failures = page.evaluate("workerReport.failures")
+            assert not errors and not worker_failures, (errors, worker_failures)
+            return {"running_game_cck": game_running["state"]["cck"],
+                    "stopped_studio_cck": stopped["state"]["cck"],
+                    "stepped_cck": stepped["state"]["cck"],
+                    "line_step_cck": line_cck,
+                    "returned_game_cck": returned["state"]["cck"], "generation": 2}
+    finally:
+        context.close()
+
+
+# Keep RTC queries from adding worker replies to the counted video notifications.
+# Playback still uses the live monotonic clock in each realm.
+HELD_VIDEO_CLOCK = "Date.now = () => 1795958400123;\n"
+
+
 def control_worker_video_ticks(route):
     response = route.fetch()
     source = response.text()
@@ -187,7 +385,7 @@ globalThis.postMessage = (message, ...options) => {
     for marker, replacement in replacements.items():
         assert source.count(marker) == 1, f"Worker scheduling boundary changed at {marker!r}"
         source = source.replace(marker, replacement)
-    route.fulfill(response=response, body=source)
+    route.fulfill(response=response, body=HELD_VIDEO_CLOCK + source)
 
 
 def displayed_center_colors(page):
@@ -219,6 +417,7 @@ def check_latest_video_after_window_resumes(browser, url):
     context = player_context(browser)
     errors = []
     context.route("**/machine_worker.js", control_worker_video_ticks)
+    context.add_init_script(HELD_VIDEO_CLOCK)
     context.add_init_script("""
         const VideoWorker = Worker;
         window.Worker = class extends VideoWorker {
@@ -428,6 +627,7 @@ def main():
             args=["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         results = {"browser": browser.version,
                    "cases": [check_startup(browser, url, delayed) for delayed in (False, True)],
+                   "game_studio_transitions": check_game_studio_transitions(browser, url),
                    "unread_video": check_unread_video(browser, url),
                    "latest_video_after_window_resumes": check_latest_video_after_window_resumes(browser, url),
                    "failure": check_failure_delivery(browser, url,

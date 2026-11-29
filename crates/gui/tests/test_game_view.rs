@@ -7,49 +7,106 @@ use egui_kittest::{
     kittest::{by, Queryable},
     Harness,
 };
-use gui::host_commands::{HostCommand, HostRequest, HostValue};
+use gui::host_commands::{HistoryCommand, HostCommand, HostObservation, HostValue};
 use gui::{EmulatorApp, ViewMode};
 
 #[test]
-fn game_execution_does_not_collect_debugger_data() {
-    let mut session = Box::new(gui::DebuggerSession::new());
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    session.temporal.set_recording(true);
-    session.set_debugger_enabled(false);
-    session.toggle_run();
-    let mut owner = gui::host_owner::MachineOwner::new(session);
+fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() {
+    let mut machine = Box::new(machine_loop::A500Machine::new(config::A500Config::default()));
+    debugger::inject_binary(
+        &mut machine.cpu,
+        &mut machine.physical_memory,
+        0x1000,
+        &[0x60, 0xfe],
+        true,
+    )
+    .unwrap();
+    let mut owner = gui::host_owner::MachineOwner::new(machine, ViewMode::ScreenOnly);
     let exchange = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
-    assert!(!owner.publish(&exchange).unwrap());
-    for tick in 0..=20 {
+    owner.publish(&exchange).unwrap();
+    let game = owner.status();
+    let rejected = owner.execute(game.request(1, HostCommand::Inspect));
+    assert!(rejected.value.is_err());
+    assert_eq!(rejected.status, game);
+    let rejected = owner.execute(game.request(2, HostCommand::StepCck));
+    assert!(rejected.value.is_err());
+    assert_eq!(rejected.status.cck, 0);
+    let redundant = owner.execute(game.request(3, HostCommand::SwitchView(ViewMode::ScreenOnly)));
+    assert_eq!(redundant.status.view_epoch, game.view_epoch);
+
+    owner
+        .execute(game.request(4, HostCommand::Run))
+        .value
+        .unwrap();
+    owner.advance(0.0, || 0.0);
+    let started = owner.status();
+    assert!(started.running);
+    assert!(started.cck > 0);
+    assert_eq!(started.field_number, 0);
+    let pending = owner.execute(started.request(5, HostCommand::SwitchView(ViewMode::Developer)));
+    assert!(pending.value.is_ok());
+    assert!(pending.status.switch_pending);
+    assert!(!pending.status.gameplay_enabled());
+    assert_eq!(pending.status.view_epoch, game.view_epoch);
+    let rejected = owner.execute(started.request(6, HostCommand::StepInstruction));
+    assert!(rejected.value.is_err());
+    assert_eq!(rejected.status.cck, started.cck);
+
+    for tick in 1..=30 {
         owner.advance(f64::from(tick) / 1000.0, || 0.0);
-        if owner.status().field_number != 0 {
+        if !owner.status().switch_pending {
             break;
         }
     }
-    assert_eq!(owner.status().field_number, 1);
-    owner.execute(HostRequest {
-        id: 1,
-        generation: 1,
-        command: HostCommand::Pause,
-    });
-    let reply = owner.execute(HostRequest {
-        id: 2,
-        generation: 1,
-        command: HostCommand::Inspect,
-    });
+    let studio = owner.status();
+    assert_eq!(studio.view, ViewMode::Developer);
+    assert_eq!(studio.generation, game.generation);
+    assert_eq!(studio.view_epoch, game.view_epoch + 1);
+    assert_eq!(studio.field_number, 1);
+    assert!(!studio.running);
+    let reply = owner.execute(studio.request(7, HostCommand::Inspect));
     let Ok(HostValue::Inspection(data)) = reply.value else {
-        panic!("Missing paused owner inspection");
+        panic!("Missing acknowledged Studio inspection");
     };
+    assert_eq!(data.cck, studio.cck);
     assert!(data.debugger.trace.entries().is_empty());
     assert!(data.temporal.is_empty());
-    assert!(data.previous_cpu.is_none());
-    assert_eq!(data.instructions_executed, 0);
+    assert_eq!(data.previous_cpu.as_ref(), Some(&data.cpu));
+    assert!(data.instructions_executed > 0);
     assert!(!owner.status().has_quicksave);
+
+    let game = owner
+        .execute(studio.request(8, HostCommand::SwitchView(ViewMode::ScreenOnly)))
+        .status;
+    let studio_again = owner
+        .execute(game.request(9, HostCommand::SwitchView(ViewMode::Developer)))
+        .status;
+    assert_eq!(studio_again.view_epoch, studio.view_epoch + 2);
+    assert!(!studio_again.running);
+    let before = owner
+        .execute(studio_again.request(10, HostCommand::Observe(HostObservation::MachineState)));
+    for command in [
+        HostCommand::StepCck,
+        HostCommand::History(HistoryCommand::ToggleRecording),
+        HostCommand::Inspect,
+    ] {
+        let stale = owner.execute(studio.request(11, command));
+        assert!(stale.value.is_err());
+        assert_eq!(stale.status, studio_again);
+    }
+    let after = owner
+        .execute(studio_again.request(12, HostCommand::Observe(HostObservation::MachineState)));
+    let (Ok(HostValue::MachineState(before)), Ok(HostValue::MachineState(after))) =
+        (before.value, after.value)
+    else {
+        panic!("Missing machine observations");
+    };
+    assert_eq!(after, before);
 }
 
 #[test]
 fn game_toolbar_and_player_controls_follow_the_machine_owner() {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);
@@ -70,6 +127,7 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
         "1x",
         "FPS",
         "Step Frame",
+        "Step Line",
         "⏭ Step Inst",
         "▶ Step CCK",
         "⏮ Rewind",
@@ -86,18 +144,36 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     harness.get_by_label("Quick save").click_accesskit();
     common::settle_harness(&mut harness);
     assert!(harness.state().host.status.has_quicksave);
-    common::command(
+    tap_physical(&mut harness, "F12");
+    let edit = common::command(
         harness.state_mut(),
         HostCommand::SetRegister {
             register: gui::EditRegister::D(0),
             value: 123,
         },
     );
+    assert!(edit.value.is_ok());
+    assert_eq!(common::inspect(harness.state_mut()).cpu.d_long(0), 123);
+    harness.get_by_label("🎮 Game View").click_accesskit();
+    common::settle_harness(&mut harness);
     harness.get_by_label("Quick load").click_accesskit();
     common::wait_harness(&mut harness, |app| app.host.status.running);
     harness.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut harness, |app| !app.host.status.running);
-    assert_eq!(common::inspect(harness.state_mut()).cpu.d_long(0), 0);
+    let report = common::command(
+        harness.state_mut(),
+        HostCommand::Observe(HostObservation::Execution {
+            data_register: 0,
+            word_address: None,
+        }),
+    );
+    assert!(matches!(
+        report.value,
+        Ok(HostValue::Execution {
+            data_register: 0,
+            ..
+        })
+    ));
     assert!(harness
         .state()
         .toast_message
@@ -135,7 +211,7 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     common::settle_harness(&mut harness);
     harness.get_by_label("Light").click_accesskit();
     common::settle_harness(&mut harness);
-    assert_eq!(harness.state().theme, gui::AppTheme::Light);
+    assert_eq!(harness.state().game_appearance.theme, gui::AppTheme::Light);
     harness
         .query_all(by().role(egui::accesskit::Role::ComboBox))
         .nth(1)
@@ -147,14 +223,38 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     assert_eq!(harness.ctx.zoom_factor(), 1.25);
     tap_physical(&mut harness, "F12");
     assert_eq!(harness.state().view_mode, ViewMode::Developer);
+    assert_eq!(
+        harness.state().studio_appearance,
+        gui::ViewAppearance::default()
+    );
+    assert_eq!(harness.ctx.zoom_factor(), 1.0);
+    assert!(harness.ctx.global_style().visuals.dark_mode);
     for label in ["File", "State", "Snapshot files"] {
         assert!(harness.query_by_label(label).is_none(), "{label}");
     }
     assert!(harness.query_by_label_contains("ROM:").is_none());
+    harness.get_by_label("Step Line");
     harness.get_by_label("Step Frame");
     for label in ["Export state file…", "Import state file…"] {
         harness.get_by_role_and_label(egui::accesskit::Role::Button, label);
     }
+    harness
+        .query_all(by().role(egui::accesskit::Role::ComboBox))
+        .nth(1)
+        .unwrap()
+        .click_accesskit();
+    common::settle_harness(&mut harness);
+    harness.get_by_label("150%").click_accesskit();
+    common::settle_harness(&mut harness);
+    assert_eq!(harness.state().studio_appearance.zoom_factor, 1.5);
+
+    tap_physical(&mut harness, "F12");
+    assert_eq!(harness.state().view_mode, ViewMode::ScreenOnly);
+    assert_eq!(harness.ctx.zoom_factor(), 1.25);
+    assert!(!harness.ctx.global_style().visuals.dark_mode);
+    assert_eq!(harness.state().game_appearance.theme, gui::AppTheme::Light);
+    assert_eq!(harness.state().studio_appearance.theme, gui::AppTheme::Dark);
+    assert_eq!(harness.state().studio_appearance.zoom_factor, 1.5);
 }
 
 #[test]
@@ -200,7 +300,7 @@ fn setup_navigation_returns_to_the_same_paused_session() {
 
 #[test]
 fn bundled_instructions_open_and_close_without_replacing_or_pausing_the_session() {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);
@@ -240,7 +340,7 @@ fn bundled_instructions_open_and_close_without_replacing_or_pausing_the_session(
 
 #[test]
 fn game_shortcuts_cannot_start_debugger_work() {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);
@@ -274,6 +374,8 @@ fn game_shortcuts_cannot_start_debugger_work() {
         );
     }
     assert_eq!(common::snapshot(&mut app), before);
+    assert!(app.host.data.is_none());
+    app.set_view_mode(ViewMode::Developer);
     assert!(!common::inspect(&mut app).temporal.is_recording());
     assert!(common::inspect(&mut app)
         .debugger
@@ -354,7 +456,7 @@ fn game_toolbar_uses_one_row_when_wide_and_wraps_at_larger_zoom() {
 fn shortcut_hover_shows_active_bindings_and_only_applicable_equivalents() {
     use gui::player::PlayerScreen;
 
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);

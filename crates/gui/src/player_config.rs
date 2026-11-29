@@ -73,7 +73,7 @@ pub(crate) fn controller_axis_name(axis: usize) -> String {
 pub(crate) const DEFAULT_PAD_AXES: [usize; 2] = [0, 1];
 pub(crate) const DEFAULT_AXIS_THRESHOLD: f32 = 0.5;
 
-use debugger::launch::DeviceKind;
+use save_state::launch::DeviceKind;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputSource {

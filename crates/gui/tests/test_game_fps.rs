@@ -2,9 +2,10 @@
 
 mod common;
 use common::TestContext as _;
+use debugger::DebuggerSession;
 use gui::host_commands::{self, HostCommand, HostRequest, HostValue};
 use gui::host_owner::MachineOwner;
-use gui::{DebuggerSession, ScreenScale};
+use gui::ScreenScale;
 use std::time::Duration;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,7 +27,7 @@ const GENERATION: u64 = 8;
 fn running_owner() -> MachineOwner {
     let mut session = Box::new(DebuggerSession::new());
     session.toggle_run();
-    MachineOwner::new(session)
+    MachineOwner::from_debugger(*session, gui::ViewMode::ScreenOnly)
 }
 
 fn progress(field_number: u64, fields: u32, work_loops: u32) -> Progress {
@@ -79,6 +80,7 @@ fn waits_for_advancing_scene_progress_and_warms_up_after_two_faster_replies() {
         let reply = owner.execute(HostRequest {
             id: i as u64 + 1,
             generation,
+            view_epoch: 0,
             command: HostCommand::Faster,
         });
         assert!(matches!(reply.value, Ok(HostValue::Done)));
@@ -102,6 +104,54 @@ fn waits_for_advancing_scene_progress_and_warms_up_after_two_faster_replies() {
     let sample = serde_json::to_value(sampler.sample).unwrap();
     assert_eq!(sample["warmup_start_field"], 100);
     assert_eq!(sample["start_field"], 132);
+}
+
+#[cfg(feature = "game-fps-benchmark")]
+#[test]
+fn paused_game_reads_the_three_final_mixed_scene_counters() {
+    use gui::host_commands::HostObservation;
+    use gui::ViewMode;
+
+    let mut session = DebuggerSession::new();
+    let program = include_bytes!("../../../tests/mixed_scene/program.bin");
+    session.load_binary(0x1000, program, true).unwrap();
+    let memory = &mut session.machine.physical_memory;
+    for (address, value) in [
+        (0x8000, 0x1234_5678u32),
+        (0x8004, 0x9876_5432u32),
+        (0x8024, 0x4321_abceu32),
+    ] {
+        memory
+            .write_bytes_debug(address, &value.to_be_bytes())
+            .unwrap();
+    }
+    let mut owner = MachineOwner::from_debugger(session, ViewMode::ScreenOnly);
+    let paused = owner.status();
+    assert!(!paused.running);
+    assert_eq!(paused.view, ViewMode::ScreenOnly);
+
+    let reply =
+        owner.execute(paused.request(1, HostCommand::Observe(HostObservation::MixedSceneBoot)));
+    assert_eq!(reply.status, paused);
+    assert!(matches!(
+        reply.value,
+        Ok(HostValue::MixedSceneBoot {
+            signature_matches: true,
+            fields: 0x1234_5678,
+            work_loops: 0x9876_5432,
+            fault: 0x4321_abce,
+        })
+    ));
+
+    let legacy_read = owner.execute(paused.request(
+        2,
+        HostCommand::ReadMemory {
+            address: 0x8000,
+            length: 40,
+        },
+    ));
+    assert!(legacy_read.value.is_err());
+    assert_eq!(legacy_read.status, paused);
 }
 
 #[test]

@@ -102,7 +102,7 @@ impl TestRenderer for TextureUploads {
 }
 
 pub fn app_with_program(code: &[u8]) -> EmulatorApp {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, code, true).unwrap();
     EmulatorApp::with_session(session)
 }
@@ -261,26 +261,54 @@ pub fn observe_input(app: &mut EmulatorApp, key: Option<u8>) -> InputObservation
     input
 }
 
-pub fn read_cpu(app: &mut EmulatorApp) -> Box<cpu::CpuState> {
-    let reply = idle_command(app, HostCommand::ReadCpu);
-    let Ok(HostValue::Cpu(cpu)) = reply.value else {
-        panic!("Missing stopped CPU observation: {:?}", reply.value);
+/// Fixture edits use the Studio owner commands while keeping the current player screen.
+pub fn edit_fixture(app: &mut EmulatorApp, edit: HostCommand) -> HostReply {
+    settle(app, &Context::default());
+    assert!(!app.host.status.running);
+    let view = app.host.status.view;
+    if view == gui::ViewMode::ScreenOnly {
+        command(app, HostCommand::SwitchView(gui::ViewMode::Developer))
+            .value
+            .unwrap();
+    }
+    let result = command(app, edit);
+    assert!(
+        result.value.is_ok(),
+        "Fixture edit failed: {:?}",
+        result.value
+    );
+    if view == gui::ViewMode::ScreenOnly {
+        command(app, HostCommand::SwitchView(view)).value.unwrap();
+    }
+    result
+}
+
+fn stopped_machine(app: &mut EmulatorApp) -> Box<machine_loop::A500State> {
+    let reply = idle_command(app, HostCommand::Observe(HostObservation::MachineState));
+    assert!(
+        !reply.status.running,
+        "Expected a stopped owner observation"
+    );
+    let Ok(HostValue::MachineState(state)) = reply.value else {
+        panic!("Missing stopped machine state: {:?}", reply.value);
     };
-    cpu
+    state
+}
+
+pub fn read_cpu(app: &mut EmulatorApp) -> Box<cpu::CpuState> {
+    Box::new(stopped_machine(app).cpu)
 }
 
 pub fn read_memory(app: &mut EmulatorApp, address: u32, length: usize) -> Vec<u8> {
-    let reply = idle_command(app, HostCommand::ReadMemory { address, length });
-    let Ok(HostValue::Memory {
-        address: actual,
-        bytes,
-    }) = reply.value
-    else {
-        panic!("Missing stopped memory observation: {:?}", reply.value);
-    };
-    assert_eq!(actual, address);
-    assert_eq!(bytes.len(), length);
-    bytes
+    assert!(length <= gui::host_commands::MAX_INSPECTION_BYTES);
+    let state = stopped_machine(app);
+    (0..length)
+        .map(|offset| {
+            state.physical_memory.read_byte_debug(
+                address.wrapping_add(offset as u32) & physical_memory::MASK_PHYSICAL_ADDRESS,
+            )
+        })
+        .collect()
 }
 
 pub fn inspect(app: &mut EmulatorApp) -> Box<gui::host_inspection::HostInspection> {
@@ -299,7 +327,7 @@ pub fn snapshot_json(app: &mut EmulatorApp) -> String {
     json
 }
 
-pub fn snapshot(app: &mut EmulatorApp) -> debugger::A500State {
+pub fn snapshot(app: &mut EmulatorApp) -> machine_loop::A500State {
     let reply = command(
         app,
         HostCommand::Observe(gui::host_commands::HostObservation::MachineState),
@@ -311,12 +339,12 @@ pub fn snapshot(app: &mut EmulatorApp) -> debugger::A500State {
 }
 
 pub struct ObservedSave {
-    pub header: debugger::SaveStateHeader,
-    pub state: Box<debugger::A500State>,
+    pub header: save_state::SaveStateHeader,
+    pub state: Box<machine_loop::A500State>,
 }
 
 pub fn observe_save(app: &mut EmulatorApp) -> ObservedSave {
-    let saved = debugger::SaveState::from_json(&snapshot_json(app)).unwrap();
+    let saved = save_state::SaveState::from_json(&snapshot_json(app)).unwrap();
     ObservedSave {
         header: saved.header,
         state: Box::new(snapshot(app)),

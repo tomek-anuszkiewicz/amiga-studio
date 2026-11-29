@@ -11,8 +11,10 @@ with links to implementation details.
 Run the application with `cargo run -p gui`. Start a game from the desktop
 library or use **Manual setup** to select a Kickstart ROM and bootable disk.
 To open Developer Studio from the setup screens, select **Return to session**
-and press **F12**. Pressing **F12** in a game session pauses the machine and
-opens Developer Studio.
+and press **F12**. Pressing **F12** in a running game finishes the current video field or stops
+early on CPU halt, then opens Developer Studio. A paused game opens it at the
+current Color Clock. **Game View** or **F12** returns to Game, preserving Run
+or Pause.
 
 ---
 
@@ -20,13 +22,20 @@ opens Developer Studio.
 
 | Shortcut | Action | Description |
 | :--- | :--- | :--- |
-| **`F12`** | **Toggle Screen Mode** | Switches between Clean Game Screen and Developer Studio. Pauses emulation on entry. |
+| **`F12`** | **Toggle Screen Mode** | Switches between Game and Developer Studio. |
 | **`F5`** | **Run / Pause** | Runs at the selected speed; pause finishes the current video field. |
 | **`F10`** | **Step Instruction** | Executes exactly 1 M68000 instruction, recording trace and history. |
 | **`Shift + F10`** | **Step Backward (Rewind)** | Restores a recorded CPU state; full-machine rewind remains pending. |
 | **`F11`** | **Step CCK** | Steps 1 Color Clock phase (2 CPU clocks, CCK1 / CCK2). |
 | **`Shift + F11`** | **Step Frame** | Advances to the next completed PAL/NTSC video field and pauses. Breakpoints and CPU halts take precedence. |
 | **`Alt + T`** | **Toggle Recording** | Activates or pauses temporal execution history recording. |
+
+Use **Step Line** on the toolbar to advance to the next raster-line rollover.
+A breakpoint or CPU halt can stop the step sooner. **Pause** cancels a
+pending line step. Press **F8** to show or hide the Microcode Inspector, then
+use **Step CCK** to examine progress within an instruction. Gameplay controls
+are available during focused continuous Run. Explicit steps are silent.
+Host audio playback is pending.
 
 Use the minus and plus buttons beside **Speed** to select 0.25x, 0.5x, 1x,
 2x or 4x. **1x** is

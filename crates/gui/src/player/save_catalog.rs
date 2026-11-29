@@ -56,6 +56,18 @@ impl SaveCatalogActions {
 }
 
 impl EmulatorApp {
+    pub(crate) fn commit_save_description(&mut self) {
+        if let Some(draft) = self.player.save_catalog.description.take() {
+            let result = game_library::edit_save_description(&draft.game, &draft.path, &draft.text);
+            let directory = draft.game.directory.clone();
+            let game_id = draft.game.manifest.id.clone();
+            if let Err(error) = result {
+                self.file_error = Some(format!("Could not edit save description: {error}"));
+            }
+            self.refresh_game_saves(&directory, &game_id);
+        }
+    }
+
     pub(super) fn quick_load_library_save(&mut self, game: LibraryGame) {
         if self.player.busy {
             return;

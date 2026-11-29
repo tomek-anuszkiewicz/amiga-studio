@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(move |cc| {
             let mut app = EmulatorApp::new(cc);
             if let Some(mode) = force_mode {
-                app.view_mode = mode;
+                app.set_view_mode(mode);
             }
             #[cfg(feature = "game-fps-benchmark")]
             if let Some((rom, adf, result)) = game_fps {

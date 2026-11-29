@@ -34,13 +34,14 @@ struct Mailboxes {
     gamepad_samples: Vec<GamepadSample>,
     gamepad_recorder: Option<GamepadRecorder>,
     input_generation: u64,
+    input_barrier: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
     gamepads_started_at: std::time::SystemTime,
 }
 
 impl Mailboxes {
     fn gameplay_active(&self) -> bool {
-        self.status.running && !self.status.pause_pending
+        self.status.gameplay_enabled() && self.input_barrier.is_none()
     }
 
     fn gamepads_active(&self) -> bool {
@@ -158,7 +159,7 @@ pub enum HostRuntimeError {
     Fatal(String),
 }
 
-/// The GUI owns this handle; the worker exclusively owns the debugger session.
+/// The GUI owns this handle; the worker exclusively owns the live machine.
 #[derive(Debug)]
 pub struct HostRuntime {
     shared: Arc<SharedHost>,
@@ -171,6 +172,7 @@ pub struct HostRuntime {
     disk_write_errors: [Option<Arc<str>>; config::FLOPPY_DRIVE_COUNT],
     next_request: u64,
     generation_barrier: Option<u64>,
+    view_barrier: Option<(u64, u64)>,
 }
 
 impl HostRuntime {
@@ -192,6 +194,7 @@ impl HostRuntime {
                 gamepad_samples: Vec::new(),
                 gamepad_recorder: None,
                 input_generation: status.generation,
+                input_barrier: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 gamepads_started_at: std::time::SystemTime::now(),
             }),
@@ -217,6 +220,7 @@ impl HostRuntime {
             disk_write_errors: Default::default(),
             next_request: 1,
             generation_barrier: None,
+            view_barrier: None,
         })
     }
 
@@ -265,8 +269,14 @@ impl HostRuntime {
         }
     }
 
+    pub(crate) fn view_pending(&self) -> bool {
+        self.view_barrier.is_some()
+    }
+
     pub fn submit(&mut self, command: HostCommand) -> Result<u64, HostBusy> {
+        let switching = matches!(&command, HostCommand::SwitchView(_));
         if self.generation_barrier.is_some()
+            || (switching && self.view_barrier.is_some())
             || self.status.shutdown
             || self.shared.failure.is_failed()
             || self.shared.stopped.load(Ordering::Acquire)
@@ -297,11 +307,21 @@ impl HostRuntime {
         if changes_generation {
             self.generation_barrier = Some(id);
         }
-        mailboxes.commands.push_back(HostRequest {
-            id,
-            generation: self.status.generation,
-            command,
-        });
+        let changing_view =
+            matches!(&command, HostCommand::SwitchView(view) if *view != self.status.view);
+        if changing_view {
+            self.view_barrier = Some((id, self.status.view_epoch));
+            mailboxes.mapping.release_for_view_change();
+        } else if matches!(&command, HostCommand::Pause) {
+            mailboxes.mapping.release();
+        }
+        if changing_view || matches!(&command, HostCommand::Pause) {
+            mailboxes.input.clear();
+            mailboxes.input_barrier = Some(id);
+        }
+        mailboxes
+            .commands
+            .push_back(self.status.request(id, command));
         drop(mailboxes);
         self.wake_worker();
         Ok(id)
@@ -367,6 +387,15 @@ impl HostRuntime {
         for reply in &replies {
             if reply.status.revision >= self.status.revision {
                 self.status = reply.status;
+            }
+        }
+        if let Some((id, epoch)) = self.view_barrier {
+            if self.status.view_epoch != epoch
+                || replies
+                    .iter()
+                    .any(|reply| reply.id == id && !reply.status.switch_pending)
+            {
+                self.view_barrier = None;
             }
         }
         if replies
@@ -490,6 +519,7 @@ struct WorkerLoop {
     owner: MachineOwner,
     shared: Arc<SharedHost>,
     pending_reply: Option<HostReply>,
+    processed_control: Option<u64>,
     #[cfg(target_arch = "wasm32")]
     pending_request: Option<HostRequest>,
 }
@@ -505,13 +535,12 @@ impl WorkerLoop {
         if self.shared.stop.load(Ordering::Acquire) {
             return (false, WorkerWait::Stop);
         }
-        let previous_running = self.owner.status().running;
-        let previous_generation = self.owner.status().generation;
-        let previous_drives = self.owner.status().drives;
+        let previous = self.owner.status();
         let Self {
             owner,
             shared,
             pending_reply,
+            processed_control,
             #[cfg(target_arch = "wasm32")]
             pending_request,
         } = self;
@@ -561,16 +590,22 @@ impl WorkerLoop {
                 *pending_request = Some(request);
                 break;
             }
+            if matches!(&request.command, HostCommand::Pause)
+                || matches!(&request.command, HostCommand::SwitchView(view) if *view != owner.status().view)
+            {
+                *processed_control = Some(request.id);
+            }
             *pending_reply = Some(owner.execute(request));
             #[cfg(target_arch = "wasm32")]
             owner.clear_disk_reads();
         }
         match shared.mailboxes.try_lock() {
             Ok(mut mailboxes) => {
-                if previous_generation != owner.status().generation
-                    || mailboxes.input_generation != owner.status().generation
-                    || !owner.status().running
-                    || owner.status().pause_pending
+                let status = owner.status();
+                if previous.generation != status.generation
+                    || mailboxes.input_generation != status.generation
+                    || mailboxes.input_barrier.is_some()
+                    || !status.gameplay_enabled()
                 {
                     mailboxes.input.clear();
                 } else {
@@ -604,6 +639,9 @@ impl WorkerLoop {
                         mailboxes.gamepads_started_at = std::time::SystemTime::now();
                     }
                 }
+                if !status.switch_pending && mailboxes.input_barrier == *processed_control {
+                    mailboxes.input_barrier = None;
+                }
                 mailboxes.status = status;
                 for (drive, slot) in mailboxes.disk_write_errors.iter_mut().enumerate() {
                     let error = owner.disk_write_error(drive);
@@ -615,10 +653,14 @@ impl WorkerLoop {
             Err(TryLockError::WouldBlock) => contended = true,
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
         }
-        notify |= previous_running != owner.status().running;
-        notify |= previous_drives
+        let status = owner.status();
+        notify |= previous.running != status.running
+            || previous.view_epoch != status.view_epoch
+            || previous.switch_pending != status.switch_pending;
+        notify |= previous
+            .drives
             .iter()
-            .zip(owner.status().drives)
+            .zip(status.drives)
             .any(|(before, after)| before.write_failed != after.write_failed);
         if owner.status().shutdown && pending_reply.is_none() {
             return (notify, WorkerWait::Stop);
@@ -656,6 +698,7 @@ fn run_native(
         owner,
         shared,
         pending_reply: None,
+        processed_control: None,
     };
     // The battery belongs to the last healthy owner boundary. Never inspect or
     // publish the partially advanced machine after a fatal failure.

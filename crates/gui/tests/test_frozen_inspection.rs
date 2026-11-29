@@ -8,7 +8,7 @@ use gui::host_commands::{HostCommand, HostObservation, HostValue};
 use gui::{EmulatorApp, ViewMode};
 
 fn inspection_app() -> EmulatorApp {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     // ADDQ.L #1,D0; MOVE.W D0,$3000; BRA.S $1000.
     session
         .load_binary(
@@ -18,7 +18,7 @@ fn inspection_app() -> EmulatorApp {
         )
         .unwrap();
     session.machine.cpu.state.set_d_long(0, 0x112233);
-    session.temporal.set_recording(true);
+    session.studio.temporal.set_recording(true);
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::Developer);
     app.hex_base_addr = 0x3000;
@@ -274,8 +274,8 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
             json: saved,
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: false,
         },
@@ -294,7 +294,7 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     std::fs::write(&rom_path, &rom).unwrap();
     app.player.library_root = Some(library.path().to_owned());
     app.import_kickstart(&rom_path).unwrap();
-    let mut replacement = gui::DebuggerSession::new();
+    let mut replacement = debugger::DebuggerSession::new();
     replacement.load_rom(&rom).unwrap();
     let path = files.path().join("inspection.json");
     std::fs::write(&path, replacement.save_state_to_json().unwrap()).unwrap();
@@ -367,9 +367,9 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
     );
     common::command(&mut game, HostCommand::Pause);
     common::wait(&mut game, &ctx, |app| !app.host.status.running);
-    let game_data = common::inspect(&mut game);
-    assert!(game_data.debugger.trace.entries().is_empty());
-    assert!(game_data.previous_cpu.is_none());
+    let rejected = common::command(&mut game, HostCommand::Inspect);
+    assert!(rejected.value.is_err());
+    assert!(game.host.data.is_none());
     game.host.queue(HostCommand::Run);
     game.set_view_mode(ViewMode::Developer);
     let mut output = ctx.run_test_ui(egui::RawInput::default(), |ui| game.update_ui(ui));
@@ -434,4 +434,41 @@ fn run_keeps_an_open_editor_inactive_across_keyboard_input_and_resize() {
         .trace
         .entries()
         .is_empty());
+}
+
+#[test]
+fn a_delayed_inspection_cannot_reappear_after_two_view_switches() {
+    use std::time::{Duration, Instant};
+
+    let mut app = inspection_app();
+    let ctx = egui::Context::default();
+    let _ = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+    assert!(
+        app.host.data.is_none(),
+        "The first inspection still belongs to the worker"
+    );
+    let initial = app.host.status;
+
+    // Keep the first inspection reply in the mailbox while the same owner
+    // executes one CCK. Neither this loop nor the next two requests polls it.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let runtime = app.host.runtime.as_mut().unwrap();
+    while runtime.submit(HostCommand::StepCck).is_err() {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    app.set_view_mode(ViewMode::ScreenOnly);
+    app.set_view_mode(ViewMode::Developer);
+
+    let _ = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+    assert!(app
+        .host
+        .data
+        .as_ref()
+        .is_none_or(|data| data.cck != initial.cck));
+    common::settle(&mut app, &ctx);
+    assert_eq!(app.host.status.generation, initial.generation);
+    assert_eq!(app.host.status.view_epoch, initial.view_epoch + 2);
+    assert_eq!(app.host.status.cck, initial.cck + 1);
+    assert_eq!(app.host.data.as_ref().unwrap().cck, initial.cck + 1);
 }

@@ -10,10 +10,7 @@ mod extended_copy;
 #[path = "player_drives/external_adf.rs"]
 mod external_adf;
 
-use debugger::{
-    launch::{DeviceKind, MachineSetup, StartupDisk},
-    DebuggerSession,
-};
+use debugger::DebuggerSession;
 use gui::host_commands::{
     DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
 };
@@ -21,6 +18,7 @@ use gui::host_owner::MachineOwner;
 use gui::host_video::VideoExchange;
 use gui::EditRegister;
 use physical_memory::{AddressBus, BusResult};
+use save_state::launch::{DeviceKind, MachineSetup, StartupDisk};
 use std::{fs, path::Path};
 
 fn rom() -> Vec<u8> {
@@ -35,11 +33,7 @@ fn execute(owner: &mut MachineOwner, command: HostCommand) -> HostValue {
 }
 
 fn request(owner: &mut MachineOwner, command: HostCommand) -> HostReply {
-    owner.execute(HostRequest {
-        id: 1,
-        generation: owner.status().generation,
-        command,
-    })
+    owner.execute(owner.status().request(1, command))
 }
 fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     for _ in 0..12 {
@@ -118,9 +112,11 @@ fn owner_with_latched_motors() -> MachineOwner {
 fn owner_with_latched_motors_for(connections: [bool; 4]) -> MachineOwner {
     let mut session = Box::new(DebuggerSession::new());
     session.load_rom(&rom()).unwrap();
-    session.name_file_sources(Some("pal.rom".into()), Default::default());
+    session
+        .sources
+        .name_images(Some("pal.rom".into()), Default::default());
     session.machine.physical_memory.map_chip_ram_to_low_memory();
-    session.set_debugger_enabled(false);
+
     session.machine.floppy.set_connections(connections).unwrap();
     let selected = connections
         .into_iter()
@@ -146,7 +142,7 @@ fn owner_with_latched_motors_for(connections: [bool; 4]) -> MachineOwner {
             .map(|drive| drive.motor_on),
         connections
     );
-    MachineOwner::new(session)
+    MachineOwner::from_debugger(*session, gui::ViewMode::Developer)
 }
 
 fn mount(owner: &mut MachineOwner, drive: usize, id: Option<&str>, source: Option<u8>) {
@@ -355,12 +351,12 @@ fn decode_guest_payload(words: &[u16], odd: usize) -> [u32; 128] {
 }
 
 struct Captured {
-    document: debugger::SaveState,
-    state: Box<debugger::A500State>,
-    header: debugger::SaveStateHeader,
+    document: save_state::SaveState,
+    state: Box<machine_loop::A500State>,
+    header: save_state::SaveStateHeader,
 }
 
-fn captured_state(owner: &mut MachineOwner) -> Box<debugger::A500State> {
+fn captured_state(owner: &mut MachineOwner) -> Box<machine_loop::A500State> {
     let HostValue::MachineState(state) = execute(
         owner,
         HostCommand::Observe(gui::host_commands::HostObservation::MachineState),
@@ -378,7 +374,7 @@ fn snapshot_json(owner: &mut MachineOwner) -> String {
 }
 
 fn saved_machine(owner: &mut MachineOwner) -> Captured {
-    let document = debugger::SaveState::from_json(&snapshot_json(owner)).unwrap();
+    let document = save_state::SaveState::from_json(&snapshot_json(owner)).unwrap();
     Captured {
         header: document.header.clone(),
         state: captured_state(owner),
@@ -386,7 +382,7 @@ fn saved_machine(owner: &mut MachineOwner) -> Captured {
     }
 }
 
-fn raw_tracks(state: &debugger::A500State, drive: usize) -> serde_json::Value {
+fn raw_tracks(state: &machine_loop::A500State, drive: usize) -> serde_json::Value {
     serde_json::to_value(&state.floppy.drives[drive]).unwrap()["track_data"].clone()
 }
 
@@ -828,6 +824,21 @@ fn failed_adf_update_preserves_the_file_and_blocks_replacement_until_retry_or_di
         let captured = saved_machine(&mut owner);
         assert_eq!(captured.header.read_only, [false, true, true, true]);
         let generation = owner.status().generation;
+        let captured_drive = owner.status().drives[0];
+        for view in [gui::ViewMode::ScreenOnly, gui::ViewMode::Developer] {
+            execute(&mut owner, HostCommand::SwitchView(view));
+            let current = owner.status();
+            assert_eq!(current.view, view);
+            assert_eq!(current.generation, generation);
+            assert_eq!(current.cck, captured.state.cck);
+            assert_eq!(current.drives[0], captured_drive);
+            assert!(current.has_quicksave);
+            assert_eq!(fs::read(&path).unwrap(), original);
+        }
+        assert_eq!(
+            saved_machine(&mut owner).header.association,
+            captured.header.association
+        );
         execute(
             &mut owner,
             HostCommand::SetRegister {
@@ -1019,8 +1030,14 @@ fn manual_quick_load_finishes_a_partly_written_sector_on_the_saved_file() {
     let mut session = DebuggerSession::new();
     session.load_rom(&rom()).unwrap();
     session.machine.physical_memory.map_chip_ram_to_low_memory();
-    debugger::launch::mount_with_name(&mut session, 0, Some(&original), original_path.to_str())
-        .unwrap();
+    save_state::launch::mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&original),
+        original_path.to_str(),
+    )
+    .unwrap();
     for (address, value) in [
         (0xbfd100, 0xff),
         (0xbfd300, 0xff),
@@ -1061,11 +1078,12 @@ fn manual_quick_load_finishes_a_partly_written_sector_on_the_saved_file() {
     session.machine.step_cycles(3);
     assert!(session.machine.paula.dma_active);
 
-    let sources = session.file_sources();
-    let mut import = debugger::SaveState::capture(&session.machine, sources).unwrap();
+    let sources = &session.sources;
+    let mut import = save_state::SaveState::capture(&session.machine, sources).unwrap();
     import.header.association.mounted[0] = Some("original".into());
     import.header.read_only[0] = false;
-    let mut owner = MachineOwner::new(Box::new(DebuggerSession::new()));
+    let mut owner =
+        MachineOwner::from_debugger(*Box::new(DebuggerSession::new()), gui::ViewMode::Developer);
     let ports = owner.status().ports;
     execute(
         &mut owner,
@@ -1205,7 +1223,7 @@ fn native_file_restore_reads_current_named_path_even_when_an_old_copy_exists() {
         media: RestoreMedia {
             disks: vec![(
                 "copy".into(),
-                debugger::SourceImage {
+                save_state::SourceImage {
                     name: Some("SuperFrog 1.adf".into()),
                     bytes: original.clone(),
                 },
@@ -1405,7 +1423,7 @@ fn manual_quick_load_restores_saved_drives_after_swap_eject_and_file_import() {
     for (path, fill) in [(&a, 0x11), (&b, 0x22), (&c, 0x33)] {
         fs::write(path, vec![fill; ADF_BYTES]).unwrap();
     }
-    let saved_buffer = debugger::SourceImage {
+    let saved_buffer = save_state::SourceImage {
         name: Some("saved-buffer.adf".into()),
         bytes: vec![0x44; ADF_BYTES],
     };
@@ -1527,9 +1545,15 @@ fn manual_quick_load_restores_saved_drives_after_swap_eject_and_file_import() {
         .set_connections([true, true, false, true])
         .unwrap();
     for (drive, fill) in [(0, 0x22), (1, 0x66), (3, 0x33)] {
-        debugger::launch::mount(&mut replacement, drive, Some(&vec![fill; ADF_BYTES])).unwrap();
+        save_state::launch::mount(
+            &mut replacement.machine,
+            &mut replacement.sources,
+            drive,
+            Some(&vec![fill; ADF_BYTES]),
+        )
+        .unwrap();
     }
-    replacement.name_file_sources(
+    replacement.sources.name_images(
         Some("ntsc.rom".into()),
         [
             Some(b.to_str().unwrap().into()),
@@ -1538,8 +1562,8 @@ fn manual_quick_load_restores_saved_drives_after_swap_eject_and_file_import() {
             Some(c.to_str().unwrap().into()),
         ],
     );
-    let sources = replacement.file_sources();
-    let mut import = debugger::SaveState::capture(&replacement.machine, sources).unwrap();
+    let sources = &replacement.sources;
+    let mut import = save_state::SaveState::capture(&replacement.machine, sources).unwrap();
     import.header.association.mounted = [
         Some("b".into()),
         Some("buffer".into()),
@@ -1628,7 +1652,7 @@ fn manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slo
         media: RestoreMedia {
             disks: vec![(
                 "late".into(),
-                debugger::SourceImage {
+                save_state::SourceImage {
                     name: late.to_str().map(str::to_owned),
                     bytes: original_late.clone(),
                 },
@@ -1709,13 +1733,13 @@ fn manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slo
 
 #[test]
 fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight() {
-    let sources = debugger::MediaSources {
-        rom: Some(debugger::SourceImage {
+    let sources = save_state::MediaSources {
+        rom: Some(save_state::SourceImage {
             name: None,
             bytes: rom(),
         }),
         disks: std::array::from_fn(|i| {
-            Some(debugger::SourceImage {
+            Some(save_state::SourceImage {
                 name: None,
                 bytes: vec![((i + 1) * 0x11) as u8; ADF_BYTES],
             })
@@ -1731,7 +1755,8 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
             .each_ref()
             .map(|disk| disk.as_ref().map(|image| image.bytes.clone())),
     };
-    let mut owner = MachineOwner::new(Box::new(DebuggerSession::new()));
+    let mut owner =
+        MachineOwner::from_debugger(*Box::new(DebuggerSession::new()), gui::ViewMode::Developer);
     execute(
         &mut owner,
         HostCommand::Launch {
@@ -1739,7 +1764,7 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
             rom_name: None,
             disk_names: [None, None, None, None],
             setup,
-            association: debugger::SaveAssociation::default(),
+            association: save_state::SaveAssociation::default(),
         },
     );
     assert!(owner
@@ -1862,7 +1887,8 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
 
 #[test]
 fn rejected_player_restore_preserves_machine_generation_and_game_association() {
-    let mut owner = MachineOwner::new(Box::new(DebuggerSession::new()));
+    let mut owner =
+        MachineOwner::from_debugger(*Box::new(DebuggerSession::new()), gui::ViewMode::Developer);
     execute(
         &mut owner,
         HostCommand::Launch {
@@ -1876,7 +1902,7 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
                 rom: rom(),
                 disks: std::array::from_fn(|_| None),
             },
-            association: debugger::SaveAssociation {
+            association: save_state::SaveAssociation {
                 game_id: Some("current".into()),
                 mounted: [None, None, None, None],
             },
@@ -1902,6 +1928,7 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
         let reply = owner.execute(HostRequest {
             id: 2,
             generation,
+            view_epoch: 0,
             command: HostCommand::RestorePlayer {
                 start: false,
                 media: gui::host_commands::RestoreMedia::default(),
@@ -1916,8 +1943,8 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
         let HostValue::Snapshot(after) = execute(&mut owner, HostCommand::SaveSnapshot) else {
             panic!("snapshot");
         };
-        let before = debugger::SaveState::from_json(&before).unwrap();
-        let mut after = debugger::SaveState::from_json(&after).unwrap();
+        let before = save_state::SaveState::from_json(&before).unwrap();
+        let mut after = save_state::SaveState::from_json(&after).unwrap();
         after.header.timestamp = before.header.timestamp;
         assert_eq!(after, before);
         assert!(!owner.status().running);
@@ -1934,9 +1961,10 @@ fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
         .game_ports
         .set_mouse_buttons(0, true, true, false);
     session.machine.game_ports.set_joystick(1, [true; 6]);
-    let mut saved = debugger::SaveState::capture(&session.machine, session.file_sources()).unwrap();
+    let mut saved = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
     saved.header.association.game_id = Some("current".into());
-    let mut owner = MachineOwner::new(Box::new(DebuggerSession::new()));
+    let mut owner =
+        MachineOwner::from_debugger(*Box::new(DebuggerSession::new()), gui::ViewMode::Developer);
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
@@ -1955,11 +1983,11 @@ fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
     let HostValue::Snapshot(json) = execute(&mut owner, HostCommand::SaveSnapshot) else {
         panic!("snapshot");
     };
-    let restored = debugger::SaveState::from_json(&json).unwrap();
+    let restored = save_state::SaveState::from_json(&json).unwrap();
     assert_eq!(restored.header.association, saved.header.association);
     let mut expected = session.machine.save_state();
     let restored = restored
-        .restore(&debugger::MediaSources::default())
+        .restore(&save_state::MediaSources::default())
         .unwrap();
     expected.game_ports.state.port1 = restored.game_ports.state.port1;
     expected.game_ports.state.port2 = restored.game_ports.state.port2;
@@ -1983,7 +2011,13 @@ fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
     assert_eq!(session.machine.paula.disk_activity.sequences, baseline);
-    debugger::launch::mount(&mut session, 0, Some(&vec![0; 901120])).unwrap();
+    save_state::launch::mount(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&vec![0; 901120]),
+    )
+    .unwrap();
     assert_eq!(session.machine.paula.disk_activity.sequences, baseline);
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
@@ -1991,7 +2025,7 @@ fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
         session.machine.paula.disk_activity.sequences[0],
         baseline[0] + 1
     );
-    debugger::launch::mount(&mut session, 0, None).unwrap();
+    save_state::launch::mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
     assert_eq!(
@@ -2488,7 +2522,7 @@ mod named_start_state {
         );
         let mut probe = Box::new(DebuggerSession::new());
         probe.load_state(&restored);
-        let mut probe = MachineOwner::new(probe);
+        let mut probe = MachineOwner::from_debugger(*probe, gui::ViewMode::Developer);
         assert_eq!(guest_read_sector_zero(&mut probe, 0), [0x8484_8484; 128]);
         assert_eq!(guest_read_marker(&mut probe, 0), [0; 6]);
         assert_eq!(fs::read(&quicksave).unwrap(), json.as_bytes());

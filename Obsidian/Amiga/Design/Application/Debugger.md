@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "debugger"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-25
+updated: 2026-11-29
 related: ["[General Architecture.md](../General%20Architecture.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[GUI.md](GUI.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)"]
 tracked_paths:
   - "crates/debugger"
@@ -15,9 +15,11 @@ tracked_paths:
 # Amiga 500 Debugger
 
 Use the debugger to pause the emulated machine, inspect its state, and follow a
-small M68000 program as it executes. The debugging session owns the machine
-and its execution controls and can run without a window. Inspection reads the
-machine's state without advancing emulation. [machine](../Machine%20Loop.md)
+small M68000 program as it executes. In the application, the resident owner
+keeps the live machine across Game and Developer Studio. Studio attaches its
+execution controls and inspection data to that machine. A headless debugger
+session owns its own machine and uses the same Studio execution controls.
+Inspection reads the machine's state without advancing emulation. [machine](../Machine%20Loop.md)
 
 The GUI presents the session's registers, memory, disassembly, breakpoints,
 and history. Standalone program injection is available to headless diagnostic
@@ -30,16 +32,21 @@ Run advances execution continuously. An ordinary pause finishes the current
 video field, or stops immediately if the field is already complete. The
 debugger uses Denise's frame counter to detect the boundary, which can occur
 partway through a CPU instruction. Step Frame advances to the next completed
-field through the same bounded execution path as Run and respects breakpoints.
-An enabled breakpoint stops continuous execution before the instruction at its
+field through the same bounded execution path as Run. Step Line advances to
+the next natural Agnus raster-line rollover and can stop within an
+instruction. A guest write to the vertical position alone does not complete
+that step. An enabled breakpoint stops before the instruction at its
 address. A CPU halt also stops execution. Both stops take precedence over
-completing the field.
+completing a field or line step. Pause cancels a pending line step between
+bounded slices.
 
-Run and Step Frame keep chip clocks, video and interrupts advancing during CPU
+Run, Step Frame and Step Line keep chip clocks, video and interrupts advancing during CPU
 STOP. While the CPU waits, the debugger records no instructions and cannot
 trigger a breakpoint at the following instruction until the CPU resumes. An
 explicit instruction step executes the next M68000 instruction even if a
 breakpoint is set at its address. A Color Clock step advances one Color Clock.
+The Microcode Inspector shows the resulting progress within the instruction.
+Explicit steps ignore guest input and produce no host sound.
 
 The host runtime applies the GUI's selected speed and paces execution against
 wall-clock time. The headless session advances emulated CCKs. A motherboard
@@ -49,10 +56,10 @@ listed in the [Debugger Guide](../../../../docs/debugger.md).
 
 ## Inspecting code and memory
 
-When Game execution starts, the session disables debugger instrumentation.
-The same machine CCK loop continues without breakpoint checks, instruction
-disassembly, trace recording, recording of historical CPU states, CPU cloning,
-memory diff capture or debugger counter updates. On return, the debugger
+Game advances the same machine through its ordinary CCK loop. That loop
+performs no breakpoint checks, instruction disassembly, trace recording,
+historical CPU snapshots, CPU cloning, memory diff capture or debugger
+counter updates. On return, the debugger
 synchronizes inspection state with the current machine and leaves the
 unrecorded interval absent from its history. Both views keep the machine
 running during CPU STOP. Manual save/load remains explicit and independent of
@@ -84,7 +91,7 @@ those watchpoints remains incomplete. [debugger work](../../../../ROADMAP.md#deb
 
 ## Following earlier execution
 
-During explicit instruction, CCK and frame steps, the execution trace records
+During explicit instruction, CCK, line and frame steps, the execution trace records
 recent instruction addresses, opcodes, disassembly, CPU state and Color Clock
 positions. Developers can enable history to record CPU snapshots before those
 instructions. They can then browse the recordings in either direction. Selecting
@@ -98,16 +105,18 @@ CPU state or capturing memory diffs. An ordinary pause keeps this policy until
 the field boundary. On Stop, existing entries remain available and the
 unrecorded interval remains absent from the record.
 
-Run, Game and explicit stepping use the same bounded CCK execution. The
-session accumulates retired instruction counts at slice boundaries and
-publishes them after stopping, independently of any recorded entries. When
+Game and Studio choose separate bounded slice loops that advance the same
+machine Color Clock primitive. The owner accumulates retired instruction
+counts independently of recorded entries. Studio publishes the count
+with the stopped inspection. When
 execution stops, the debugger synchronizes its clocks and memory comparison
 baselines with the current machine. When returning from Game, instrumentation
 stays disconnected until the pending pause completes.
 
 ## References
 
-- [Debugger and session source](../../../../crates/debugger/src/session.rs): Machine ownership, execution control, trace recording, and history navigation.
+- [Headless debugger session](../../../../crates/debugger/src/session.rs)
+- [Studio controls, trace and history](../../../../crates/debugger/src/studio.rs)
 - [Disassembler source](../../../../crates/disassembler/src/disassembler.rs): M68000 instruction decoding used by the debugger.
 - [Developer Studio GUI](GUI.md): Placement of the debugger views in the application.
 - [CPU specification](../CPU%20Motorola%20M68000.md): Meaning of the CPU state and instruction execution being inspected.

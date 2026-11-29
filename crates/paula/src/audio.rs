@@ -139,6 +139,11 @@ impl Audio {
         }
     }
 
+    /// Discard queued PCM while retaining channel, filter and sampling progress.
+    pub fn discard_samples(&mut self) {
+        self.output.discard_samples();
+    }
+
     /// Selects the modeled motherboard filter without changing guest audio clocks.
     pub fn set_filter_enabled(&mut self, enabled: bool) {
         self.output.set_filter_enabled(enabled);

@@ -14,30 +14,30 @@ pub(crate) struct TracePresentation {
 
 pub(crate) fn render_trace_log(
     app: &mut EmulatorApp,
+    inspection: &mut crate::inspection::Inspection,
     ui: &mut Ui,
     data: &crate::host_inspection::HostInspection,
 ) {
     ui.scope(|ui| {
-        let refresh = !app.inspection.frozen;
+        let refresh = !inspection.frozen;
         if app.host.status.running {
             ui.disable();
         }
         if refresh {
-            app.inspection.trace.count = data.debugger.trace.len();
-            app.inspection.trace.label =
-                format!("Recorded: {} / 1024 entries", app.inspection.trace.count);
+            inspection.trace.count = data.debugger.trace.len();
+            inspection.trace.label = format!("Recorded: {} / 1024 entries", inspection.trace.count);
         }
         egui::CollapsingHeader::new(RichText::new("📜 Execution Trace Log").strong())
             .default_open(true)
             .show(ui, |ui| {
-                let count = app.inspection.trace.count;
+                let count = inspection.trace.count;
                 if count == 0 {
                     ui.label("No trace entries recorded yet (press F10 to step).");
                     return;
                 }
 
                 ui.horizontal(|ui| {
-                    ui.label(&app.inspection.trace.label);
+                    ui.label(&inspection.trace.label);
                     if ui.button("Clear Log").clicked() {
                         app.host
                             .queue(crate::host_commands::HostCommand::ClearTrace);
@@ -58,7 +58,7 @@ pub(crate) fn render_trace_log(
 
                 let row_height = 18.0;
                 let mut clicked_idx = None;
-                let tokens = app.theme.tokens();
+                let tokens = crate::layout::studio::tokens(app.studio_appearance.theme);
 
                 egui::ScrollArea::both()
                     .id_salt("trace_log_scroll")
@@ -71,10 +71,10 @@ pub(crate) fn render_trace_log(
                     .auto_shrink([false, false])
                     .show_rows(ui, row_height, count, |ui, row_range| {
                         if refresh {
-                            app.inspection.trace.rows.clear();
+                            inspection.trace.rows.clear();
                             for idx in row_range.clone() {
                                 if let Some(entry) = data.debugger.trace.get(idx) {
-                                    app.inspection.trace.rows.push((
+                                    inspection.trace.rows.push((
                                         idx,
                                         format!(
                                             "{:<13} ${:06X}  ${:04X}  {}",
@@ -85,7 +85,7 @@ pub(crate) fn render_trace_log(
                                 }
                             }
                         }
-                        for (idx, line_text, is_active) in &app.inspection.trace.rows {
+                        for (idx, line_text, is_active) in &inspection.trace.rows {
                             if row_range.contains(idx) {
                                 let is_active = *is_active;
                                 let row_bg = if is_active {

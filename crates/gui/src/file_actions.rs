@@ -3,7 +3,7 @@
 use crate::app_host::HostEffect;
 use crate::disk_import::{DiskSelection, DISK_EXTENSIONS};
 use crate::host_commands::{HostCommand, HostValue};
-use crate::layout::top_menu_bar::TOAST_DURATION_FRAMES;
+pub(crate) const TOAST_DURATION_FRAMES: usize = 180;
 use crate::EmulatorApp;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -151,7 +151,7 @@ impl EmulatorApp {
         json: String,
         message: String,
     ) -> Result<(HostCommand, FileCompletion), String> {
-        let saved = debugger::SaveState::from_json(&json).map_err(|error| error.to_string())?;
+        let saved = save_state::SaveState::from_json(&json).map_err(|error| error.to_string())?;
         let association = &saved.header.association;
         self.validate_current_input()?;
         #[cfg(target_arch = "wasm32")]
@@ -263,7 +263,7 @@ impl EmulatorApp {
             .or_else(|| self.player.catalog.selected())
     }
 
-    pub(crate) fn current_control_ports(&self) -> [debugger::launch::DeviceKind; 2] {
+    pub(crate) fn current_control_ports(&self) -> [save_state::launch::DeviceKind; 2] {
         self.current_input_configuration()
             .map_or(self.host.status.ports, |c| {
                 c.controls.ports.each_ref().map(|p| p.device)
@@ -416,7 +416,7 @@ impl EmulatorApp {
     }
 
     fn state_loaded(&mut self, message: String) {
-        self.inspection.ready = false;
+        self.invalidate_inspection();
         self.file_error = None;
         self.disassembly_view_addr = None;
         self.toast_message = Some((message, TOAST_DURATION_FRAMES));

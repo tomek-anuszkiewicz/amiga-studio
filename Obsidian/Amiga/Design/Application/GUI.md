@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-27
+updated: 2026-11-29
 related: ["[egui Guidelines.md](../egui%20Guidelines.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -303,10 +303,29 @@ shows that the controller produced output. Establishing whether the disk
 image changed or was saved requires separate evidence.
 [Floppy](../Floppy.md#autonomous-adf-reads-and-continuation)
 
-The views share one machine. Press F12 or use the configured developer-view
-shortcut to switch views. Developer Studio also offers **Game View**.
-Switching from a running Developer Studio session to Game keeps the machine
-running in the same input generation.
+Game and Developer Studio each own their layout, controls, dialogs, screen
+drawing and display texture. The application routes window events and supplies
+machine status and video to the active view. It retains the latest coherent
+image so the incoming view can display it while the machine is paused. A new
+image updates the active texture. The inactive texture only catches up when
+its view returns. Both views operate the same machine.
+
+Press F12 or use the configured developer-view shortcut to switch views.
+Developer Studio also offers **Game View**.
+The owner keeps the live machine, media and save resources across views.
+Each switch keeps the runtime generation and has its own acknowledgement.
+Requesting a switch immediately blocks new guest input, releases capture and
+held controls, and discards pending gameplay input. Playback stops immediately.
+A held control needs a fresh press. A selected gamepad first needs to return
+to neutral. Choosing the current view leaves its controls alone.
+
+Returning to Game restores the live CPU if the developer browsed history.
+The same continuous Run or Pause state carries into Game. If Studio is partway
+through a step, the switch stops that step and publishes the image at the
+resulting Color Clock. Game and Studio accept input and supply fresh samples
+to an available host sound consumer only during acknowledged continuous Run. Pauses, pending stops and explicit
+steps exclude guest input and host sound. Paula still generates samples
+during steps. The native and browser playback backends are pending.
 The middle mouse button releases the mouse without pausing. The guest never
 receives that button. The optional binding for mouse release starts unassigned,
 and F2 ordinarily remains a guest key. During native captured gameplay,
@@ -315,10 +334,13 @@ Pause/resume and quick save/load are configurable and start at F5, F6 and F9.
 Reset has no keyboard shortcut. Debugger stepping shortcuts are fixed and work
 only in Developer Studio.
 
-Returning to Developer Studio requests a pause at the field boundary. The
-debugger stays disconnected until that pause completes. In Game view, execution
-bypasses breakpoints, disassembly, trace collection, CPU history and memory
-diff snapshots. On return, previously collected history is still available.
+Opening Developer Studio from running Game completes the pending field in
+Game, with an earlier stop for CPU halt. A paused Game opens Studio at its
+current Color Clock. Studio inspection and commands become available after
+the owner acknowledges the switch. The owner rejects Studio requests
+submitted for an older view or while Game is active. Game selects its
+machine execution loop before each slice. That loop bypasses breakpoints,
+disassembly, trace collection, CPU history and memory diff snapshots. On return, previously collected history is still available.
 Game view performs no automatic snapshots or progress recording, and manual
 State operations remain available. In both views, chip clocks, video and
 interrupts keep advancing when the CPU is stopped. A CPU halt ends Run.
@@ -332,7 +354,7 @@ without rereading the machine or rebuilding diagnostic text. If Stop is
 pending, the inspectors keep showing the prepared data. Once execution stops,
 they refresh from current state.
 
-Explicit instruction, CCK and frame steps still collect diagnostics and show
+Explicit instruction, CCK, line and frame steps still collect diagnostics and show
 the resulting state. Reset, state loading and paused edits refresh the view
 when the owner replies with coherent data. Enabled breakpoints check the
 current CPU state and stop before the matching instruction, even before a
@@ -352,7 +374,7 @@ This preserves the image's own width-to-height ratio without forcing 4:3.
 
 | Area | Available information and controls |
 | --- | --- |
-| Top bar | Import and export state files. Run, pause at a video field boundary, step one field, instruction or Color Clock, and step backward through recorded history. Measured video FPS, speed controls and CCK/instruction counters sit beside theme, zoom, image scale and Game View. |
+| Top bar | Import and export state files. Run, pause at a video field boundary, step one field, raster line, instruction or Color Clock, and step backward through recorded history. Measured video FPS, speed controls and CCK/instruction counters sit beside theme, zoom, image scale and Game View. |
 | Left dock | CPU data and address registers, program counter, status register and condition flags, followed by engine status such as bus availability and counters. An optional microcode inspector shows the current execution phase and intermediate CPU state; F8 toggles it. |
 | Central workspace | The framed Amiga screen, a history bar for recording and browsing CPU snapshots by step, frame, slider, or CCK position, and a disassembly listing. The listing can follow the current PC or jump to an address, set breakpoints, change the PC, and edit an instruction in place. On wide windows, the trace below the screen lists recent execution; the split between code and screen and the split above the trace are draggable. |
 | Right dock | A hex and ASCII memory viewer with address navigation and byte editing. Below it are memory search and controls for PC breakpoints, register conditions, and read/write watchpoint ranges. On narrower windows, the execution trace is also here. |
@@ -483,8 +505,8 @@ The basic adapter forwards transitions reported by the host. Reconstructing
 missing host events or A500 matrix ghosting is outside its scope. Fidelity for
 original keyboard combinations remains pending. [6.2 work](../../../../ROADMAP.md#task-6-2)
 
-Game and Developer Studio sessions accept physical gameplay keys while the
-machine is running in an active window. On the web, the document must have
+Game and Developer Studio sessions accept physical gameplay keys during
+continuous Run in an active window. On the web, the document must have
 focus and be visible. Clicking the Amiga image captures relative mouse
 movement and buttons. The keyboard works before capture and after mouse
 release. The session shows the mouse capture state and how to release it.
@@ -625,15 +647,21 @@ zero while paused. Step Frame and FPS both count individual fields, including
 each field of an interlaced image. The input delivery schedule also follows each field.
 
 An ordinary pause finishes the current field. Step Frame advances to the next
-completed field, including while the CPU is stopped. Instruction/CCK stepping,
-breakpoints and CPU halts can expose partial fields. After snapshot restoration,
+completed field, including while the CPU is stopped. Step Line finishes at
+the next natural Agnus raster-line rollover. A matching breakpoint or CPU
+halt can stop either step early. Pause cancels a pending line step between
+bounded slices. Instruction, CCK and line stepping, breakpoints and CPU
+halts can expose partial fields. After snapshot restoration,
 the next UI frame displays the restored pixels. A stopped inspection shows the
 logical image at the exact CCK, including a field between two halves of a
 pair. This inspection does not complete a pair. The frontend owns host
 timing, texture allocation and upload.
 
-The emulation core generates audio samples. The GUI is intended to deliver
-those samples to the host playback device. [audio subsystem](../Audio.md)
+The emulation core generates audio samples. Before admitting playback on
+resume or a running view handoff, the owner drops buffered samples from the
+preceding interval. A paused save or restore retains the unread PCM ring in
+the machine snapshot. Delivery to the native and browser playback devices
+is pending. [audio subsystem](../Audio.md)
 
 The Mixed Scene FPS group in `commit` and `test fps` boots its ADF from DF0
 through Manual Setup using a fixed Kickstart 1.3 fixture. The FPS runner checks
@@ -768,7 +796,7 @@ key. The offset is stored outside machine snapshots. [RTC](../RTC.md)
 
 The interface uses logical sizes so controls and text remain readable at different desktop DPI settings and browser zoom levels. Interface zoom is separate from the Amiga image scale.
 
-Both views use one **Image scale** selector with **Fit (smooth)**, **0.5x**,
+Each view has an **Image scale** selector with **Fit (smooth)**, **0.5x**,
 **1x**, **2x**, and **4x**. The default, Fit, scales the complete image uniformly
 to fit the display area and uses bilinear filtering. Fixed scales use
 nearest-neighbor filtering and count physical host pixels per framebuffer
@@ -776,7 +804,8 @@ sample, independently of interface zoom and host DPI. Their origin aligns to
 the host pixel grid. If the image is larger than its display area, the GUI
 keeps the selected scale, centers the image and clips it to that area. There
 is no automatic shrinking, no scrollbars and no separate filter control.
-The selected scale persists with the other GUI preferences.
+Each view saves its own image scale, interface zoom and theme. On first load,
+previously saved common appearance settings initialize both views.
 
 Image scale changes take effect while paused or running and affect only host
 presentation. The machine state and framebuffer samples stay as they were.

@@ -196,7 +196,7 @@ fn real_frame_builder_handoff_leaves_published_pixels_and_drawing_independent() 
         (config::VideoStandard::Pal, 568),
         (config::VideoStandard::Ntsc, 480),
     ] {
-        let mut session = gui::DebuggerSession::new();
+        let mut session = debugger::DebuggerSession::new();
         let frame = &mut session.machine.denise.frame_builder;
         frame.set_video_standard(standard);
         let exchange = VideoExchange::new(vec![0; frame.storage_len()]);

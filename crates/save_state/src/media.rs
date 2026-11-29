@@ -30,6 +30,23 @@ pub struct MediaSources {
     pub disks: [Option<SourceImage>; FLOPPY_DRIVE_COUNT],
 }
 
+impl MediaSources {
+    pub fn name_images(
+        &mut self,
+        rom: Option<String>,
+        disks: [Option<String>; FLOPPY_DRIVE_COUNT],
+    ) {
+        if let Some(source) = &mut self.rom {
+            source.name = rom;
+        }
+        for (source, name) in self.disks.iter_mut().zip(disks) {
+            if let Some(source) = source {
+                source.name = name;
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 struct Sha256Hex(String);

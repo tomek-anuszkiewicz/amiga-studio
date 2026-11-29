@@ -1,16 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use debugger::launch::DeviceKind;
-use debugger::{DebuggerSession, MediaSources, SaveState};
+use debugger::DebuggerSession;
 use gui::host_commands::{HostCommand, HostRequest, HostValue};
 use gui::host_owner::MachineOwner;
 use gui::host_video::VideoExchange;
+use save_state::launch::DeviceKind;
+use save_state::{MediaSources, SaveState};
 
 fn execute(owner: &mut MachineOwner, command: HostCommand) -> HostValue {
     owner
         .execute(HostRequest {
             id: 1,
             generation: owner.status().generation,
+            view_epoch: 0,
             command,
         })
         .value
@@ -18,7 +20,7 @@ fn execute(owner: &mut MachineOwner, command: HostCommand) -> HostValue {
 }
 struct Captured {
     file: SaveState,
-    state: Box<debugger::A500State>,
+    state: Box<machine_loop::A500State>,
 }
 
 fn capture(owner: &mut MachineOwner, sources: &MediaSources) -> Captured {
@@ -75,7 +77,7 @@ fn keyboard_guest() -> Box<DebuggerSession> {
     code.extend(displacement.to_be_bytes());
     session.load_binary(0xc00000, &code, true).unwrap();
     session.machine.cpu.state.set_stopped(false);
-    session.set_debugger_enabled(false);
+
     session
 }
 
@@ -109,7 +111,7 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
             .set_mouse_buttons(0, true, true, false);
         session.machine.game_ports.set_joystick(1, [true; 6]);
         let exact = session.machine.save_state();
-        let mut owner = MachineOwner::new(session);
+        let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::ScreenOnly);
         let generation = owner.status().generation;
         let held = capture(&mut owner, &sources);
         assert_eq!(
@@ -125,8 +127,8 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
                 json: held.file.to_json().unwrap(),
                 game_id: None,
                 ports: [
-                    debugger::launch::DeviceKind::Mouse,
-                    debugger::launch::DeviceKind::Joystick,
+                    save_state::launch::DeviceKind::Mouse,
+                    save_state::launch::DeviceKind::Joystick,
                 ],
                 resume: false,
             },
@@ -182,14 +184,20 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
         .game_ports
         .set_mouse_buttons(0, true, true, false);
     session.machine.game_ports.set_joystick(1, [true; 6]);
-    debugger::launch::mount(&mut session, 0, Some(&vec![0x33; 901120])).unwrap();
+    save_state::launch::mount(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&vec![0x33; 901120]),
+    )
+    .unwrap();
     // The anonymous disk provides bytes without a writable host binding.
     session.machine.floppy.drives[0].write_protected = true;
-    let sources = session.file_sources().clone();
+    let sources = session.sources.clone();
     let mut expected = session.machine.save_state();
     expected.keyboard.release_keys();
     expected.game_ports.release_controls();
-    let mut owner = MachineOwner::new(session);
+    let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::ScreenOnly);
     let generation = owner.status().generation;
     execute(&mut owner, HostCommand::QuickSave);
     execute(
@@ -207,6 +215,7 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
     let stale = owner.execute(HostRequest {
         id: 3,
         generation,
+        view_epoch: 0,
         command: HostCommand::Run,
     });
     assert!(stale.value.unwrap_err().contains("obsolete"));
@@ -221,15 +230,19 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
         owner.status().ports,
         [DeviceKind::Mouse, DeviceKind::Disconnected]
     );
+    assert!(owner.status().running);
+    assert!(expected.paula.audio.samples_available() > 0);
+    // Quick Load admits continuous playback at the saved CCK.
+    expected.paula.audio.discard_samples();
     assert_eq!(*capture(&mut owner, &sources).state, expected);
     let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
-    assert!(owner.status().running);
     owner.publish(&video).unwrap();
     let before = capture(&mut owner, &sources);
     assert!(owner
         .execute(HostRequest {
             id: 4,
             generation: owner.status().generation,
+            view_epoch: 0,
             command: HostCommand::ReconfigurePorts([DeviceKind::Joystick; 2])
         })
         .value
@@ -247,7 +260,7 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
     let mut saved_b = SaveState::capture(&session.machine, &sources).unwrap();
     saved_b.header.association.game_id = Some("game-b".into());
     let ports = [DeviceKind::Mouse, DeviceKind::Joystick];
-    let mut owner = MachineOwner::new(Box::new(session));
+    let mut owner = MachineOwner::from_debugger(session, gui::ViewMode::ScreenOnly);
     for (saved, game) in [(&saved_a, "game-a"), (&saved_b, "game-b")] {
         execute(
             &mut owner,
@@ -270,6 +283,7 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
     let rejected = owner.execute(HostRequest {
         id: 3,
         generation,
+        view_epoch: 0,
         command: HostCommand::QuickLoad {
             ports,
             media: gui::host_commands::RestoreMedia::default(),
@@ -288,4 +302,87 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
         after.file.header.association.game_id.as_deref(),
         Some("game-b")
     );
+}
+
+#[test]
+fn switching_both_ways_releases_controls_and_finishes_the_full_keyboard_queue() {
+    use gui::host_commands::HostObservation;
+    use gui::ViewMode;
+    use save_state::launch::port_kinds;
+
+    for (before, after) in [
+        (ViewMode::ScreenOnly, ViewMode::Developer),
+        (ViewMode::Developer, ViewMode::ScreenOnly),
+    ] {
+        let mut session = keyboard_guest();
+        session.machine.keyboard.key_down(0x35);
+        session.machine.step_cycles(700);
+        assert_eq!(session.machine.cia_a.icr_debug() & 8, 0);
+        for _ in 0..keyboard::KEYBOARD_BUFFER_CAPACITY {
+            session.machine.keyboard.enqueue_scancode(0x20);
+        }
+        session.machine.game_ports.apply_mouse_delta(0, 100, 0);
+        session
+            .machine
+            .game_ports
+            .set_mouse_buttons(0, true, true, false);
+        session.machine.game_ports.set_joystick(1, [true; 6]);
+        session.machine.step_cck();
+        let mouse = serde_json::to_value(session.machine.game_ports.port1()).unwrap();
+        assert_ne!(mouse["Mouse"]["phase_x"], 0);
+        assert_ne!(mouse["Mouse"]["pending_x"], 0);
+
+        let mut owner = MachineOwner::from_debugger(*session, before);
+        let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+        owner.publish(&video).unwrap();
+        let initial = owner.status();
+        let changed = owner.execute(initial.request(1, HostCommand::SwitchView(after)));
+        assert!(changed.value.is_ok());
+        assert_eq!(changed.status.view, after);
+        assert_eq!(changed.status.generation, initial.generation);
+        assert_eq!(changed.status.cck, initial.cck);
+        assert_eq!(changed.status.view_epoch, initial.view_epoch + 1);
+        let released = owner.execute(
+            changed
+                .status
+                .request(2, HostCommand::Observe(HostObservation::MachineState)),
+        );
+        let Ok(HostValue::MachineState(released)) = released.value else {
+            panic!("Missing stopped state");
+        };
+        assert!(!released.keyboard.is_key_held(0x35));
+        assert!(!released.game_ports.fire1_port1());
+        assert!(!released.game_ports.fire1_port2());
+        assert!(!released.game_ports.state.port2.is_fire2_pressed());
+        let current_mouse = serde_json::to_value(released.game_ports.port1()).unwrap();
+        assert_eq!(current_mouse["Mouse"]["phase_x"], mouse["Mouse"]["phase_x"]);
+        assert_eq!(current_mouse["Mouse"]["pending_x"], 0);
+        assert_eq!(port_kinds(&released.game_ports), initial.ports);
+
+        owner
+            .execute(changed.status.request(3, HostCommand::Run))
+            .value
+            .unwrap();
+        for tick in 0..29 {
+            owner.advance(f64::from(tick) / 10.0, || 0.0);
+            owner.publish(&video).unwrap();
+        }
+        let active = owner.status();
+        assert!(active.gameplay_enabled());
+        let report =
+            owner.execute(active.request(4, HostCommand::Observe(HostObservation::MachineState)));
+        let Ok(HostValue::MachineState(state)) = report.value else {
+            panic!("Missing running state");
+        };
+        let bytes: Vec<_> = (0..12)
+            .map(|offset| state.physical_memory.read_byte_debug(0xc01000 + offset))
+            .collect();
+        assert_eq!(bytes[0], 0x95, "the original serial transfer must finish");
+        assert_eq!(
+            bytes[1..11],
+            [0xbf; 10],
+            "the full keyboard buffer must retain its bytes"
+        );
+        assert_eq!(bytes[11], 0x94, "the release must follow the full buffer");
+    }
 }

@@ -41,7 +41,7 @@ impl LibraryGame {
         Ok(GameStartup {
             game_id: self.manifest.id.clone(),
             disks: selected.map(|disk| {
-                disk.map(|disk| debugger::launch::StartupDisk {
+                disk.map(|disk| save_state::launch::StartupDisk {
                     id: disk.id.clone(),
                     bytes: None,
                     name: Some(disk.label.clone()),
@@ -136,7 +136,7 @@ impl EmulatorApp {
     pub(crate) fn library_restore_media(
         &self,
         game: &LibraryGame,
-        association: &debugger::SaveAssociation,
+        association: &save_state::SaveAssociation,
     ) -> Result<RestoreMedia, String> {
         game.manifest.validate_association(association)?;
         let mut media = self.player.restore_media();
@@ -247,7 +247,7 @@ impl EmulatorApp {
                 ));
             }
             let disks = game.session_disks()?;
-            let association = debugger::SaveAssociation {
+            let association = save_state::SaveAssociation {
                 game_id: Some(game.manifest.id.clone()),
                 mounted: game.manifest.mounted.clone(),
             };
@@ -321,7 +321,7 @@ impl EmulatorApp {
                 let disk_names = selected_disks.map(|disk| disk.map(|disk| disk.label.clone()));
                 let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file.clone()));
                 HostCommand::Launch {
-                    setup: debugger::launch::MachineSetup {
+                    setup: save_state::launch::MachineSetup {
                         config: config::A500Config::from_preset(
                             configuration.launch.preset,
                             configuration.launch.video,
@@ -377,12 +377,12 @@ impl EmulatorApp {
         &self,
         root: &std::path::Path,
         configuration: &crate::player_config::NamedConfiguration,
-    ) -> Option<debugger::SourceImage> {
+    ) -> Option<save_state::SourceImage> {
         if crate::kickstarts::native::managed_path(root, &configuration.launch.rom).is_ok() {
             return None;
         }
         let path = crate::library_catalog::rom_path(root, &configuration.launch.rom).ok()?;
-        Some(debugger::SourceImage {
+        Some(save_state::SourceImage {
             name: path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned()),

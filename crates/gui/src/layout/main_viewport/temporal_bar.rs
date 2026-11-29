@@ -59,12 +59,13 @@ impl TemporalPresentation {
 
 pub(crate) fn render_temporal_bar(
     app: &mut EmulatorApp,
+    inspection: &mut crate::inspection::Inspection,
     ui: &mut egui::Ui,
     history: &crate::host_inspection::HistoryInspection,
 ) {
-    let tokens = app.theme.tokens();
-    if !app.inspection.frozen {
-        app.inspection.temporal.refresh(history);
+    let tokens = crate::layout::studio::tokens(app.studio_appearance.theme);
+    if !inspection.frozen {
+        inspection.temporal.refresh(history);
     }
     ui.scope(|ui| {
     if app.host.status.running { ui.disable(); }
@@ -73,7 +74,7 @@ pub(crate) fn render_temporal_bar(
         // Row 1: Transport Controls & Capacity Preset
         ui.horizontal_wrapped(|ui| {
             // 1. Recording Toggle Button
-            let is_rec = app.inspection.temporal.recording;
+            let is_rec = inspection.temporal.recording;
             let rec_btn_text = if is_rec {
                 RichText::new("⏺ Rec: ON")
                     .color(tokens.accent_success)
@@ -92,9 +93,9 @@ pub(crate) fn render_temporal_bar(
 
             ui.separator();
 
-            let history_len = app.inspection.temporal.count;
-            let can_step_back = history_len > 0 && app.inspection.temporal.cursor != Some(0);
-            let can_step_fwd = app.inspection.temporal.cursor.is_some();
+            let history_len = inspection.temporal.count;
+            let can_step_back = history_len > 0 && inspection.temporal.cursor != Some(0);
+            let can_step_fwd = inspection.temporal.cursor.is_some();
 
             // 2. Navigation Buttons
             if ui
@@ -155,7 +156,7 @@ pub(crate) fn render_temporal_bar(
                 (250_000, "250k (~1.0s)"),
                 (500_000, "500k (~2.0s)"),
             ];
-            let current_cap = app.inspection.temporal.capacity;
+            let current_cap = inspection.temporal.capacity;
             let label = presets
                 .iter()
                 .find(|(cap, _)| *cap == current_cap)
@@ -177,14 +178,14 @@ pub(crate) fn render_temporal_bar(
         });
 
         // Row 2: Timeline Slider & Direct CCK Target Jump
-        let history_len = app.inspection.temporal.count;
+        let history_len = inspection.temporal.count;
         ui.horizontal_wrapped(|ui| {
             if history_len > 0 {
-                let current_pos = app.inspection.temporal.position;
+                let current_pos = inspection.temporal.position;
                 let mut slider_val = current_pos;
                 let max_idx = history_len.saturating_sub(1);
                 let slider = egui::Slider::new(&mut slider_val, 0..=max_idx)
-                    .text(&app.inspection.temporal.slider_label)
+                    .text(&inspection.temporal.slider_label)
                     .show_value(false);
 
                 if ui.add(slider).changed() && slider_val != current_pos {

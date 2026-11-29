@@ -183,7 +183,7 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     assert_eq!(app.file_history.rom_directory.as_deref(), path.parent());
     let history = app.file_history.clone();
     std::fs::remove_file(&path).unwrap();
-    let step = common::command(&mut app, gui::host_commands::HostCommand::StepCck);
+    let step = common::edit_fixture(&mut app, gui::host_commands::HostCommand::StepCck);
     assert!(step.value.is_ok());
     assert_eq!(step.status.cck, 1);
     let mut harness = Harness::builder()
@@ -200,11 +200,13 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     harness.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut harness, |app| !app.host.status.running);
     assert_eq!(
-        common::inspect(harness.state_mut()).cpu.instruction_pc(),
+        common::read_cpu(harness.state_mut()).instruction_pc(),
         0xfc0008
     );
     assert_eq!(
-        common::inspect(harness.state_mut()).memory.kickstart_rom(),
+        common::snapshot(harness.state_mut())
+            .physical_memory
+            .kickstart_rom(),
         rom()
     );
     assert_eq!(harness.state().file_history, history);

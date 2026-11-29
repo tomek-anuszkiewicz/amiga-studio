@@ -187,22 +187,20 @@ impl HostInputSender {
         #[cfg(target_arch = "wasm32")]
         if view_changed {
             let snapshot = super::browser::discard_buffered_host_controls();
-            if !gameplay_lost {
-                let samples: Vec<crate::input_mapping::GamepadSample> =
-                    serde_json::from_str(&snapshot).unwrap_or_default();
-                // Observe physical contacts at the switch without delivering their edges.
-                for pad in samples {
-                    mailboxes
-                        .mapping
-                        .sample_gamepad(&pad.identity, &pad.axes, &pad.buttons, true);
-                }
+            let samples: Vec<crate::input_mapping::GamepadSample> =
+                serde_json::from_str(&snapshot).unwrap_or_default();
+            // Observe physical contacts at the switch without delivering their edges.
+            for pad in samples {
+                mailboxes
+                    .mapping
+                    .sample_gamepad(&pad.identity, &pad.axes, &pad.buttons, true);
             }
         }
-        if gameplay_lost {
-            mailboxes.resolve_input(HostInputEvent::ReleaseAll);
-        } else if view_changed {
+        if view_changed {
             mailboxes.mapping.release_for_view_change();
             mailboxes.push_input(HostInputEvent::ReleaseAll);
+        } else if gameplay_lost {
+            mailboxes.resolve_input(HostInputEvent::ReleaseAll);
         } else if mailboxes.mouse_enabled && !mouse {
             mailboxes.resolve_input(HostInputEvent::ReleaseMouse { port: 0 });
         }

@@ -1,80 +1,33 @@
-//! Main Viewport: complete Amiga framebuffer display.
-//!
-//! Renders the centered video display with uniform scaling and a retro CRT bezel.
+//! Game framebuffer texture, monitor geometry and mouse capture.
 
+use crate::host_video::FrameInfo;
+use crate::video_frame::{ScreenScale, VideoFrame};
 use egui::{load::SizedTexture, pos2, Color32, Rect, Stroke};
-use serde::{Deserialize, Serialize};
-
-pub(crate) const SCREEN_INPUT_ID: &str = "amiga-screen-input";
-
-/// Amiga image scale, independent of interface zoom and host DPI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum ScreenScale {
-    #[default]
-    Fit,
-    Half,
-    One,
-    Two,
-    Four,
-}
-
-impl ScreenScale {
-    pub(crate) const ALL: [Self; 5] = [Self::Fit, Self::Half, Self::One, Self::Two, Self::Four];
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Fit => "Fit (smooth)",
-            Self::Half => "0.5x",
-            Self::One => "1x",
-            Self::Two => "2x",
-            Self::Four => "4x",
-        }
-    }
-
-    fn texture_options(self) -> egui::TextureOptions {
-        if self == Self::Fit {
-            egui::TextureOptions::LINEAR
-        } else {
-            egui::TextureOptions::NEAREST
-        }
-    }
-
-    fn image_size(
-        self,
-        source: egui::Vec2,
-        available: egui::Vec2,
-        pixels_per_point: f32,
-    ) -> egui::Vec2 {
-        let factor = match self {
-            Self::Fit => return source * (available.x / source.x).min(available.y / source.y),
-            Self::Half => 0.5,
-            Self::One => 1.0,
-            Self::Two => 2.0,
-            Self::Four => 4.0,
-        };
-        source * (factor / pixels_per_point)
-    }
-}
 
 /// Host texture refreshed after a completed field or paused debugger step.
 #[derive(Default)]
-pub(crate) struct ScreenTexture {
+pub(crate) struct GameTexture {
     texture: Option<egui::TextureHandle>,
+    frame: Option<FrameInfo>,
     options: egui::TextureOptions,
     first_pixel: Color32,
     #[cfg(not(target_arch = "wasm32"))]
     displayed: Option<egui::ImageData>,
 }
 
-impl std::fmt::Debug for ScreenTexture {
+impl std::fmt::Debug for GameTexture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("ScreenTexture").field(&self.image()).finish()
+        f.debug_tuple("GameTexture").field(&self.image()).finish()
     }
 }
 
-impl ScreenTexture {
-    pub(crate) fn set_scale(&mut self, scale: ScreenScale) {
-        let options = scale.texture_options();
+impl GameTexture {
+    pub(super) fn set_scale(&mut self, scale: ScreenScale) {
+        let options = if scale == ScreenScale::Fit {
+            egui::TextureOptions::LINEAR
+        } else {
+            egui::TextureOptions::NEAREST
+        };
         if self.options != options {
             self.options = options;
             if let Some(texture) = &mut self.texture {
@@ -89,34 +42,26 @@ impl ScreenTexture {
         }
     }
 
-    pub(crate) fn convert(info: crate::host_video::FrameInfo, raw: &[u32]) -> egui::ColorImage {
-        let size = [info.width, info.height];
-        let mut pixels = Vec::with_capacity(info.width * info.height);
-        for row in raw.chunks_exact(info.row_stride).take(info.height) {
-            pixels.extend(row[..info.width].iter().map(|pixel| {
-                let [alpha, red, green, blue] = pixel.to_be_bytes();
-                Color32::from_rgba_unmultiplied(red, green, blue, alpha)
-            }));
+    pub(super) fn present(&mut self, ctx: &egui::Context, frame: &VideoFrame) {
+        if self.frame == Some(frame.info) {
+            return;
         }
-        egui::ColorImage::new(size, pixels)
-    }
-
-    pub(crate) fn update(&mut self, ctx: &egui::Context, image: egui::ColorImage) {
+        self.frame = Some(frame.info);
+        let egui::ImageData::Color(image) = &frame.image;
         self.first_pixel = image.pixels.first().copied().unwrap_or(Color32::BLACK);
         #[cfg(not(target_arch = "wasm32"))]
-        let image = {
-            let data = egui::ImageData::from(image);
-            self.displayed = Some(data.clone());
-            data
-        };
+        {
+            self.displayed = Some(frame.image.clone());
+        }
         if let Some(texture) = self.texture.as_mut() {
-            texture.set(image, self.options);
+            texture.set(frame.image.clone(), self.options);
         } else {
-            self.texture = Some(ctx.load_texture("Amiga display", image, self.options));
+            self.texture =
+                Some(ctx.load_texture("Game display", frame.image.clone(), self.options));
         }
     }
 
-    pub(crate) fn image(&self) -> Option<SizedTexture> {
+    pub(super) fn image(&self) -> Option<SizedTexture> {
         self.texture.as_ref().map(SizedTexture::from_handle)
     }
 
@@ -132,19 +77,35 @@ impl ScreenTexture {
     }
 }
 
-pub(crate) fn render_amiga_screen(
+fn image_size(
+    scale: ScreenScale,
+    source: egui::Vec2,
+    available: egui::Vec2,
+    pixels_per_point: f32,
+) -> egui::Vec2 {
+    let factor = match scale {
+        ScreenScale::Fit => return source * (available.x / source.x).min(available.y / source.y),
+        ScreenScale::Half => 0.5,
+        ScreenScale::One => 1.0,
+        ScreenScale::Two => 2.0,
+        ScreenScale::Four => 4.0,
+    };
+    source * (factor / pixels_per_point)
+}
+
+pub(super) fn render_screen(
     ui: &mut egui::Ui,
     texture: Option<SizedTexture>,
     scale: ScreenScale,
-) {
+) -> bool {
     let available = ui.available_size();
     if available.x < 50.0 || available.y < 50.0 {
-        return;
+        return false;
     }
 
     let pixels_per_point = ui.ctx().pixels_per_point();
     let image_size = texture.map_or(available, |image| {
-        scale.image_size(image.size, available, pixels_per_point)
+        image_size(scale, image.size, available, pixels_per_point)
     });
 
     let (response, painter) = ui.allocate_painter(available, egui::Sense::hover());
@@ -159,13 +120,10 @@ pub(crate) fn render_amiga_screen(
         screen_rect
             .intersect(response.rect)
             .intersect(ui.clip_rect()),
-        egui::Id::unique(SCREEN_INPUT_ID),
+        egui::Id::unique("game-screen-input"),
         egui::Sense::click() - egui::Sense::focusable_noninteractive(),
     );
-    if input.clicked_by(egui::PointerButton::Primary) {
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(egui::Id::unique("capture_requested"), true));
-    }
+    let capture_requested = input.clicked_by(egui::PointerButton::Primary);
     input.on_hover_text(
         "Click to capture the mouse. The keyboard works while the running session is active.",
     );
@@ -197,4 +155,5 @@ pub(crate) fn render_amiga_screen(
             Color32::WHITE,
         );
     }
+    capture_requested
 }

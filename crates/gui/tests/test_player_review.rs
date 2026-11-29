@@ -178,8 +178,8 @@ fn imported_save_uses_active_identity_and_current_controls_in_developer_studio()
     assert_eq!(
         app.host.status.ports,
         [
-            debugger::launch::DeviceKind::Joystick,
-            debugger::launch::DeviceKind::Mouse
+            save_state::launch::DeviceKind::Joystick,
+            save_state::launch::DeviceKind::Mouse
         ]
     );
     let restored = common::snapshot(&mut app);
@@ -238,11 +238,19 @@ fn gamepad_save_preserves_capture_generation_and_held_contacts() {
         action: FrontendAction::Release,
     });
     app.save_configuration_edit();
-    common::settle(&mut app, &ctx);
-    assert!(app.player.editor.is_none());
+    // The input mailbox can still need a retry after the owner replies.
+    common::wait(&mut app, &ctx, |app| {
+        app.player.editor.is_none() || app.file_error.is_some()
+    });
+    assert!(
+        app.player.editor.is_none(),
+        "Configuration save left the editor open: {:?}. File error: {:?}",
+        app.player.editor,
+        app.file_error
+    );
     common::command(&mut app, HostCommand::Run);
     common::wait(&mut app, &ctx, |app| app.host.status.running);
-    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("amiga-screen-input")));
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("game-screen-input")));
     app.player.captured = true;
     common::settle(&mut app, &ctx);
     let generation = app.host.status.generation;
@@ -305,7 +313,7 @@ fn gamepad_save_preserves_capture_generation_and_held_contacts() {
         "The quicksave must point to the new save"
     );
     let json = std::fs::read_to_string(save_path).unwrap();
-    let saved = debugger::SaveState::from_json(&json).unwrap();
+    let saved = save_state::SaveState::from_json(&json).unwrap();
     assert!(saved.game_ports().fire1_port1());
     assert!(saved.game_ports().fire1_port2());
     assert_ne!(saved.game_ports().pins.direction_pins[1], 0xf);
@@ -370,7 +378,7 @@ fn durable_quicksave_loads_current_library_disk_with_the_button_after_reopening(
         .join("disks")
         .join(&game.manifest.disks[0].filename);
     let mut app = started(&root);
-    common::command(
+    common::edit_fixture(
         &mut app,
         HostCommand::WriteMemory {
             address: 0xc00100,
