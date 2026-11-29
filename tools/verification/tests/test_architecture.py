@@ -182,16 +182,21 @@ edition = "2021"
 
     def test_root_agents_md_size_limit_measures_utf8_bytes(self):
         name = "test_rule_files_size_limit_and_truncation_safety"
-        self.write("AGENTS.md", "a" * 16_384)
+        self.write("AGENTS.md", "a" * 16_385)
         self.check(name, True)
-        self.write("AGENTS.md", "a" * 16_383 + "£")
-        self.check(name, False, "AGENTS.md is 16385 bytes (exceeds 16384 byte ceiling)")
+        self.write("AGENTS.md", "a" * 24_576)
+        self.check(name, True)
+        utf8_at_limit = "a" * 24_574 + "£"
+        self.write("AGENTS.md", utf8_at_limit)
+        self.check(name, True)
+        self.write("AGENTS.md", utf8_at_limit + "a")
+        self.check(name, False, "AGENTS.md is 24577 bytes (exceeds 24576 byte ceiling)")
 
     def test_root_agents_md_size_limit_ignores_other_instruction_files(self):
         self.write("AGENTS.md", "")
-        self.write("tools/example/AGENTS.md", "a" * 16_385)
-        self.write(".agents/references/egui-best-practices.md", "a" * 23_001)
-        self.write(".agents/rules/egui-best-practices.md", "a" * 23_001)
+        self.write("tools/example/AGENTS.md", "a" * 24_577)
+        self.write(".agents/references/egui-best-practices.md", "a" * 24_577)
+        self.write(".agents/rules/egui-best-practices.md", "a" * 24_577)
         self.check("test_rule_files_size_limit_and_truncation_safety", True)
 
     def test_design_links_decode_paths_ignore_external_links_and_keep_minimums(self):
