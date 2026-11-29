@@ -45,37 +45,60 @@ The roadmap tracks the remaining implementation work. [Development roadmap](ROAD
 
 ## Run the Emulator
 
-Run the commands below from the repository root.
+Open a shell in the source directory, where `Dockerfile` is located.
+With Docker and Buildx ready, run this command to build and export the player.
+
+```text
+docker buildx build --platform linux/amd64 --target artifacts --output type=local,dest=./dist .
+```
+
+The same command works in PowerShell and Linux or macOS shells. Docker needs
+a writable destination, network access for the first build and a builder
+that can run Linux x64 containers. On Windows, use Linux-container mode. On
+Apple silicon, use a builder with Linux x64 emulation, such as Docker Desktop.
+
+Buildx writes into an existing destination and can leave files from an earlier
+build there. Use a fresh destination, such as `dest=./dist-2`, or move the
+previous `dist` aside before running the command again. If the build fails,
+treat the destination as incomplete and retry into a fresh one.
 
 ### Native Desktop Application
 
-Build and launch the native app in release mode.
+On Windows x64, open `dist/windows-x64/amiga-studio.exe`. Keep the complete
+`windows-x64` folder together when copying it elsewhere.
 
-```powershell
-cargo run --release -p gui
-```
+If the export includes `dist/linux-x64/amiga-studio`, copy the `linux-x64`
+folder to a compatible Linux x64 desktop and run `./amiga-studio` from that
+folder. If the copy lost its executable permission, run
+`chmod +x amiga-studio` first. [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
 
-The desktop app opens the game library. Choose your library folder to find and
-launch games. To boot a disk directly, open **Manual setup**, select your own
-supported Kickstart ROM and ADF disk image, and choose **Start**.
+The desktop app opens the game library. Choose your library folder in
+**Configurations** to find and launch games. To boot a disk directly, open
+**Manual setup**, select your own supported Kickstart ROM and ADF disk image,
+and choose **Start**.
 [Game library and manual setup](docs/game-library.md)
 
 ### Web Browser
 
-Use Python, Trunk and nightly Rust to run the WebAssembly build in a browser.
-[Trunk](https://trunkrs.dev)
+Serve the entire `dist/web/` directory with the included Nginx configuration.
+Run this command from the source directory.
 
-```powershell
-cargo install --locked trunk
-rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
-python tools/web.py serve
+```text
+docker compose -f tools/docker/compose.yaml up web
 ```
 
-Open the address printed by Trunk to reach manual setup. The browser build uses
-shared Wasm memory and a dedicated worker that runs the machine. The web launcher
-rebuilds the Rust standard library with atomic support. Trunk serves the required
-cross-origin isolation headers. `python tools/web.py build` writes a
-distribution under `.agent/tmp/web-dist`. [Web launcher](tools/web.py)
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) to reach **Manual setup**.
+The server supplies the isolation headers needed for the machine worker to use
+shared WebAssembly memory. Press Ctrl+C in the serving shell to stop the server.
+You can start it again with the same files.
+
+For another export, set `AMIGA_WEB_DIR` to the absolute path of its `web`
+folder before starting the server. In PowerShell, use
+`$env:AMIGA_WEB_DIR = (Resolve-Path ./dist-2/web).Path`. In a Linux or macOS shell,
+use `export AMIGA_WEB_DIR="$PWD/dist-2/web"`.
+
+For direct Cargo and Trunk builds, follow the
+[developer build instructions](docs/developers.md#build-and-run).
 
 ## Developer Studio & M68000 Debugger
 

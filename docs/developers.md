@@ -6,6 +6,9 @@ requirements. For the wider documentation, see the [reading guide](README.md).
 
 ## Build and Run
 
+To export players with Docker, follow the
+[build and launch instructions](../README.md#run-the-emulator).
+
 The native emulator builds from a Rust workspace. You can build and launch it
 without external test collections, hardware manuals or a running knowledge
 database. Run the following command from the repository root.
@@ -19,6 +22,30 @@ The GUI provides the emulator display and Developer Studio. See the
 A browser frontend uses WebAssembly and Trunk. Find its installation and
 launch commands in the
 [environment setup reference](../.agents/references/developer-setup.md#1-build-run).
+
+### Docker Linux runtime
+
+The Docker build targets Debian 13 x64. The build log under `linux-build`
+records the compiler and development package versions, ELF loader, shared
+libraries and glibc symbol requirements. A dependency check in the builder
+allows the Linux files into the export. If the attempt fails, the build reports
+the reason and can still export the required Windows and browser files.
+Use `--progress=plain` to see its output. To retry the Linux stage, add
+`--no-cache-filter linux-build` to the build command and use a fresh export
+destination.
+
+The exported x86-64 executable passed a shared library resolution check in a
+headless Debian 13.8 container. It uses the `/lib64/ld-linux-x86-64.so.2`
+loader and directly links to libraries supplied by `libc6`, `libgcc-s1`, and
+`libudev1`. A native Linux desktop launch and file picker check are still pending.
+
+Use a graphical desktop with system graphics drivers for the player. On Debian,
+Vulkan uses `libvulkan1` and a driver for the installed GPU, such as
+`mesa-vulkan-drivers`. OpenGL uses `libegl1` or `libgl1` and a matching driver,
+such as `libgl1-mesa-dri`. Wayland uses `libwayland-client0` and `libxkbcommon0`.
+X11 uses `libx11-6` and `libxkbcommon-x11-0`. The file picker uses the desktop
+D-Bus session, `xdg-desktop-portal` and a file chooser backend for your desktop,
+such as `xdg-desktop-portal-gtk`.
 
 ## Find the Part You Want to Understand
 
