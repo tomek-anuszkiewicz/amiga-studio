@@ -11,9 +11,9 @@ fn idle(standard: VideoStandard) -> A500Machine {
 
 fn disk_word(machine: &mut A500Machine, word: u16) {
     for bit in (0..16).rev() {
-        machine.floppy.pins.read_data_high = word & (1 << bit) == 0;
+        machine.floppy.supply_read_data(word & (1 << bit) == 0);
         machine.step_cck();
-        machine.floppy.pins.read_data_high = true;
+        machine.floppy.supply_read_data(true);
         machine.step_cycles(6);
     }
 }
@@ -219,8 +219,8 @@ fn current_game_port_levels_and_captured_signals_resume_at_their_input_phases() 
             .set_joystick(1, [true, false, false, true, false, false]);
         // Supply the bit that the active producer emits before the capture phase.
         machine.paula.sync.dmal_frame = 1 << 3;
-        machine.floppy.drives[0].selected = true;
-        machine.floppy.pins.index_high = false;
+        machine.floppy.drive_mut(0).selected = true;
+        machine.floppy.supply_index(false);
         machine.step_cck();
         // Independent inputs are current; keyboard and DMAL outputs remain in flight.
         assert!(machine.cia_a.pins.sp_input_high);
@@ -249,8 +249,8 @@ fn current_game_port_levels_and_captured_signals_resume_at_their_input_phases() 
             target
                 .game_ports
                 .set_joystick(1, [false, true, false, true, false, false]);
-            target.floppy.drives[0].selected = false;
-            target.floppy.pins.index_high = true;
+            target.floppy.drive_mut(0).selected = false;
+            target.floppy.supply_index(true);
             target.step_cck();
             assert!(!target.cia_a.pins.sp_input_high);
             assert!(!target.cia_a.pins.cnt_input_high);
@@ -297,7 +297,7 @@ fn disconnected_parallel_inputs_preserve_cia_ports_and_index() {
         assert!(machine.cia_b.pins.sp_input_high);
         assert!(!machine.cia_b.pins.cnt_input_high);
 
-        machine.floppy.pins.index_high = false;
+        machine.floppy.supply_index(false);
         machine.cia_a.set_icr(0x90);
         machine.cia_b.set_icr(0x90);
         machine.step_cycles(6);
@@ -309,9 +309,9 @@ fn disconnected_parallel_inputs_preserve_cia_ports_and_index() {
             0,
             "held INDEX is one edge"
         );
-        machine.floppy.pins.index_high = true;
+        machine.floppy.supply_index(true);
         machine.step_cycles(2);
-        machine.floppy.pins.index_high = false;
+        machine.floppy.supply_index(false);
         machine.step_cycles(2);
         assert_eq!(machine.cia_b.icr_debug() & 0x10, 0x10);
         assert_eq!(machine.cia_a.icr_debug() & 0x10, 0);
@@ -441,7 +441,7 @@ fn reset_cancels_pending_connector_and_bus_deliveries() {
     let mut machine = idle(VideoStandard::Pal);
     machine.keyboard.pins.reset_line_asserted = true;
     machine.keyboard.pins.clock_high = false;
-    machine.floppy.pins.index_high = false;
+    machine.floppy.supply_index(false);
     machine.step_cck();
     assert!(machine.keyboard_reset_asserted);
     machine.agnus.pending_dma_write = Some((custom_reg::paula::REGISTER_AUD0DAT, 0xffff));
@@ -466,7 +466,7 @@ fn reset_cancels_pending_connector_and_bus_deliveries() {
 fn disk_data_gate_and_controller_output_direction_reach_connector_inputs() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let mut machine = idle(standard);
-        machine.floppy.pins.read_data_high = false;
+        machine.floppy.supply_read_data(false);
         machine.paula.pins.disk_write_high = false;
         machine.paula.pins.disk_write_enable = true;
         assert!(machine.cia_a.set_ddra(0xc0));
@@ -489,7 +489,7 @@ fn disk_data_gate_and_controller_output_direction_reach_connector_inputs() {
         assert_eq!(machine.game_ports.pins.pot_output_high, 0x0500);
         assert_eq!(machine.game_ports.pins.fire_output_mask, 0xc0);
         assert_eq!(machine.game_ports.pins.fire_output_high, 0x40);
-        assert!(!machine.floppy.drives[0].disk_inserted);
+        assert!(!machine.floppy.drive(0).disk_inserted);
         assert_eq!(machine.paula.disk.buffered_words(), 0);
         machine.paula.pins.disk_write_enable = false;
         machine.step_cycles(2);

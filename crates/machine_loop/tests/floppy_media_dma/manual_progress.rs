@@ -123,7 +123,7 @@ fn resume_tail(
             set_disk_dma(live, 0x8010);
         }
         finish_with_reference(live, &mut original);
-        assert_ne!(live.floppy.drives[0].tracks().as_ref().unwrap()[0], track);
+        assert_ne!(live.floppy.tracks(0).as_ref().unwrap()[0], track);
         assert!(live
             .floppy
             .take_floppy_recordings()
@@ -168,7 +168,10 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
         m.floppy.pins.write_enable_high && !disk_write_in_flight(m)
     });
     assert!(!m.floppy.take_floppy_recordings().is_empty());
-    assert!(m.floppy.drives[0].insert_disk(&vec![0x2b; floppy::FORMATTED_DISK_BYTES]));
+    assert!(m
+        .floppy
+        .drive_mut(0)
+        .insert_disk(&vec![0x2b; floppy::FORMATTED_DISK_BYTES]));
 
     for (saved, channel_paused) in [(queued, false), (paused, true), (draining, false)] {
         resume_tail(&mut m, &capture(&saved), &saved, channel_paused);
@@ -203,7 +206,7 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     machine.step_cycles(28_000);
     assert!(machine.paula.dma_active && !machine.floppy.pins.write_enable_high);
     assert_eq!(
-        machine.floppy.drives[0].tracks_match_adf(&original),
+        machine.floppy.drive(0).tracks_match_adf(&original),
         Some(false)
     );
     let saved = capture(&machine);
@@ -269,22 +272,25 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
     original
         .physical_memory
         .write_chip_word_debug(0x4800, 0xb17e);
-    assert!(!original.floppy.drives[0].disk_change_flip_flop);
+    assert!(!original.floppy.drive(0).disk_change_flip_flop);
     original
         .floppy
         .set_connections([true, true, false, true])
         .unwrap();
     let external = vec![0x37; floppy::FORMATTED_DISK_BYTES];
-    assert!(original.floppy.drives[3].insert_disk(&external));
+    assert!(original.floppy.drive_mut(3).insert_disk(&external));
     let progress = capture(&original);
     let mut live = A500Machine::new(config::A500Config::standard_1mb(VideoStandard::Pal));
     live.floppy
         .set_connections([true, true, true, false])
         .unwrap();
     for (drive, value) in [(0, 0x22), (1, 0x33), (2, 0x44)] {
-        assert!(live.floppy.drives[drive].insert_disk(&vec![value; floppy::FORMATTED_DISK_BYTES]));
+        assert!(live
+            .floppy
+            .drive_mut(drive)
+            .insert_disk(&vec![value; floppy::FORMATTED_DISK_BYTES]));
     }
-    live.floppy.drives[0].write_protected = true;
+    live.floppy.drive_mut(0).write_protected = true;
     let updated = vec![0xa7; floppy::FORMATTED_DISK_BYTES];
     for _ in 0..2 {
         load(
@@ -300,14 +306,9 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
             live.floppy.with_track_storage(|_| ()),
             progress.state.floppy
         );
-        assert_eq!(live.floppy.drives[0].tracks_match_adf(&updated), Some(true));
-        assert_eq!(
-            live.floppy.drives[3].tracks_match_adf(&external),
-            Some(true)
-        );
-        assert!(
-            live.floppy.drives[1].tracks().is_none() && live.floppy.drives[2].tracks().is_none()
-        );
+        assert_eq!(live.floppy.drive(0).tracks_match_adf(&updated), Some(true));
+        assert_eq!(live.floppy.drive(3).tracks_match_adf(&external), Some(true));
+        assert!(live.floppy.tracks(1).is_none() && live.floppy.tracks(2).is_none());
         assert_eq!(live.cia_a.pins, progress.state.cia_a.pins);
         assert_eq!(live.cia_b.pins, progress.state.cia_b.pins);
         assert_eq!(live.paula.pins, progress.state.paula.pins);
@@ -321,15 +322,15 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
         original.step_cck();
         live.step_cck();
         assert_eq!(
-            live.floppy.drives[0].cylinder,
-            original.floppy.drives[0].cylinder
+            live.floppy.drive(0).cylinder,
+            original.floppy.drive(0).cylinder
         );
         assert_eq!(live.floppy.pins.index_high, original.floppy.pins.index_high);
-        if original.floppy.drives[0].cylinder == 1 {
+        if original.floppy.drive(0).cylinder == 1 {
             break;
         }
     }
-    assert_eq!(live.floppy.drives[0].cylinder, 1);
+    assert_eq!(live.floppy.drive(0).cylinder, 1);
 }
 
 #[test]
@@ -339,14 +340,14 @@ fn restoring_a_spinning_empty_drive_keeps_it_empty_without_an_index_interrupt() 
     let mut machine = mounted(standard, 0, &adf);
     machine.step_cycles(3);
     assert_eq!(machine.cia_b.icr() & 0x10, 0x10);
-    machine.floppy.drives[0].eject_disk();
+    machine.floppy.drive_mut(0).eject_disk();
     machine.step_cycles(4);
     assert!(machine.floppy.pins.index_high && machine.cia_b.pins.flag_high);
     let empty = capture(&machine);
 
-    assert!(machine.floppy.drives[0].insert_disk(&adf));
+    assert!(machine.floppy.drive_mut(0).insert_disk(&adf));
     load(&mut machine, &empty, [None; 4]);
-    assert!(!machine.floppy.drives[0].disk_inserted);
+    assert!(!machine.floppy.drive(0).disk_inserted);
     machine.step_cycles(u64::from(standard.color_clock_hz() / 5) + 4);
     assert!(machine.floppy.pins.index_high && machine.cia_b.pins.flag_high);
     assert_eq!(machine.cia_b.icr() & 0x10, 0);

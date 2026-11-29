@@ -48,7 +48,7 @@ pub struct A500Machine {
     pub cia_b: cia::Cia,
 
     // --- Peripherals & Controller Devices ---
-    pub floppy: floppy::FloppyController,
+    pub floppy: floppy::ScheduledFloppy,
     pub keyboard: keyboard::Keyboard,
     pub game_ports: game_ports::GamePorts,
 }
@@ -95,7 +95,7 @@ impl A500Machine {
         let cia_b = cia::Cia::new();
         let rtc = rtc::RtcMsm6242b::new(config.rtc());
 
-        let floppy = floppy::FloppyController::new(config.video_standard());
+        let floppy = floppy::ScheduledFloppy::new(config.video_standard());
         let keyboard = keyboard::Keyboard::new(config.video_standard().color_clock_hz());
         let game_ports = game_ports::GamePorts::new();
 
@@ -173,6 +173,7 @@ impl A500Machine {
         self.cia_a.reset();
         self.cia_b.reset();
         self.floppy.reset();
+        self.floppy.rebase_cck(self.cck);
         self.game_ports.reset();
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
@@ -228,7 +229,7 @@ impl A500Machine {
         self.deliver_dma_register();
 
         // 4. Step drive mechanics using captured connector control levels.
-        self.floppy.step_cck();
+        self.floppy.step_at(self.cck);
 
         // Keyboard and CIA communicate only through captured KCLK/KDAT levels.
         self.keyboard.step_cck();
@@ -353,7 +354,7 @@ impl A500Machine {
     pub fn save_state(&self) -> A500State {
         self.capture_progress(
             self.floppy
-                .with_track_storage(|drive| self.floppy.drives[drive].tracks().clone()),
+                .with_track_storage(|drive| self.floppy.tracks(drive).clone()),
         )
     }
 
@@ -394,7 +395,7 @@ impl A500Machine {
     }
 
     /// Installs an owned full snapshot without copying prepared media.
-    pub fn load_owned_state(&mut self, mut state: A500State) {
+    pub fn load_owned_state(&mut self, state: A500State) {
         self.config = state.config;
         self.physical_memory = state.physical_memory;
         self.cck = state.cck;
@@ -406,10 +407,11 @@ impl A500Machine {
         self.paula = state.paula;
         self.cia_a = state.cia_a;
         self.cia_b = state.cia_b;
-        state
-            .floppy
-            .reuse_floppy_recording_observer(&mut self.floppy);
-        self.floppy = state.floppy;
+        let mut floppy = floppy::ScheduledFloppy::from_state(state.floppy, self.cck);
+        let pins = &self.cia_a.pins;
+        floppy.restore_captured_drive_sense(pins.incoming_port_a.unwrap_or(pins.port_a_input));
+        floppy.reuse_floppy_recording_observer(&mut self.floppy);
+        self.floppy = floppy;
         self.keyboard = state.keyboard;
         self.game_ports = state.game_ports;
         self.keyboard_reset_asserted = state.keyboard_reset_asserted;

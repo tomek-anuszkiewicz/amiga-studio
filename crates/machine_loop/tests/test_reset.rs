@@ -170,6 +170,12 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
             assert_eq!(machine.cpu.state.instruction_pc(), reset_pc);
             assert_eq!(machine.step_cck(), tick == 66);
             let output = machine.cpu.state.is_reset_line_asserted();
+            if output && !previous {
+                assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xff));
+            } else if previous {
+                assert_eq!(machine.cia_a.pins.port_a_input, 0xff);
+                assert_eq!(machine.cia_a.pins.incoming_port_a, None);
+            }
             asserted += u32::from(output) * 2;
             edges += u32::from(output && !previous);
             previous = output;

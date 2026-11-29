@@ -10,7 +10,6 @@ const BIT_CIAB_PA_CNT: u8 = 0x02;
 
 impl A500Machine {
     /// Routes same-CCK outputs and captures pins for sampling at the next CCK start.
-    /// Also initializes incoming inputs during construction and reset.
     pub(super) fn route_signal_pins_end_cck(&mut self) {
         // Committed PA0 reaches OVL in this CCK, before CPU bus access.
         if self.cia_a.poll_pra_output().is_some() {
@@ -32,11 +31,10 @@ impl A500Machine {
         }
         // Disconnected CIA-A PB/FLAG and CIA-B PA/PB inputs retain reset levels.
         // FIRE is sampled from the current device at the next input phase.
-        self.cia_a.pins.incoming_port_a = Some(
-            self.floppy.sample_ciaa_port_a_inputs()
-                | game_ports::MASK_CIAA_PRA_FIRE
-                | MASK_CIAA_PA_BOARD_CONTROL,
-        );
+        if let Some(drive_sense) = self.floppy.take_drive_sense_change() {
+            self.cia_a.pins.incoming_port_a =
+                Some(drive_sense | game_ports::MASK_CIAA_PRA_FIRE | MASK_CIAA_PA_BOARD_CONTROL);
+        }
         self.cia_a.pins.incoming = Some(cia::CiaInputs {
             sp_high: host_data_high,
             cnt_high: self.keyboard.pins.clock_high
@@ -59,7 +57,7 @@ impl A500Machine {
             pot1dat: self.game_ports.pot1dat(),
             rga_strobe: self.agnus.pins.rga_strobe,
         });
-        self.floppy.pins.incoming = Some(floppy::FloppyInputs {
+        self.floppy.capture_inputs(floppy::FloppyInputs {
             control: self.cia_b.port_b_output_pins(),
             write_data_high: self.paula.pins.disk_write_high,
             // Gary/U36 buffering yields an active-low connector write gate.

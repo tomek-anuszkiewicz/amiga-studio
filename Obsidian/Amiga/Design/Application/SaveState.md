@@ -104,6 +104,11 @@ pending delivery as state without a shared pending input frame or a parallel
 connector model. A pending delivery has yet to change a register and is
 distinct from the last four synchronization values.
 
+To resume floppy status publication, the machine takes PA2–PA5 from CIA-A's
+pending port A byte, or from its delivered byte when none is pending. If
+the current drive levels differ, the motherboard captures them at the next
+routing phase. The saved pending byte still arrives at its original input phase.
+
 Resuming a snapshot at CCK T must produce the same subsequent state as
 uninterrupted execution. This includes signals captured but awaiting delivery
 and register words awaiting acceptance. The CPU preserves redirected sequences

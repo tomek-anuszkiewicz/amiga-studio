@@ -7,10 +7,13 @@
 pub mod mfm;
 pub use mfm::*;
 mod media;
+mod motion;
+mod schedule;
 pub use media::Track;
+pub use schedule::ScheduledFloppy;
 mod recording;
+use recording::Recording;
 pub use recording::{FloppyRecording, FloppyRecordingProgress, RawTrackRecording, RecordedSector};
-use recording::{Recording, RecordingObserver};
 mod image;
 pub use image::{validate_adf, MAX_ADF_BYTES};
 
@@ -123,6 +126,32 @@ impl<Tracks> FloppyDrive<Tracks> {
         &self.track_data
     }
 
+    /// Returns true if the drive head is at Track 0 (cylinder 0)
+    #[inline]
+    pub fn is_track0(&self) -> bool {
+        self.cylinder == 0
+    }
+
+    /// Returns true if the drive is ready (spindle motor spinning and disk inserted)
+    #[inline]
+    pub fn is_ready(&self) -> bool {
+        self.motor_on
+            && self.disk_inserted
+            && self.motion.spindle_speed == self.nominal_spindle_speed()
+    }
+
+    /// Returns true if the write protection tab is engaged
+    #[inline]
+    fn is_write_protected(&self) -> bool {
+        self.write_protected
+    }
+
+    /// Returns true if the disk change condition is active (disk removed or unverified)
+    #[inline]
+    pub fn is_disk_changed(&self) -> bool {
+        !self.disk_inserted || self.disk_change_flip_flop
+    }
+
     /// Converts the stored media without latching an insertion or changing the spindle.
     pub fn with_tracks<Output>(&self, tracks: Output) -> FloppyDrive<Output> {
         FloppyDrive {
@@ -137,6 +166,15 @@ impl<Tracks> FloppyDrive<Tracks> {
             track_data: tracks,
             motion: self.motion,
         }
+    }
+}
+
+impl<Tracks: std::borrow::Borrow<Option<Vec<Track>>>> FloppyDrive<Tracks> {
+    /// Compares every stored track with the encoded ADF, including raw writes.
+    /// Returns `None` when the supplied bytes do not form a supported ADF.
+    pub fn tracks_match_adf(&self, data: &[u8]) -> Option<bool> {
+        let expected = FloppyDisk::from_adf(data).ok()?;
+        Some(self.track_data.borrow().as_ref() == Some(&expected.tracks))
     }
 }
 
@@ -203,34 +241,10 @@ impl FloppyDrive {
         (u64::from(self.motion.clock_hz) * u64::from(micros)).div_ceil(1_000_000) as u32
     }
 
-    fn advance_head(&mut self) {
-        if let Some((next, remaining)) = &mut self.motion.head_travel {
-            *remaining -= 1;
-            if *remaining == 0 {
-                self.cylinder = *next;
-                self.motion.head_travel = None;
-            }
-        } else if self.motion.settle_cck != 0 {
-            self.motion.settle_cck -= 1;
-        }
-        if self.motion.read_recovery_cck != 0 {
-            self.motion.read_recovery_cck -= 1;
-        }
-    }
-
     fn has_spindle_work(&self) -> bool {
         self.motion.spindle_speed != 0
             || (self.disk_inserted && self.motor_on)
             || self.motion.writing
-    }
-
-    fn needs_media_step(&self) -> bool {
-        self.connected
-            && (self.track_data.is_some()
-                || self.has_spindle_work()
-                || self.motion.head_travel.is_some()
-                || self.motion.settle_cck != 0
-                || self.motion.read_recovery_cck != 0)
     }
 
     /// Inserts a floppy disk image into the drive
@@ -246,13 +260,6 @@ impl FloppyDrive {
     /// Ejects the disk from the drive
     pub fn eject_disk(&mut self) {
         self.replace_disk(None);
-    }
-
-    /// Compares every stored track with the encoded ADF, including raw writes.
-    /// Returns `None` when the supplied bytes do not form a supported ADF.
-    pub fn tracks_match_adf(&self, data: &[u8]) -> Option<bool> {
-        let expected = FloppyDisk::from_adf(data).ok()?;
-        Some(self.track_data.as_ref() == Some(&expected.tracks))
     }
 
     /// Moves the disk and its write protection tab, retaining drive mechanics.
@@ -276,30 +283,112 @@ impl FloppyDrive {
         self.disk_change_flip_flop = true;
     }
 
-    /// Returns true if the drive head is at Track 0 (cylinder 0)
-    #[inline]
-    pub fn is_track0(&self) -> bool {
-        self.cylinder == 0
+    fn apply_control(&mut self, control: DriveControl) {
+        self.selected = control.selected;
+        self.motor_on = control.motor_on;
+        if control.selected {
+            self.set_side(control.side);
+            if let Some(inward) = control.step {
+                self.step_pulse(inward);
+            }
+        }
     }
 
-    /// Returns true if the drive is ready (spindle motor spinning and disk inserted)
-    #[inline]
-    pub fn is_ready(&self) -> bool {
-        self.motor_on
+    fn index_high(&self) -> bool {
+        !(self.selected
             && self.disk_inserted
-            && self.motion.spindle_speed == self.nominal_spindle_speed()
+            && self.motion.spindle_speed != 0
+            && self.motion.index_window)
     }
 
-    /// Returns true if the write protection tab is engaged
-    #[inline]
-    fn is_write_protected(&self) -> bool {
-        self.write_protected
+    fn current_outputs(&self, pins: &FloppyPins, index: usize) -> DriveOutputs {
+        if !self.connected {
+            return DriveOutputs::RELEASED;
+        }
+        let rotating = self.selected && self.disk_inserted && self.motion.spindle_speed != 0;
+        let can_pulse = rotating
+            && pins.write_enable_high
+            && self.motion.read_recovery_cck == 0
+            && self.motion.head_travel.is_none()
+            && self.motion.settle_cck == 0
+            && self.motion.spindle_fraction < self.motion.spindle_speed;
+        let surface =
+            usize::from(self.cylinder) * usize::from(HEADS_PER_DISK) + usize::from(self.side);
+        let pulse = can_pulse
+            && !pins.read_data_high
+            && self
+                .track_data
+                .as_ref()
+                .and_then(|tracks| tracks.get(surface))
+                .is_some_and(|track| {
+                    track.transition(
+                        self.motion.rotation_bit,
+                        self.motion.cell_phase,
+                        self.motion.clock_hz,
+                    )
+                });
+        DriveOutputs {
+            has_media: self.track_data.is_some(),
+            index_high: self.index_high(),
+            read_high: !pulse,
+            sense: self.sense_output(index != 0),
+        }
     }
 
-    /// Returns true if the disk change condition is active (disk removed or unverified)
-    #[inline]
-    pub fn is_disk_changed(&self) -> bool {
-        !self.disk_inserted || self.disk_change_flip_flop
+    fn step_outputs(
+        &mut self,
+        pins: &FloppyPins,
+        recording: &mut Recording,
+        number: usize,
+    ) -> DriveOutputs {
+        if !self.connected {
+            return DriveOutputs::RELEASED;
+        }
+        let (transition, index) = self.step_media(pins, recording, number);
+        DriveOutputs {
+            has_media: self.track_data.is_some(),
+            read_high: !transition,
+            index_high: !index,
+            sense: self.sense_output(number != 0),
+        }
+    }
+
+    fn sense_output(&self, external: bool) -> u8 {
+        if !self.selected {
+            return STATUS_RELEASED;
+        }
+        // Every bit of the supported external DD drive ID is one,
+        // active low on READY while the motor is off (TRM section 1).
+        let ready = self.is_ready() || (external && !self.motor_on);
+        let asserted = (u8::from(ready) << BIT_STATUS_READY_SHIFT)
+            | (u8::from(self.is_track0()) << BIT_STATUS_TRACK_ZERO_SHIFT)
+            | (u8::from(self.is_write_protected()) << BIT_STATUS_WRITE_PROTECT_SHIFT)
+            | (u8::from(self.is_disk_changed()) << BIT_STATUS_CHANGED_SHIFT);
+        STATUS_RELEASED & !asserted
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DriveOutputs {
+    has_media: bool,
+    read_high: bool,
+    index_high: bool,
+    sense: u8,
+}
+
+impl DriveOutputs {
+    const RELEASED: Self = Self {
+        has_media: false,
+        read_high: true,
+        index_high: true,
+        sense: STATUS_RELEASED,
+    };
+
+    fn merge(&mut self, other: Self) {
+        self.has_media |= other.has_media;
+        self.read_high &= other.read_high;
+        self.index_high &= other.index_high;
+        self.sense &= other.sense;
     }
 }
 
@@ -321,13 +410,33 @@ pub struct DiskControlActivity {
 /// Four drives and the captured connector boundary; disk registers live in Paula.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloppyController<Drive = FloppyDrive> {
-    pub pins: FloppyPins,
+    #[serde(flatten)]
+    connector: DriveConnector,
     pub drives: [Drive; FLOPPY_DRIVE_COUNT],
-    /// Last applied controls, for motor-selection and step edge detection.
-    pub prev_ciab_prb: u8,
     media_output_active: bool,
     #[serde(skip)]
     recording: Recording,
+}
+
+/// Pin levels and the last control byte accepted at the connector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriveConnector {
+    pub pins: FloppyPins,
+    prev_ciab_prb: u8,
+}
+
+impl<Drive> std::ops::Deref for FloppyController<Drive> {
+    type Target = DriveConnector;
+
+    fn deref(&self) -> &Self::Target {
+        &self.connector
+    }
+}
+
+impl<Drive> std::ops::DerefMut for FloppyController<Drive> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.connector
+    }
 }
 
 impl<Tracks> FloppyController<FloppyDrive<Tracks>> {
@@ -337,9 +446,8 @@ impl<Tracks> FloppyController<FloppyDrive<Tracks>> {
         mut tracks: impl FnMut(usize) -> Output,
     ) -> FloppyController<FloppyDrive<Output>> {
         FloppyController {
-            pins: self.pins,
+            connector: self.connector,
             drives: core::array::from_fn(|index| self.drives[index].with_tracks(tracks(index))),
-            prev_ciab_prb: self.prev_ciab_prb,
             media_output_active: self.media_output_active,
             recording: Recording::Disabled,
         }
@@ -355,13 +463,15 @@ impl Default for FloppyController {
 impl FloppyController {
     pub fn new(video: config::VideoStandard) -> Self {
         Self {
-            pins: FloppyPins::default(),
+            connector: DriveConnector {
+                pins: FloppyPins::default(),
+                prev_ciab_prb: CONTROL_RELEASED,
+            },
             drives: core::array::from_fn(|index| FloppyDrive {
                 connected: index == 0,
                 motion: DriveMotion::new(video),
                 ..FloppyDrive::default()
             }),
-            prev_ciab_prb: CONTROL_RELEASED,
             media_output_active: false,
             recording: Recording::Disabled,
         }
@@ -460,75 +570,14 @@ impl FloppyController {
         })
     }
 
-    /// Advances control edges and every running spindle, including deselected drives.
-    pub fn step_cck(&mut self) {
-        let current = self.pins.control_input;
-        let previous = self.prev_ciab_prb;
-        if current == previous {
-            if self.media_output_active || self.drives.iter().any(FloppyDrive::needs_media_step) {
-                self.step_media();
-            }
-            return;
-        }
-        let controls = self.control_states(current);
-        for (drive, control) in self.drives.iter_mut().zip(controls) {
-            drive.selected = control.selected;
-            drive.motor_on = control.motor_on;
-            if control.selected {
-                drive.set_side(control.side);
-                if let Some(inward) = control.step {
-                    drive.step_pulse(inward);
-                }
-            }
-        }
-        self.prev_ciab_prb = current;
-        self.step_media();
-    }
-
-    fn step_media(&mut self) {
-        // Unattached deterministic pin fixtures retain control of the connector.
-        let mut attached = false;
-        let mut read_high = true;
-        let mut index_high = true;
-        for (index, drive) in self.drives.iter_mut().enumerate() {
-            if drive.connected {
-                attached |= drive.track_data.is_some();
-                drive.advance_head();
-                if !drive.has_spindle_work() {
-                    continue;
-                }
-                let (transition, index) = drive.step_rotation(
-                    !self.pins.write_enable_high,
-                    !self.pins.write_data_high,
-                    self.recording.observer(),
-                    index,
-                );
-                read_high &= !transition;
-                index_high &= !index;
-            }
-        }
-        if attached || self.media_output_active {
-            self.pins.read_data_high = read_high;
-            self.pins.index_high = index_high;
-        }
-        self.media_output_active = attached;
-    }
-
     /// All selected open-collector sense outputs resolve together, low dominant.
     pub fn sample_ciaa_port_a_inputs(&self) -> u8 {
         self.drives
             .iter()
             .enumerate()
-            .filter(|(_, drive)| drive.connected && drive.selected)
+            .filter(|(_, drive)| drive.connected)
             .fold(STATUS_RELEASED, |levels, (index, drive)| {
-                // Every bit of the supported external DD drive ID is one,
-                // active low on READY while the motor is off (TRM section 1).
-                let ready = drive.is_ready() || (index != 0 && !drive.motor_on);
-                let asserted = (u8::from(ready) << BIT_STATUS_READY_SHIFT)
-                    | (u8::from(drive.is_track0()) << BIT_STATUS_TRACK_ZERO_SHIFT)
-                    | (u8::from(drive.is_write_protected()) << BIT_STATUS_WRITE_PROTECT_SHIFT)
-                    | (u8::from(drive.is_disk_changed()) << BIT_STATUS_CHANGED_SHIFT);
-                levels & !asserted
+                levels & drive.sense_output(index != 0)
             })
     }
 }

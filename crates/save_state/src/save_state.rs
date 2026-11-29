@@ -151,11 +151,7 @@ impl SaveState {
             header: SaveStateHeader {
                 timestamp: 0,
                 association: SaveAssociation::default(),
-                read_only: machine
-                    .floppy
-                    .drives
-                    .each_ref()
-                    .map(|drive| drive.write_protected),
+                read_only: machine.floppy.drives().map(|drive| drive.write_protected),
                 description: None,
                 screenshot_png,
             },
@@ -330,8 +326,8 @@ fn capture_floppy(
     sources: &MediaSources,
 ) -> Result<SavedFloppy, SaveStateError> {
     let mut disks: [_; FLOPPY_DRIVE_COUNT] = std::array::from_fn(|_| None);
-    for (index, (drive, source)) in machine.floppy.drives.iter().zip(&sources.disks).enumerate() {
-        if let Some(tracks) = drive.tracks() {
+    for (index, source) in sources.disks.iter().enumerate() {
+        if let Some(tracks) = machine.floppy.tracks(index) {
             disks[index] = Some(DiskReference::capture(
                 index,
                 tracks.len(),

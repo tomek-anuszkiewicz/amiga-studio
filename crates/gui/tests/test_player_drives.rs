@@ -73,16 +73,17 @@ fn prepare_steady_read(session: &mut DebuggerSession, drive: usize) {
     let clock_hz = session.machine.config.video_standard().color_clock_hz();
     let floppy = &mut session.machine.floppy;
     for _ in 0..clock_hz.div_ceil(2) {
-        if floppy.drives[drive].is_ready() {
+        if floppy.drive(drive).is_ready() {
             break;
         }
-        floppy.step_cck();
+        floppy.step_mechanics_cck();
     }
-    assert!(floppy.drives[drive].is_ready(), "DF{drive} spin-up");
+    assert!(floppy.drive(drive).is_ready(), "DF{drive} spin-up");
     for _ in 0..clock_hz.div_ceil(5) {
         let released = floppy.pins.index_high;
-        floppy.step_cck();
+        floppy.step_mechanics_cck();
         if released && !floppy.pins.index_high {
+            floppy.rebase_cck(session.machine.cck);
             return;
         }
     }
@@ -137,7 +138,7 @@ fn owner_with_latched_motors_for(connections: [bool; 4]) -> MachineOwner {
         session
             .machine
             .floppy
-            .drives
+            .drives()
             .each_ref()
             .map(|drive| drive.motor_on),
         connections
@@ -1785,7 +1786,7 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
     assert!(session
         .machine
         .floppy
-        .drives
+        .drives()
         .iter()
         .all(|drive| drive.disk_change_flip_flop));
     cia_write(&mut session, 0xbfd100, 0xff);
@@ -1795,11 +1796,11 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
         cia_write(&mut session, 0xbfd100, 0x7f);
         cia_write(&mut session, 0xbfd100, 0x7f & !select);
         session.machine.step_cycles(3); // CIA falling-edge capture and connector delivery.
-        assert!(session.machine.floppy.drives[drive].selected);
+        assert!(session.machine.floppy.drive(drive).selected);
         cia_write(&mut session, 0xbfd100, 0x7f & !select & !1);
         cia_write(&mut session, 0xbfd100, 0x7f & !select);
         session.machine.step_cycles(3);
-        assert!(!session.machine.floppy.drives[drive].disk_change_flip_flop);
+        assert!(!session.machine.floppy.drive(drive).disk_change_flip_flop);
         prepare_steady_read(&mut session, drive);
         assert!(session.machine.memory_bus().write_custom_word(
             config::custom_reg::agnus::REGISTER_DSKPTH,
@@ -1836,7 +1837,7 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
                 document["state"]["floppy"]["drives"][drive]["cell_phase"],
                 0
             );
-            assert!(!session.machine.floppy.drives[drive].disk_change_flip_flop);
+            assert!(!session.machine.floppy.drive(drive).disk_change_flip_flop);
             let mut restored = DebuggerSession::new();
             restored
                 .load_state_from_json_with_sources(&saved, sources.clone())
@@ -2006,7 +2007,7 @@ fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
         cia_write(&mut session, address, value);
     }
     session.machine.step_cycles(2);
-    assert!(session.machine.floppy.drives[0].motor_on);
+    assert!(session.machine.floppy.drive(0).motor_on);
     let baseline = session.machine.paula.disk_activity.sequences;
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
@@ -2032,8 +2033,8 @@ fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
         session.machine.paula.disk_activity.sequences[0],
         baseline[0] + 1
     );
-    assert!(session.machine.floppy.drives[0].selected);
-    assert!(session.machine.floppy.drives[0].motor_on);
+    assert!(session.machine.floppy.drive(0).selected);
+    assert!(session.machine.floppy.drive(0).motor_on);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

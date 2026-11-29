@@ -132,12 +132,10 @@ pub fn mount_prepared(
     index: usize,
     disk: Option<PreparedDisk>,
 ) -> Result<(), String> {
-    let drive = machine
-        .floppy
-        .drives
-        .get(index)
-        .ok_or("Invalid drive number")?;
-    if !drive.connected {
+    if index >= FLOPPY_DRIVE_COUNT {
+        return Err("Invalid drive number".into());
+    }
+    if !machine.floppy.drive(index).connected {
         return if disk.is_some() {
             Err("Drive is disconnected; edit the configuration".into())
         } else {
@@ -146,10 +144,12 @@ pub fn mount_prepared(
     }
     machine.floppy.finish_floppy_recording(index);
     let (medium, source) = disk.map(|disk| (disk.medium, disk.source)).unzip();
-    let drive = &mut machine.floppy.drives[index];
-    let write_protected = drive.write_protected;
-    drive.replace_disk(medium);
-    drive.write_protected = write_protected;
+    {
+        let mut drive = machine.floppy.drive_mut(index);
+        let write_protected = drive.write_protected;
+        drive.replace_disk(medium);
+        drive.write_protected = write_protected;
+    }
     sources.disks[index] = source;
     let recipients = machine
         .floppy

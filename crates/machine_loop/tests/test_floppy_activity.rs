@@ -10,8 +10,11 @@ fn rotation_and_debug_peeks_add_no_events_but_live_byte_reads_count_for_selected
     let mut harness = MachineHarness::new();
     let m = &mut harness.machine;
     assert!(m.floppy.set_connections([true; 4]).is_ok());
-    for drive in &mut m.floppy.drives {
-        assert!(drive.insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    for index in 0..config::FLOPPY_DRIVE_COUNT {
+        assert!(m
+            .floppy
+            .drive_mut(index)
+            .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
     }
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
@@ -19,7 +22,7 @@ fn rotation_and_debug_peeks_add_no_events_but_live_byte_reads_count_for_selected
     m.step_cycles(2000);
     let baseline = m.paula.disk_activity.sequences;
     assert_eq!(baseline, [0, 1, 0, 0]);
-    assert!(m.floppy.drives[1].motor_on);
+    assert!(m.floppy.drive(1).motor_on);
     assert_ne!(m.paula.peek_dskbytr() & 0x8000, 0);
     for _ in 0..2 {
         m.memory_bus()
@@ -49,7 +52,10 @@ fn rotation_and_debug_peeks_add_no_events_but_live_byte_reads_count_for_selected
 fn cpu_byte_consumption_is_visible_at_the_same_cck_boundary() {
     let mut harness = MachineHarness::new();
     let m = &mut harness.machine;
-    assert!(m.floppy.drives[0].insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    assert!(m
+        .floppy
+        .drive_mut(0)
+        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
     common::cia::write_byte(m, 0xbfd100, 0x77);
@@ -72,7 +78,10 @@ fn cpu_byte_consumption_is_visible_at_the_same_cck_boundary() {
 fn serialized_write_words_report_activity_without_claiming_media_persistence() {
     let mut harness = MachineHarness::new();
     let m = &mut harness.machine;
-    assert!(m.floppy.drives[0].insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    assert!(m
+        .floppy
+        .drive_mut(0)
+        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
     common::cia::write_byte(m, 0xbfd100, 0x77);
@@ -107,19 +116,19 @@ fn head_steps_survive_round_trip_and_counter_wrap_without_motor_or_media() {
     common::cia::write_byte(m, 0xbfd100, 0xf5);
     m.step_cycles(63_847);
     assert_eq!(m.paula.disk_activity.sequences[0], 0);
-    assert_eq!(m.floppy.drives[0].cylinder, 1);
+    assert_eq!(m.floppy.drive(0).cylinder, 1);
     common::cia::write_byte(m, 0xbfd100, 0xf7);
     m.step_cycles(10);
     common::cia::write_byte(m, 0xbfd100, 0xf6);
     m.step_cycles(10);
     common::cia::write_byte(m, 0xbfd100, 0xf7);
     m.step_cycles(10_643);
-    assert_eq!(m.floppy.drives[0].cylinder, 0);
+    assert_eq!(m.floppy.drive(0).cylinder, 0);
     assert_eq!(m.paula.disk_activity.sequences, [1, 0, 0, 0]);
     m.step_cycles(100);
     assert_eq!(m.paula.disk_activity.sequences, [1, 0, 0, 0]);
-    assert!(!m.floppy.drives[0].motor_on);
-    assert!(!m.floppy.drives[0].disk_inserted);
+    assert!(!m.floppy.drive(0).motor_on);
+    assert!(!m.floppy.drive(0).disk_inserted);
 }
 
 #[test]
@@ -137,7 +146,7 @@ fn effective_controls_include_ddrb_release_and_timer_override_but_unchanged_writ
     common::cia::write_byte(m, 0xbfd300, 0xf7); // Release SEL0 via DDRB.
     m.step_cycles(2);
     assert_eq!(m.paula.disk_activity.sequences, [2, 0, 0, 0]);
-    assert!(!m.floppy.drives[0].selected);
+    assert!(!m.floppy.drive(0).selected);
     common::cia::write_byte(m, 0xbfd400, 1);
     common::cia::write_byte(m, 0xbfd500, 0);
     common::cia::write_byte(m, 0xbfde00, 0x07); // Timer A overrides released PB6/SEL3.
@@ -161,8 +170,11 @@ fn transfers_follow_selection_between_events_and_reach_every_selected_drive() {
     let mut harness = MachineHarness::new();
     let m = &mut harness.machine;
     assert!(m.floppy.set_connections([true; 4]).is_ok());
-    for drive in &mut m.floppy.drives {
-        assert!(drive.insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    for index in 0..config::FLOPPY_DRIVE_COUNT {
+        assert!(m
+            .floppy
+            .drive_mut(index)
+            .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
     }
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
@@ -185,8 +197,12 @@ fn transfers_follow_selection_between_events_and_reach_every_selected_drive() {
 fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resumes_context() {
     let mut harness = MachineHarness::new();
     assert!(harness.machine.floppy.set_connections([true; 4]).is_ok());
-    for drive in &mut harness.machine.floppy.drives[..2] {
-        assert!(drive.insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    for index in 0..2 {
+        assert!(harness
+            .machine
+            .floppy
+            .drive_mut(index)
+            .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
     }
     common::cia::configure_drive_control_outputs(&mut harness.machine);
     common::cia::write_byte(&mut harness.machine, 0xbfd100, 0x7f);
@@ -230,9 +246,9 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
         subsystems.paula.disk_activity.sequences,
         [before[0] + 1, before[1] + 1, 0, 0]
     );
-    assert!(subsystems.floppy.drives[0].selected && !subsystems.floppy.drives[1].selected);
+    assert!(subsystems.floppy.drive(0).selected && !subsystems.floppy.drive(1).selected);
     subsystems.step_subsystems_cck();
-    assert!(!subsystems.floppy.drives[0].selected && subsystems.floppy.drives[1].selected);
+    assert!(!subsystems.floppy.drive(0).selected && subsystems.floppy.drive(1).selected);
     consume_byte(&mut subsystems);
     assert_eq!(
         subsystems.paula.disk_activity.sequences,
@@ -242,8 +258,8 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     m.step_cck();
     assert_eq!(m.cia_b.port_b_output_pins(), 0x6f);
     assert_eq!(m.paula.dskbytr & 0x8000, 0);
-    assert!(m.floppy.drives[0].selected); // New controls are still captured for n+1.
-    assert!(!m.floppy.drives[1].selected);
+    assert!(m.floppy.drive(0).selected); // New controls are still captured for n+1.
+    assert!(!m.floppy.drive(1).selected);
     assert_eq!(
         m.paula.disk_activity.sequences,
         [before[0] + 2, before[1] + 1, 0, 0]
@@ -256,7 +272,7 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     restored.load_state(&state);
     for machine in [&mut *m, &mut restored] {
         machine.step_subsystems_cck();
-        assert!(!machine.floppy.drives[0].selected && machine.floppy.drives[1].selected);
+        assert!(!machine.floppy.drive(0).selected && machine.floppy.drive(1).selected);
         consume_byte(machine);
     }
     assert_eq!(m.save_state(), restored.save_state());

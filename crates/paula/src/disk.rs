@@ -1,6 +1,8 @@
 //! Disk data separation, three-word FIFO, DMA count and serial write output.
 
-use crate::register_bits::{dskbytr, intreq};
+mod separator;
+
+use crate::register_bits::intreq;
 use crate::{Paula, MASK_DSKLEN_CONTROL, MASK_DSKLEN_LENGTH};
 use config::mask::dmacon;
 use serde::{Deserialize, Serialize};
@@ -8,12 +10,10 @@ use serde::{Deserialize, Serialize};
 const FIFO_WORDS: usize = config::dmal::DISK_SLOT_COUNT;
 const BIT_DMA_ENABLE: u16 = 0x8000;
 const BIT_FAST: u16 = 0x0100;
-const BIT_MSB_SYNC: u16 = 0x0200;
 const BIT_WORD_SYNC: u16 = 0x0400;
 const FAST_CELL_CCK: u8 = 7;
 const SLOW_CELL_CCK: u8 = 14;
 const WORD_BITS: u8 = u16::BITS as u8;
-const BYTE_BITS: u8 = u8::BITS as u8;
 const BIT_WORD_MSB: u16 = 1 << (WORD_BITS - 1);
 
 /// Current disk engine state, separate from drive mechanics and RAM addresses.
@@ -23,12 +23,8 @@ pub struct DiskEngine {
     head: usize,
     count: usize,
     read_high: bool,
-    read_phase: u8,
-    read_one: bool,
-    read_shift: u16,
-    data_shift: u16,
-    byte_bits: u8,
-    word_bits: u8,
+    #[serde(flatten)]
+    read: separator::ReadSeparator,
     sync_wait: bool,
     write_shift: u16,
     write_bits: u8,
@@ -46,12 +42,7 @@ impl Default for DiskEngine {
             head: 0,
             count: 0,
             read_high: true,
-            read_phase: 0,
-            read_one: false,
-            read_shift: 0,
-            data_shift: 0,
-            byte_bits: 0,
-            word_bits: 0,
+            read: separator::ReadSeparator::default(),
             sync_wait: false,
             write_shift: 0,
             write_bits: 0,
@@ -92,8 +83,7 @@ impl DiskEngine {
         self.fifo = [0; FIFO_WORDS];
         self.head = 0;
         self.count = 0;
-        self.word_bits = 0;
-        self.byte_bits = 0;
+        self.read.clear_alignment();
         self.write_bits = 0;
         self.write_phase = 0;
         self.write_draining = false;
@@ -138,19 +128,18 @@ impl Paula {
         }
     }
 
-    fn queue_disk_read_word(&mut self) -> bool {
+    fn queue_disk_read_word(&mut self, word: u16) {
         if !self.disk_dma_enabled() || self.disk.sync_wait {
-            return false;
+            return;
         }
         // The saved count includes words still in the FIFO awaiting RAM.
         let outstanding = usize::from(self.dsklen & MASK_DSKLEN_LENGTH);
         match outstanding.saturating_sub(self.disk.count) {
-            0 => false,
-            1 if self.disk.count == 0 => {
-                self.count_disk_word();
-                false
+            0 => {}
+            1 if self.disk.count == 0 => self.count_disk_word(),
+            _ => {
+                self.disk.push(word);
             }
-            _ => self.disk.push(self.disk.data_shift),
         }
     }
 
@@ -195,52 +184,7 @@ impl Paula {
         available.min(usize::from(self.dsklen & MASK_DSKLEN_LENGTH))
     }
 
-    fn receive_disk_bit(&mut self, bit: bool) {
-        self.disk.read_shift = (self.disk.read_shift << 1) | u16::from(bit);
-        let matched = self.disk.read_shift == self.dsksync;
-        self.dskbytr &= !dskbytr::BIT_DSKBYTR_WORDEQUAL;
-        if matched {
-            self.dskbytr |= dskbytr::BIT_DSKBYTR_WORDEQUAL;
-            self.disk.irq_pending |= intreq::BIT_DSKSYN;
-        }
-
-        let skip_leading_zero = self.adkcon & BIT_MSB_SYNC != 0 && self.disk.byte_bits == 0 && !bit;
-        if !skip_leading_zero {
-            self.disk.data_shift = (self.disk.data_shift << 1) | u16::from(bit);
-            self.disk.byte_bits += 1;
-            self.disk.word_bits += 1;
-            if self.disk.byte_bits == BYTE_BITS {
-                self.disk.byte_bits = 0;
-                self.dskbytr = (self.dskbytr & dskbytr::BIT_DSKBYTR_WORDEQUAL)
-                    | dskbytr::BIT_DSKBYTR_DSKBYT
-                    | u16::from(self.disk.data_shift as u8);
-            }
-        }
-        if self.disk.word_bits == WORD_BITS {
-            self.disk.word_bits = 0;
-            let queued = self.queue_disk_read_word();
-            let _ = queued;
-        }
-        if matched && self.adkcon & BIT_WORD_SYNC != 0 {
-            self.disk.sync_wait = false;
-            self.disk.byte_bits = 0;
-            self.disk.word_bits = 0;
-        }
-    }
-
     fn step_disk_write(&mut self, period: u8) {
-        let allowed = self.dma_master
-            && self.dma_enables & dmacon::BIT_DSKEN != 0
-            && self.is_dsk_write()
-            && (self.dma_active || self.disk.write_draining);
-        if !allowed {
-            if self.disk.was_writing {
-                self.pins.disk_write_enable = false;
-                self.pins.disk_write_high = true;
-                self.disk.was_writing = false;
-            }
-            return;
-        }
         self.disk.was_writing = true;
         self.pins.disk_write_high = true;
         if self.disk.write_phase != 0 {
@@ -267,29 +211,24 @@ impl Paula {
     }
 
     pub(super) fn step_disk(&mut self) {
-        let period = if self.adkcon & BIT_FAST != 0 {
-            FAST_CELL_CCK
-        } else {
-            SLOW_CELL_CCK
-        };
         let falling = self.disk.read_high && !self.pins.disk_read_high;
         self.disk.read_high = self.pins.disk_read_high;
-        if falling {
-            self.disk.read_phase = 0;
-            self.disk.read_one = true;
-        } else {
-            let next = self.disk.read_phase.wrapping_add(1);
-            // Keep constant divisors, including when FAST changes mid-cell.
-            self.disk.read_phase = if period == FAST_CELL_CCK {
-                next % FAST_CELL_CCK
+        self.step_disk_read(falling);
+        if self.is_dsk_write()
+            && (self.dma_active || self.disk.write_draining)
+            && self.dma_master
+            && self.dma_enables & dmacon::BIT_DSKEN != 0
+        {
+            let period = if self.adkcon & BIT_FAST != 0 {
+                FAST_CELL_CCK
             } else {
-                next % SLOW_CELL_CCK
+                SLOW_CELL_CCK
             };
+            self.step_disk_write(period);
+        } else if self.disk.was_writing {
+            self.pins.disk_write_enable = false;
+            self.pins.disk_write_high = true;
+            self.disk.was_writing = false;
         }
-        if self.disk.read_phase == period / 2 && !self.is_dsk_write() {
-            let bit = core::mem::take(&mut self.disk.read_one);
-            self.receive_disk_bit(bit);
-        }
-        self.step_disk_write(period);
     }
 }

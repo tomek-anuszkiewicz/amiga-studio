@@ -1536,7 +1536,7 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
     let source = &mut sources.disks[3].as_mut().unwrap().bytes;
     *source = std::fs::read(game.directory.join("disks/Disk 3.adf")).unwrap();
     assert_eq!(
-        machine.machine.floppy.drives[3].tracks_match_adf(source),
+        machine.machine.floppy.drive(3).tracks_match_adf(source),
         Some(false)
     );
     let mut saved = save_state::SaveState::capture(&machine.machine, &sources).unwrap();

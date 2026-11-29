@@ -9,13 +9,8 @@ const TRACK_BYTES: usize = 12_500;
 pub const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
 const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 const BIT_BYTE_MSB: u8 = 0x80;
-const INDEX_CELLS: u32 = 2_000;
 const BLOCK_BYTES: usize = 16;
-const SPIN_UP_MS: u32 = 500;
-const COAST_DOWN_MS: u32 = 80;
 const WRITE_READ_RECOVERY_US: u32 = 1_200;
-// Twice the color-clock frequency makes both linear speed changes integral per CCK.
-const SPINDLE_SPEED_SCALE: u32 = 2;
 
 /// Untouched blocks store packed MFM cells.
 /// A recorded block can locate a pulse at any of the 7 or 8 nominal CCK in a cell.
@@ -375,67 +370,103 @@ fn encoded_blocks(bytes: &[u8]) -> Vec<TrackBlock> {
 }
 
 impl FloppyDrive {
-    pub(super) fn nominal_spindle_speed(&self) -> u32 {
-        self.motion.clock_hz * SPINDLE_SPEED_SCALE
-    }
-
-    /// True when the disk sweeps one nominal-speed CCK of angular distance.
-    fn advance_spindle(&mut self) -> bool {
-        let full_speed = self.nominal_spindle_speed();
-        if self.motor_on {
-            if self.motion.spindle_speed == full_speed {
-                return true;
+    /// Nominal-speed angular ticks to the next possible transition. Packed
+    /// tracks can skip the remaining zero bits within the current byte.
+    pub(super) fn read_distance(&self) -> Option<u32> {
+        let surface = usize::from(self.cylinder) * usize::from(crate::HEADS_PER_DISK)
+            + usize::from(self.side);
+        let track = self.track_data.as_ref()?.get(surface)?;
+        let cell = self.motion.rotation_bit as usize;
+        let blocks = match &track.0 {
+            TrackEncoding::Encoded(blocks)
+            | TrackEncoding::ExtendedNominal(blocks)
+            | TrackEncoding::Recorded(blocks) => blocks,
+            TrackEncoding::ExtendedRaw {
+                bits,
+                data,
+                overrides,
+            } => {
+                // Up to and including its trailing boundary, the head is over
+                // this nominal cell's eight possible recorded positions.
+                let cell_left =
+                    (self.motion.clock_hz - self.motion.cell_phase).div_ceil(RAW_CELL_HZ);
+                if overrides[cell] != 0 {
+                    return Some(1);
+                }
+                let lap = u64::from(self.motion.clock_hz / 5);
+                let tick = u64::from(angular_tick(
+                    self.motion.rotation_bit,
+                    self.motion.cell_phase,
+                    self.motion.clock_hz,
+                ));
+                let raw = tick * u64::from(*bits) / lap;
+                let byte = data[raw as usize / 8] << (raw % 8);
+                let count = (u64::from(byte.leading_zeros()) + 1)
+                    .min(8 - raw % 8)
+                    .min(u64::from(*bits) - raw);
+                let boundary = ((raw + count) * lap).div_ceil(u64::from(*bits));
+                return Some(cell_left.min((boundary - tick) as u32));
             }
-            self.motion.spindle_speed = (self.motion.spindle_speed
-                + SPINDLE_SPEED_SCALE * 1_000 / SPIN_UP_MS)
-                .min(full_speed);
-        } else {
-            self.motion.spindle_speed = self
-                .motion
-                .spindle_speed
-                .saturating_sub(SPINDLE_SPEED_SCALE * 1_000 / COAST_DOWN_MS);
-        }
-        self.motion.spindle_fraction += self.motion.spindle_speed;
-        if self.motion.spindle_fraction >= full_speed {
-            self.motion.spindle_fraction -= full_speed;
-            true
-        } else {
-            false
-        }
+        };
+        let Some(TrackBlock::Encoded(bytes)) = blocks.get((cell / 8) / BLOCK_BYTES) else {
+            return Some(1);
+        };
+        // Each packed bit can pulse only at its trailing boundary.
+        let left = 8 - cell % 8;
+        let bits = bytes[(cell / 8) % BLOCK_BYTES] << (cell % 8);
+        let cells = (bits.leading_zeros() as usize + 1).min(left) as u32;
+        Some((cells * self.motion.clock_hz - self.motion.cell_phase).div_ceil(RAW_CELL_HZ))
     }
 
-    pub(super) fn step_rotation(
+    #[inline]
+    pub(super) fn step_media(
         &mut self,
-        gate: bool,
-        pulse: bool,
-        mut observer: Option<&mut crate::RecordingObserver>,
+        pins: &crate::FloppyPins,
+        recording: &mut crate::Recording,
         index_in_controller: usize,
     ) -> (bool, bool) {
-        let advanced = self.advance_spindle();
-        if advanced {
-            self.motion.cell_phase += RAW_CELL_HZ;
-            if self.motion.cell_phase >= self.motion.clock_hz {
-                self.motion.cell_phase -= self.motion.clock_hz;
-                self.motion.rotation_bit += 1;
-                if self.motion.rotation_bit == TRACK_BITS {
-                    self.motion.rotation_bit = 0;
-                    self.motion.index_window = true;
-                } else if self.motion.rotation_bit == INDEX_CELLS {
-                    self.motion.index_window = false;
-                }
-            }
+        self.advance_head(1);
+        if !self.has_spindle_work() {
+            return (false, false);
         }
-
+        let advanced = self.advance_rotation();
         let readable_surface =
             self.selected && self.disk_inserted && self.motion.spindle_speed != 0;
-        let index = readable_surface && self.motion.index_window;
+        // Rotation continues even when no selected medium can drive the connector.
+        if !readable_surface && !self.motion.writing {
+            return (false, false);
+        }
+        self.step_media_io(
+            advanced,
+            readable_surface,
+            pins,
+            recording,
+            index_in_controller,
+        )
+    }
+
+    #[inline(never)]
+    fn step_media_io(
+        &mut self,
+        advanced: bool,
+        readable: bool,
+        pins: &crate::FloppyPins,
+        recording: &mut crate::Recording,
+        index_in_controller: usize,
+    ) -> (bool, bool) {
+        let gate = !pins.write_enable_high;
+        let pulse = !pins.write_data_high;
+        let index = readable && self.motion.index_window;
         let accessible =
-            readable_surface && self.motion.settle_cck == 0 && self.motion.head_travel.is_none();
+            readable && self.motion.settle_cck == 0 && self.motion.head_travel.is_none();
         let writing = accessible && gate && !self.write_protected;
-        if writing || self.motion.writing {
-            if let Some(observer) = observer.as_deref_mut() {
-                observer.finish_if_head_changed(index_in_controller, self, writing);
-            }
+        let mut observer = if writing || self.motion.writing {
+            recording.observer()
+        } else {
+            None
+        };
+        if let Some(observer) = observer.as_deref_mut() {
+            observer.finish_if_head_changed(index_in_controller, self, writing);
         }
         if self.motion.writing != writing {
             if !writing {

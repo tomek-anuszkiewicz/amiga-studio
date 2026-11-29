@@ -192,7 +192,7 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
     )
     .unwrap();
     // The anonymous disk provides bytes without a writable host binding.
-    session.machine.floppy.drives[0].write_protected = true;
+    session.machine.floppy.drive_mut(0).write_protected = true;
     let sources = session.sources.clone();
     let mut expected = session.machine.save_state();
     expected.keyboard.release_keys();

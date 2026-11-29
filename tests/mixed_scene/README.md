@@ -211,11 +211,15 @@ The packager assembles [`boot.as`](boot.as), writes the checksum across the
 first two sectors and copies the 1,268-byte `program.bin` to disk offset
 `$500`. It fills the rest of the 880 KiB image with zeroes. Kickstart gives
 the boot block a trackdisk request. The boot block reads the next three
-sectors into reserved Chip RAM at `$74000` and returns a continuation. After
-Kickstart closes the device, that continuation enters supervisor mode,
-copies the program to `$1000` and jumps there. The disk contains the boot
-loader and the scene, with no filesystem or firmware.
-[Amiga floppy boot process](https://wiki.amigaos.net/wiki/Amiga_Floppy_Boot_Process_and_Physical_Layout)
+sectors into reserved Chip RAM at `$74000`, then turns off the DF0 motor
+with `TD_MOTOR` and a zero `io_Length` on the same request. If either
+request fails, the loader frees the reserved RAM and reports boot failure.
+On success it returns a continuation. After Kickstart closes the device,
+that continuation enters supervisor mode, copies the program to `$1000`
+and jumps there. The disk contains the boot loader and the scene, with no
+filesystem or firmware.
+[Amiga floppy boot process](https://wiki.amigaos.net/wiki/Amiga_Floppy_Boot_Process_and_Physical_Layout) ·
+[Trackdisk motor command](https://d0.se/autodocs/trackdisk.device/TD_MOTOR)
 
 To reassemble the original payload for comparison, build it at its existing
 origin and compare its hash with `program.bin`.

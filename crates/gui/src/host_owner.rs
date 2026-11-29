@@ -199,7 +199,7 @@ impl MachineOwner {
             ports: launch::port_kinds(&self.machine.game_ports),
             drive_reset_sequence: self.machine.disk_activity_generation,
             drives: std::array::from_fn(|index| {
-                let drive = &self.machine.floppy.drives[index];
+                let drive = self.machine.floppy.drive(index);
                 crate::host_commands::DriveStatus {
                     connected: drive.connected,
                     inserted: drive.disk_inserted,
@@ -291,11 +291,10 @@ impl MachineOwner {
                 drive,
                 expected_adf,
             } => {
-                let drive = machine
-                    .floppy
-                    .drives
-                    .get(drive)
-                    .ok_or_else(|| "Invalid floppy drive index".to_string())?;
+                if drive >= FLOPPY_DRIVE_COUNT {
+                    return Err("Invalid floppy drive index".into());
+                }
+                let drive = machine.floppy.drive(drive);
                 let tracks_match = expected_adf
                     .map(|adf| {
                         drive

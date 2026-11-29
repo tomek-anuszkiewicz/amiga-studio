@@ -146,7 +146,9 @@ or per-frame countdown. [`signals.rs`](../../../crates/machine_loop/src/signals.
 Independent game-port levels bypass this retention. Once pending inputs and
 connector drive levels arrive, the coordinator reads the current devices and
 drives CIA-A FIRE, Denise direction and quadrature, and Paula digital POT
-inputs. CIA-A drive-status bits still use captured delivery. Legacy decoded
+inputs. CIA-A holds the delivered PA2–PA5 levels until the next drive-status
+change arrives. A byte captured at the end of one CCK arrives at the start of
+the next, before the coordinator applies that clock's FIRE levels. Legacy decoded
 POT counters still use their next-CCK bridge. Direct button sampling leaves
 conversion timing and CIA/Paula output delivery on their existing schedule.
 
