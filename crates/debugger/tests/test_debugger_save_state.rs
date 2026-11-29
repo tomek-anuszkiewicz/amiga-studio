@@ -3,10 +3,11 @@
 //! Unit tests for DebuggerSession save state and quicksave features
 
 use config::{A500Config, A500Preset, VideoStandard};
-use debugger::launch::{mount, mount_with_name};
-use debugger::{DebuggerSession, MediaSources, SaveStateError, SourceImage};
+use debugger::DebuggerSession;
 use machine_loop::floppy::FloppyDisk;
 use machine_loop::floppy::FORMATTED_DISK_BYTES;
+use save_state::launch::{mount, mount_with_name};
+use save_state::{MediaSources, SaveStateError, SourceImage};
 
 #[test]
 fn test_debugger_session_save_and_load() {
@@ -17,9 +18,9 @@ fn test_debugger_session_save_and_load() {
 
     // Execute 400 CCKs
     for _ in 0..400 {
-        session.step_cck();
+        session.control().step_cck();
     }
-    assert_eq!(session.debugger.current_cck, 400);
+    assert_eq!(session.studio.debugger.current_cck, 400);
 
     // Save state
     let saved_state = session.save_state();
@@ -27,17 +28,17 @@ fn test_debugger_session_save_and_load() {
 
     // Step further to 1000 CCKs
     for _ in 0..600 {
-        session.step_cck();
+        session.control().step_cck();
     }
-    assert_eq!(session.debugger.current_cck, 1000);
+    assert_eq!(session.studio.debugger.current_cck, 1000);
 
     // Load state back
     session.load_state(&saved_state);
 
     assert_eq!(session.machine.cck, 400);
-    assert_eq!(session.debugger.current_cck, 400);
+    assert_eq!(session.studio.debugger.current_cck, 400);
     assert_eq!(session.machine.cpu.state, saved_state.cpu);
-    assert!(!session.is_running);
+    assert!(!session.execution.running);
 }
 
 #[test]
@@ -50,29 +51,29 @@ fn quicksave_replaces_the_previous_state_and_restores_the_newest_capture() {
     assert!(session.quick_load().is_err());
     assert_eq!(session.machine.cck, 0);
     for _ in 0..250 {
-        session.step_cck();
+        session.control().step_cck();
     }
     session.quick_save();
     let first = session.save_state();
     assert_eq!(session.quicksave(), Some(&first));
     for _ in 0..500 {
-        session.step_cck();
+        session.control().step_cck();
     }
     session.quick_load().unwrap();
     assert_eq!(session.save_state(), first);
-    assert_eq!(session.debugger.current_cck, 250);
+    assert_eq!(session.studio.debugger.current_cck, 250);
 
     for _ in 0..500 {
-        session.step_cck();
+        session.control().step_cck();
     }
     session.quick_save();
     let second = session.save_state();
     assert_eq!(second.cck, 750);
     assert_ne!(first, second);
-    session.step_cck();
+    session.control().step_cck();
     session.quick_load().unwrap();
     assert_eq!(session.save_state(), second);
-    assert_eq!(session.debugger.current_cck, 750);
+    assert_eq!(session.studio.debugger.current_cck, 750);
 }
 
 #[test]
@@ -83,7 +84,7 @@ fn test_debugger_session_json_and_file() {
     ));
 
     for _ in 0..180 {
-        session.step_cck();
+        session.control().step_cck();
     }
 
     // JSON roundtrip
@@ -100,7 +101,7 @@ fn test_debugger_session_json_and_file() {
         .load_state_from_json(&json_str)
         .expect("Failed to load session from JSON");
     assert_eq!(other_session.machine.cck, 180);
-    assert_eq!(other_session.debugger.current_cck, 180);
+    assert_eq!(other_session.studio.debugger.current_cck, 180);
 
     // File roundtrip
     let temp_dir = std::env::temp_dir();
@@ -118,7 +119,7 @@ fn test_debugger_session_json_and_file() {
         )
         .expect("Failed to load state from file");
     assert_eq!(file_session.machine.cck, 180);
-    assert_eq!(file_session.debugger.current_cck, 180);
+    assert_eq!(file_session.studio.debugger.current_cck, 180);
 
     let _ = std::fs::remove_file(&temp_file);
 }
@@ -137,17 +138,52 @@ fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
     let first_path = "Games/SuperFrog 1.adf";
     let second_path = "Games/SuperFrog 2.adf";
     let copy_path = "Backup/SuperFrog 1.adf";
-    mount_with_name(&mut session, 0, Some(&first), Some(first_path)).unwrap();
-    mount_with_name(&mut session, 1, Some(&second), Some(second_path)).unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&first),
+        Some(first_path),
+    )
+    .unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        1,
+        Some(&second),
+        Some(second_path),
+    )
+    .unwrap();
     session.machine.step_cycles(120);
     let saved = session.save_state();
     let json = session.save_state_to_json().unwrap();
 
-    mount_with_name(&mut session, 0, Some(&second), Some(second_path)).unwrap();
-    mount_with_name(&mut session, 1, Some(&updated_first), Some(first_path)).unwrap();
-    mount_with_name(&mut session, 3, Some(&first), Some(copy_path)).unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&second),
+        Some(second_path),
+    )
+    .unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        1,
+        Some(&updated_first),
+        Some(first_path),
+    )
+    .unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        3,
+        Some(&first),
+        Some(copy_path),
+    )
+    .unwrap();
     session.machine.step_cycles(40);
-    let swapped_sources = session.file_sources().clone();
+    let swapped_sources = session.sources.clone();
     let expected_sources = MediaSources {
         disks: [
             swapped_sources.disks[1].clone(),
@@ -164,16 +200,16 @@ fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
 
     session.load_state_from_json(&json).unwrap();
     assert!(session.save_state() == expected);
-    assert_eq!(session.file_sources(), &expected_sources);
-    assert_eq!(session.debugger.current_cck, 120);
-    assert!(!session.is_running);
+    assert_eq!(&session.sources, &expected_sources);
+    assert_eq!(session.studio.debugger.current_cck, 120);
+    assert!(!session.execution.running);
 
     let mut reopened = DebuggerSession::new();
     reopened
         .load_state_from_json_with_sources(&json, swapped_sources)
         .unwrap();
     assert!(reopened.save_state() == expected);
-    assert_eq!(reopened.file_sources(), &expected_sources);
+    assert_eq!(&reopened.sources, &expected_sources);
 }
 
 #[test]
@@ -187,23 +223,44 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
     let first = vec![0x31; FORMATTED_DISK_BYTES];
     let second = vec![0x72; FORMATTED_DISK_BYTES];
     let second_path = "Games/SuperFrog 2.adf";
-    mount_with_name(&mut session, 0, Some(&first), Some("Games/SuperFrog 1.adf")).unwrap();
-    mount_with_name(&mut session, 1, Some(&second), Some(second_path)).unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&first),
+        Some("Games/SuperFrog 1.adf"),
+    )
+    .unwrap();
+    mount_with_name(
+        &mut session.machine,
+        &mut session.sources,
+        1,
+        Some(&second),
+        Some(second_path),
+    )
+    .unwrap();
     let json = session.save_state_to_json().unwrap();
 
     let wrong_disk = vec![0x19; FORMATTED_DISK_BYTES];
-    mount(&mut session, 1, Some(&wrong_disk)).unwrap();
+    mount(
+        &mut session.machine,
+        &mut session.sources,
+        1,
+        Some(&wrong_disk),
+    )
+    .unwrap();
     mount_with_name(
-        &mut session,
+        &mut session.machine,
+        &mut session.sources,
         3,
         Some(&second),
         Some("Backup/SuperFrog 2.adf"),
     )
     .unwrap();
     session.machine.step_cycles(40);
-    session.is_running = true;
+    session.execution.running = true;
     let previous = session.save_state();
-    let previous_sources = session.file_sources().clone();
+    let previous_sources = session.sources.clone();
 
     let error = session.load_state_from_json(&json).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
@@ -233,8 +290,8 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         if message.contains("unknown field `name`"))
     );
     assert!(session.save_state() == previous);
-    assert_eq!(session.file_sources(), &previous_sources);
-    assert!(session.is_running);
+    assert_eq!(&session.sources, &previous_sources);
+    assert!(session.execution.running);
 }
 
 #[test]
@@ -247,21 +304,33 @@ fn debugger_json_restore_uses_anonymous_bytes_only_from_the_saved_drive() {
         .unwrap();
     let original = vec![0x31; FORMATTED_DISK_BYTES];
     let current = vec![0x72; FORMATTED_DISK_BYTES];
-    mount(&mut session, 0, Some(&original)).unwrap();
+    mount(
+        &mut session.machine,
+        &mut session.sources,
+        0,
+        Some(&original),
+    )
+    .unwrap();
     session.machine.step_cycles(120);
     let saved = session.save_state();
     let json = session.save_state_to_json().unwrap();
 
-    mount(&mut session, 0, None).unwrap();
-    mount(&mut session, 1, Some(&original)).unwrap();
+    mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
+    mount(
+        &mut session.machine,
+        &mut session.sources,
+        1,
+        Some(&original),
+    )
+    .unwrap();
     session.machine.step_cycles(40);
     let previous = session.save_state();
-    let previous_sources = session.file_sources().clone();
+    let previous_sources = session.sources.clone();
     let error = session.load_state_from_json(&json).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
         if message == "ADF for DF0 source is unavailable"));
     assert!(session.save_state() == previous);
-    assert_eq!(session.file_sources(), &previous_sources);
+    assert_eq!(&session.sources, &previous_sources);
 
     let mut current_sources = previous_sources;
     current_sources.disks[0] = Some(SourceImage {
@@ -275,12 +344,9 @@ fn debugger_json_restore_uses_anonymous_bytes_only_from_the_saved_drive() {
     expected.floppy.drives[0] = expected.floppy.drives[0]
         .with_tracks(Some(FloppyDisk::from_adf(&current).unwrap().into_tracks()));
     assert!(session.save_state() == expected);
-    assert_eq!(
-        session.file_sources().disks[0].as_ref().unwrap().bytes,
-        current
-    );
-    assert!(session.file_sources().disks[1].is_none());
-    assert_eq!(session.debugger.current_cck, 120);
+    assert_eq!(session.sources.disks[0].as_ref().unwrap().bytes, current);
+    assert!(session.sources.disks[1].is_none());
+    assert_eq!(session.studio.debugger.current_cck, 120);
 }
 
 #[test]
@@ -327,7 +393,7 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert_eq!(reopened.machine.save_state(), before);
     reopened
-        .load_state_from_json_with_sources(&json, session.file_sources().clone())
+        .load_state_from_json_with_sources(&json, session.sources.clone())
         .unwrap();
     assert_eq!(reopened.machine.save_state(), original);
 
@@ -337,7 +403,7 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
         .write_byte_debug(config::address_map::KICKSTART_BASE + 0x200, 0x63);
     rom[0x200] = 0x63;
     let patched = session.machine.save_state();
-    let manual = session.capture_manual_progress().unwrap();
+    let manual = save_state::ManualProgress::capture(&session.machine, &session.sources).unwrap();
     let manual_sources = MediaSources {
         rom: manual.rom_source().cloned(),
         ..MediaSources::default()
@@ -345,7 +411,7 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     let manual_state = manual.restore(&manual_sources).unwrap();
     reopened.load_player_state(manual_state, manual_sources);
     assert_eq!(reopened.machine.save_state(), patched);
-    assert_eq!(reopened.file_sources().rom, session.file_sources().rom);
+    assert_eq!(&reopened.sources.rom, &session.sources.rom);
     assert!(matches!(
         reopened.save_state_to_json(),
         Err(SaveStateError::MediaUnavailable(_))

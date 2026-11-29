@@ -114,6 +114,7 @@ pub(super) fn start_web(
         owner,
         shared,
         pending_reply: None,
+        processed_control: None,
         pending_request: None,
     });
     drop(slot);

@@ -43,7 +43,7 @@ APPROVED_CRATE_DEPENDENCIES = {
     "floppy": {"normal": {"config"}},
     "frame_builder": {"normal": {"config"}},
     "game_ports": {"normal": {"config"}},
-    "gui": {"normal": {"config", "cpu", "debugger", "keyboard", "physical_memory", "rtc"}},
+    "gui": {"normal": {"config", "cpu", "debugger", "keyboard", "machine_loop", "physical_memory", "rtc", "save_state"}},
     "keyboard": {},
     "machine_loop": {"normal": {
         "agnus", "cia", "config", "cpu", "denise", "floppy", "game_ports",

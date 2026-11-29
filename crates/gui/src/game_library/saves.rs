@@ -1,5 +1,5 @@
 use super::{load_manifest, relative_asset, GameManifest, LibraryGame};
-use debugger::{SaveState, SaveStateHeader};
+use save_state::{SaveState, SaveStateHeader};
 use serde_json::value::{to_raw_value, RawValue};
 use std::collections::BTreeMap;
 use std::fs;

@@ -151,7 +151,7 @@ fn set_bit(bytes: &mut [u8], n: usize, value: bool) {
 // Trace the pins from the same pre-write machine state, without a host binding.
 // Only INDEX and the gate establish the origin. Every expected data pulse
 // comes from the independently generated source stream.
-fn write_origin(state: &debugger::A500State, stream: &[u8]) -> (usize, usize) {
+fn write_origin(state: &machine_loop::A500State, stream: &[u8]) -> (usize, usize) {
     let mut probe = DebuggerSession::new();
     probe.load_state(state);
     let m = &mut probe.machine;

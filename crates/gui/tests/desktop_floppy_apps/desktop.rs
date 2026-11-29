@@ -1,5 +1,4 @@
 use super::{common, Case, Phase};
-use debugger::launch::DeviceKind;
 use egui::{accesskit::Role, Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::{
     kittest::{NodeT, Queryable},
@@ -11,6 +10,7 @@ use gui::host_commands::{
 use gui::keyboard_input::{receive_key, receive_pointer_press};
 use gui::player::PlayerScreen;
 use gui::EmulatorApp;
+use save_state::launch::DeviceKind;
 use std::{
     collections::HashMap,
     fs,
@@ -618,7 +618,7 @@ impl Desktop {
     }
 
     fn capture_position(&self) -> Result<Pos2, String> {
-        let id = egui::Id::unique("amiga-screen-input");
+        let id = egui::Id::unique("game-screen-input");
         self.harness
             .ctx
             .read_response(id)

@@ -58,7 +58,9 @@ fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
     common::wait_harness(&mut harness, |app| !app.host.status.running);
     assert!(harness.state().file_error.is_none());
     assert_eq!(
-        common::inspect(harness.state_mut()).memory.kickstart_rom(),
+        common::snapshot(harness.state_mut())
+            .physical_memory
+            .kickstart_rom(),
         rom
     );
 }
@@ -68,7 +70,7 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
     let path = fixture_path("state.json");
     let mut app = EmulatorApp::default();
     let before = common::snapshot(&mut app);
-    let mut source = gui::DebuggerSession::new();
+    let mut source = debugger::DebuggerSession::new();
     let rom = vec![0x55; physical_memory::KICKSTART_ROM_SIZE];
     source.load_rom(&rom).unwrap();
     source.machine.cpu.state.set_d_long(7, 0xcafe_beef);
@@ -77,7 +79,7 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
     let ctx = egui::Context::default();
     let generation = app.host.status.generation;
     for size in [0, 262143, 524288, 262144] {
-        app.player.restore_kickstart = Some(debugger::SourceImage {
+        app.player.restore_kickstart = Some(save_state::SourceImage {
             name: None,
             bytes: vec![0x11; size],
         });
@@ -96,7 +98,7 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), json);
     }
 
-    app.player.restore_kickstart = Some(debugger::SourceImage {
+    app.player.restore_kickstart = Some(save_state::SourceImage {
         name: None,
         bytes: rom,
     });
@@ -159,7 +161,9 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     common::settle_harness(&mut harness);
     assert!(!harness.state().host.status.running);
     assert_eq!(
-        common::inspect(harness.state_mut()).memory.kickstart_rom(),
+        common::snapshot(harness.state_mut())
+            .physical_memory
+            .kickstart_rom(),
         first_rom
     );
     let generation = harness.state().host.status.generation;
@@ -205,11 +209,11 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     assert_eq!(common::snapshot(app), before);
     assert_eq!(app.file_history, history);
     assert_eq!(app.host.status.generation, generation + 1);
-    let inspection = common::inspect(app);
+    let inspection = common::snapshot(app);
     assert_eq!(inspection.cpu.instruction_pc(), 0xfc0008);
     assert_eq!(inspection.cpu.a_long(7), 0x40000);
-    assert_eq!(inspection.memory.read_word_debug(0), 0x0004);
-    assert_eq!(inspection.memory.kickstart_rom(), rom);
+    assert_eq!(inspection.physical_memory.read_word_debug(0), 0x0004);
+    assert_eq!(inspection.physical_memory.kickstart_rom(), rom);
     app.file_error = None;
     common::settle_harness(&mut harness);
     assert!(harness.query_by_label("ROM: boot.rom").is_none());
@@ -269,7 +273,7 @@ fn exchange_browser_save_through_native_player() {
     let source_path = directory.join("browser.json");
     let output = directory.join("native.json");
     let original = std::fs::read(&source_path).unwrap();
-    let saved = debugger::SaveState::from_bytes(&original).unwrap();
+    let saved = save_state::SaveState::from_bytes(&original).unwrap();
     let expected_header = saved.header.clone();
     let browser_json: serde_json::Value = serde_json::from_slice(&original).unwrap();
     assert!(browser_json["header"].get("version").is_none());
@@ -279,13 +283,13 @@ fn exchange_browser_save_through_native_player() {
     );
     let browser_id = expected_header.association.mounted[0].as_deref().unwrap();
     assert!(browser_id.starts_with("browser-"), "{browser_id}");
-    let sources = debugger::MediaSources {
-        rom: Some(debugger::SourceImage {
+    let sources = save_state::MediaSources {
+        rom: Some(save_state::SourceImage {
             name: Some("test.rom".into()),
             bytes: std::fs::read(&rom_path).unwrap(),
         }),
         disks: [
-            Some(debugger::SourceImage {
+            Some(save_state::SourceImage {
                 name: Some("second.adf".into()),
                 bytes: std::fs::read(&second_path).unwrap(),
             }),
@@ -336,7 +340,7 @@ fn exchange_browser_save_through_native_player() {
     common::settle(&mut app, &ctx);
     assert!(app.file_error.is_none(), "{:?}", app.file_error);
     let native_bytes = std::fs::read(&output).unwrap();
-    let reopened = debugger::SaveState::from_bytes(&native_bytes).unwrap();
+    let reopened = save_state::SaveState::from_bytes(&native_bytes).unwrap();
     let native_json: serde_json::Value = serde_json::from_slice(&native_bytes).unwrap();
     assert!(native_json["header"].get("version").is_none());
     let reference = &native_json["state"]["floppy"]["drives"][0]["track_data"];

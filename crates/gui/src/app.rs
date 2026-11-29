@@ -1,22 +1,25 @@
 //! Central EmulatorApp Orchestrator (Pure View & Presentation Layer)
 //!
 //! Owns the UI state, themes, and views, delegating machine execution orchestration
-//! entirely to headless `debugger::DebuggerSession`.
-
-use serde::{Deserialize, Serialize};
+//! to the resident machine owner.
 
 use crate::app_host::AppHost;
-use crate::host_commands::{HistoryCommand, HostCommand};
+use crate::host_commands::HostCommand;
+pub use crate::host_commands::ViewMode;
+use crate::host_owner::MachineOwner;
 use crate::layout::left_dock::disassembly::DisasmEditState;
 use crate::layout::left_dock::registers::EditRegister;
-use crate::layout::main_viewport::amiga_screen::{ScreenScale, ScreenTexture};
 use crate::layout::right_dock::breakpoints_panel::BreakpointFormState;
 use crate::layout::right_dock::memory_search::MemorySearchState;
-use crate::theme::AppTheme;
+use crate::layout::{game::GameTexture, studio::StudioTexture};
+use crate::video_frame::VideoFrame;
 use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;
 use debugger::DebuggerSession;
 
 mod frame;
+mod preferences;
+use preferences::AppliedAppearance;
+pub use preferences::{UserPreferences, ViewAppearance};
 #[cfg(not(target_arch = "wasm32"))]
 mod screenshot;
 
@@ -38,7 +41,7 @@ pub enum LayoutTier {
 }
 
 impl LayoutTier {
-    fn from_width(width: f32) -> Self {
+    pub(crate) fn from_width(width: f32) -> Self {
         if width >= WIDE_LAYOUT_MIN_WIDTH {
             LayoutTier::FullHdWide
         } else if width >= DESKTOP_LAYOUT_MIN_WIDTH {
@@ -47,14 +50,6 @@ impl LayoutTier {
             LayoutTier::Compact
         }
     }
-}
-
-/// App display mode: Developer Studio vs Clean Standalone Game Mode
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum ViewMode {
-    #[default]
-    Developer,
-    ScreenOnly,
 }
 
 fn default_disasm_pane_width() -> f32 {
@@ -69,41 +64,15 @@ fn default_right_dock_bottom_height() -> f32 {
     260.0
 }
 
-/// Persistent high-level user preferences saved across desktop sessions
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UserPreferences {
-    pub theme: AppTheme,
-    pub view_mode: ViewMode,
-    pub screen_scale: ScreenScale,
-    pub show_microcode: bool,
-    pub temporal_capacity: usize,
-    pub disasm_pane_width: f32,
-    pub crt_pane_height: f32,
-    pub right_dock_bottom_height: f32,
-}
-
-impl Default for UserPreferences {
-    fn default() -> Self {
-        Self {
-            theme: AppTheme::Dark,
-            view_mode: ViewMode::Developer,
-            screen_scale: ScreenScale::default(),
-            show_microcode: true,
-            temporal_capacity: DEFAULT_TEMPORAL_CAPACITY,
-            disasm_pane_width: default_disasm_pane_width(),
-            crt_pane_height: default_crt_pane_height(),
-            right_dock_bottom_height: default_right_dock_bottom_height(),
-        }
-    }
-}
-
 /// Central Amiga 500 Emulator GUI Application (View Layer)
 #[derive(Debug)]
 pub struct EmulatorApp {
     /// GUI-owned command handle and retained inspection data.
     pub host: Box<AppHost>,
-    screen_texture: ScreenTexture,
-    pub(crate) inspection: Box<crate::inspection::Inspection>,
+    pub(crate) game_texture: GameTexture,
+    pub(crate) studio_texture: StudioTexture,
+    pub(crate) latest_video: Option<VideoFrame>,
+    pub(crate) inspection: Option<Box<crate::inspection::Inspection>>,
     pub player: Box<crate::player::PlayerState>,
     #[cfg(feature = "game-fps-benchmark")]
     pub(crate) game_fps: Option<Box<crate::game_fps::GameFps>>,
@@ -115,9 +84,11 @@ pub struct EmulatorApp {
     pub(crate) browser_file_task: Option<crate::file_actions::BrowserFileTask>,
 
     // UI Configuration & Themes
-    pub theme: AppTheme,
+    pub game_appearance: ViewAppearance,
+    pub studio_appearance: ViewAppearance,
     pub view_mode: ViewMode,
-    pub screen_scale: ScreenScale,
+    applied_appearance: Option<AppliedAppearance>,
+    startup_egui_theme: Option<egui::Theme>,
 
     // Interactive Edit states
     pub active_reg_edit: Option<(EditRegister, String)>,
@@ -163,16 +134,15 @@ impl Default for EmulatorApp {
             }
         };
 
-        let mut session = Box::new(DebuggerSession::new());
-        session
-            .machine
-            .rtc
-            .supply_host_utc(crate::host_clock::utc_now());
-        session.machine.rtc.load_battery(rtc::RtcBattery::default());
+        let mut machine = Box::new(machine_loop::A500Machine::new(config::A500Config::default()));
+        machine.rtc.supply_host_utc(crate::host_clock::utc_now());
+        machine.rtc.load_battery(rtc::RtcBattery::default());
         Self {
-            host: Box::new(AppHost::new(session)),
-            screen_texture: ScreenTexture::default(),
-            inspection: Box::default(),
+            host: Box::new(AppHost::new(MachineOwner::new(machine, view_mode))),
+            game_texture: GameTexture::default(),
+            studio_texture: StudioTexture::default(),
+            latest_video: None,
+            inspection: None,
             player: Default::default(),
             #[cfg(feature = "game-fps-benchmark")]
             game_fps: None,
@@ -182,9 +152,11 @@ impl Default for EmulatorApp {
             native_file_picker: crate::file_actions::NativeFilePicker::default(),
             #[cfg(target_arch = "wasm32")]
             browser_file_task: None,
-            theme: AppTheme::Dark,
+            game_appearance: ViewAppearance::default(),
+            studio_appearance: ViewAppearance::default(),
             view_mode,
-            screen_scale: ScreenScale::default(),
+            applied_appearance: None,
+            startup_egui_theme: None,
             active_reg_edit: None,
             active_disasm_edit: None,
             disasm_pane_width: default_disasm_pane_width(),
@@ -213,9 +185,17 @@ impl Default for EmulatorApp {
 
 impl EmulatorApp {
     pub fn with_session(session: Box<DebuggerSession>) -> Self {
-        Self {
-            host: Box::new(AppHost::new(session)),
-            ..Self::default()
+        let mut app = Self::default();
+        app.host = Box::new(AppHost::new(MachineOwner::from_debugger(
+            *session,
+            app.view_mode,
+        )));
+        app
+    }
+
+    pub(crate) fn invalidate_inspection(&mut self) {
+        if let Some(inspection) = &mut self.inspection {
+            inspection.ready = false;
         }
     }
 
@@ -257,6 +237,8 @@ impl EmulatorApp {
         {
             app.host.native_gamepads = true;
         }
+        app.game_appearance.zoom_factor = cc.egui_ctx.zoom_factor();
+        app.studio_appearance.zoom_factor = cc.egui_ctx.zoom_factor();
         if let Some(storage) = cc.storage {
             if let Some(battery) = eframe::get_value(storage, RTC_BATTERY_STORAGE_KEY) {
                 app.host.queue(HostCommand::LoadRtcBattery(battery));
@@ -267,7 +249,7 @@ impl EmulatorApp {
                     eframe::get_value(storage, crate::file_actions::HISTORY_STORAGE_KEY)
                         .unwrap_or_default();
             }
-            if let Some(prefs) = eframe::get_value::<UserPreferences>(storage, eframe::APP_KEY) {
+            if let Some(prefs) = UserPreferences::load(storage, cc.egui_ctx.zoom_factor()) {
                 app.apply_preferences(&prefs);
             }
         }
@@ -294,38 +276,10 @@ impl EmulatorApp {
             }
             app.reload_library_catalog();
         }
-        app.theme.apply(&cc.egui_ctx);
+        app.startup_egui_theme = Some(cc.egui_ctx.theme());
+        app.game_appearance.theme.apply(&cc.egui_ctx);
+        cc.egui_ctx.set_zoom_factor(app.game_appearance.zoom_factor);
         app.sync_session_title(&cc.egui_ctx);
         app
-    }
-
-    /// Exports current persistent user preferences
-    pub fn preferences(&self) -> UserPreferences {
-        UserPreferences {
-            theme: self.theme,
-            view_mode: self.view_mode,
-            screen_scale: self.screen_scale,
-            show_microcode: self.show_microcode,
-            temporal_capacity: self.temporal_capacity_selection,
-            disasm_pane_width: self.disasm_pane_width,
-            crt_pane_height: self.crt_pane_height,
-            right_dock_bottom_height: self.right_dock_bottom_height,
-        }
-    }
-
-    /// Applies loaded user preferences to active app state
-    pub fn apply_preferences(&mut self, prefs: &UserPreferences) {
-        self.theme = prefs.theme;
-        self.view_mode = prefs.view_mode;
-        self.screen_scale = prefs.screen_scale;
-        self.show_microcode = prefs.show_microcode;
-        self.temporal_capacity_selection = prefs.temporal_capacity;
-        self.disasm_pane_width = prefs.disasm_pane_width;
-        self.crt_pane_height = prefs.crt_pane_height;
-        self.right_dock_bottom_height = prefs.right_dock_bottom_height;
-        self.host
-            .queue(HostCommand::History(HistoryCommand::Capacity(
-                prefs.temporal_capacity,
-            )));
     }
 }

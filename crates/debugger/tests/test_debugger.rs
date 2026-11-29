@@ -208,10 +208,10 @@ fn test_debugger_session_controller() {
     use debugger::DebuggerSession;
 
     let mut session = DebuggerSession::new();
-    assert_eq!(session.instructions_executed, 0);
-    assert!(!session.is_running);
-    assert!(!session.temporal.is_recording());
-    session.temporal.set_recording(true); // Enable temporal for time-travel assertions
+    assert_eq!(session.studio.instructions_executed, 0);
+    assert!(!session.execution.running);
+    assert!(!session.studio.temporal.is_recording());
+    session.studio.temporal.set_recording(true); // Enable temporal for time-travel assertions
 
     // Load NOPs at $001000
     let code = [0x4E, 0x71, 0x4E, 0x71, 0x4E, 0x75]; // NOP, NOP, RTS
@@ -221,33 +221,33 @@ fn test_debugger_session_controller() {
     assert_eq!(session.machine.cpu.state.ir(), 0x4E71);
 
     // Step 1 instruction
-    session.step_instruction();
-    assert_eq!(session.instructions_executed, 1);
-    assert_eq!(session.temporal.len(), 1);
+    session.control().step_instruction();
+    assert_eq!(session.studio.instructions_executed, 1);
+    assert_eq!(session.studio.temporal.len(), 1);
 
     // Step CCK
-    let prev_cck = session.debugger.current_cck;
-    session.step_cck();
-    assert_eq!(session.debugger.current_cck, prev_cck + 1);
+    let prev_cck = session.studio.debugger.current_cck;
+    session.control().step_cck();
+    assert_eq!(session.studio.debugger.current_cck, prev_cck + 1);
 
     // Step backward (rewind)
-    session.step_backward();
-    assert_eq!(session.temporal.scrub_cursor, Some(0));
+    session.control().step_backward();
+    assert_eq!(session.studio.temporal.scrub_cursor, Some(0));
 
     // Step forward
-    session.step_forward();
-    assert_eq!(session.temporal.scrub_cursor, None); // Back to live head
+    session.control().step_forward();
+    assert_eq!(session.studio.temporal.scrub_cursor, None); // Back to live head
 
     // Toggle run and execute bounded slice
     session.toggle_run();
-    assert!(session.is_running);
-    let executed = session.run_frame_slice(10);
+    assert!(session.execution.running);
+    let executed = session.control().run_slice(10);
     assert!(executed > 0);
-    assert_eq!(session.instructions_executed, 1 + executed as u64);
+    assert_eq!(session.studio.instructions_executed, 1 + executed as u64);
 
     // Reset cold
     session.reset();
-    assert_eq!(session.instructions_executed, 0);
-    assert_eq!(session.temporal.len(), 0);
-    assert!(!session.is_running);
+    assert_eq!(session.studio.instructions_executed, 0);
+    assert_eq!(session.studio.temporal.len(), 0);
+    assert!(!session.execution.running);
 }

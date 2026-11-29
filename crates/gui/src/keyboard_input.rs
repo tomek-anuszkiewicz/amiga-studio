@@ -26,6 +26,7 @@ pub enum KeyCommand {
     HistoryBack,
     StepCck,
     StepField,
+    StepLine,
     Microcode,
     Recording,
     SaveState,

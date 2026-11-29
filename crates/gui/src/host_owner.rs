@@ -1,22 +1,25 @@
 //! Complete machine ownership and host pacing, without thread or browser handles.
 
 use crate::host_commands::{
-    HistoryCommand, HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue,
-    InputObservation, RestoreMedia, MAX_INSPECTION_BYTES,
+    HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue, InputObservation,
+    RestoreMedia, ViewMode,
 };
 use crate::host_video::{FrameInfo, InterlacedPair, VideoExchange, VideoExchangeError};
-use crate::layout::left_dock::registers::EditRegister;
 use crate::playback::Playback;
 use config::FLOPPY_DRIVE_COUNT;
-use debugger::{A500State, DebuggerSession, MediaSources, SaveAssociation, SaveState, SavedDrive};
+use debugger::studio::Studio;
+use debugger::DebuggerSession;
+use machine_loop::{execution::Execution, paula::audio::StereoSample, A500Machine, A500State};
+use save_state::{launch, ManualProgress, MediaSources, SaveAssociation, SaveState, SavedDrive};
 
 mod disks;
+mod views;
 use disks::PlayerDisks;
 use std::time::Duration;
 
 #[derive(Debug)]
 struct ManualQuickSave {
-    progress: debugger::ManualProgress,
+    progress: ManualProgress,
     association: SaveAssociation,
     read_only: [bool; FLOPPY_DRIVE_COUNT],
 }
@@ -52,7 +55,13 @@ enum FileLoad {
 
 #[derive(Debug)]
 pub struct MachineOwner {
-    session: Box<DebuggerSession>,
+    machine: Box<A500Machine>,
+    execution: Execution,
+    sources: MediaSources,
+    studio: Option<Box<Studio>>,
+    view: ViewMode,
+    view_epoch: u64,
+    switch_pending: bool,
     playback: Playback,
     generation: u64,
     publication: u64,
@@ -62,36 +71,103 @@ pub struct MachineOwner {
     video_layout: (u64, u64),
     shutdown: bool,
     revision: u64,
-    association: debugger::SaveAssociation,
+    association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
     disks: PlayerDisks,
 }
 
 impl MachineOwner {
     pub fn video_storage_len(&self) -> usize {
-        self.session.machine.denise.frame_builder.storage_len()
+        self.machine.denise.frame_builder.storage_len()
     }
 
-    pub fn new(mut session: Box<DebuggerSession>) -> Self {
+    pub fn new(mut machine: Box<A500Machine>, view: ViewMode) -> Self {
         let generation = 1;
-        let disks = PlayerDisks::new(&session);
-        session.machine.floppy.enable_floppy_recording_observer();
-        let inspect = !session.is_running;
-        let video_layout = (generation, session.machine.denise.frame_builder.layout);
+        let disks = PlayerDisks::new(&machine);
+        machine.floppy.enable_floppy_recording_observer();
+        let video_layout = (generation, machine.denise.frame_builder.layout);
         Self {
-            session,
+            machine,
+            execution: Execution::default(),
+            sources: MediaSources::default(),
+            studio: None,
+            view,
+            view_epoch: 0,
+            switch_pending: false,
             playback: Playback::default(),
             generation,
             publication: 0,
-            pending_image: inspect,
-            present_image: inspect,
+            pending_image: true,
+            present_image: true,
             video_layout,
             pair: InterlacedPair::default(),
             shutdown: false,
             revision: 0,
-            association: debugger::SaveAssociation::default(),
+            association: SaveAssociation::default(),
             manual_quicksave: None,
             disks,
+        }
+    }
+
+    /// Adopt a configured headless fixture or inspector session without restoring its state.
+    pub fn from_debugger(session: DebuggerSession, view: ViewMode) -> Self {
+        let mut owner = Self::new(Box::new(session.machine), view);
+        owner.execution = session.execution;
+        owner.sources = session.sources;
+        owner.studio = Some(Box::new(session.studio));
+        if view == ViewMode::ScreenOnly {
+            owner.studio_control().detach();
+        }
+        owner.pending_image = !owner.execution.running;
+        owner.present_image = owner.pending_image;
+        owner
+    }
+
+    fn gameplay_enabled(&self) -> bool {
+        self.continuous_run()
+            && !self.execution.pause_at_field
+            && !self.switch_pending
+            && !self.shutdown
+            && !self.machine.cpu.state.is_halted()
+    }
+
+    fn continuous_run(&self) -> bool {
+        self.execution.running
+            && (self.view == ViewMode::ScreenOnly
+                || !self.studio.as_deref().is_some_and(Studio::stepping))
+    }
+
+    pub fn read_audio_samples(&mut self, destination: &mut [StereoSample]) -> usize {
+        if self.gameplay_enabled() {
+            self.machine.read_audio_samples(destination)
+        } else {
+            0
+        }
+    }
+
+    fn release_gameplay(&mut self) {
+        self.playback.collected_input.clear();
+        self.playback.input.release(&mut self.machine);
+    }
+
+    fn reset(&mut self, cold: bool) {
+        if cold {
+            self.machine.reset();
+        } else {
+            self.machine.reset_warm();
+        }
+        self.reset_tracking(cold);
+    }
+
+    fn reset_tracking(&mut self, cold: bool) {
+        self.execution.reset_tracking(cold);
+        if let Some(studio) = &mut self.studio {
+            studio
+                .control(&mut self.machine, &mut self.execution)
+                .reset_tracking(cold);
+        }
+        if self.switch_pending {
+            self.attach_studio();
         }
     }
 
@@ -99,34 +175,31 @@ impl MachineOwner {
         HostStatus {
             revision: self.revision,
             generation: self.generation,
-            cck: self.session.machine.cck,
+            view: self.view,
+            view_epoch: self.view_epoch,
+            switch_pending: self.switch_pending,
+            cck: self.machine.cck,
             input_deliveries: self.playback.input_deliveries,
             last_input_cck: self.playback.last_input_cck,
-            input_poll_seconds: f64::from(self.session.machine.agnus.field_ccks())
-                / f64::from(
-                    self.session
-                        .machine
-                        .config
-                        .video_standard()
-                        .color_clock_hz(),
-                )
+            input_poll_seconds: f64::from(self.machine.agnus.field_ccks())
+                / f64::from(self.machine.config.video_standard().color_clock_hz())
                 / f64::from(crate::host_input::DELIVERIES_PER_FIELD),
-            field_number: self.session.machine.denise.frame_builder.frame_number,
+            field_number: self.machine.denise.frame_builder.frame_number,
             publication: self.publication,
-            running: self.session.is_running,
-            continuous_run: self.session.continuous_run(),
-            pause_pending: self.session.pause_pending(),
+            running: self.execution.running,
+            continuous_run: self.continuous_run(),
+            pause_pending: self.execution.running && self.execution.pause_at_field,
             speed: self.playback.speed(),
             fps: self.playback.fps(),
-            battery: self.session.machine.rtc.battery_data(),
-            rtc_time: self.session.machine.rtc.time(),
+            battery: self.machine.rtc.battery_data(),
+            rtc_time: self.machine.rtc.time(),
             shutdown: self.shutdown,
-            halted: self.session.machine.cpu.state.is_halted(),
-            stopped: self.session.machine.cpu.state.is_stopped(),
-            ports: debugger::launch::port_kinds(&self.session),
-            drive_reset_sequence: self.session.machine.disk_activity_generation,
+            halted: self.machine.cpu.state.is_halted(),
+            stopped: self.machine.cpu.state.is_stopped(),
+            ports: launch::port_kinds(&self.machine.game_ports),
+            drive_reset_sequence: self.machine.disk_activity_generation,
             drives: std::array::from_fn(|index| {
-                let drive = &self.session.machine.floppy.drives[index];
+                let drive = &self.machine.floppy.drives[index];
                 crate::host_commands::DriveStatus {
                     connected: drive.connected,
                     inserted: drive.disk_inserted,
@@ -134,7 +207,7 @@ impl MachineOwner {
                     write_access: self.disks.write_access(index),
                     write_conflict: self.disks.write_conflict(index),
                     write_failed: self.disks.error(index).is_some(),
-                    activity_sequence: self.session.machine.paula.disk_activity.sequences[index],
+                    activity_sequence: self.machine.paula.disk_activity.sequences[index],
                     sustained_activity: drive.connected && drive.selected && drive.motor_on,
                 }
             }),
@@ -144,28 +217,33 @@ impl MachineOwner {
 
     pub fn execute(&mut self, request: HostRequest) -> HostReply {
         let observing = matches!(&request.command, HostCommand::Observe(_));
-        if !matches!(
-            &request.command,
-            HostCommand::SupplyUtc(_)
-                | HostCommand::Inspect
-                | HostCommand::ReadCpu
-                | HostCommand::ReadMemory { .. }
-                | HostCommand::SaveSnapshot
-                | HostCommand::Observe(_)
-        ) {
-            self.revision = self.revision.wrapping_add(1);
-        }
         let value = if request.generation != self.generation {
             Err("Command belongs to an obsolete runtime generation".into())
+        } else if request.command.studio_only()
+            && (self.view != ViewMode::Developer
+                || self.switch_pending
+                || request.view_epoch != self.view_epoch)
+        {
+            Err("Studio command belongs to an inactive view".into())
         } else if let HostCommand::Observe(observation) = request.command {
             self.observe(observation)
         } else {
+            if !matches!(
+                &request.command,
+                HostCommand::SupplyUtc(_)
+                    | HostCommand::Inspect
+                    | HostCommand::ReadCpu
+                    | HostCommand::ReadMemory { .. }
+                    | HostCommand::SaveSnapshot
+            ) {
+                self.revision = self.revision.wrapping_add(1);
+            }
             self.check_disk_barrier(&request.command)
                 .and_then(|()| self.apply(request.command))
         };
         self.collect_disk_writes();
         self.service_disk_writes();
-        if !observing && !self.session.is_running {
+        if !observing && !self.execution.running {
             self.playback.reset_timing();
         }
         HostReply {
@@ -176,7 +254,7 @@ impl MachineOwner {
     }
 
     fn observe(&self, observation: HostObservation) -> Result<HostValue, String> {
-        let machine = &self.session.machine;
+        let machine = &self.machine;
         match observation {
             #[cfg(not(target_arch = "wasm32"))]
             HostObservation::MachineState => {
@@ -238,7 +316,7 @@ impl MachineOwner {
     }
 
     pub fn collect_input(&mut self, event: crate::host_input::HostInputEvent) {
-        if self.session.is_running && !self.session.pause_pending() {
+        if self.gameplay_enabled() {
             if let crate::host_input::HostInputEvent::ReleaseMouse { port } = event {
                 self.playback.input.pending.discard_mouse(port);
             }
@@ -247,18 +325,17 @@ impl MachineOwner {
     }
 
     fn new_generation(&mut self) {
-        self.playback.collected_input.clear();
-        self.playback.input.release(&mut self.session);
+        self.release_gameplay();
         self.generation = self.generation.wrapping_add(1);
         self.pair = InterlacedPair::default();
-        self.pending_image = !self.session.is_running;
+        self.pending_image = !self.execution.running;
         self.present_image = self.pending_image;
         self.playback.reset_timing();
     }
 
-    fn finish_user_load(&mut self, ports: [debugger::launch::DeviceKind; 2]) {
+    fn finish_user_load(&mut self, ports: [launch::DeviceKind; 2]) {
         self.new_generation();
-        debugger::launch::reconcile_ports(&mut self.session, ports);
+        launch::reconcile_ports(&mut self.machine, ports);
     }
 
     fn file_save_for_restore(
@@ -310,10 +387,7 @@ impl MachineOwner {
         let state = match saved {
             PlayerProgress::File(saved) => {
                 if !saved.synthetic_rom() {
-                    let mut roms = candidates
-                        .roms
-                        .iter()
-                        .chain(&self.session.file_sources().rom);
+                    let mut roms = candidates.roms.iter().chain(&self.sources.rom);
                     sources.rom = roms
                         .clone()
                         .find(|image| saved.rom_matches(&image.bytes))
@@ -340,12 +414,17 @@ impl MachineOwner {
     fn install_player_restore(
         &mut self,
         restore: PreparedRestore,
-        ports: [debugger::launch::DeviceKind; 2],
+        ports: [launch::DeviceKind; 2],
         resume: bool,
         keep_sources: bool,
     ) -> HostValue {
-        self.session
-            .load_player_state(restore.state, restore.sources);
+        self.machine.load_owned_state(*restore.state);
+        self.sources = restore.sources;
+        self.execution.clear_floppy_recordings();
+        self.reset_tracking(false);
+        if self.view == ViewMode::Developer {
+            self.studio_control().synchronize_inspection();
+        }
         self.association = restore.association;
         self.disks.read_only = restore.read_only;
         self.disks.managed = [true; FLOPPY_DRIVE_COUNT];
@@ -356,7 +435,7 @@ impl MachineOwner {
         }
         self.finish_user_load(ports);
         if resume {
-            self.session.toggle_run();
+            self.run();
         }
         HostValue::PlayerRestored(self.association.clone())
     }
@@ -366,7 +445,7 @@ impl MachineOwner {
         json: &str,
         media: RestoreMedia,
         game_id: Option<&str>,
-        ports: [debugger::launch::DeviceKind; 2],
+        ports: [launch::DeviceKind; 2],
         resume: bool,
         kind: FileLoad,
     ) -> Result<HostValue, String> {
@@ -382,53 +461,38 @@ impl MachineOwner {
 
     fn apply(&mut self, command: HostCommand) -> Result<HostValue, String> {
         match command {
-            HostCommand::Run => {
-                if !self.session.is_running {
-                    self.session.toggle_run();
-                }
-            }
-            HostCommand::Pause => {
-                self.playback.collected_input.clear();
-                self.playback.input.release(&mut self.session);
-                let running = self.session.is_running;
-                self.session.request_pause();
-                if running && !self.session.is_running {
-                    self.pending_image = true;
-                    self.present_image = true;
-                }
-            }
+            HostCommand::Run => self.run(),
+            HostCommand::Pause => self.pause(),
             HostCommand::Slower => self.playback.slower(),
             HostCommand::Faster => self.playback.faster(),
-            HostCommand::SetDebuggerEnabled(enabled) => self.session.set_debugger_enabled(enabled),
+            HostCommand::SwitchView(view) => self.switch_view(view)?,
             HostCommand::Reset => {
-                self.session.reset();
+                self.reset(true);
                 self.new_generation();
             }
             HostCommand::ResetWarm => {
-                self.session.reset_warm();
+                self.reset(false);
                 self.new_generation();
             }
             HostCommand::ResetPlayer(startup) => {
                 if let Some(startup) = startup {
                     self.restore_startup_disks(startup)?;
                 }
-                self.session.reset();
+                self.reset(true);
                 self.new_generation();
-                self.session.toggle_run();
+                self.run();
                 return Ok(HostValue::PlayerReset(self.association.mounted.clone()));
             }
-            HostCommand::SupplyUtc(utc) => self.session.machine.rtc.supply_host_utc(utc),
-            HostCommand::LoadRtcBattery(battery) => self.session.machine.rtc.load_battery(battery),
+            HostCommand::SupplyUtc(utc) => self.machine.rtc.supply_host_utc(utc),
+            HostCommand::LoadRtcBattery(battery) => self.machine.rtc.load_battery(battery),
             HostCommand::Shutdown => {
-                self.session.is_running = false;
+                self.execution.stop();
+                self.release_gameplay();
                 self.shutdown = true;
             }
             HostCommand::SaveSnapshot => {
-                let mut saved = debugger::SaveState::capture(
-                    &self.session.machine,
-                    self.session.file_sources(),
-                )
-                .map_err(|error| error.to_string())?;
+                let mut saved = save_state::SaveState::capture(&self.machine, &self.sources)
+                    .map_err(|error| error.to_string())?;
                 saved.header.timestamp = crate::host_clock::utc_now().max(0) as u64;
                 saved.header.association = self.association.clone();
                 saved.header.read_only = self.disks.read_only;
@@ -476,9 +540,7 @@ impl MachineOwner {
             }
             HostCommand::QuickSave => {
                 self.manual_quicksave = Some(ManualQuickSave {
-                    progress: self
-                        .session
-                        .capture_manual_progress()
+                    progress: ManualProgress::capture(&self.machine, &self.sources)
                         .map_err(|error| error.to_string())?,
                     association: self.association.clone(),
                     read_only: self.disks.read_only,
@@ -512,11 +574,11 @@ impl MachineOwner {
                     }
                 }
                 let mut replacement = setup.prepare_with_disk_names(&display_names)?;
-                replacement.name_file_sources(rom_name, disk_names);
+                replacement.sources.name_images(rom_name, disk_names);
                 replacement
                     .machine
                     .floppy
-                    .reuse_floppy_recording_observer(&mut self.session.machine.floppy);
+                    .reuse_floppy_recording_observer(&mut self.machine.floppy);
                 replacement
                     .machine
                     .rtc
@@ -524,10 +586,12 @@ impl MachineOwner {
                 replacement
                     .machine
                     .rtc
-                    .load_battery(self.session.machine.rtc.battery_data());
-                replacement.set_debugger_enabled(false);
-                replacement.toggle_run();
-                self.session = replacement;
+                    .load_battery(self.machine.rtc.battery_data());
+                self.machine = replacement.machine;
+                self.sources = replacement.sources;
+                self.execution = Execution::default();
+                self.studio = None;
+                self.run();
                 self.association = association;
                 self.manual_quicksave = None;
                 self.new_generation();
@@ -554,140 +618,55 @@ impl MachineOwner {
             } => {
                 self.relocate_library_disks(&game_id, &disk_files)?;
             }
+            HostCommand::ReconfigurePorts(ports) => {
+                if self.execution.running {
+                    return Err("Pause execution before changing the ports".into());
+                }
+                self.new_generation();
+                launch::reconcile_ports(&mut self.machine, ports);
+            }
             paused => {
-                if self.session.is_running {
+                if self.execution.running {
                     return Err("Pause execution before inspecting or editing the machine".into());
                 }
-                return self.apply_paused(paused);
+                return self.apply_studio(paused);
             }
         }
-        Ok(HostValue::Done)
-    }
-
-    fn apply_paused(&mut self, command: HostCommand) -> Result<HostValue, String> {
-        match command {
-            HostCommand::ReconfigurePorts(ports) => {
-                self.new_generation();
-                debugger::launch::reconcile_ports(&mut self.session, ports);
-            }
-            HostCommand::Inspect => {
-                return Ok(HostValue::Inspection(Box::new(
-                    crate::host_inspection::HostInspection::capture(&self.session),
-                )));
-            }
-            HostCommand::History(command) => {
-                if !matches!(
-                    command,
-                    HistoryCommand::ToggleRecording | HistoryCommand::Capacity(_)
-                ) {
-                    self.pair = InterlacedPair::default();
-                }
-                match command {
-                    HistoryCommand::Backward => self.session.step_backward(),
-                    HistoryCommand::Forward => self.session.step_forward(),
-                    HistoryCommand::BackwardField => self.session.step_backward_frame(),
-                    HistoryCommand::ForwardField => self.session.step_forward_frame(),
-                    HistoryCommand::Live => self.session.jump_to_live_head(),
-                    HistoryCommand::Index(index) => self.session.scrub_to_frame(index),
-                    HistoryCommand::Cck(cck) => self.session.jump_to_cck(cck),
-                    HistoryCommand::ToggleRecording => {
-                        self.session.temporal.toggle_recording();
-                    }
-                    HistoryCommand::Capacity(capacity) => {
-                        self.session.temporal.set_capacity(capacity)
-                    }
-                }
-            }
-            HostCommand::ClearTrace => self.session.debugger.trace.clear(),
-            HostCommand::SetBreakpoints(breakpoints) => {
-                self.session.debugger.breakpoints = breakpoints
-            }
-            HostCommand::SetMemoryBase(base) => self.session.capture_memory_snapshot(base),
-            HostCommand::ToggleStatusFlag(mask) => {
-                let state = &mut self.session.machine.cpu.state;
-                state.set_sr(state.sr() ^ mask);
-            }
-            HostCommand::StepInstruction => self.session.step_instruction(),
-            HostCommand::StepCck => self.session.step_cck(),
-            HostCommand::StepField => {
-                self.session.step_frame();
-                return Ok(HostValue::Done);
-            }
-            HostCommand::ReadCpu => {
-                return Ok(HostValue::Cpu(Box::new(
-                    self.session.machine.cpu.state.clone(),
-                )))
-            }
-            HostCommand::ReadMemory { address, length } => {
-                if length > MAX_INSPECTION_BYTES {
-                    return Err("Memory inspection range is too large".into());
-                }
-                let bytes = (0..length)
-                    .map(|offset| {
-                        self.session.machine.physical_memory.read_byte_debug(
-                            address.wrapping_add(offset as u32)
-                                & physical_memory::MASK_PHYSICAL_ADDRESS,
-                        )
-                    })
-                    .collect();
-                return Ok(HostValue::Memory { address, bytes });
-            }
-            HostCommand::WriteMemory {
-                address,
-                bytes,
-                restart_instruction,
-            } => {
-                for (offset, byte) in bytes.into_iter().enumerate() {
-                    self.session.machine.physical_memory.write_byte_debug(
-                        address.wrapping_add(offset as u32)
-                            & physical_memory::MASK_PHYSICAL_ADDRESS,
-                        byte,
-                    );
-                }
-                if restart_instruction {
-                    self.session.invalidate_instruction_tracking();
-                }
-            }
-            HostCommand::SetRegister { register, value } => {
-                let machine = &mut self.session.machine;
-                match register {
-                    EditRegister::D(index) | EditRegister::A(index)
-                        if index >= cpu::state::REGISTER_COUNT =>
-                    {
-                        return Err("Invalid CPU register index".into());
-                    }
-                    EditRegister::D(index) => machine.cpu.state.set_d_long(index, value),
-                    EditRegister::A(index) => machine.cpu.state.set_a_long(index, value),
-                    EditRegister::SR => machine.cpu.state.set_sr(value as u16),
-                    EditRegister::USP => machine.cpu.state.set_usp(value),
-                    EditRegister::SSP => machine.cpu.state.set_ssp(value),
-                    EditRegister::PC => {
-                        machine.cpu.set_pc_and_prime_prefetch(
-                            value & physical_memory::MASK_PHYSICAL_ADDRESS,
-                            &mut machine.physical_memory,
-                        );
-                        self.session.invalidate_instruction_tracking();
-                    }
-                }
-            }
-            _ => return Err("Invalid paused machine command".into()),
-        }
-        self.pending_image = true;
-        self.present_image = true;
         Ok(HostValue::Done)
     }
 
     /// Runs due bounded work, preserving Playback's selected-image batch policy.
     pub fn advance(&mut self, now: f64, elapsed: impl Fn() -> f64) {
         self.service_disk_writes();
-        if self.session.is_running
+        if self.execution.running
             && !self.pending_image
             && !self.shutdown
             && !self.disks.waiting_for_write()
         {
-            let previous_field = self.session.machine.denise.frame_builder.frame_number;
-            self.present_image |= self.playback.advance(now, &mut self.session, elapsed);
-            let frame = &self.session.machine.denise.frame_builder;
+            let previous_field = self.machine.denise.frame_builder.frame_number;
+            let slice = match self.view {
+                ViewMode::ScreenOnly => self.playback.advance(
+                    now,
+                    &mut self.machine,
+                    &mut self.execution,
+                    elapsed,
+                    Execution::run_slice,
+                ),
+                ViewMode::Developer => {
+                    let studio = self.studio.get_or_insert_with(Box::default);
+                    self.playback.advance(
+                        now,
+                        &mut self.machine,
+                        &mut self.execution,
+                        elapsed,
+                        |execution, machine, budget| {
+                            studio.control(machine, execution).run_slice(budget)
+                        },
+                    )
+                }
+            };
+            self.present_image |= slice;
+            let frame = &self.machine.denise.frame_builder;
             if frame.frame_number != previous_field {
                 if let Some(field) = frame.completed_field {
                     let compatible = field.layout == frame.layout && field.uniform;
@@ -700,18 +679,23 @@ impl MachineOwner {
                     };
                 }
             }
-            if !self.session.is_running {
+            if !self.execution.running {
                 self.pending_image = true;
                 self.present_image = true;
             }
             self.collect_disk_writes();
             self.service_disk_writes();
             if self.playback.reset_seen {
+                if self.switch_pending {
+                    self.execution.stop();
+                }
                 self.new_generation();
             }
-            if !self.session.is_running {
-                self.playback.collected_input.clear();
-                self.playback.input.release(&mut self.session);
+            if !self.execution.running {
+                self.release_gameplay();
+                if self.switch_pending {
+                    self.attach_studio();
+                }
             }
             self.revision = self.revision.wrapping_add(1);
         }
@@ -720,8 +704,8 @@ impl MachineOwner {
     /// Captures the finished raster before the next slice can draw over it.
     /// Only scheduled pictures and explicit stopped inspections reach the GUI.
     pub fn publish(&mut self, exchange: &VideoExchange) -> Result<bool, VideoExchangeError> {
-        let complete = self.session.at_frame_boundary();
-        let frame = &mut self.session.machine.denise.frame_builder;
+        let complete = self.machine.denise.frame_cursor.field_finished;
+        let frame = &mut self.machine.denise.frame_builder;
         let layout = (self.generation, frame.layout);
         if self.video_layout != layout {
             if !exchange.try_invalidate()? {
@@ -737,7 +721,7 @@ impl MachineOwner {
                 row_stride: frame.row_stride(),
                 field_number: frame.frame_number,
                 publication: 0,
-                cck: self.session.machine.cck,
+                cck: self.machine.cck,
                 generation: self.generation,
                 interlaced: finished.map_or(frame.interlaced, |field| field.interlaced),
                 field_odd: finished.map_or(frame.field_odd, |field| field.odd),
@@ -770,12 +754,12 @@ impl MachineOwner {
         if self.pending_image || self.present_image {
             return Some(Duration::ZERO);
         }
-        if !self.session.is_running || self.shutdown || self.disks.waiting_for_write() {
+        if !self.execution.running || self.shutdown || self.disks.waiting_for_write() {
             None
         } else {
             Some(
                 self.playback
-                    .worker_delay(now, self.session.machine.config.video_standard()),
+                    .worker_delay(now, self.machine.config.video_standard()),
             )
         }
     }

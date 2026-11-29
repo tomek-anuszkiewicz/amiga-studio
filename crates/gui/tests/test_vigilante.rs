@@ -10,10 +10,8 @@ use config::{
     },
     A500Config, VideoStandard,
 };
-use debugger::{
-    launch::{DeviceKind, MachineSetup},
-    DebuggerSession,
-};
+use debugger::DebuggerSession;
+use save_state::launch::{DeviceKind, MachineSetup};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

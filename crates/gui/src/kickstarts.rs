@@ -62,8 +62,8 @@ impl Entry {
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn source_image(&self) -> debugger::SourceImage {
-        debugger::SourceImage {
+    pub(crate) fn source_image(&self) -> save_state::SourceImage {
+        save_state::SourceImage {
             name: Some(self.filename.clone()),
             bytes: self.bytes.clone(),
         }

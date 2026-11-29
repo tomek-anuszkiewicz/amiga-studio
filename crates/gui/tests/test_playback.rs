@@ -3,10 +3,11 @@
 mod common;
 use common::TestContext as _;
 use config::{A500Config, VideoStandard};
+use debugger::DebuggerSession;
 use egui::{Context, RawInput};
 use egui_kittest::{kittest::Queryable, Harness};
 use gui::host_commands::HostCommand;
-use gui::{DebuggerSession, EmulatorApp, ViewMode};
+use gui::{EmulatorApp, ViewMode};
 use std::time::{Duration, Instant};
 
 fn app(standard: VideoStandard) -> EmulatorApp {
@@ -15,7 +16,7 @@ fn app(standard: VideoStandard) -> EmulatorApp {
     )));
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
-    app.view_mode = ViewMode::ScreenOnly;
+    app.set_view_mode(ViewMode::ScreenOnly);
     app
 }
 
@@ -26,7 +27,7 @@ fn debugger_run_keeps_video_updates_and_pause_control_while_cpu_status_is_stoppe
         .load_binary(0x1000, &[0x4e, 0x72, 0x27, 0x00], true)
         .unwrap();
     let mut app = EmulatorApp::with_session(session);
-    app.view_mode = ViewMode::Developer;
+    app.set_view_mode(ViewMode::Developer);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 720.0))
         .renderer(common::TextureUploads)
@@ -85,7 +86,7 @@ fn debugger_run_keeps_video_updates_and_pause_control_while_cpu_status_is_stoppe
 #[test]
 fn frame_shortcut_and_toolbar_controls_are_operable() {
     let mut app = app(VideoStandard::Pal);
-    app.view_mode = ViewMode::Developer;
+    app.set_view_mode(ViewMode::Developer);
     let ctx = Context::default();
     common::settle(&mut app, &ctx);
     // Publish the idle debugger keyboard policy before the window events.

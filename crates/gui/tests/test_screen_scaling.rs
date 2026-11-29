@@ -2,16 +2,23 @@
 
 mod common;
 use common::TestContext as _;
-use gui::host_video;
-#[path = "../src/layout/main_viewport/amiga_screen.rs"]
+use gui::{host_commands, host_video};
+#[path = "../src/video_frame.rs"]
 #[allow(dead_code)]
-pub mod amiga_screen;
+mod video_frame;
 use egui::{pos2, vec2, Color32, Context, ImageData, RawInput, Rect, TextureOptions, ViewportId};
 use egui_kittest::{
     kittest::{by, Queryable},
     Harness,
 };
 use gui::{EmulatorApp, ScreenScale, ViewMode};
+
+fn appearance(app: &mut EmulatorApp, view: ViewMode) -> &mut gui::ViewAppearance {
+    match view {
+        ViewMode::ScreenOnly => &mut app.game_appearance,
+        ViewMode::Developer => &mut app.studio_appearance,
+    }
+}
 
 #[test]
 fn conversion_respects_visible_rows_and_argb_alpha() {
@@ -31,7 +38,7 @@ fn conversion_respects_visible_rows_and_argb_alpha() {
         0xff123456, 0x80102030, 0x00112233, 0xff00ff00, 0xff00ff00, 0xffabcdef, 0xffffffff,
         0xff000000, 0xffff0000, 0xffff0000,
     ];
-    let image = amiga_screen::ScreenTexture::convert(info, &raw);
+    let image = video_frame::convert_frame(info, &raw);
     assert_eq!(image.size, [3, 2]);
     assert_eq!(
         image.pixels,
@@ -83,7 +90,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
         for (dpi, zoom) in [(1.0, 1.0), (1.5, 1.25)] {
             let ctx = Context::default();
             let mut app = EmulatorApp::default();
-            app.view_mode = view;
+            app.set_view_mode(view);
             let initial = render(&mut app, &ctx, width, dpi);
             let info = app.host.presented.unwrap();
             let mut captured = common::ScreenCapture::new([info.width, info.height]);
@@ -96,7 +103,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                 (ScreenScale::Two, 2.0),
                 (ScreenScale::Four, 4.0),
             ] {
-                app.screen_scale = scale;
+                appearance(&mut app, view).screen_scale = scale;
                 captured.apply(&render(&mut app, &ctx, width, dpi));
                 let output = render(&mut app, &ctx, width, dpi);
                 captured.apply(&output);
@@ -132,7 +139,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                 }
                 assert_eq!(app.host.status.cck, 0);
             }
-            app.screen_scale = ScreenScale::Fit;
+            appearance(&mut app, view).screen_scale = ScreenScale::Fit;
             let output = render(&mut app, &ctx, width, dpi);
             captured.apply(&output);
             let id = captured.id.as_ref().unwrap();
@@ -163,7 +170,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
 fn selector_changes_image_scale_without_changing_machine_or_interface_zoom() {
     for view in [ViewMode::ScreenOnly, ViewMode::Developer] {
         let mut app = EmulatorApp::default();
-        app.view_mode = view;
+        app.set_view_mode(view);
         let mut harness = Harness::builder()
             .with_size(vec2(1280.0, 900.0))
             .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
@@ -186,7 +193,7 @@ fn selector_changes_image_scale_without_changing_machine_or_interface_zoom() {
             harness.get_by_label(label).click_accesskit();
             common::settle_harness(&mut harness);
             assert!(!egui::Popup::is_any_open(&harness.ctx));
-            assert_eq!(harness.state().screen_scale, expected);
+            assert_eq!(appearance(harness.state_mut(), view).screen_scale, expected);
             assert_eq!(harness.state().host.status.cck, 0);
             assert_eq!(harness.ctx.zoom_factor(), 1.0);
         }
@@ -194,9 +201,36 @@ fn selector_changes_image_scale_without_changing_machine_or_interface_zoom() {
 }
 
 #[test]
-fn switching_filters_keeps_the_published_image_until_the_next_field() {
+fn game_filter_changes_keep_the_published_image_until_the_next_field() {
+    #[path = "../src/layout/game/screen.rs"]
+    #[allow(dead_code)]
+    mod screen;
+
+    let mut texture = screen::GameTexture::default();
+    check_filter_changes(|ctx, frame, scale| {
+        texture.set_scale(scale);
+        texture.present(ctx, frame);
+    });
+}
+
+#[test]
+fn studio_filter_changes_keep_the_published_image_until_the_next_field() {
+    #[path = "../src/layout/studio/screen.rs"]
+    #[allow(dead_code)]
+    mod screen;
+
+    let mut texture = screen::StudioTexture::default();
+    check_filter_changes(|ctx, frame, scale| {
+        texture.set_scale(scale);
+        texture.present(ctx, frame);
+    });
+}
+
+fn check_filter_changes(
+    mut present: impl FnMut(&Context, &video_frame::VideoFrame, video_frame::ScreenScale),
+) {
     let ctx = Context::default();
-    let mut session = gui::DebuggerSession::new();
+    let mut session = debugger::DebuggerSession::new();
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let frame = &session.machine.denise.frame_builder;
     let info = host_video::FrameInfo {
@@ -211,15 +245,12 @@ fn switching_filters_keeps_the_published_image_until_the_next_field() {
         field_odd: frame.field_odd,
         complete: false,
     };
-    let mut texture = amiga_screen::ScreenTexture::default();
-    let mut image = Some(amiga_screen::ScreenTexture::convert(
+    let frame = video_frame::VideoFrame {
         info,
-        &frame.frame_buffer(),
-    ));
+        image: video_frame::convert_frame(info, &frame.frame_buffer()).into(),
+    };
     let published = ctx.run_test_ui(RawInput::default(), |ui| {
-        if let Some(image) = image.take() {
-            texture.update(ui.ctx(), image);
-        }
+        present(ui.ctx(), &frame, video_frame::ScreenScale::Fit);
     });
     let (id, delta) = common::texture_updates(&published.textures_delta)
         .find(|(_, delta)| delta.image.width() == 720)
@@ -234,10 +265,10 @@ fn switching_filters_keeps_the_published_image_until_the_next_field() {
     session.machine.denise.frame_builder.frame_buffer_mut()[0] = 0xffff0000;
 
     for (scale, expected) in [
-        (amiga_screen::ScreenScale::Two, TextureOptions::NEAREST),
-        (amiga_screen::ScreenScale::Fit, TextureOptions::LINEAR),
+        (video_frame::ScreenScale::Two, TextureOptions::NEAREST),
+        (video_frame::ScreenScale::Fit, TextureOptions::LINEAR),
     ] {
-        let output = ctx.run_test_ui(RawInput::default(), |_| texture.set_scale(scale));
+        let output = ctx.run_test_ui(RawInput::default(), |ui| present(ui.ctx(), &frame, scale));
         let updates: Vec<_> = common::texture_updates(&output.textures_delta)
             .filter(|(texture, _)| *texture == id)
             .collect();
@@ -255,4 +286,125 @@ fn switching_filters_keeps_the_published_image_until_the_next_field() {
             0xffff0000
         );
     }
+}
+
+#[test]
+fn switches_replay_the_current_image_only_into_the_incoming_texture() {
+    use gui::host_commands::HostCommand;
+
+    let ctx = Context::default();
+    let mut session = Box::new(debugger::DebuggerSession::new());
+    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
+    let initial = Color32::from_rgb(0x19, 0x46, 0xa1);
+    session
+        .machine
+        .denise
+        .frame_builder
+        .frame_buffer_mut()
+        .fill(0xff1946a1);
+    let mut app = EmulatorApp::with_session(session);
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let output = common::wait(&mut app, &ctx, |app| app.host.presented.is_some());
+    let initial_info = app.host.presented.unwrap();
+    let size = [initial_info.width, initial_info.height];
+    let mut game = common::ScreenCapture::new(size);
+    game.apply(&output);
+    let game_id = game.id.unwrap();
+    assert!(game.pixels.iter().all(|pixel| *pixel == initial));
+
+    // The new Studio texture receives the same paused picture at the same CCK.
+    app.set_view_mode(ViewMode::Developer);
+    let output = common::wait(&mut app, &ctx, |app| {
+        app.host.status.view == ViewMode::Developer && app.host.data.is_some()
+    });
+    assert!(!app.host.status.running);
+    assert_eq!(app.host.status.cck, initial_info.cck);
+    assert!(no_texture_updates(&output, game_id));
+    let mut studio = common::ScreenCapture::new(size);
+    studio.apply(&output);
+    let studio_id = studio.id.unwrap();
+    assert_ne!(studio_id, game_id);
+    assert_eq!(studio.pixels, game.pixels);
+
+    // Step a complete field in Studio, then return to the paused machine in Game.
+    app.host.queue(HostCommand::StepField);
+    let output = common::wait(&mut app, &ctx, |app| {
+        app.host.presented.is_some_and(|info| {
+            !app.host.status.running
+                && info.cck > initial_info.cck
+                && info.cck == app.host.status.cck
+        })
+    });
+    let studio_info = app.host.presented.unwrap();
+    assert!(no_texture_updates(&output, game_id));
+    studio.apply(&output);
+    assert_eq!(studio.id, Some(studio_id));
+    assert_ne!(studio.pixels, game.pixels);
+
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let output = common::wait(&mut app, &ctx, |app| {
+        app.host.status.view == ViewMode::ScreenOnly
+    });
+    assert!(!app.host.status.running);
+    assert_eq!(app.host.presented, Some(studio_info));
+    assert!(no_texture_updates(&output, studio_id));
+    game.apply(&output);
+    assert_eq!(game.id, Some(game_id));
+    assert_eq!(game.pixels, studio.pixels);
+
+    // Running Game finishes its current field when it enters Studio. The new
+    // stopped publication only updates Studio, including on an already allocated texture.
+    app.host.queue(HostCommand::Run);
+    let running = common::wait(&mut app, &ctx, |app| {
+        app.host.status.running
+            && app
+                .host
+                .presented
+                .is_some_and(|info| info.publication > studio_info.publication)
+    });
+    assert!(no_texture_updates(&running, studio_id));
+    game.apply(&running);
+    let running_game = app.host.presented.unwrap();
+    app.set_view_mode(ViewMode::Developer);
+    let stopped = common::wait(&mut app, &ctx, |app| {
+        app.host.status.view == ViewMode::Developer
+            && !app.host.status.running
+            && app.host.presented.is_some_and(|info| {
+                info.publication > running_game.publication && info.cck == app.host.status.cck
+            })
+    });
+    studio.apply(&stopped);
+    assert_eq!(studio.id, Some(studio_id));
+    let stopped_studio = app.host.presented.unwrap();
+    assert_eq!(stopped_studio.generation, initial_info.generation);
+
+    // A running Studio hands the same running machine back to Game. After
+    // acknowledgement, only the Game texture receives subsequent publications.
+    app.host.queue(HostCommand::Run);
+    let running = common::wait(&mut app, &ctx, |app| {
+        app.host.status.running
+            && app
+                .host
+                .presented
+                .is_some_and(|info| info.publication > stopped_studio.publication)
+    });
+    assert!(no_texture_updates(&running, game_id));
+    let running_studio = app.host.presented.unwrap();
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let output = common::wait(&mut app, &ctx, |app| {
+        app.host.status.view == ViewMode::ScreenOnly
+            && app
+                .host
+                .presented
+                .is_some_and(|info| info.publication > running_studio.publication)
+    });
+    assert!(app.host.status.running);
+    assert_eq!(app.host.status.generation, initial_info.generation);
+    assert!(no_texture_updates(&output, studio_id));
+    game.apply(&output);
+    assert_eq!(game.id, Some(game_id));
+}
+
+fn no_texture_updates(output: &egui::FullOutput, id: egui::TextureId) -> bool {
+    common::texture_updates(&output.textures_delta).all(|(updated, _)| *updated != id)
 }

@@ -5,7 +5,7 @@ use super::super::PlayerProgress;
 use super::{source_locator, BoundAdf, DiskFile, DriveArray, MachineOwner};
 use crate::host_commands::RestoreMedia;
 use config::FLOPPY_DRIVE_COUNT;
-use debugger::{SaveAssociation, SavedDrive, SourceImage};
+use save_state::{SaveAssociation, SavedDrive, SourceImage};
 
 type ResolvedDisks = (
     DriveArray<Option<SourceImage>>,
@@ -119,7 +119,7 @@ impl MachineOwner {
             }
         }
 
-        let current = self.session.file_sources();
+        let current = &self.sources;
         if self.association.game_id.is_none() {
             for (drive, image) in current.disks.iter().enumerate() {
                 if let Some(image) = image {

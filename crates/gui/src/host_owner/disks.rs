@@ -6,8 +6,10 @@ use super::{FileLoad, PlayerProgress};
 use crate::host_commands::{DiskFile, GameStartup, HostCommand};
 use crate::host_media::{BoundAdf, DiskReads};
 use config::FLOPPY_DRIVE_COUNT;
-use debugger::launch::{self, FloppyRecording};
-use debugger::{DebuggerSession, SaveAssociation, SourceImage};
+use machine_loop::floppy::FloppyRecording;
+use machine_loop::A500Machine;
+use save_state::launch;
+use save_state::{SaveAssociation, SourceImage};
 use std::collections::VecDeque;
 use std::task::Poll;
 
@@ -56,10 +58,9 @@ fn source_locator(
 }
 
 impl PlayerDisks {
-    pub fn new(session: &DebuggerSession) -> Self {
+    pub fn new(machine: &A500Machine) -> Self {
         Self {
-            read_only: session
-                .machine
+            read_only: machine
                 .floppy
                 .drives
                 .each_ref()
@@ -152,7 +153,7 @@ impl PlayerDisks {
 
 impl MachineOwner {
     fn refresh_disk_protection(&mut self) {
-        for (index, drive) in self.session.machine.floppy.drives.iter_mut().enumerate() {
+        for (index, drive) in self.machine.floppy.drives.iter_mut().enumerate() {
             if self.disks.managed[index] && drive.disk_inserted {
                 drive.write_protected = self.disks.read_only[index]
                     || !self.disks.write_access(index)
@@ -175,7 +176,7 @@ impl MachineOwner {
     }
 
     pub(super) fn collect_disk_writes(&mut self) {
-        for recording in self.session.take_floppy_recordings() {
+        for recording in self.execution.take_floppy_recordings(&mut self.machine) {
             let drive = recording.drive;
             if !recording.is_empty()
                 && !self.disks.read_only[drive]
@@ -208,7 +209,9 @@ impl MachineOwner {
                     Poll::Ready(Ok(bytes)) => {
                         write.recordings.pop_front();
                         let finished = write.recordings.is_empty();
-                        self.session.update_disk_source(drive, bytes);
+                        if let Some(source) = &mut self.sources.disks[drive] {
+                            source.bytes = bytes;
+                        }
                         let binding = binding.clone();
                         self.disks
                             .authorize(self.association.mounted[drive].as_deref(), Some(&binding));
@@ -219,7 +222,7 @@ impl MachineOwner {
                         self.revision = self.revision.wrapping_add(1);
                     }
                     Poll::Ready(Err(error)) => {
-                        let name = self.session.file_sources().disks[drive]
+                        let name = self.sources.disks[drive]
                             .as_ref()
                             .and_then(|source| source.name.as_deref())
                             .map_or_else(|| binding.name(), str::to_owned);
@@ -235,10 +238,10 @@ impl MachineOwner {
     fn finish_disk_writes(&mut self, drive: Option<usize>) {
         if let Some(drive) = drive {
             if drive < FLOPPY_DRIVE_COUNT {
-                self.session.machine.floppy.finish_floppy_recording(drive);
+                self.machine.floppy.finish_floppy_recording(drive);
             }
         } else {
-            self.session.machine.floppy.finish_floppy_recordings();
+            self.machine.floppy.finish_floppy_recordings();
         }
         self.collect_disk_writes();
         self.service_disk_writes();
@@ -426,7 +429,7 @@ impl MachineOwner {
     fn same_mounted_disk(&self, drive: usize, id: Option<&str>, file: Option<&DiskFile>) -> bool {
         id.is_some()
             && self.association.mounted[drive].as_deref() == id
-            && self.session.machine.floppy.drives[drive].disk_inserted
+            && self.machine.floppy.drives[drive].disk_inserted
             && file.is_none_or(|file| {
                 self.disks.mounted[drive]
                     .as_ref()
@@ -477,7 +480,7 @@ impl MachineOwner {
             .map(launch::prepare_disk)
             .transpose()
             .map_err(|error| format!("Could not open DF{drive}: {error}"))?;
-        launch::mount_prepared_with_name(&mut self.session, drive, disk)?;
+        launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
         self.disks.authorize(disk_id.as_deref(), binding.as_ref());
         self.disks.mounted[drive] = binding;
         self.disks.managed[drive] = true;
@@ -493,7 +496,7 @@ impl MachineOwner {
         read_only: bool,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
-        let physical = &self.session.machine.floppy.drives[drive];
+        let physical = &self.machine.floppy.drives[drive];
         if !physical.connected || !physical.disk_inserted {
             return Err(format!("DF{drive} has no mounted disk"));
         }
@@ -505,7 +508,7 @@ impl MachineOwner {
             let reopened = self.disks.reads.open(&binding.file).map_err(|error| {
                 format!("Could not open DF{drive} ({}): {error}", binding.name())
             })?;
-            launch::validate_adf(&reopened.bytes).map_err(|error| {
+            machine_loop::floppy::validate_adf(&reopened.bytes).map_err(|error| {
                 format!("Could not open DF{drive} ({}): {error}", binding.name())
             })?;
             if !binding.same_file(&reopened.binding) {
@@ -527,7 +530,7 @@ impl MachineOwner {
         }
         self.disks.read_only[drive] = read_only;
         self.refresh_disk_protection();
-        let physical = &mut self.session.machine.floppy.drives[drive];
+        let physical = &mut self.machine.floppy.drives[drive];
         if was_write_protected && !physical.write_protected {
             physical.signal_disk_change();
         }
@@ -588,7 +591,7 @@ impl MachineOwner {
             }
             match self.disks.reads.open(file) {
                 Ok(opened) if opened.binding.same_file(binding) => {
-                    if let Err(error) = launch::validate_adf(&opened.bytes) {
+                    if let Err(error) = machine_loop::floppy::validate_adf(&opened.bytes) {
                         errors.push(format!(
                             "Could not open the moved ADF {}: {error}",
                             binding.name()
@@ -636,7 +639,7 @@ impl MachineOwner {
         let mut prepared: DriveArray<(Option<launch::PreparedDisk>, Option<BoundAdf>)> =
             Default::default();
         for (drive, (disk, file)) in startup.disks.iter().zip(&startup.disk_files).enumerate() {
-            let physical = &self.session.machine.floppy.drives[drive];
+            let physical = &self.machine.floppy.drives[drive];
             unchanged[drive] = self.same_mounted_disk(drive, ids[drive], file.as_ref())
                 || (disk.is_none() && !physical.disk_inserted);
             let Some(disk) = disk else { continue };
@@ -684,7 +687,7 @@ impl MachineOwner {
             if unchanged[drive] {
                 continue;
             }
-            launch::mount_prepared_with_name(&mut self.session, drive, source)?;
+            launch::mount_prepared(&mut self.machine, &mut self.sources, drive, source)?;
             self.disks.authorize(ids[drive], binding.as_ref());
             self.disks.mounted[drive] = binding;
             self.disks.managed[drive] = true;

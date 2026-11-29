@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used)]
 mod common;
-use debugger::launch::{DeviceKind, MachineSetup};
 use gui::host_input::{HostInputEvent, InputConsumer};
 use gui::input_mapping::{GamepadInfo, InputMapping};
 use gui::player_config::{ConfigurationCatalog, InputSource, PortBinding};
+use save_state::launch::{DeviceKind, MachineSetup};
 
 fn two_joysticks() -> (ConfigurationCatalog, gui::player_config::NamedConfiguration) {
     let catalog = ConfigurationCatalog::default();
@@ -112,13 +112,19 @@ fn keyboard_and_selected_gamepad_reach_independent_ports_and_release_both() {
     }
     .prepare()
     .unwrap();
-    session.set_debugger_enabled(false);
-    session.toggle_run();
+
+    let mut execution = machine_loop::execution::Execution::default();
+    execution.run();
     let mut input = InputConsumer::default();
     for event in events {
         input.pending.push(event);
     }
-    input.run_slice(&mut session, 8);
+    input.run_slice(
+        &mut session.machine,
+        &mut execution,
+        8,
+        machine_loop::execution::Execution::run_slice,
+    );
     assert!(session.machine.game_ports.fire1_port1());
     assert!(session.machine.game_ports.fire1_port2());
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0xc0, 0);
@@ -126,7 +132,7 @@ fn keyboard_and_selected_gamepad_reach_independent_ports_and_release_both() {
         session.machine.game_ports.pins.direction_pins[0],
         session.machine.game_ports.pins.direction_pins[1]
     );
-    input.release(&mut session);
+    input.release(&mut session.machine);
     assert!(!session.machine.game_ports.fire1_port1());
     assert!(!session.machine.game_ports.fire1_port2());
     mapping.release();

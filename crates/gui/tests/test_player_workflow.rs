@@ -100,7 +100,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &ctx, |app| !app.host.status.running);
     let json = common::snapshot_json(&mut app);
-    let state = debugger::SaveState::from_json(&json).unwrap();
+    let state = save_state::SaveState::from_json(&json).unwrap();
     assert!(state.header.timestamp > 0);
     assert!(!state.header.screenshot_png.is_empty());
     assert_eq!(state.header.association.game_id.as_deref(), Some("one"));
@@ -320,8 +320,8 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     assert_eq!(
         reopened.host.status.ports,
         [
-            debugger::launch::DeviceKind::Joystick,
-            debugger::launch::DeviceKind::Mouse
+            save_state::launch::DeviceKind::Joystick,
+            save_state::launch::DeviceKind::Mouse
         ]
     );
     assert_eq!(reopened.player.mounted[0].as_deref(), Some("disk-one"));
@@ -401,11 +401,11 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
     let before = common::snapshot(&mut app);
-    let setup = debugger::launch::MachineSetup {
+    let setup = save_state::launch::MachineSetup {
         config: config::A500Config::default(),
         ports: [
-            debugger::launch::DeviceKind::Mouse,
-            debugger::launch::DeviceKind::Joystick,
+            save_state::launch::DeviceKind::Mouse,
+            save_state::launch::DeviceKind::Joystick,
         ],
         drives: [true; 4],
         rom: vec![0; 12],
@@ -418,7 +418,7 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
             rom_name: None,
             disk_names: [None, None, None, None],
             setup,
-            association: debugger::SaveAssociation::default()
+            association: save_state::SaveAssociation::default()
         }
     )
     .value
@@ -462,7 +462,7 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(library.games[0].clone(), None, false);
     common::command(&mut app, HostCommand::Pause);
-    common::command(
+    common::edit_fixture(
         &mut app,
         HostCommand::SetRegister {
             register: gui::EditRegister::D(7),
@@ -497,7 +497,7 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     );
     assert_eq!(h.state().player.screen, PlayerScreen::Session);
     common::command(h.state_mut(), HostCommand::Pause);
-    let restored = debugger::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
+    let restored = save_state::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
     assert_eq!(restored.cpu().d_long(7), 0x12345678);
     assert_eq!(restored.header.association.game_id.as_deref(), Some("one"));
     assert_eq!(
@@ -508,9 +508,9 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
 
 #[test]
 fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_game_id() {
-    use debugger::launch::DeviceKind;
     use egui_kittest::kittest::Queryable;
     use gui::library_edit::GameDraft;
+    use save_state::launch::DeviceKind;
 
     let (first_root, first_library) = library();
     let (second_root, second_library) = library();
@@ -1152,15 +1152,15 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert_eq!(h.state().player.saves.len(), 1);
     let save_path = &h.state().player.saves[0].path;
     let saved =
-        debugger::SaveState::from_json(&std::fs::read_to_string(save_path).unwrap()).unwrap();
+        save_state::SaveState::from_json(&std::fs::read_to_string(save_path).unwrap()).unwrap();
     assert_eq!(saved.header.association.game_id.as_deref(), Some("one"));
-    let sources = debugger::MediaSources {
-        rom: Some(debugger::SourceImage {
+    let sources = save_state::MediaSources {
+        rom: Some(save_state::SourceImage {
             name: None,
             bytes: std::fs::read(root.join("kick.rom")).unwrap(),
         }),
         disks: [
-            Some(debugger::SourceImage {
+            Some(save_state::SourceImage {
                 name: None,
                 bytes: std::fs::read(root.join(RENAMED).join("disks/Disk 1.adf")).unwrap(),
             }),
@@ -1301,7 +1301,7 @@ fn manual_quick_actions_restore_progress_with_the_saved_disk_or_empty_drive() {
     assert_eq!(common::snapshot(h.state_mut()), before);
 
     let set_markers = |app: &mut EmulatorApp, value: u16| {
-        common::command(
+        common::edit_fixture(
             app,
             HostCommand::SetRegister {
                 register: gui::EditRegister::D(7),
@@ -1310,7 +1310,7 @@ fn manual_quick_actions_restore_progress_with_the_saved_disk_or_empty_drive() {
         )
         .value
         .unwrap();
-        common::command(
+        common::edit_fixture(
             app,
             HostCommand::WriteMemory {
                 address: MARKER_ADDRESS,
@@ -1400,10 +1400,7 @@ fn manual_quick_actions_restore_progress_with_the_saved_disk_or_empty_drive() {
         } else {
             assert!(reference.is_null());
         }
-        assert_eq!(
-            common::inspect(h.state_mut()).cpu.d_long(7),
-            u32::from(marker)
-        );
+        assert_eq!(common::read_cpu(h.state_mut()).d_long(7), u32::from(marker));
         assert_eq!(
             common::read_memory(h.state_mut(), MARKER_ADDRESS, 2),
             marker.to_be_bytes()
@@ -1493,8 +1490,8 @@ fn side_panel_stretches_short_long_and_empty_disk_selectors_equally() {
 
 #[test]
 fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
-    use debugger::launch::{DeviceKind, MachineSetup};
     use egui_kittest::kittest::Queryable;
+    use save_state::launch::{DeviceKind, MachineSetup};
 
     const INITIAL_D7: u32 = 0x1234_5678;
     const LIVE_D7: u32 = 0x8765_4321;
@@ -1535,14 +1532,14 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
     .prepare()
     .unwrap();
     machine.machine.cpu.state.set_d_long(7, INITIAL_D7);
-    let mut sources = machine.file_sources().clone();
+    let mut sources = machine.sources.clone();
     let source = &mut sources.disks[3].as_mut().unwrap().bytes;
     *source = std::fs::read(game.directory.join("disks/Disk 3.adf")).unwrap();
     assert_eq!(
         machine.machine.floppy.drives[3].tracks_match_adf(source),
         Some(false)
     );
-    let mut saved = debugger::SaveState::capture(&machine.machine, &sources).unwrap();
+    let mut saved = save_state::SaveState::capture(&machine.machine, &sources).unwrap();
     saved.header.association.game_id = Some(game.manifest.id.clone());
     saved.header.association.mounted = initial.map(|disk| disk.map(|(id, _, _)| id.to_owned()));
     saved.header.read_only = [true, false, true, false];
@@ -1641,7 +1638,7 @@ fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
     std::fs::write(initial_path, b"invalid initial state").unwrap();
     h.get_by_label("Library").click_accesskit();
     common::settle_harness(&mut h);
-    common::command(
+    common::edit_fixture(
         h.state_mut(),
         HostCommand::SetRegister {
             register: gui::EditRegister::D(7),
@@ -1793,7 +1790,7 @@ fn player_reset_runs_after_running_paused_and_loaded_sessions() {
                 assert_manual_media(&mut h);
             }
             if paused {
-                common::idle_command(
+                common::edit_fixture(
                     h.state_mut(),
                     HostCommand::WriteMemory {
                         address: SLOW_RAM_ADDRESS,
@@ -2036,7 +2033,7 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     h.get_by_label("Pause").click();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     let set_marker = |app: &mut EmulatorApp, value| {
-        common::command(
+        common::edit_fixture(
             app,
             HostCommand::SetRegister {
                 register: gui::EditRegister::D(7),
@@ -2048,7 +2045,7 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     h.get_by_label("Quick save").click_accesskit();
     common::wait_harness(&mut h, |app| app.player.saves.len() == 1);
     let saved_path = h.state().player.saves[0].path.clone();
-    let saved = debugger::SaveState::from_bytes(&std::fs::read(&saved_path).unwrap()).unwrap();
+    let saved = save_state::SaveState::from_bytes(&std::fs::read(&saved_path).unwrap()).unwrap();
     assert_eq!(saved.cpu().d_long(7), SAVED_D7);
     assert!(h.state().player.saves[0].quicksave);
     let disk_path = game.directory.join("disks/Disk 1.adf");
@@ -2069,7 +2066,7 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
         (true, None),
     ] {
         set_marker(h.state_mut(), LIVE_D7);
-        assert_eq!(common::inspect(h.state_mut()).cpu.d_long(7), LIVE_D7);
+        assert_eq!(common::read_cpu(h.state_mut()).d_long(7), LIVE_D7);
         if running {
             h.get_by_label("Resume").click_accesskit();
             common::wait_harness(&mut h, |app| app.host.status.running);
@@ -2092,10 +2089,10 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
         assert_eq!(h.state().player.saves[0].path, saved_path);
         h.get_by_label("Pause").click_accesskit();
         common::wait_harness(&mut h, |app| !app.host.status.running);
-        assert_eq!(common::inspect(h.state_mut()).cpu.d_long(7), SAVED_D7);
+        assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
         assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
         let restored =
-            debugger::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
+            save_state::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
         assert_eq!(restored.cpu().d_long(7), SAVED_D7);
         assert_eq!(restored.header.association, saved.header.association);
         assert_eq!(
@@ -2117,7 +2114,7 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     assert!(!h.state().host.status.running);
     assert_eq!(h.state().host.status.cck, saved.cck());
     assert_eq!(h.state().player.mounted, saved.header.association.mounted);
-    assert_eq!(common::inspect(h.state_mut()).cpu.d_long(7), SAVED_D7);
+    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
     assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x5a; 512]);
     common::settle_harness(&mut h);
     assert_eq!(std::fs::read(&disk_path).unwrap(), current_disk);
@@ -2148,7 +2145,7 @@ fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
     common::settle_harness(&mut h);
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_eq!(common::inspect(h.state_mut()).cpu.d_long(7), LIVE_D7);
+    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), LIVE_D7);
 }
 
 fn screenshot_directory(game: &LibraryGame) -> PathBuf {
@@ -2207,7 +2204,7 @@ fn screenshot_clicks_keep_the_active_game_destination_and_existing_files() {
     common::wait_harness(&mut h, |app| !app.host.status.running);
     let save = common::snapshot_json(h.state_mut());
     gui::game_library::persist_quicksave(one, &save).unwrap();
-    let mut other_save = debugger::SaveState::from_json(&save).unwrap();
+    let mut other_save = save_state::SaveState::from_json(&save).unwrap();
     other_save.header.association.game_id = Some(two.manifest.id.clone());
     gui::game_library::persist_save(two, &other_save.to_json().unwrap()).unwrap();
     let before = [one, two].map(saved_progress_and_artwork);
@@ -2357,7 +2354,7 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
     ] {
         let (_, library) = library();
         let game = &library.games[0];
-        let mut session = Box::new(gui::DebuggerSession::from_config(
+        let mut session = Box::new(debugger::DebuggerSession::from_config(
             config::A500Config::standard_1mb(standard),
         ));
         session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
@@ -2377,7 +2374,7 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
         app.set_view_mode(ViewMode::ScreenOnly);
         // Attach the fixture game while the real host presents the prepared machine image.
         app.player.active_game = Some(game.clone());
-        app.screen_scale = gui::ScreenScale::Four;
+        app.game_appearance.screen_scale = gui::ScreenScale::Four;
         // The paused image can arrive during harness construction. Observe each
         // texture update starting with the first frame.
         let mut h = session_harness_builder()
@@ -2488,6 +2485,71 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
             );
         }
     }
+}
+
+#[test]
+fn game_capture_after_returning_from_studio_uses_the_newly_displayed_picture() {
+    use egui_kittest::kittest::Queryable;
+
+    let (_, library) = library();
+    let game = &library.games[0];
+    let mut session = Box::new(debugger::DebuggerSession::new());
+    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
+    session
+        .machine
+        .denise
+        .frame_builder
+        .frame_buffer_mut()
+        .fill(0xff2a71b0);
+    let mut app = EmulatorApp::with_session(session);
+    app.set_view_mode(ViewMode::ScreenOnly);
+    app.player.active_game = Some(game.clone());
+    app.game_appearance.screen_scale = gui::ScreenScale::Four;
+    app.studio_appearance.screen_scale = gui::ScreenScale::Four;
+    let size = [720, 568];
+    let mut h = session_harness_builder()
+        .renderer(ScreenTextureObserver {
+            size,
+            capture: common::ScreenCapture::new(size),
+        })
+        .build_ui_state(|ui, app| app.update_ui(ui), app);
+    common::wait_harness(&mut h, |app| app.host.presented.is_some());
+    let old_game = h.render().unwrap();
+    let initial = h.state().host.presented.unwrap();
+
+    h.state_mut().set_view_mode(ViewMode::Developer);
+    common::settle_harness(&mut h);
+    h.state_mut().host.queue(HostCommand::StepField);
+    common::wait_harness(&mut h, |app| {
+        app.host.presented.is_some_and(|info| {
+            !app.host.status.running && info.cck > initial.cck && info.cck == app.host.status.cck
+        })
+    });
+    let studio_image = h.render().unwrap();
+    assert_ne!(studio_image, old_game);
+    let stopped = h.state().host.presented.unwrap();
+
+    h.state_mut().set_view_mode(ViewMode::ScreenOnly);
+    common::settle_harness(&mut h);
+    assert_eq!(h.state().host.presented, Some(stopped));
+    assert_eq!(h.render().unwrap(), studio_image);
+    h.get_by_label("Screenshot").click_accesskit();
+    h.step();
+    let screenshot = image::open(screenshot_directory(game).join("screenshot-1.png"))
+        .unwrap()
+        .into_rgba8();
+    assert_eq!(screenshot, studio_image);
+
+    h.state_mut().game_appearance.screen_scale = gui::ScreenScale::Fit;
+    h.step();
+    h.get_by_label("Cover").click_accesskit();
+    h.step();
+    let cover = image::open(game.directory.join("cover.png"))
+        .unwrap()
+        .into_rgba8();
+    assert_eq!(cover, studio_image);
+    assert_eq!(h.state().host.status.cck, stopped.cck);
+    assert!(h.state().file_error.is_none());
 }
 
 #[test]
@@ -2733,7 +2795,7 @@ fn cover_replaces_one_png_and_updates_the_drawn_thumbnail_at_each_precedence() {
         std::fs::write(&manifest_path, &before).unwrap();
         let files_before = directory_files(&one.directory);
 
-        let mut session = Box::new(gui::DebuggerSession::new());
+        let mut session = Box::new(debugger::DebuggerSession::new());
         session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
         let frame = &mut session.machine.denise.frame_builder;
         let stride = frame.row_stride();
@@ -2749,7 +2811,7 @@ fn cover_replaces_one_png_and_updates_the_drawn_thumbnail_at_each_precedence() {
         app.player.library_root = Some(root.clone());
         app.player.library = GameLibrary::discover(&root).unwrap();
         app.player.active_game = Some(app.player.library.games[0].clone());
-        app.screen_scale = gui::ScreenScale::Four;
+        app.game_appearance.screen_scale = gui::ScreenScale::Four;
         let mut h = session_harness_builder()
             .renderer(CoverTextureObserver::default())
             .build_ui_state(|ui, app| app.update_ui(ui), app);
@@ -3042,9 +3104,9 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
     let game = &library.games[0];
     let directory = game.directory.join("saves");
     std::fs::create_dir(&directory).unwrap();
-    let mut session = gui::DebuggerSession::new();
+    let mut session = debugger::DebuggerSession::new();
     session.machine.cpu.state.set_d_long(7, 0x11223344);
-    let mut saved = debugger::SaveState::capture(&session.machine, session.file_sources()).unwrap();
+    let mut saved = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
     saved.header.association.game_id = Some(game.manifest.id.clone());
     saved.header.timestamp = 1_700_000_000;
     saved.header.description = Some("Earlier part".into());
@@ -3187,7 +3249,7 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     assert!(before_bytes.contains(r#""version":20"#));
     let before_bytes = before_bytes.as_bytes();
     std::fs::write(&original, before_bytes).unwrap();
-    let before = debugger::SaveState::from_bytes(before_bytes).unwrap();
+    let before = save_state::SaveState::from_bytes(before_bytes).unwrap();
     let pointer = directory.join("quicksave.txt");
     let initial = game.directory.join("initial.json");
     std::fs::write(&initial, before_bytes).unwrap();
@@ -3209,7 +3271,7 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     h.get_by_label("Save description").click_accesskit();
     common::settle_harness(&mut h);
     let edited_bytes = std::fs::read(&original).unwrap();
-    let mut edited = debugger::SaveState::from_bytes(&edited_bytes).unwrap();
+    let mut edited = save_state::SaveState::from_bytes(&edited_bytes).unwrap();
     assert_eq!(
         edited.header.description.take().as_deref(),
         Some("After the introduction")
@@ -3713,8 +3775,8 @@ fn saved_preview_preserves_the_frame_and_integrates_source_pixels_at_display_sca
     let image = save_preview_pattern();
     let mut png = std::io::Cursor::new(Vec::new());
     image.write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let session = gui::DebuggerSession::new();
-    let mut save = debugger::SaveState::capture(&session.machine, session.file_sources()).unwrap();
+    let session = debugger::DebuggerSession::new();
+    let mut save = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
     save.header.association.game_id = Some(game.manifest.id.clone());
     save.header.timestamp = 1_710_054_000;
     save.header.screenshot_png = png.into_inner();
@@ -3838,7 +3900,7 @@ fn saved_preview_preserves_the_frame_and_integrates_source_pixels_at_display_sca
         "{observed:?}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    let original = debugger::SaveState::from_bytes(&bytes)
+    let original = save_state::SaveState::from_bytes(&bytes)
         .unwrap()
         .header
         .screenshot_png;

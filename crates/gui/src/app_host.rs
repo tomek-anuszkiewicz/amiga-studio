@@ -1,7 +1,7 @@
 //! GUI-owned command bookkeeping; the machine is moved once at first update.
 
 use crate::file_actions::FileCompletion;
-use crate::host_commands::{HostCommand, HostReply, HostStatus, HostValue};
+use crate::host_commands::{HostCommand, HostReply, HostStatus, HostValue, ViewMode};
 use crate::host_inspection::HostInspection;
 use crate::host_owner::MachineOwner;
 use crate::host_runtime::{HostRuntime, HostRuntimeError, HOST_RETRY_DELAY};
@@ -27,6 +27,7 @@ pub struct AppHost {
     pub(crate) native_gamepads: bool,
     pub(crate) keyboard_pending: VecDeque<(crate::host_input::KeyboardEvent, u64)>,
     view_release_generation: Option<u64>,
+    capture_requested: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) pointer: crate::window_pointer::WindowPointer,
     #[cfg(not(target_arch = "wasm32"))]
@@ -39,9 +40,9 @@ pub struct AppHost {
     queued: VecDeque<(HostCommand, HostEffect)>,
     pending: HashMap<u64, HostEffect>,
     inspector_request: bool,
+    pub(crate) studio_capacity: Option<usize>,
     activation_pending: bool,
     pub(crate) inspector_revision: Option<u64>,
-    debugger_connected: Option<bool>,
     pub(crate) commands: Vec<HostCommand>,
     pub(crate) error: Option<HostRuntimeError>,
 }
@@ -75,16 +76,20 @@ impl AppHost {
                 self.pending_pointer.clear();
             }
         }
+        if status.view_epoch != self.status.view_epoch {
+            self.data = None;
+            self.inspector_revision = None;
+        }
         self.status = status;
     }
 
-    pub(crate) fn new(session: Box<debugger::DebuggerSession>) -> Self {
-        let owner = MachineOwner::new(session);
+    pub(crate) fn new(owner: MachineOwner) -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             native_gamepads: false,
             keyboard_pending: VecDeque::new(),
             view_release_generation: None,
+            capture_requested: false,
             #[cfg(not(target_arch = "wasm32"))]
             pointer: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -97,9 +102,9 @@ impl AppHost {
             queued: VecDeque::new(),
             pending: HashMap::new(),
             inspector_request: false,
+            studio_capacity: None,
             activation_pending: false,
             inspector_revision: None,
-            debugger_connected: None,
             commands: Vec::new(),
             error: None,
         }
@@ -126,16 +131,36 @@ impl AppHost {
             && self.keyboard_pending.is_empty()
             && self.view_release_generation.is_none()
             && !self.status.pause_pending
+            && !self.switch_pending()
             && !self.activation_pending
     }
 
-    pub(crate) fn release_input_for_view_change(&mut self) {
+    pub(crate) fn switch_view(&mut self, view: ViewMode) {
+        self.capture_requested = false;
         self.keyboard_pending.clear();
+        self.commands.clear();
         self.view_release_generation = Some(self.status.generation);
+        self.data = None;
+        self.inspector_revision = None;
+        self.queue(HostCommand::SwitchView(view));
+    }
+
+    pub(crate) fn switch_pending(&self) -> bool {
+        self.status.switch_pending
+            || self.runtime.as_ref().is_some_and(HostRuntime::view_pending)
+            || self
+                .queued
+                .iter()
+                .any(|(command, _)| matches!(command, HostCommand::SwitchView(_)))
+    }
+
+    pub(crate) fn studio_active(&self, view: ViewMode) -> bool {
+        view == ViewMode::Developer && self.status.view == view && !self.switch_pending()
     }
 
     pub(crate) fn can_edit(&self) -> bool {
         self.error.is_none()
+            && !self.switch_pending()
             && self
                 .queued
                 .iter()
@@ -202,14 +227,12 @@ impl AppHost {
         if self.error.is_some() || self.status.shutdown {
             return;
         }
+        let studio_active = self.studio_active(ViewMode::Developer);
         let Some(runtime) = &mut self.runtime else {
             return;
         };
         while let Some((mut command, mut effect)) = self.queued.pop_front() {
-            if matches!(&command, HostCommand::Run)
-                && self.debugger_connected == Some(true)
-                && !self.inspector_request
-            {
+            if matches!(&command, HostCommand::Run) && studio_active && !self.inspector_request {
                 self.queued.push_front((command, effect));
                 command = HostCommand::Inspect;
                 effect = HostEffect::Inspection;
@@ -236,7 +259,7 @@ impl AppHost {
     pub(crate) fn poll(
         &mut self,
         context: &egui::Context,
-        developer: bool,
+        view: ViewMode,
     ) -> Vec<(HostEffect, HostReply)> {
         if self.error.is_some() {
             return Vec::new();
@@ -245,7 +268,7 @@ impl AppHost {
             match HostRuntime::start(owner, context.clone()) {
                 Ok(runtime) => {
                     self.runtime = Some(runtime);
-                    if developer {
+                    if self.studio_active(view) {
                         // Capture stopped data before an initially queued Run.
                         self.queued
                             .push_front((HostCommand::Inspect, HostEffect::Inspection));
@@ -259,13 +282,6 @@ impl AppHost {
             }
         }
         let mut completed = Vec::new();
-        if self.debugger_connected != Some(developer) {
-            self.queued.push_front((
-                HostCommand::SetDebuggerEnabled(developer),
-                HostEffect::Command,
-            ));
-            self.debugger_connected = Some(developer);
-        }
         if let Some(runtime) = &mut self.runtime {
             match runtime.poll() {
                 Ok(replies) => {
@@ -277,7 +293,10 @@ impl AppHost {
                         };
                         if matches!(&effect, HostEffect::Inspection) {
                             self.inspector_request = false;
-                            if reply.status.generation == self.status.generation {
+                            if self.studio_active(view)
+                                && reply.status.generation == self.status.generation
+                                && reply.status.view_epoch == self.status.view_epoch
+                            {
                                 if let Ok(HostValue::Inspection(data)) = reply.value {
                                     self.data = Some(data);
                                     self.inspector_revision = Some(reply.status.revision);
@@ -293,8 +312,16 @@ impl AppHost {
                 }
             }
         }
+        if self.studio_active(view) {
+            if let Some(capacity) = self.studio_capacity.take() {
+                self.queued.push_front((
+                    HostCommand::History(crate::host_commands::HistoryCommand::Capacity(capacity)),
+                    HostEffect::Command,
+                ));
+            }
+        }
         self.flush();
-        if developer
+        if self.studio_active(view)
             && !self.status.running
             && !self.status.shutdown
             && !self.inspector_request
@@ -322,13 +349,14 @@ impl crate::EmulatorApp {
         }
         let previous = self.host.status;
         let previous_inspection = self.host.inspector_revision;
-        let completed = self
-            .host
-            .poll(ctx, self.view_mode == crate::ViewMode::Developer);
+        let completed = self.host.poll(ctx, self.view_mode);
+        if previous.view_epoch != self.host.status.view_epoch {
+            self.invalidate_inspection();
+        }
         if previous_inspection != self.host.inspector_revision
             && (self.host.inspector_revision.is_some() || self.host.data.is_none())
         {
-            self.inspection.ready = false;
+            self.invalidate_inspection();
         }
         for (effect, reply) in completed {
             #[cfg(feature = "game-fps-benchmark")]
@@ -379,7 +407,7 @@ impl crate::EmulatorApp {
             self.disassembly_view_addr = None;
         }
         if previous.generation != self.host.status.generation && self.host.data.is_none() {
-            self.inspection.ready = false;
+            self.invalidate_inspection();
         }
         if let Some(error) = &self.host.error {
             self.file_error = Some(match error {
@@ -394,19 +422,12 @@ impl crate::EmulatorApp {
 }
 
 impl crate::EmulatorApp {
-    pub(crate) fn finish_ui_pass(&mut self, ctx: &egui::Context, first_pass: bool) {
-        if first_pass {
-            self.poll_file_dialog(ctx);
-            self.handle_gamepad_actions(ctx);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.render_save_description(ctx);
-            self.render_start_state_name(ctx);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        self.render_missing_configuration(ctx);
-        crate::layout::file_dialogs::render(self, ctx);
+    pub(crate) fn finish_ui_pass(
+        &mut self,
+        ctx: &egui::Context,
+        first_pass: bool,
+        capture_requested: bool,
+    ) {
         #[cfg(not(target_arch = "wasm32"))]
         crate::window_keyboard::with_artwork_paste(ctx, |paste| {
             paste.active = self.player.screen == crate::player::PlayerScreen::Library
@@ -419,10 +440,19 @@ impl crate::EmulatorApp {
             }
         });
 
+        self.host.capture_requested |= capture_requested;
+        if first_pass {
+            let capture_requested = std::mem::take(&mut self.host.capture_requested);
+            self.update_host_input(ctx, capture_requested);
+        }
         self.host.flush();
         self.host.request_submission_retry(ctx);
+    }
+
+    pub(crate) fn poll_window_actions(&mut self, ctx: &egui::Context, first_pass: bool) {
         if first_pass {
-            self.update_host_input(ctx);
+            self.poll_file_dialog(ctx);
+            self.handle_gamepad_actions(ctx);
         }
     }
 
@@ -444,11 +474,8 @@ impl crate::EmulatorApp {
         }
     }
 
-    pub(crate) fn update_host_input(&mut self, ctx: &egui::Context) {
+    fn update_host_input(&mut self, ctx: &egui::Context, capture_requested: bool) {
         let mut policy = self.keyboard_policy(ctx);
-        let capture_requested = ctx
-            .data_mut(|data| data.remove_temp::<bool>(egui::Id::unique("capture_requested")))
-            .unwrap_or(false);
         self.player.captured = policy.gameplay_active()
             && self.host.view_release_generation.is_none()
             && (self.player.captured || capture_requested);

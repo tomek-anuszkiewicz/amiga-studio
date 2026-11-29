@@ -11,7 +11,7 @@ mod manual_setup;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod save_catalog;
 #[cfg(not(target_arch = "wasm32"))]
-mod start_states;
+pub(crate) mod start_states;
 
 fn set_session_title(ctx: &egui::Context, game_title: Option<&str>) {
     let title = game_title.unwrap_or(crate::app::APPLICATION_TITLE);
@@ -71,7 +71,7 @@ pub struct PlayerState {
     pub editor: Option<crate::configuration_edit::ConfigurationEdit>,
     pub(crate) settings_dirty: bool,
     #[cfg(not(target_arch = "wasm32"))]
-    pub restore_kickstart: Option<debugger::SourceImage>,
+    pub restore_kickstart: Option<save_state::SourceImage>,
     pub(crate) kickstarts: Vec<crate::kickstarts::Entry>,
     pub(crate) manual_kickstart: Option<String>,
     pub(crate) manage_kickstarts: bool,
@@ -129,9 +129,9 @@ pub struct PlayerState {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) unavailable_start_states: std::collections::HashMap<String, String>,
     #[cfg(not(target_arch = "wasm32"))]
-    start_state_name: Option<start_states::NameEdit>,
+    pub(crate) start_state_name: Option<start_states::NameEdit>,
     #[cfg(not(target_arch = "wasm32"))]
-    start_state_deletions: Vec<start_states::PendingDeletion>,
+    pub(crate) start_state_deletions: Vec<start_states::PendingDeletion>,
     #[cfg(not(target_arch = "wasm32"))]
     pub active_game: Option<crate::game_library::LibraryGame>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -146,7 +146,7 @@ pub(crate) enum PlayerEffect {
         configuration: NamedConfiguration,
         mappings: Vec<JoystickMapping>,
         disks: Vec<SessionDisk>,
-        association: debugger::SaveAssociation,
+        association: save_state::SaveAssociation,
         initial_state: bool,
         #[cfg(not(target_arch = "wasm32"))]
         game: Option<crate::game_library::LibraryGame>,
@@ -255,7 +255,7 @@ impl PlayerState {
                 if let Some(bytes) = &disk.bytes {
                     media.disks.push((
                         disk.id.clone(),
-                        debugger::SourceImage {
+                        save_state::SourceImage {
                             name: Some(disk.label.clone()),
                             bytes: bytes.clone(),
                         },
@@ -307,7 +307,7 @@ impl PlayerState {
 }
 
 impl EmulatorApp {
-    /// Changes presentation and connects debugger work only in Developer view.
+    /// Requests a different view from the machine owner.
     pub fn set_view_mode(&mut self, mode: ViewMode) {
         if mode == ViewMode::Developer && self.player.screen != PlayerScreen::Session {
             if self.guard_configuration_navigation(PlayerScreen::Session) {
@@ -322,16 +322,10 @@ impl EmulatorApp {
         if self.view_mode == mode {
             return;
         }
-        if self.player.screen == PlayerScreen::Session {
-            self.player.captured = false;
-            self.host.release_input_for_view_change();
-        }
-        if mode == ViewMode::Developer {
-            self.host.queue(HostCommand::Pause);
-        }
+        self.player.captured = false;
         self.view_mode = mode;
-        self.host
-            .queue(HostCommand::SetDebuggerEnabled(mode == ViewMode::Developer));
+        self.inspection = None;
+        self.host.switch_view(mode);
     }
 
     pub fn navigate_player(&mut self, screen: PlayerScreen) {
@@ -436,7 +430,7 @@ impl EmulatorApp {
                 self.player.initial_error = false;
                 self.sync_session_title(ctx);
                 self.set_view_mode(crate::ViewMode::ScreenOnly);
-                self.inspection.ready = false;
+                self.invalidate_inspection();
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let migration = self
@@ -464,7 +458,7 @@ impl EmulatorApp {
                         Ok(_) => {
                             self.toast_message = Some((
                                 "Progress saved".into(),
-                                crate::layout::top_menu_bar::TOAST_DURATION_FRAMES,
+                                crate::file_actions::TOAST_DURATION_FRAMES,
                             ))
                         }
                         Err(error) => self.file_error = Some(error),

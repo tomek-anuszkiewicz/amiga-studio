@@ -129,6 +129,11 @@ impl AudioOutput {
         state.sample_count = 0;
     }
 
+    pub(super) fn discard_samples(&mut self) {
+        self.state.read_pos = self.state.write_pos;
+        self.state.sample_count = 0;
+    }
+
     pub(super) fn set_filter_enabled(&mut self, enabled: bool) {
         self.state.filter_enabled = enabled;
     }

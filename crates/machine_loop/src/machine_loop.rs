@@ -17,6 +17,7 @@ pub use paula;
 pub use physical_memory;
 pub use physical_memory::{AddressBus, BusResult, PhysicalMemory};
 pub use rtc;
+pub mod execution;
 pub mod state;
 pub use state::{A500State, MachineProgress};
 mod signals;
@@ -56,6 +57,11 @@ impl A500Machine {
     /// Drains generated 44.1 kHz stereo PCM for a host consumer.
     pub fn read_audio_samples(&mut self, destination: &mut [paula::audio::StereoSample]) -> usize {
         self.paula.audio.read_samples(destination)
+    }
+
+    /// Drop buffered host PCM without changing audio synthesis.
+    pub fn discard_audio_samples(&mut self) {
+        self.paula.audio.discard_samples();
     }
 
     /// Constructs a stack-allocated MemoryBus router spanning all subsystems

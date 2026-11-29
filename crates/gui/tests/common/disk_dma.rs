@@ -73,7 +73,7 @@ pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512]
     ]);
     // MOVEQ #1,D7 after DSKBLK, then BRA.S to itself.
     program.extend([0x70 | (COMPLETION_REGISTER << 1), DMA_COMPLETE, 0x60, 0xfe]);
-    common::command(
+    common::edit_fixture(
         app,
         HostCommand::WriteMemory {
             address: PROGRAM_ADDRESS,
@@ -83,7 +83,7 @@ pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512]
     )
     .value
     .unwrap();
-    common::command(
+    common::edit_fixture(
         app,
         HostCommand::SetRegister {
             register: EditRegister::PC,
@@ -93,7 +93,7 @@ pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512]
     .value
     .unwrap();
     let completion_register = usize::from(COMPLETION_REGISTER);
-    common::command(
+    common::edit_fixture(
         app,
         HostCommand::SetRegister {
             register: EditRegister::D(completion_register),

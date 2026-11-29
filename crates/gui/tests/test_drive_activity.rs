@@ -5,8 +5,8 @@ use common::TestContext as _;
 use egui::{Color32, Context, RawInput};
 use gui::{host_commands::HostCommand, AppTheme, EmulatorApp, ViewMode};
 
-fn pending_step_session() -> gui::DebuggerSession {
-    let mut session = gui::DebuggerSession::new();
+fn pending_step_session() -> debugger::DebuggerSession {
+    let mut session = debugger::DebuggerSession::new();
     // Give the CPU a valid idle loop during the CIA writes in this ROM-free fixture.
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     use physical_memory::{AddressBus, BusResult};
@@ -56,6 +56,38 @@ fn frame(app: &mut EmulatorApp, ctx: &Context, time: f64) -> common::FrameOutput
     )
 }
 
+fn step_from_game(app: &mut EmulatorApp, clocks: u64) {
+    let initial = app.host.status;
+    assert_eq!(initial.view, ViewMode::ScreenOnly);
+    assert!(!initial.running);
+
+    // Leave presentation to callers so the Game indicator starts its hold
+    // on the first frame rendered at the test's controlled time.
+    let mut send = |command| {
+        let reply = common::idle_command(app, command);
+        assert!(
+            matches!(reply.value, Ok(gui::host_commands::HostValue::Done)),
+            "Unexpected owner reply: {:?}",
+            reply.value
+        );
+        app.host.status = reply.status;
+        assert_eq!(reply.status.generation, initial.generation);
+        assert!(!reply.status.running);
+        assert!(!reply.status.switch_pending);
+        reply.status
+    };
+    let studio = send(HostCommand::SwitchView(ViewMode::Developer));
+    assert_eq!(studio.view, ViewMode::Developer);
+    assert_eq!(studio.cck, initial.cck);
+    for elapsed in 1..=clocks {
+        let stepped = send(HostCommand::StepCck);
+        assert_eq!(stepped.cck, initial.cck + elapsed);
+    }
+    let game = send(HostCommand::SwitchView(ViewMode::ScreenOnly));
+    assert_eq!(game.view, ViewMode::ScreenOnly);
+    assert_eq!(game.cck, initial.cck + clocks);
+}
+
 fn indicator(output: &egui::FullOutput, color: Color32) -> Option<egui::Rect> {
     output
         .shapes
@@ -72,7 +104,7 @@ fn indicator(output: &egui::FullOutput, color: Color32) -> Option<egui::Rect> {
 fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     let ctx = Context::default();
     let mut app = EmulatorApp::default();
-    app.view_mode = ViewMode::ScreenOnly;
+    app.set_view_mode(ViewMode::ScreenOnly);
     let session = pending_step_session();
     let json = session.save_state_to_json().unwrap();
     common::command(
@@ -83,8 +115,8 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
             json: json.clone(),
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: false,
         },
@@ -94,7 +126,9 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     let bounds = indicator(&idle, tokens.border_subtle).unwrap();
     assert!(indicator(&idle, tokens.accent_success).is_none());
 
-    common::command(&mut app, HostCommand::StepCck);
+    // Drain replies from the preceding frame at the same controlled time.
+    common::settle(&mut app, &ctx);
+    step_from_game(&mut app, 1);
     assert_eq!(app.host.status.drives[0].activity_sequence, 0);
     let active = frame(&mut app, &ctx, 1.01);
     assert_eq!(indicator(&active, tokens.accent_success), Some(bounds));
@@ -109,8 +143,8 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
             json: json.clone(),
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: false,
         },
@@ -119,7 +153,8 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     assert!(indicator(&restored, tokens.accent_success).is_none());
     assert_eq!(indicator(&restored, tokens.border_subtle), Some(bounds));
 
-    common::command(&mut app, HostCommand::StepCck);
+    common::settle(&mut app, &ctx);
+    step_from_game(&mut app, 1);
     assert!(indicator(&frame(&mut app, &ctx, 1.15), tokens.accent_success).is_some());
     common::command(
         &mut app,
@@ -129,8 +164,8 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
             json: json,
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: false,
         },
@@ -150,27 +185,33 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
         session.machine.keyboard.pins.reset_line_asserted = keyboard_reset;
         session.machine.keyboard_reset_asserted = false;
         let mut app = EmulatorApp::with_session(Box::new(session));
+        // Draw the Game indicator while this fixture steps the preloaded reset
+        // contact through the Studio owner. A real view handoff releases it.
         app.view_mode = ViewMode::ScreenOnly;
         let ctx = Context::default();
         common::settle(&mut app, &ctx);
         frame(&mut app, &ctx, 1.0);
         let generation = app.host.status.generation;
         let reset_sequence = app.host.status.drive_reset_sequence;
-        common::command(&mut app, HostCommand::StepCck);
+        assert!(common::command(&mut app, HostCommand::StepCck)
+            .value
+            .is_ok());
         assert!(indicator(
             &frame(&mut app, &ctx, 1.01),
             AppTheme::Dark.tokens().accent_success
         )
         .is_some());
         for _ in 0..3 {
-            common::command(
+            assert!(common::command(
                 &mut app,
                 if keyboard_reset {
                     HostCommand::StepCck
                 } else {
                     HostCommand::StepInstruction
                 },
-            );
+            )
+            .value
+            .is_ok());
             if app.host.status.drive_reset_sequence != reset_sequence {
                 break;
             }
@@ -191,7 +232,7 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
 #[test]
 fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
     use physical_memory::{AddressBus, BusResult};
-    let mut session = gui::DebuggerSession::new();
+    let mut session = debugger::DebuggerSession::new();
     let m = &mut session.machine;
     for (address, value) in [
         (0xbfd100, 0xff),
@@ -225,7 +266,7 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
         m.step_cck();
     }
     let mut app = EmulatorApp::with_session(Box::new(session));
-    app.view_mode = ViewMode::ScreenOnly;
+    app.set_view_mode(ViewMode::ScreenOnly);
     let ctx = Context::default();
     common::settle(&mut app, &ctx);
     let tokens = AppTheme::Dark.tokens();
@@ -235,8 +276,7 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
         indicator(&frame(&mut app, &ctx, 10.0), tokens.accent_success),
         Some(bounds)
     );
-    common::command(&mut app, HostCommand::StepCck);
-    common::command(&mut app, HostCommand::StepCck);
+    step_from_game(&mut app, 2);
     assert!(!app.host.status.drives[0].sustained_activity);
     assert!(indicator(&frame(&mut app, &ctx, 10.01), tokens.accent_success).is_some());
     assert!(indicator(&frame(&mut app, &ctx, 10.129), tokens.accent_success).is_some());
@@ -252,8 +292,8 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
             json,
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: false,
         },

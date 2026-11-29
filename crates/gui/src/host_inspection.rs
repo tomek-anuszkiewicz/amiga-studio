@@ -1,7 +1,8 @@
 //! Coherent, owned inspector data transferred only at stopped machine boundaries.
 
 use cpu::CpuState;
-use debugger::{Debugger, DebuggerSession};
+use debugger::{studio::Studio, Debugger};
+use machine_loop::A500Machine;
 use physical_memory::PhysicalMemory;
 
 #[derive(Debug, Clone, Copy)]
@@ -60,17 +61,17 @@ pub struct HostInspection {
     pub cck: u64,
     pub instructions_executed: u64,
     pub previous_cpu: Option<CpuState>,
-    pub previous_bytes: [u8; debugger::session::MEMORY_DIFF_BYTES],
+    pub previous_bytes: [u8; debugger::studio::MEMORY_DIFF_BYTES],
     pub previous_base: u32,
 }
 
 impl HostInspection {
-    pub(crate) fn capture(session: &DebuggerSession) -> Self {
-        let history = &session.temporal;
+    pub(crate) fn capture(machine: &A500Machine, studio: &Studio) -> Self {
+        let history = &studio.temporal;
         Self {
-            cpu: session.machine.cpu.state.clone(),
-            memory: session.machine.physical_memory.clone(),
-            debugger: session.debugger.clone(),
+            cpu: machine.cpu.state.clone(),
+            memory: machine.physical_memory.clone(),
+            debugger: studio.debugger.clone(),
             temporal: HistoryInspection {
                 points: (0..history.len())
                     .filter_map(|index| history.get_chronological(index))
@@ -83,11 +84,11 @@ impl HostInspection {
                 capacity: history.capacity(),
                 recording: history.is_recording(),
             },
-            cck: session.machine.cck,
-            instructions_executed: session.instructions_executed,
-            previous_cpu: session.prev_cpu_state.clone(),
-            previous_bytes: session.prev_hex_bytes,
-            previous_base: session.prev_hex_base,
+            cck: machine.cck,
+            instructions_executed: studio.instructions_executed,
+            previous_cpu: studio.prev_cpu_state.clone(),
+            previous_bytes: studio.prev_hex_bytes,
+            previous_base: studio.prev_hex_base,
         }
     }
 }

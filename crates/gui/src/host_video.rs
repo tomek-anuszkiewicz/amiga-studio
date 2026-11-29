@@ -2,7 +2,7 @@
 //! The machine draws in one allocation. Two reusable exchange slots can hold
 //! a completed candidate, a published image or an image being converted.
 
-use debugger::allocate_exchange_buffer;
+use machine_loop::denise::frame_builder::allocate_exchange_buffer;
 use std::sync::{Arc, Mutex, TryLockError};
 
 /// The first interlaced field awaiting a consecutive complementary parity.

@@ -4,11 +4,12 @@
 mod common;
 use common::TestContext as _;
 
+use debugger::DebuggerSession;
 use gui::host_commands::{HistoryCommand, HostCommand, HostObservation, HostReply, HostValue};
 use gui::host_owner::MachineOwner;
 use gui::host_runtime::HostRuntime;
 use gui::host_video::VideoRead;
-use gui::{DebuggerSession, EditRegister};
+use gui::EditRegister;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -40,12 +41,16 @@ fn session() -> Box<DebuggerSession> {
     session
         .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
         .unwrap();
-    session.set_debugger_enabled(false);
+
     session
 }
 
 fn start_host() -> HostRuntime {
-    HostRuntime::start(MachineOwner::new(session()), egui::Context::default()).unwrap()
+    HostRuntime::start(
+        MachineOwner::from_debugger(*session(), gui::ViewMode::Developer),
+        egui::Context::default(),
+    )
+    .unwrap()
 }
 
 thread_local! {
@@ -96,7 +101,11 @@ fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply
                 }
             }
         });
-        let mut host = HostRuntime::start(MachineOwner::new(session), context.clone()).unwrap();
+        let mut host = HostRuntime::start(
+            MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
+            context.clone(),
+        )
+        .unwrap();
         let startup_deadline = Instant::now() + Duration::from_secs(10);
         while !STARTUP_REPAINT.load(Ordering::Acquire) {
             assert!(
@@ -198,8 +207,11 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
         }
         session.machine.agnus.pending_dma_write =
             Some((config::custom_reg::paula::REGISTER_AUD1DAT, 0x4567));
-        let mut host =
-            HostRuntime::start(MachineOwner::new(session), egui::Context::default()).unwrap();
+        let mut host = HostRuntime::start(
+            MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
+            egui::Context::default(),
+        )
+        .unwrap();
         wait_reply(&mut host, HostCommand::ReadCpu);
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut pending = command;
@@ -237,17 +249,17 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
 #[test]
 fn owner_history_navigation_restores_cpu_and_clears_trace() {
     let mut session = session();
-    session.set_debugger_enabled(true);
-    session.step_instruction();
-    assert!(!session.debugger.trace.entries().is_empty());
-    session.temporal.clear();
-    session.temporal.set_recording(true);
+
+    session.control().step_instruction();
+    assert!(!session.studio.debugger.trace.entries().is_empty());
+    session.studio.temporal.clear();
+    session.studio.temporal.set_recording(true);
     for index in 0..5 {
         let mut cpu = session.machine.cpu.state.clone();
         cpu.set_d_long(0, index);
         let pc = 0x1000 + 2 * index;
         cpu.set_pc(pc);
-        session.temporal.record(
+        session.studio.temporal.record(
             index as u64 * debugger::temporal::PAL_FRAME_CCK,
             pc,
             0x4e71,
@@ -255,8 +267,11 @@ fn owner_history_navigation_restores_cpu_and_clears_trace() {
         );
     }
     session.machine.cpu.state.set_d_long(0, 99);
-    let mut host =
-        HostRuntime::start(MachineOwner::new(session), egui::Context::default()).unwrap();
+    let mut host = HostRuntime::start(
+        MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
+        egui::Context::default(),
+    )
+    .unwrap();
     for (command, cursor, value) in [
         (HistoryCommand::Index(1), Some(1), 1),
         (HistoryCommand::Forward, Some(2), 2),
@@ -336,11 +351,14 @@ fn unfinished_fields_continue_on_the_worker_and_still_service_controls() {
             true,
         )
         .unwrap();
-    let mut host =
-        HostRuntime::start(MachineOwner::new(session), egui::Context::default()).unwrap();
+    let mut host = HostRuntime::start(
+        MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
+        egui::Context::default(),
+    )
+    .unwrap();
     assert!(wait_reply(&mut host, HostCommand::Run).value.is_ok());
     let deadline = Instant::now() + Duration::from_secs(10);
-    while host.status().cck < 2 * debugger::session::MAX_FRAME_SLICE_CCK as u64 {
+    while host.status().cck < 2 * machine_loop::execution::MAX_FRAME_SLICE_CCK as u64 {
         assert!(
             Instant::now() < deadline,
             "Unfinished field stopped worker progress"
@@ -505,11 +523,12 @@ fn register_and_memory_commands_report_coherent_owned_results() {
 fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
     use gui::host_commands::HostRequest;
 
-    let mut owner = MachineOwner::new(session());
+    let mut owner = MachineOwner::from_debugger(*session(), gui::ViewMode::Developer);
     let original_generation = owner.status().generation;
     let reset = owner.execute(HostRequest {
         id: 1,
         generation: original_generation,
+        view_epoch: 0,
         command: HostCommand::ResetWarm,
     });
     assert!(reset.value.is_ok());
@@ -518,6 +537,7 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
         .execute(HostRequest {
             id: 2,
             generation: reset.status.generation,
+            view_epoch: 0,
             command: HostCommand::WriteMemory {
                 address: 0xfc2000,
                 bytes: vec![0xab],
@@ -530,6 +550,7 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
     let rejected = owner.execute(HostRequest {
         id: 3,
         generation: original_generation,
+        view_epoch: 0,
         command: HostCommand::WriteMemory {
             address: 0xfc2000,
             bytes: vec![0xcd],
@@ -546,6 +567,7 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
     let read = owner.execute(HostRequest {
         id: 4,
         generation: reset.status.generation,
+        view_epoch: 0,
         command: HostCommand::ReadMemory {
             address: 0xfc2000,
             length: 1,
@@ -572,11 +594,12 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
     source.machine.keyboard.key_down(0x20);
     source.machine.step_cycles(3);
     let exact = source.machine.save_state();
-    let mut owner = MachineOwner::new(source);
+    let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::Developer);
     let generation = owner.status().generation;
     let request = |id, generation, command| HostRequest {
         id,
         generation,
+        view_epoch: 0,
         command,
     };
     let execution = || {
@@ -615,9 +638,9 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
         panic!("Missing unchanged machine state");
     };
     assert_eq!(
-        *debugger::SaveState::from_json(&json)
+        *save_state::SaveState::from_json(&json)
             .unwrap()
-            .restore(&debugger::MediaSources::default())
+            .restore(&save_state::MediaSources::default())
             .unwrap(),
         exact
     );
@@ -664,14 +687,14 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
         HostCommand::RestorePlayer {
             start: false,
             media: gui::host_commands::RestoreMedia::default(),
-            json: debugger::SaveState::capture(&checkpoint.machine, checkpoint.file_sources())
+            json: save_state::SaveState::capture(&checkpoint.machine, &checkpoint.sources)
                 .unwrap()
                 .to_json()
                 .unwrap(),
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: true,
         },
@@ -735,7 +758,7 @@ fn reset_changes_generation_and_releases_old_output_without_displaying_it() {
 #[test]
 fn paused_step_and_invalid_load_preserve_owner_state() {
     let mut reference = session();
-    reference.step_instruction();
+    reference.control().step_instruction();
     let mut host = start_host();
     let stepped = wait_reply(&mut host, HostCommand::StepInstruction);
     assert!(stepped.value.is_ok());
@@ -757,15 +780,15 @@ fn paused_step_and_invalid_load_preserve_owner_state() {
 #[test]
 fn stopped_inspection_preserves_history_navigation_without_copying_cpu_snapshots() {
     let mut reference = session();
-    reference.set_debugger_enabled(true);
-    reference.temporal.set_recording(true);
+
+    reference.studio.temporal.set_recording(true);
     let mut host = HostRuntime::start(
-        MachineOwner::new(reference.clone()),
+        MachineOwner::from_debugger(*reference.clone(), gui::ViewMode::Developer),
         egui::Context::default(),
     )
     .unwrap();
     for _ in 0..3 {
-        reference.step_instruction();
+        reference.control().step_instruction();
         assert!(wait_reply(&mut host, HostCommand::StepInstruction)
             .value
             .is_ok());
@@ -777,19 +800,22 @@ fn stopped_inspection_preserves_history_navigation_without_copying_cpu_snapshots
     assert_eq!(snapshot.cpu, reference.machine.cpu.state);
     assert_eq!(snapshot.cck, reference.machine.cck);
     assert_eq!(snapshot.memory, reference.machine.physical_memory);
-    assert_eq!(snapshot.temporal.len(), reference.temporal.len());
-    assert_eq!(snapshot.temporal.capacity(), reference.temporal.capacity());
+    assert_eq!(snapshot.temporal.len(), reference.studio.temporal.len());
+    assert_eq!(
+        snapshot.temporal.capacity(),
+        reference.studio.temporal.capacity()
+    );
     assert!(snapshot.temporal.is_recording());
-    for index in 0..reference.temporal.len() {
-        let expected = reference.temporal.get_chronological(index).unwrap();
+    for index in 0..reference.studio.temporal.len() {
+        let expected = reference.studio.temporal.get_chronological(index).unwrap();
         let actual = snapshot.temporal.get_chronological(index).unwrap();
         assert_eq!((actual.pc, actual.cck), (expected.pc, expected.cck));
         assert_eq!(
             snapshot.temporal.find_matches_by_pc(expected.pc, 2),
-            reference.temporal.find_matches_by_pc(expected.pc, 2)
+            reference.studio.temporal.find_matches_by_pc(expected.pc, 2)
         );
     }
-    reference.scrub_to_frame(0);
+    reference.control().scrub_to_frame(0);
     assert!(
         wait_reply(&mut host, HostCommand::History(HistoryCommand::Index(0)))
             .value
@@ -916,23 +942,26 @@ fn queued_memory_write_is_visible_to_a_running_observation() {
 #[test]
 fn invalid_rom_does_not_mutate_any_running_machine_state_at_the_command_boundary() {
     use gui::host_commands::HostRequest;
-    let mut owner = MachineOwner::new(session());
+    let mut owner = MachineOwner::from_debugger(*session(), gui::ViewMode::Developer);
     let exchange = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
     owner.publish(&exchange).unwrap();
     owner.execute(HostRequest {
         id: 1,
         generation: 1,
+        view_epoch: 0,
         command: HostCommand::Run,
     });
     owner.advance(0.0, || 0.0);
     let before = owner.execute(HostRequest {
         id: 2,
         generation: 1,
+        view_epoch: 0,
         command: HostCommand::SaveSnapshot,
     });
     let invalid = owner.execute(HostRequest {
         id: 3,
         generation: 1,
+        view_epoch: 0,
         command: invalid_rom_launch(1024),
     });
     assert!(invalid.value.unwrap_err().contains("received 1024 bytes"));
@@ -942,6 +971,7 @@ fn invalid_rom_does_not_mutate_any_running_machine_state_at_the_command_boundary
     let after = owner.execute(HostRequest {
         id: 4,
         generation: 1,
+        view_epoch: 0,
         command: HostCommand::SaveSnapshot,
     });
     let (Ok(HostValue::Snapshot(before)), Ok(HostValue::Snapshot(after))) =
@@ -949,8 +979,8 @@ fn invalid_rom_does_not_mutate_any_running_machine_state_at_the_command_boundary
     else {
         panic!("Missing complete machine snapshots");
     };
-    let before = debugger::SaveState::from_json(&before).unwrap();
-    let mut after = debugger::SaveState::from_json(&after).unwrap();
+    let before = save_state::SaveState::from_json(&before).unwrap();
+    let mut after = save_state::SaveState::from_json(&after).unwrap();
     // Separate saves can cross a UTC second without advancing the machine.
     after.header.timestamp = before.header.timestamp;
     assert_eq!(
@@ -962,14 +992,14 @@ fn invalid_rom_does_not_mutate_any_running_machine_state_at_the_command_boundary
 fn invalid_rom_launch(size: usize) -> HostCommand {
     HostCommand::Launch {
         disk_files: Default::default(),
-        setup: debugger::launch::MachineSetup {
+        setup: save_state::launch::MachineSetup {
             config: config::A500Config::default(),
-            ports: [debugger::launch::DeviceKind::Disconnected; 2],
+            ports: [save_state::launch::DeviceKind::Disconnected; 2],
             drives: [false; 4],
             rom: vec![0; size],
             disks: [None, None, None, None],
         },
-        association: debugger::SaveAssociation::default(),
+        association: save_state::SaveAssociation::default(),
         rom_name: None,
         disk_names: [None, None, None, None],
     }
@@ -1027,7 +1057,7 @@ fn a_rejected_memory_edit_keeps_the_previous_image_during_an_unfinished_field() 
             true,
         )
         .unwrap();
-    let mut owner = MachineOwner::new(session);
+    let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::Developer);
     let exchange = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
     assert!(owner.publish(&exchange).unwrap());
     assert!(matches!(
@@ -1037,6 +1067,7 @@ fn a_rejected_memory_edit_keeps_the_previous_image_during_an_unfinished_field() 
     owner.execute(HostRequest {
         id: 1,
         generation: 1,
+        view_epoch: 0,
         command: HostCommand::Run,
     });
     owner.advance(0.0, || 0.0);
@@ -1045,6 +1076,7 @@ fn a_rejected_memory_edit_keeps_the_previous_image_during_an_unfinished_field() 
     let edited = owner.execute(HostRequest {
         id: 2,
         generation: 1,
+        view_epoch: 0,
         command: HostCommand::WriteMemory {
             address: 0x2000,
             bytes: vec![0x4e, 0x71],
@@ -1074,11 +1106,11 @@ fn wait_status(host: &mut HostRuntime, ready: impl Fn(gui::host_commands::HostSt
     }
 }
 
-fn snapshot(host: &mut HostRuntime) -> debugger::SaveState {
+fn snapshot(host: &mut HostRuntime) -> save_state::SaveState {
     let Ok(HostValue::Snapshot(json)) = wait_reply(host, HostCommand::SaveSnapshot).value else {
         panic!("Missing machine snapshot");
     };
-    debugger::SaveState::from_json(&json).unwrap()
+    save_state::SaveState::from_json(&json).unwrap()
 }
 
 fn input_contacts(host: &mut HostRuntime) -> gui::host_commands::InputObservation {
@@ -1154,7 +1186,7 @@ fn developer_image_click_admits_input_and_window_focus_loss_releases_it() {
     // Developer view keeps the mouse free until the image is clicked.
     press();
     assert_eq!(sample(&mut app, true), (0x40, 0x0500));
-    let image_id = egui::Id::unique("amiga-screen-input");
+    let image_id = egui::Id::unique("studio-screen-input");
     let center = context.read_response(image_id).unwrap().rect.center();
     for pressed in [true, false] {
         draw(
@@ -1245,8 +1277,8 @@ fn runtime_input_capture_pause_reset_and_load_release_obsolete_controls() {
             json: held.to_json().unwrap(),
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick,
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick,
             ],
             resume: false,
         },
@@ -1297,8 +1329,11 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
         rom[..8].copy_from_slice(&[0, 8, 0, 0, 0, 0xf8, 0, 8]);
         rom[8..10].copy_from_slice(&[0x60, 0xfe]);
         session.load_rom(&rom).unwrap();
-        let mut host =
-            HostRuntime::start(MachineOwner::new(session), egui::Context::default()).unwrap();
+        let mut host = HostRuntime::start(
+            MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
+            egui::Context::default(),
+        )
+        .unwrap();
         let neutral = (!keyboard_reset).then(|| snapshot(&mut host));
         let sender = host.input_sender();
         let mut configuration = NamedConfiguration::default();
@@ -1360,7 +1395,7 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
             wait_status(&mut host, |status| status.generation != generation);
         } else {
             let neutral = neutral.unwrap();
-            let ports = debugger::launch::state_port_kinds(neutral.game_ports());
+            let ports = save_state::launch::port_kinds(neutral.game_ports());
             assert!(wait_reply(
                 &mut host,
                 HostCommand::RestorePlayer {
@@ -1405,7 +1440,7 @@ fn machine_owner_finishes_fields_pause_and_shutdown_during_an_older_read() {
     use gui::host_commands::HostRequest;
     use gui::host_video::VideoExchange;
 
-    let mut owner = MachineOwner::new(session());
+    let mut owner = MachineOwner::from_debugger(*session(), gui::ViewMode::Developer);
     let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
     assert!(owner.publish(&video).unwrap());
     let read = video
@@ -1415,6 +1450,7 @@ fn machine_owner_finishes_fields_pause_and_shutdown_during_an_older_read() {
             let request = |id, command| HostRequest {
                 id,
                 generation: 1,
+                view_epoch: 0,
                 command,
             };
             assert!(owner.execute(request(1, HostCommand::Run)).value.is_ok());
@@ -1465,12 +1501,13 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
     while expected.denise.frame_builder.frame_number == initial {
         expected.step_cck();
     }
-    let mut owner = MachineOwner::new(source);
+    let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::Developer);
     let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
     assert!(owner.publish(&video).unwrap());
     let request = |id, command| HostRequest {
         id,
         generation: 1,
+        view_epoch: 0,
         command,
     };
     assert!(owner
@@ -1527,4 +1564,295 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
             .unwrap(),
         VideoRead::Frame((expected.cck, false))
     );
+}
+
+#[test]
+fn a_full_worker_queue_retries_view_switches_in_order() {
+    use gui::host_commands::HOST_QUEUE_CAPACITY;
+    use gui::ViewMode;
+
+    let owner = MachineOwner::from_debugger(*session(), ViewMode::ScreenOnly);
+    let mut host = HostRuntime::start(owner, egui::Context::default()).unwrap();
+    let initial = host.status();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    for _ in 0..(2 * HOST_QUEUE_CAPACITY) {
+        while host.submit(HostCommand::SupplyUtc(20)).is_err() {
+            assert!(Instant::now() < deadline, "Queue did not fill");
+            std::thread::yield_now();
+        }
+    }
+    let retry = host
+        .submit(HostCommand::SwitchView(ViewMode::Developer))
+        .unwrap_err();
+    let entered = wait_reply(&mut host, retry.0);
+    assert!(entered.value.is_ok());
+    assert_eq!(entered.status.view, ViewMode::Developer);
+    assert_eq!(entered.status.view_epoch, initial.view_epoch + 1);
+    assert_eq!(entered.status.generation, initial.generation);
+    assert_eq!(entered.status.cck, initial.cck);
+
+    let left = wait_reply(&mut host, HostCommand::SwitchView(ViewMode::ScreenOnly));
+    assert!(left.value.is_ok());
+    assert_eq!(left.status.view, ViewMode::ScreenOnly);
+    assert_eq!(left.status.view_epoch, initial.view_epoch + 2);
+    assert_eq!(left.status.generation, initial.generation);
+    assert_eq!(left.status.cck, initial.cck);
+    assert!(!left.status.running);
+    assert!(wait_reply(&mut host, HostCommand::Inspect).value.is_err());
+}
+
+#[test]
+fn a_prolonged_line_step_ignores_input_and_can_be_cancelled_at_a_slice() {
+    use gui::host_commands::HostObservation;
+    use gui::host_input::HostInputEvent;
+    use gui::ViewMode;
+    use machine_loop::paula::audio::StereoSample;
+
+    let mut source = session();
+    // MOVE.W #0,$DFF02C; BRA.S $1000. Repeated VHPOSW writes keep the line open.
+    source
+        .load_binary(
+            0x1000,
+            &[0x33, 0xfc, 0, 0, 0, 0xdf, 0xf0, 0x2c, 0x60, 0xf6],
+            true,
+        )
+        .unwrap();
+    let mut owner = MachineOwner::from_debugger(*source, ViewMode::Developer);
+    let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
+    owner.publish(&video).unwrap();
+    let initial = owner.status();
+    let step = owner.execute(initial.request(1, HostCommand::StepLine));
+    assert!(step.value.is_ok());
+    assert!(step.status.running && !step.status.gameplay_enabled());
+
+    let mut audio = [StereoSample::default(); 64];
+    for tick in 0..3 {
+        owner.collect_input(HostInputEvent::Key {
+            code: 0x20,
+            pressed: true,
+        });
+        owner.advance(f64::from(tick), || 0.0);
+        assert!(owner.status().running);
+        assert_eq!(owner.read_audio_samples(&mut audio), 0);
+    }
+    let running = owner.status();
+    assert!(running.cck > 3 * 227);
+    assert_eq!(running.field_number, initial.field_number);
+    let report =
+        owner.execute(running.request(2, HostCommand::Observe(HostObservation::MachineState)));
+    let Ok(HostValue::MachineState(state)) = report.value else {
+        panic!("Missing machine state while line step is pending");
+    };
+    assert_eq!(state.agnus.vpos, 0);
+    assert!(state.agnus.hpos < 227);
+    assert!(!state.keyboard.is_key_held(0x20));
+    assert!(state.paula.audio.samples_available() > 0);
+
+    let stopped = owner.execute(running.request(3, HostCommand::Pause));
+    assert!(stopped.value.is_ok());
+    assert!(!stopped.status.running);
+    assert_eq!(stopped.status.cck, running.cck);
+    assert!(!stopped.status.gameplay_enabled());
+    let inspect = owner.execute(stopped.status.request(4, HostCommand::Inspect));
+    let Ok(HostValue::Inspection(inspection)) = inspect.value else {
+        panic!("Missing the cancelled step inspection");
+    };
+    assert_eq!(inspection.cck, running.cck);
+    assert!(!inspection.debugger.trace.is_empty());
+}
+
+#[test]
+fn returning_to_game_during_a_line_step_publishes_at_the_stopped_cck() {
+    use gui::host_video::{VideoExchange, VideoRead};
+    use gui::ViewMode;
+
+    let mut source = session();
+    // MOVE.W #0,$DFF02C; BRA.S $1000. Repeated VHPOSW writes keep the line open.
+    source
+        .load_binary(
+            0x1000,
+            &[0x33, 0xfc, 0, 0, 0, 0xdf, 0xf0, 0x2c, 0x60, 0xf6],
+            true,
+        )
+        .unwrap();
+    let mut owner = MachineOwner::from_debugger(*source, ViewMode::Developer);
+    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    assert!(owner.publish(&video).unwrap());
+    let initial = owner.status();
+    assert_eq!(
+        video
+            .try_consume(initial.generation, |info, _| info.cck)
+            .unwrap(),
+        VideoRead::Frame(initial.cck)
+    );
+    let step = owner.execute(initial.request(1, HostCommand::StepLine));
+    assert!(step.value.is_ok());
+    owner.advance(0.0, || 0.0);
+    let running = owner.status();
+    assert!(running.running);
+    assert!(running.cck > initial.cck);
+    assert_eq!(running.field_number, initial.field_number);
+
+    let game = owner.execute(running.request(2, HostCommand::SwitchView(ViewMode::ScreenOnly)));
+    assert!(game.value.is_ok());
+    assert_eq!(game.status.view, ViewMode::ScreenOnly);
+    assert!(!game.status.running);
+    assert_eq!(game.status.generation, initial.generation);
+    assert_eq!(game.status.cck, running.cck);
+    assert!(owner.publish(&video).unwrap());
+    assert_eq!(
+        video
+            .try_consume(initial.generation, |info, _| info.cck)
+            .unwrap(),
+        VideoRead::Frame(game.status.cck)
+    );
+}
+
+#[test]
+fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
+    use gui::host_commands::{HostObservation, InputObservation};
+    use gui::host_input::HostInputEvent;
+    use gui::ViewMode;
+    use machine_loop::paula::audio::StereoSample;
+
+    let mut source = session();
+    source
+        .load_binary(0x1000, &[0x4e, 0x72, 0x27, 0], true)
+        .unwrap();
+    for (offset, word) in [(6, 300), (8, 64), (10, 0x4080)] {
+        assert!(source
+            .machine
+            .memory_bus()
+            .write_custom_word(0xa0 + offset, word, "DMA"));
+    }
+    let mut expected = source.machine.clone();
+    let mut owner = MachineOwner::from_debugger(*source, ViewMode::ScreenOnly);
+    let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
+    owner.publish(&video).unwrap();
+    let mut sample = [StereoSample::default(); 1024];
+    let mut reference = sample;
+    let mut clock = 0.0;
+    let mut advance = |owner: &mut MachineOwner| {
+        owner.advance(clock, || 0.0);
+        owner.publish(&video).unwrap();
+        clock += 1.0;
+    };
+    let command = |owner: &mut MachineOwner, command| {
+        let reply = owner.execute(owner.status().request(1, command));
+        assert!(reply.value.is_ok());
+        reply.status
+    };
+
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    command(&mut owner, HostCommand::Run);
+    advance(&mut owner);
+    expected.step_cycles(owner.status().cck);
+    let count = owner.read_audio_samples(&mut sample);
+    assert_eq!(count, expected.read_audio_samples(&mut reference));
+    assert!(sample[..count].iter().any(|sample| sample.right != 0));
+    assert_eq!(sample[..count], reference[..count]);
+
+    // Leave unconsumed PCM in Game, then request Studio from a running slice.
+    advance(&mut owner);
+    let status = command(&mut owner, HostCommand::SwitchView(ViewMode::Developer));
+    assert!(status.switch_pending);
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    for _ in 0..64 {
+        if !owner.status().switch_pending {
+            break;
+        }
+        advance(&mut owner);
+    }
+    assert_eq!(owner.status().view, ViewMode::Developer);
+    assert!(!owner.status().running);
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+
+    command(&mut owner, HostCommand::StepField);
+    assert!(owner.status().running);
+    owner.collect_input(HostInputEvent::Key {
+        code: 0x20,
+        pressed: true,
+    });
+    for _ in 0..64 {
+        if !owner.status().running {
+            break;
+        }
+        advance(&mut owner);
+        assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    }
+    assert!(!owner.status().running);
+    let status = owner.status();
+    expected.step_cycles(status.cck - expected.cck);
+    expected.discard_audio_samples();
+
+    command(&mut owner, HostCommand::Run);
+    assert!(owner.status().gameplay_enabled());
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    owner.collect_input(HostInputEvent::Key {
+        code: 0x21,
+        pressed: true,
+    });
+    advance(&mut owner);
+    expected.step_cycles(owner.status().cck - expected.cck);
+    let count = owner.read_audio_samples(&mut sample);
+    assert!(count > 0);
+    assert_eq!(count, expected.read_audio_samples(&mut reference));
+    assert_eq!(sample[..count], reference[..count]);
+    let input = owner.execute(owner.status().request(
+        2,
+        HostCommand::Observe(HostObservation::Input { key: Some(0x21) }),
+    ));
+    assert!(matches!(
+        input.value,
+        Ok(HostValue::Input(InputObservation {
+            key_held: Some(true),
+            ..
+        }))
+    ));
+
+    // An ordinary Studio Run continues in Game but must lose the pending PCM.
+    advance(&mut owner);
+    let studio = owner.status();
+    let running_game = command(&mut owner, HostCommand::SwitchView(ViewMode::ScreenOnly));
+    assert_eq!(running_game.cck, studio.cck);
+    assert_eq!(running_game.generation, studio.generation);
+    assert!(running_game.gameplay_enabled());
+    assert_eq!(running_game.view, ViewMode::ScreenOnly);
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    expected.step_cycles(running_game.cck - expected.cck);
+    expected.discard_audio_samples();
+    advance(&mut owner);
+    expected.step_cycles(owner.status().cck - expected.cck);
+    let count = owner.read_audio_samples(&mut sample);
+    assert!(count > 0);
+    assert_eq!(count, expected.read_audio_samples(&mut reference));
+    assert_eq!(sample[..count], reference[..count]);
+
+    let status = command(&mut owner, HostCommand::Pause);
+    assert!(!status.gameplay_enabled());
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    for _ in 0..64 {
+        if !owner.status().running {
+            break;
+        }
+        advance(&mut owner);
+    }
+    let stopped_studio = command(&mut owner, HostCommand::SwitchView(ViewMode::Developer));
+    assert_eq!(stopped_studio.view, ViewMode::Developer);
+    assert!(!stopped_studio.running);
+    let game = command(&mut owner, HostCommand::SwitchView(ViewMode::ScreenOnly));
+    assert_eq!(game.view, ViewMode::ScreenOnly);
+    assert!(!game.running);
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    expected.step_cycles(game.cck - expected.cck);
+    expected.discard_audio_samples();
+    owner.publish(&video).unwrap();
+    command(&mut owner, HostCommand::Run);
+    advance(&mut owner);
+    assert!(owner.status().cck > game.cck);
+    expected.step_cycles(owner.status().cck - expected.cck);
+    let count = owner.read_audio_samples(&mut sample);
+    assert!(count > 0);
+    assert_eq!(count, expected.read_audio_samples(&mut reference));
+    assert_eq!(sample[..count], reference[..count]);
 }

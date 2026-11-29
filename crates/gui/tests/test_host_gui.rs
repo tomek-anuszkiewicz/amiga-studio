@@ -18,7 +18,7 @@ fn fatal_diagnostic_cancels_gui_commands_and_allows_closing_without_owner_reply(
         gui::host_commands::HostCommand::StepInstruction,
         gui::host_commands::HostCommand::Run,
     ] {
-        let mut session = Box::new(gui::DebuggerSession::new());
+        let mut session = Box::new(debugger::DebuggerSession::new());
         session
             .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
             .unwrap();
@@ -85,7 +85,7 @@ impl eframe::Storage for Storage {
 
 #[test]
 fn closing_waits_for_owner_shutdown_and_persists_its_final_battery() {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.machine.rtc.load_battery(rtc::RtcBattery {
         offset_seconds: -777,
     });

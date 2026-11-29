@@ -30,43 +30,43 @@ fn test_debugger_stepping_and_breakpoints() {
 #[test]
 fn test_debugger_session_full_lifecycle() {
     let mut session = DebuggerSession::new();
-    assert_eq!(session.instructions_executed, 0);
-    assert!(!session.is_running);
+    assert_eq!(session.studio.instructions_executed, 0);
+    assert!(!session.execution.running);
 
     // Load binary code: NOP, NOP, RTS
     let code: [u8; 6] = [0x4E, 0x71, 0x4E, 0x71, 0x4E, 0x75];
     let written = session.load_binary(0x001000, &code, true).unwrap();
     assert_eq!(written, 6);
 
-    assert!(!session.temporal.is_recording());
-    session.temporal.set_recording(true); // Enable temporal for time-travel assertions
+    assert!(!session.studio.temporal.is_recording());
+    session.studio.temporal.set_recording(true); // Enable temporal for time-travel assertions
 
     // Memory diff snapshot test
-    session.capture_memory_snapshot(0x001000);
-    assert_eq!(session.prev_hex_bytes[0], 0x4E);
-    assert_eq!(session.prev_hex_bytes[1], 0x71);
+    session.control().capture_memory_snapshot(0x001000);
+    assert_eq!(session.studio.prev_hex_bytes[0], 0x4E);
+    assert_eq!(session.studio.prev_hex_bytes[1], 0x71);
 
     // Step 1 instruction
-    session.step_instruction();
-    assert_eq!(session.instructions_executed, 1);
-    assert!(session.prev_cpu_state.is_some());
-    assert_eq!(session.temporal.len(), 1);
+    session.control().step_instruction();
+    assert_eq!(session.studio.instructions_executed, 1);
+    assert!(session.studio.prev_cpu_state.is_some());
+    assert_eq!(session.studio.temporal.len(), 1);
 
     // Step CCK
-    let prev_cck = session.debugger.current_cck;
-    session.step_cck();
-    assert_eq!(session.debugger.current_cck, prev_cck + 1);
+    let prev_cck = session.studio.debugger.current_cck;
+    session.control().step_cck();
+    assert_eq!(session.studio.debugger.current_cck, prev_cck + 1);
 
     // Time travel
-    session.step_backward();
-    assert_eq!(session.temporal.scrub_cursor, Some(0));
+    session.control().step_backward();
+    assert_eq!(session.studio.temporal.scrub_cursor, Some(0));
     assert!(
         !session.machine.cpu.state.micro().current_steps.is_empty(),
         "Scrubbing backward must re-hydrate CPU micro-steps via restore_state"
     );
 
-    session.step_forward();
-    assert_eq!(session.temporal.scrub_cursor, None); // Live head
+    session.control().step_forward();
+    assert_eq!(session.studio.temporal.scrub_cursor, None); // Live head
     assert!(
         !session.machine.cpu.state.micro().current_steps.is_empty(),
         "Returning to live head must re-hydrate CPU micro-steps via restore_state"
@@ -74,13 +74,13 @@ fn test_debugger_session_full_lifecycle() {
 
     // Free run slice
     session.toggle_run();
-    assert!(session.is_running);
-    let ran = session.run_frame_slice(5);
+    assert!(session.execution.running);
+    let ran = session.control().run_slice(5);
     assert!(ran > 0);
 
     // Warm reset
     session.reset_warm();
-    assert!(!session.is_running);
+    assert!(!session.execution.running);
     assert!(session
         .machine
         .physical_memory
@@ -88,9 +88,9 @@ fn test_debugger_session_full_lifecycle() {
 
     // Cold reset
     session.reset();
-    assert_eq!(session.instructions_executed, 0);
-    assert_eq!(session.temporal.len(), 0);
-    assert_eq!(session.debugger.trace.len(), 0);
+    assert_eq!(session.studio.instructions_executed, 0);
+    assert_eq!(session.studio.temporal.len(), 0);
+    assert_eq!(session.studio.debugger.trace.len(), 0);
     assert!(session
         .machine
         .physical_memory
@@ -125,9 +125,9 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
         memory.write_word_debug(DATA_ADDRESS + 2, input[1]);
 
         for _ in 0..4 {
-            session.step_instruction();
+            session.control().step_instruction();
         }
-        let trace = session.debugger.trace.entries();
+        let trace = session.studio.debugger.trace.entries();
         assert_eq!(
             trace
                 .iter()
@@ -148,14 +148,21 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
             "next PC for {input:04X?}"
         );
 
-        session.debugger.breakpoints.add_pc_breakpoint(STOP_ADDRESS);
+        session
+            .studio
+            .debugger
+            .breakpoints
+            .add_pc_breakpoint(STOP_ADDRESS);
         session.toggle_run();
-        assert!(session.is_running);
-        session.run_frame_slice(RUN_BUDGET_CCK);
-        assert!(!session.is_running, "breakpoint missed for {input:04X?}");
+        assert!(session.execution.running);
+        session.control().run_slice(RUN_BUDGET_CCK);
+        assert!(
+            !session.execution.running,
+            "breakpoint missed for {input:04X?}"
+        );
         assert_eq!(session.machine.cpu.state.instruction_pc(), STOP_ADDRESS);
         assert_eq!(session.machine.cpu.state.d_long(2), INITIAL_D2);
-        assert_eq!(session.debugger.trace.entries(), trace);
+        assert_eq!(session.studio.debugger.trace.entries(), trace);
         assert_eq!(
             [
                 session.bus().read_word_debug(DATA_ADDRESS),
@@ -222,7 +229,7 @@ fn test_lea_step_instruction() {
         session.machine.cpu.state.ir()
     );
     for i in 0..8 {
-        session.step_cck();
+        session.control().step_cck();
         println!(
             "After CCK {}: pc={:06X}, instruction_pc={:06X}, micro_step={}, pc-4={:06X}",
             i,
@@ -242,7 +249,7 @@ fn test_lea_step_instruction_call() {
         0x42, 0x40, // CLR.W D0
     ];
     session.load_binary(0x001000, &code, true).unwrap();
-    session.step_instruction();
+    session.control().step_instruction();
     println!(
         "After step_instruction: pc={:06X}, instruction_pc={:06X}, a0={:08X}",
         session.machine.cpu.state.pc(),
@@ -265,6 +272,6 @@ fn test_session_bus_access() {
 #[test]
 fn test_session_temporal_step_navigation() {
     let mut session = DebuggerSession::new();
-    session.step_backward();
-    session.step_forward();
+    session.control().step_backward();
+    session.control().step_forward();
 }

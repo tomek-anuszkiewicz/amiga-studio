@@ -2,7 +2,6 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
-use debugger::launch::DeviceKind;
 use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
@@ -11,6 +10,7 @@ use gui::host_commands::HostCommand;
 use gui::player::PlayerScreen;
 use gui::player_config::{InputSource, NamedConfiguration, PortBinding};
 use gui::{EmulatorApp, ViewMode};
+use save_state::launch::DeviceKind;
 
 fn editor() -> Harness<'static, EmulatorApp> {
     let mut session = Box::new(debugger::DebuggerSession::new());
@@ -408,7 +408,13 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
         let committed = h.state().player.catalog.clone();
         let controls = h.state().player.active_configuration.clone();
         let (cck, machine) = if shutdown {
-            let reply = common::idle_command(h.state_mut(), HostCommand::ReadCpu);
+            let reply = common::idle_command(
+                h.state_mut(),
+                HostCommand::Observe(gui::host_commands::HostObservation::Execution {
+                    data_register: 0,
+                    word_address: None,
+                }),
+            );
             assert!(reply.value.is_ok());
             (reply.status.cck, None)
         } else {
@@ -429,7 +435,12 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
                 .value
                 .is_ok());
         } else {
-            h.state_mut().host.queue(HostCommand::ReadCpu);
+            h.state_mut().host.queue(HostCommand::Observe(
+                gui::host_commands::HostObservation::Execution {
+                    data_register: 0,
+                    word_address: None,
+                },
+            ));
         }
         h.state_mut().save_configuration_edit();
         assert_eq!(h.state().player.catalog, committed);
@@ -504,7 +515,7 @@ fn owner_failure_during_save_retains_draft_and_committed_controls() {
         .runtime
         .as_mut()
         .unwrap()
-        .submit(HostCommand::StepInstruction)
+        .submit(HostCommand::Run)
         .unwrap();
     // Establish terminal failure before the GUI can submit its configuration
     // command. A normal command rejection must not satisfy this failure case.

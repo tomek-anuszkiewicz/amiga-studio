@@ -1,6 +1,6 @@
 //! Ordered host input, separate from serialized peripheral state.
 
-use debugger::DebuggerSession;
+use machine_loop::{execution::Execution, A500Machine};
 use std::collections::VecDeque;
 
 pub const INPUT_QUEUE_CAPACITY: usize = 1024;
@@ -106,41 +106,46 @@ pub struct InputConsumer {
 }
 
 impl InputConsumer {
-    pub fn release(&mut self, session: &mut DebuggerSession) {
+    pub fn release(&mut self, machine: &mut A500Machine) {
         self.pending.clear();
-        Self::release_controls(session);
+        Self::release_controls(machine);
     }
 
-    fn release_controls(session: &mut DebuggerSession) {
-        session.machine.keyboard.release_keys();
-        session.machine.game_ports.release_controls();
+    fn release_controls(machine: &mut A500Machine) {
+        machine.keyboard.release_keys();
+        machine.game_ports.release_controls();
     }
 
-    pub fn run_slice(&mut self, session: &mut DebuggerSession, budget: usize) {
-        let field = session.machine.denise.frame_builder.frame_number;
-        let start = session.machine.cck;
-        while session.is_running && session.machine.cck.wrapping_sub(start) < budget as u64 {
+    pub fn run_slice(
+        &mut self,
+        machine: &mut A500Machine,
+        execution: &mut Execution,
+        budget: usize,
+        mut advance: impl FnMut(&mut Execution, &mut A500Machine, usize) -> usize,
+    ) {
+        let field = machine.denise.frame_builder.frame_number;
+        let start = machine.cck;
+        while execution.running && machine.cck.wrapping_sub(start) < budget as u64 {
             let Some(event) = self.pending.pop() else {
                 break;
             };
             match event {
                 HostInputEvent::Key { code, pressed } => {
                     if pressed {
-                        session.machine.keyboard.key_down(code);
+                        machine.keyboard.key_down(code);
                     } else {
-                        session.machine.keyboard.key_up(code);
+                        machine.keyboard.key_up(code);
                     }
                 }
                 HostInputEvent::MouseMotion { port, dx, dy } => {
-                    session.machine.game_ports.apply_mouse_delta(port, dx, dy)
+                    machine.game_ports.apply_mouse_delta(port, dx, dy)
                 }
                 HostInputEvent::MouseButtons {
                     port,
                     left,
                     right,
                     middle,
-                } => session
-                    .machine
+                } => machine
                     .game_ports
                     .set_mouse_buttons(port, left, right, middle),
                 HostInputEvent::Joystick {
@@ -151,28 +156,27 @@ impl InputConsumer {
                     right,
                     fire1,
                     fire2,
-                } => session
-                    .machine
+                } => machine
                     .game_ports
                     .set_joystick(port, [up, down, left, right, fire1, fire2]),
                 HostInputEvent::ReleaseMouse { port } => {
-                    session.machine.game_ports.release_mouse(port);
+                    machine.game_ports.release_mouse(port);
                 }
-                HostInputEvent::ReleaseAll => Self::release_controls(session),
+                HostInputEvent::ReleaseAll => Self::release_controls(machine),
             }
-            let previous_cck = session.machine.cck;
-            session.run_frame_slice(1);
-            if session.is_running && session.machine.cck.wrapping_sub(previous_cck) != 1 {
+            let previous_cck = machine.cck;
+            advance(execution, machine, 1);
+            if execution.running && machine.cck.wrapping_sub(previous_cck) != 1 {
                 self.pending.clear();
                 return;
             }
-            if session.machine.denise.frame_builder.frame_number != field {
+            if machine.denise.frame_builder.frame_number != field {
                 return;
             }
         }
-        let used = session.machine.cck.wrapping_sub(start) as usize;
+        let used = machine.cck.wrapping_sub(start) as usize;
         if used < budget {
-            session.run_frame_slice(budget - used);
+            advance(execution, machine, budget - used);
         }
     }
 }

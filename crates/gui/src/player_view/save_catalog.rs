@@ -1,4 +1,4 @@
-use crate::game_library::{self, LibraryGame, PlayerSave};
+use crate::game_library::{LibraryGame, PlayerSave};
 use crate::player::save_catalog::DescriptionDraft;
 use crate::EmulatorApp;
 use std::path::PathBuf;
@@ -210,14 +210,7 @@ impl EmulatorApp {
         });
         let (save, cancel) = dialog.inner;
         if save {
-            let result = game_library::edit_save_description(&draft.game, &draft.path, &draft.text);
-            let directory = draft.game.directory.clone();
-            let game_id = draft.game.manifest.id.clone();
-            self.player.save_catalog.description = None;
-            if let Err(error) = result {
-                self.file_error = Some(format!("Could not edit save description: {error}"));
-            }
-            self.refresh_game_saves(&directory, &game_id);
+            self.commit_save_description();
         } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
             self.player.save_catalog.description = None;
         }

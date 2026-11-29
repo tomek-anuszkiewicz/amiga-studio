@@ -63,7 +63,7 @@ impl EmulatorApp {
                             && self.player.setup_disks.iter().any(|disk| {
                                 &disk.id == id
                                     && disk.bytes.as_ref().is_some_and(|bytes| {
-                                        debugger::launch::validate_adf(bytes).is_ok()
+                                        machine_loop::floppy::validate_adf(bytes).is_ok()
                                     })
                             })
                     })
@@ -123,7 +123,7 @@ impl EmulatorApp {
     pub(crate) fn launch_manual_with_rom(
         &mut self,
         configuration: crate::player_config::NamedConfiguration,
-        source: debugger::SourceImage,
+        source: save_state::SourceImage,
     ) {
         if let Err(error) = crate::kickstarts::validate_size(
             source.name.as_deref().unwrap_or("ROM"),
@@ -145,11 +145,11 @@ impl EmulatorApp {
         });
         let disk_names = selected_disks.map(|disk| disk.map(|disk| disk.label.clone()));
         let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file.clone()));
-        let association = debugger::SaveAssociation {
+        let association = save_state::SaveAssociation {
             game_id: None,
             mounted,
         };
-        let setup = debugger::launch::MachineSetup {
+        let setup = save_state::launch::MachineSetup {
             config: config::A500Config::from_preset(
                 configuration.launch.preset,
                 configuration.launch.video,

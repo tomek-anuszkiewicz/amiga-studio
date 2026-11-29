@@ -76,7 +76,12 @@ const MAX_ZOOM: f32 = 2.5;
 
 impl EmulatorApp {
     pub(crate) fn execution_help(&self) -> &'static str {
-        if self.host.status.running {
+        if self.host.status.running
+            && !self.host.status.continuous_run
+            && !self.host.status.pause_pending
+        {
+            "Cancel the raster line step at the end of the current slice."
+        } else if self.host.status.running {
             "Pause after the current video field completes."
         } else {
             "Resume the same machine and mounted disks at the selected speed."
@@ -102,7 +107,7 @@ impl EmulatorApp {
 
     fn shortcut_names(&self, action: KeyCommand) -> Vec<String> {
         let bindings = self.active_frontend_bindings();
-        let debugger_shortcuts = self.view_mode == ViewMode::Developer
+        let debugger_shortcuts = self.host.studio_active(self.view_mode)
             && !self.host.status.running
             && self.host.can_edit();
         let mut names = Vec::new();
@@ -163,7 +168,7 @@ impl EmulatorApp {
                     }
                 }
                 KeyRoute::Gameplay(event @ KeyboardEvent::Key { .. })
-                    if !self.editing_save_description() =>
+                    if !self.editing_save_description() && !self.host.switch_pending() =>
                 {
                     if self.host.keyboard_pending.len() == INPUT_QUEUE_CAPACITY {
                         self.host.keyboard_pending.clear();
@@ -219,8 +224,10 @@ impl EmulatorApp {
                 && self.host.error.is_none()
                 && !self.host.status.shutdown,
             running: self.host.status.running,
-            pause_pending: self.host.pause_requested(),
-            developer: self.view_mode == ViewMode::Developer,
+            pause_pending: self.host.pause_requested()
+                || self.host.switch_pending()
+                || (self.host.status.running && !self.host.status.continuous_run),
+            developer: self.host.studio_active(self.view_mode),
             can_edit: self.host.can_edit(),
             native_mouse_captured: cfg!(not(target_arch = "wasm32")) && self.player.captured,
             bindings: self.active_frontend_bindings(),
@@ -277,6 +284,10 @@ impl EmulatorApp {
                 self.disassembly_view_addr = None;
                 self.host.queue(HostCommand::StepCck);
             }
+            StepLine => {
+                self.disassembly_view_addr = None;
+                self.host.queue(HostCommand::StepLine);
+            }
             StepField => {
                 self.disassembly_view_addr = None;
                 self.host.queue(HostCommand::StepField);
@@ -287,9 +298,9 @@ impl EmulatorApp {
                 .queue(HostCommand::History(HistoryCommand::ToggleRecording)),
             SaveState => self.open_save_state_dialog(),
             LoadState => self.open_load_state_dialog(),
-            ZoomIn => ctx.set_zoom_factor((ctx.zoom_factor() + ZOOM_STEP).min(MAX_ZOOM)),
-            ZoomOut => ctx.set_zoom_factor((ctx.zoom_factor() - ZOOM_STEP).max(MIN_ZOOM)),
-            NormalZoom => ctx.set_zoom_factor(1.0),
+            ZoomIn => self.set_interface_zoom((ctx.zoom_factor() + ZOOM_STEP).min(MAX_ZOOM), ctx),
+            ZoomOut => self.set_interface_zoom((ctx.zoom_factor() - ZOOM_STEP).max(MIN_ZOOM), ctx),
+            NormalZoom => self.set_interface_zoom(1.0, ctx),
         }
     }
 }

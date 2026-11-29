@@ -12,7 +12,7 @@ impl EmulatorApp {
             .zip(game.as_ref())
             .is_some_and(|(active, launched)| active.same_entry(launched))
         {
-            self.screen_texture.clear_capture();
+            self.game_texture.clear_capture();
             self.player.saves.clear();
             self.player.save_catalog.times.changed();
             self.player.session_save_error = None;
@@ -24,7 +24,7 @@ impl EmulatorApp {
         let Some(game) = &self.player.active_game else {
             return;
         };
-        let Some(image) = self.screen_texture.displayed() else {
+        let Some(image) = self.game_texture.displayed() else {
             self.file_error = Some("Could not save screenshot: No game image is available".into());
             return;
         };
@@ -37,7 +37,7 @@ impl EmulatorApp {
         let Some(game) = &self.player.active_game else {
             return;
         };
-        let Some(image) = self.screen_texture.displayed() else {
+        let Some(image) = self.game_texture.displayed() else {
             self.file_error = Some("Could not save cover: No game image is available".into());
             return;
         };

@@ -38,9 +38,15 @@ impl Agnus {
         short + u16::from(self.lof)
     }
 
+    /// Whether the next ordinary beam advance rolls over the horizontal counter.
+    pub fn next_cck_rolls_line(&self) -> bool {
+        self.hpos.wrapping_add(1) >= self.line_ccks()
+    }
+
     pub(super) fn advance_beam(&mut self) {
+        let rolls_line = self.next_cck_rolls_line();
         self.hpos = self.hpos.wrapping_add(1);
-        if self.hpos < self.line_ccks() {
+        if !rolls_line {
             return;
         }
         self.hpos = 0;

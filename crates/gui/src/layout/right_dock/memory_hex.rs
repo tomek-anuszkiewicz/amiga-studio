@@ -84,7 +84,7 @@ impl MemoryPresentation {
         base: u32,
         count: usize,
         selected: Option<u32>,
-        previous: Option<(&[u8; debugger::session::MEMORY_DIFF_BYTES], u32)>,
+        previous: Option<(&[u8; debugger::studio::MEMORY_DIFF_BYTES], u32)>,
         tokens: &ColorTokens,
     ) {
         self.rows.clear();
@@ -162,7 +162,7 @@ pub(crate) fn render_memory_hex(
     base_addr: &mut u32,
     selected_addr: &mut Option<u32>,
     edit_buffer: &mut (u32, String),
-    prev_memory: Option<(&[u8; debugger::session::MEMORY_DIFF_BYTES], u32)>,
+    prev_memory: Option<(&[u8; debugger::studio::MEMORY_DIFF_BYTES], u32)>,
     tokens: &ColorTokens,
 ) {
     let row_height = ROW_HEIGHT;

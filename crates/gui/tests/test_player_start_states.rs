@@ -135,7 +135,7 @@ fn name_entry(h: &mut PlayerHarness, name: &str) {
 }
 
 fn set_d7(app: &mut EmulatorApp, value: u32) {
-    common::command(
+    common::edit_fixture(
         app,
         HostCommand::SetRegister {
             register: gui::EditRegister::D(7),
@@ -158,9 +158,9 @@ fn paused_game(root: &Path, game: &LibraryGame) -> EmulatorApp {
     app
 }
 
-fn snapshot_with_time(app: &mut EmulatorApp, time: u64, marker: u32) -> debugger::SaveState {
+fn snapshot_with_time(app: &mut EmulatorApp, time: u64, marker: u32) -> save_state::SaveState {
     set_d7(app, marker);
-    let mut saved = debugger::SaveState::from_json(&common::snapshot_json(app)).unwrap();
+    let mut saved = save_state::SaveState::from_json(&common::snapshot_json(app)).unwrap();
     saved.header.timestamp = time;
     saved
 }

@@ -1,6 +1,7 @@
 //! Save file format, JSON persistence and PNG preview encoding.
 
 mod encoding;
+pub mod launch;
 mod media;
 
 use encoding::{Bytes, Optional, Pixels, Required};

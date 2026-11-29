@@ -1,44 +1,26 @@
-//! Machine controls and presentation preferences shared by the session views.
+//! Game session toolbar.
 
 use crate::app::EmulatorApp;
 use crate::host_commands::HostCommand;
 use crate::keyboard_input::KeyCommand;
 use crate::player::PlayerScreen;
-use crate::theme::AppTheme;
-use crate::ViewMode;
+use crate::{AppTheme, ScreenScale};
 
 const ZOOM_SELECTION_TOLERANCE: f32 = 0.01;
 
-pub(crate) const TOAST_DURATION_FRAMES: usize = 180;
-
-pub(crate) fn render_top_menu_bar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
+pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    let theme = app.theme;
-    let developer = app.view_mode == ViewMode::Developer;
-    if developer
-        && (!app.host.continuous_requested()
-            || (!app.inspection.ready && !app.host.status.pause_pending))
-    {
-        if let Some(data) = &app.host.data {
-            app.inspection.refresh_status(data);
-        }
-    }
-
-    egui::Panel::top("top_menu_bar")
+    let theme = (
+        app.game_appearance.theme,
+        app.game_appearance.theme_selected,
+    );
+    egui::Panel::top("game_toolbar")
         .frame(egui::Frame::menu(ui.style()))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.visuals_mut().button_frame = true;
-                if developer {
-                    render_snapshot_files(app, ui);
-                    render_debugger_execution(app, ui);
-                    if app.shortcut_tooltip(
-                        ui.button("🎮 Game View"),
-                        KeyCommand::ToggleView,
-                        "Show the Game view of this machine and release held gameplay controls.",
-                    ).clicked() {
-                        app.set_view_mode(ViewMode::ScreenOnly);
-                    }
+                if app.host.switch_pending() {
+                    ui.label("Switching view…");
                 } else if ui.button("Manual setup")
                     .on_hover_text("Pause this session and open setup. Return to session opens the same machine.")
                     .clicked()
@@ -46,11 +28,7 @@ pub(crate) fn render_top_menu_bar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                     app.navigate_player(PlayerScreen::Setup);
                 }
 
-                render_machine_status(app, ui, developer);
-                if developer {
-                    ui.label(&app.inspection.cck_label);
-                    ui.label(&app.inspection.instruction_label);
-                }
+                render_machine_status(app, ui);
                 render_speed(app, ui);
                 let fps = if app.host.status.running { app.host.status.fps } else { 0.0 };
                 ui.label(format!("FPS: {fps:.1}"))
@@ -74,99 +52,26 @@ pub(crate) fn render_top_menu_bar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                 }
             });
         });
-    if app.theme != theme {
+    if (
+        app.game_appearance.theme,
+        app.game_appearance.theme_selected,
+    ) != theme
+    {
         ui.set_style(ctx.global_style());
     }
 }
 
-fn render_snapshot_files(app: &mut EmulatorApp, ui: &mut egui::Ui) {
-    for (label, action, help) in [
-        (
-            "Export state file…",
-            KeyCommand::SaveState,
-            "Export a snapshot of the current machine.",
-        ),
-        (
-            "Import state file…",
-            KeyCommand::LoadState,
-            "Restore a machine from a snapshot file.",
-        ),
-    ] {
-        if app
-            .shortcut_tooltip(
-                ui.add_enabled(!app.player.busy, egui::Button::new(label)),
-                action,
-                help,
-            )
-            .clicked()
-        {
-            app.apply_key_command(action, ui.ctx());
-        }
-    }
-}
-
-fn render_debugger_execution(app: &mut EmulatorApp, ui: &mut egui::Ui) {
-    let run_label = if app.host.status.pause_pending {
-        "Pausing..."
-    } else if app.host.status.running {
-        "⏸ Pause"
-    } else {
-        "▶ Run"
-    };
-    let run_button = egui::Button::new(run_label).fill(if app.host.status.running {
-        egui::Color32::from_rgb(180, 140, 20)
-    } else {
-        egui::Color32::from_rgb(34, 139, 34)
-    });
-    if app
-        .shortcut_tooltip(
-            ui.add_enabled(!app.host.status.pause_pending, run_button),
-            KeyCommand::Pause,
-            app.execution_help(),
-        )
-        .on_disabled_hover_text("Waiting for the machine owner to finish pausing.")
-        .clicked()
-    {
-        app.apply_key_command(KeyCommand::Pause, ui.ctx());
-    }
-
-    let can_step = !app.host.status.running && app.host.can_edit();
-    for (label, action, description) in [
-        ("⏭ Step Inst", KeyCommand::StepInstruction, "Execute the current CPU instruction, even at a breakpoint. The image may be partway through a field."),
-        ("▶ Step CCK", KeyCommand::StepCck, "Advance the entire machine by one Color Clock. The image may be partway through a field."),
-        ("Step Frame", KeyCommand::StepField, "Advance to the next completed PAL/NTSC video field and pause, including while the CPU is stopped. Breakpoints and CPU halts take precedence."),
-        ("⏮ Rewind", KeyCommand::HistoryBack, "Go back one instruction in the recorded history."),
-    ] {
-        if app.shortcut_tooltip(
-            ui.add_enabled(can_step, egui::Button::new(label)), action, description,
-        ).on_disabled_hover_text("Pause the machine before using this control.").clicked() {
-            app.apply_key_command(action, ui.ctx());
-        }
-    }
-}
-
-fn render_machine_status(app: &mut EmulatorApp, ui: &mut egui::Ui, developer: bool) {
-    let halted = if developer {
-        app.inspection.halted
-    } else {
-        app.host.status.halted
-    };
-    let tokens = app.theme.tokens();
+fn render_machine_status(app: &mut EmulatorApp, ui: &mut egui::Ui) {
+    let halted = app.host.status.halted;
+    let tokens = super::tokens(app.game_appearance.theme);
     let (status_text, color) = if halted {
         ("HALTED", tokens.accent_error)
-    } else if developer && app.inspection.stopped {
-        ("STOPPED", tokens.accent_pc)
     } else if app.host.status.running {
         ("RUNNING", tokens.accent_success)
     } else {
         ("PAUSED", tokens.accent_warning)
     };
-    let label = if developer {
-        format!(" • [{status_text}] ")
-    } else {
-        status_text.to_owned()
-    };
-    ui.colored_label(color, label)
+    ui.colored_label(color, status_text)
         .on_hover_text("STOPPED means the CPU is waiting for an interrupt. During Run, chip clocks and video continue. Pause suspends the machine. HALTED ends Run.");
 
     if let Some((message, frames)) = &mut app.toast_message {
@@ -220,8 +125,8 @@ fn render_speed(app: &mut EmulatorApp, ui: &mut egui::Ui) {
 }
 
 fn render_presentation_preferences(app: &mut EmulatorApp, ui: &mut egui::Ui, ctx: &egui::Context) {
-    egui::ComboBox::from_id_salt("theme_selector")
-        .selected_text(match app.theme {
+    egui::ComboBox::from_id_salt("game_theme_selector")
+        .selected_text(match app.game_appearance.theme {
             AppTheme::Dark => "Theme: Dark",
             AppTheme::Light => "Theme: Light",
             AppTheme::ClassicWorkbench => "Theme: Workbench",
@@ -232,8 +137,12 @@ fn render_presentation_preferences(app: &mut EmulatorApp, ui: &mut egui::Ui, ctx
                 (AppTheme::Light, "Light"),
                 (AppTheme::ClassicWorkbench, "Workbench"),
             ] {
-                if ui.selectable_value(&mut app.theme, theme, name).clicked() {
-                    app.theme.apply(ctx);
+                if ui
+                    .selectable_value(&mut app.game_appearance.theme, theme, name)
+                    .clicked()
+                {
+                    app.game_appearance.theme_selected = true;
+                    super::appearance::apply(app.game_appearance.theme, ctx);
                 }
             }
         })
@@ -241,7 +150,7 @@ fn render_presentation_preferences(app: &mut EmulatorApp, ui: &mut egui::Ui, ctx
         .on_hover_text("Change the appearance of the emulator interface.");
 
     let zoom = ctx.zoom_factor();
-    egui::ComboBox::from_id_salt("zoom_selector")
+    egui::ComboBox::from_id_salt("game_zoom_selector")
         .width(56.0)
         .selected_text(format!("{:.0}%", zoom * 100.0))
         .show_ui(ui, |ui| {
@@ -258,6 +167,7 @@ fn render_presentation_preferences(app: &mut EmulatorApp, ui: &mut egui::Ui, ctx
                     option
                 };
                 if option.clicked() {
+                    app.game_appearance.zoom_factor = factor;
                     ctx.set_zoom_factor(factor);
                 }
             }
@@ -265,15 +175,25 @@ fn render_presentation_preferences(app: &mut EmulatorApp, ui: &mut egui::Ui, ctx
         .response
         .on_hover_text("Change the size of the emulator interface.");
 
-    egui::ComboBox::from_label("Image scale")
-        .selected_text(app.screen_scale.label())
+    egui::ComboBox::new("game_image_scale_selector", "Image scale")
+        .selected_text(image_scale_label(app.game_appearance.screen_scale))
         .show_ui(ui, |ui| {
-            for scale in crate::ScreenScale::ALL {
-                if ui.selectable_value(&mut app.screen_scale, scale, scale.label()).clicked() {
+            for scale in [ScreenScale::Fit, ScreenScale::Half, ScreenScale::One, ScreenScale::Two, ScreenScale::Four] {
+                if ui.selectable_value(&mut app.game_appearance.screen_scale, scale, image_scale_label(scale)).clicked() {
                     egui::Popup::close_all(ui.ctx());
                 }
             }
         })
         .response
         .on_hover_text("Fit smoothly fills the available area while preserving proportions. Fixed scales (0.5x, 1x, 2x, 4x) use sharp pixels, independently of interface zoom and monitor DPI. Oversized images stay centered and are clipped.");
+}
+
+fn image_scale_label(scale: ScreenScale) -> &'static str {
+    match scale {
+        ScreenScale::Fit => "Fit (smooth)",
+        ScreenScale::Half => "0.5x",
+        ScreenScale::One => "1x",
+        ScreenScale::Two => "2x",
+        ScreenScale::Four => "4x",
+    }
 }

@@ -12,7 +12,7 @@ use crate::player_config::{
     NamedConfiguration, JOYSTICK_CONTACTS, MAX_CONTROLLER_THRESHOLD, MIN_CONTROLLER_THRESHOLD,
 };
 use crate::EmulatorApp;
-use debugger::launch::DeviceKind;
+use save_state::launch::DeviceKind;
 
 impl EmulatorApp {
     pub(crate) fn render_configuration_editor(&mut self, ui: &mut egui::Ui) {

@@ -14,7 +14,7 @@ fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry()
         (config::VideoStandard::Ntsc, 263, 21, 228),
     ] {
         for interlaced in [false, true] {
-            let mut session = Box::new(gui::DebuggerSession::from_config(
+            let mut session = Box::new(debugger::DebuggerSession::from_config(
                 config::A500Config::standard_1mb(standard),
             ));
             let denise = &mut session.machine.denise;
@@ -62,7 +62,7 @@ fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry()
                 (ViewMode::ScreenOnly, session),
             ] {
                 let mut app = EmulatorApp::with_session(source);
-                app.view_mode = view;
+                app.set_view_mode(view);
                 let ctx = egui::Context::default();
                 let viewport =
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
@@ -785,7 +785,7 @@ fn test_clean_screen_game_mode_and_crt_text() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    app.view_mode = ViewMode::ScreenOnly;
+    app.set_view_mode(ViewMode::ScreenOnly);
 
     let mut output = ctx.run_test_ui(RawInput::default(), |ui| {
         {
@@ -834,7 +834,7 @@ fn test_microcode_toggle_and_clock_metrics() {
     let ctx = egui::Context::default();
     let code = [0x32, 0x00, 0x4E, 0x75]; // MOVE.W D0, D1
     let mut app = common::app_with_program(&code);
-    app.view_mode = ViewMode::Developer;
+    app.set_view_mode(ViewMode::Developer);
     common::settle(&mut app, &ctx);
     assert!(app.show_microcode);
 
@@ -2015,7 +2015,7 @@ fn test_fhd_vertical_splitter_drag_and_disassembly_resizing() {
             };
             (points[0].x == points[1].x
                 && (points[1].y - points[0].y).abs() > screen_rect.height() / 2.0
-                && stroke.color == app.theme.tokens().border_subtle)
+                && stroke.color == app.studio_appearance.theme.tokens().border_subtle)
                 .then(|| points[0] + (points[1] - points[0]) / 2.0)
         })
         .expect("The divider between Disassembly and the Amiga screen must be drawn");
@@ -2245,7 +2245,7 @@ fn test_simulated_quick_save_and_load_shortcuts() {
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]); // BRA.S to itself.
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_rom(&rom).unwrap();
     let mut app = EmulatorApp::with_session(session);
     common::settle(&mut app, &ctx);
@@ -2378,9 +2378,9 @@ fn test_ctrl_r_leaves_machine_unchanged() {
 fn test_theme_toggle_persistence() {
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    assert_eq!(app.theme, AppTheme::Dark);
-    app.theme = AppTheme::Light;
-    assert_eq!(app.theme, AppTheme::Light);
-    app.theme = AppTheme::ClassicWorkbench;
-    assert_eq!(app.theme, AppTheme::ClassicWorkbench);
+    assert_eq!(app.studio_appearance.theme, AppTheme::Dark);
+    app.studio_appearance.theme = AppTheme::Light;
+    assert_eq!(app.studio_appearance.theme, AppTheme::Light);
+    app.studio_appearance.theme = AppTheme::ClassicWorkbench;
+    assert_eq!(app.studio_appearance.theme, AppTheme::ClassicWorkbench);
 }

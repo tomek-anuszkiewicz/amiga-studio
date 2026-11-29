@@ -1,14 +1,10 @@
 //! Atomic host launch preparation, outside CCK execution.
 
-use crate::DebuggerSession;
-use config::{A500Config, FLOPPY_DRIVE_COUNT};
+use crate::{MediaSources, SourceImage};
+use machine_loop::config::{A500Config, FLOPPY_DRIVE_COUNT};
 use machine_loop::floppy::FloppyDisk;
-pub use machine_loop::floppy::{
-    validate_adf, FloppyRecording, RawTrackRecording, RecordedSector, MAX_ADF_BYTES,
-    SECTORS_PER_TRACK, SECTOR_DATA_BYTES,
-};
 use machine_loop::game_ports::{Joystick, Mouse, PortDevice};
-use save_state::SourceImage;
+use machine_loop::A500Machine;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,9 +23,15 @@ pub struct MachineSetup {
     pub disks: [Option<Vec<u8>>; FLOPPY_DRIVE_COUNT],
 }
 
+#[derive(Debug)]
+pub struct PreparedMachine {
+    pub machine: Box<A500Machine>,
+    pub sources: MediaSources,
+}
+
 impl MachineSetup {
     /// Construction and all image preparation succeed before a live owner changes.
-    pub fn prepare(self) -> Result<Box<DebuggerSession>, String> {
+    pub fn prepare(self) -> Result<PreparedMachine, String> {
         self.prepare_with_disk_names(&Default::default())
     }
 
@@ -37,11 +39,20 @@ impl MachineSetup {
     pub fn prepare_with_disk_names(
         self,
         disk_names: &[Option<String>; FLOPPY_DRIVE_COUNT],
-    ) -> Result<Box<DebuggerSession>, String> {
-        let mut session = Box::new(DebuggerSession::from_config(self.config));
-        session.load_rom(&self.rom).map_err(|e| e.to_string())?;
-        reconcile_ports(&mut session, self.ports);
-        session.machine.floppy.set_connections(self.drives)?;
+    ) -> Result<PreparedMachine, String> {
+        let mut machine = Box::new(A500Machine::new(self.config));
+        let mut sources = MediaSources::default();
+        install_rom(
+            &mut machine,
+            &mut sources,
+            SourceImage {
+                name: None,
+                bytes: self.rom,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        reconcile_ports(&mut machine, self.ports);
+        machine.floppy.set_connections(self.drives)?;
         for (drive, bytes) in self.disks.into_iter().enumerate() {
             let disk = bytes
                 .map(|bytes| prepare_disk(SourceImage { name: None, bytes }))
@@ -52,18 +63,18 @@ impl MachineSetup {
                     }
                     None => error,
                 })?;
-            mount_prepared_with_name(&mut session, drive, disk)?;
+            mount_prepared(&mut machine, &mut sources, drive, disk)?;
         }
-        Ok(session)
+        Ok(PreparedMachine { machine, sources })
     }
 }
 
 /// Replaces changed endpoints only; receiver registers and device phases stay local.
-pub fn reconcile_ports(session: &mut DebuggerSession, kinds: [DeviceKind; 2]) {
-    let previous = port_kinds(session);
+pub fn reconcile_ports(machine: &mut A500Machine, kinds: [DeviceKind; 2]) {
+    let previous = port_kinds(&machine.game_ports);
     for (index, kind) in kinds.into_iter().enumerate() {
         if previous[index] != kind {
-            if let Some(device) = session.machine.game_ports.device_mut(index) {
+            if let Some(device) = machine.game_ports.device_mut(index) {
                 *device = match kind {
                     DeviceKind::Disconnected => PortDevice::None,
                     DeviceKind::Mouse => PortDevice::Mouse(Mouse::new()),
@@ -87,16 +98,18 @@ pub fn prepare_disk(source: SourceImage) -> Result<PreparedDisk, String> {
 }
 
 pub fn mount(
-    session: &mut DebuggerSession,
+    machine: &mut A500Machine,
+    sources: &mut MediaSources,
     drive: usize,
     bytes: Option<&[u8]>,
 ) -> Result<(), String> {
-    mount_with_name(session, drive, bytes, None)
+    mount_with_name(machine, sources, drive, bytes, None)
 }
 
 /// Mounts an ADF and records the frontend's source locator for file saves.
 pub fn mount_with_name(
-    session: &mut DebuggerSession,
+    machine: &mut A500Machine,
+    sources: &mut MediaSources,
     index: usize,
     bytes: Option<&[u8]>,
     locator: Option<&str>,
@@ -109,16 +122,16 @@ pub fn mount_with_name(
             })
         })
         .transpose()?;
-    mount_prepared_with_name(session, index, disk)
+    mount_prepared(machine, sources, index, disk)
 }
 
 /// Install a validated medium after preparation of the whole startup assignment.
-pub fn mount_prepared_with_name(
-    session: &mut DebuggerSession,
+pub fn mount_prepared(
+    machine: &mut A500Machine,
+    sources: &mut MediaSources,
     index: usize,
     disk: Option<PreparedDisk>,
 ) -> Result<(), String> {
-    let machine = &mut session.machine;
     let drive = machine
         .floppy
         .drives
@@ -137,7 +150,7 @@ pub fn mount_prepared_with_name(
     let write_protected = drive.write_protected;
     drive.replace_disk(medium);
     drive.write_protected = write_protected;
-    session.file_sources.disks[index] = source;
+    sources.disks[index] = source;
     let recipients = machine
         .floppy
         .disk_activity_recipients(machine.cia_b.port_b_output_pins());
@@ -152,14 +165,25 @@ pub struct StartupDisk {
     pub name: Option<String>,
 }
 
-pub fn port_kinds(session: &DebuggerSession) -> [DeviceKind; 2] {
-    state_port_kinds(&session.machine.game_ports)
-}
-
-pub fn state_port_kinds(ports: &machine_loop::game_ports::GamePorts) -> [DeviceKind; 2] {
+pub fn port_kinds(ports: &machine_loop::game_ports::GamePorts) -> [DeviceKind; 2] {
     [&ports.state.port1, &ports.state.port2].map(|device| match device {
         PortDevice::None => DeviceKind::Disconnected,
         PortDevice::Mouse(_) => DeviceKind::Mouse,
         PortDevice::Joystick(_) => DeviceKind::Joystick,
     })
+}
+
+/// Install a complete Kickstart and record the source after validation.
+pub fn install_rom(
+    machine: &mut A500Machine,
+    sources: &mut MediaSources,
+    source: SourceImage,
+) -> Result<(), machine_loop::physical_memory::KickstartSizeError> {
+    machine.physical_memory.write_bytes_debug(
+        machine_loop::config::address_map::KICKSTART_BASE,
+        &source.bytes,
+    )?;
+    sources.rom = Some(source);
+    machine.reset();
+    Ok(())
 }

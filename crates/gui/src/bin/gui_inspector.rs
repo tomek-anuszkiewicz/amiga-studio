@@ -42,7 +42,7 @@ fn print_usage() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn create_primed_app() -> Result<EmulatorApp, physical_memory::KickstartSizeError> {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
 
     // Load sample assembly program: NOP, NOP, MOVE.W #$1234, D0, RTS
     let code: [u8; 10] = [
@@ -60,7 +60,7 @@ fn create_primed_app() -> Result<EmulatorApp, physical_memory::KickstartSizeErro
     session.machine.cpu.state.set_sr(0x2700);
 
     // Step one instruction so trace log has entries and PC moves to $1002
-    session.step_instruction();
+    session.control().step_instruction();
 
     Ok(EmulatorApp::with_session(session))
 }
@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let app = if scenario == "mixed_scene" {
-        let mut session = Box::new(gui::DebuggerSession::new());
+        let mut session = Box::new(debugger::DebuggerSession::new());
         session.load_binary(
             debugger::DEFAULT_TARGET_ADDRESS,
             include_bytes!("../../../../tests/mixed_scene/program.bin"),
@@ -143,7 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             session.machine.step_frame();
         }
         let mut app = EmulatorApp::with_session(session);
-        app.view_mode = gui::ViewMode::ScreenOnly;
+        app.set_view_mode(gui::ViewMode::ScreenOnly);
         app
     } else if scenario == "drive_activity" {
         const IDLE_GUEST_CODE: [u8; 4] = [0x4e, 0x71, 0x60, 0xfc];
@@ -152,7 +152,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         const RUNNING_DF0_CONTROLS: u8 = 0x77;
         const CIA_CAPTURE_CCKS: u64 = 5;
         const SUSTAINED_DRIVE_CCKS: u64 = 2000;
-        let mut session = Box::new(gui::DebuggerSession::new());
+        let mut session = Box::new(debugger::DebuggerSession::new());
         session.load_binary(debugger::DEFAULT_TARGET_ADDRESS, &IDLE_GUEST_CODE, true)?;
         // Commit generic CIA registers, then deliver the connector normally.
         session.machine.cia_b.set_prb(RELEASED_CONTROLS);
@@ -163,7 +163,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.machine.cia_b.set_prb(RUNNING_DF0_CONTROLS);
         session.machine.step_cycles(SUSTAINED_DRIVE_CCKS);
         let mut app = EmulatorApp::with_session(session);
-        app.view_mode = gui::ViewMode::ScreenOnly;
+        app.set_view_mode(gui::ViewMode::ScreenOnly);
         app
     } else if scenario == "clean_startup" {
         EmulatorApp::default()
@@ -322,7 +322,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "game_mode" | "drive_activity" => {
             // Standalone ScreenOnly mode with retro CRT framing
-            harness.state_mut().view_mode = gui::ViewMode::ScreenOnly;
+            harness.state_mut().set_view_mode(gui::ViewMode::ScreenOnly);
             harness.step();
             if width < 850.0 {
                 // Capture the expanded controls without an intermediate animation frame.
@@ -336,7 +336,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "workbench_theme" => {
             // Classic Amiga Workbench color palette
-            harness.state_mut().theme = gui::AppTheme::ClassicWorkbench;
+            harness.state_mut().studio_appearance.theme = gui::AppTheme::ClassicWorkbench;
             harness.step();
         }
         "edit_register" => {

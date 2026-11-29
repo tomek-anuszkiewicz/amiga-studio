@@ -305,7 +305,7 @@ impl EmulatorApp {
                                 self.host.status.drive_reset_sequence,
                             ),
                             status,
-                            self.theme.tokens(),
+                            crate::layout::game::tokens(self.game_appearance.theme),
                         );
                         ui.add_enabled_ui(!self.player.busy, |ui| {
                             let width = ui.available_width();

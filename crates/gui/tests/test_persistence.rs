@@ -196,15 +196,22 @@ fn test_user_preferences_roundtrip_via_storage() {
     let mut storage = MemoryStorage::new();
 
     // 1. Create app with modified user preferences
-    let mut session = Box::new(gui::DebuggerSession::new());
-    session.temporal.set_capacity(50_000);
+    let mut session = Box::new(debugger::DebuggerSession::new());
+    session.studio.temporal.set_capacity(50_000);
     session.load_binary(0x001000, &[0x4E, 0x71], true).unwrap();
     session.machine.cpu.state.set_d_long(0, 0x12345678);
-    session.instructions_executed = 42;
+    session.studio.instructions_executed = 42;
     let mut app = EmulatorApp::with_session(session);
-    app.theme = AppTheme::ClassicWorkbench;
-    app.view_mode = ViewMode::ScreenOnly;
-    app.screen_scale = ScreenScale::Two;
+    app.game_appearance.theme = AppTheme::ClassicWorkbench;
+    app.set_view_mode(ViewMode::ScreenOnly);
+    app.game_appearance.screen_scale = ScreenScale::Two;
+    app.game_appearance.zoom_factor = 1.25;
+    app.studio_appearance = gui::ViewAppearance {
+        theme: AppTheme::Light,
+        theme_selected: true,
+        screen_scale: ScreenScale::Half,
+        zoom_factor: 1.5,
+    };
     app.show_microcode = false;
     app.temporal_capacity_selection = 50_000;
     app.disasm_pane_width = 520.0;
@@ -225,9 +232,11 @@ fn test_user_preferences_roundtrip_via_storage() {
     );
 
     let prefs = loaded_prefs.unwrap();
-    assert_eq!(prefs.theme, AppTheme::ClassicWorkbench);
+    assert_eq!(prefs.game_appearance.theme, AppTheme::ClassicWorkbench);
     assert_eq!(prefs.view_mode, ViewMode::ScreenOnly);
-    assert_eq!(prefs.screen_scale, ScreenScale::Two);
+    assert_eq!(prefs.game_appearance.screen_scale, ScreenScale::Two);
+    assert_eq!(prefs.game_appearance.zoom_factor, 1.25);
+    assert_eq!(prefs.studio_appearance, app.studio_appearance);
     assert_eq!(prefs.show_microcode, false);
     assert_eq!(prefs.temporal_capacity, 50_000);
     assert_eq!(prefs.disasm_pane_width, 520.0);
@@ -238,9 +247,11 @@ fn test_user_preferences_roundtrip_via_storage() {
     new_app.apply_preferences(&prefs);
 
     // 4. Assert UI preferences are restored
-    assert_eq!(new_app.theme, AppTheme::ClassicWorkbench);
+    assert_eq!(new_app.game_appearance.theme, AppTheme::ClassicWorkbench);
     assert_eq!(new_app.view_mode, ViewMode::ScreenOnly);
-    assert_eq!(new_app.screen_scale, ScreenScale::Two);
+    assert_eq!(new_app.game_appearance.screen_scale, ScreenScale::Two);
+    assert_eq!(new_app.game_appearance.zoom_factor, 1.25);
+    assert_eq!(new_app.studio_appearance, app.studio_appearance);
     assert_eq!(new_app.show_microcode, false);
     assert_eq!(new_app.temporal_capacity_selection, 50_000);
     assert_eq!(new_app.disasm_pane_width, 520.0);
@@ -250,7 +261,9 @@ fn test_user_preferences_roundtrip_via_storage() {
     // 5. Assert Guest Emulation State is CLEAN & TRANSIENT (never persisted)
     let mut fresh_app = EmulatorApp::default();
     let fresh = common::inspect(&mut fresh_app);
+    new_app.set_view_mode(ViewMode::Developer);
     let restored = common::inspect(&mut new_app);
+    assert_eq!(restored.temporal.capacity(), 50_000);
     assert_eq!(
         restored.cpu.d_long(0),
         fresh.cpu.d_long(0),
@@ -273,13 +286,111 @@ fn test_user_preferences_roundtrip_via_storage() {
 }
 
 #[test]
+fn legacy_storage_initializes_both_views_from_the_common_appearance() {
+    let mut storage = MemoryStorage::new();
+    storage.set_string(
+        eframe::APP_KEY,
+        concat!(
+            "(theme: ClassicWorkbench, view_mode: Developer, screen_scale: Four, ",
+            "show_microcode: false, temporal_capacity: 20000, disasm_pane_width: 430.0, ",
+            "crt_pane_height: 360.0, right_dock_bottom_height: 210.0)",
+        )
+        .to_owned(),
+    );
+    let context = egui::Context::default();
+    // Older builds saved interface zoom through egui's native window settings.
+    context.set_zoom_factor(1.5);
+    let _ = context.run_test_ui(egui::RawInput::default(), |_| {});
+    let mut creation = eframe::CreationContext::_new_kittest(context);
+    creation.storage = Some(&storage);
+    let mut app = EmulatorApp::new(&creation);
+    let expected = gui::ViewAppearance {
+        theme: AppTheme::ClassicWorkbench,
+        theme_selected: true,
+        screen_scale: ScreenScale::Four,
+        zoom_factor: 1.5,
+    };
+    assert_eq!(app.game_appearance, expected);
+    assert_eq!(app.studio_appearance, expected);
+    assert!(!app.show_microcode);
+    assert_eq!(app.temporal_capacity_selection, 20_000);
+    assert_eq!(app.disasm_pane_width, 430.0);
+    assert_eq!(app.crt_pane_height, 360.0);
+    assert_eq!(app.right_dock_bottom_height, 210.0);
+
+    app.game_appearance.zoom_factor = 1.25;
+    app.game_appearance.screen_scale = ScreenScale::Half;
+    eframe::App::save(&mut app, &mut storage);
+    let restarted = reopen(&storage);
+    assert_eq!(restarted.game_appearance, app.game_appearance);
+    assert_eq!(restarted.studio_appearance, expected);
+}
+
+#[test]
+fn startup_host_style_yields_to_an_explicit_dark_palette_in_only_its_view() {
+    use gui::player::PlayerScreen;
+
+    let context = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(context.clone());
+    let mut app = EmulatorApp::new(&creation);
+    app.navigate_player(PlayerScreen::Session);
+    let draw = |app: &mut EmulatorApp| {
+        context.run_test_ui(
+            egui::RawInput {
+                system_theme: Some(egui::Theme::Light),
+                ..Default::default()
+            },
+            |ui| app.update_ui(ui),
+        )
+    };
+    let _ = draw(&mut app);
+    let host_style = egui::Theme::Light.default_style();
+    assert_eq!(context.global_style().visuals, host_style.visuals);
+    assert_eq!(context.global_style().spacing, host_style.spacing);
+
+    app.game_appearance.theme_selected = true;
+    let _ = draw(&mut app);
+    assert!(context.global_style().visuals.dark_mode);
+    assert_eq!(
+        context.global_style().visuals.panel_fill,
+        AppTheme::Dark.tokens().panel_bg
+    );
+
+    app.set_view_mode(ViewMode::Developer);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let _ = draw(&mut app);
+        if app.host.is_idle() && app.host.status.view == ViewMode::Developer {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(context.global_style().visuals, host_style.visuals);
+
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let _ = draw(&mut app);
+    assert!(context.global_style().visuals.dark_mode);
+
+    let mut storage = MemoryStorage::new();
+    eframe::App::save(&mut app, &mut storage);
+    let restarted = reopen(&storage);
+    assert!(restarted.game_appearance.theme_selected);
+    assert!(!restarted.studio_appearance.theme_selected);
+}
+
+#[test]
 fn test_default_preferences_fallback_when_storage_empty() {
     let storage = MemoryStorage::new();
     let loaded_prefs: Option<UserPreferences> = eframe::get_value(&storage, eframe::APP_KEY);
     assert!(loaded_prefs.is_none());
 
     let default_prefs = UserPreferences::default();
-    assert_eq!(default_prefs.theme, AppTheme::Dark);
+    assert_eq!(default_prefs.game_appearance.theme, AppTheme::Dark);
+    assert_eq!(
+        default_prefs.studio_appearance,
+        default_prefs.game_appearance
+    );
     assert_eq!(default_prefs.view_mode, ViewMode::Developer);
     assert_eq!(default_prefs.show_microcode, true);
     assert_eq!(default_prefs.temporal_capacity, 25_000);
@@ -297,7 +408,7 @@ fn test_persist_egui_memory_enabled() {
 
 #[test]
 fn test_app_session_save_state_file_json_roundtrip() {
-    let mut session = Box::new(gui::DebuggerSession::new());
+    let mut session = Box::new(debugger::DebuggerSession::new());
     session.machine.step_cycles(100);
     let mut app = EmulatorApp::with_session(session);
     let temp_file =
@@ -360,8 +471,8 @@ fn battery_offset_persists_separately_and_ui_refreshes_host_utc() {
             json: snapshot,
             game_id: None,
             ports: [
-                debugger::launch::DeviceKind::Mouse,
-                debugger::launch::DeviceKind::Joystick
+                save_state::launch::DeviceKind::Mouse,
+                save_state::launch::DeviceKind::Joystick
             ],
             resume: false
         }
@@ -398,7 +509,7 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
     std::fs::write(root.join("kick.rom"), [1; 262144]).unwrap();
     let mut app = EmulatorApp::default();
     app.player.library_root = Some(root.clone());
-    app.theme = AppTheme::Light;
+    app.game_appearance.theme = AppTheme::Light;
     app.navigate_player(PlayerScreen::Configuration);
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
@@ -427,7 +538,7 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
         reopened.player.library_root.as_deref(),
         Some(root.as_path())
     );
-    assert_eq!(reopened.theme, AppTheme::Light);
+    assert_eq!(reopened.game_appearance.theme, AppTheme::Light);
     assert_eq!(reopened.player.catalog, app.player.catalog);
     assert_eq!(reopened.player.catalog.configurations[0].id, "standard");
     assert!(reopened.player.restore_kickstart.is_none());
@@ -450,7 +561,10 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
         reopened.player.catalog.selected().unwrap().name,
         "Renamed preset"
     );
-    assert_eq!(reopened.theme, EmulatorApp::default().theme);
+    assert_eq!(
+        reopened.game_appearance.theme,
+        EmulatorApp::default().game_appearance.theme
+    );
     assert_eq!(std::fs::read(moved.join("kick.rom")).unwrap(), [1; 262144]);
 }
 

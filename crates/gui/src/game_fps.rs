@@ -29,7 +29,6 @@ const SIGNATURE_BYTES: usize = 16;
 const STATS_ADDRESS: u32 = 0x8000;
 const WORK_OFFSET: usize = 4;
 const FAULT_OFFSET: usize = 36;
-const STATS_LENGTH: usize = FAULT_OFFSET + 4;
 
 pub(crate) fn observe_boot(memory: &physical_memory::PhysicalMemory) -> HostValue {
     // Debug reads observe physical memory without touching guest bus state.
@@ -216,13 +215,14 @@ impl GameFps {
             (Stage::SettingSpeed(change), HostValue::Done) => change.acknowledge(status)?,
             (
                 Stage::ReadingAfter,
-                HostValue::Memory {
-                    address: STATS_ADDRESS,
-                    bytes,
+                HostValue::MixedSceneBoot {
+                    fields,
+                    work_loops,
+                    fault,
+                    ..
                 },
-            ) if !status.running && bytes.len() == STATS_LENGTH => {
-                let read = |offset| u32::from_be_bytes(std::array::from_fn(|i| bytes[offset + i]));
-                self.after = Some(progress(read(0), read(WORK_OFFSET), read(FAULT_OFFSET)));
+            ) if !status.running => {
+                self.after = Some(progress(fields, work_loops, fault));
             }
             _ => return Err("Unexpected Game FPS command reply".into()),
         }
@@ -253,7 +253,7 @@ impl GameFps {
         }
         app.launch_manual_with_rom(
             configuration,
-            debugger::SourceImage {
+            save_state::SourceImage {
                 name: Some("Kickstart.rom".into()),
                 bytes: media.rom,
             },
@@ -315,11 +315,15 @@ impl GameFps {
                 validate_speed(status.speed, BOOT_SPEED)?;
                 self.generation = Some(status.generation);
                 self.stage = Stage::Boot(Boot::default());
+                #[cfg(not(target_arch = "wasm32"))]
+                eprintln!("Game launched with the Mixed Scene disk in DF0.");
             }
             Stage::Boot(_) => {
                 check_running_game(app)?;
                 validate_speed(status.speed, BOOT_SPEED)?;
                 if self.boot.is_some() {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    eprintln!("Mixed Scene boot and guest progress confirmed.");
                     self.request_speed(app, BOOT_SPEED, DOUBLE_SPEED);
                 } else if !self.reply_pending {
                     self.request_reply(app, HostCommand::Observe(HostObservation::MixedSceneBoot));
@@ -335,8 +339,11 @@ impl GameFps {
                         if status.field_number < before.field_number {
                             return Err("The owner's completed-field counter went backwards".into());
                         }
-                        self.display = Some(Display::current(ctx, app.screen_scale));
+                        self.display =
+                            Some(Display::current(ctx, app.game_appearance.screen_scale));
                         self.stage = Stage::Sampling(Sampler::new(status.field_number));
+                        #[cfg(not(target_arch = "wasm32"))]
+                        eprintln!("Game reached 4x. Warming up before sampling.");
                     }
                 }
             }
@@ -346,7 +353,7 @@ impl GameFps {
                 self.display
                     .as_ref()
                     .ok_or("Missing Game display settings at warmup")?
-                    .validate(&Display::current(ctx, app.screen_scale))?;
+                    .validate(&Display::current(ctx, app.game_appearance.screen_scale))?;
                 if let Some(wake) = sampler.observe(status.field_number, now)? {
                     ctx.request_repaint_after(wake);
                 }
@@ -354,16 +361,14 @@ impl GameFps {
                     self.sample = Some(sample);
                     app.host.queue(HostCommand::Pause);
                     self.stage = Stage::Pausing;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    eprintln!("Game sample recorded. Waiting for the field pause.");
                 }
             }
             Stage::Pausing if !status.running && app.host.can_edit() => {
-                self.request_reply(
-                    app,
-                    HostCommand::ReadMemory {
-                        address: STATS_ADDRESS,
-                        length: STATS_LENGTH,
-                    },
-                );
+                #[cfg(not(target_arch = "wasm32"))]
+                eprintln!("Game is paused. Reading final Mixed Scene counters.");
+                self.request_reply(app, HostCommand::Observe(HostObservation::MixedSceneBoot));
                 self.stage = Stage::ReadingAfter;
             }
             Stage::ReadingAfter if self.after.is_some() => {

@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::{custom_reg, A500Config, VideoStandard};
-use debugger::{session::MAX_FRAME_SLICE_CCK, DebuggerSession};
+use debugger::DebuggerSession;
+use machine_loop::execution::MAX_FRAME_SLICE_CCK;
 
 fn session(standard: VideoStandard) -> DebuggerSession {
     let mut session = DebuggerSession::from_config(A500Config::standard_1mb(standard));
@@ -9,11 +10,19 @@ fn session(standard: VideoStandard) -> DebuggerSession {
     session
 }
 
+fn run(session: &mut DebuggerSession, studio_attached: bool, budget: usize) {
+    if studio_attached {
+        session.control().run_slice(budget);
+    } else {
+        session.execution.run_slice(&mut session.machine, budget);
+    }
+}
+
 #[test]
 fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let mut session = session(standard);
-        session.step_cck();
+        session.control().step_cck();
         let mut expected = session.machine.clone();
         let initial_frame = expected.denise.frame_builder.frame_number;
         while expected.denise.frame_builder.frame_number == initial_frame {
@@ -22,15 +31,15 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         }
 
         session.toggle_run();
-        session.run_frame_slice(17);
+        session.control().run_slice(17);
         assert_eq!(
             session.machine.denise.frame_builder.frame_number,
             initial_frame
         );
         session.toggle_run();
         assert!(session.pause_pending());
-        session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-        assert!(!session.is_running);
+        session.control().run_slice(MAX_FRAME_SLICE_CCK);
+        assert!(!session.execution.running);
         assert!(!session.pause_pending());
         assert_eq!(session.machine.cck, expected.cck);
         assert_eq!(session.machine.cpu.state, expected.cpu.state);
@@ -41,7 +50,7 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
 
         // A boundary snapshot restores the actual receiver completion CCK.
         session.quick_save();
-        session.step_cck();
+        session.control().step_cck();
         assert!(!session.at_frame_boundary());
         session.quick_load().unwrap();
         assert!(session.at_frame_boundary());
@@ -50,13 +59,13 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         // Run then Pause between fields must not execute an additional field.
         session.toggle_run();
         session.toggle_run();
-        assert!(!session.is_running);
-        session.run_frame_slice(MAX_FRAME_SLICE_CCK);
+        assert!(!session.execution.running);
+        session.control().run_slice(MAX_FRAME_SLICE_CCK);
         assert_eq!(session.machine.cck, expected.cck);
 
-        session.step_frame();
-        session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-        assert!(!session.is_running);
+        session.control().step_frame();
+        session.control().run_slice(MAX_FRAME_SLICE_CCK);
+        assert!(!session.execution.running);
         assert_eq!(
             session.machine.denise.frame_builder.frame_number,
             initial_frame + 2
@@ -70,25 +79,29 @@ fn partial_instruction_resumes_once_and_breakpoint_precedes_frame_completion() {
     session
         .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfe], true)
         .unwrap();
-    session.temporal.set_recording(true);
+    session.studio.temporal.set_recording(true);
     session.toggle_run();
-    assert_eq!(session.run_frame_slice(1), 0);
+    assert_eq!(session.control().run_slice(1), 0);
     assert_eq!(session.machine.cck, 1);
-    assert_eq!(session.debugger.trace.len(), 0);
-    session.debugger.breakpoints.add_pc_breakpoint(0x1002);
-    session.request_pause();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    assert_eq!(session.studio.debugger.trace.len(), 0);
+    session
+        .studio
+        .debugger
+        .breakpoints
+        .add_pc_breakpoint(0x1002);
+    session.control().request_pause();
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert_eq!(session.machine.cpu.state.instruction_pc(), 0x1002);
-    assert_eq!(session.instructions_executed, 1);
-    assert_eq!(session.debugger.trace.len(), 0);
-    assert_eq!(session.temporal.len(), 0);
+    assert_eq!(session.studio.instructions_executed, 1);
+    assert_eq!(session.studio.debugger.trace.len(), 0);
+    assert_eq!(session.studio.temporal.len(), 0);
     assert_eq!(session.machine.denise.frame_builder.frame_number, 0);
 
-    session.step_frame();
+    session.control().step_frame();
     let cck = session.machine.cck;
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert_eq!(session.machine.cck, cck);
 }
 
@@ -98,96 +111,130 @@ fn cpu_stop_allows_frame_steps_but_halt_and_reset_cancel_them() {
     session
         .load_binary(0x1000, &[0x4e, 0x72, 0x27, 0x00], true)
         .unwrap();
-    session.step_frame();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
+    session.control().step_frame();
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
     assert!(session.machine.cpu.state.is_stopped());
-    assert!(!session.is_running);
+    assert!(!session.execution.running);
     assert!(!session.pause_pending());
     assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
-    assert_eq!(session.debugger.trace.len(), 1);
+    assert_eq!(session.studio.debugger.trace.len(), 1);
     session.machine.cpu.state.set_halted(true);
     let cck = session.machine.cck;
-    session.step_frame();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    session.control().step_frame();
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert!(!session.pause_pending());
     assert_eq!(session.machine.cck, cck);
-    session.step_frame();
+    session.control().step_frame();
     session.reset();
-    assert!(!session.is_running);
+    assert!(!session.execution.running);
     assert!(!session.pause_pending());
 }
 
 #[test]
 fn game_mode_bypasses_inspection_and_breakpoints_without_changing_emulation() {
     let mut session = session(VideoStandard::Pal);
-    session.temporal.set_recording(true);
-    session.step_instruction();
-    let trace = session.debugger.trace.entries();
-    let history = session.temporal.len();
-    let instructions = session.instructions_executed;
-    let debugger_cck = session.debugger.current_cck;
-    let diff = session.prev_hex_bytes;
-    session.debugger.breakpoints.add_pc_breakpoint(0x1000);
-    session.set_debugger_enabled(false);
+    // ADDQ.L #1,D0; MOVE.L D0,$2000; BRA.S $1000.
+    session
+        .load_binary(
+            0x1000,
+            &[0x52, 0x80, 0x23, 0xc0, 0, 0, 0x20, 0, 0x60, 0xf6],
+            true,
+        )
+        .unwrap();
+    session.studio.temporal.set_recording(true);
+    for _ in 0..3 {
+        session.control().step_instruction();
+    }
+    let live_cpu = session.machine.cpu.state.clone();
+    assert_eq!(live_cpu.d_long(0), 1);
+    session.control().scrub_to_frame(0);
+    assert_eq!(session.machine.cpu.state.d_long(0), 0);
+    let trace = session.studio.debugger.trace.entries();
+    let history = session.studio.temporal.len();
+    let instructions = session.studio.instructions_executed;
+    let debugger_cck = session.studio.debugger.current_cck;
+    let diff = session.studio.prev_hex_bytes;
+    session
+        .studio
+        .debugger
+        .breakpoints
+        .add_pc_breakpoint(0x1000);
+    session.control().detach();
+    assert_eq!(session.machine.cpu.state, live_cpu);
+    assert!(session.studio.temporal.scrub_cursor.is_none());
     let mut expected = session.machine.clone();
     let initial_frame = expected.denise.frame_builder.frame_number;
+    let mut game_retirements = 0;
     while expected.denise.frame_builder.frame_number == initial_frame {
-        expected.step_cck();
+        game_retirements += u64::from(expected.step_cck());
     }
-    session.toggle_run();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(session.is_running);
+    session.execution.run();
+    session
+        .execution
+        .run_slice(&mut session.machine, MAX_FRAME_SLICE_CCK);
+    assert!(session.execution.running);
     assert_eq!(session.save_state(), expected.save_state());
-    assert_eq!(session.debugger.trace.entries(), trace);
-    assert_eq!(session.temporal.len(), history);
-    assert_eq!(session.instructions_executed, instructions);
-    assert_eq!(session.debugger.current_cck, debugger_cck);
-    assert_eq!(session.prev_hex_bytes, diff);
-    assert!(session.prev_cpu_state.is_none());
-    session.request_pause();
-    assert!(!session.is_running);
-    session.set_debugger_enabled(true);
+    assert_eq!(session.studio.debugger.trace.entries(), trace);
+    assert_eq!(session.studio.temporal.len(), history);
+    assert_eq!(session.studio.instructions_executed, instructions);
+    assert_eq!(session.studio.debugger.current_cck, debugger_cck);
+    assert_eq!(session.studio.prev_hex_bytes, diff);
+    assert!(session.studio.prev_cpu_state.is_none());
+    session.execution.request_pause(&session.machine);
+    assert!(!session.execution.running);
+    session.control().synchronize_inspection();
+    assert_eq!(
+        session.studio.instructions_executed,
+        instructions + game_retirements
+    );
     session.toggle_run();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
     assert!(
-        !session.is_running,
+        !session.execution.running,
         "breakpoints reconnect on returning to Debug"
     );
-    assert_eq!(session.debugger.current_cck, session.machine.cck);
-    assert!(session.temporal.is_recording());
+    assert_eq!(session.studio.debugger.current_cck, session.machine.cck);
+    assert!(session.studio.temporal.is_recording());
 }
 
 #[test]
 fn cpu_stop_keeps_chip_clocks_running_until_user_pauses_at_a_field_boundary() {
-    for debugger_enabled in [true, false] {
+    for studio_attached in [true, false] {
         let mut session = session(VideoStandard::Ntsc);
         session
             .load_binary(0x1000, &[0x4e, 0x72, 0x27, 0x00], true)
             .unwrap();
-        session.set_debugger_enabled(debugger_enabled);
-        session.temporal.set_recording(true);
-        session.debugger.breakpoints.add_pc_breakpoint(0x1004);
-        session.toggle_run();
-        session.run_frame_slice(30);
+        session.studio.temporal.set_recording(true);
+        session
+            .studio
+            .debugger
+            .breakpoints
+            .add_pc_breakpoint(0x1004);
+        session.execution.run();
+        run(&mut session, studio_attached, 30);
         assert!(session.machine.cpu.state.is_stopped());
-        assert!(session.is_running);
+        assert!(session.execution.running);
         assert_eq!(session.machine.cck, 30);
-        session.request_pause();
-        session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-        assert!(!session.is_running);
+        session.execution.request_pause(&session.machine);
+        run(&mut session, studio_attached, MAX_FRAME_SLICE_CCK);
+        assert!(!session.execution.running);
         assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
         assert!(session.machine.cpu.state.is_stopped());
 
         // Run must also resume the machine when its CPU was already stopped.
-        session.toggle_run();
-        session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-        assert!(session.is_running);
+        session.execution.run();
+        run(&mut session, studio_attached, MAX_FRAME_SLICE_CCK);
+        assert!(session.execution.running);
         assert_eq!(session.machine.denise.frame_builder.frame_number, 2);
         assert!(session.machine.cpu.state.is_stopped());
-        assert_eq!(session.debugger.trace.len(), 0);
-        assert_eq!(session.temporal.len(), 0);
-        assert_eq!(session.instructions_executed, u64::from(debugger_enabled));
+        assert_eq!(session.studio.debugger.trace.len(), 0);
+        assert_eq!(session.studio.temporal.len(), 0);
+        assert_eq!(session.execution.instructions, 1);
+        assert_eq!(
+            session.studio.instructions_executed,
+            u64::from(studio_attached)
+        );
     }
 }
 
@@ -225,29 +272,42 @@ fn stopped_cpu_wakes_from_cia_timer_and_breakpoints_resume_with_execution() {
     session.machine.cia_a.set_tahi(0);
     session.machine.cia_a.set_icr(0x81);
     session.machine.cia_a.set_cra(0x09);
-    session.debugger.breakpoints.add_pc_breakpoint(0x1004);
-    session.debugger.breakpoints.add_pc_breakpoint(0x2000);
+    session
+        .studio
+        .debugger
+        .breakpoints
+        .add_pc_breakpoint(0x1004);
+    session
+        .studio
+        .debugger
+        .breakpoints
+        .add_pc_breakpoint(0x2000);
     session.toggle_run();
-    session.run_frame_slice(30);
-    assert!(session.is_running);
+    session.control().run_slice(30);
+    assert!(session.execution.running);
     assert!(session.machine.cpu.state.is_stopped());
-    assert_eq!(session.debugger.trace.len(), 0);
+    assert_eq!(session.studio.debugger.trace.len(), 0);
 
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert!(!session.machine.cpu.state.is_stopped());
     assert_eq!(session.machine.cpu.state.instruction_pc(), 0x2000);
     assert_eq!(session.machine.cpu.state.d_long(0), 0);
-    assert_eq!(session.debugger.trace.len(), 0);
+    assert_eq!(session.studio.debugger.trace.len(), 0);
     assert_ne!(session.machine.paula.interrupts.intreq & 0x0008, 0);
 
-    session.debugger.breakpoints.remove_pc_breakpoint(0x2000);
+    session
+        .studio
+        .debugger
+        .breakpoints
+        .remove_pc_breakpoint(0x2000);
     session.toggle_run();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert_eq!(session.machine.cpu.state.instruction_pc(), 0x1004);
     assert_eq!(session.machine.cpu.state.d_long(0), 0);
     let program_counters: Vec<_> = session
+        .studio
         .debugger
         .trace
         .entries()
@@ -258,7 +318,7 @@ fn stopped_cpu_wakes_from_cia_timer_and_breakpoints_resume_with_execution() {
         program_counters.is_empty(),
         "continuous Run does not record the interrupt handler"
     );
-    session.step_instruction();
+    session.control().step_instruction();
     assert_eq!(session.machine.cpu.state.d_long(0), 42);
 }
 
@@ -274,76 +334,88 @@ fn continuous_run_checks_live_conditions_without_collecting_diagnostics() {
             true,
         )
         .unwrap();
-    session.temporal.set_recording(true);
-    session.prev_hex_base = 0x2000;
-    session.step_instruction();
-    session.debugger.breakpoints.add_pc_breakpoint(0x1002);
-    session.debugger.breakpoints.pc_breakpoints[0].enabled = false;
+    session.studio.temporal.set_recording(true);
+    session.studio.prev_hex_base = 0x2000;
+    session.control().step_instruction();
     session
+        .studio
+        .debugger
+        .breakpoints
+        .add_pc_breakpoint(0x1002);
+    session.studio.debugger.breakpoints.pc_breakpoints[0].enabled = false;
+    session
+        .studio
         .debugger
         .breakpoints
         .add_conditional_breakpoint(0x1000, BreakpointCondition::eq(ConditionRegister::D(0), 3));
-    let trace = session.debugger.trace.entries();
-    let history = session.temporal.len();
-    let diff = session.prev_hex_bytes;
+    let trace = session.studio.debugger.trace.entries();
+    let history = session.studio.temporal.len();
+    let diff = session.studio.prev_hex_bytes;
     session.toggle_run();
-    session.run_frame_slice(1);
-    assert!(session.is_running);
-    assert_eq!(session.prev_hex_bytes, diff);
-    assert_eq!(session.debugger.trace.entries(), trace);
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    session.control().run_slice(1);
+    assert!(session.execution.running);
+    assert_eq!(session.studio.prev_hex_bytes, diff);
+    assert_eq!(session.studio.debugger.trace.entries(), trace);
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert_eq!(session.machine.cpu.state.instruction_pc(), 0x1000);
     assert_eq!(session.machine.cpu.state.d_long(0), 3);
     assert_eq!(session.bus().read_word_debug(0x2000), 0);
     assert_eq!(session.bus().read_word_debug(0x2002), 3);
-    assert_eq!(session.debugger.trace.entries(), trace);
-    assert_eq!(session.temporal.len(), history);
-    assert_eq!(session.debugger.current_cck, session.machine.cck);
+    assert_eq!(session.studio.debugger.trace.entries(), trace);
+    assert_eq!(session.studio.temporal.len(), history);
+    assert_eq!(session.studio.debugger.current_cck, session.machine.cck);
     assert_eq!(
-        session.prev_cpu_state.as_ref(),
+        session.studio.prev_cpu_state.as_ref(),
         Some(&session.machine.cpu.state)
     );
     let cck = session.machine.cck;
     session.toggle_run();
-    assert_eq!(session.run_frame_slice(MAX_FRAME_SLICE_CCK), 0);
+    assert_eq!(session.control().run_slice(MAX_FRAME_SLICE_CCK), 0);
     assert_eq!(
         session.machine.cck, cck,
         "immediate breakpoint executes nothing"
     );
-    session.step_instruction();
+    session.control().step_instruction();
     assert_eq!(session.machine.cpu.state.d_long(0), 4);
-    assert_eq!(session.prev_cpu_state.as_ref().unwrap().d_long(0), 3);
-    assert_eq!(session.debugger.trace.len(), trace.len() + 1);
-    assert_eq!(session.temporal.len(), history + 1);
+    assert_eq!(session.studio.prev_cpu_state.as_ref().unwrap().d_long(0), 3);
+    assert_eq!(session.studio.debugger.trace.len(), trace.len() + 1);
+    assert_eq!(session.studio.temporal.len(), history + 1);
 }
 
 #[test]
 fn returning_from_game_defers_breakpoints_and_inspection_until_pause_completes() {
     let mut session = session(VideoStandard::Pal);
-    session.set_debugger_enabled(false);
-    session.temporal.set_recording(true);
-    session.debugger.breakpoints.add_pc_breakpoint(0x1000);
-    session.toggle_run();
-    session.run_frame_slice(1);
-    session.request_pause();
-    session.set_debugger_enabled(true);
-    session.run_frame_slice(17);
+    session.control().detach();
+    session.studio.temporal.set_recording(true);
+    session
+        .studio
+        .debugger
+        .breakpoints
+        .add_pc_breakpoint(0x1000);
+    session.execution.run();
+    session.execution.run_slice(&mut session.machine, 1);
+    session.execution.request_pause(&session.machine);
+    session.execution.run_slice(&mut session.machine, 17);
     assert!(session.pause_pending());
-    assert!(session.prev_cpu_state.is_none());
-    assert!(session.debugger.trace.entries().is_empty());
-    assert!(session.temporal.is_empty());
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    assert!(session.studio.prev_cpu_state.is_none());
+    assert!(session.studio.debugger.trace.entries().is_empty());
+    assert!(session.studio.temporal.is_empty());
+    session
+        .execution
+        .run_slice(&mut session.machine, MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
-    assert_eq!(session.debugger.current_cck, session.machine.cck);
+    assert_eq!(session.studio.debugger.current_cck, 0);
+    session.control().synchronize_inspection();
+    assert_eq!(session.studio.debugger.current_cck, session.machine.cck);
     assert!(
-        session.instructions_executed > 0,
+        session.studio.instructions_executed > 0,
         "retired total includes the Game interval"
     );
     session.toggle_run();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
     assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
 }
 
@@ -353,21 +425,21 @@ fn explicit_step_after_an_unrecorded_partial_instruction_starts_diagnostics() {
     session
         .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfe], true)
         .unwrap();
-    session.temporal.set_recording(true);
+    session.studio.temporal.set_recording(true);
     session.toggle_run();
-    session.run_frame_slice(1);
-    session.request_pause();
-    session.run_frame_slice(MAX_FRAME_SLICE_CCK);
-    assert!(!session.is_running);
-    assert!(session.debugger.trace.entries().is_empty());
+    session.control().run_slice(1);
+    session.control().request_pause();
+    session.control().run_slice(MAX_FRAME_SLICE_CCK);
+    assert!(!session.execution.running);
+    assert!(session.studio.debugger.trace.entries().is_empty());
     let cck = session.machine.cck;
-    session.step_cck();
-    assert_eq!(session.debugger.trace.len(), 1);
-    assert_eq!(session.temporal.len(), 1);
-    assert_eq!(session.debugger.trace.get(0).unwrap().cck, cck);
-    session.step_instruction();
+    session.control().step_cck();
+    assert_eq!(session.studio.debugger.trace.len(), 1);
+    assert_eq!(session.studio.temporal.len(), 1);
+    assert_eq!(session.studio.debugger.trace.get(0).unwrap().cck, cck);
+    session.control().step_instruction();
     assert_eq!(
-        session.debugger.trace.len(),
+        session.studio.debugger.trace.len(),
         1,
         "continuation is recorded once"
     );
@@ -376,13 +448,109 @@ fn explicit_step_after_an_unrecorded_partial_instruction_starts_diagnostics() {
 fn keyboard_warm_reset_ends_the_slice_at_the_new_timeline() {
     let mut session = debugger::DebuggerSession::new();
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    session.set_debugger_enabled(false);
-    session.toggle_run();
-    session.run_frame_slice(1000);
+    session.execution.run();
+    session.execution.run_slice(&mut session.machine, 1000);
     for code in [0x63, 0x66, 0x67] {
         session.machine.keyboard.key_down(code);
     }
-    session.run_frame_slice(100);
+    session.execution.run_slice(&mut session.machine, 100);
     assert_eq!(session.machine.cck, 0);
-    assert!(session.is_running);
+    assert!(session.execution.running);
+}
+
+#[test]
+fn line_step_stops_at_exact_pal_and_alternating_ntsc_boundaries() {
+    for (standard, lengths) in [
+        (VideoStandard::Pal, [227, 227, 227]),
+        (VideoStandard::Ntsc, [227, 228, 227]),
+    ] {
+        let mut studio = session(standard);
+        studio.machine.step_cycles(13);
+        studio.studio.temporal.set_recording(true);
+        let mut boundary = 0;
+        for (index, length) in lengths.into_iter().enumerate() {
+            boundary += length;
+            studio.control().step_line();
+            while studio.execution.running {
+                studio.control().run_slice(19);
+                assert!(studio.machine.cck <= boundary);
+            }
+            assert_eq!(studio.machine.cck, boundary);
+            assert_eq!(studio.machine.agnus.hpos, 0);
+            assert_eq!(studio.machine.agnus.vpos, index as u16 + 1);
+            assert_eq!(studio.studio.debugger.current_cck, boundary);
+        }
+        assert!(!studio.studio.debugger.trace.is_empty());
+        assert!(!studio.studio.temporal.is_empty());
+    }
+}
+
+#[test]
+fn vertical_write_does_not_finish_line_step_and_breakpoint_or_halt_can() {
+    let mut studio = session(VideoStandard::Pal);
+    studio.machine.step_cycles(13);
+    assert!(studio.machine.memory_bus().write_custom_word(
+        custom_reg::agnus::REGISTER_VPOSW,
+        1,
+        "CPU"
+    ));
+    studio.control().step_line();
+    studio.control().run_slice(19);
+    assert_eq!(studio.machine.agnus.vpos, 256);
+    assert!(studio.execution.running);
+    studio.control().run_slice(227);
+    assert_eq!(studio.machine.cck, 227);
+    assert_eq!(studio.machine.agnus.vpos, 257);
+    assert!(!studio.execution.running);
+
+    let mut studio = session(VideoStandard::Pal);
+    studio.studio.debugger.breakpoints.add_pc_breakpoint(0x1000);
+    studio.control().step_line();
+    assert_eq!(studio.control().run_slice(227), 0);
+    assert_eq!(studio.machine.cck, 0);
+    assert!(!studio.execution.running);
+    studio
+        .studio
+        .debugger
+        .breakpoints
+        .remove_pc_breakpoint(0x1000);
+    studio.machine.cpu.state.set_halted(true);
+    studio.control().step_line();
+    assert_eq!(studio.control().run_slice(227), 0);
+    assert_eq!(studio.machine.cck, 0);
+    assert!(!studio.execution.running);
+}
+
+#[test]
+fn step_cck_spends_two_cpu_clocks_inside_a_divide_then_instruction_step_finishes_it() {
+    let mut studio = session(VideoStandard::Pal);
+    // DIVU.W #3,D0; NOP.
+    studio
+        .load_binary(0x1000, &[0x80, 0xfc, 0, 3, 0x4e, 0x71], true)
+        .unwrap();
+    studio.machine.cpu.state.set_d_long(0, 0x1234);
+    for _ in 0..32 {
+        if studio.machine.cpu.state.micro().clocks_remaining > 4 {
+            break;
+        }
+        studio.control().step_cck();
+    }
+    let previous = studio.machine.cpu.state.micro().clocks_remaining;
+    let cck = studio.machine.cck;
+    assert!(previous > 4, "The guest must reach DIVU's internal clocks");
+    assert_eq!(studio.machine.cpu.state.instruction_pc(), 0x1000);
+    assert_eq!(studio.execution.instructions, 0);
+    studio.studio.debugger.breakpoints.add_pc_breakpoint(0x1000);
+    studio.control().step_cck();
+    assert_eq!(studio.machine.cck, cck + 1);
+    assert_eq!(studio.machine.cpu.state.instruction_pc(), 0x1000);
+    assert_eq!(
+        studio.machine.cpu.state.micro().clocks_remaining,
+        previous - 2
+    );
+    assert_eq!(studio.execution.instructions, 0);
+    studio.control().step_instruction();
+    assert_eq!(studio.machine.cpu.state.instruction_pc(), 0x1004);
+    assert_eq!(studio.machine.cpu.state.d_long(0), 0x0001_0611);
+    assert_eq!(studio.execution.instructions, 1);
 }

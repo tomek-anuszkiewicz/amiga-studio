@@ -53,6 +53,8 @@ CONTROL_POINTS = {
     "Quick load": (1191, 318),
     "Export state": (1119, 340),
     "Import state": (1119, 363),
+    "Studio Step Line": (540, 17),
+    "Studio Game View": (808, 17),
     "Game Manual setup": (47, 17),
     "Game Controls": (1102, 47),
     "Game Instructions": (1184, 47),
@@ -182,15 +184,17 @@ def player_context(browser):
 
 
 def observe_player_context(context):
-    def observe_generation(route):
+    def observe_input(route):
         response = route.fetch()
         source = response.text()
         marker = "export function set_host_input_enabled(mouse, gamepads, interval_ms, generation) {"
         assert source.count(marker) == 1
-        observation = "\n    globalThis.observedGeneration = Number(generation);"
+        observation = """
+    globalThis.observedGeneration = Number(generation);
+    globalThis.observedInput = {mouse, gamepads};"""
         route.fulfill(response=response, body=source.replace(marker, marker + observation))
 
-    context.route("**/host_bridge.js", observe_generation)
+    context.route("**/host_bridge.js", observe_input)
     context.add_init_script("""
         window.showOpenFilePicker = undefined;
         const OriginalWorker = Worker;
@@ -301,9 +305,12 @@ def supply_kickstart(page, path):
     click(page, "Setup first Kickstart")
 
 
-def export_state(page, path):
+def export_state(page, path, *, via_shortcut=False):
     with page.expect_download(timeout=30000) as download:
-        click(page, "Export state")
+        if via_shortcut:
+            page.keyboard.press("Control+s")
+        else:
+            click(page, "Export state")
     download.value.save_as(path)
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -311,6 +318,22 @@ def export_state(page, path):
 def wait_generation(page, generation):
     page.wait_for_function("generation => globalThis.observedGeneration === generation",
                            arg=generation, timeout=30000)
+
+
+def wait_gameplay_input(page, enabled):
+    page.wait_for_function("enabled => window.observedInput?.gamepads === enabled",
+                           arg=enabled, timeout=30000)
+
+
+def wait_for_gui_draw(page):
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+
+def wait_for_worker_output(page, action):
+    outputs = page.evaluate("workerReport.outputs")
+    action()
+    page.wait_for_function("outputs => workerReport.outputs > outputs", arg=outputs, timeout=30000)
+    wait_for_gui_draw(page)
 
 
 def import_state(page, path, generation):
@@ -1369,6 +1392,8 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     select_file(page, "Select disk", disk)
                 else:
                     supply_local_disk_handle(context, page, disk, "granted" if extended else permission)
+                    if permission == "granted":
+                        observe_selected_disk_handle(page)
                 click(page, "Start")
                 wait_generation(page, 2)
                 pause_at_guest_write_trigger(page, case / "before-protected-recording.json")
@@ -1385,7 +1410,13 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     wait_generation(page, 3)
                     writable_request = pause_at_guest_write_trigger(page, case / "before-writable-recording.json")
                     assert writable_request["header"]["read_only"] == [False, True, True, True]
+                    if permission == "granted":
+                        page.evaluate("name => Object.assign(testAdfIo, {events: [], delayClose: name})", disk.name)
                     resume_guest_for_recording(page)
+                    if permission == "granted":
+                        check_switch_during_pending_write(page, case, rom, disk, disk_id, original, expected)
+                        page.keyboard.press("F5")
+                        wait_gameplay_input(page, True)
                     writable = checked_guest_recording(page, case / "writable.json", changed_sector, False)
                     if extended:
                         current = disk.read_bytes()
@@ -1476,6 +1507,47 @@ def observe_selected_disk_handle(page):
     }""")
 
 
+def check_switch_during_pending_write(page, output, rom, disk, disk_id, original, expected):
+    page.wait_for_function("typeof testAdfIo.closeFile === 'function'", timeout=30000)
+    pending = [["read", disk.name], ["closing", disk.name]]
+    assert page.evaluate("testAdfIo.events") == pending
+    before_switch = export_state(page, output / "before-pending-write-switch.json", via_shortcut=True)
+
+    page.keyboard.press("F12")
+    wait_gameplay_input(page, False)
+    held = export_state(page, output / "switch-with-pending-write.json", via_shortcut=True)
+    assert held["state"]["cck"] == before_switch["state"]["cck"], "Clock advanced during the held file write"
+    assert page.evaluate("observedGeneration") == 3
+    assert page.evaluate("testAdfIo.events") == pending
+    assert disk.read_bytes() == original, "The view change committed the delayed write"
+    check_source(held, rom, disk, disk_id)
+
+    page.evaluate("testAdfIo.closeFile()")
+    committed = pending + [["committed", disk.name]]
+    page.wait_for_function("expected => JSON.stringify(testAdfIo.events) === JSON.stringify(expected)",
+                           arg=committed, timeout=30000)
+    # The owner can now finish the field and acknowledge the Studio request.
+    for _ in range(4):
+        studio = export_state(page, output / "studio-after-committed-write.json", via_shortcut=True)
+        if studio["state"]["denise"]["frame_cursor"]["field_finished"]:
+            break
+        page.wait_for_timeout(200)
+    else:
+        raise AssertionError("Studio did not pause at a completed field after the write acknowledgement")
+    page.keyboard.press("F11")
+    stepped = export_state(page, output / "studio-stepped-write.json", via_shortcut=True)
+    assert stepped["state"]["cck"] == studio["state"]["cck"] + 1, "Studio did not step the original machine"
+    wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+    returned = export_state(page, output / "game-after-committed-write.json")
+    assert returned["state"] == stepped["state"], "Returning to Game changed the paused machine"
+    check_source(returned, rom, disk, disk_id)
+    assert returned["header"]["read_only"] == [False, True, True, True]
+    assert not returned["state"]["floppy"]["drives"][0]["write_protected"]
+    assert page.evaluate("observedGeneration") == 3
+    assert page.evaluate("testAdfIo.events") == committed
+    assert disk.read_bytes() == expected, "Chromium committed unexpected ADF bytes"
+
+
 def check_manual_restore_with_handles(chromium, executable, url, output):
     output.mkdir(parents=True, exist_ok=True)
     saved_disk = output / "saved-a.adf"
@@ -1516,6 +1588,15 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
             assert not saved["state"]["floppy"]["drives"][0]["write_protected"]
             saved_label = drive_label(page)
             click(page, "Quick save")
+            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+            page.keyboard.press("F11")
+            stepped = export_state(page, output / "studio-after-quick-save.json", via_shortcut=True)
+            assert stepped["state"]["cck"] == saved["state"]["cck"] + 1
+            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+            returned = export_state(page, output / "game-after-quick-save.json")
+            assert returned["state"] == stepped["state"], "A view change altered the paused machine"
+            check_source(returned, rom, saved_disk, saved_id)
+            assert page.evaluate("observedGeneration") == 2
             live_label = select_disk(page, "DF0 first disk", "the live disk B", previous_label=saved_label)
             assert live_label != saved_label
             live_label_mask = drive_label_mask(page, live_label)
@@ -1597,6 +1678,7 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
             assert live_disk.read_bytes() == expected_live, "Quick Load changed the committed disk B"
             assert not errors and not page.evaluate("workerReport.failures"), errors
             return {"generation": 3, "unreadable_source": error, "file_operations": completed_io,
+                    "game_return_cck": returned["state"]["cck"],
                     "guest_sector": sha256(guest_dma_sector(readback)).hexdigest()}
         except Exception:
             page.screenshot(path=str(output / "manual-restore-failure.png"))

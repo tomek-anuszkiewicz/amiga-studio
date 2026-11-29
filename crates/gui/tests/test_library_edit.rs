@@ -1140,7 +1140,7 @@ fn invalid_manifests_and_duplicate_ids_are_reported_without_hiding_valid_games()
     assert!(relative_asset(&root, "disks/disk.adf")
         .unwrap()
         .starts_with(&root));
-    let association = debugger::SaveAssociation {
+    let association = save_state::SaveAssociation {
         game_id: Some(valid.id.clone()),
         mounted: [Some("unknown".into()), None, None, None],
     };

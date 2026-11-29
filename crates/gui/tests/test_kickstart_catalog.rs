@@ -433,7 +433,7 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
     assert!(h.query_by_label("Add Kickstart").is_none());
     click(&mut h, "Start");
     stop_and_check(&mut h, 0x31);
-    common::command(
+    common::edit_fixture(
         h.state_mut(),
         HostCommand::WriteMemory {
             address: SLOW_RAM_ADDRESS,
@@ -443,7 +443,7 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
     )
     .value
     .unwrap();
-    common::command(
+    common::edit_fixture(
         h.state_mut(),
         HostCommand::SetRegister {
             register: gui::EditRegister::D(7),
@@ -637,11 +637,11 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
     let b = write(&temp.path().join("B.rom"), rom(0x2b));
     game_fixture(&root, "Ordinary boot", "other", None, Some(0x2b));
     let manifest = game_fixture(&root, "Demo", "other", Some("initial.json"), Some(0x39));
-    let mut recorded = gui::DebuggerSession::new();
+    let mut recorded = debugger::DebuggerSession::new();
     recorded.load_rom(&rom(0x1a)).unwrap();
     recorded.machine.cpu.state.set_d_long(7, 0xdef0_1234);
     let mut snapshot =
-        debugger::SaveState::capture(&recorded.machine, recorded.file_sources()).unwrap();
+        save_state::SaveState::capture(&recorded.machine, &recorded.sources).unwrap();
     snapshot.header.association.game_id = Some("Demo".into());
     write(
         &manifest.with_file_name("initial.json"),
