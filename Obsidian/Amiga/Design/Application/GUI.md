@@ -197,13 +197,14 @@ current hardware configuration stays in effect and each assigned drive must
 already be connected. A failure preserves the current media and execution
 state and reports the cause. A manual session keeps its inserted media.
 
-In the library, **Start game** boots with the game's saved startup assignments.
-A game with a legacy initial-state reference launches that snapshot from
-**Start game**. If it fails to load, the library reports the reason. **Boot
-normally without initial state** remains available. If all four startup assignments
-are empty, normal boot and player Reset leave all drives empty. Player Reset
-boots from the current ROM with the prepared media. Debugger cold and warm
-resets, guest RESET and keyboard reset retain their existing hardware behavior.
+In the library, **Start game** opens Game and runs the machine with the game's
+saved startup assignments. A game with a legacy initial-state reference launches
+that snapshot from **Start game**. If it fails to load, the library reports the
+reason. **Boot normally without initial state** remains available. If all four
+startup assignments are empty, normal boot and player Reset leave all drives
+empty. Player Reset boots from the current ROM with the prepared media.
+Debugger cold and warm resets, guest RESET and keyboard reset retain their
+existing hardware behavior.
 
 The native library shows each game's named **Start states**. Choose **Add to
 start states** on an available save or current quicksave, enter a name and
@@ -325,8 +326,9 @@ field. A CPU halt, a matching Studio breakpoint or a guest RESET can end the
 wait earlier. Studio cancels a pending line step between bounded slices and
 publishes the stopped image. If the machine is already paused, the owner opens
 the requested view at the current Color Clock. Returning to Game restores the
-live CPU if the developer browsed history. Either destination stays paused
-until the player chooses Run or Resume.
+live CPU if the developer browsed history. After an ordinary view switch,
+the destination stays paused until the player chooses Run or Resume. A
+successful library launch or load opens Game with playback running.
 
 Game and Studio accept input and supply fresh samples to an available host
 sound consumer only during acknowledged continuous Run. Pauses, pending stops
@@ -586,9 +588,9 @@ Starting a new Manual session clears the slot. In a library session, Quick
 load uses the designated save. If the designation refers to a removed file, the shortcut reports
 **Saved game state not found**. **Load state**
 and **Quick load** validate the selected machine, media and committed controls
-before replacing the machine and resuming execution. They keep the current
-execution state if validation fails. **Load** on a named start state restores
-that entry after validation. If its configuration reference needs repair,
+before opening the restored game. They keep the current execution state if
+validation fails. **Load** on a named start state opens that entry in the same
+way after validation. If its configuration reference needs repair,
 **Save reference and continue** retries the selected entry.
 The Game controls offer **Import state** and **Export state** for snapshot files.
 

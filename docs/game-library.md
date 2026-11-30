@@ -89,10 +89,11 @@ Renaming moves the whole folder, including saved progress and start states,
 and preserves disk IDs. Cancel discards the draft without writing files. Use
 the player panel to switch or eject disks during play.
 
-Click **Start game** in the library to boot with your saved startup disks.
-If an older game manifest points to a legacy initial state, **Start game**
-opens that snapshot. Choose **Boot normally without initial state** to use
-the startup disks, including when the legacy snapshot is unavailable.
+Click **Start game** in the library to open Game and boot with your saved
+startup disks. If an older game manifest points to a legacy initial state,
+**Start game** resumes that snapshot in Game. Choose **Boot normally without
+initial state** to use the startup disks, including when the legacy snapshot is
+unavailable.
 
 If the game shows **Configuration missing**, select a profile from the current
 library and click **Save reference and continue**. The app writes that choice
@@ -174,13 +175,14 @@ and edit the description while the original images are offline.
 
 **Quick load** restores the designated quicksave. To open any compatible save,
 choose **Load state** on its row. Both actions verify the matching Kickstart
-and open the current ADFs for the saved drive assignments before resuming with
-the current committed controls. The desktop catalog lists incompatible or
-damaged saves by filename and explains why they cannot load. Use **Delete save**
-to remove a save. **Undo** keeps it if chosen within ten seconds. Closing the app during
-that window also keeps it. You can rename the game after all its pending save
-deletions end or are undone. If a save is removed but its **Quick load**
-designation cannot be cleared, the error dialog explains what happened. The
+and open the current disk images for the saved drives. When the load succeeds,
+Game opens and resumes with the current committed controls. The desktop catalog
+lists incompatible or damaged saves by filename and explains why they cannot
+load. Use **Delete save** to remove a save. **Undo** keeps it if chosen within
+ten seconds. Closing the app during that window also keeps it. You can rename
+the game after all its pending save deletions end or are undone. If a save is
+removed but its **Quick load** designation cannot be cleared, the error dialog
+explains what happened. The
 **Quick load** shortcut reports **Saved game state not found** if the
 designation still points to that missing file. Choose **Import state** or
 **Export state** in the game controls to work with a snapshot file directly.
@@ -219,10 +221,11 @@ and click **Add start state**. The game keeps its own copy in
 `initial_states/`. You can remove the source save or replace your quicksave
 and open the copy later.
 
-Select the game in the library and choose **Load** beside a name to restore
-that entry's machine and mounted disks. A missing, damaged or incompatible
-snapshot disables **Load** and shows the cause. If the matching Kickstart is
-missing, you can still choose **Load** and the app reports the missing image.
+Select the game in the library and choose **Load** beside a name. When the load
+succeeds, Game opens and runs the restored machine with its saved disks mounted.
+A missing, damaged or incompatible snapshot disables **Load** and shows the
+cause. If the matching Kickstart is missing, you can still choose **Load** and
+the app reports the missing image.
 **Rename** changes only the label.
 **Delete** gives you ten seconds to **Undo**, even if you leave the game
 listing. Closing the app within that window keeps the entry and its file.
