@@ -73,7 +73,7 @@
       }
     },
     "FPS-02": {
-      "reference_fps": 84.57613261338625,
+      "reference_fps": 89.1249048398073,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -113,7 +113,7 @@
           "engine": "Chromium",
           "version": "158.0.8127.37",
           "playwright": "1.63.0",
-          "headless": false,
+          "headless": true,
           "window_size": [
             1600,
             1000
@@ -124,28 +124,28 @@
       "calibration": {
         "source": {
           "revision": "c7512b67fc489a1d3fb2c53512545eb4e6a21765",
-          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "dirty": false
+          "worktree_sha256": "f66e879e4fefdb6c92606f4e5dc4c3fc2b4ee19e5ccb897745596da1b5c5e463",
+          "dirty": true
         },
-        "report_sha256": "e4ee5f8a2c42c403a1b2f58cc5397e43f8b0f26bf1bf044dca180e5431d40976",
+        "report_sha256": "32ec21791e582724b74cbf6409565c3d7312c9b4895ec827a5443fb7f11f2944",
         "samples": [
           {
             "count": 120,
-            "seconds": 1.4388450000286104,
-            "fps": 83.40022726396094
+            "seconds": 1.346425000011921,
+            "fps": 89.1249048398073
           },
           {
             "count": 120,
-            "seconds": 1.4188400000333787,
-            "fps": 84.57613261338625
+            "seconds": 1.3506949999928477,
+            "fps": 88.8431511189687
           },
           {
             "count": 120,
-            "seconds": 1.3988600000143054,
-            "fps": 85.78413851191172
+            "seconds": 1.342730000019074,
+            "fps": 89.37016376955557
           }
         ],
-        "artifact_sha256": "dfa36454febb124c568ac02461a78dd287fad12fab515fe2a26cca1a23b0769e"
+        "artifact_sha256": "3caf762559edf1a73c2aa743adb632e4af9a7b1e189503e807a65b0dad546845"
       }
     },
     "FPS-03": {
