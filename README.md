@@ -80,6 +80,10 @@ and choose **Start**.
 
 ### Web Browser
 
+This step requires Docker Compose. Docker Desktop includes it. On Linux with
+Docker Engine, install the Compose plugin if `docker compose version` is
+unavailable. [Install Docker Compose](https://docs.docker.com/compose/install/)
+
 Serve the entire `dist/web/` directory with the included Nginx configuration.
 Run this command from the source directory.
 
