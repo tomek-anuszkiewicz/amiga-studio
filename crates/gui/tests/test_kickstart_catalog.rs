@@ -699,20 +699,36 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
 }
 
 #[test]
-#[ignore = "supply an authorized genuine image through AMIGA_TEST_KICKSTART"]
 fn recognizes_authorized_kickstart_under_another_filename() {
     use sha1::Sha1;
 
-    let supplied = std::env::var_os("AMIGA_TEST_KICKSTART").unwrap();
-    let mut bytes = fs::read(supplied).unwrap();
-    assert_eq!(bytes.len(), SIZE);
+    const ROM_PATH: &str = "tests/kickstarts/kickstart-1.3.rom";
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let rom_path = checkout.join(ROM_PATH);
+    let mut bytes = fs::read(&rom_path).unwrap_or_else(|error| {
+        panic!(
+            "The required Kickstart 1.3 ROM is missing or unreadable at {} ({error}). \
+             Place an authorized image at {ROM_PATH} in this checkout.",
+            rom_path.display()
+        )
+    });
+    let manifest = read_json(&checkout.join("tests/kickstarts/manifest.json"));
+    let fixture = &manifest[ROM_PATH];
+    let expected_size = fixture["bytes"]
+        .as_u64()
+        .expect("The Kickstart fixture manifest must record the ROM size in bytes");
+    let expected_sha256 = fixture["sha256"]
+        .as_str()
+        .expect("The Kickstart fixture manifest must record the ROM SHA-256");
+    assert_eq!(bytes.len() as u64, expected_size, "Size of {ROM_PATH}");
     assert_eq!(
         digest_hex(&Sha1::digest(&bytes)),
         "891e9a547772fe0c6c19b610baf8bc4ea7fcb785"
     );
     assert_eq!(
         digest_hex(&Sha256::digest(&bytes)),
-        "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        expected_sha256,
+        "SHA-256 of {ROM_PATH}"
     );
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
@@ -725,11 +741,12 @@ fn recognizes_authorized_kickstart_under_another_filename() {
     add_kickstart(&mut h, &genuine).unwrap();
     add_kickstart(&mut h, &custom).unwrap();
     let expected_release = "Kickstart 1.3 rev 34.5 (A500/A1000/A2000)";
+    let expected_choice = format!("{expected_release} (renamed.bin)");
     let genuine_record = json!({
         "reference": "kickstarts/renamed.bin",
         "recognition": {"official_release": expected_release},
         "support": "pal_a500_boot",
-        "sha256": digest_hex(&Sha256::digest(fs::read(&genuine).unwrap())),
+        "sha256": expected_sha256,
     });
     assert_eq!(
         inventory(&root)["entries"],
@@ -738,18 +755,25 @@ fn recognizes_authorized_kickstart_under_another_filename() {
             genuine_record
         ])
     );
+    h.get(
+        By::new()
+            .role(Role::ComboBox)
+            .value(expected_choice.as_str()),
+    );
     h.get_by_label("Recognized official release");
     h.get_by_label("Supported (PAL A500 boot)");
     click(&mut h, "Manual setup");
+    h.get(
+        By::new()
+            .role(Role::ComboBox)
+            .value(expected_choice.as_str()),
+    );
     h.get_by_label("Recognized official release");
     h.get_by_label("Supported (PAL A500 boot)");
     choose_rom(&mut h, "kickstart-1.3.rom");
     h.get_by_label("Unrecognized / custom");
     h.get_by_label("Emulator support unverified");
-    choose_rom(
-        &mut h,
-        "Kickstart 1.3 rev 34.5 (A500/A1000/A2000) (renamed.bin)",
-    );
+    choose_rom(&mut h, &expected_choice);
     click(&mut h, "Start");
     common::wait_harness(&mut h, |app| {
         app.host.status.running && app.host.status.cck > 0
