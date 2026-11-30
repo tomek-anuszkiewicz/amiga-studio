@@ -873,7 +873,12 @@ fn switching_to_game_accepts_the_first_press_from_a_neutral_gamepad() {
     assert_eq!(app.host.status.generation, generation);
     assert!(!fire(&mut app));
 
-    common::command(&mut app, HostCommand::Run);
+    window_keys(
+        &mut app,
+        &ctx,
+        &[("F5", true, generation), ("F5", false, generation)],
+    );
+    common::wait(&mut app, &ctx, |app| app.host.status.gameplay_enabled());
     pad(&sender, generation, true);
     delivered(&mut app, &ctx);
     let snapshot = owner_snapshot(&mut app);

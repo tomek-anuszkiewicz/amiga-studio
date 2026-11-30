@@ -364,9 +364,20 @@ impl HostRuntime {
                 return Ok(Vec::new());
             }
         };
-        let generation_acknowledged = self
-            .generation_barrier
-            .is_none_or(|id| mailboxes.replies.iter().any(|reply| reply.id == id));
+        // A command reply can be queued before the worker publishes the status
+        // used by input ingress. Expose replies only after that publication.
+        let published_replies = mailboxes
+            .replies
+            .iter()
+            .take_while(|reply| reply.status.revision <= mailboxes.status.revision)
+            .count();
+        let generation_acknowledged = self.generation_barrier.is_none_or(|id| {
+            mailboxes
+                .replies
+                .iter()
+                .take(published_replies)
+                .any(|reply| reply.id == id)
+        });
         if (generation_acknowledged || mailboxes.status.generation == self.status.generation)
             && mailboxes.status.revision >= self.status.revision
         {
@@ -383,7 +394,7 @@ impl HostRuntime {
             self.status.pause_pending = false;
             return Err(error);
         }
-        let replies: Vec<HostReply> = mailboxes.replies.drain(..).collect();
+        let replies: Vec<HostReply> = mailboxes.replies.drain(..published_replies).collect();
         for reply in &replies {
             if reply.status.revision >= self.status.revision {
                 self.status = reply.status;
@@ -642,6 +653,12 @@ impl WorkerLoop {
                 if !status.switch_pending && mailboxes.input_barrier == *processed_control {
                     mailboxes.input_barrier = None;
                 }
+                // Publication can be retried in a later tick after contention.
+                // Wake the GUI when any queued replies become visible.
+                notify |= mailboxes
+                    .replies
+                    .back()
+                    .is_some_and(|reply| reply.status.revision > mailboxes.status.revision);
                 mailboxes.status = status;
                 for (drive, slot) in mailboxes.disk_write_errors.iter_mut().enumerate() {
                     let error = owner.disk_write_error(drive);
