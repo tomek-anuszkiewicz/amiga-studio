@@ -85,7 +85,10 @@ python tools/verification/verify.py commit
 
 The profile runs preflight quality checks, Clippy, the production WebAssembly
 build, ordinary workspace tests with coverage, the standard harness and every
-registered Python suite. It uses the same commands on the current checkout
+registered Python suite. It also measures the native engine and the engine in
+headless Chromium, both without a visible window. Before running Commit, supply
+an authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` for the
+ordinary GUI tests. The profile uses the same commands on the current checkout
 regardless of Git status. Use `commit --plan` to preview the commands. The
 verifier reads the working files and leaves Git commit creation to a separate action.
 
@@ -96,6 +99,11 @@ public Rust functions. If the scan passes, the milestone runs the full
 SingleStep CPU tests. On Windows, it then runs Workbench, X-Copy DOSCOPY with
 Verify, and Vigilante in that order. The [Windows floppy test guide](../tests/apps/README.md)
 lists the required media and the approved Vigilante reference.
+The milestone then builds the browser application and runs the Chromium save
+exchange, disk write-back and worker runtime suites without a visible window.
+Its final phase measures Game in the desktop app and in the browser. Those two
+measurements require the verified Kickstart fixture and access to the desktop
+so the verifier can keep each Game window in the foreground during its run.
 Use `test runner silicon` to run the full CPU tests on their own. Run language
 scans separately. Selecting
 ordinary CPU tests also runs the CPU waiting tests. Use
