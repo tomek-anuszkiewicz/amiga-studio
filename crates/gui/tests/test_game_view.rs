@@ -166,6 +166,88 @@ fn leaving_historical_inspection_restores_the_live_cpu_and_retains_history() {
 }
 
 #[test]
+fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
+    const COUNTER_ADDRESS: u32 = 0x1008;
+
+    // MOVEQ #1,D0; ADDQ.W #1,$1008.W; BRA.S *; counter initialized to zero.
+    let mut app = common::app_with_program(&[0x70, 1, 0x52, 0x78, 0x10, 0x08, 0x60, 0xfe, 0, 0]);
+    app.set_view_mode(ViewMode::Developer);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 1000.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut harness);
+
+    harness.get_by_label("⏸ Rec: OFF").click_accesskit();
+    common::settle_harness(&mut harness);
+    for _ in 0..2 {
+        harness.get_by_label("⏭ Step Inst").click_accesskit();
+        common::settle_harness(&mut harness);
+    }
+    let live = harness.state().host.data.as_ref().unwrap();
+    assert_eq!(live.cpu.d_long(0), 1);
+    assert_eq!(live.memory.read_word_debug(COUNTER_ADDRESS), 1);
+    assert_eq!(live.temporal.len(), 2);
+    let live_cpu = live.cpu.clone();
+    let live_instructions = live.instructions_executed;
+    let history: Vec<_> = (0..live.temporal.len())
+        .map(|index| {
+            let point = live.temporal.get_chronological(index).unwrap();
+            (point.pc, point.cck)
+        })
+        .collect();
+    let live_status = harness.state().host.status;
+
+    harness.get_by_label("⏮ First").click_accesskit();
+    common::settle_harness(&mut harness);
+    let historical = harness.state().host.data.as_ref().unwrap();
+    assert_eq!(historical.temporal.scrub_cursor, Some(0));
+    assert_eq!(historical.cpu.d_long(0), 0);
+    assert_eq!(historical.memory.read_word_debug(COUNTER_ADDRESS), 1);
+
+    harness.get_by_label("🎮 Game View").click_accesskit();
+    common::settle_harness(&mut harness);
+    let game = harness.state().host.status;
+    assert_eq!(game.view, ViewMode::ScreenOnly);
+    assert!(!game.running);
+    assert_eq!(game.cck, live_status.cck);
+    assert_eq!(game.generation, live_status.generation);
+    assert_eq!(*common::read_cpu(harness.state_mut()), live_cpu);
+
+    harness.get_by_label("Resume").click_accesskit();
+    common::wait_harness(&mut harness, |app| {
+        app.host.status.running && app.host.status.field_number > game.field_number
+    });
+    tap_physical(&mut harness, "F12");
+
+    let studio = harness.state().host.status;
+    assert_eq!(studio.view, ViewMode::Developer);
+    assert!(!studio.running);
+    assert_eq!(studio.generation, live_status.generation);
+    let returned = harness.state().host.data.as_ref().unwrap();
+    assert_eq!(returned.cck, studio.cck);
+    assert!(returned.instructions_executed > live_instructions);
+    assert_eq!(returned.cpu.d_long(0), 1);
+    assert_eq!(
+        returned.memory.read_word_debug(COUNTER_ADDRESS),
+        1,
+        "Resuming from the historical CPU would increment the counter again"
+    );
+    assert!(returned.temporal.is_recording());
+    assert_eq!(returned.temporal.scrub_cursor, None);
+    assert_eq!(returned.temporal.len(), history.len());
+    for (index, expected) in history.into_iter().enumerate() {
+        let point = returned.temporal.get_chronological(index).unwrap();
+        assert_eq!((point.pc, point.cck), expected);
+    }
+
+    harness.get_by_label("⏮ First").click_accesskit();
+    common::settle_harness(&mut harness);
+    let historical = harness.state().host.data.as_ref().unwrap();
+    assert_eq!(historical.temporal.scrub_cursor, Some(0));
+    assert_eq!(historical.cpu.d_long(0), 0);
+}
+
+#[test]
 fn first_studio_entry_keeps_stopped_inspection_when_run_arrives_before_ack() {
     let mut app = common::app_with_program(&[0x60, 0xfe]);
     app.set_view_mode(ViewMode::ScreenOnly);
