@@ -230,7 +230,7 @@ warnings are outside this Cargo setting's scope.
 
 The browser build requires Python, Trunk and nightly Rust with `rust-src` and
 the `wasm32-unknown-unknown` target. Trunk must be on the executable search
-path. [Browser build setup](../../README.md#web-browser)
+path. [Browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk)
 Missing tools or a failed build fail the selected verification. Every invocation
 executes its selected build/check commands in the current environment.
 

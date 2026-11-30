@@ -106,7 +106,7 @@ The verifier builds release targets and runs the cases serially. It uses
 Playwright and runs `tools/web.py build` with the verifier's Python interpreter.
 The browser build needs Trunk and the nightly Rust toolchain. Playwright's
 Chromium is the default, with Google Chrome as a fallback.
-[Browser build setup](../../README.md#web-browser)
+[Browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk)
 To select a local Chromium, Chrome or Edge, set `AMIGA_FPS_BROWSER_EXECUTABLE`.
 
 ```powershell
