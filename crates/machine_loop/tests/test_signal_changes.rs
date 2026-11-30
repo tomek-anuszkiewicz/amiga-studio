@@ -157,7 +157,11 @@ fn restored_quiet_inputs_accept_new_edges_at_the_original_phase() {
         for target in [&mut machine, &mut restored] {
             target.keyboard.pins.data_high = false;
             target.keyboard.pins.clock_high = false;
-            target.floppy.supply_index(false);
+            target.floppy.publish_disk_signals(
+                floppy::DiskSignalSource::ExternalConnector,
+                target.floppy.pins.read_data_high,
+                false,
+            );
             target.game_ports.set_mouse_buttons(0, true, true, false);
             target.step_cck();
             assert!(target.cia_a.pins.sp_input_high);
@@ -168,7 +172,11 @@ fn restored_quiet_inputs_accept_new_edges_at_the_original_phase() {
             // Releasing sources cannot cancel the changes already in flight.
             target.keyboard.pins.data_high = true;
             target.keyboard.pins.clock_high = true;
-            target.floppy.supply_index(true);
+            target.floppy.publish_disk_signals(
+                floppy::DiskSignalSource::ExternalConnector,
+                target.floppy.pins.read_data_high,
+                true,
+            );
             target.step_cck();
             assert!(!target.cia_a.pins.sp_input_high);
             assert!(!target.cia_a.pins.cnt_input_high);

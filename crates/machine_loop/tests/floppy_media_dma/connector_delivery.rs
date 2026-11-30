@@ -1,4 +1,4 @@
-use super::{align_to_index, common, A500Machine, A500State, VideoStandard};
+use super::{advance_drive_clock, align_to_index, common, A500Machine, A500State, VideoStandard};
 use config::cia_reg::cia_b::REGISTER_PRB;
 
 const BOTH: u8 = 0x67;
@@ -25,23 +25,21 @@ fn capture_deselection_and_write_gate() -> A500Machine {
     common::cia::write_byte(&mut m, REGISTER_PRB, 0x7f);
     common::cia::write_byte(&mut m, REGISTER_PRB, BOTH);
     m.step_cycles(2);
-    for _ in 0..standard.color_clock_hz().div_ceil(2) {
-        m.floppy.step_mechanics_cck();
-    }
-    m.floppy.rebase_cck(m.cck);
+    advance_drive_clock(&mut m, standard.color_clock_hz().div_ceil(2));
     assert!(m.floppy.drive(0).is_ready() && m.floppy.drive(1).is_ready());
 
     // Park the motherboard one CCK before the CIA's write takes effect.
     // Align both drives so their first raw transition after INDEX is due at N+1.
     common::cia::accept_write(&mut m, REGISTER_PRB, DF0);
     align_to_index(&mut m, standard);
-    for _ in 0..6 {
-        m.floppy.step_mechanics_cck();
-    }
-    m.floppy.rebase_cck(m.cck);
+    advance_drive_clock(&mut m, 6);
     for select in [DF0, 0x6f] {
         let mut separate = m.floppy.clone();
-        separate.incoming_inputs().control = select;
+        separate.capture_inputs(floppy::FloppyInputs {
+            control: select,
+            write_data_high: true,
+            write_enable_high: true,
+        });
         separate.step_cck();
         assert!(separate.pins.read_data_high);
         separate.step_cck();

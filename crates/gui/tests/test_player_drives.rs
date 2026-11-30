@@ -71,17 +71,20 @@ fn finish(session: &mut DebuggerSession) -> Vec<(u64, u16)> {
 
 fn prepare_steady_read(session: &mut DebuggerSession, drive: usize) {
     let clock_hz = session.machine.config.video_standard().color_clock_hz();
+    let mut drive_cck = session.machine.cck;
     let floppy = &mut session.machine.floppy;
     for _ in 0..clock_hz.div_ceil(2) {
         if floppy.drive(drive).is_ready() {
             break;
         }
-        floppy.step_mechanics_cck();
+        drive_cck = drive_cck.wrapping_add(1);
+        floppy.step_at(drive_cck);
     }
     assert!(floppy.drive(drive).is_ready(), "DF{drive} spin-up");
     for _ in 0..clock_hz.div_ceil(5) {
         let released = floppy.pins.index_high;
-        floppy.step_mechanics_cck();
+        drive_cck = drive_cck.wrapping_add(1);
+        floppy.step_at(drive_cck);
         if released && !floppy.pins.index_high {
             floppy.rebase_cck(session.machine.cck);
             return;

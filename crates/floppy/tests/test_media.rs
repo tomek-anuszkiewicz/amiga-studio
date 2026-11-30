@@ -1,9 +1,12 @@
+mod common;
+use common::capture;
+
 use floppy::{ScheduledFloppy, FORMATTED_DISK_BYTES};
 
 fn spin_to_index(controller: &mut ScheduledFloppy, standard: config::VideoStandard) {
-    controller.incoming_inputs().control = 0x7f;
+    capture(controller, |inputs| inputs.control = 0x7f);
     controller.step_cck();
-    controller.incoming_inputs().control = 0x77;
+    capture(controller, |inputs| inputs.control = 0x77);
     let hz = standard.color_clock_hz();
     for _ in 0..hz.div_ceil(2) {
         controller.step_cck();
@@ -24,9 +27,9 @@ fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
     let adf = vec![0; FORMATTED_DISK_BYTES];
     assert!(drives.drive_mut(2).insert_disk(&adf));
     drives.drive_mut(2).cylinder = 9;
-    drives.incoming_inputs().control = 0x7f;
+    capture(&mut drives, |inputs| inputs.control = 0x7f);
     drives.step_cck();
-    drives.incoming_inputs().control = 0x5b; // DF2, upper surface, motor on.
+    capture(&mut drives, |inputs| inputs.control = 0x5b); // DF2, upper surface, motor on.
     let hz = config::VideoStandard::Pal.color_clock_hz();
     for _ in 0..hz.div_ceil(2) {
         drives.step_cck();
@@ -41,16 +44,18 @@ fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
             high && !drives.pins.index_high
         }));
         let raw = floppy::encode_amiga_sector(surface, 0, &[payload; 512]);
-        drives.incoming_inputs().write_enable_high = false;
+        capture(&mut drives, |inputs| inputs.write_enable_high = false);
         for byte in raw {
             for bit in (0..8).rev() {
                 for tick in 0..7 {
-                    drives.incoming_inputs().write_data_high = tick != 0 || byte & (1 << bit) == 0;
+                    capture(&mut drives, |inputs| {
+                        inputs.write_data_high = tick != 0 || byte & (1 << bit) == 0
+                    });
                     drives.step_cck();
                 }
             }
         }
-        drives.incoming_inputs().write_enable_high = true;
+        capture(&mut drives, |inputs| inputs.write_enable_high = true);
         drives.step_cck();
     }
     let recordings = drives.take_floppy_recordings();
@@ -266,17 +271,17 @@ fn deselection_and_side_changes_keep_spindle_phase_and_eject_releases_output() {
         reference.step_cck();
     }
     let mut switched = reference.clone();
-    switched.incoming_inputs().control = 0x7f;
+    capture(&mut switched, |inputs| inputs.control = 0x7f);
     for _ in 0..91 {
         reference.step_cck();
         switched.step_cck();
         assert!(switched.pins.read_data_high);
         assert!(switched.drive(0).motor_on);
     }
-    switched.incoming_inputs().control = 0x73;
+    capture(&mut switched, |inputs| inputs.control = 0x73);
     switched.step_cck();
     reference.step_cck();
-    switched.incoming_inputs().control = 0x77;
+    capture(&mut switched, |inputs| inputs.control = 0x77);
     for _ in 0..355 {
         reference.step_cck();
         switched.step_cck();
@@ -341,13 +346,15 @@ fn a_write_pulse_before_angular_advance_is_preserved() {
         .drive_mut(0)
         .insert_disk(&vec![0; FORMATTED_DISK_BYTES]));
     let original = drive.tracks(0).as_ref().unwrap()[0].clone();
-    drive.incoming_inputs().control = 0x7f;
+    capture(&mut drive, |inputs| inputs.control = 0x7f);
     drive.step_cck();
 
     // The first two ticks of spin-up cannot advance one nominal CCK of rotation.
-    drive.incoming_inputs().control = 0x77;
-    drive.incoming_inputs().write_enable_high = false;
-    drive.incoming_inputs().write_data_high = false;
+    capture(&mut drive, |inputs| {
+        inputs.control = 0x77;
+        inputs.write_enable_high = false;
+        inputs.write_data_high = false;
+    });
     drive.step_cck();
     let recorded = drive.tracks(0).as_ref().unwrap()[0].clone();
     assert!(
@@ -355,7 +362,7 @@ fn a_write_pulse_before_angular_advance_is_preserved() {
         "the pulse must reach the track during spin-up"
     );
 
-    drive.incoming_inputs().write_data_high = true;
+    capture(&mut drive, |inputs| inputs.write_data_high = true);
     drive.step_cck();
     assert!(
         drive.tracks(0).as_ref().unwrap()[0] == recorded,
@@ -390,8 +397,10 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
         original.step_cck();
         expected.push(!original.pins.read_data_high);
         for drive in [&mut writable, &mut protected, &mut empty] {
-            drive.incoming_inputs().write_enable_high = !interval.contains(&tick);
-            drive.incoming_inputs().write_data_high = !pulses.contains(&tick);
+            capture(drive, |inputs| {
+                inputs.write_enable_high = !interval.contains(&tick);
+                inputs.write_data_high = !pulses.contains(&tick);
+            });
             drive.step_cck();
         }
         if tick == 30 {
@@ -419,8 +428,8 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
         );
     }
     assert_eq!(writable.drive(1), original.drive(1));
-    writable.incoming_inputs().control = 0x73;
-    original.incoming_inputs().control = 0x73;
+    capture(&mut writable, |inputs| inputs.control = 0x73);
+    capture(&mut original, |inputs| inputs.control = 0x73);
     for _ in 0..lap {
         writable.step_cck();
         original.step_cck();
@@ -458,11 +467,11 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     writing.drive_mut(2).write_protected = true;
     spin_to_index(&mut writing, standard);
     // DF0 already runs. Start DF1 and the protected DF2 at a different angle.
-    writing.incoming_inputs().control = 0x47;
+    capture(&mut writing, |inputs| inputs.control = 0x47);
     for _ in 0..standard.color_clock_hz().div_ceil(2) {
         writing.step_cck();
     }
-    writing.incoming_inputs().control = 0x77;
+    capture(&mut writing, |inputs| inputs.control = 0x77);
     assert!((0..=lap).any(|_| {
         let high = writing.pins.index_high;
         writing.step_cck();
@@ -471,7 +480,7 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     for _ in 0..lap - 40_023 {
         writing.step_cck();
     }
-    writing.incoming_inputs().control = 0x47;
+    capture(&mut writing, |inputs| inputs.control = 0x47);
     writing.step_cck();
     writing.enable_floppy_recording_observer();
     let current_tracks = |index: usize| {
@@ -480,8 +489,8 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
             .map(|data| FloppyDisk::from_adf(data).unwrap().into_tracks())
     };
     let mut expected = ScheduledFloppy::from_state(writing.with_track_storage(current_tracks), 0);
-    writing.incoming_inputs().write_enable_high = false;
-    expected.incoming_inputs().write_enable_high = false;
+    capture(&mut writing, |inputs| inputs.write_enable_high = false);
+    capture(&mut expected, |inputs| inputs.write_enable_high = false);
     // A gate at the connector has contributed nothing before the first physical step.
     assert_eq!(writing.floppy_recording_progress(), Default::default());
     // The gate starts within the final normal sector and finishes within the first.
@@ -489,7 +498,7 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     for t in 0..51_517 {
         let pulse = (57..51_480).contains(&t) && t % 23 == 1;
         for controller in [&mut writing, &mut expected] {
-            controller.incoming_inputs().write_data_high = !pulse;
+            capture(controller, |inputs| inputs.write_data_high = !pulse);
             controller.step_cck();
         }
     }
@@ -510,7 +519,7 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     assert!(restored.take_floppy_recordings().is_empty());
     assert!(expected.take_floppy_recordings().is_empty());
     for controller in [&mut restored, &mut expected, &mut writing] {
-        controller.incoming_inputs().write_enable_high = true;
+        capture(controller, |inputs| inputs.write_enable_high = true);
         controller.step_cck();
     }
     assert!(restored.drives() == expected.drives());
@@ -540,7 +549,7 @@ fn each_step_travels_for_three_ms_and_the_last_head_settles_for_fifteen_ms() {
         .drive_mut(0)
         .insert_disk(&vec![0; FORMATTED_DISK_BYTES]));
     spin_to_index(&mut start, standard);
-    start.incoming_inputs().control = 0x75; // Set inward direction separately.
+    capture(&mut start, |inputs| inputs.control = 0x75); // Set inward direction separately.
     for _ in 0..10 {
         start.step_cck();
     }
@@ -552,13 +561,13 @@ fn each_step_travels_for_three_ms_and_the_last_head_settles_for_fifteen_ms() {
         &[12_000, 18_000, 12_000],
     ] {
         let mut drive = start.clone();
-        drive.incoming_inputs().control = 0x74;
+        capture(&mut drive, |inputs| inputs.control = 0x74);
         for _ in 0..10 {
             drive.step_cck();
         }
         let mut elapsed = 0;
         for step in 0..=intervals.len() {
-            drive.incoming_inputs().control = 0x75; // Release STEP to start this movement.
+            capture(&mut drive, |inputs| inputs.control = 0x75); // Release STEP to start this movement.
             let duration = intervals.get(step).copied().unwrap_or(travel + settle);
             for tick in 1..=duration {
                 drive.step_cck();
@@ -572,7 +581,7 @@ fn each_step_travels_for_three_ms_and_the_last_head_settles_for_fifteen_ms() {
                     assert!(drive.pins.read_data_high);
                 }
                 if step < intervals.len() && tick == duration - 10 {
-                    drive.incoming_inputs().control = 0x74;
+                    capture(&mut drive, |inputs| inputs.control = 0x74);
                 }
             }
         }
@@ -592,17 +601,17 @@ fn index_and_fractional_spindle_phase_continue_through_a_seek() {
         .drive_mut(0)
         .insert_disk(&vec![0; FORMATTED_DISK_BYTES]));
     spin_to_index(&mut reference, standard);
-    reference.incoming_inputs().control = 0x75; // Inward direction, STEP released.
+    capture(&mut reference, |inputs| inputs.control = 0x75); // Inward direction, STEP released.
     let ticks_to_index = 5_000;
     for _ in 0..standard.color_clock_hz() / 5 - ticks_to_index {
         reference.step_cck();
     }
     let mut stepped = reference.clone();
-    stepped.incoming_inputs().control = 0x74;
+    capture(&mut stepped, |inputs| inputs.control = 0x74);
     let index_width = (standard.color_clock_hz() * 4).div_ceil(1_000);
     for tick in 1..=64_000 {
         if tick == 11 {
-            stepped.incoming_inputs().control = 0x75;
+            capture(&mut stepped, |inputs| inputs.control = 0x75);
         }
         reference.step_cck();
         stepped.step_cck();
@@ -635,7 +644,7 @@ fn side_and_write_recovery_delay_only_the_read_signal() {
         .drive_mut(0)
         .insert_disk(&vec![0; FORMATTED_DISK_BYTES]));
     spin_to_index(&mut drive, standard);
-    drive.incoming_inputs().control = 0x73;
+    capture(&mut drive, |inputs| inputs.control = 0x73);
     for _ in 1..355 {
         // The switch is sampled on the first CCK.
         drive.step_cck();
@@ -646,11 +655,11 @@ fn side_and_write_recovery_delay_only_the_read_signal() {
         drive.step_cck();
         !drive.pins.read_data_high
     }));
-    drive.incoming_inputs().write_enable_high = false;
+    capture(&mut drive, |inputs| inputs.write_enable_high = false);
     for _ in 0..60 {
         drive.step_cck();
     }
-    drive.incoming_inputs().write_enable_high = true;
+    capture(&mut drive, |inputs| inputs.write_enable_high = true);
     for _ in 0..4_257 {
         // 1.2 ms from gate release.
         drive.step_cck();

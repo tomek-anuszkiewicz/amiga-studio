@@ -1,14 +1,16 @@
 //! Discrete spindle and head motion in color clocks between connector events.
 
-use crate::media::{RAW_CELL_HZ, TRACK_BITS};
+use crate::media::{nominal_turn_cck, RAW_CELL_HZ, TRACK_BITS};
 use crate::schedule::PhysicalAction;
 use crate::FloppyDrive;
 
 const INDEX_CELLS: u32 = 2_000;
+const SPIN_UP_MS: u32 = 500;
+const COAST_DOWN_MS: u32 = 80;
 // Twice the color-clock frequency makes both linear changes integral per CCK.
 const SPINDLE_SPEED_SCALE: u32 = 2;
-const ACCELERATION: u32 = SPINDLE_SPEED_SCALE * 1_000 / 500;
-const DECELERATION: u32 = SPINDLE_SPEED_SCALE * 1_000 / 80;
+const ACCELERATION: u32 = SPINDLE_SPEED_SCALE * 1_000 / SPIN_UP_MS;
+const DECELERATION: u32 = SPINDLE_SPEED_SCALE * 1_000 / COAST_DOWN_MS;
 
 impl<Tracks> FloppyDrive<Tracks> {
     pub(super) fn nominal_spindle_speed(&self) -> u32 {
@@ -90,7 +92,7 @@ impl<Tracks> FloppyDrive<Tracks> {
             return;
         }
         let hz = u64::from(self.motion.clock_hz);
-        let turn = hz / 5;
+        let turn = u64::from(nominal_turn_cck(self.motion.clock_hz));
         let circumference = hz * u64::from(TRACK_BITS);
         let old = u64::from(self.motion.rotation_bit) * hz + u64::from(self.motion.cell_phase);
         let angle = old + ticks % turn * u64::from(RAW_CELL_HZ);

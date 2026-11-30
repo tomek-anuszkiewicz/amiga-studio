@@ -497,9 +497,17 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
     machine.step_cycles(2);
     for _ in 0..2 {
         for bit in (0..16).rev() {
-            machine.floppy.supply_read_data(0x5a42 & (1 << bit) == 0);
+            machine.floppy.publish_disk_signals(
+                floppy::DiskSignalSource::ExternalConnector,
+                0x5a42 & (1 << bit) == 0,
+                machine.floppy.pins.index_high,
+            );
             machine.step_cck();
-            machine.floppy.supply_read_data(true);
+            machine.floppy.publish_disk_signals(
+                floppy::DiskSignalSource::ExternalConnector,
+                true,
+                machine.floppy.pins.index_high,
+            );
             machine.step_cycles(6);
         }
     }

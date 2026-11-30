@@ -3,7 +3,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use config::{A500Config, A500Preset, VideoStandard};
 use machine_loop::denise::frame_builder::{allocate_exchange_buffer, OPAQUE_BLACK};
-use machine_loop::floppy::FloppyDisk;
+use machine_loop::floppy::{DiskSignalSource, FloppyDisk, FloppyInputs};
 use machine_loop::{A500Machine, A500State};
 use save_state::{MediaSources, SaveAssociation, SaveState, SaveStateError, SourceImage};
 use serde_json::{json, Value};
@@ -26,9 +26,17 @@ const ADF_BYTES: usize = 901_120;
 
 fn send_disk_word(machine: &mut A500Machine, word: u16) {
     for bit in (0..16).rev() {
-        machine.floppy.supply_read_data(word & (1 << bit) == 0);
+        machine.floppy.publish_disk_signals(
+            DiskSignalSource::ExternalConnector,
+            word & (1 << bit) == 0,
+            machine.floppy.pins.index_high,
+        );
         machine.step_cck();
-        machine.floppy.supply_read_data(true);
+        machine.floppy.publish_disk_signals(
+            DiskSignalSource::ExternalConnector,
+            true,
+            machine.floppy.pins.index_high,
+        );
         machine.step_cycles(6);
     }
 }
@@ -1294,7 +1302,11 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let clean_tracks = floppy.tracks(0).clone();
     // Select DF0 with the motor on. An outward step clears the latch at track zero.
     for control in [0x7f, 0x76, 0x77] {
-        floppy.incoming_inputs().control = control;
+        floppy.capture_inputs(FloppyInputs {
+            control,
+            write_data_high: true,
+            write_enable_high: true,
+        });
         floppy.step_cck();
     }
     assert!(!floppy.drive(0).disk_change_flip_flop);
@@ -1326,8 +1338,11 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
         expected_reference
     );
 
-    machine.floppy.incoming_inputs().write_enable_high = false;
-    machine.floppy.incoming_inputs().write_data_high = false;
+    machine.floppy.capture_inputs(FloppyInputs {
+        control: 0x77,
+        write_data_high: false,
+        write_enable_high: false,
+    });
     machine.floppy.step_cck();
     assert!(machine.floppy.tracks(0) != &clean_tracks);
 
@@ -1369,8 +1384,11 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let mut resumed_write = resumed.floppy.clone();
     for tick in 0..128 {
         for target in [&mut live_write, &mut resumed_write] {
-            target.incoming_inputs().write_data_high = tick % 7 != 0;
-            target.incoming_inputs().write_enable_high = tick >= 28;
+            target.capture_inputs(FloppyInputs {
+                control: 0x77,
+                write_data_high: tick % 7 != 0,
+                write_enable_high: tick >= 28,
+            });
             target.step_cck();
         }
         assert_eq!(resumed_write.pins, live_write.pins);
@@ -1384,8 +1402,11 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let revolution_ticks = TRACK_CELLS * clock_hz / CELL_HZ;
     for tick in 1..=revolution_ticks {
         for target in [&mut machine.floppy, &mut resumed.floppy, &mut file_floppy] {
-            target.incoming_inputs().write_enable_high = true;
-            target.incoming_inputs().write_data_high = true;
+            target.capture_inputs(FloppyInputs {
+                control: 0x77,
+                write_data_high: true,
+                write_enable_high: true,
+            });
             target.step_cck();
         }
         assert_eq!(resumed.floppy.pins, machine.floppy.pins);

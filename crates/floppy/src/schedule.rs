@@ -1,12 +1,12 @@
 //! Physical drive deadlines in the connector's color-clock domain.
 
 use crate::{
-    DiskControlActivity, DriveConnector, DriveOutputs, FloppyController, FloppyDrive, FloppyInputs,
-    FloppyRecordingProgress, Track, FLOPPY_DRIVE_COUNT,
+    DiskControlActivity, DiskSignalSource, DriveConnector, DriveOutputs, FloppyController,
+    FloppyDrive, FloppyInputs, FloppyRecordingProgress, Track, FLOPPY_DRIVE_COUNT,
 };
 
 #[derive(Debug, Clone, Copy)]
-pub(super) enum PhysicalAction {
+pub enum PhysicalAction {
     HeadArrival,
     HeadSettled,
     SpindleSpeed,
@@ -357,29 +357,30 @@ impl ScheduledFloppy {
     }
 
     /// Set the source levels that will arrive together at the next input phase.
-    pub fn incoming_inputs(&mut self) -> &mut FloppyInputs {
-        let pins = &mut self.controller.connector.pins;
-        pins.incoming.get_or_insert(FloppyInputs {
-            control: pins.control_input,
-            write_data_high: pins.write_data_high,
-            write_enable_high: pins.write_enable_high,
-        })
-    }
-
     pub fn capture_inputs(&mut self, inputs: FloppyInputs) {
         self.controller.pins.incoming = Some(inputs);
     }
 
-    /// Supply raw connector levels when there is no mounted surface driving them.
-    pub fn supply_read_data(&mut self, high: bool) {
-        if !self.controller.media_output_active {
-            self.controller.pins.read_data_high = high;
-        }
-    }
-
-    pub fn supply_index(&mut self, high: bool) {
-        if !self.controller.media_output_active {
-            self.controller.pins.index_high = high;
+    /// Publish READ and INDEX together. Mounted media owns both lines until the
+    /// drive phase publishes its release. An external source can then drive them.
+    pub fn publish_disk_signals(
+        &mut self,
+        source: DiskSignalSource,
+        read_data_high: bool,
+        index_high: bool,
+    ) {
+        let media_output_active = &mut self.controller.media_output_active;
+        let publish = match source {
+            DiskSignalSource::SimulatedDrives { has_media } => {
+                let had_media = *media_output_active;
+                *media_output_active = has_media;
+                had_media || has_media
+            }
+            DiskSignalSource::ExternalConnector => !*media_output_active,
+        };
+        if publish {
+            self.controller.pins.read_data_high = read_data_high;
+            self.controller.pins.index_high = index_high;
         }
     }
 
@@ -433,7 +434,7 @@ impl ScheduledFloppy {
         self.controller.prev_ciab_prb = levels;
         // When a physical action is also due, that tick resolves all drives
         // together after performing it. Otherwise the input supplies the edge.
-        if pins_changed && !self.queue.0[0].is_some_and(|entry| entry.cck == now) {
+        if pins_changed && self.queue.0[0].is_none_or(|entry| entry.cck != now) {
             self.resolve_outputs();
         }
     }
@@ -441,11 +442,6 @@ impl ScheduledFloppy {
     /// Clock both phases when the connector runs independently of the motherboard.
     pub fn step_cck(&mut self) {
         self.sample_input_pins();
-        self.step_at(self.cck.wrapping_add(1))
-    }
-
-    /// Clock only the mechanics while an independently supplied machine capture is pending.
-    pub fn step_mechanics_cck(&mut self) {
         self.step_at(self.cck.wrapping_add(1))
     }
 
@@ -557,11 +553,13 @@ impl ScheduledFloppy {
 
     fn resolve_outputs(&mut self) {
         let output = self.combined_outputs();
-        if output.has_media || self.controller.media_output_active {
-            self.controller.pins.read_data_high = output.read_high;
-            self.controller.pins.index_high = output.index_high;
-        }
-        self.controller.media_output_active = output.has_media;
+        self.publish_disk_signals(
+            DiskSignalSource::SimulatedDrives {
+                has_media: output.has_media,
+            },
+            output.read_high,
+            output.index_high,
+        );
         self.update_sense(output.sense);
     }
 }
@@ -585,6 +583,3 @@ impl PartialEq for ScheduledFloppy {
             && self.controller.recording == other.controller.recording
     }
 }
-
-#[cfg(test)]
-mod tests;

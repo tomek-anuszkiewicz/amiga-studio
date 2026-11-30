@@ -1,3 +1,6 @@
+mod common;
+use common::capture;
+
 use config::VideoStandard;
 use floppy::{decode_amiga_sector, validate_adf, ScheduledFloppy, FORMATTED_DISK_BYTES};
 
@@ -20,9 +23,9 @@ fn image(entries: &[Entry]) -> Vec<u8> {
 }
 
 fn nominal_index(controller: &mut ScheduledFloppy, standard: VideoStandard) {
-    controller.incoming_inputs().control = 0x7f;
+    capture(controller, |inputs| inputs.control = 0x7f);
     controller.step_cck();
-    controller.incoming_inputs().control = 0x77;
+    capture(controller, |inputs| inputs.control = 0x77);
     for _ in 0..standard.color_clock_hz().div_ceil(2) {
         controller.step_cck();
     }
@@ -64,16 +67,18 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
         let mut expected = vec![0; 20_000];
 
         // First erase the whole turn. On the next turn record a pulse at bit 7's boundary.
-        drive.incoming_inputs().write_enable_high = false;
+        capture(&mut drive, |inputs| inputs.write_enable_high = false);
         for _ in 0..lap {
             drive.step_cck();
         }
         let pulse_tick = (8 * lap).div_ceil(COUNT);
         for tick in 1..=pulse_tick {
-            drive.incoming_inputs().write_data_high = tick != pulse_tick;
+            capture(&mut drive, |inputs| {
+                inputs.write_data_high = tick != pulse_tick
+            });
             drive.step_cck();
         }
-        drive.incoming_inputs().write_enable_high = true;
+        capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
@@ -85,12 +90,14 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
         // Reuse the same observation slot and begin with an erasure in its first byte.
         // The previous gate's packed samples must not affect this write.
         next_index(&mut drive, standard);
-        drive.incoming_inputs().write_enable_high = false;
-        drive.incoming_inputs().write_data_high = true;
+        capture(&mut drive, |inputs| {
+            inputs.write_enable_high = false;
+            inputs.write_data_high = true;
+        });
         for _ in 0..pulse_tick {
             drive.step_cck();
         }
-        drive.incoming_inputs().write_enable_high = true;
+        capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
@@ -112,22 +119,24 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
     for index in 0..config::FLOPPY_DRIVE_COUNT {
         assert!(drives.drive_mut(index).insert_disk(&original));
     }
-    drives.incoming_inputs().control = 0x7f;
+    capture(&mut drives, |inputs| inputs.control = 0x7f);
     drives.step_cck();
-    drives.incoming_inputs().control = 0x07;
+    capture(&mut drives, |inputs| inputs.control = 0x07);
     for _ in 0..standard.color_clock_hz().div_ceil(2) {
         drives.step_cck();
     }
     assert!(drives.drives().iter().all(|drive| drive.is_ready()));
     next_index(&mut drives, standard);
-    drives.incoming_inputs().write_enable_high = false;
-    drives.incoming_inputs().write_data_high = false;
+    capture(&mut drives, |inputs| {
+        inputs.write_enable_high = false;
+        inputs.write_data_high = false;
+    });
     drives.step_cck();
     assert!(drives.take_floppy_recordings().is_empty());
 
     // A machine CCK advances the floppy before delivering CPU or keyboard reset.
     // Changing side ends the first write and records on the other surface.
-    drives.incoming_inputs().control = 0x03;
+    capture(&mut drives, |inputs| inputs.control = 0x03);
     drives.step_cck();
     drives.reset();
     let recordings = drives.take_floppy_recordings();
@@ -239,12 +248,14 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         for _ in 0..standard.color_clock_hz() / 5 - 11 {
             drive.step_cck();
         }
-        drive.incoming_inputs().write_enable_high = false;
+        capture(&mut drive, |inputs| inputs.write_enable_high = false);
         for t in -10..=18 {
-            drive.incoming_inputs().write_data_high = ![-6, 2, 16].contains(&t);
+            capture(&mut drive, |inputs| {
+                inputs.write_data_high = ![-6, 2, 16].contains(&t)
+            });
             drive.step_cck();
         }
-        drive.incoming_inputs().write_enable_high = true;
+        capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
@@ -276,10 +287,12 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     for _ in 0..5 {
         drive.step_cck();
     }
-    drive.incoming_inputs().write_enable_high = false;
-    drive.incoming_inputs().write_data_high = false;
+    capture(&mut drive, |inputs| {
+        inputs.write_enable_high = false;
+        inputs.write_data_high = false;
+    });
     drive.step_cck(); // angle 6, original bit zero still has its pulse at angle 8
-    drive.incoming_inputs().write_enable_high = true;
+    capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
     let recordings = drive.take_floppy_recordings();
     assert_eq!(recordings.len(), 1);
@@ -316,12 +329,14 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     for (i, value) in [false, false, true, true].into_iter().enumerate() {
         set_bit(&mut expected_raw, i, value);
     }
-    drive.incoming_inputs().write_enable_high = false;
+    capture(&mut drive, |inputs| inputs.write_enable_high = false);
     for t in 1..=31 {
-        drive.incoming_inputs().write_data_high = ![22, 29].contains(&t);
+        capture(&mut drive, |inputs| {
+            inputs.write_data_high = ![22, 29].contains(&t)
+        });
         drive.step_cck();
     }
-    drive.incoming_inputs().write_enable_high = true;
+    capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
     let changes = drive.take_floppy_recordings();
     assert_eq!(changes.len(), 1);
@@ -330,7 +345,7 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     entries[0] = (1, 100_000, expected_raw);
     assert_eq!(current, image(&entries));
     // On the other side the second allocation still delivers all 21 actual bits.
-    drive.incoming_inputs().control = 0x73;
+    capture(&mut drive, |inputs| inputs.control = 0x73);
     for _ in 0..500 {
         drive.step_cck();
     }
@@ -360,9 +375,9 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
         for index in 0..2 {
             drives.drive_mut(index).cylinder = 1;
         }
-        drives.incoming_inputs().control = 0x7f;
+        capture(&mut drives, |inputs| inputs.control = 0x7f);
         drives.step_cck();
-        drives.incoming_inputs().control = 0x67;
+        capture(&mut drives, |inputs| inputs.control = 0x67);
         for _ in 0..standard.color_clock_hz().div_ceil(2) {
             drives.step_cck();
         }
@@ -372,13 +387,13 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
         let only_seeker = 0x7f & !(0x08 << moving_drive);
         for tick in 1..=edge + 1 {
             if tick == first_travel - 10 {
-                drives.incoming_inputs().control = only_seeker & !1;
+                capture(&mut drives, |inputs| inputs.control = only_seeker & !1);
             }
             if tick == first_travel {
-                drives.incoming_inputs().control = only_seeker;
+                capture(&mut drives, |inputs| inputs.control = only_seeker);
             }
             if tick == first_travel + 1 {
-                drives.incoming_inputs().control = 0x67;
+                capture(&mut drives, |inputs| inputs.control = 0x67);
             }
             drives.step_cck();
             let sense = drives.sample_ciaa_port_a_inputs();

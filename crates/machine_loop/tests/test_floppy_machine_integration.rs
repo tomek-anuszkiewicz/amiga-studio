@@ -115,15 +115,20 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     while harness.machine.paula.dma_active && steps < 100_000 {
         let bit = (steps / 7) % (raw.len() * 8);
         let transition = raw[bit / 8] & (0x80 >> (bit % 8)) != 0;
-        harness
-            .machine
-            .floppy
-            .supply_read_data(!(steps % 7 == 0 && transition));
+        harness.machine.floppy.publish_disk_signals(
+            floppy::DiskSignalSource::ExternalConnector,
+            !(steps % 7 == 0 && transition),
+            harness.machine.floppy.pins.index_high,
+        );
         harness.machine.step_cck();
         steps += 1;
     }
 
-    harness.machine.floppy.supply_read_data(true);
+    harness.machine.floppy.publish_disk_signals(
+        floppy::DiskSignalSource::ExternalConnector,
+        true,
+        harness.machine.floppy.pins.index_high,
+    );
 
     // DMA must have completed
     assert!(

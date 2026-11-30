@@ -25,20 +25,26 @@ fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Machine {
     common::cia::write_byte(m, 0xbfd100, if side == 0 { 0x77 } else { 0x73 });
     m.step_cycles(2);
     // Prepare a steady drive aligned to sector zero before timing the RAM transfer.
-    for _ in 0..standard.color_clock_hz().div_ceil(2) {
-        m.floppy.step_mechanics_cck();
-    }
+    advance_drive_clock(m, standard.color_clock_hz().div_ceil(2));
     assert!(m.floppy.drive(0).is_ready());
     align_to_index(m, standard);
     harness.machine
 }
 
+// Move the drive while keeping the motherboard and its pending capture parked.
+fn advance_drive_clock(m: &mut A500Machine, ticks: u32) {
+    for tick in 1..=ticks {
+        m.floppy.step_at(m.cck.wrapping_add(u64::from(tick)));
+    }
+    m.floppy.rebase_cck(m.cck);
+}
+
 fn align_to_index(m: &mut A500Machine, standard: VideoStandard) {
-    let mut ticks = 0;
+    let mut ticks = 0u32;
     loop {
         let released = m.floppy.pins.index_high;
-        m.floppy.step_mechanics_cck();
         ticks += 1;
+        m.floppy.step_at(m.cck.wrapping_add(u64::from(ticks)));
         if released && !m.floppy.pins.index_high {
             break;
         }
@@ -248,10 +254,7 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
     let mut start = mounted(standard, 0, &vec![0; floppy::FORMATTED_DISK_BYTES]);
     start.floppy.enable_floppy_recording_observer();
     // Write through INDEX from the gap into sector zero.
-    for _ in 0..standard.color_clock_hz() / 5 - 800 {
-        start.floppy.step_mechanics_cck();
-    }
-    start.floppy.rebase_cck(start.cck);
+    advance_drive_clock(&mut start, standard.color_clock_hz() / 5 - 800);
     for (number, payload, corrupt, valid) in [
         (0, 0x59, false, true),
         (0, 0, false, true),
@@ -849,18 +852,28 @@ fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_p
     assert!(controller
         .drive_mut(0)
         .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
-    controller.incoming_inputs().control = 0x7f;
+    controller.capture_inputs(floppy::FloppyInputs {
+        control: 0x7f,
+        write_data_high: true,
+        write_enable_high: true,
+    });
     controller.step_cck();
-    controller.incoming_inputs().control = 0x75;
-    controller.incoming_inputs().write_enable_high = false;
-    controller.incoming_inputs().write_data_high = false;
+    controller.capture_inputs(floppy::FloppyInputs {
+        control: 0x75,
+        write_data_high: false,
+        write_enable_high: false,
+    });
     for _ in 0..9_567 {
         controller.step_cck();
     }
-    controller.incoming_inputs().control = 0x74;
-    controller.step_cck();
-    controller.incoming_inputs().control = 0x75;
-    controller.step_cck();
+    for control in [0x74, 0x75] {
+        controller.capture_inputs(floppy::FloppyInputs {
+            control,
+            write_data_high: false,
+            write_enable_high: false,
+        });
+        controller.step_cck();
+    }
     controller.capture_inputs(floppy::FloppyInputs {
         control: 0x74,
         write_data_high: false,

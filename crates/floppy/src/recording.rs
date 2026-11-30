@@ -1,6 +1,6 @@
 //! Host observations of the magnetic medium before and after a write gate.
 
-use crate::media::{cell_at_tick, TrackSnapshot, RAW_CELL_HZ, TRACK_BITS};
+use crate::media::{cell_at_tick, nominal_turn_cck, TrackSnapshot, RAW_CELL_HZ, TRACK_BITS};
 use crate::mfm::{MFM_SYNC_WORD, PREAMBLE_BYTES, RAW_MFM_SECTOR_BYTES};
 use crate::{
     decode_amiga_sector, FloppyController, FloppyDrive, Track, HEADS_PER_DISK, SECTORS_PER_TRACK,
@@ -8,7 +8,8 @@ use crate::{
 };
 use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
 
-const SAMPLE_BYTES: usize = (VideoStandard::Ntsc.color_clock_hz() / 5).div_ceil(4) as usize;
+const SAMPLE_BYTES: usize =
+    nominal_turn_cck(VideoStandard::Ntsc.color_clock_hz()).div_ceil(4) as usize;
 // A head change and the subsequent motherboard reset can each close a gate
 // in the same machine CCK. Every connected drive may be selected.
 const COMPLETED_GATES: usize = 2 * FLOPPY_DRIVE_COUNT;
@@ -106,7 +107,7 @@ impl OpenRecording {
     /// Install recorded samples on the freshly opened file, remembering its values
     /// for the comparison when this gate eventually closes.
     fn rebase(&mut self, track: &mut Track, clock_hz: u32) {
-        let lap = clock_hz / 5;
+        let lap = nominal_turn_cck(clock_hz);
         for offset in 0..self.count {
             let tick = (self.first_tick + offset) % lap;
             let (cell, phase) = cell_at_tick(tick, clock_hz);
@@ -439,7 +440,7 @@ impl ClosedRecording {
         let mut before = vec![0; bytes];
         let mut after = vec![0; bytes];
         let mut collisions = vec![0; bytes];
-        let lap = self.clock_hz / 5;
+        let lap = nominal_turn_cck(self.clock_hz);
         // Each pulse belongs to the nearest trailing boundary of a raw bit.
         // Also read the unvisited samples in the bins at either end of the gate.
         let margin = lap.div_ceil(bits);
@@ -502,7 +503,7 @@ impl ClosedRecording {
         }
         let mut before = after.clone();
         for offset in 0..self.open.count {
-            let tick = (self.open.first_tick + offset) % (self.clock_hz / 5);
+            let tick = (self.open.first_tick + offset) % nominal_turn_cck(self.clock_hz);
             let (cell, phase) = cell_at_tick(tick, self.clock_hz);
             before.record(cell, phase, self.open.sample(offset).0);
         }

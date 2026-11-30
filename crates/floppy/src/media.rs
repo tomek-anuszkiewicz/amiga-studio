@@ -247,7 +247,7 @@ impl Track {
                     _ => {}
                 }
                 let tick = angular_tick(rotation_bit, cell_phase, clock_hz);
-                let lap = clock_hz / 5;
+                let lap = nominal_turn_cck(clock_hz);
                 let crossed = u64::from(tick) * u64::from(*bits);
                 // One physical sample covers the interval ending at this angle.
                 if crossed % u64::from(lap) >= u64::from(*bits) {
@@ -295,8 +295,12 @@ impl Track {
     }
 }
 
-// Both configured clock frequencies are divisible by five. Integrating one
-// nominal CCK therefore visits each of these angular samples once per turn.
+// Both configured clock frequencies are divisible by the nominal revolutions
+// per second. Each angular sample takes one CCK at nominal speed.
+pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
+    clock_hz / (RAW_CELL_HZ / TRACK_BITS)
+}
+
 pub fn angular_tick(rotation_bit: u32, phase: u32, clock_hz: u32) -> u32 {
     ((u64::from(rotation_bit) * u64::from(clock_hz) + u64::from(phase)) / u64::from(RAW_CELL_HZ))
         as u32
@@ -393,7 +397,7 @@ impl FloppyDrive {
                 if overrides[cell] != 0 {
                     return Some(1);
                 }
-                let lap = u64::from(self.motion.clock_hz / 5);
+                let lap = u64::from(nominal_turn_cck(self.motion.clock_hz));
                 let tick = u64::from(angular_tick(
                     self.motion.rotation_bit,
                     self.motion.cell_phase,
@@ -502,7 +506,7 @@ impl FloppyDrive {
                 observer.sample(
                     index_in_controller,
                     surface,
-                    motion.clock_hz / 5,
+                    nominal_turn_cck(motion.clock_hz),
                     tick,
                     before,
                     pulse,

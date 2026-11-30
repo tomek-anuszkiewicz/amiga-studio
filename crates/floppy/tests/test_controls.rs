@@ -1,7 +1,10 @@
+mod common;
+use common::capture;
+
 use floppy::ScheduledFloppy;
 
 fn control(floppy: &mut ScheduledFloppy, pins: u8) {
-    floppy.incoming_inputs().control = pins;
+    capture(floppy, |inputs| inputs.control = pins);
     floppy.step_cck();
 }
 
@@ -146,8 +149,7 @@ fn releasing_step_acknowledges_change_then_track_zero_follows_head_arrival() {
 #[test]
 fn stationary_outputs_follow_media_ownership_and_empty_seek_finishes_after_deselection() {
     let mut floppy = ScheduledFloppy::default();
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(!floppy.pins.read_data_high && !floppy.pins.index_high);
 
@@ -157,15 +159,13 @@ fn stationary_outputs_follow_media_ownership_and_empty_seek_finishes_after_desel
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
     floppy.drive_mut(0).eject_disk();
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
 
     control(&mut floppy, 0xf5); // Select DF0 with MOTOR off and set inward direction.
     advance(&mut floppy, 10);
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     control(&mut floppy, 0xf4);
     advance(&mut floppy, 10);
     control(&mut floppy, 0xf5); // Release STEP to start travel.
@@ -181,8 +181,7 @@ fn stationary_outputs_follow_media_ownership_and_empty_seek_finishes_after_desel
 #[test]
 fn stationary_external_media_claims_and_releases_outputs_on_unchanged_controls() {
     let mut floppy = ScheduledFloppy::default();
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(!floppy.pins.read_data_high && !floppy.pins.index_high);
 
@@ -193,19 +192,16 @@ fn stationary_external_media_claims_and_releases_outputs_on_unchanged_controls()
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
 
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
 
     floppy.set_connections([true, false, false, false]).unwrap();
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
 
-    floppy.supply_read_data(false);
-    floppy.supply_index(false);
+    floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(!floppy.pins.read_data_high && !floppy.pins.index_high);
 }
@@ -236,7 +232,7 @@ fn insertion_with_latched_motor_starts_from_rest_like_a_cold_mounted_disk() {
             assert!(mounted.pins.index_high && mounted.pins.read_data_high);
         }
         control(&mut mounted, 0x7f);
-        mounted.incoming_inputs().control = 0x77;
+        capture(&mut mounted, |inputs| inputs.control = 0x77);
         let mut saw_index_before_ready = false;
         for tick in 1..=spin_up {
             let index_was_high = empty.pins.index_high;
@@ -269,7 +265,7 @@ fn cold_ready_reselection_and_restart_use_the_same_moving_spindle() {
         let start = standard.color_clock_hz().div_ceil(2);
         assert_eq!(drive.sample_ciaa_port_a_inputs() & 0x20, 0x20);
         let mut peer = drive.clone();
-        peer.incoming_inputs().control = 0x7f;
+        capture(&mut peer, |inputs| inputs.control = 0x7f);
         let mut early_transitions = 0;
         for tick in 2..start {
             drive.step_cck();
@@ -277,7 +273,7 @@ fn cold_ready_reselection_and_restart_use_the_same_moving_spindle() {
             early_transitions += u32::from(!drive.pins.read_data_high);
             assert!(!drive.drive(0).is_ready());
             if tick == start / 2 {
-                peer.incoming_inputs().control = 0x77;
+                capture(&mut peer, |inputs| inputs.control = 0x77);
             }
         }
         drive.step_cck();
@@ -296,7 +292,7 @@ fn cold_ready_reselection_and_restart_use_the_same_moving_spindle() {
         }
         assert!(pulses > 0);
         control(&mut drive, 0x7f);
-        drive.incoming_inputs().control = 0x77;
+        capture(&mut drive, |inputs| inputs.control = 0x77);
         advance(&mut drive, coast * 25 / 4 - 1);
         assert!(!drive.drive(0).is_ready());
         drive.step_cck();

@@ -25,9 +25,17 @@ fn active(standard: VideoStandard, hpos: u16, length: u16, control: u16) -> A500
 
 fn bits(machine: &mut A500Machine, value: u16, count: u8) {
     for bit in (0..count).rev() {
-        machine.floppy.supply_read_data(value & (1 << bit) == 0);
+        machine.floppy.publish_disk_signals(
+            floppy::DiskSignalSource::ExternalConnector,
+            value & (1 << bit) == 0,
+            machine.floppy.pins.index_high,
+        );
         machine.step_cck();
-        machine.floppy.supply_read_data(true);
+        machine.floppy.publish_disk_signals(
+            floppy::DiskSignalSource::ExternalConnector,
+            true,
+            machine.floppy.pins.index_high,
+        );
         machine.step_cycles(6);
     }
 }

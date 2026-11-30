@@ -21,7 +21,7 @@ use config::FLOPPY_DRIVE_COUNT;
 use serde::{Deserialize, Serialize};
 
 mod pins;
-pub use pins::{FloppyInputs, FloppyPins};
+pub use pins::{DiskSignalSource, FloppyInputs, FloppyPins};
 
 const CONTROL_RELEASED: u8 = u8::MAX;
 

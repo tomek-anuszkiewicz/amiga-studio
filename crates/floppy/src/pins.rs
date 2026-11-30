@@ -10,6 +10,13 @@ pub struct FloppyInputs {
     pub write_enable_high: bool,
 }
 
+/// Origin of the read-data and INDEX levels on the drive connector.
+#[derive(Debug, Clone, Copy)]
+pub enum DiskSignalSource {
+    SimulatedDrives { has_media: bool },
+    ExternalConnector,
+}
+
 /// Delivered input levels and driven outputs, separate from device internals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloppyPins {

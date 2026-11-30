@@ -1,7 +1,10 @@
+mod common;
+use common::capture;
+
 use floppy::ScheduledFloppy;
 
 fn control(controller: &mut ScheduledFloppy, value: u8) {
-    controller.incoming_inputs().control = value;
+    capture(controller, |inputs| inputs.control = value);
     controller.step_cck();
 }
 
