@@ -51,9 +51,9 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         // A boundary snapshot restores the actual receiver completion CCK.
         session.quick_save();
         session.control().step_cck();
-        assert!(!session.at_frame_boundary());
+        assert!(!session.machine.denise.frame_cursor.field_finished);
         session.quick_load().unwrap();
-        assert!(session.at_frame_boundary());
+        assert!(session.machine.denise.frame_cursor.field_finished);
         assert_eq!(session.machine.cck, expected.cck);
 
         // Run then Pause between fields must not execute an additional field.

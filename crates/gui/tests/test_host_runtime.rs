@@ -1328,7 +1328,15 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
         let mut rom = vec![0; 256 * 1024];
         rom[..8].copy_from_slice(&[0, 8, 0, 0, 0, 0xf8, 0, 8]);
         rom[8..10].copy_from_slice(&[0x60, 0xfe]);
-        session.load_rom(&rom).unwrap();
+        save_state::launch::install_rom(
+            &mut session.machine,
+            &mut session.sources,
+            save_state::SourceImage {
+                name: None,
+                bytes: rom,
+            },
+        )
+        .unwrap();
         let mut host = HostRuntime::start(
             MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
             egui::Context::default(),

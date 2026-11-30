@@ -295,7 +295,15 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     app.player.library_root = Some(library.path().to_owned());
     app.import_kickstart(&rom_path).unwrap();
     let mut replacement = debugger::DebuggerSession::new();
-    replacement.load_rom(&rom).unwrap();
+    save_state::launch::install_rom(
+        &mut replacement.machine,
+        &mut replacement.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom.clone(),
+        },
+    )
+    .unwrap();
     let path = files.path().join("inspection.json");
     std::fs::write(&path, replacement.save_state_to_json().unwrap()).unwrap();
     let generation = app.host.status.generation;

@@ -115,7 +115,15 @@ fn owner_with_latched_motors() -> MachineOwner {
 
 fn owner_with_latched_motors_for(connections: [bool; 4]) -> MachineOwner {
     let mut session = Box::new(DebuggerSession::new());
-    session.load_rom(&rom()).unwrap();
+    save_state::launch::install_rom(
+        &mut session.machine,
+        &mut session.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom(),
+        },
+    )
+    .unwrap();
     session
         .sources
         .name_images(Some("pal.rom".into()), Default::default());
@@ -1032,7 +1040,15 @@ fn manual_quick_load_finishes_a_partly_written_sector_on_the_saved_file() {
     fs::write(&live_path, &live).unwrap();
 
     let mut session = DebuggerSession::new();
-    session.load_rom(&rom()).unwrap();
+    save_state::launch::install_rom(
+        &mut session.machine,
+        &mut session.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom(),
+        },
+    )
+    .unwrap();
     session.machine.physical_memory.map_chip_ram_to_low_memory();
     save_state::launch::mount_with_name(
         &mut session.machine,
@@ -1542,7 +1558,15 @@ fn manual_quick_load_restores_saved_drives_after_swap_eject_and_file_import() {
         DebuggerSession::from_config(A500Config::standard_1mb(VideoStandard::Ntsc));
     let mut replacement_rom = rom();
     replacement_rom[0x200] = 0x98;
-    replacement.load_rom(&replacement_rom).unwrap();
+    save_state::launch::install_rom(
+        &mut replacement.machine,
+        &mut replacement.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: replacement_rom.clone(),
+        },
+    )
+    .unwrap();
     replacement
         .machine
         .floppy

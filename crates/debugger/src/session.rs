@@ -3,7 +3,7 @@
 use config::A500Config;
 use machine_loop::{execution::Execution, floppy::FloppyRecording, A500Machine, A500State};
 use physical_memory::PhysicalMemory;
-use save_state::{ManualProgress, MediaSources, SaveState, SaveStateError, SourceImage};
+use save_state::{MediaSources, SaveState, SaveStateError, SourceImage};
 
 use crate::loader::inject_binary;
 use crate::studio::{Studio, StudioControl};
@@ -34,10 +34,6 @@ impl DebuggerSession {
 
     pub fn control(&mut self) -> StudioControl<'_> {
         self.studio.control(&mut self.machine, &mut self.execution)
-    }
-
-    pub fn at_frame_boundary(&self) -> bool {
-        self.machine.denise.frame_cursor.field_finished
     }
 
     pub fn pause_pending(&self) -> bool {
@@ -103,26 +99,6 @@ impl DebuggerSession {
             }
         }
         result
-    }
-
-    /// Installs a complete Kickstart image and boots its reset vectors, paused.
-    /// Validation precedes every mutation, including reset and execution state.
-    pub fn load_rom(&mut self, data: &[u8]) -> Result<(), physical_memory::KickstartSizeError> {
-        physical_memory::validate_kickstart_size(data.len())?;
-        self.load_named_rom(SourceImage {
-            name: None,
-            bytes: data.to_vec(),
-        })
-    }
-
-    pub fn load_named_rom(
-        &mut self,
-        source: SourceImage,
-    ) -> Result<(), physical_memory::KickstartSizeError> {
-        save_state::launch::install_rom(&mut self.machine, &mut self.sources, source)?;
-        self.execution.reset_tracking(true);
-        self.control().reset_tracking(true);
-        Ok(())
     }
 
     /// Saves the current machine state into an `A500State` snapshot
@@ -202,11 +178,6 @@ impl DebuggerSession {
         self.machine.load_owned_state(*state);
         self.sources = sources;
         self.finish_state_load();
-    }
-
-    /// Capture Manual progress and the ROM source needed for later file export.
-    pub fn capture_manual_progress(&self) -> Result<ManualProgress, SaveStateError> {
-        ManualProgress::capture(&self.machine, &self.sources)
     }
 
     /// Replace the single in-memory quicksave with the current machine state.

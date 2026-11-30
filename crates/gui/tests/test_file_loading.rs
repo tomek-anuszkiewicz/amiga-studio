@@ -72,7 +72,15 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
     let before = common::snapshot(&mut app);
     let mut source = debugger::DebuggerSession::new();
     let rom = vec![0x55; physical_memory::KICKSTART_ROM_SIZE];
-    source.load_rom(&rom).unwrap();
+    save_state::launch::install_rom(
+        &mut source.machine,
+        &mut source.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom.clone(),
+        },
+    )
+    .unwrap();
     source.machine.cpu.state.set_d_long(7, 0xcafe_beef);
     let json = source.save_state_to_json().unwrap();
     std::fs::write(&path, &json).unwrap();

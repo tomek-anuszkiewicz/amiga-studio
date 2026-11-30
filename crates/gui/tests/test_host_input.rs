@@ -460,7 +460,7 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
         session.machine.denise.frame_builder.frame_number,
         initial_field
     );
-    assert!(!session.at_frame_boundary());
+    assert!(!session.machine.denise.frame_cursor.field_finished);
     let boundary = session.machine.cck + 1;
     let mut input = InputConsumer::default();
     for left in [true, false] {
@@ -478,7 +478,7 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
         machine_loop::execution::Execution::run_slice,
     );
     assert_eq!(session.machine.cck, boundary);
-    assert!(session.at_frame_boundary());
+    assert!(session.machine.denise.frame_cursor.field_finished);
     assert_eq!(
         session.machine.denise.frame_builder.frame_number,
         initial_field + 1

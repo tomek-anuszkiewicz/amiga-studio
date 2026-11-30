@@ -2246,7 +2246,15 @@ fn test_simulated_quick_save_and_load_shortcuts() {
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]); // BRA.S to itself.
     let mut session = Box::new(debugger::DebuggerSession::new());
-    session.load_rom(&rom).unwrap();
+    save_state::launch::install_rom(
+        &mut session.machine,
+        &mut session.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom,
+        },
+    )
+    .unwrap();
     let mut app = EmulatorApp::with_session(session);
     common::settle(&mut app, &ctx);
 

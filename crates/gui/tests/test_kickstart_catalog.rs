@@ -638,7 +638,15 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
     game_fixture(&root, "Ordinary boot", "other", None, Some(0x2b));
     let manifest = game_fixture(&root, "Demo", "other", Some("initial.json"), Some(0x39));
     let mut recorded = debugger::DebuggerSession::new();
-    recorded.load_rom(&rom(0x1a)).unwrap();
+    save_state::launch::install_rom(
+        &mut recorded.machine,
+        &mut recorded.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom(0x1a),
+        },
+    )
+    .unwrap();
     recorded.machine.cpu.state.set_d_long(7, 0xdef0_1234);
     let mut snapshot =
         save_state::SaveState::capture(&recorded.machine, &recorded.sources).unwrap();

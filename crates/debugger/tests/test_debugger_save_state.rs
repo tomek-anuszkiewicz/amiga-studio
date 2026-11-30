@@ -383,7 +383,15 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
-    session.load_rom(&rom).unwrap();
+    save_state::launch::install_rom(
+        &mut session.machine,
+        &mut session.sources,
+        save_state::SourceImage {
+            name: None,
+            bytes: rom.clone(),
+        },
+    )
+    .unwrap();
     session.machine.step_cycles(300);
     let original = session.machine.save_state();
     let json = session.save_state_to_json().unwrap();
