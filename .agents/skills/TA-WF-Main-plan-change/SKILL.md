@@ -26,12 +26,23 @@ effect on existing user data and preserve approved decisions about handling it.
 Read the selected requirements and relevant architecture. Before defining acceptance
 criteria and tests, search the [review decisions register](../../references/review-decisions.md)
 by subject and owning requirement. Check applicable entries against the current
-requirements and plan inputs. Identify the starting state, intended behavior,
-necessary changes, acceptance criteria and unresolved choices. Preserve existing
-decisions and unfinished work when amending a plan. List optional ideas as
-separate proposals. Approval of the plan leaves them pending until the user
-explicitly selects them under the
+requirements and plan inputs. Identify the starting state, intended behavior and
+unresolved choices. Preserve existing decisions and unfinished work when amending
+a plan. List optional ideas as separate proposals. Approval of the plan leaves
+them pending until the user explicitly selects them under the
 [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
+
+Immediately below the plan title, answer these questions in a short list.
+
+1. **What are we doing?** Name the change or deliverable in one sentence.
+2. **Why are we doing it?** State the problem it solves or the result we want.
+3. **What exactly will we do?** List the changes or actions in scope, with one
+   short bullet per item. Name what we will add, change, investigate or test.
+4. **How will we know it’s done?** For implementation tasks, list the acceptance
+   criteria, with one short, verifiable expected behavior or result per bullet.
+
+Put supporting detail and test design after this opening. Refer to the listed
+acceptance criteria when describing how to verify them.
 
 On every creation or amendment, apply
 [TA-WF-Step-design-tests](../TA-WF-Step-design-tests/SKILL.md) to the resulting
