@@ -356,20 +356,22 @@ fn startup_host_style_yields_to_an_explicit_dark_palette_in_only_its_view() {
         AppTheme::Dark.tokens().panel_bg
     );
 
-    app.set_view_mode(ViewMode::Developer);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let _ = draw(&mut app);
-        if app.host.is_idle() && app.host.status.view == ViewMode::Developer {
-            break;
+    let switch_to = |app: &mut EmulatorApp, view| {
+        app.set_view_mode(view);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let _ = draw(app);
+            if app.host.is_idle() && app.host.status.view == view {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    };
+    switch_to(&mut app, ViewMode::Developer);
     assert_eq!(context.global_style().visuals, host_style.visuals);
 
-    app.set_view_mode(ViewMode::ScreenOnly);
-    let _ = draw(&mut app);
+    switch_to(&mut app, ViewMode::ScreenOnly);
     assert!(context.global_style().visuals.dark_mode);
 
     let mut storage = MemoryStorage::new();
