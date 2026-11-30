@@ -246,6 +246,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     let save_path = saves[0].path.clone();
     let save_bytes = std::fs::read(&save_path).unwrap();
     let mut reopened = EmulatorApp::default();
+    reopened.set_view_mode(ViewMode::Developer);
     reopened.player.library_root = Some(moved_root.clone());
     reopened.player.catalog = app.player.catalog.clone();
     reopened.player.catalog.configurations[0].name = "Renamed configuration".into();
@@ -260,6 +261,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     assert!(reopened.file_error.is_none());
     let unchanged = common::snapshot(&mut reopened);
     let status = reopened.host.status;
+    assert_eq!(status.view, ViewMode::Developer);
     let renamed_rom = moved_root.join("Renamed Kickstart.rom");
     let renamed_disk = moved.join("disks/Renamed disk.adf");
     for (rom_bytes, disk_bytes, expected_error) in [
@@ -289,6 +291,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         let error = reopened.file_error.take().unwrap();
         assert!(error.contains(expected_error), "{error}");
         assert_eq!(reopened.host.status.generation, status.generation);
+        assert_eq!(reopened.host.status.view, status.view);
         assert_eq!(reopened.host.status.running, status.running);
         assert_eq!(reopened.host.status.drives, status.drives);
         assert_eq!(common::snapshot(&mut reopened), unchanged);
@@ -298,7 +301,8 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     std::fs::write(&renamed_disk, &disk).unwrap();
     reopened.start_library_game(game, Some(save_path.clone()), false);
     common::settle(&mut reopened, &ctx);
-    assert!(reopened.host.status.running);
+    assert_eq!(reopened.host.status.view, ViewMode::ScreenOnly);
+    assert!(reopened.host.status.running && reopened.host.status.continuous_run);
     assert!(reopened.file_error.is_none());
     common::command(&mut reopened, HostCommand::Pause);
     common::wait(&mut reopened, &ctx, |app| !app.host.status.running);

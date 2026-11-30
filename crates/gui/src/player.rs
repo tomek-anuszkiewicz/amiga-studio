@@ -428,7 +428,14 @@ impl EmulatorApp {
                 self.player.show_instructions = false;
                 self.player.initial_error = false;
                 self.sync_session_title(ctx);
-                self.set_view_mode(crate::ViewMode::ScreenOnly);
+                let game_view = ViewMode::ScreenOnly;
+                let resume_after_switch =
+                    self.view_mode != game_view || self.host.status.view != game_view;
+                self.set_view_mode(game_view);
+                if resume_after_switch {
+                    // The launch requested playback. Run after the handoff's pause.
+                    self.host.queue(HostCommand::Run);
+                }
                 self.invalidate_inspection();
                 #[cfg(not(target_arch = "wasm32"))]
                 {

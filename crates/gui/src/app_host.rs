@@ -5,6 +5,7 @@ use crate::host_commands::{HostCommand, HostReply, HostStatus, HostValue, ViewMo
 use crate::host_inspection::HostInspection;
 use crate::host_owner::MachineOwner;
 use crate::host_runtime::{HostRuntime, HostRuntimeError, HOST_RETRY_DELAY};
+use crate::player::PlayerEffect;
 use std::collections::{HashMap, VecDeque};
 
 #[derive(Debug)]
@@ -15,7 +16,7 @@ pub(crate) enum HostEffect {
     Command,
     Inspection,
     File(FileCompletion),
-    Player(crate::player::PlayerEffect),
+    Player(PlayerEffect),
     Configuration,
     #[cfg(feature = "game-fps-benchmark")]
     GameFpsReply,
@@ -229,18 +230,18 @@ impl AppHost {
             return;
         };
         while let Some((mut command, mut effect)) = self.queued.pop_front() {
-            if matches!(&command, HostCommand::Run) {
-                // Wait for an earlier view switch so Inspect uses the acknowledged epoch.
-                if runtime.view_pending() || self.status.switch_pending {
-                    self.queued.push_front((command, effect));
-                    break;
-                }
-                if self.status.view == ViewMode::Developer && !self.inspector_request {
-                    self.queued.push_front((command, effect));
-                    command = HostCommand::Inspect;
-                    effect = HostEffect::Inspection;
-                    self.inspector_request = true;
-                }
+            let run = matches!(&command, HostCommand::Run);
+            let launch = matches!(&effect, HostEffect::Player(PlayerEffect::Launch { .. }));
+            // Let an earlier handoff finish before starting or replacing its machine.
+            if (run || launch) && (runtime.view_pending() || self.status.switch_pending) {
+                self.queued.push_front((command, effect));
+                break;
+            }
+            if run && self.status.view == ViewMode::Developer && !self.inspector_request {
+                self.queued.push_front((command, effect));
+                command = HostCommand::Inspect;
+                effect = HostEffect::Inspection;
+                self.inspector_request = true;
             }
             match runtime.submit(command) {
                 Ok(id) => {
