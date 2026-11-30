@@ -9,8 +9,8 @@ Apply the [result contract](../../references/workflow-contract.md) and
 [independent assessment criteria](../../references/review-common.md).
 The main session coordinates independent review assignments for the selected
 checkout, change scope, requirements and available test results. Assign review
-work to agents independent of the author. Implement Task ends with its test
-outcomes. Invoke this review when the engineer selects it, including within
+work to agents independent of the author. Implement Task returns its own test
+and coverage assessment. Invoke this review when selected, including within
 [Verify Master](../TA-WF-Main-verify-master/SKILL.md).
 
 Choose review work from the actual change:
@@ -20,32 +20,31 @@ Choose review work from the actual change:
   assessment includes unchanged affected code and the full static semantic check.
 - Architecture, ownership and internal migrations use
   [TA-WF-Step-review-architecture](../TA-WF-Step-review-architecture/SKILL.md).
-- Code/test changes receive a separate tests-and-coverage reviewer instance using
-  [TA-WF-Step-review-tests](../TA-WF-Step-review-tests/SKILL.md). Supply the actual coverage reports
-  where measured. The reviewer assesses assertions, identifies meaningful
-  missing scenarios and proposes tests to cover them. The reason for adding
-  each test must go beyond improving the coverage percentage.
+- Code/test changes receive a separate tests reviewer instance using
+  [TA-WF-Step-review-tests](../TA-WF-Step-review-tests/SKILL.md). The reviewer
+  assesses scenarios, fixtures and assertions, and proposes tests where they
+  add meaningful protection. For Verify Master, supply ordinary test outcomes
+  and required gate results as they arrive. For a standalone review with
+  explicitly selected coverage evidence, supply those reports.
 - Changed Design documentation, requirements or instruction ownership use
   [TA-WF-Step-review-docs](../TA-WF-Step-review-docs/SKILL.md) when that scope is affected,
   including its Design link/metadata audit and retained-knowledge assessment.
 
-For targeted reassessment, use the caller's selected assignments and scope.
-Originating reviewers reassess upheld findings selected for repair and the
-affected interactions. In Verify Master, also dispatch the selected tests
-reviewer for affected assertions and refreshed coverage. Keep targeted
-assignments within the repaired scope. For a final full review, include all
-initial assignments and any newly affected scope, even where earlier reviews
-passed.
+After a repair, use the caller's selected findings and affected interactions.
+Include the tests reviewer if the repair changes what the tests protect, even
+when the assertions themselves are unchanged. Retain assessments with documented
+inputs that still apply. Recover missing review scope or widen the assessment
+as required. [Review after correction](../../references/review-common.md#review-after-correction)
 
 Dispatch the selected assignments to fresh independent `TA-code-reviewer` contexts.
-The tests reviewer is a separate instance of that role, not the author or the
-behavior/architecture reviewer reusing its existing context. When the outer
-assignment selects measurement, `TA-test-runner` supplies results from the
-selected run before the reviewer assesses them. The reviewer reports missing data without launching a
-measurement.
-Give each reviewer only its scope, relevant requirements, files and actual
-observations. Leave each reviewer to reach an independent conclusion without
-using the author's reasoning or another reviewer's verdict as that conclusion.
+The tests reviewer has a separate context from the author and the other
+reviewers. Start the applicable source reviews as slots and source inputs
+become available. Give each reviewer its scope, baseline and candidate,
+relevant requirements, production and test diff, material pending inputs and
+affected interactions. Coordinate source changes with the reviewer and refresh
+affected assessments. Supply actual observations as they arrive and reconcile
+conclusions that depend on incomplete evidence. Leave each reviewer to reach an
+independent conclusion from the assigned evidence.
 Schedule within available runtime slots. If independent contexts are unavailable,
 report the gap instead of claiming independent review.
 

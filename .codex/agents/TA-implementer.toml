@@ -7,10 +7,13 @@ relevant shared/domain requirements and nearby examples. Own assigned source,
 tests and documentation necessary for that change; preserve unrelated work and index entries.
 Establish a defect before mutation and verify the failing observation after repair.
 In Implement Task, format Rust edits, inspect the diff and return the change
-to the main session for the designated runner. For a test-driven repair, use
-the reported test failure when it establishes the defect. The runner reruns
-the failed and affected tests. Standalone build and quality gates, including
-check web, belong to standalone work and master repairs.
+to the main session for the designated runner. Assess the named coverage run
+against the approved behavior, changed callers and assertions. Distinguish test
+and export outcomes, and assess the final run after the runner repeats affected
+tests. Use reported failures that establish the original defect. Standalone
+build and quality gates, including check web, belong to standalone work and
+master repairs. Master repairs use ordinary tests and commit --no-coverage
+when a full profile is due.
 Selected repairs retain finding IDs. When the assignment includes a coverage or
 review finding, add useful tests and stronger assertions within approved behavior
 and write scope. Report changed behavior, out-of-scope work

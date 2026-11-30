@@ -1,6 +1,6 @@
 ---
 name: TA-WF-Main-implement-task
-description: Execute an approved plan, verify its archive registration and run applicable tests with up to two test-driven repairs.
+description: Execute an approved plan, verify its archive registration and assess applicable tests and coverage with up to two corrective passes.
 ---
 
 # Execute the selected plan
@@ -42,8 +42,9 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    plan against the approved inputs before handoff. If preparation fails,
    report the obstacle and preserve any partial checkout.
 4. In that checkout, assign [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md)
-   to `TA-implementer` with the plan, agreed scenarios, checkout, branch,
-   relevant requirements and write scope. The implementer writes the change,
+   to `TA-implementer` with the plan, agreed scenarios, baseline, candidate,
+   material pending inputs, checkout, branch, relevant requirements, affected
+   interactions, test scope and write scope. The implementer writes the change,
    tests and necessary documentation, formats any Rust edits and inspects the diff.
    Use the same procedure in existing and newly provisioned checkouts.
 
@@ -55,39 +56,47 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    suite once on the same inputs. For a selected browser interaction test,
    have the runner use a distribution built on those inputs. Include
    `python tools/web.py build` in the assignment if the runner needs to build it.
-   Run the interaction test to establish the browser outcome. For whole
-   ordinary Rust packages or a planned workspace run, use
-   `python tools/verification/verify.py test coverage crate <name>` or
-   `test coverage workspace` as applicable. Use the normal entry point for a
-   selected harness, Python suite or expressly filtered test. Record an export
-   produced by the selected test command with its location. The runner's
-   assignment covers the applicable tests and their same-run instrumentation.
-   English checks, separate coverage measurement or assessment, reviewer
-   assignments, challenges, aggregate profiles and standalone build or quality
-   gates are outside Implement Task.
-2. Collect the command, test scope, actual test outcomes and any interruption
-   or unrun work. Record findings, required gaps and the outcomes of repairs
-   in the primary plan as they become known. Finish testing as soon as all
-   applicable tests pass. Explain when no tests apply. If a run is blocked or
-   a required outcome is unavailable, report the gap, cause and completed results.
-   If a build error prevents cases from starting, report the compiler
-   diagnostics and the unrun cases. An export failure after a recorded test
-   pass is a tooling limitation. Report both the command outcome and any
-   recorded test pass.
-3. For a failing in-scope test case, give the implementer the failing
-   observation, expected result and relevant output. The implementer repairs
-   within the approved behavior, test scope and write scope, then formats any
-   Rust edits and inspects the diff. Give the failed and affected tests back
-   to the runner. Include any rebuild needed for those tests to use the
-   repaired inputs, such as refreshing a browser distribution after its inputs
-   change. Retain other results only while their inputs still apply.
-   Allow at most two test-driven repairs. A new failing case uses the
-   remaining allowance. Return the evidence for the engineer's decision if the
-   failure persists after the second repair and rerun, falls outside scope or
-   needs an unavailable prerequisite.
+   Run the interaction test to establish the browser outcome. For a whole
+   ordinary Rust package with measurable changed behavior or a planned workspace
+   run, use `python tools/verification/verify.py test coverage crate <name>` or
+   `test coverage workspace` as applicable. Include dependent ordinary packages
+   whose tests exercise affected callers. Use the normal entry point for a
+   selected harness, Python suite or expressly filtered test. Explain when no
+   executable test applies.
+2. Collect the command, checkout, material inputs, test scope and actual test
+   outcomes. For coverage, collect the packages, build target, test and export
+   statuses and paths inside the run directory under the
+   [coverage handoff](../TA-WF-Step-measure-coverage/SKILL.md#return-the-run-evidence).
+   Report interruptions, unrun cases and compiler diagnostics that prevented
+   cases from starting. Record a test pass separately from a failed export.
+   That measurement remains incomplete until a usable report from matching
+   inputs is available. If the missing or stale report can be recovered within
+   the assignment, assign the runner the affected selection on stable inputs.
+   Attribute reruns and recoveries to their own inputs.
+3. Give the implementer the named coverage run, relevant outcomes and any
+   failing observation with its expected result. The implementer compares the
+   report with the requirements, changed behavior, callers and assertions under
+   the [coverage criteria](../../references/testing-criteria.md#coverage-and-adequacy-assessment).
+   They document existing protection and genuine gaps, including what the
+   suite should observe after a behavior deletion. Record findings, required
+   gaps and repair outcomes in the primary plan as they become known.
+4. Group in-scope test failures and coverage-guided changes into at most two
+   corrective passes. The implementer repairs the behavior or improves its
+   tests, formats Rust edits and inspects the diff. The runner repeats the
+   failed and affected selection on the edited inputs, rebuilding required
+   artifacts such as a browser distribution when those inputs change. The
+   implementer inspects the final reports and assertions. Retain other results
+   while their inputs still apply. Finish when applicable tests pass and the
+   required assessments are complete. Return unresolved failures, unavailable
+   measurements or gaps at the limit, and work that requires a scope decision.
+
+This stage uses the selected test commands and their same-run instrumentation.
+English checks, separate measurement, independent reviewer assignments,
+challenges, aggregate profiles and standalone gates belong to other operations.
 
 Return the changed paths, governing plan, checkout and branch, verified
-registration path, test outcomes, repairs and remaining work.
+registration path, test and coverage outcomes, assertion assessment, repairs
+and remaining work.
 Leave the changes unstaged. Implementation results describe the checks
 on the working files. Delivery and final verification require their own
 authorization.

@@ -11,13 +11,17 @@ For assigned GUI work, a supported inspector screenshot can supply evidence unde
 .agents/references/knowledge-tools.md. Its output is not an interaction-test pass.
 Report executed, failed, interrupted and unrun work separately, with useful
 output locations, scope and measurement limits. Do not infer a pass from silence.
+For selected coverage, return the material inputs, packages, build target and
+named run directory with separate test and export outcomes. Follow the selected
+ordinary commands for Verify Master.
 Write only normal command outputs and requested result artifacts. Do not edit
 source, tests, assertions, exclusions or verification policy, install missing
 tools, stage, commit, merge or clean up worktrees. A failure returns its evidence;
-it does not authorize repairs. Test adequacy belongs to an independent reviewer.
+it does not authorize repairs. The implementer assesses tests and coverage in
+Implement Task. The master tests reviewer assesses assertions and ordinary outcomes.
 Parallel assignments need independent writable outputs and build resources.
-Serialize coverage measurements sharing counters or output files; do not create
-another task worktree merely to verify integrated master changes.
+Serialize coverage measurements sharing a writable build target. Verify
+integrated master changes directly in the primary checkout.
 Respect any supplied limit. Do not delegate or select another operation. Return
 text and JSON under the common result contract. Missing inputs return control.
 Permissions are inherited; this instruction does not establish a runtime sandbox.

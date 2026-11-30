@@ -14,8 +14,8 @@ NEXTEST_START = re.compile(r"\s*(?:Nextest run ID |Starting \d+ tests? across )"
 
 
 class UnusedDependencies:
-    def __init__(self, coverage):
-        self.coverage = coverage
+    def __init__(self, *, build_only):
+        self.build_only = build_only
         self.build = True
         self.dependency = None
         self.locations = []
@@ -24,7 +24,7 @@ class UnusedDependencies:
         if not self.build:
             return
         line = COLOR.sub("", line.rstrip())
-        if self.coverage and (BUILD_END.fullmatch(line) or NEXTEST_START.match(line)):
+        if self.build_only and (BUILD_END.fullmatch(line) or NEXTEST_START.match(line)):
             self.build = False
             return
         # Each Cargo diagnostic puts its primary manifest span after its title.

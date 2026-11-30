@@ -75,23 +75,25 @@ explains what the current measurements capture.
 
 After committing the changes on local master, use
 [TA-WF-Main-verify-master](../.agents/skills/TA-WF-Main-verify-master/SKILL.md)
-for final verification. That separate workflow runs the selected checks and
-independent review. Its ordinary test profile uses this command from the
-repository root:
+for final verification. That workflow starts independent source review as
+inputs become available and reconciles it with actual test and gate results.
+Run its default test profile from the repository root.
 
 ```powershell
-python tools/verification/verify.py commit
+python tools/verification/verify.py commit --no-coverage
 ```
 
 The profile runs preflight quality checks, Clippy, the production WebAssembly
-build, ordinary workspace tests with coverage and the standard harness. It then
+build, ordinary workspace Rust tests and the standard harness. It then
 runs the Artifact report, Verification CLI and Workflow capture contracts before
 measuring the native engine and the engine in headless Chromium, both without a
-visible window. Before running `commit`, supply an authorized Kickstart 1.3 ROM
-at `tests/kickstarts/kickstart-1.3.rom` for the ordinary GUI tests. The profile
-uses the same commands on the current checkout regardless of Git status. Use
-`commit --plan` to preview the commands. The verifier reads the working files
-and leaves Git commit creation to a separate action.
+visible window. Before running either form of `commit`, supply an authorized
+Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` for the ordinary GUI
+tests. The profile uses the same commands regardless of Git status. Use
+`commit --no-coverage --plan` to preview the ordinary profile. Bare `commit`
+uses the same inventory and runs the same Rust population with coverage. The
+verifier reads the working files and leaves Git commit creation to a separate
+action.
 
 Use `test rust crate NAME` for a focused Rust run and `test python directory PATH`
 for a Python suite. A bare `test python` selects from all ten registered suites
@@ -114,16 +116,14 @@ ordinary CPU tests also runs the CPU waiting tests. Use
 For execution details, see
 [tools/verification/README.md](../tools/verification/README.md#completion-verification).
 
-Commit coverage describes the current source files of the ordinary workspace.
-A focused coverage report describes the selected package. Coverage shows which
-code ran. Assessing the assertions, the hardware cases represented and execution
-speed needs other evidence.
-
-For an identified diagnostic need or an explicit request,
-`python tools/verification/verify.py test coverage crate NAME` produces a detailed
-report without completion gates. Measure coverage and review gaps when selected
-for the change. Use the source locations the report marks as unexecuted to
-identify and test missing behavior.
+During implementation, use `test coverage crate NAME` for a whole ordinary
+package or `test coverage workspace` for the ordinary workspace. Both include
+applicable integration tests. Each run records its test outcome and writes
+its coverage reports to a separate directory. Use those reports with the
+affected callers and expected results to identify missing test protection. A
+count shows that code ran. The assertions show which wrong result the test
+would detect. Verify Master uses ordinary results and independent assessment
+of test protection.
 [Coverage workflow](../tools/verification/README.md#coverage-guided-testing)
 
 When case reporting is enabled for a task, the launcher prints the path to the

@@ -40,7 +40,7 @@ def render(root, profile, revision, rows, wall_seconds):
              "  compilation/reuse and test execution; those shares are not separately measured.",
              "- Reused times describe the retained execution, not time spent running tests now.",
              "  Missing or skipped work provides no current test evidence. Internal evidence owns the verdict.",
-             "- Coverage preparation, export and summary appear separately when selected.",
+             "- Instrumented tests, coverage export and summary appear separately when selected.",
              "  Generation and file-writing costs are measured separately in the console and batch record.", "",
              "| Phase | Group / command | Scope | Status | Current command wall (s) | Retained execution (s) |",
              "| --- | --- | --- | --- | ---: | ---: |"]

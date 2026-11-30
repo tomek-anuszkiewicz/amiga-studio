@@ -14,18 +14,18 @@ effort. [AGENTS.md](../../AGENTS.md#subagent-assignment-and-model-selection)
 | Role | Purpose |
 | --- | --- |
 | [TA-planner](TA-planner.toml) | Create or amend a change plan and its test design together; the implementer writes executable tests |
-| [TA-implementer](TA-implementer.toml) | Implement assigned code, tests and necessary documentation, including selected repairs and optimizations |
-| [TA-code-reviewer](TA-code-reviewer.toml) | Independently assess one selected scope in fresh context; separate instances cover behavior, architecture, tests/coverage or documentation, and a fresh instance challenges reported findings |
+| [TA-implementer](TA-implementer.toml) | Implement assigned code, tests and necessary documentation, and assess implementation coverage |
+| [TA-code-reviewer](TA-code-reviewer.toml) | Independently assess one selected scope in fresh context. Separate instances cover behavior, architecture, tests or documentation. A fresh instance challenges reported findings. |
 | [TA-test-runner](TA-test-runner.toml) | Execute selected tests, checkers and coverage measurements; report actual logs and outcomes without repairs |
 | [TA-hardware-researcher](TA-hardware-researcher.toml) | Investigate selected hardware sources while distinguishing manuals, physical measurements and reference-model behavior |
 
 One planner creates or amends the change plan and test design in the same
 assignment.
-The implementer turns approved scenarios into executable tests. The tests
-reviewer checks what the tests assert, which important scenarios are missing,
-what coverage the evidence shows, which verification gates apply and whether
-the evidence still applies to the candidate. The test runner collects
-measurements.
+The implementer turns approved scenarios into executable tests. The test runner
+collects the selected outcomes and measurements. During implementation, the
+implementer checks coverage and assertions against changed behavior. On master,
+the tests reviewer starts with scenarios, fixtures and assertions, then checks
+ordinary test outcomes, gates and whether the evidence applies to the candidate.
 An assignment to correct a finding can add tests for already approved behavior.
 New behavior or scope still requires the applicable decision.
 
@@ -33,8 +33,8 @@ Each review starts in a fresh, independent context. The tests reviewer runs
 in an instance separate from the author and the behavior and architecture
 reviewers. The runtime can run multiple instances of one role independently
 or in parallel within its available slots. Parallel test commands need
-separate writable outputs. Run coverage measurements one at a time when
-they share counters. The workflow guide shows where each assignment fits,
+separate writable outputs. Serialize coverage runs that share a writable build
+target. The workflow guide shows where each assignment fits,
 including the review rounds. [Workflow guide](../../.agents/skills/README.md)
 
 ## Model and reasoning selection

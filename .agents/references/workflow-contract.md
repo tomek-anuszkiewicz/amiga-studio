@@ -105,7 +105,7 @@ After adding the entries, continue from the current selected stage. Do not start
 or repeat a language scan, tests, builds, coverage, quality or documentation
 checks, reviews, analysis or evidence validation because of the addition. A
 request to add vocabulary needs no preliminary scan either. Do not count this
-maintenance as a corrective pass or trigger targeted/final review rounds.
+maintenance as a corrective pass or trigger another review round.
 
 Accepting a word in context can resolve an unknown-word finding from a completed
 scan. Keep the original scan outcome and report the added entry. State that the

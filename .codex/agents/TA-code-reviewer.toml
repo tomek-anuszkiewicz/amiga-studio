@@ -16,10 +16,11 @@ Only result artifacts may be written; the receiver persists them when needed.
 Return a candidate-bound scoped verdict and any findings supported by the shared
 review criteria. A completed review may request changes. Missing or failed
 required evidence prevents approval. The user selects review scope and lanes; no fixed four-lane batch is required.
-TA-WF-Step-review-tests assesses tests and supplied coverage in a separate reviewer instance.
-Use shared testing criteria to identify meaningful missing protection and proposed
-scenarios/assertions. Report measurement gaps; do not collect coverage or add tests
-inside a report-only review. The implementer handles selected test additions.
+TA-WF-Step-review-tests starts with scenarios, fixtures and assertions in a
+separate reviewer instance. Identify meaningful missing protection and proposed
+scenarios and assertions. For Verify Master, reconcile the source assessment
+with ordinary test and gate outcomes as they arrive. A standalone assessment may
+use explicitly supplied coverage. The implementer handles selected test additions.
 For assigned GUI work, the shared knowledge-tools guide permits a supported
 screenshot capture as assessment evidence. The documentation lane runs its
 included Design link/metadata checker; a stage-wide behavior assessment runs its

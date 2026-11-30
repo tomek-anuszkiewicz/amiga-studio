@@ -4,6 +4,8 @@ import subprocess
 import sys
 import io
 from contextlib import redirect_stderr
+from datetime import datetime
+from pathlib import Path
 import tempfile
 import time
 from uuid import uuid4
@@ -11,7 +13,6 @@ from uuid import uuid4
 from case_report import CaseReport, run_reported
 from cli import parse_args
 from commands import DESKTOP_APPLICATIONS, FPS_WORKER, select_phases
-from coverage_windows import INPUTS_ENV, SCRIPT as WINDOWS_COVERAGE
 from execution import COMMAND_LOG, execute_command, print_info, result_label
 from repository import REPO_ROOT, collect_changes
 from timing_report import measurement, publish
@@ -99,9 +100,13 @@ def run_verification(parser, args, started, archive=None):
         if results_dir is not None:
             print(f"[PLAN] Verifier logs: {results_dir / 'verify'}")
         for phase, commands in phases:
+            if phase == "Coverage":
+                print("[PLAN] Coverage artifacts: a fresh run directory under .agent/tmp/coverage/")
             if phase == DESKTOP_APPLICATIONS and not commands:
                 print(f"  [SKIP] {desktop_skip}")
             for name, command, overrides in commands:
+                if phase == "Coverage":
+                    command = [*command, "--run-dir", "<coverage-run-dir>"]
                 print(f"  {phase}: {name}\n    {subprocess.list2cmdline(command)}")
                 if overrides:
                     print(f"    Environment: {overrides}")
@@ -175,6 +180,17 @@ def finish_group(report, code):
 
 
 
+def allocate_coverage_run(root):
+    coverage_root = root / ".agent/tmp/coverage"
+    coverage_root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(dir=coverage_root, prefix=f"run-{datetime.now():%Y-%m-%d_%H-%M-%S}-"))
+
+
+def report_incomplete_coverage(name, status, directory, log_dir):
+    print(f"{result_label(False)} Coverage {status} at {name}. "
+          f"Artifacts retained in {directory}. Verifier logs: {log_dir}", flush=True)
+
+
 def execute_diagnostic(args, phases, results_dir, started, archive=None):
     own_report = args.command == "runner" and args.action in ("bench", "analyze", "refresh")
     check_unused = args.command == "check" and args.name == "unused" and args.words[0] == "dependencies"
@@ -190,39 +206,61 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
     active = None
     exit_code = 0
     blocked = False
-    coverage_inputs = None
     try:
-        active = None
         for (phase, commands), rows in zip(phases, phase_timings):
             if not commands:
                 continue
             if phase != "Preflight" and blocked:
                 print("[MISSING] Expensive checks deferred until preliminary blockers pass.")
                 continue
+            coverage_run = None
+            log_dir = results_dir / "verify" if results_dir else None
             if phase == "Coverage":
                 print_info("Building/reusing Cargo tests WITH coverage instrumentation.")
+                try:
+                    coverage_run = allocate_coverage_run(REPO_ROOT)
+                except OSError as error:
+                    print(f"{result_label(False)} Cannot allocate coverage run directory: {error}", flush=True)
+                    timings.append(measurement(phase, "Run directory allocation", "Run directory allocation", "failed"))
+                    exit_code = error_code
+                    continue
+                except KeyboardInterrupt:
+                    print(f"{result_label(False)} Coverage interrupted during run directory allocation.", flush=True)
+                    raise
+                print_info(f"Coverage run: {coverage_run}")
+                log_dir = coverage_run if log_dir is None else log_dir
+                if archive:
+                    archive.event("coverage_run", directory=str(coverage_run), log_directory=str(log_dir))
+                commands = [(name, [*command, "--run-dir", str(coverage_run)], overrides)
+                            for name, command, overrides in commands]
+                for (_, command, _), row in zip(commands, rows):
+                    row["commands"] = [command]
             elif any(command[0] == "cargo" for _, command, _ in commands):
                 print_info("Building/reusing Cargo artifacts WITHOUT coverage instrumentation.")
             for (name, command, overrides), row in zip(commands, rows):
                 active = row
-                if command[1:2] == [WINDOWS_COVERAGE]:
-                    if coverage_inputs is None:
-                        coverage_root = REPO_ROOT / ".agent/tmp/coverage"
-                        coverage_root.mkdir(parents=True, exist_ok=True)
-                        coverage_inputs = tempfile.TemporaryDirectory(dir=coverage_root, prefix="run-")
-                    overrides = {**overrides, INPUTS_ENV: coverage_inputs.name}
                 print(f"[RUN] {name}", flush=True)
-                group = reserve_group(archive, phase, name, [(name, command, overrides)])
+                group = None
                 code = None
+                command_started = time.perf_counter()
                 try:
+                    group = reserve_group(archive, phase, name, [(name, command, overrides)])
                     native_code, detail, elapsed = group_command(
-                        group, command, overrides, 0, args.log_level,
-                        results_dir / "verify" if results_dir else None, check_unused)
+                        group, command, overrides, 0, args.log_level, log_dir, check_unused)
+                    if coverage_run is not None and native_code == 130:
+                        raise KeyboardInterrupt
                     ok = native_code == 0
                     code = native_code if native_english_status else int(not ok)
                 except KeyboardInterrupt:
                     code = 130
+                    if coverage_run is not None:
+                        report_incomplete_coverage(name, "interrupted", coverage_run, log_dir)
                     raise
+                except (OSError, RuntimeError) as error:
+                    if coverage_run is None:
+                        raise
+                    code, ok, detail = error_code, False, str(error)
+                    elapsed = time.perf_counter() - command_started
                 finally:
                     finish_group(group, code)
                 row.update(status="executed" if ok else "failed", seconds=elapsed)
@@ -231,6 +269,8 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
                     exit_code = code
                 blocked = blocked or phase in ("Preflight", "Build checks") and not ok
                 print(f"{result_label(ok)} {name} ({elapsed:.2f}s): {detail}", flush=True)
+                if not ok and coverage_run is not None:
+                    report_incomplete_coverage(name, "failed", coverage_run, log_dir)
                 if not ok and (phase == "Coverage" or args.command == "runner" and args.action in ("bench", "profile")):
                     break
     except (KeyboardInterrupt, OSError, RuntimeError) as error:
@@ -239,7 +279,7 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
         if isinstance(error, KeyboardInterrupt):
             exit_code = 130
             status = "interrupted"
-            print(f"{result_label(False)} Verification interrupted; repeat the same command.")
+            print(f"{result_label(False)} Verification interrupted. Repeat the command after its processes stop.")
         else:
             exit_code = error_code
             status = "failed"
@@ -248,14 +288,6 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
             timings.append(measurement("Verification", "Diagnostic", "Diagnostic", status))
         else:
             active["status"] = status
-    finally:
-        if coverage_inputs is not None:
-            try:
-                coverage_inputs.cleanup()
-            except OSError as error:
-                print(f"{result_label(False)} Cannot remove temporary coverage inputs: {error}")
-                if exit_code != 130:
-                    exit_code = error_code
     if directory is not None:
         try:
             published = publish(REPO_ROOT, REPO_ROOT, directory, args.command, timings, time.perf_counter() - started)

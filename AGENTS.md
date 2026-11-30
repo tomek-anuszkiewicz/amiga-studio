@@ -148,9 +148,9 @@ Running `verify.py check all` includes its English operation.
 | Request | Main skill | Result |
 | --- | --- | --- |
 | Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft when explicitly requested. |
-| Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes and applicable test outcomes |
+| Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes, applicable test outcomes and coverage assessment |
 | Commit and integrate selected work | [TA-WF-Main-commit-changes](.agents/skills/TA-WF-Main-commit-changes/SKILL.md) | Selected commits and actual local integration outcome |
-| Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Checks, review findings, corrective commits and verified cutoff |
+| Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Ordinary tests, gates, independent review findings, corrective commits and verified cutoff |
 | Close tasks, with publication if requested | [TA-WF-Main-close-task](.agents/skills/TA-WF-Main-close-task/SKILL.md) | Archive and cleanup, plus confirmed publication when selected |
 
 Start an approved plan with Implement Task. When the user selects implementation,

@@ -4,7 +4,7 @@ import argparse
 
 COMMAND_TREE = """Command tree (run from the repository root):
   python tools/verification/verify.py
-  ├─ commit
+  ├─ commit [--no-coverage]
   ├─ milestone [singlestep]
   ├─ test
   │  ├─ rust
@@ -47,6 +47,7 @@ Only runner gui uses -- to pass native program options.
 
 EXAMPLES = """Examples (run from the repository root):
   python tools/verification/verify.py commit
+  python tools/verification/verify.py commit --no-coverage
   python tools/verification/verify.py milestone --plan
   python tools/verification/verify.py test rust crate cpu
   python tools/verification/verify.py test coverage crate cpu
@@ -68,12 +69,13 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verification/verify.py runner bench mnemonic ADD
 
 Commit runs the quality checks, production WebAssembly build, ordinary workspace
-tests with coverage and standard harness tests. It then runs the Artifact report,
-Verification CLI and Workflow capture contracts before the two uncapped release
-Mixed Scene engine FPS cases. The browser worker runs headless. Use --plan with
-either completion profile to preview its fixed selection without running checks
-or writing reports. Test fps runs all four FPS cases by default. Select engine
-or game to run only that pair.
+Rust tests and standard harness tests. Bare commit measures Rust coverage.
+Commit --no-coverage runs the same Rust tests in the ordinary build. Both forms
+run the Artifact report, Verification CLI and Workflow capture contracts before
+the two uncapped release Mixed Scene engine FPS cases. The browser worker runs
+headless. Use --plan with either completion profile to preview its fixed
+selection without running checks or writing reports. Test fps runs all four
+FPS cases by default. Select engine or game to run only that pair.
 Use the test or check commands to run focused diagnostics. Test coverage measures
 an ordinary package or the ordinary workspace without completion gates.
 Without directory selectors, test python selects from all ten registered suites
@@ -128,6 +130,8 @@ def parser():
             leaf.add_argument("sets", nargs="*", metavar="singlestep")
         else:
             leaf.set_defaults(sets=[])
+            leaf.add_argument("--no-coverage", action="store_true",
+                              help="Run ordinary workspace Rust tests without coverage")
     tests = commands.add_parser("test", help="Run focused Rust, Python, harness or Mixed Scene FPS tests")
     kinds = tests.add_subparsers(dest="kind", required=True)
     rust = kinds.add_parser("rust", help="[unit|integration|all|workspace] or crate NAME [suite NAME] [case FILTER]")

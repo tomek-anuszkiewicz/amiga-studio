@@ -7,14 +7,17 @@ and [command reference](../../../../tools/verification/README.md).
 - Map selected behavior and interactions to independently expected assertions.
   Executed lines and percentages alone do not establish meaningful protection.
   Distinguish fixtures, production integration and hardware observations.
-- Inspect supplied coverage and behavioral gaps within the requested scope.
-  Distinguish measured, unmeasured and pre-existing gaps. A missing measurement
-  does not authorize executing it during a report-only review.
+- Start with the requirements, scenarios, fixtures and assertions. Identify the
+  wrong outcome that each relevant assertion would catch. Include existing
+  tests of changed callers and distinguish pre-existing and changed gaps.
+  Use coverage when expressly supplied for standalone assessment. Verify Master
+  uses ordinary outcomes and gates with the source assessment.
 - Check actual commands, exit statuses, scope and available outputs. Record
   failed, missing, interrupted and unrun checks according to their actual
-  status. Use timing reports as measurements and assess readiness from the
-  applicable verification evidence. Do not require frozen-tree records, report
-  hashes, cached groups or a fixed set of review lanes.
+  status. Identify judgments that depend on missing, pending, stale or failed
+  results. Reconcile the source assessment with actual ordinary results and
+  gates as they arrive. Use timing reports as measurements and assess readiness
+  from the applicable verification evidence.
 - Check approval for changes to architecture checks or policy, weakened
   assertions or gates, and changes to goldens and references. A specific
   approved contract change can authorize the ordinary test update that follows

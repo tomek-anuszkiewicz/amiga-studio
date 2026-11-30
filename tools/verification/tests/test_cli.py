@@ -18,8 +18,6 @@ from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_PATH, write_manife
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli import parse_args
 from commands import select_phases
-import coverage_report
-from coverage_windows import INPUTS_ENV, SCRIPT as WINDOWS_COVERAGE
 import verify
 import commands as selection
 import execution
@@ -67,6 +65,12 @@ DESKTOP_CASES = (
 )
 STANDARD_TARGETS = ('test_benchmark_workloads', 'test_singlestep_mutations',
                     'test_singlestep_overrides', 'test_transactions')
+COMMIT_FORMS = ((), ('--no-coverage',))
+COVERAGE_LAUNCHER = 'tools/verification/coverage_run.py'
+ORDINARY_TEST_GROUP = 'All ordinary crate tests'
+ORDINARY_NEXTEST_COMMAND = ['cargo', 'nextest', 'run', '--no-fail-fast', '--workspace', '--exclude',
+                            'test_runner', '--config-file', '.config/nextest.toml', '--profile', 'default',
+                            '--retries', '0', '--no-tests', 'fail']
 
 
 def desktop_command(target, case):
@@ -85,21 +89,24 @@ def python_inventory(suites):
     return groups
 
 
-def commit_inventory():
+def coverage_inventory(package=None, run_directory=None):
+    scope = ['-p', package] if package else ['--workspace', '--exclude', 'test_runner']
+    report_scope = ['--package', package] if package else []
+    directory = ['--run-dir', str(run_directory)] if run_directory is not None else []
+    return [
+        ('Coverage', 'Ordinary crate tests' if package else ORDINARY_TEST_GROUP,
+         [sys.executable, COVERAGE_LAUNCHER, 'test', *scope, *directory]),
+        ('Coverage', 'Export ordinary crate coverage', [sys.executable, COVERAGE_LAUNCHER, 'export', *directory]),
+        ('Coverage', 'Ordinary crate coverage summary',
+         [sys.executable, 'tools/verification/coverage_report.py', *report_scope, *directory]),
+    ]
+
+
+def commit_inventory(*, ordinary=False, run_directory=None):
     python = sys.executable
     checks = 'tools/verification/checks'
-    coverage = 'tools/verification/coverage_report.py'
-    test_scope = ['--workspace', '--exclude', 'test_runner']
-    if sys.platform == 'win32':
-        counters = []
-        run = [python, WINDOWS_COVERAGE, 'test', *test_scope]
-        export = [python, WINDOWS_COVERAGE, 'export']
-    else:
-        counters = [('Coverage', 'Reset coverage counters', ['cargo', 'llvm-cov', 'clean', '--profraw-only'])]
-        run = ['cargo', 'llvm-cov', 'nextest', '--no-report', '--no-fail-fast', *test_scope,
-               '--config-file', '.config/nextest.toml', '--profile', 'default', '--retries', '0', '--no-tests', 'fail']
-        export = ['cargo', 'llvm-cov', 'report', '--json', '--ignore-filename-regex', r'[/\\]test_runner[/\\]',
-                  '--output-path', '.agent/tmp/coverage/coverage.json']
+    rust_tests = ([('Rust tests', ORDINARY_TEST_GROUP, ORDINARY_NEXTEST_COMMAND)] if ordinary
+                  else coverage_inventory(run_directory=run_directory))
     return [
         ('Preflight', 'Obsidian Frontmatter', [python, f'{checks}/check_obsidian_frontmatter.py']),
         ('Preflight', 'Formatting', ['cargo', 'fmt', '--all', '--', '--check']),
@@ -108,11 +115,7 @@ def commit_inventory():
         ('Preflight', 'Code Quality', [python, f'{checks}/audit_code_quality.py']),
         ('Build checks', 'Clippy Invariants', [python, f'{checks}/check_clippy_policy.py']),
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
-        ('Coverage', 'Prepare coverage report', [python, coverage, '--prepare']),
-        *counters,
-        ('Coverage', 'All ordinary crate tests', run),
-        ('Coverage', 'Export ordinary crate coverage', export),
-        ('Coverage', 'Ordinary crate coverage summary', [python, coverage]),
+        *rust_tests,
         ('Verification', 'All standard harness tests',
          ['cargo', 'test', '--no-fail-fast', '-p', 'test_runner',
           '--test', 'test_benchmark_workloads', '--test', 'test_singlestep_mutations',
@@ -161,7 +164,7 @@ class SelectionTests(unittest.TestCase):
                     _, args = parse_args(argv)
                     self.assertIsNone(args)
             help_text = output.getvalue()
-            for command in ('milestone [singlestep]', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
+            for command in ('commit [--no-coverage]', 'milestone [singlestep]', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
                             'check unused dependencies\n', 'check unused dependencies crate cpu\n',
                             'check unused public crate cpu\n'):
                 self.assertIn(command, help_text)
@@ -169,6 +172,18 @@ class SelectionTests(unittest.TestCase):
             self.assertIn('Artifact report, Verification CLI and Workflow capture contracts', help_text)
             self.assertIn('Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book review '
                           'and RAG MCP contracts', help_text)
+
+    def test_no_coverage_option_belongs_to_commit(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as status:
+            parse_args(['commit', '--help'])
+        self.assertEqual(status.exception.code, 0)
+        self.assertIn('--no-coverage', output.getvalue())
+        for sentence in ('milestone', 'test coverage workspace', 'test rust workspace', 'check all'):
+            with (self.subTest(sentence=sentence), contextlib.redirect_stderr(io.StringIO()) as diagnostics,
+                  self.assertRaises(SystemExit) as status):
+                parse_args([*sentence.split(), '--no-coverage'])
+            self.assertEqual(status.exception.code, 2)
+            self.assertIn('unrecognized arguments: --no-coverage', diagnostics.getvalue())
 
     def test_focused_rust_preserves_suite_and_case_without_completion(self):
         commands = selected('test rust crate test_runner suite test_singlestep case test_sub')
@@ -333,21 +348,8 @@ class SelectionTests(unittest.TestCase):
         for platform in ('linux', 'win32'):
             for sentence, package in (('test coverage crate cpu', 'cpu'), ('test coverage workspace', None)):
                 with self.subTest(platform=platform, sentence=sentence), patch.object(sys, 'platform', platform):
-                    commands = selected(sentence)
-                    self.assertEqual(len(commands), 4 if platform == 'win32' else 5)
-                    run, export, summary = (command for _, command, _ in commands[-3:])
-                    scope = ['-p', package] if package else ['--workspace', '--exclude', 'test_runner']
-                    if platform == 'win32':
-                        self.assertEqual(run, [sys.executable, WINDOWS_COVERAGE, 'test', *scope])
-                        self.assertEqual(export, [sys.executable, WINDOWS_COVERAGE, 'export'])
-                    else:
-                        self.assertEqual(run[:5 + len(scope)],
-                                         ['cargo', 'llvm-cov', 'nextest', '--no-report', '--no-fail-fast', *scope])
-                        self.assertEqual(export[:4], ['cargo', 'llvm-cov', 'report', '--json'])
-                        self.assertEqual(export[4:export.index('--ignore-filename-regex')], scope if package else [])
-                    self.assertEqual(summary[2:], ['--package', package] if package else [])
-                    self.assertFalse(any(('check_' in ' '.join(command) for _, command, _ in commands)))
-                    self.assertFalse(any(('run_singlestep.py' in ' '.join(command) for _, command, _ in commands)))
+                    self.assertEqual(selected(sentence), [(name, command, {})
+                                                          for _, name, command in coverage_inventory(package)])
 
     def test_coverage_rejects_unknown_packages_harness_and_partial_test_filters(self):
         for sentence in ('test coverage crate unknown_package', 'test coverage crate test_runner', 'test coverage crate cpu suite test_add', 'test coverage workspace --exact'):
@@ -886,12 +888,10 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
             ('unstaged documentation', {documentation: 'edited'}, f' M {documentation}\n'.encode()),
             ('staged Rust', {rust: 'edited'}, f'M  {rust}\n'.encode()),
             ('untracked tool input', {tool: 'new'}, f'?? {tool}\n'.encode()),
+            ('unstaged Rust and tool', {rust: 'edited', tool: 'new'}, f' M {rust}\n?? {tool}\n'.encode()),
             ('pending vocabulary and documentation', {documentation: 'edited', vocabulary: 'edited'},
              f' M {documentation}\n M {vocabulary}\n'.encode()),
         )
-        expected = ['[PLAN] Preview only; no checks or tests will run.']
-        for phase, name, command in commit_inventory():
-            expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
         for state, edits, status in states:
             with self.subTest(state=state):
                 for relative, contents in edits.items():
@@ -900,13 +900,21 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                     git(self.root, 'add', '--', rust)
                 observed = git(self.root, 'status', '--porcelain', '--untracked-files=all')
                 self.assertEqual(observed.replace(b'\r\n', b'\n'), status)
-                with patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')), \
-                     patch.object(verify, 'execute_command') as execute, \
-                     contextlib.redirect_stdout(io.StringIO()) as output:
-                    self.assertEqual(verify.main(['commit', '--plan']), 0)
-                execute.assert_not_called()
-                self.assertEqual(output.getvalue().splitlines(), expected)
-                self.assertFalse((self.root / '.agent').exists())
+                for flags in COMMIT_FORMS:
+                    expected = ['[PLAN] Preview only; no checks or tests will run.']
+                    for phase, name, command in commit_inventory(ordinary=bool(flags),
+                                                                  run_directory='<coverage-run-dir>'):
+                        if phase == 'Coverage' and name == ORDINARY_TEST_GROUP:
+                            expected.append('[PLAN] Coverage artifacts: a fresh run directory under .agent/tmp/coverage/')
+                        expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
+                    with (self.subTest(flags=flags),
+                          patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
+                          patch.object(verify, 'execute_command') as execute,
+                          contextlib.redirect_stdout(io.StringIO()) as output):
+                        self.assertEqual(verify.main(['commit', *flags, '--plan']), 0)
+                    execute.assert_not_called()
+                    self.assertEqual(output.getvalue().splitlines(), expected)
+                    self.assertFalse((self.root / '.agent').exists())
                 if tool in edits:
                     (self.root / tool).unlink()
                 git(self.root, 'restore', '--source=HEAD', '--staged', '--worktree', '--',
@@ -914,14 +922,36 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
 
     def test_commit_executes_each_advertised_group_once(self):
         self.prepare_profile_checkout()
-        with patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')), \
-             patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute, \
-             contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(verify.main(['commit']), 0, output.getvalue())
-        self.assertEqual([call.args[0] for call in execute.call_args_list],
-                         [command for _, _, command in commit_inventory()])
-        self.assertIn(f'[TIMING] {len(commit_inventory())} executed', output.getvalue())
-        self.assert_commit_report(output.getvalue())
+        source = self.root / 'crates/cpu/src/lib.rs'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text('pub fn value() -> u8 { 1 }\n', encoding='utf-8')
+        git(self.root, 'add', '.')
+        git(self.root, 'commit', '--quiet', '-m', 'Add fixed profile fixtures')
+        coverage = self.root / '.agent/tmp/coverage'
+        for pending in (False, True):
+            if pending:
+                source.write_text('pub fn value() -> u8 { 2 }\n', encoding='utf-8')
+            self.assertEqual(bool(git(self.root, 'status', '--porcelain', '--untracked-files=no')), pending)
+            for flags in COMMIT_FORMS:
+                before = set(coverage.glob('*'))
+                with (self.subTest(pending=pending, flags=flags),
+                      patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
+                      patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main(['commit', *flags]), 0, output.getvalue())
+                new_runs = set(coverage.glob('*')) - before
+                if flags:
+                    self.assertEqual(new_runs, set())
+                    self.assertNotIn('WITH coverage instrumentation', output.getvalue())
+                    groups = commit_inventory(ordinary=True)
+                else:
+                    run_directory, = new_runs
+                    self.assertTrue(run_directory.is_dir())
+                    groups = commit_inventory(run_directory=run_directory)
+                self.assertEqual([call.args[0] for call in execute.call_args_list],
+                                 [command for _, _, command in groups])
+                self.assertIn(f'[TIMING] {len(groups)} executed', output.getvalue())
+                self.assert_profile_report(output.getvalue(), groups)
 
     def test_fps_preview_keeps_private_settings_inherited_and_runs_nothing(self):
         results = self.root / 'fps-check'
@@ -947,8 +977,9 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         with patch.object(verify, 'execute_command', side_effect=substitute) as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(verify.main(['commit']), 1, output.getvalue())
+        run_directory, = (self.root / '.agent/tmp/coverage').glob('run-*')
         self.assertEqual([call.args[0] for call in execute.call_args_list],
-                         [command for _, _, command in commit_inventory()])
+                         [command for _, _, command in commit_inventory(run_directory=run_directory)])
         self.assert_commit_report(output.getvalue(), failed=(ENGINE_FPS_GROUP,))
 
     def test_milestone_checks_fixed_rom_when_the_game_group_runs(self):
@@ -1012,23 +1043,33 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
     def assert_missing_suite_fails_only_its_profile(self, owner, other, name, suite):
         self.prepare_profile_checkout()
         (self.root / suite).rmdir()
-        for flags in ([], ['--plan']):
-            with (self.subTest(profile=owner, flags=flags),
-                  patch.object(verify, 'execute_command') as execute,
-                  contextlib.redirect_stderr(io.StringIO()) as diagnostics,
-                  self.assertRaises(SystemExit) as status):
-                verify.main([owner, *flags])
-            self.assertEqual(status.exception.code, 2)
-            execute.assert_not_called()
-            self.assertIn(f'{name}: Python test directory does not exist: {suite}', diagnostics.getvalue())
+        for form in COMMIT_FORMS if owner == 'commit' else ((),):
+            for flags in (form, (*form, '--plan')):
+                with (self.subTest(profile=owner, flags=flags),
+                      patch.object(verify, 'execute_command') as execute,
+                      contextlib.redirect_stderr(io.StringIO()) as diagnostics,
+                      self.assertRaises(SystemExit) as status):
+                    verify.main([owner, *flags])
+                self.assertEqual(status.exception.code, 2)
+                execute.assert_not_called()
+                self.assertIn(f'{name}: Python test directory does not exist: {suite}', diagnostics.getvalue())
+                self.assertFalse((self.root / '.agent/tmp/coverage').exists())
 
-        groups = commit_inventory() if other == 'commit' else milestone_inventory()
-        with (patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
-              contextlib.redirect_stdout(io.StringIO()) as output):
-            self.assertEqual(verify.main([other]), 0, output.getvalue())
-        self.assertEqual([call.args[0] for call in execute.call_args_list],
-                         [command for _, _, command in groups])
-        self.assert_profile_report(output.getvalue(), groups)
+        for flags in COMMIT_FORMS if other == 'commit' else ((),):
+            with (self.subTest(profile=other, flags=flags),
+                  patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+                  contextlib.redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(verify.main([other, *flags]), 0, output.getvalue())
+            if other == 'milestone':
+                groups = milestone_inventory()
+            elif flags:
+                groups = commit_inventory(ordinary=True)
+            else:
+                run_directory, = (self.root / '.agent/tmp/coverage').glob('run-*')
+                groups = commit_inventory(run_directory=run_directory)
+            self.assertEqual([call.args[0] for call in execute.call_args_list],
+                             [command for _, _, command in groups])
+            self.assert_profile_report(output.getvalue(), groups)
 
     def test_missing_milestone_suite_fails_only_milestone_selection(self):
         self.assert_missing_suite_fails_only_its_profile('milestone', 'commit', 'PDF conversion contracts',
@@ -1043,14 +1084,16 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         for target in STANDARD_TARGETS:
             (harness / f'{target}.rs').unlink()
         self.assertEqual(selected('test runner standard'), [])
-        for flags in ([], ['--plan']):
-            with (self.subTest(flags=flags), patch.object(verify, 'execute_command') as execute,
-                  contextlib.redirect_stderr(io.StringIO()) as diagnostics,
-                  self.assertRaises(SystemExit) as status):
-                verify.main(['commit', *flags])
-            self.assertEqual(status.exception.code, 2)
-            execute.assert_not_called()
-            self.assertIn('No standard harness test targets in crates/test_runner/tests', diagnostics.getvalue())
+        for form in COMMIT_FORMS:
+            for flags in (form, (*form, '--plan')):
+                with (self.subTest(flags=flags), patch.object(verify, 'execute_command') as execute,
+                      contextlib.redirect_stderr(io.StringIO()) as diagnostics,
+                      self.assertRaises(SystemExit) as status):
+                    verify.main(['commit', *flags])
+                self.assertEqual(status.exception.code, 2)
+                execute.assert_not_called()
+                self.assertIn('No standard harness test targets in crates/test_runner/tests', diagnostics.getvalue())
+                self.assertFalse((self.root / '.agent/tmp/coverage').exists())
 
     def test_milestone_reports_python_test_and_launcher_failures_and_runs_later_groups(self):
         self.prepare_profile_checkout()
@@ -1100,8 +1143,9 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(verify.main(['commit']), 1, output.getvalue())
         self.assertEqual(launch.call_args.args[0], missing)
+        run_directory, = (self.root / '.agent/tmp/coverage').glob('run-*')
         self.assertEqual([call.args[0] for call in execute.call_args_list],
-                         [command for _, _, command in groups])
+                         [command for _, _, command in commit_inventory(run_directory=run_directory)])
         self.assertIn(f'[FAIL] {name} (0.00s): Cannot launch command: launcher unavailable', output.getvalue())
         self.assert_commit_report(output.getvalue(), failed=(name,))
 
@@ -1124,58 +1168,81 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                 self.assert_commit_report(output.getvalue(), failed=(failing,),
                                           missing=[name for _, name, _ in groups[len(expected):]])
 
-    def test_commit_coverage_export_failure_discards_old_reports_and_runs_verification(self):
+    def test_ordinary_commit_preserves_coverage_and_continues_after_nextest_failure(self):
         self.prepare_profile_checkout()
-        folder = self.root / '.agent/tmp/coverage'
-        folder.mkdir(parents=True)
-        artifacts = [folder / name for name in ('coverage.json', 'summary.json', 'gaps.md')]
-        for artifact in artifacts:
-            artifact.write_text('old coverage', encoding='utf-8')
+        coverage = self.root / '.agent/tmp/coverage'
+        previous = coverage / 'run-earlier'
+        previous.mkdir(parents=True)
+        report = previous / 'coverage.json'
+        report.write_bytes(b'earlier coverage')
+        groups = commit_inventory(ordinary=True)
 
-        groups = commit_inventory()
-        export, = (command for _, name, command in groups if name == 'Export ordinary crate coverage')
+        for outcome in ((100, 'one test failed', 0.25), (1, 'no tests selected', 0.25)):
+            def substitute(command, overrides, **options):
+                return outcome if command == ORDINARY_NEXTEST_COMMAND else (0, 'ok', 0.25)
+
+            with (self.subTest(detail=outcome[1]),
+                  patch.object(verify, 'execute_command', side_effect=substitute) as execute,
+                  contextlib.redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(verify.main(['commit', '--no-coverage']), 1, output.getvalue())
+            self.assertEqual([call.args[0] for call in execute.call_args_list],
+                             [command for _, _, command in groups])
+            self.assertIn(f'[FAIL] {ORDINARY_TEST_GROUP} (0.25s): {outcome[1]}', output.getvalue())
+            self.assertIn('[FAIL] commit verification', output.getvalue())
+            self.assert_profile_report(output.getvalue(), groups, failed=(ORDINARY_TEST_GROUP,))
+            self.assertEqual(list(coverage.iterdir()), [previous])
+            self.assertEqual(report.read_bytes(), b'earlier coverage')
+
+    def test_commit_coverage_export_failure_retains_old_reports_and_runs_verification(self):
+        self.prepare_profile_checkout()
+        coverage = self.root / '.agent/tmp/coverage'
+        previous = coverage / 'run-earlier'
+        previous.mkdir(parents=True)
+        artifacts = [previous / name for name in ('coverage.json', 'summary.json', 'gaps.md')]
+        for artifact in artifacts:
+            artifact.write_bytes(b'earlier coverage')
 
         def substitute(command, overrides, **options):
-            if command[1:] == ['tools/verification/coverage_report.py', '--prepare']:
-                with patch.object(coverage_report, '__file__',
-                                  self.root / 'tools/verification/coverage_report.py'):
-                    return coverage_report.main(['--prepare']), 'prepared', 0.25
-            if command == export:
+            if command[1:3] == [COVERAGE_LAUNCHER, 'export']:
                 return 1, 'export failed', 0.25
             return 0, 'ok', 0.25
 
         with patch.object(verify, 'execute_command', side_effect=substitute) as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(verify.main(['commit']), 1, output.getvalue())
+        run_directory, = (path for path in coverage.glob('run-*') if path != previous)
+        groups = commit_inventory(run_directory=run_directory)
         summary = 'Ordinary crate coverage summary'
         self.assertEqual([call.args[0] for call in execute.call_args_list],
                          [command for _, name, command in groups if name != summary])
-        self.assertFalse(any(artifact.exists() for artifact in artifacts))
+        self.assertEqual([artifact.read_bytes() for artifact in artifacts], [b'earlier coverage'] * 3)
+        self.assertFalse(any((run_directory / artifact.name).exists() for artifact in artifacts))
         self.assert_commit_report(output.getvalue(), failed=('Export ordinary crate coverage',), missing=(summary,))
 
-    def test_windows_coverage_shares_fresh_inputs_and_removes_them_after_export(self):
+    def test_coverage_passes_each_step_its_own_retained_run_directory(self):
         self.prepare_profile_checkout()
         attempts = []
 
         def substitute(command, overrides, **options):
-            if command[1:2] == [WINDOWS_COVERAGE]:
-                inputs = Path(overrides[INPUTS_ENV])
-                if command[2] == 'test':
-                    self.assertEqual(list(inputs.iterdir()), [])
-                    attempts.append(inputs)
-                    (inputs / 'test-marker').touch()
-                else:
-                    self.assertEqual(inputs, attempts[-1])
-                    self.assertTrue((inputs / 'test-marker').is_file())
+            directory = Path(command[command.index('--run-dir') + 1])
+            if command[1:3] == [COVERAGE_LAUNCHER, 'test']:
+                self.assertEqual(list(directory.iterdir()), [])
+                attempts.append(directory)
+                (directory / 'test-marker').write_text(str(len(attempts)), encoding='utf-8')
+            else:
+                self.assertEqual(directory, attempts[-1])
+                self.assertEqual((directory / 'test-marker').read_text(encoding='utf-8'), str(len(attempts)))
             return 0, 'ok', 0.25
 
-        with patch.object(sys, 'platform', 'win32'), \
-             patch.object(verify, 'execute_command', side_effect=substitute), \
+        with patch.object(verify, 'execute_command', side_effect=substitute) as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
             for _ in range(2):
                 self.assertEqual(verify.main(['test', 'coverage', 'workspace']), 0, output.getvalue())
         self.assertEqual(len(set(attempts)), 2)
-        self.assertFalse(any(path.exists() for path in attempts))
+        self.assertEqual([call.args[0] for call in execute.call_args_list],
+                         [command for directory in attempts
+                          for _, _, command in coverage_inventory(run_directory=directory)])
+        self.assertEqual([(path / 'test-marker').read_text(encoding='utf-8') for path in attempts], ['1', '2'])
 
     def test_diagnostic_interrupt_retains_completed_and_interrupted_commands(self):
         (self.root / '.gitignore').write_text('.agent/tmp/\n', encoding='utf-8')
@@ -1198,20 +1265,17 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
             self.assertIn('tools/workflow/capture/tests -q | failed |', report)
             self.assertIn('Diagnostic execution failed: command unavailable', output.getvalue())
 
-    def test_diagnostic_coverage_preparation_failure_retains_pending_scopes(self):
-        with patch.object(verify, 'execute_command', return_value=(1, 'preparation failed', 2)) as execute, contextlib.redirect_stdout(io.StringIO()) as output:
+    def test_diagnostic_coverage_test_failure_retains_pending_scopes(self):
+        with patch.object(verify, 'execute_command', return_value=(1, 'test failed', 2)) as execute, contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(verify.main(['test', 'coverage', 'workspace']), 1)
         execute.assert_called_once()
-        report = self.read_diagnostic_report(output.getvalue())
-        self.assertIn('coverage_report.py --prepare | failed | 2.000 |', report)
-        pending = [row.split(' | ')[1:4] for row in report.splitlines() if ' | missing | ' in row]
-        counters = [] if sys.platform == 'win32' else [('Reset coverage counters', '--profraw-only')]
-        export = 'coverage_windows.py export' if sys.platform == 'win32' else 'cargo llvm-cov report --json'
-        groups = [*counters, ('All ordinary crate tests', '--workspace --exclude test_runner'),
-                  ('Export ordinary crate coverage', export), ('Ordinary crate coverage summary', 'coverage_report.py')]
-        self.assertEqual([(group, status) for group, _, status in pending], [(group, 'missing') for group, _ in groups])
-        for (_, scope, _), (_, selector) in zip(pending, groups):
-            self.assertIn(selector, scope)
+        run_directory, = (self.root / '.agent/tmp/coverage').glob('run-*')
+        groups = coverage_inventory(run_directory=run_directory)
+        self.assertEqual(execute.call_args.args[0], groups[0][2])
+        report = self.assert_profile_report(output.getvalue(), groups, failed=(ORDINARY_TEST_GROUP,),
+                                            missing=[name for _, name, _ in groups[1:]])
+        self.assertIn(f'{COVERAGE_LAUNCHER} test --workspace --exclude test_runner --run-dir '
+                      f'{run_directory.relative_to(self.root).as_posix()} | failed | 2.000 |', report)
 
     def test_diagnostic_report_publication_failure_exits_without_receipt(self):
         original_open = Path.open

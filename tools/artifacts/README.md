@@ -58,13 +58,14 @@ These commands show the available cleanup options.
 ```text
 cargo clean --target-dir target --dry-run
 cargo clean --target-dir target
-cargo clean --target-dir target/llvm-cov-target
+cargo clean --target-dir .agent/tmp/coverage-target
 ```
 
-The last command removes only the separate coverage build cache. For selected
-`.agent/tmp` cleanup, preserve necessary conclusions and evidence first. Resolve
-each exact candidate inside `.agent/tmp`; exclude active work, unresolved evidence
-and uncertain ownership. Provide commands only for reviewed paths, such as
+The last command removes the instrumented Cargo build cache. Coverage runs
+remain in `.agent/tmp/coverage/`. For selected `.agent/tmp` cleanup, preserve
+necessary conclusions and evidence first. Resolve each exact candidate inside
+`.agent/tmp` and exclude active work, unresolved evidence and uncertain ownership.
+Provide commands only for reviewed paths, such as
 `Remove-Item -LiteralPath '<verified repository-relative directory>' -Recurse -Force`.
 Do not run them merely because a storage report or task closure was requested.
 Keep the assessment in the conversation. It needs no report files, scheduled
@@ -98,6 +99,10 @@ from several runs.
 ```text
 python tools/artifacts/preserve.py --worktree <primary-checkout> --destination <primary-checkout>/.agent/task-archives/<selected-task-archive>/outputs --include .agent/tmp/verification/<run> --include benchmarks/results/<run>
 ```
+
+To preserve one coverage run, pass `--include .agent/tmp/coverage/<run>` with
+the directory name printed by the verifier. When `--results-dir` routed
+command logs elsewhere, include the selected logs as well.
 
 Reports written directly to an archive in the primary checkout stay at their
 existing paths. Include an individual archived report to record its path in the

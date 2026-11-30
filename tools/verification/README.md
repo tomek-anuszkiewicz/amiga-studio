@@ -22,7 +22,7 @@ for associating a report with a task execution.
 
 | Sentence | Scope |
 | --- | --- |
-| `commit` | Quality and build checks, covered workspace tests, standard harness, three Python tool suites and two uncapped Mixed Scene engine FPS cases |
+| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites and two uncapped Mixed Scene engine FPS cases |
 | `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration and two foreground Game FPS cases |
 | `test fps [engine\|game]` | Release Mixed Scene FPS comparison for all four cases by default, or the selected pair |
 | `test rust [unit|integration|all|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
@@ -48,7 +48,8 @@ for associating a report with a task execution.
 | `runner gui -- OPTIONS` | GUI inspector capture |
 | `runner analyze RUN_DIRECTORY` | Regenerate a stored run analysis without measurement |
 
-`--plan` previews the exact child commands and their environment. `--log-level
+`--plan` previews child commands and their environment. A coverage preview shows
+where the verifier will pass the fresh run directory at execution. `--log-level
 full|warn|error` controls output. Both options may appear among the command's
 selectors. `--results-dir PATH` puts verifier logs in `PATH/verify/`, SingleStep
 reports and history in `PATH/singlestep/`, Mixed Scene FPS reports in
@@ -71,9 +72,9 @@ unknown or repeated selectors or missing or invalid values.
 The `test_runner` crate contains test and benchmark targets with shared helpers
 in `tests/common/`; chipset baseline recording has no executable entry point.
 Benchmark analysis prints full output by default. Other commands print warnings
-and errors by default. Focused commands save full logs in `.agent/tmp/verify/`
-by default. Profiles use the same logging path. Use `--results-dir` to select
-another directory.
+and errors by default. The verifier saves full logs in `.agent/tmp/verify/` by
+default and keeps coverage command logs in the coverage run directory. Use
+`--results-dir` to select another directory for command logs.
 
 Examples:
 
@@ -121,9 +122,10 @@ python tools/verification/verify.py check unused public crate cpu
 The dependency commands run Cargo's compilation check for the selected
 packages. They execute zero test suites and return a failing result when
 Cargo reports an unused dependency in a selected package. Each finding names
-the dependency and gives its manifest path and line. Coverage reads Cargo's
-build diagnostics from its existing nextest invocation, including on a warm
-build. The test outcomes are recorded separately from the dependency verdict.
+the dependency and gives its manifest path and line. Both forms of `commit` and
+the focused coverage commands read Cargo's build diagnostics for the selected
+packages from their existing Nextest invocation, including on a warm build.
+The test outcomes are recorded separately from the dependency verdict.
 Cargo determines which dependency tables and targets this check covers. See
 [Cargo's unused dependency lint](https://doc.rust-lang.org/stable/cargo/reference/lints.html#unused_dependencies).
 
@@ -448,6 +450,7 @@ Run selected profiles directly from the intended checkout:
 
 ```text
 python tools/verification/verify.py commit
+python tools/verification/verify.py commit --no-coverage
 python tools/verification/verify.py milestone
 ```
 
@@ -459,9 +462,12 @@ in order.
 1. Check Obsidian frontmatter, formatting, architecture, hardware quality and
    code quality.
 2. Check the Clippy invariants and build the production WebAssembly application.
-3. Clear previous coverage reports and raw counters, run ordinary workspace
-   tests once with instrumentation, export coverage and write the workspace
-   summary and gap report.
+3. Run the ordinary workspace Rust tests once with Nextest, including integration
+   tests and excluding `test_runner`. Bare `commit` instruments the build and
+   writes the [coverage reports](#coverage-guided-testing) for this run.
+   `commit --no-coverage` runs the same tests in the ordinary build and skips all
+   coverage steps. This option applies only to `commit`. Verify Master uses it
+   when the full profile is due. Both forms fail if Nextest selects no tests.
 4. Run the standard harness with its explicit integration targets, followed by
    Artifact report contracts, Verification CLI contracts and Workflow capture
    contracts, once each in that order. A harness with no standard targets fails
@@ -541,9 +547,9 @@ four Mixed Scene benchmarks.
 `milestone` and `milestone singlestep` run the same profile.
 [Desktop prerequisites and individual reruns](../../tests/apps/README.md)
 
-The caller chooses the checkout and keeps shared build and coverage outputs
-isolated. Each invocation executes its selected checks and reports the commands
-it ran, failures and work it did not run. The profiles provide no frozen trees,
+The caller chooses the checkout and isolates shared build outputs between
+competing invocations. Each invocation executes its selected checks and reports
+the commands it ran, failures and work it did not run. The profiles provide no frozen trees,
 saved verdicts, reuse of passing groups, entry-point batch locks, sealed commits
 or Git publication commands. The verifier leaves review, commit, merge,
 language-audit and cleanup authority to their respective operations.
@@ -558,9 +564,9 @@ Each invocation still needs its own verdict.
 
 The report records actual command wall times, failures and unrun work. Cargo
 commands include measured build and execution time together unless the native
-runner supplies a narrower breakdown. Coverage preparation, export and summary
-have separate rows. Timing data does not certify a passing gate. Failed report
-writing is reported as an incomplete invocation.
+runner supplies a narrower breakdown. The instrumented test run, coverage export
+and summary have separate rows. Timing data does not certify a passing gate.
+Failed report writing is reported as an incomplete invocation.
 
 Native case reports and logs normally already survive in the primary checkout.
 Preserve local timing reports, coverage and other ignored outputs with the
@@ -581,10 +587,10 @@ discovery. Rust test runners keep their native scheduling.
 
 A failed preflight or build check lets the remaining commands in its phase run
 and defers every later phase. A failed coverage step stops the remaining coverage
-commands and lets the independent Verification phase run. A failed harness or
-Python group leaves a failed verdict and lets the later groups run. The timing
-report records commands deferred by a failure as missing. Give independent
-coverage exports separate writable counters.
+commands and lets the independent groups run. A failed ordinary workspace test
+in `commit --no-coverage`, a failed harness or a failed Python group also leaves
+a failed verdict and lets the later groups run. The timing report records
+commands deferred by a failure as missing.
 
 ### Coverage-guided testing
 
@@ -602,38 +608,76 @@ Packages that depend on it are outside that selection. Use the workspace command
 for an explicitly requested broad audit. Neither command accepts a suite or case
 filter that could present a partial run as complete package coverage.
 
-The pipeline writes three files under `.agent/tmp/coverage/`:
+Coverage requires `cargo-nextest` 0.9.123 or later. That release added the
+option that streams Cargo's build records while Nextest collects the test binary
+inventory. The verifier saves both.
+[Nextest 0.9.123 release notes](https://github.com/nextest-rs/nextest/releases/tag/cargo-nextest-0.9.123)
 
-- `summary.json`: per-file and total line, function and region counts, with
-  `verification_scope` identifying the test packages.
-- `coverage.json`: scoped LLVM data, including function counts and source segments.
-- `gaps.md`: per-file missing counts, unexecuted function entry locations and
-  zero-count source spans, including partial-line gaps. Coordinates use
-  `line:column` with an exclusive end; function entries combine instantiations
-  at the same source location. Zero-count regions in individual function
-  instances are also listed: they may execute in another instance even when
-  the combined source view has no gap. Inspect their scenarios before adding tests.
+Each measurement allocates a fresh `.agent/tmp/coverage/run-<timestamp>-<suffix>/`
+directory. The verifier prints the exact path and passes it to each coverage
+command. Open the three reports together after the verifier reports that the
+set is complete.
 
-Each measurement starts without reports or raw counters from an earlier run.
-The build cache remains available. On Windows, the verifier takes its list of
-executables from the current test build and passes it to LLVM in a file. This
-keeps the launch command short even when the build contains many executables.
-A failed coverage phase stops before exporting subsequent reports. The other
-commit checks still run. Reports include only current files in the selected
-ordinary packages. They describe the current build target and instrumented code,
-not every platform or conditional build. Code absent from instrumentation is not
-proven covered. The Markdown report identifies source locations; LLVM's summary
-counts remain authoritative because source spans are not the same as LLVM regions.
+- `summary.json` gives per-file and total line, function and region counts.
+  Its `verification_scope` identifies the test packages, current source scope
+  and the instrumented build's target triple and Cargo target directory.
+- `coverage.json` contains scoped LLVM data, including function counts and
+  source segments.
+- `gaps.md` lists per-file missing counts, unexecuted function entry locations
+  and zero-count source spans, including partial-line gaps. A span's end
+  coordinate is exclusive. Function entries combine instantiations at the same
+  source location. Zero-count regions in individual function instances can still
+  execute in another instance. Inspect the test scenario and assertion before
+  adding tests.
+
+Cargo reuses the instrumented build cache under `.agent/tmp/coverage-target/`
+and decides which inputs need rebuilding. Nextest runs its selected population
+once. Each test process and its children write raw profiles to the run
+directory. The verifier identifies the executable or library that produced each set of
+counters and runs LLVM with the matching inputs. Each executable or library
+uses its own profile. The final reports combine the exports by source location
+and preserve execution counts and uncovered regions, including portions of
+lines.
+
+The run directory keeps the Nextest binary inventory, Cargo build records,
+profile attribution, per-program raw and merged profiles, LLVM input lists
+and exports, and the combined reports. The verifier sends profile paths to
+LLVM in files so the launch commands remain short for large workspaces.
+It uses the Rust toolchain's `llvm-objdump` to match linked profile names to
+the current raw profiles. The run fails when a profile cannot be assigned
+unambiguously to its emitting object.
+
+On Windows, if the run path contains non-ASCII characters or percent signs,
+the test processes write counters to a fresh temporary directory with an ASCII
+path and no percent signs. The verifier moves the counters into the run
+directory before export. If the default temporary location is unsuitable,
+set `TMP` or `TEMP` to an existing writable directory with an ASCII path and no
+percent signs. The test log records the temporary path for counter recovery
+after interruption or a failed transfer.
+
+If a test, export or report write fails, the verifier identifies the step and
+keeps its available inputs and logs. It announces completion only after all
+three reports are written. A failed coverage step still lets independent
+commit groups run. After an interruption, wait for that invocation's processes
+to stop before retrying. A retry allocates a fresh run directory and can reuse
+the build cache. To archive just the selected run, use the
+[artifact tool's `--include` option](../artifacts/README.md#preserve-task-outputs).
+
+Reports include current instrumented files in the selected ordinary packages.
+The recorded target and build determine which conditional code is measured.
+LLVM's summary gives the region counts. The Markdown report identifies source
+locations to inspect.
 
 During [Implement Task](../../.agents/skills/TA-WF-Main-implement-task/SKILL.md),
-the instrumented command supplies test outcomes and any available reports. That
-stage defers assessment of coverage and assertions. For a selected standalone
-assessment or [Verify Master](../../.agents/skills/TA-WF-Main-verify-master/SKILL.md),
-read `gaps.md` with the corresponding production behavior and assertions.
-Check whether an omitted suite already tests the behavior before declaring a
-test missing. Use the [coverage criteria](../../.agents/references/testing-criteria.md#coverage-and-adequacy-assessment)
+the runner returns test outcomes and the paths for the measured run. The
+implementer reads the exact run's reports alongside the requirements, changed
+production code, affected callers and assertions. Check whether an omitted suite
+already tests the behavior before declaring a test missing. Use the
+[coverage criteria](../../.agents/references/testing-criteria.md#coverage-and-adequacy-assessment)
 to identify meaningful tests or stronger assertions within the approved scope.
-Report pre-existing unrelated gaps separately.
+Report pre-existing unrelated gaps separately. During
+[Verify Master](../../.agents/skills/TA-WF-Main-verify-master/SKILL.md), reviewers
+assess assertions using the integrated changes, ordinary test results and gates.
 
 Refresh the measurement after code or test changes when the selected
 assessment requires current evidence. Attribute results to the successful run

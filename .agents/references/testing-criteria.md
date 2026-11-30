@@ -81,18 +81,24 @@ before repair. Converter work instead follows its
 
 ## Coverage and adequacy assessment
 
-Apply this section when the selected operation assesses coverage or test
-adequacy. An instrumented Implement Task run records test outcomes and available
-reports. Verify Master uses the measured evidence in its independent tests review.
+In Implement Task, the implementer assesses changed behavior and test adequacy
+using the reports from the selected instrumented run. The runner supplies
+test and export outcomes and the report paths. In Verify Master, the tests
+reviewer assesses the scenarios, fixtures and assertions, then reconciles that
+assessment with ordinary results and gates.
 
-For an assigned coverage assessment, use the canonical coverage results to
-find functions and source spans that did not run in the measured final version.
-Coverage shows which code executed. Read the test assertions to determine which
-behavior each test protects.
+When assessing coverage, compare `gaps.md`, `summary.json` and relevant
+`coverage.json` entries from the named run with the production and test diff,
+requirements and affected callers.
+Use matching final inputs to locate functions and source spans that did not run.
+Read each test's independently expected result and assertion to identify which
+incorrect behavior would make it fail. Consider existing tests that exercise
+the relevant input and assert the required observation. For a deletion, check
+the observable effect at a surviving caller, or explain why none survives.
 
-Check measured suites, targets, conditional compilation, instrumentation and stale
-object mappings before identifying a gap. Evidence from another target may explain
-a missing span but must be supplied, not assumed. Full executable-code coverage is
+Check measured suites, excluded harness cases, targets, conditional compilation,
+instrumentation and stale object mappings before identifying a gap. Evidence
+from another target can explain a missing span when supplied. Full executable-code coverage is
 the goal, not a global percentage gate. Uncovered reachable changed behavior or
 affected interactions require meaningful protection before readiness. Report
 pre-existing out-of-scope gaps separately; never hide them with exclusions,
@@ -103,8 +109,10 @@ assertions for approved behavior within the selected write scope, including gaps
 identified by coverage or review. Each such case does not need separate approval.
 New behavior, changed acceptance criteria, protected verification changes and
 out-of-scope work still need their applicable decisions. Required unresolved gaps
-remain visible. A separate `TA-code-reviewer` instance assesses tests and supplied
-coverage; `TA-test-runner` performs a selected measurement without changing tests.
+remain visible. The implementer reassesses affected assertions and the final
+report after the runner reruns the affected selection. A failed or stale export
+leaves the measurement incomplete even when the tests passed. For a separate
+assessment explicitly supplied with coverage, apply the same evidence criteria.
 
 For each uncovered area, distinguish a real reachable behavior gap from stale or
 incomplete instrumentation, protection supplied by another measured suite, and

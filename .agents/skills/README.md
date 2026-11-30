@@ -28,9 +28,9 @@ flowchart TD
     Ready --> Execute["Engineer requests execution of the approved plan"]
     Existing["Previously approved plan"] --> Execute
     Execute --> Implement["TA-WF-Main-implement-task"]
-    Implement --> Result["Unstaged changes and applicable test outcomes"]
-    Result -->|Delivery authorized and applicable tests satisfied| Commit["TA-WF-Main-commit-changes"]
-    Commit --> Integrated["Selected commits integrated into local master"]
+    Implement --> Result["Unstaged changes, test outcomes and applicable coverage assessment"]
+    Result -->|Delivery authorized and required implementation evidence complete| Commit["TA-WF-Main-commit-changes"]
+    Commit --> Integrated["Selected changes on local master with the resulting SHA and applicable evidence"]
     Integrated -->|Final verification authorized| Verify["TA-WF-Main-verify-master"]
     Verify --> Passed{"Required evidence and reviews pass?"}
     Passed -->|Yes, closure authorized| Close["TA-WF-Main-close-task"]
@@ -57,8 +57,9 @@ its conclusion.
 
 [TA-WF-Main-implement-task](TA-WF-Main-implement-task/SKILL.md) resolves the
 approved plan and destination and verifies the registration file in the primary
-checkout. It assigns the change to the implementer. Once the implementer
-returns the change and diff inspection, the runner executes the applicable tests.
+checkout. The implementer writes the change and tests. The runner executes the
+assigned selection and returns test outcomes and any same-run coverage reports
+for the implementer to assess.
 
 ```mermaid
 flowchart TD
@@ -73,17 +74,21 @@ flowchart TD
     Provision -->|Preparation failed| Report
     Assign --> Implement["Implement the change, format Rust edits and inspect the diff"]
     Implement --> Tests["TA-test-runner runs applicable tests"]
-    Tests -->|Passed or none apply| Result["Return unstaged changes and check outcomes"]
-    Tests -->|Missing required outcome| Report
-    Tests -->|Failing test case| Limit{"In scope and fewer than two test-driven repairs?"}
-    Limit -->|Yes| Repair["Repair the reported defect, format Rust edits and inspect the diff"]
-    Repair -->|Rerun failed and affected tests| Tests
+    Tests -->|Coverage selected| Assess["Implementer assesses the named coverage run and assertions"]
+    Tests -->|Ordinary selections or no applicable tests| Outcomes{"Required outcomes complete?"}
+    Assess --> Outcomes
+    Outcomes -->|Passed with no required gaps| Result["Return unstaged changes and applicable evidence"]
+    Outcomes -->|Required outcome unavailable| Report
+    Outcomes -->|Failing case or test protection gap| Limit{"In scope and fewer than two corrective passes used?"}
+    Limit -->|Yes| Repair["Correct the defect or tests. Format Rust edits and inspect the diff"]
+    Repair -->|Rerun the failed and affected selection| Tests
     Limit -->|No| Report
 ```
 
-A failing test case can use one of the two test-driven repairs. An
-instrumented test can produce reports in the same run. The main session
-reports a recorded pass and any export failure separately.
+Measure whole packages once for both test outcomes and coverage. Group test
+failures and coverage-guided repairs within two corrective passes. After a
+rerun, assess the final reports and assertions. Report a test pass separately
+from an export failure or missing measurement.
 
 ### Commit changes and integrate
 
@@ -92,9 +97,9 @@ diff, groups and stages only the selected changes, creates commits with English
 messages and integrates a task branch into local master. Use a fast-forward
 when possible and a merge otherwise. Reconcile selected conflicts within scope.
 A scoped commit already on master needs no merge. The main session records
-the commits and actual integration outcome in each affected plan. A separately
-selected Verify Master checks the integrated files, including conflict
-resolutions.
+the commits, resulting master SHA, scope, applicable implementation results and
+remaining gaps. A separately selected Verify Master checks the integrated files,
+including conflict resolutions.
 
 ### Verify master
 
@@ -106,30 +111,27 @@ the exact master commit covered by verification. After a prior publication,
 review from the recorded verified and confirmed published commit through the
 selected candidate.
 
-Run a full English scan with validated dictionary maintenance before each
-review round. When a review follows a corrective pass, run that scan after
-the implementer finishes the repairs. Commit any authorized language edits
-and repairs before running the checks for the review. Run the scan for the
-final full review even if its inputs are unchanged.
-
-For the initial review, run the applicable tests with coverage where supported
-and the required gates. For later reviews, refresh affected results and reuse
-results whose inputs still match. Independently challenge the findings and
-reported check failures from each review round. If a required issue needs the
-engineer's decision or required evidence remains missing, report it and leave
-readiness unverified.
+Start applicable independent source reviews as inputs and slots become
+available. Run the full English operation initially and after each repair.
+Commit authorized language edits and repairs, then run the due ordinary tests
+and gates. Reconcile the reviews with those outcomes, refreshing affected
+source assessments when inputs change. Independently challenge findings and
+reported failures from each actual round.
 
 ```mermaid
 flowchart TD
-    Start["Identify the delivered scope on master"] --> Initial["Round 1. Review the full change"]
-    Initial -->|Required checks and reviews pass| Result["Return final master assessment"]
-    Initial -->|Confirmed issue can be repaired within scope| FirstRepair["Apply the first repair"]
-    FirstRepair --> Targeted["Round 2. Recheck the repair<br/>in the review areas that raised the repaired findings"]
-    Targeted -->|No further repair needed| Final["Round 3. Review the full change with the repairs in place"]
-    Targeted -->|Another confirmed issue can be repaired within scope| SecondRepair["Apply the second repair"]
-    SecondRepair --> Final
-    Final -->|Required checks and reviews pass| Result
-    Final -->|Required issue remains| Report["Report the issue and leave readiness unverified"]
+    Start["Identify the delivered scope on master"] --> Review["Start applicable independent source reviews"]
+    Start --> Checks["Complete English and scoped commits.<br/>Run due ordinary tests and gates"]
+    Review --> Evidence["Reconcile source review and actual results.<br/>Challenge findings and reported failures"]
+    Checks --> Evidence
+    Evidence --> Ready{"Required evidence and dispositions current?"}
+    Ready -->|Yes| Result["Record the verified master commit"]
+    Ready -->|No| CanRepair{"Supported in-scope repair and a pass available?"}
+    CanRepair -->|No| Report["Report the issue and leave readiness unverified"]
+    CanRepair -->|Yes| Repair["Apply one of up to two corrective passes"]
+    Repair --> Impact["Trace affected checks and review.<br/>Retain evidence that still applies"]
+    Impact --> Review
+    Impact --> Checks
 ```
 
 Use [Correct English](TA-WF-Step-correct-english/SKILL.md),
@@ -137,8 +139,9 @@ Use [Correct English](TA-WF-Step-correct-english/SKILL.md),
 profile, [Review Code](TA-WF-Step-review-code/SKILL.md),
 [Challenge Findings](TA-WF-Step-challenge-findings/SKILL.md) and
 [Commit Changes](TA-WF-Main-commit-changes/SKILL.md) for scoped commits on master.
-The default profile runs ordinary workspace tests with coverage, the standard
-harness and the Artifact report, Verification CLI and Workflow capture contracts.
+The default `commit --no-coverage` profile runs ordinary workspace tests, the
+standard harness and the Artifact report, Verification CLI and Workflow capture
+contracts, alongside the required gates and engine FPS cases.
 Select the milestone profile here only when requested. It runs seven other
 Python suites after the full SingleStepTests. [Profile contents](../../tools/verification/README.md#completion-verification)
 
@@ -206,29 +209,16 @@ runs the full milestone profile. After a failure, the engineer directs any
 repairs and commits, and a fresh milestone run must pass all required checks before
 the roadmap edit proceeds. The operation ends with the word-usage report.
 
-## Three review rounds and up to two corrective passes
-
-| Round | Scope | What follows |
-| --- | --- | --- |
-| 1. Initial review | All applicable independent assignments assess the delivered change and affected interactions | Finish when required evidence and findings permit it. Send supported in-scope repairs to the implementer. |
-| 2. Targeted reassessment | Assign fresh reviewers only to the review areas that raised the repaired findings. They check the repairs and affected interactions. Also include the tests reviewer when affected assertions or refreshed coverage need reassessment. | Use the remaining corrective pass for a supported issue within scope. Proceed to the full review after corrective work. |
-| 3. Final full review | All initial assignments and any newly affected scope review the delivered change with corrections applied | Reuse current test and coverage data when inputs match. Return any required issue that remains. |
-
-When no reviewer needs to reassess a repair or inspect updated coverage and
-assertions, round 2 can assess the rerun checks alone. Challenge findings and
-reported failures independently in each round. A failed check or missing
-required evidence leaves readiness unverified.
-
-### What review-code includes
+## What review-code includes
 
 [TA-WF-Step-review-code](TA-WF-Step-review-code/SKILL.md) coordinates independent
-assessments chosen from the actual change:
+assessments chosen from the actual change.
 
 ```mermaid
 flowchart TD
     Review["TA-WF-Step-review-code"] --> Behavior["TA-WF-Step-review-behavior"]
     Review --> Architecture["TA-WF-Step-review-architecture"]
-    Review --> Tests["TA-WF-Step-review-tests: separate reviewer instance"]
+    Review --> Tests["TA-WF-Step-review-tests<br/>Scenarios, assertions and actual test evidence"]
     Review --> Docs["TA-WF-Step-review-docs"]
 ```
 
@@ -236,16 +226,18 @@ flowchart TD
 | --- | --- |
 | [review-behavior](TA-WF-Step-review-behavior/SKILL.md) | Behavior, specification compliance and affected interactions; selected stage-wide review includes unchanged affected code and the full static semantic check |
 | [review-architecture](TA-WF-Step-review-architecture/SKILL.md) | Architecture, authoritative definitions, ownership and complete internal migrations |
-| [review-tests](TA-WF-Step-review-tests/SKILL.md) | Assertions, meaningful missing scenarios, supplied coverage, verification gates and evidence freshness; code/test changes receive a separate reviewer instance |
+| [review-tests](TA-WF-Step-review-tests/SKILL.md) | Scenarios, fixtures, assertions, test outcomes, gates and evidence freshness. Code/test changes receive a separate reviewer instance. |
 | [review-docs](TA-WF-Step-review-docs/SKILL.md) | Affected Design documents, requirements, instruction ownership and retained knowledge, including the full Design link/metadata audit |
 
-The diagram shows the available assignments. Select the applicable ones and
-keep the narrower selection in round 2. Reviewers report findings without
-making repairs. An independent assessment of their claims informs the choice
-of repairs. See [challenge-findings](TA-WF-Step-challenge-findings/SKILL.md).
-The test runner collects coverage, the tests reviewer assesses it and the
-implementer writes the selected tests. Deciding which tests to add takes
-evidence beyond the coverage percentage.
+Select assignments affected by the delivery. After either master repair,
+refresh affected tests, gates and reviews and keep evidence whose inputs still
+apply. Reopen tests review when a repair affects what a test protects. Checks
+alone suffice when all independent assessments still apply. The verdict starts
+no further round. [Verify Master](TA-WF-Main-verify-master/SKILL.md)
+
+The test runner collects implementation coverage and the implementer checks it
+against required behavior and assertions. The master tests reviewer uses source,
+ordinary outcomes and gates.
 
 ## Other selected operations
 

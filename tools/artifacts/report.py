@@ -162,7 +162,7 @@ def main() -> int:
     print("\nOptional cleanup commands, from the repository root with builds/tests stopped:")
     print("  cargo clean --target-dir target --dry-run")
     print("  cargo clean --target-dir target")
-    print("  cargo clean --target-dir target/llvm-cov-target  # Coverage cache only")
+    print("  cargo clean --target-dir .agent/tmp/coverage-target  # Coverage build cache")
     print("For .agent/tmp, select completed-task directories after reviewing their contents.")
     print("Cleanup requires a separate user decision; this report never deletes files.")
     return int(any(usage.errors or usage.skipped for usage in totals))

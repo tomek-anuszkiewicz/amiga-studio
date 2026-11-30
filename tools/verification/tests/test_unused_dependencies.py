@@ -1,4 +1,4 @@
-"""Cargo manifest diagnostics through the manual and coverage entry points."""
+"""Cargo manifest diagnostics through manual and Nextest entry points."""
 
 import contextlib
 import io
@@ -21,7 +21,7 @@ import commands
 import execution
 import unused_dependencies
 from case_report import CONTEXT
-from coverage_windows import SCRIPT as WINDOWS_COVERAGE
+from cli import parse_args
 
 
 WARNINGS = (
@@ -43,6 +43,7 @@ WARNINGS = (
 FINDING = "[FAIL] Unused dependency "
 VERIFY_DEPENDENCIES = ["check", "unused", "dependencies"]
 VERIFY_COVERAGE = ["test", "coverage", "workspace"]
+COVERAGE_LAUNCHER = "tools/verification/coverage_run.py"
 
 
 def findings(output):
@@ -53,9 +54,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
     def test_coverage_keeps_both_manifest_findings_at_every_display_level(self):
         command, = (command for name, command, _ in commands.select_coverage_commands()
                     if name == "All ordinary crate tests")
-        expected_launcher = ([sys.executable, WINDOWS_COVERAGE, "test"] if sys.platform == "win32"
-                             else ["cargo", "llvm-cov", "nextest"])
-        self.assertEqual(command[:3], expected_launcher)
+        self.assertEqual(command[:3], [sys.executable, COVERAGE_LAUNCHER, "test"])
         self.assertEqual(command[command.index("--workspace") + 1:][:2], ["--exclude", "test_runner"])
         expected = ["`bitflags` at crates/cpu/Cargo.toml:15",
                     "`serde_json` at crates/physical_memory/Cargo.toml:14"]
@@ -85,12 +84,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
                         code, detail, _ = execution.execute_command(command, overrides,
                                                                     log_level=level, log_dir=root)
                     launch.assert_called_once()
-                    dispatched = launch.call_args.args[0]
-                    if archived and sys.platform != "win32":
-                        self.assertEqual(Path(dispatched[1]).name, "run_rust_tests.py")
-                        self.assertEqual(dispatched[3:], command)
-                    else:
-                        self.assertEqual(dispatched, command)
+                    self.assertEqual(launch.call_args.args[0], command)
                     self.assertEqual(code, 1)
                     self.assertEqual(findings(output.getvalue()), expected)
                     self.assertIn("command exited with code 0", detail)
@@ -99,6 +93,49 @@ class RecordedDiagnosticsTests(unittest.TestCase):
                     self.assertIn(full_output, log.read_text(encoding="utf-8"))
                     if level == "error":
                         self.assertNotIn("warning: unused dependency", output.getvalue())
+
+    def test_ordinary_nextest_rejects_only_selected_manifest_build_diagnostics(self):
+        _, args = parse_args(["commit", "--no-coverage"])
+        command, = (command for phase, groups in commands.select_phases(args) if phase == "Rust tests"
+                    for _, command, _ in groups)
+        diagnostic = "warning: unused dependency `bitflags`\n  --> crates/cpu/Cargo.toml:15:1\n"
+        excluded = "warning: unused dependency `test_fixture`\n  --> crates/test_runner/Cargo.toml:8:1\n"
+        started = "    Starting 1 test across 1 binary\n"
+        completed = "     Summary [0.020s] 1 test run: 1 passed, 0 skipped\n"
+        expected_finding = "`bitflags` at crates/cpu/Cargo.toml:15"
+        scenarios = (
+            ("build", diagnostic + started + completed, [expected_finding]),
+            ("test", started + diagnostic + completed, []),
+            ("excluded build", excluded + started + completed, []),
+        )
+        for scenario, native_output, expected in scenarios:
+            for archived in (False, True):
+                with self.subTest(scenario=scenario, archived=archived), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    packages = [{"name": name, "manifest_path": str(root / "crates" / name / "Cargo.toml")}
+                                for name in ("cpu", "test_runner")]
+                    process = MagicMock()
+                    process.__enter__.return_value = process
+                    process.stdout = native_output.splitlines(keepends=True)
+                    process.wait.return_value = 0
+                    overrides = {CONTEXT["parent_invocation_id"]: "fixture" if archived else ""}
+                    with (patch.object(execution, "REPO_ROOT", root),
+                          patch.object(unused_dependencies, "workspace_packages", return_value=(packages, {})),
+                          patch.object(execution.subprocess, "Popen", return_value=process) as launch,
+                          contextlib.redirect_stdout(io.StringIO()) as output):
+                        code, detail, _ = execution.execute_command(command, overrides, log_dir=root)
+                    launch.assert_called_once()
+                    dispatched = launch.call_args.args[0]
+                    if archived:
+                        self.assertEqual(Path(dispatched[1]).name, "run_rust_tests.py")
+                        self.assertEqual(dispatched[3:], command)
+                    else:
+                        self.assertEqual(dispatched, command)
+                    self.assertEqual(code, int(bool(expected)))
+                    self.assertIn("command exited with code 0", detail)
+                    self.assertEqual(findings(output.getvalue()), expected)
+                    log, = root.glob("*.log")
+                    self.assertIn(native_output, log.read_text(encoding="utf-8"))
 
 
 class OfflineCargoTests(unittest.TestCase):
@@ -112,8 +149,9 @@ class OfflineCargoTests(unittest.TestCase):
                         CARGO_TARGET_DIR=str(self.root / "target"), PYTHONIOENCODING="utf-8")
         tools = self.root / "tools/verification"
         tools.mkdir(parents=True)
-        for name in ("case_report", "cli", "commands", "coverage_report", "coverage_windows", "execution",
-                     "repository", "run_rust_tests", "timing_report", "unused_dependencies", "verify"):
+        for name in ("case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
+                     "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
+                     "timing_report", "unused_dependencies", "verify"):
             shutil.copyfile(TOOLS / f"{name}.py", tools / f"{name}.py")
         self.write(".config/nextest.toml", '[profile.default]\nsuccess-output = "immediate"\n')
 
@@ -143,8 +181,8 @@ class OfflineCargoTests(unittest.TestCase):
                              "--log-level", "error", "--results-dir", str(directory), env=child_env)
         self.assertEqual(process.returncode, expected_code, process.stdout + process.stderr)
         logs = [path.read_text(encoding="utf-8") for path in (directory / "verify").glob("*.log")]
-        build, = (log for log in logs if log.startswith(("Command: cargo check ", "Command: cargo llvm-cov nextest "))
-                  or f" {WINDOWS_COVERAGE} test " in log.partition("\n")[0])
+        build, = (log for log in logs if log.startswith("Command: cargo check ")
+                  or f" {COVERAGE_LAUNCHER} test " in log.partition("\n")[0])
         return process.stdout, build
 
     def ledger(self):
@@ -205,7 +243,8 @@ fn reads_test_helper_once() {
                 self.assertIn("command exited with code 101", output)
                 self.assertEqual(self.ledger(), ["entered"] * 2)
         outcomes = [event["exit_code"] for event in self.report_events()
-                    if event["event"] == "command_finished" and "--no-report" in event["command"]]
+                    if event["event"] == "command_finished"
+                    and event["command"][1:3] == [COVERAGE_LAUNCHER, "test"]]
         self.assertCountEqual(outcomes, [1, 101])
 
     def report_events(self):

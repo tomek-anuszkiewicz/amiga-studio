@@ -1,9 +1,10 @@
-"""Scope LLVM coverage and report unexecuted source locations for test review."""
+"""Scope LLVM coverage and report unexecuted source locations for the implementer."""
 
 import argparse
 import json
 from pathlib import Path
 import sys
+from coverage_run import RAW_REPORT, SCOPE
 from repository import workspace_packages
 
 
@@ -49,6 +50,7 @@ def render_gaps(document, root):
     lines = ["# Ordinary Rust coverage gaps", "",
              "Test packages: " + ", ".join(scope["test_packages"]), "",
              "Scope: " + ("all ordinary workspace packages" if scope["full_workspace"] else "selected packages only") + ".",
+             f"Build target: `{scope['target_triple']}`. Cargo target directory: `{scope['build_target']}`.",
              "Current build target and instrumented code only; test_runner, doctests and branch coverage are not measured.",
              "Use only with a successful verifier run whose source and index remained unchanged.",
              "Review assertions as well as execution. Missing instrumentation is not proof of coverage.", "",
@@ -96,27 +98,28 @@ def render_gaps(document, root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prepare", action="store_true", help="Remove the previous report before a fresh run")
+    parser.add_argument("--run-dir", type=Path, required=True, help="Directory of the current coverage run")
     parser.add_argument("--package", action="append", help="Package whose ordinary tests ran; repeat for each package")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[2]
-    directory = root / ".agent/tmp/coverage"
+    directory = args.run_dir.resolve()
     detailed = directory / "coverage.json"
     report = directory / "summary.json"
     gaps = directory / "gaps.md"
-    if args.prepare:
-        directory.mkdir(parents=True, exist_ok=True)
-        for artifact in (detailed, report, gaps):
-            artifact.unlink(missing_ok=True)
-        return 0
     try:
-        document = json.loads(detailed.read_text(encoding="utf-8"))
+        document = json.loads((directory / RAW_REPORT).read_text(encoding="utf-8"))
+        scope = json.loads((directory / SCOPE).read_text(encoding="utf-8"))
         _, roots = workspace_packages(root)
         names = set(roots.values()) - {"test_runner"}
         if args.package:
             if set(args.package) - names:
                 raise ValueError("Coverage selection contains unknown ordinary packages")
             names = set(args.package)
+        if scope["test_packages"] != sorted(names) or scope["full_workspace"] is not (not args.package):
+            raise ValueError("Coverage run metadata does not match the requested test packages")
+        if not Path(scope["build_target"]).is_absolute() or not all(
+                isinstance(scope[key], str) and scope[key].strip() for key in ("target_triple", "source_files")):
+            raise ValueError("Coverage run metadata must identify the target triple, Cargo target directory and source scope")
         removed = scope_report(document, [path for path, name in roots.items() if name in names])
         data = document["data"]
         metrics = []
@@ -129,8 +132,6 @@ def main(argv=None):
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         print(f"[ERROR] Ordinary crate coverage report unavailable: {error}")
         return 1
-    scope = {"test_packages": sorted(names), "full_workspace": not args.package,
-             "source_files": "current files in selected ordinary packages"}
     document["verification_scope"] = scope
     try:
         gap_text = render_gaps(document, root)
@@ -138,9 +139,10 @@ def main(argv=None):
             {"totals": entry["totals"], "files": [
                 {"filename": item["filename"], "summary": item["summary"]} for item in entry["files"]]}
             for entry in data]}
-        detailed.write_text(json.dumps(document) + "\n", encoding="utf-8")
-        report.write_text(json.dumps(summary) + "\n", encoding="utf-8")
-        gaps.write_text(gap_text, encoding="utf-8")
+        artifacts = ((detailed, json.dumps(document) + "\n"), (report, json.dumps(summary) + "\n"), (gaps, gap_text))
+        for path, content in artifacts:
+            with path.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(content)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         print(f"[ERROR] Cannot write coverage reports: {error}")
         return 1
@@ -148,10 +150,15 @@ def main(argv=None):
     if removed:
         print(f"[INFO] Excluded {removed} retired or out-of-scope source files from cached coverage objects.")
     print(f"[INFO] Ordinary crate coverage: {'; '.join(metrics)}")
-    print("[INFO] Report: .agent/tmp/coverage/summary.json (no percentage threshold)")
-    print("[INFO] Coverage review: .agent/tmp/coverage/gaps.md; details: .agent/tmp/coverage/coverage.json")
+    print(f"[INFO] Coverage reports complete: {directory}")
+    print(f"[INFO] Report: {report} (no percentage threshold)")
+    print(f"[INFO] Coverage gaps: {gaps}")
+    print(f"[INFO] Coverage details: {detailed}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

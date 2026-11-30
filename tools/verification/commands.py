@@ -1,7 +1,7 @@
 """Authoritative completion profiles and diagnostic command selection."""
 import sys
 from pathlib import Path
-from coverage_windows import IGNORE_FILENAME, NEXTEST_RUN, SCRIPT as WINDOWS_COVERAGE
+from coverage_run import NEXTEST_RUN, SCRIPT as COVERAGE_LAUNCHER
 from repository import REPO_ROOT, workspace_packages
 
 
@@ -9,6 +9,7 @@ CAPTURE_CONTRACTS = "Workflow capture contracts"
 PUBLIC_PROBE = "tools/verification/unused_public.py"
 FPS_WORKER = "--_mixed-scene-fps"
 DESKTOP_APPLICATIONS = "Windows desktop applications"
+ORDINARY_WORKSPACE_ARGS = ("--workspace", "--exclude", "test_runner")
 
 
 def singlestep_command(profile="verification", case=None, exact=False):
@@ -41,22 +42,12 @@ def milestone_desktop_commands():
 
 def select_coverage_commands(package=None):
     """Measure ordinary workspace tests or all ordinary tests of one package."""
-    package_args = ["-p", package] if package is not None else []
-    test_args = package_args or ["--workspace", "--exclude", "test_runner"]
+    test_args = ["-p", package] if package is not None else ORDINARY_WORKSPACE_ARGS
     report_scope = ["--package", package] if package is not None else []
-    commands = [("Prepare coverage report", [sys.executable, "tools/verification/coverage_report.py", "--prepare"], {})]
-    if sys.platform == "win32":
-        test = [sys.executable, WINDOWS_COVERAGE, "test", *test_args]
-        export = [sys.executable, WINDOWS_COVERAGE, "export"]
-    else:
-        commands.append(("Reset coverage counters", ["cargo", "llvm-cov", "clean", "--profraw-only"], {}))
-        test = ["cargo", "llvm-cov", "nextest", "--no-report", "--no-fail-fast", *test_args, *NEXTEST_RUN]
-        export = ["cargo", "llvm-cov", "report", "--json", *package_args,
-                  "--ignore-filename-regex", IGNORE_FILENAME,
-                  "--output-path", ".agent/tmp/coverage/coverage.json"]
-    return commands + [
-        ("Ordinary crate tests" if package is not None else "All ordinary crate tests", test, {}),
-        ("Export ordinary crate coverage", export, {}),
+    return [
+        ("Ordinary crate tests" if package is not None else "All ordinary crate tests",
+         [sys.executable, COVERAGE_LAUNCHER, "test", *test_args], {}),
+        ("Export ordinary crate coverage", [sys.executable, COVERAGE_LAUNCHER, "export"], {}),
         ("Ordinary crate coverage summary", [sys.executable, "tools/verification/coverage_report.py",
                                              *report_scope], {}),
     ]
@@ -402,10 +393,15 @@ def select_phases(args, changes=(), *, results_dir=None):
             raise ValueError("No standard harness test targets in crates/test_runner/tests")
         quality = select_quality_commands()
         build_checks = {"Clippy Invariants", "WebAssembly build"}
+        if args.no_coverage:
+            tests = ["cargo", "nextest", "run", "--no-fail-fast", *ORDINARY_WORKSPACE_ARGS, *NEXTEST_RUN]
+            rust_phase = ("Rust tests", [("All ordinary crate tests", tests, {})])
+        else:
+            rust_phase = ("Coverage", select_coverage_commands())
         return [
             ("Preflight", [item for item in quality if item[0] not in build_checks]),
             ("Build checks", [item for item in quality if item[0] in build_checks]),
-            ("Coverage", select_coverage_commands()),
+            rust_phase,
             ("Verification", [*harness, *python_commands(profile="commit")]),
             fps_group(results_dir, "engine"),
         ]

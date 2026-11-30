@@ -13,9 +13,9 @@ execution conditions.
 1. Confirm the selected scope and the availability of required tools and
    fixtures. Read the coverage command contract in the
    [verifier reference](../../../tools/verification/README.md).
-   Ordinary tests exclude `test_runner`. Implement Task uses coverage only
-   as part of its selected test command. Verify Master normally obtains its
-   evidence from the instrumented tests it already runs.
+   The ordinary coverage population excludes `test_runner`. Implement Task
+   uses a whole-package or workspace coverage command for both test outcomes
+   and measurement. Verify Master uses ordinary test commands.
    Collect a separate measurement only for the selected request or preparation scope. Wait
    until the implementation is stable unless the user expressly requests an
    earlier measurement or there is a diagnostic reason for one. Keep the
@@ -24,10 +24,22 @@ execution conditions.
    `python tools/verification/verify.py test coverage crate <name>` or the
    already selected `test coverage workspace` scope. Both choices use the same
    measurement operation. Audit and repair require separate selection.
-3. Keep execution evidence, exported data and the summary together. Report the
-   command, exit status, candidate and build identity, reports, measured suites,
-   covered scope, exclusions and limits of the observations. Attribute retained
-   results to the original run and explain why they still apply.
+3. Return the run evidence below.
+
+## Return the run evidence
+
+Give the caller the exact command and exit status, checkout and candidate,
+material working inputs, measured packages and suites, build target and
+separate test and export outcomes. Point to the run directory and its
+`coverage.json`, `summary.json` and `gaps.md` when complete. Identify partial
+outputs and their failure or interruption, exclusions and limits. Attribute
+retained results to the original run and explain why they still apply.
+
+In Implement Task, pass this evidence to the implementer for assessment of
+changed behavior and assertions. The implementer opens that run's reports
+directly, including when another package has run since. When only a shared
+report location is available, preserve the needed files together or complete
+the assessment before that location is reused.
 
 Stop after measurement. Do not add tests, interpret uncovered code as an automatic
 repair assignment, broaden the scope or launch a test audit.

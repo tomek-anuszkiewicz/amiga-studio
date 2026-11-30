@@ -68,6 +68,13 @@ because a justified dictionary entry was added.
 Recheck selected findings against the actual correction and its affected callers.
 Use applicable existing test results and say what they cover and where their
 evidence stops. A source edit or report label alone cannot establish success.
+In Verify Master, compare with the last applicable review and account for
+changed interactions and test protection, including assertions in unchanged
+tests. Record the scope and original inputs of retained evidence, material
+differences and why the evidence still applies. Recover the missing scope or
+select a wider reassessment if earlier review boundaries cannot be established.
+The [master procedure](../skills/TA-WF-Main-verify-master/SKILL.md#review-challenge-and-repair)
+applies this to either corrective pass.
 Identify parts of the scope you did not inspect and any remaining uncertainty. No report hashes, reservations, candidate seals, round
 manifests or human-checkpoint tokens are required.
 

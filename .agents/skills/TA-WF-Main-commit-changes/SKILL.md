@@ -8,9 +8,10 @@ description: Group and commit selected changes, then integrate the task branch i
 Apply the [result contract](../../references/workflow-contract.md),
 [commit preparation criteria](references/commit-preparation.md) and shared
 [Git procedure](../TA-WF-Main-close-task/references/local-integration.md#authorization-and-preparation).
-Inputs: selected task checkout/branch, primary checkout, delivered scope, plan when available and
-available check results. Selecting this stage authorizes its scoped staging,
-commits and local merge. It does not authorize a push or cleanup.
+Use the selected task checkout and branch, primary checkout, delivered scope,
+any plan and available implementation test and coverage results, assessment
+and gaps. Selecting this stage authorizes scoped staging, commits and local
+integration. A push or cleanup requires separate authorization.
 
 1. Inspect the selected changes and existing commits. Group unfinished work
    into one or more commits with a clear purpose. Keep a behavior change with
@@ -40,7 +41,10 @@ commits and local merge. It does not authorize a push or cleanup.
 4. Record the actual resulting master SHA and integration outcome in the
    primary plan after a direct commit, fast-forward or merge. If integration
    fails, record the failure and keep integration pending. Return the commits
-   created, scope included, check results and remaining work.
+   created, scope included, applicable implementation test and coverage results,
+   evidence locations and remaining gaps. Identify which inputs those results
+   describe. The resulting master SHA is the candidate for a separately
+   selected Verify Master.
    For selected final-review corrections directly on `master`, commit just
    those corrections there and skip the merge.
    Report passing tests on master only when there is test evidence for that claim.

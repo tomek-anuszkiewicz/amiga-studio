@@ -15,9 +15,12 @@ directory if requested.
 
 1. Confirm that the required local tools and fixtures are available. Avoid
    concurrent writes to shared build and coverage outputs.
-2. Run `python tools/verification/verify.py commit`, adding `--results-dir <path>`
-   when requested. On each invocation, the profile runs the existing checks,
-   Rust tests, coverage measurements and tool tests it selects.
+2. Run `python tools/verification/verify.py commit --no-coverage` for a full
+   Verify Master round. For a standalone coverage-enabled profile, run
+   `python tools/verification/verify.py commit`. Add `--results-dir <path>` when
+   requested. Both forms select the same checks and test population. The
+   Verify Master form executes the Rust tests in the ordinary build and
+   performs no delivery coverage measurement.
 3. Report actual commands, outcomes, output paths, failures and unrun work. A
    profile result does not authorize a commit, review, merge or cleanup.
 

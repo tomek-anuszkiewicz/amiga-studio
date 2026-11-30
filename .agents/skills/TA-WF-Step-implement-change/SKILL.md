@@ -92,14 +92,23 @@ authored text or other verification configuration keep their normal requirements
    against authorized scope.
    In [Implement Task](../TA-WF-Main-implement-task/SKILL.md), return the
    changed files and diff inspection to the main session for the designated
-   runner. For a test-driven repair, format the edits as applicable, inspect
-   the diff and return the change for the failed and affected tests. Use the
-   agreed scenarios and actual failures to guide work.
+   runner. Assess the returned test outcomes and, when measured, the named
+   coverage run under the
+   [coverage criteria](../../references/testing-criteria.md#coverage-and-adequacy-assessment).
+   Identify existing protection, affected assertions, meaningful gaps and any
+   measurement limits. Report test and export outcomes separately.
+   For an assigned test or coverage-guided repair, make the scoped change,
+   format Rust edits and inspect the diff. The runner repeats the failed and
+   affected selection. Assess the assertions and any final report on those inputs.
    Standalone build and quality gates, including `check web`, belong to
    standalone work and master repairs.
    In standalone work and master repairs, use the assigned focused checks.
    Repeat checks for changed inputs, failures or unresolved concerns. Use
    `verify.py test python` for affected Python contracts and shared inputs.
+   For master repairs select ordinary tests and due gates. Use
+   `commit --no-coverage` when the full profile is due. Coordinate the checks
+   with the main session so verification evidence applies after the round's
+   English operation and scoped commits.
    Explicit directory selection serves diagnostics. For GUI, workspace-manifest
    or browser-pipeline changes, include `python tools/verification/verify.py check web`.
    Coordinate with any designated runner to keep the candidate stable, avoid

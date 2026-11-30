@@ -28,12 +28,26 @@ tracked_paths:
 ## Completion entry point
 
 The engineer can run focused checks or select the `commit` or `milestone` profile.
-The commit profile runs preflight quality checks, Clippy and the production
-browser build, ordinary workspace tests with coverage, and the standard harness
-in that order. It then runs Artifact report contracts, Verification CLI
-contracts and Workflow capture contracts once each in that order. It ends with
+Both forms of the commit profile run preflight quality checks, Clippy, the
+production browser build, ordinary workspace Rust tests and the standard harness
+in that order. They then run Artifact report contracts, Verification CLI
+contracts and Workflow capture contracts once each in that order. They end with
 the two uncapped Mixed Scene engine FPS cases. The browser case runs without a
 visible window. An empty standard harness fails commit selection.
+
+Bare `python tools/verification/verify.py commit` runs all ordinary workspace
+Rust tests under coverage, including integration tests, and excludes the separate
+`test_runner` package. `test coverage workspace` measures the same Rust
+selection. `test coverage crate NAME` measures one whole ordinary package and
+rejects suite, case and exact filters. `commit --no-coverage` runs the same
+ordinary Rust population once through `cargo nextest run --no-fail-fast
+--workspace --exclude test_runner` with the existing configuration, default
+profile and zero retries. It fails if the selection is empty, keeps the
+selected-manifest dependency diagnostics during compilation and performs no
+coverage setup, counter processing or export.
+This option applies only to `commit`. Verify Master uses it when the full
+profile is due. A further reduction in execution or measurement requires
+explicit approval and an update to this specification.
 
 The ordinary workspace tests include the desktop Kickstart catalog case. It
 checks the displayed recognition and support labels and the bytes loaded at
@@ -61,8 +75,8 @@ The engineer can also request the full vectors for diagnosis or run benchmarks a
 measurements. Commit, publication and plan closure each require authorization.
 The engineer can select closure and publication together.
 The whole-machine capture comparator is unavailable to either profile.
-Select language scans separately through
-`python tools/verification/verify.py check english`.
+Verify Master includes a full English operation. Select a standalone scan
+through `python tools/verification/verify.py check english`.
 
 Each profile uses the same command selection across Git states, including clean
 checkouts. A missing Python suite directory fails selection for its owning
@@ -76,12 +90,21 @@ changes, new nonignored files and both paths of a rename.
 [Verification reference](../../../../tools/verification/README.md#completion-verification),
 [input-selection contract](../../../../tools/verification/README.md#selection-from-changed-inputs)
 
-- The verifier runs the selected ordinary crate tests once under coverage.
-  Reports identify the packages, current source and build target. Execution
-  coverage shows which code the run reached, with no percentage gate. It
-  cannot establish whether assertions are meaningful, whether all platforms
-  or branches are covered, or whether behavior matches hardware. The coverage
-  criteria govern review of gaps, and the verification reference defines
+- During implementation, the verifier runs the selected whole ordinary
+  packages once under coverage to produce both test results and execution
+  evidence. Each measurement has a separate report directory and identifies the
+  packages, current source and build target. The tests reuse one instrumented
+  Cargo build per checkout. Coverage associates counters with their producing
+  programs and uses each program's own counters and mappings for its LLVM
+  export. The final report combines source-level results from those exports,
+  counts each execution once and retains uncovered regions and source columns.
+  The implementer uses the report
+  with the changed code and test assertions to assess which required behavior
+  the tests protect. Execution counts show which code the run reached. The
+  expected result and assertions show which wrong behavior the test would catch.
+  Coverage has no percentage gate. Verify Master uses ordinary tests and
+  independent review of scenarios and assertions. The coverage criteria govern
+  implementation assessment, and the verification reference defines the
   diagnostic measurements and artifacts.
   [Coverage criteria](../../../../.agents/references/testing-criteria.md#coverage-and-adequacy-assessment),
   [coverage reference](../../../../tools/verification/README.md#coverage-guided-testing)
@@ -104,11 +127,12 @@ changes, new nonignored files and both paths of a rename.
   gates remain required by the commit profile. Source discovery for quality checks
   includes production and test JavaScript callers. The production Wasm build
   retains its Nightly shared-memory configuration and lint-warning failure policy.
-- The caller isolates shared build and coverage outputs because the verifier
-  has no entry-point batch lock or saved-evidence protocol. After an
-  interruption, the caller confirms that earlier processes have ended before
-  reusing the outputs. The operation uses no lifecycle or Git hooks. The
-  execution reference defines scheduling and failure handling.
+- The verifier keeps per-run coverage inputs and reports together and reuses a
+  separate instrumented build target. The caller isolates shared writable
+  build outputs across concurrent runs. After an interruption, the caller
+  confirms that earlier processes have ended before reusing the build target.
+  The operation uses no lifecycle or Git hooks. The execution reference
+  defines scheduling and failure handling.
   [Execution reference](../../../../tools/verification/README.md#bounded-parallel-execution)
 
 When selected, behavior review checks specification compliance within its
@@ -173,10 +197,13 @@ complete. Keep unfinished requirements when removing completed roadmap work.
 If the engineer selects a stage-wide assessment, review interactions throughout
 the stage. Checking only changed files cannot establish that wider coverage.
 
-Choose review lanes for the delivered change. Run final tests and independent
-review on local master, including verification of corrective commits. Record
-the exact master commit the evidence covers in the task plan. Failed or
-incomplete required evidence blocks closure. Selected closure preserves the
+Choose review lanes for the delivered change. Start applicable independent
+source reviews as inputs become available on local master. Reconcile them with
+ordinary test and gate outcomes. After either corrective pass, refresh affected
+checks and review and account for retained evidence. Record the exact master
+commit the evidence covers in the task plan when required results and finding
+dispositions apply to the whole candidate. Failed or incomplete required
+evidence blocks closure. Selected closure preserves the
 results and plan, removes eligible task resources and refreshes the project
 Graphify structure on final local master. When publication is selected too,
 closure confirms the remote outcome for the verified commit before cleanup.

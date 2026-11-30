@@ -125,14 +125,15 @@ Start with a specific behavior. Reproduce it and identify the component that own
 it. The testing overview explains the available evidence and its limits.
 [Testing overview](testing.md)
 
-Run this command for ordinary completion verification.
+Run this command for the ordinary test profile used in Verify Master.
 
 ```powershell
-python tools/verification/verify.py commit
+python tools/verification/verify.py commit --no-coverage
 ```
 
-The command checks the working tree and reports results. Commit creation is a
-separate action. For the procedure and focused test commands, see
+The command checks the working tree and reports results. Bare `commit` includes
+coverage for the same Rust test population. Commit creation is a separate
+action. For the procedure and focused test commands, see
 [tools/verification/README.md](../tools/verification/README.md).
 
 If you work through an agent, see how to frame the task, review the result and

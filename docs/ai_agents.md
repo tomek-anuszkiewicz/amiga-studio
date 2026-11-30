@@ -13,7 +13,7 @@ scope, authorization, preservation and reporting.
 | --- | --- |
 | Who plans, implements, reviews or runs checks? How are models selected? | [Agent roles](../.codex/agents/README.md) |
 | How does a task move from initialization to closure? Which skills does each main operation use? | [Task workflow and skills](../.agents/skills/README.md) |
-| How do the three review rounds and corrective passes work? | [Review and correction flow](../.agents/skills/README.md#three-review-rounds-and-up-to-two-corrective-passes) |
+| How do reviews and corrective passes work on master? | [Review and correction flow](../.agents/skills/README.md#verify-master) |
 | What should an operation report? | [Skill result contract](../.agents/references/workflow-contract.md) |
 | How do I run tests, quality checks or coverage? | [Verification commands](../tools/verification/README.md) |
 | How do I investigate CPU verification failures? | [CPU diagnostic guidance](../.agents/references/cpu-diagnostics.md) |
