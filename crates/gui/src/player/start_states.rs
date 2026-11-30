@@ -1,6 +1,6 @@
 //! Named start-state actions in the native player.
 
-use crate::game_library::{GameManifest, LibraryGame};
+use crate::game_library::{add_start_state, GameManifest, LibraryGame};
 use crate::start_state_storage::{self, StartStateTarget};
 use crate::EmulatorApp;
 use std::path::{Path, PathBuf};
@@ -36,8 +36,8 @@ enum NameAction {
 #[derive(Debug)]
 pub struct PendingDeletion {
     target: StartStateTarget,
-    pub(crate) label: String,
-    pub(crate) deadline: Instant,
+    label: String,
+    deadline: Instant,
 }
 
 enum StateAction {
@@ -118,7 +118,7 @@ impl EmulatorApp {
                     quicksave,
                 } => (
                     directory,
-                    start_state_storage::promote(directory, game_id, source, *quicksave, name),
+                    add_start_state(directory, game_id, source, *quicksave, name),
                 ),
                 NameAction::Rename(target) => (&target.directory, target.rename(name)),
             };
@@ -198,10 +198,11 @@ impl EmulatorApp {
                 });
             }
             Some(StateAction::Delete(id, name)) => {
+                let deadline = self.start_state_deletion_time() + UNDO_PERIOD;
                 self.player.start_state_deletions.push(PendingDeletion {
                     target: StartStateTarget::new(game, id),
                     label: format!("{} / {name}", game.manifest.title),
-                    deadline: Instant::now() + UNDO_PERIOD,
+                    deadline,
                 });
                 ui.ctx().request_repaint();
             }
@@ -254,13 +255,13 @@ impl EmulatorApp {
         })
     }
 
-    pub(crate) fn render_start_state_undo(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn render_start_state_undo(&mut self, ui: &mut egui::Ui, panel_id: &str) {
         if self.player.start_state_deletions.is_empty() {
             return;
         }
-        let now = Instant::now();
+        let now = self.start_state_deletion_time();
         let mut undo = None;
-        egui::Panel::top("start-state-undo").show(ui, |ui| {
+        egui::Panel::top(panel_id).show(ui, |ui| {
             for (index, pending) in self.player.start_state_deletions.iter().enumerate() {
                 let remaining = pending.deadline.saturating_duration_since(now);
                 ui.horizontal_wrapped(|ui| {
@@ -286,7 +287,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn finish_start_state_deletions(&mut self, closing: bool) -> bool {
-        let now = Instant::now();
+        let now = self.start_state_deletion_time();
         if !closing
             && self
                 .player

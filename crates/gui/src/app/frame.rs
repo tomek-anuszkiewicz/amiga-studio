@@ -45,7 +45,7 @@ impl EmulatorApp {
     fn update_player_screen(&mut self, ui: &mut egui::Ui, first_pass: bool) {
         let ctx = ui.ctx().clone();
         #[cfg(not(target_arch = "wasm32"))]
-        self.render_start_state_undo(ui);
+        self.render_start_state_undo(ui, "start-state-undo");
         crate::layout::file_dialogs::limit_dialog_focus(self, &ctx);
         if first_pass {
             self.handle_keyboard_input(&ctx);

@@ -15,6 +15,7 @@ use save_state::{launch, ManualProgress, MediaSources, SaveAssociation, SaveStat
 mod disks;
 mod views;
 use disks::PlayerDisks;
+pub use disks::{select_manual_disks, DiskChoice};
 use std::time::Duration;
 
 #[derive(Debug)]

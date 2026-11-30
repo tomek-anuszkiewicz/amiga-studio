@@ -3,9 +3,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::{Duration, Instant};
-
 const ERROR_DIALOG: &str = "studio-file-error-dialog";
 
 pub(super) fn limit_error_focus(app: &EmulatorApp, ctx: &egui::Context) {
@@ -62,7 +59,7 @@ pub(super) fn render_native_dialogs(app: &mut EmulatorApp, ctx: &egui::Context) 
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn render_undo(app: &mut EmulatorApp, ui: &mut egui::Ui) {
-    app.render_studio_start_state_undo(ui);
+    app.render_start_state_undo(ui, "studio-start-state-undo");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -199,37 +196,6 @@ impl EmulatorApp {
             self.player.missing_configuration = None;
         } else if save {
             self.repair_game_configuration();
-        }
-    }
-
-    fn render_studio_start_state_undo(&mut self, ui: &mut egui::Ui) {
-        if self.player.start_state_deletions.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        let mut undo = None;
-        egui::Panel::top("studio-start-state-undo").show(ui, |ui| {
-            for (index, pending) in self.player.start_state_deletions.iter().enumerate() {
-                let remaining = pending.deadline.saturating_duration_since(now);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(format!(
-                        "Deleting {} in {} s",
-                        pending.label,
-                        remaining.as_millis().div_ceil(1000)
-                    ));
-                    if ui
-                        .add_enabled(!remaining.is_zero(), egui::Button::new("Undo"))
-                        .clicked()
-                    {
-                        undo = Some(index);
-                    }
-                });
-                ui.ctx()
-                    .request_repaint_after(remaining.min(Duration::from_secs(1)));
-            }
-        });
-        if let Some(index) = undo {
-            self.player.start_state_deletions.remove(index);
         }
     }
 }

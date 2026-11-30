@@ -73,7 +73,8 @@ impl StartStateTarget {
     }
 }
 
-pub fn promote(
+/// Copies the selected save into the named start-state collection.
+pub fn add_start_state(
     directory: &Path,
     game_id: &str,
     source: &Path,

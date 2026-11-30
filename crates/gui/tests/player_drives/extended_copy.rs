@@ -1,4 +1,4 @@
-//! Three index-relative DMA copies through the native player's actual file bindings.
+//! Raw disk transfers through the player's disk bindings and the motherboard.
 
 use super::*;
 use config::custom_reg::{agnus, paula};
@@ -8,74 +8,158 @@ const BITS: usize = 101_312;
 const BYTES: usize = BITS / 8;
 const WORDS: u16 = (BITS / 16) as u16;
 const TABLE_END: usize = 12 + TRACKS * 12;
+const SYNC_WORD: usize = 64;
 const SYNC: u16 = 0x5224;
 const BUFFER: u16 = 0x4000;
 const FAST_CCK: usize = 7;
+const TURN_CCK: usize = config::VideoStandard::Pal.color_clock_hz() as usize / 5;
 
-fn fixture(destination: bool) -> Vec<u8> {
+fn extended_adf(surfaces: &[(usize, Vec<u8>)]) -> Vec<u8> {
     let mut disk = b"UAE-1ADF".to_vec();
     disk.extend([0, 0, 0, TRACKS as u8]);
-    for _ in 0..TRACKS {
+    for surface in 0..TRACKS {
+        let populated = surfaces.iter().any(|(index, _)| *index == surface);
         disk.extend([0, 0, 0, 1]);
-        disk.extend((BYTES as u32).to_be_bytes());
-        disk.extend((BITS as u32).to_be_bytes());
+        let allocation = if populated { BYTES } else { 0 };
+        let bits = if populated { BITS } else { 0 };
+        disk.extend((allocation as u32).to_be_bytes());
+        disk.extend((bits as u32).to_be_bytes());
     }
-    let legal = [0xaaaau16, 0x9254, 0xaa54, 0x92aa];
-    for track in 0..TRACKS {
-        disk.extend(SYNC.to_be_bytes());
-        // Distinct tracks with a single missing-clock sync at index.
-        let mut seed = 31 + (track as u32 + 1) * 293 + u32::from(destination) * 7559;
-        for _ in 1..WORDS {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            disk.extend(legal[(seed >> 30) as usize].to_be_bytes());
-        }
+    for (surface, (index, bytes)) in surfaces.iter().enumerate() {
+        assert_eq!(bytes.len(), BYTES, "DF image surface {index}");
+        assert!(surface == 0 || surfaces[surface - 1].0 < *index);
+        disk.extend(bytes);
     }
     disk
 }
 
-fn track(disk: &[u8], surface: usize) -> &[u8] {
-    let start = TABLE_END + surface * BYTES;
-    &disk[start..start + BYTES]
+fn source_track(seed: u32) -> Vec<u8> {
+    let legal = [0xaaaau16, 0x9254, 0xaa54, 0x92aa];
+    let mut seed = seed;
+    (0..usize::from(WORDS))
+        .flat_map(|word| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let value = match word {
+                SYNC_WORD => SYNC,
+                word if word == SYNC_WORD + 1 => 0x4aaa,
+                _ => legal[(seed >> 30) as usize],
+            };
+            value.to_be_bytes()
+        })
+        .collect()
 }
 
-fn immediate(program: &mut Vec<u8>, opcode: u16, value: u16, address: u32) {
+fn bit(bytes: &[u8], index: usize) -> bool {
+    bytes[index / 8] & (0x80 >> (index % 8)) != 0
+}
+
+fn set_bit(bytes: &mut [u8], index: usize, value: bool) {
+    let mask = 0x80 >> (index % 8);
+    if value {
+        bytes[index / 8] |= mask;
+    } else {
+        bytes[index / 8] &= !mask;
+    }
+}
+
+fn raw_bit_nearest(tick: usize) -> usize {
+    // Raw Extended ADF bits describe the trailing boundaries evenly spaced
+    // around one turn. At INDEX the nearest trailing boundary is the last bit.
+    let boundary = (tick * BITS + TURN_CCK / 2) / TURN_CCK;
+    (boundary + BITS - 1) % BITS
+}
+
+fn expected_recording(before: &[u8], payload: &[u8], origin: usize) -> Vec<u8> {
+    let mut expected = before.to_vec();
+    let duration = payload.len() * 8 * FAST_CCK;
+    for index in 0..BITS {
+        let old_tick = ((index + 1) * TURN_CCK).div_ceil(BITS) % TURN_CCK;
+        let since_open = (old_tick + TURN_CCK - origin) % TURN_CCK;
+        if since_open < duration {
+            set_bit(&mut expected, index, false);
+        }
+    }
+    for index in 0..payload.len() * 8 {
+        if bit(payload, index) {
+            let tick = (origin + index * FAST_CCK) % TURN_CCK;
+            set_bit(&mut expected, raw_bit_nearest(tick), true);
+        }
+    }
+    expected
+}
+
+fn ready_session(connections: [bool; 4], cylinder: u8) -> Box<DebuggerSession> {
+    let mut session = session_with_latched_motors(connections);
+    cia_write(&mut session, 0xbfd100, 0x7f);
+    session.machine.step_cycles(3);
+    let empty = extended_adf(&[]);
+    let clock = session.machine.cck;
+    let floppy = &mut session.machine.floppy;
+    // The motor latches remain on after deselection. Blank media in a
+    // deselected drive permits advancing its clock without connector events.
+    assert!(floppy.drives().iter().all(|unit| !unit.selected));
+    for (drive, connected) in connections.into_iter().enumerate() {
+        if connected {
+            let mut unit = floppy.drive_mut(drive);
+            assert!(unit.insert_disk(&empty));
+            unit.cylinder = cylinder;
+        }
+    }
+    let hz = u64::from(config::VideoStandard::Pal.color_clock_hz());
+    let at_speed = clock + 1 + hz.div_ceil(2);
+    floppy.step_at(clock + 1); // Deliver the mount changes before skipping idle time.
+    floppy.step_at(at_speed);
+    assert_eq!(floppy.drives().map(|unit| unit.is_ready()), connections);
+    // Observe the saved angular position without copying the mounted tracks.
+    let angular_tick = |drive| {
+        let position = serde_json::to_value(floppy.drive(drive).with_tracks(())).unwrap();
+        (position["rotation_bit"].as_u64().unwrap() * hz + position["cell_phase"].as_u64().unwrap())
+            / 500_000
+    };
+    let until_index = TURN_CCK as u64 - angular_tick(0);
+    floppy.step_at(at_speed + until_index);
+    for (drive, connected) in connections.into_iter().enumerate() {
+        if connected {
+            let position = serde_json::to_value(floppy.drive(drive).with_tracks(())).unwrap();
+            assert_eq!(position["rotation_bit"], 0);
+            assert_eq!(position["cell_phase"], 0);
+        }
+    }
+    floppy.rebase_cck(clock);
+    session
+}
+
+fn move_immediate(program: &mut Vec<u8>, opcode: u16, value: u16, address: u32) {
     program.extend(opcode.to_be_bytes());
     program.extend(value.to_be_bytes());
     program.extend(address.to_be_bytes());
 }
 
-fn control(program: &mut Vec<u8>, levels: u8) {
-    immediate(program, 0x13fc, u16::from(levels), 0xbfd100);
-}
-
-fn custom(program: &mut Vec<u8>, register: u16, value: u16) {
-    immediate(program, 0x33fc, value, 0xdff000 + u32::from(register));
-}
-
-// Each leg is a short guest program. The host changes PC between legs to inspect
-// the Chip RAM result. Only Agnus writes or supplies the transfer buffer.
-fn copy_program(surface: usize, steps: usize, write: bool) -> Vec<u8> {
-    let mut program = Vec::new();
+fn select_level(drive: usize, surface: usize) -> u8 {
     let side = if surface % 2 == 0 { 4 } else { 0 };
-    let both = 0x61 | side; // Select DF0 and DF1, STEP released, direction inward.
-    if !write && steps != 0 {
-        control(&mut program, both);
-        // MOVE.W #steps-1,D3. Pulse STEP for both drives and wait for head travel.
-        program.extend([0x36, 0x3c]);
-        program.extend(((steps - 1) as u16).to_be_bytes());
-        let loop_start = program.len();
-        control(&mut program, both & !1);
-        control(&mut program, both);
-        program.extend([0x34, 0x3c, 0x10, 0, 0x51, 0xca, 0xff, 0xfe]); // DBRA D2
-        program.extend([0x51, 0xcb]); // DBRA D3
-        let relative = loop_start as i16 - program.len() as i16;
-        program.extend(relative.to_be_bytes());
+    (0x7b | side) & !(1 << (drive + 3))
+}
+
+fn select(owner: &mut MachineOwner, drive: usize, surface: usize) {
+    let level = select_level(drive, surface);
+    let mut program = Vec::new();
+    move_immediate(&mut program, 0x13fc, u16::from(level), 0xbfd100);
+    program.extend([0x60, 0xfe]);
+    load_guest_program(owner, program);
+    for _ in 0..100 {
+        let reply = request(owner, HostCommand::StepCck);
+        reply.value.unwrap();
+        if reply.status.drives.map(|unit| unit.sustained_activity)
+            == std::array::from_fn(|unit| unit == drive)
+        {
+            return;
+        }
     }
-    control(&mut program, (if write { 0x69 } else { 0x71 }) | side);
-    // Wait for READY, then a fresh INDEX. Both spindle motors stay latched.
-    program.extend([0x08, 0x39, 0, 5, 0, 0xbf, 0xe0, 1, 0x66, 0xf6]);
-    program.extend([0x10, 0x39, 0, 0xbf, 0xdd, 0]);
-    program.extend([0x08, 0x39, 0, 4, 0, 0xbf, 0xdd, 0, 0x67, 0xf6]);
+    panic!("DF{drive} was not selected");
+}
+
+fn dma_program(length: u16) -> Vec<u8> {
+    let mut program = Vec::new();
     for (reg, value) in [
         (paula::REGISTER_DSKLEN, 0),
         (paula::REGISTER_INTREQ, 0x1002),
@@ -84,203 +168,339 @@ fn copy_program(surface: usize, steps: usize, write: bool) -> Vec<u8> {
         (paula::REGISTER_DSKSYNC, SYNC),
         (paula::REGISTER_ADKCON, 0x8500),
         (agnus::REGISTER_DMACON, 0x8210),
+        (paula::REGISTER_DSKLEN, length),
+        (paula::REGISTER_DSKLEN, length),
     ] {
-        custom(&mut program, reg, value);
+        move_immediate(&mut program, 0x33fc, value, 0xdff000 + u32::from(reg));
     }
-    let length = (if write { 0xc000 } else { 0x8000 }) | WORDS;
-    custom(&mut program, paula::REGISTER_DSKLEN, length);
-    custom(&mut program, paula::REGISTER_DSKLEN, length);
-    // Wait for DSKBLK, acknowledge it and record the completed leg in D7.
+    // Wait for DSKBLK, then count the completed operation in D7.
     program.extend([
         0x34, 0x39, 0, 0xdf, 0xf0, 0x1e, 0x08, 0x02, 0, 1, 0x67, 0xf4,
     ]);
-    program.extend([0x52, 0x87, 0x60, 0xfe]); // ADDQ.L #1,D7; BRA.S here
+    program.extend([0x52, 0x87, 0x60, 0xfe]);
     program
 }
 
-fn completed(owner: &mut MachineOwner, count: u32) -> bool {
-    let HostValue::Cpu(cpu) = execute(owner, HostCommand::ReadCpu) else {
-        panic!("No CPU observation");
-    };
-    cpu.d_long(7) == count
+fn start_write(owner: &mut MachineOwner, drive: usize, words: u16, index_cck: u64) -> usize {
+    let before = owner.status().drives[drive].activity_sequence;
+    load_guest_program(owner, dma_program(0xc000 | words));
+    for _ in 0..1000 {
+        let reply = request(owner, HostCommand::StepCck);
+        reply.value.unwrap();
+        if reply.status.drives[drive].activity_sequence != before {
+            // The first serialization activity reaches the selected drive's
+            // gate one CCK later. The fixture began exactly at INDEX.
+            execute(owner, HostCommand::StepCck);
+            let state = captured_state(owner);
+            assert!(!state.floppy.pins.write_enable_high);
+            return (state.cck - index_cck) as usize % TURN_CCK;
+        }
+    }
+    panic!("DF{drive} write did not reach the connector");
 }
 
-fn finish_leg(owner: &mut MachineOwner, count: u32) {
+fn finish_transfer(owner: &mut MachineOwner, count: u32, write_words: Option<u16>) {
     let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
-    for _ in 0..110 {
-        run_field(owner, &exchange, &mut 0);
-        if completed(owner, count) {
-            run_field(owner, &exchange, &mut 0); // Let the FIFO finish and the gate reach the head.
+    let mut tick = 0;
+    for _ in 0..=14 {
+        let HostValue::Cpu(cpu) = execute(owner, HostCommand::ReadCpu) else {
+            panic!("Missing guest CPU state");
+        };
+        if cpu.d_long(7) == count {
+            if let Some(words) = write_words {
+                // DSKBLK can precede the end of the FIFO and gate delivery.
+                run_field(owner, &exchange, &mut tick);
+                let state = captured_state(owner);
+                assert!(state.floppy.pins.write_enable_high);
+                assert_eq!(state.agnus.dskpt, u32::from(BUFFER) + 2 * u32::from(words));
+            }
             return;
         }
+        run_field(owner, &exchange, &mut tick);
     }
-    panic!("The guest did not complete DMA leg {count}");
+    panic!("Guest transfer {count} did not complete");
 }
 
-fn guest_buffer(owner: &mut MachineOwner) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    while bytes.len() < BYTES {
-        let length = (BYTES - bytes.len()).min(gui::host_commands::MAX_INSPECTION_BYTES);
-        let HostValue::Memory { bytes: part, .. } = execute(
-            owner,
-            HostCommand::ReadMemory {
-                address: u32::from(BUFFER) + bytes.len() as u32,
-                length,
-            },
-        ) else {
-            panic!("No Chip RAM buffer");
-        };
-        bytes.extend(part);
-    }
-    bytes
-}
-
-fn bit(bytes: &[u8], n: usize) -> bool {
-    bytes[n / 8] & (0x80 >> (n % 8)) != 0
-}
-
-fn set_bit(bytes: &mut [u8], n: usize, value: bool) {
-    let mask = 0x80 >> (n % 8);
-    if value {
-        bytes[n / 8] |= mask;
-    } else {
-        bytes[n / 8] &= !mask;
-    }
-}
-
-// Trace the pins from the same pre-write machine state, without a host binding.
-// Only INDEX and the gate establish the origin. Every expected data pulse
-// comes from the independently generated source stream.
-fn write_origin(state: &machine_loop::A500State, stream: &[u8]) -> (usize, usize) {
-    let mut probe = DebuggerSession::new();
-    probe.load_state(state);
-    let m = &mut probe.machine;
-    let lap = m.config.video_standard().color_clock_hz() as usize / 5;
-    let mut index = None;
-    let mut gate = None;
-    for elapsed in 0..4 * lap {
-        let released = m.floppy.pins.index_high;
-        m.step_cck();
-        let pins = m.floppy.pins;
-        if released && !pins.index_high {
-            index = Some(elapsed);
-        }
-        if !pins.write_enable_high {
-            let (start, _) = *gate.get_or_insert_with(|| (elapsed, elapsed - index.unwrap()));
-            let delta = elapsed - start;
-            assert!(delta < BITS * FAST_CCK);
-            let pulse = delta % FAST_CCK == 0 && bit(stream, delta / FAST_CCK);
-            assert_eq!(
-                !pins.write_data_high, pulse,
-                "Guest write pin at CCK {delta}"
-            );
-        } else if let Some((start, angle)) = gate {
-            assert_eq!(elapsed - start, BITS * FAST_CCK);
-            return (angle, lap);
-        }
-    }
-    panic!("Guest write gate did not close");
-}
-
-fn expected_turn(before: &[u8], stream: &[u8], angle: usize, lap: usize) -> (Vec<u8>, usize) {
-    let mut expected = before.to_vec();
-    let duration = BITS * FAST_CCK;
-    let mut untouched = None;
-    for n in 0..BITS {
-        let original_pulse_tick = ((n + 1) * lap).div_ceil(BITS) % lap;
-        let since_start = (original_pulse_tick + lap - angle) % lap;
-        if since_start < duration {
-            set_bit(&mut expected, n, false);
-        } else if since_start >= duration + 14 && since_start + 14 < lap {
-            untouched = Some(n);
-        }
-    }
-    for n in 0..BITS {
-        if bit(stream, n) {
-            let tick = (angle + n * FAST_CCK) % lap;
-            let boundary = (2 * tick * BITS + lap) / (2 * lap);
-            set_bit(&mut expected, (boundary + BITS - 1) % BITS, true);
-        }
-    }
-    (expected, untouched.unwrap())
+fn assert_image(actual: &[u8], expected: &[u8]) {
+    assert_eq!(actual.len(), expected.len());
+    let difference = actual.iter().zip(expected).position(|(a, b)| a != b);
+    assert_eq!(difference, None, "First differing ADF byte");
 }
 
 #[test]
-fn guest_copies_three_extended_surfaces_through_chip_ram_and_resumes_the_open_write() {
+fn manual_quick_load_finishes_a_short_extended_adf_write() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("target.adf");
+    let original = extended_adf(&[(0, vec![0x5a; BYTES])]);
+    fs::write(&path, &original).unwrap();
+    let session = ready_session([true, false, false, false], 0);
+    let index_cck = session.machine.cck;
+    let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::Developer);
+    execute(&mut owner, file_mount(0, "target", &path));
+    execute(&mut owner, read_only(0, false));
+    select(&mut owner, 0, 0);
+
+    let symbols = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
+    let mut payload: Vec<u8> = (0..512)
+        .map(|i| symbols[(i + i / 13) % symbols.len()])
+        .collect();
+    payload[511] = 0x20;
+    execute(
+        &mut owner,
+        HostCommand::WriteMemory {
+            address: u32::from(BUFFER),
+            bytes: payload.clone(),
+            restart_instruction: false,
+        },
+    );
+    let origin = start_write(&mut owner, 0, 256, index_cck);
+    for _ in 0..1_024 {
+        execute(&mut owner, HostCommand::StepCck);
+    }
+    let partial = captured_state(&mut owner);
+    assert!(!partial.floppy.pins.write_enable_high && partial.paula.dma_active);
+    assert!((u32::from(BUFFER) + 4..u32::from(BUFFER) + 512).contains(&partial.agnus.dskpt));
+    assert_eq!(
+        partial.floppy.drives[0].tracks_match_adf(&original),
+        Some(false)
+    );
+    execute(&mut owner, HostCommand::QuickSave);
+
+    finish_transfer(&mut owner, 1, Some(256));
+    let mut current = original;
+    // Change bytes just outside the gate's span on the current source. Leave
+    // the whole recorded span in its original state, including the suffix.
+    let before = raw_bit_nearest((origin + TURN_CCK - 16) % TURN_CCK);
+    let after = raw_bit_nearest((origin + payload.len() * 8 * FAST_CCK + 16) % TURN_CCK);
+    for outside in [before, after] {
+        let value = bit(&current[TABLE_END..], outside);
+        set_bit(&mut current[TABLE_END..], outside, !value);
+    }
+    fs::write(&path, &current).unwrap();
+    let expected_track = expected_recording(&current[TABLE_END..], &payload, origin);
+    let mut expected = current.clone();
+    expected[TABLE_END..].copy_from_slice(&expected_track);
+    let midpoint = raw_bit_nearest((partial.cck - index_cck) as usize) / 8;
+    assert_ne!(
+        expected[TABLE_END..TABLE_END + midpoint],
+        current[TABLE_END..TABLE_END + midpoint]
+    );
+    assert_ne!(
+        expected[TABLE_END + midpoint..],
+        current[TABLE_END + midpoint..]
+    );
+
+    let load = quick_load(&owner, &[("target", &path)]);
+    execute(&mut owner, load);
+    assert_image(&fs::read(&path).unwrap(), &current);
+    pause(&mut owner);
+    finish_transfer(&mut owner, 1, Some(256));
+    assert!(!owner.status().drives[0].write_failed);
+    assert_image(&fs::read(&path).unwrap(), &expected);
+}
+
+#[test]
+fn copies_extended_adf_surfaces_80_and_159_through_chip_ram() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.adf");
-    let destination = directory.path().join("destination.adf");
-    let original = fixture(false);
-    let initial_target = fixture(true);
-    let mut expected = initial_target.clone();
-    fs::write(&source, &original).unwrap();
-    fs::write(&destination, &expected).unwrap();
-    let mut owner = owner_with_latched_motors();
-    execute(&mut owner, file_mount(0, "source", &source));
-    execute(&mut owner, file_mount(1, "target", &destination));
-    execute(&mut owner, read_only(1, false));
-    assert!(owner.status().drives[0].read_only);
+    let target = directory.path().join("target.adf");
+    let source_surfaces = [(80, source_track(2_789)), (159, source_track(9_871))];
+    let target_surfaces = [
+        (0, vec![0x5a; BYTES]),
+        (80, vec![0x6a; BYTES]),
+        (159, vec![0x59; BYTES]),
+    ];
+    fs::write(&source, extended_adf(&source_surfaces)).unwrap();
+    let mut expected = extended_adf(&target_surfaces);
+    fs::write(&target, &expected).unwrap();
 
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
-    for (i, (surface, steps)) in [(0, 0), (80, 40), (159, 39)].into_iter().enumerate() {
-        load_guest_program(&mut owner, copy_program(surface, steps, false));
-        finish_leg(&mut owner, i as u32 * 2 + 1);
-        let mut stream = track(&original, surface).to_vec();
-        stream.rotate_left(2); // WORDSYNC starts DMA immediately after the sync word.
+    for (index, (surface, source_track)) in source_surfaces.into_iter().enumerate() {
+        let session = ready_session([true, true, false, false], (surface / 2) as u8);
+        let index_cck = session.machine.cck;
+        let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::Developer);
+        execute(&mut owner, file_mount(0, "source", &source));
+        execute(&mut owner, file_mount(1, "target", &target));
+        execute(&mut owner, read_only(1, false));
+
+        select(&mut owner, 0, surface);
+        // The last requested read word can finish with an empty Paula FIFO.
+        // Reserve one word beyond the complete revolution that will be written.
+        load_guest_program(&mut owner, dma_program(0x8000 | (WORDS + 1)));
+        finish_transfer(&mut owner, 1, None);
+
+        select(&mut owner, 1, surface);
+        let origin = start_write(&mut owner, 1, WORDS, index_cck);
+        finish_transfer(&mut owner, 2, Some(WORDS));
+        assert!(!owner.status().drives[1].write_failed);
+
+        // The declared revolution continues from the word after sync through
+        // INDEX and ends with the sync word. No Chip RAM readback supplies the oracle.
+        let mut stream = source_track;
+        stream.rotate_left(2 * (SYNC_WORD + 1));
+        let projected = expected_recording(&target_surfaces[index + 1].1, &stream, origin);
+        let start = TABLE_END + (index + 1) * BYTES;
+        expected[start..start + BYTES].copy_from_slice(&projected);
+    }
+    assert_image(&fs::read(&target).unwrap(), &expected);
+}
+
+#[test]
+fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
+    let mut session = ready_session([true; 4], 0);
+    let index_cck = session.machine.cck;
+    let mut images: [Vec<u8>; 4] = std::array::from_fn(|drive| {
+        let fill = [0x55, 0x66, 0x99, 0xaa][drive];
+        extended_adf(&[(0, vec![fill; BYTES])])
+    });
+    for (drive, image) in images.iter().enumerate() {
+        assert!(session.machine.floppy.drive_mut(drive).insert_disk(image));
+    }
+    session.machine.floppy.enable_floppy_recording_observer();
+    for drive in 0..4 {
+        cia_write(&mut session, 0xbfd100, select_level(drive, 0));
+        session.machine.step_cycles(3);
+        let machine = &mut session.machine;
         assert_eq!(
-            guest_buffer(&mut owner),
-            stream,
-            "DF0 surface {surface} read"
+            machine.floppy.drives().map(|unit| unit.selected),
+            std::array::from_fn(|unit| unit == drive),
+            "DF{drive} selection for DMA write"
         );
-        load_guest_program(&mut owner, copy_program(surface, 0, true));
-        let before = captured_state(&mut owner);
-        let (angle, lap) = write_origin(&before, &stream);
-        drop(before);
-        let (turn, untouched) = expected_turn(track(&expected, surface), &stream, angle, lap);
-        let start = TABLE_END + surface * BYTES;
-        if i == 0 {
-            // Save after physical writes and with substantial DMA data remaining.
-            for field in 0..35 {
-                run_field(&mut owner, &exchange, &mut 0);
-                let partial = captured_state(&mut owner);
-                if !partial.floppy.pins.write_enable_high
-                    && (0x4800..0x6000).contains(&partial.agnus.dskpt)
-                {
-                    execute(&mut owner, HostCommand::QuickSave);
-                    break;
-                }
-                assert!(field < 34, "No mid-track capture");
+        assert!(machine.floppy.drive(drive).is_ready());
+        let before: [_; 4] = std::array::from_fn(|unit| machine.floppy.tracks(unit).clone());
+        let payload = [
+            0x24,
+            0xaa,
+            0x52,
+            0x28,
+            [0x40, 0x44, 0x48, 0x52][drive],
+            0xa4,
+            0x54,
+            0x20,
+        ];
+        for (index, word) in payload.chunks_exact(2).enumerate() {
+            machine.physical_memory.write_chip_word_debug(
+                u32::from(BUFFER) + 2 * index as u32,
+                u16::from_be_bytes([word[0], word[1]]),
+            );
+        }
+        for (reg, value) in [
+            (paula::REGISTER_DSKLEN, 0),
+            (paula::REGISTER_INTREQ, 0x1002),
+            (agnus::REGISTER_DSKPTH, 0),
+            (agnus::REGISTER_DSKPTL, BUFFER),
+            (paula::REGISTER_ADKCON, 0x8100),
+            (agnus::REGISTER_DMACON, 0x8210),
+            (paula::REGISTER_DSKLEN, 0xc004),
+        ] {
+            assert!(machine.memory_bus().write_custom_word(reg, value, "DMA"));
+            machine.step_cycles(3);
+        }
+        assert!(machine.floppy.pins.write_enable_high);
+        assert!(machine
+            .memory_bus()
+            .write_custom_word(paula::REGISTER_DSKLEN, 0xc004, "DMA"));
+        let mut origin = None;
+        for _ in 0..1_000 {
+            machine.step_cck();
+            if !machine.floppy.pins.write_enable_high {
+                origin.get_or_insert((machine.cck - index_cck) as usize % TURN_CCK);
+            } else if origin.is_some() {
+                break;
             }
         }
-        finish_leg(&mut owner, i as u32 * 2 + 2);
-        expected[start..start + BYTES].copy_from_slice(&turn);
-        let check_destination = |expected: &[u8]| {
-            let actual = fs::read(&destination).unwrap();
-            let difference = actual.iter().zip(expected).position(|(a, b)| a != b);
-            assert_eq!(
-                difference, None,
-                "First difference in DF1 after surface {surface}"
-            );
-            assert_eq!(actual.len(), expected.len());
-        };
-        check_destination(&expected);
-        if i == 0 {
-            let mut edited = initial_target.clone();
-            let value = !bit(track(&edited, surface), untouched);
-            set_bit(&mut edited[start..start + BYTES], untouched, value);
-            fs::write(&destination, &edited).unwrap();
-            let load = quick_load(&owner, &[("source", &source), ("target", &destination)]);
-            execute(&mut owner, load);
-            assert_eq!(
-                fs::read(&destination).unwrap(),
-                edited,
-                "Quick Load wrote to DF1"
-            );
-            pause(&mut owner);
-            finish_leg(&mut owner, 2);
-            set_bit(&mut expected[start..start + BYTES], untouched, value);
-            check_destination(&expected);
+        let origin = origin.expect("The write gate never opened");
+        assert!(
+            machine.floppy.pins.write_enable_high,
+            "The write gate never closed"
+        );
+        assert_eq!(
+            machine.agnus.dskpt,
+            u32::from(BUFFER) + payload.len() as u32
+        );
+        assert_ne!(machine.paula.intreqr() & 2, 0);
+
+        for (unit, old_tracks) in before.iter().enumerate() {
+            let new_tracks = machine.floppy.tracks(unit);
+            if unit == drive {
+                let old_tracks = old_tracks.as_ref().unwrap();
+                let new_tracks = new_tracks.as_ref().unwrap();
+                assert_live_raw_track(
+                    serde_json::to_value(&new_tracks[0]).unwrap(),
+                    &images[drive][TABLE_END..],
+                    &payload,
+                    origin,
+                    drive,
+                );
+                assert!(
+                    old_tracks[1..] == new_tracks[1..],
+                    "DF{drive} changed a different surface"
+                );
+            } else {
+                assert!(
+                    old_tracks == new_tracks,
+                    "The write to DF{drive} also changed DF{unit}"
+                );
+            }
         }
+        let [recording]: [_; 1] = machine.floppy.take_floppy_recordings().try_into().unwrap();
+        assert_eq!(recording.drive, drive);
+        let expected_track = expected_recording(&images[drive][TABLE_END..], &payload, origin);
+        let mut expected = images[drive].clone();
+        expected[TABLE_END..].copy_from_slice(&expected_track);
+        recording.apply_to(&mut images[drive]).unwrap();
+        assert_image(&images[drive], &expected);
     }
-    assert_eq!(fs::read(source).unwrap(), original);
+}
+
+fn assert_live_raw_track(
+    track: serde_json::Value,
+    original: &[u8],
+    payload: &[u8],
+    origin: usize,
+    drive: usize,
+) {
+    const NOMINAL_CELLS: u64 = 100_000;
+    const ERASED: u16 = 1;
+    const TRANSITION: u16 = 2;
+
+    let raw = &track["ExtendedRaw"];
+    assert_eq!(raw["bits"], BITS, "DF{drive} raw track length");
+    assert_eq!(
+        raw["data"],
+        serde_json::to_value(original).unwrap(),
+        "DF{drive} original raw track data"
+    );
+    let overrides = raw["overrides"].as_array().unwrap();
+    assert_eq!(overrides.len(), NOMINAL_CELLS as usize);
+
+    let duration = payload.len() * 8 * FAST_CCK;
+    let mut previous_boundary = 0;
+    for (cell, actual) in overrides.iter().enumerate() {
+        // A cell's trailing boundary occupies slot zero in the snapshot.
+        // Slots 1 onward are the CCKs after the preceding boundary.
+        let boundary = ((cell as u64 + 1) * TURN_CCK as u64).div_ceil(NOMINAL_CELLS) as usize;
+        let mut expected = 0;
+        for tick in previous_boundary + 1..=boundary {
+            let offset = (tick + TURN_CCK - origin) % TURN_CCK;
+            if offset < duration {
+                let sample = if offset % FAST_CCK == 0 && bit(payload, offset / FAST_CCK) {
+                    TRANSITION
+                } else {
+                    ERASED
+                };
+                let slot = if tick == boundary {
+                    0
+                } else {
+                    tick - previous_boundary
+                };
+                expected |= sample << (2 * slot);
+            }
+        }
+        assert_eq!(
+            actual.as_u64(),
+            Some(u64::from(expected)),
+            "DF{drive} live raw track cell {cell}"
+        );
+        previous_boundary = boundary;
+    }
 }

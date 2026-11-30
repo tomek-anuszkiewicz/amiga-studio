@@ -14,6 +14,7 @@ use std::collections::VecDeque;
 use std::task::Poll;
 
 mod restore;
+pub use restore::{select_manual_disks, DiskChoice};
 
 type DriveArray<T> = [T; FLOPPY_DRIVE_COUNT];
 

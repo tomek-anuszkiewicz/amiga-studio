@@ -203,9 +203,13 @@ fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labele
     m.floppy.enable_floppy_recording_observer();
     let mut protected = m.clone();
     protected.floppy.drive_mut(0).write_protected = true;
+    let drive = protected.floppy.drive(0);
+    assert!(drive.selected && drive.is_ready());
     write_sector(&mut protected, &raw);
     assert_eq!(protected.cia_a.pins.port_a_input & 8, 0);
     finish_sector(&mut protected);
+    assert_eq!(protected.agnus.dskpt, 0x2000 + raw.len() as u32);
+    assert_ne!(protected.paula.intreqr() & 2, 0);
     assert!(protected.floppy.take_floppy_recordings().is_empty());
     assert_eq!(protected.floppy.tracks(0), m.floppy.tracks(0));
 

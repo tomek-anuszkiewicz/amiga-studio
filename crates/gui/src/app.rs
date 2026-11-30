@@ -14,6 +14,8 @@ use crate::layout::{game::GameTexture, studio::StudioTexture};
 use crate::video_frame::VideoFrame;
 use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;
 use debugger::DebuggerSession;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 mod frame;
 mod preferences;
@@ -63,6 +65,18 @@ fn default_right_dock_bottom_height() -> f32 {
     260.0
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+struct StartStateDeletionClock(Box<dyn FnMut() -> Instant + Send + Sync>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Debug for StartStateDeletionClock {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StartStateDeletionClock")
+            .finish_non_exhaustive()
+    }
+}
+
 /// Central Amiga 500 Emulator GUI Application (View Layer)
 #[derive(Debug)]
 pub struct EmulatorApp {
@@ -73,6 +87,8 @@ pub struct EmulatorApp {
     pub(crate) latest_video: Option<VideoFrame>,
     pub(crate) inspection: Option<Box<crate::inspection::Inspection>>,
     pub player: Box<crate::player::PlayerState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    start_state_deletion_clock: StartStateDeletionClock,
     #[cfg(feature = "game-fps-benchmark")]
     pub(crate) game_fps: Option<Box<crate::game_fps::GameFps>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -124,6 +140,34 @@ pub struct EmulatorApp {
 
 impl Default for EmulatorApp {
     fn default() -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Self::with_start_state_deletion_clock(Instant::now)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self::with_defaults()
+        }
+    }
+}
+
+impl EmulatorApp {
+    /// Builds the native app with a monotonic clock for named start-state deletions.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_start_state_deletion_clock(
+        now: impl FnMut() -> Instant + Send + Sync + 'static,
+    ) -> Self {
+        Self::with_defaults(StartStateDeletionClock(Box::new(now)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn start_state_deletion_time(&mut self) -> Instant {
+        (self.start_state_deletion_clock.0)()
+    }
+
+    fn with_defaults(
+        #[cfg(not(target_arch = "wasm32"))] start_state_deletion_clock: StartStateDeletionClock,
+    ) -> Self {
         let view_mode = if cfg!(target_arch = "wasm32") {
             ViewMode::ScreenOnly
         } else {
@@ -143,6 +187,8 @@ impl Default for EmulatorApp {
             latest_video: None,
             inspection: None,
             player: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            start_state_deletion_clock,
             #[cfg(feature = "game-fps-benchmark")]
             game_fps: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -180,9 +226,7 @@ impl Default for EmulatorApp {
             close_ready: false,
         }
     }
-}
 
-impl EmulatorApp {
     pub fn with_session(session: Box<DebuggerSession>) -> Self {
         let mut app = Self::default();
         app.host = Box::new(AppHost::new(MachineOwner::from_debugger(

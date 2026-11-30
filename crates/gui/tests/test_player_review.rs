@@ -1,10 +1,13 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 mod common;
-#[path = "common/disk_dma.rs"]
-mod disk_dma;
+#[path = "common/library_save.rs"]
+mod library_save;
 use common::TestContext as _;
-use egui_kittest::{kittest::Queryable, Harness};
+use egui_kittest::{
+    kittest::{NodeT, Queryable},
+    Harness,
+};
 use gui::host_commands::HostCommand;
 use gui::player::PlayerScreen;
 use gui::player_config::InputSource;
@@ -362,74 +365,60 @@ fn library_start_replaces_an_active_session_after_one_click() {
     assert!(h.query_by_label("Replace current session?").is_none());
 }
 #[test]
-fn durable_quicksave_loads_current_library_disk_with_the_button_after_reopening() {
-    let root = root();
-    let original_path = root.join("Original.adf");
-    let original = vec![0x11; 901_120];
-    std::fs::write(&original_path, &original).unwrap();
+fn reopening_a_library_game_shows_its_saves_and_designated_quicksave() {
+    const EXPECTED: [&str; 4] = [
+        "Quicksave",
+        "Designated save",
+        "Newer ordinary save",
+        "Older ordinary save",
+    ];
+
+    let root = tempfile::tempdir().unwrap();
+    let disk = root.path().join("Original.adf");
+    std::fs::write(&disk, vec![0x11; 901_120]).unwrap();
     let mut draft = gui::library_edit::GameDraft::new("standard".into());
     draft.name = "Review game".into();
-    assert!(draft.add_disks(&[original_path.clone()]).is_empty());
-    let choice = draft.startup_choices().next().unwrap().0;
-    draft.select_startup_disk(0, Some(choice));
-    let game = draft.save(&root, [true; 4]).unwrap().game;
-    let disk_path = game
-        .directory
-        .join("disks")
-        .join(&game.manifest.disks[0].filename);
-    let mut app = started(&root);
-    common::edit_fixture(
-        &mut app,
-        HostCommand::WriteMemory {
-            address: 0xc00100,
-            bytes: vec![0xca, 0xfe],
-            restart_instruction: false,
-        },
-    );
-    let mut h = harness(app);
-    h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| {
-        !app.player.busy && !app.player.saves.is_empty()
-    });
-    let save_path = h.state().player.saves[0].path.clone();
-    let save_bytes = std::fs::read(&save_path).unwrap();
-    drop(h);
-    let mut current = original.clone();
-    current[512..1024].fill(0x44);
-    std::fs::write(&disk_path, &current).unwrap();
-    let app = started(&root);
-    assert!(!app.host.status.has_quicksave);
-    let mut h = harness(app);
-    common::settle_harness(&mut h);
-    let generation = h.state().host.status.generation;
-    h.get_by_label("Quick load").click_accesskit();
-    common::wait_harness(&mut h, |app| {
-        app.host.status.running && app.host.status.generation > generation
-    });
-    assert!(h.query_by_label("Replace session").is_none());
-    common::command(h.state_mut(), HostCommand::Pause);
-    common::wait_harness(&mut h, |app| !app.host.status.running);
+    assert!(draft.add_disks(&[disk]).is_empty());
+    let game = draft.save(root.path(), [true; 4]).unwrap().game;
+    assert_eq!(game.manifest.disks.len(), 1);
+    let mut save = library_save::prepared_save(&game.manifest.id, rom(0x11), 0);
+    save.header.screenshot_png.clear();
+    save.header.timestamp = 20;
+    save.header.description = Some("Designated save".into());
+    gui::game_library::persist_quicksave(&game, &save.to_json().unwrap()).unwrap();
+    for (timestamp, description) in [(10, "Older ordinary save"), (30, "Newer ordinary save")] {
+        save.header.timestamp = timestamp;
+        save.header.description = Some(description.into());
+        gui::game_library::persist_save(&game, &save.to_json().unwrap()).unwrap();
+    }
+
+    let h = harness(started(root.path()));
+    let labels: Vec<_> = h
+        .query_all_by(|node| {
+            // Selectable labels may also have text-run children with the same value.
+            node.role() == egui::accesskit::Role::Label
+                && !node.is_hidden()
+                && node
+                    .value()
+                    .is_some_and(|text| EXPECTED.contains(&text.as_str()))
+        })
+        .map(|node| node.accesskit_node())
+        .collect();
     assert_eq!(
-        common::read_memory(h.state_mut(), 0xc00100, 2),
-        [0xca, 0xfe]
+        labels
+            .iter()
+            .filter_map(|node| node.value())
+            .collect::<Vec<_>>(),
+        EXPECTED
     );
-    assert_eq!(h.state().host.status.generation, generation + 1);
-    assert_eq!(h.state().player.mounted, game.manifest.mounted);
-    let snapshot = common::snapshot(h.state_mut());
-    assert_eq!(
-        snapshot.floppy.drives[0].tracks_match_adf(&current),
-        Some(true)
-    );
-    assert_eq!(
-        snapshot.floppy.drives[0].tracks_match_adf(&original),
-        Some(false)
-    );
-    assert!(h.state().host.status.drives[0].read_only);
-    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 1), [0x44; 512]);
-    assert_eq!(std::fs::read(disk_path).unwrap(), current);
-    assert_eq!(std::fs::read(original_path).unwrap(), original);
-    assert_eq!(std::fs::read(save_path).unwrap(), save_bytes);
+    let quicksave_row = labels[0].parent_id().unwrap();
+    assert_eq!(labels[1].parent_id(), Some(quicksave_row));
+    assert_ne!(labels[2].parent_id(), Some(quicksave_row));
+    assert_ne!(labels[3].parent_id(), Some(quicksave_row));
+    let quick_load = h.get_by_label("Quick load").accesskit_node();
+    assert!(!quick_load.is_hidden() && !quick_load.is_disabled());
 }
+
 #[test]
 fn focused_host_text_prevents_frontend_shortcuts() {
     let mut app = EmulatorApp::default();

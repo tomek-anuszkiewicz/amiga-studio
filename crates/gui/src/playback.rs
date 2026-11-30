@@ -108,12 +108,11 @@ impl Playback {
 
         let accelerated = self.speed_index > NORMAL_SPEED_INDEX;
         let standard = machine.config.video_standard();
-        let presentation_hz = presentation_hz(standard);
-        let presentation_period = 1.0 / presentation_hz;
+        let presentation_period = 1.0 / presentation_hz(standard);
         self.presentation_start.get_or_insert(now);
         self.next_field_time.get_or_insert(now);
         if now < self.wake_time(now) && !execution.pause_at_field {
-            return accelerated && self.presentation_due(now, presentation_hz);
+            return accelerated && self.presentation_due(now, standard);
         }
         let mut deadline = self.next_field_time.unwrap_or(now);
         if accelerated {
@@ -192,15 +191,16 @@ impl Playback {
             self.delivery_index = 0;
         }
         if accelerated {
-            self.presentation_due(now + elapsed(), presentation_hz)
+            self.presentation_due(now + elapsed(), standard)
         } else {
             fields != 0
         }
     }
 
-    fn presentation_due(&mut self, now: f64, hz: f64) -> bool {
+    /// Takes one opportunity for the newest elapsed slot and skips earlier slots.
+    pub fn presentation_due(&mut self, now: f64, standard: VideoStandard) -> bool {
         let start = *self.presentation_start.get_or_insert(now);
-        let elapsed_slots = (now - start) * hz;
+        let elapsed_slots = (now - start) * presentation_hz(standard);
         // Permit rounding error when a controlled clock lands exactly on a slot.
         let slot =
             (elapsed_slots + 4.0 * f64::EPSILON * elapsed_slots.abs().max(1.0)).floor() as u64;

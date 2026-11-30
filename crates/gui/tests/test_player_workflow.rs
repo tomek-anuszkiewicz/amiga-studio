@@ -1,8 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 mod common;
-#[path = "common/disk_dma.rs"]
-mod disk_dma;
+#[path = "common/library_save.rs"]
+mod library_save;
 use egui_kittest::kittest::NodeT;
 use gui::game_library::{GameDisk, GameLibrary, GameManifest, LibraryGame};
 use gui::host_commands::{DiskFile, HostCommand};
@@ -1271,160 +1271,6 @@ fn press_frontend_shortcut(h: &egui_kittest::Harness<'_, EmulatorApp>, key: &str
     }
 }
 
-#[test]
-fn manual_quick_actions_restore_progress_with_the_saved_disk_or_empty_drive() {
-    use egui_kittest::kittest::Queryable;
-
-    const MARKER_ADDRESS: u32 = 0xc0_0100;
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    std::fs::write(root.join("kick.rom"), rom()).unwrap();
-    let first = root.join("First.adf");
-    let second = root.join("Second.adf");
-    let first_bytes = vec![0x31; ADF_BYTES];
-    let second_bytes = vec![0xa6; ADF_BYTES];
-    std::fs::write(&first, &first_bytes).unwrap();
-    std::fs::write(&second, &second_bytes).unwrap();
-    let mut app = game_app(root);
-    app.navigate_player(PlayerScreen::Setup);
-    app.load_setup_disk(0, &first);
-    app.load_setup_disk(0, &second);
-    let mut h = session_harness(app);
-    common::settle_harness(&mut h);
-    h.get_by_label("Start").click_accesskit();
-    common::wait_harness(&mut h, |app| app.host.status.running);
-    h.get_by_label("Pause").click_accesskit();
-    common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_player_drive_text(&h, "DF0:", "Second.adf");
-    assert!(h.get_by_label("Quick load").accesskit_node().is_disabled());
-    let before = common::snapshot(h.state_mut());
-    let generation = h.state().host.status.generation;
-    press_frontend_shortcut(&h, "F9");
-    common::settle_harness(&mut h);
-    assert_eq!(h.state().host.status.generation, generation);
-    assert_eq!(common::snapshot(h.state_mut()), before);
-
-    let set_markers = |app: &mut EmulatorApp, value: u16| {
-        common::edit_fixture(
-            app,
-            HostCommand::SetRegister {
-                register: gui::EditRegister::D(7),
-                value: u32::from(value),
-            },
-        )
-        .value
-        .unwrap();
-        common::edit_fixture(
-            app,
-            HostCommand::WriteMemory {
-                address: MARKER_ADDRESS,
-                bytes: value.to_be_bytes().to_vec(),
-                restart_instruction: false,
-            },
-        )
-        .value
-        .unwrap();
-    };
-
-    for (save_button, marker, option, changed_id, expected_id, expected_label, expected_adf) in [
-        (
-            true,
-            0x1234u16,
-            "1 - First.adf",
-            Some("manual-0"),
-            Some("manual-1"),
-            "Second.adf",
-            Some(second_bytes.clone()),
-        ),
-        (
-            false,
-            0x5678,
-            "1 - First.adf",
-            Some("manual-0"),
-            None,
-            "Empty",
-            None,
-        ),
-    ] {
-        if !save_button {
-            open_player_drive(&mut h, "DF0:");
-            h.get_by_label("Eject / Empty").click();
-            common::wait_harness(&mut h, |app| app.player.mounted[0].is_none());
-        }
-        set_markers(h.state_mut(), marker);
-        let saved_cck = h.state().host.status.cck;
-        if save_button {
-            h.get_by_label("Quick save").click_accesskit();
-        } else {
-            press_frontend_shortcut(&h, "F6");
-        }
-        common::settle_harness(&mut h);
-        assert!(h.state().host.status.has_quicksave);
-        let generation = h.state().host.status.generation;
-        open_player_drive(&mut h, "DF0:");
-        h.get_by_label(option).click();
-        common::wait_harness(&mut h, |app| app.player.mounted[0].as_deref() == changed_id);
-        set_markers(h.state_mut(), !marker);
-        if save_button {
-            press_frontend_shortcut(&h, "F9");
-        } else {
-            h.get_by_label("Quick load").click_accesskit();
-        }
-        common::wait_harness(&mut h, |app| {
-            app.host.status.running
-                && app.host.status.generation > generation
-                && app.host.status.cck > saved_cck
-        });
-        assert_eq!(h.state().host.status.generation, generation + 1);
-        h.get_by_label("Pause").click_accesskit();
-        common::wait_harness(&mut h, |app| !app.host.status.running);
-        assert!(h.state().file_error.is_none());
-        assert!(h.state().host.status.cck >= saved_cck);
-        assert_eq!(h.state().player.mounted[0].as_deref(), expected_id);
-        assert_player_drive_text(&h, "DF0:", expected_label);
-        let inserted = expected_adf.is_some();
-        assert_eq!(
-            observe_drive(h.state_mut(), 0, expected_adf),
-            (inserted, inserted.then_some(true))
-        );
-        let exported = common::snapshot_json(h.state_mut());
-        let save: serde_json::Value = serde_json::from_str(&exported).unwrap();
-        assert_eq!(
-            save["header"]["association"]["mounted"][0],
-            serde_json::json!(expected_id)
-        );
-        let reference = &save["state"]["floppy"]["drives"][0]["track_data"];
-        if inserted {
-            let locator = Path::new(reference["locator"].as_str().unwrap());
-            assert_eq!(
-                locator.canonicalize().unwrap(),
-                second.canonicalize().unwrap()
-            );
-            assert_eq!(reference, &serde_json::json!({ "locator": locator }));
-        } else {
-            assert!(reference.is_null());
-        }
-        assert_eq!(common::read_cpu(h.state_mut()).d_long(7), u32::from(marker));
-        assert_eq!(
-            common::read_memory(h.state_mut(), MARKER_ADDRESS, 2),
-            marker.to_be_bytes()
-        );
-        if inserted {
-            assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0xa6; 512]);
-            common::settle_harness(&mut h);
-        }
-    }
-
-    h.get_by_label("Manual setup").click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Start").click_accesskit();
-    common::wait_harness(&mut h, |app| app.host.status.running);
-    assert!(!h.state().host.status.has_quicksave);
-    assert!(h.get_by_label("Quick load").accesskit_node().is_disabled());
-    assert_eq!(std::fs::read(first).unwrap(), first_bytes);
-    assert_eq!(std::fs::read(second).unwrap(), second_bytes);
-}
-
 fn add_library_disk(game: &mut LibraryGame, id: &str, label: &str, fill: u8) -> PathBuf {
     let source = game.directory.join("disks").join(label);
     std::fs::write(&source, vec![fill; ADF_BYTES]).unwrap();
@@ -1492,192 +1338,66 @@ fn side_panel_stretches_short_long_and_empty_disk_selectors_equally() {
     assert_eq!(common::snapshot(h.state_mut()), before);
 }
 
+fn game_without_disk(root: &Path, title: &str) -> LibraryGame {
+    let mut draft = gui::library_edit::GameDraft::new("standard".into());
+    draft.name = title.into();
+    draft.save(root, [true, false, false, false]).unwrap().game
+}
+
 #[test]
-fn initial_state_and_normal_boot_use_their_own_disk_layouts() {
+fn start_game_with_a_corrupt_initial_state_reports_the_error_and_keeps_the_session() {
     use egui_kittest::kittest::Queryable;
-    use save_state::launch::{DeviceKind, MachineSetup};
 
-    const INITIAL_D7: u32 = 0x1234_5678;
-    const LIVE_D7: u32 = 0x8765_4321;
-
-    let (root, library) = library();
-    let mut game = library.games[0].clone();
-    add_library_disk(&mut game, "disk-two", "Disk 2.adf", 0x22);
-    add_library_disk(&mut game, "disk-three", "Disk 3.adf", 0x33);
-    let startup = [
-        Some(("disk-one", "Disk 1.adf", 0x11)),
-        None,
-        Some(("disk-three", "Disk 3.adf", 0x33)),
-        None,
-    ];
-    let initial = [
-        None,
-        Some(("disk-two", "Disk 2.adf", 0x22)),
-        None,
-        Some(("disk-three", "Disk 3.adf", 0x33)),
-    ];
-    game.manifest.mounted = startup.map(|disk| disk.map(|(id, _, _)| id.to_owned()));
-    game.manifest.initial_state = Some("initial.json".into());
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("kick.rom"), rom()).unwrap();
+    let live_game = game_without_disk(root.path(), "Live game");
+    let mut broken_game = game_without_disk(root.path(), "Broken game");
+    broken_game.manifest.initial_state = Some("initial.json".into());
     std::fs::write(
-        game.directory.join("game.json"),
-        serde_json::to_vec(&game.manifest).unwrap(),
+        broken_game.directory.join("initial.json"),
+        b"invalid initial state",
     )
     .unwrap();
-    let mut captured_disks = initial.map(|disk| disk.map(|(_, _, fill)| vec![fill; ADF_BYTES]));
-    // DF3 at capture has different tracks from the library's ADF.
-    captured_disks[3].as_mut().unwrap().fill(0x43);
-    let mut machine = MachineSetup {
-        config: config::A500Config::default(),
-        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-        drives: [true; 4],
-        rom: rom(),
-        disks: captured_disks,
-    }
-    .prepare()
-    .unwrap();
-    machine.machine.cpu.state.set_d_long(7, INITIAL_D7);
-    let mut sources = machine.sources.clone();
-    let source = &mut sources.disks[3].as_mut().unwrap().bytes;
-    *source = std::fs::read(game.directory.join("disks/Disk 3.adf")).unwrap();
-    assert_eq!(
-        machine.machine.floppy.drive(3).tracks_match_adf(source),
-        Some(false)
-    );
-    let mut saved = save_state::SaveState::capture(&machine.machine, &sources).unwrap();
-    saved.header.association.game_id = Some(game.manifest.id.clone());
-    saved.header.association.mounted = initial.map(|disk| disk.map(|(id, _, _)| id.to_owned()));
-    saved.header.read_only = [true, false, true, false];
-    let initial_path = game.directory.join("initial.json");
-    let initial_json = saved.to_json().unwrap();
-    std::fs::write(&initial_path, &initial_json).unwrap();
+    write_game_manifest(&broken_game);
 
-    let current = vec![0x55; ADF_BYTES];
-    let disk_path = game.directory.join("disks/Disk 3.adf");
-    std::fs::write(&disk_path, &current).unwrap();
-    let startup = [
-        startup[0],
-        None,
-        Some(("disk-three", "Disk 3.adf", 0x55)),
-        None,
-    ];
-    let initial = [
-        None,
-        initial[1],
-        None,
-        Some(("disk-three", "Disk 3.adf", 0x55)),
-    ];
-
-    let mut app = game_app(&root);
-    app.player.catalog.configurations[0].launch.drives = [true; 4];
-    app.start_library_game(library.games[1].clone(), None, false);
-    common::settle(&mut app, &egui::Context::default());
-    assert!(app.host.status.running);
-    let generation = app.host.status.generation;
-    app.navigate_player(PlayerScreen::Library);
-    let mut h = session_harness_builder().build_ui_state(
-        |ui, app| {
-            // The click frame can send a command, and its next poll is in the next frame.
-            ui.ctx()
-                .options_mut(|options| options.max_passes = std::num::NonZeroUsize::MIN);
-            app.update_ui(ui);
-        },
-        app,
-    );
-    common::settle_harness(&mut h);
-    h.get_by_label("one").click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Start game").click_accesskit();
+    let mut app = game_app(root.path());
+    app.start_library_game(live_game.clone(), None, false);
+    let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| app.host.status.running);
-    assert_eq!(h.state().host.status.generation, generation + 1);
-    assert!(h.query_by_label("Replace current session?").is_none());
-    h.get_by_label("Pause").click_accesskit();
-    common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_eq!(
-        assert_player_disk_layout(&mut h, initial)
-            .state
-            .cpu
-            .d_long(7),
-        INITIAL_D7
-    );
-
-    assert!(h
-        .state()
-        .host
-        .status
-        .drives
-        .iter()
-        .all(|drive| drive.read_only));
-    assert_eq!(disk_dma::read_sector(h.state_mut(), 3, 0), [0x55; 512]);
-    common::settle_harness(&mut h);
-
-    let generation = h.state().host.status.generation;
-    h.get_by_label("Reset").click_accesskit();
-    h.step();
-    assert!(
-        h.state().player.busy,
-        "Reset must be queued before its acknowledgement"
-    );
-    assert_eq!(h.state().host.status.generation, generation);
-    assert!(!h.state().host.status.running);
-    h.get_by_label("Resume");
-    assert_player_disk_labels(&h, initial);
-
-    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
-    assert!(h.state().host.status.running);
-    assert!(!h.state().player.busy);
-    h.get_by_label("Pause");
-    assert_eq!(
-        assert_player_disk_layout(&mut h, startup)
-            .state
-            .cpu
-            .d_long(7),
-        0
-    );
-    assert_eq!(
-        std::fs::read(&initial_path).unwrap(),
-        initial_json.as_bytes()
-    );
-    assert_eq!(std::fs::read(disk_path).unwrap(), current);
-
-    std::fs::write(initial_path, b"invalid initial state").unwrap();
     h.get_by_label("Library").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    h.get_by_label("Broken game").click_accesskit();
     common::settle_harness(&mut h);
     common::edit_fixture(
         h.state_mut(),
         HostCommand::SetRegister {
             register: gui::EditRegister::D(7),
-            value: LIVE_D7,
+            value: 0x8765_4321,
         },
-    )
-    .value
-    .unwrap();
+    );
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
+
     h.get_by_label("Start game").click_accesskit();
     common::settle_harness(&mut h);
-    assert!(h.state().file_error.is_some());
+    assert!(h
+        .query_all_by(|node| {
+            !node.is_hidden()
+                && node.value().is_some_and(|text| {
+                    text.contains("initial.json") && text.contains("Corrupt save")
+                })
+        })
+        .next()
+        .is_some());
     assert!(h.state().player.initial_error);
+    assert_eq!(h.state().player.screen, PlayerScreen::Library);
     assert_eq!(h.state().host.status.generation, generation);
     assert!(!h.state().host.status.running);
-    assert_eq!(before.cpu.d_long(7), LIVE_D7);
-    assert_eq!(common::snapshot(h.state_mut()), before);
-
-    h.get_by_label("Close").click_accesskit();
-    common::settle_harness(&mut h);
-    h.get_by_label("Boot normally without initial state")
-        .click_accesskit();
-    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
-    assert_eq!(h.state().host.status.generation, generation + 1);
-    assert!(h.query_by_label("Replace current session?").is_none());
-    assert!(h.state().host.status.running);
-    assert!(h.state().file_error.is_none());
     assert_eq!(
-        assert_player_disk_layout(&mut h, startup)
-            .state
-            .cpu
-            .d_long(7),
-        0
+        h.state().player.active_game.as_ref().unwrap().manifest.id,
+        live_game.manifest.id
     );
+    assert_eq!(common::snapshot(h.state_mut()), before);
 }
 
 #[test]
@@ -2022,134 +1742,45 @@ fn normal_boot_with_a_missing_or_invalid_required_adf_keeps_the_current_machine(
 }
 
 #[test]
-fn catalog_load_and_quick_load_resume_from_running_and_paused_sessions() {
+fn library_quick_load_restores_the_designated_save_and_resumes_play() {
     use egui_kittest::kittest::Queryable;
 
     const SAVED_D7: u32 = 0x1234_5678;
-    const LIVE_D7: u32 = 0x8765_4321;
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("kick.rom"), rom()).unwrap();
+    let game = game_without_disk(root.path(), "Quick Load game");
+    let mut quick = library_save::prepared_save(&game.manifest.id, rom(), SAVED_D7);
+    quick.header.timestamp = 10;
+    gui::game_library::persist_quicksave(&game, &quick.to_json().unwrap()).unwrap();
+    let mut ordinary = library_save::prepared_save(&game.manifest.id, rom(), 0x1111_2222);
+    ordinary.header.timestamp = 20;
+    gui::game_library::persist_save(&game, &ordinary.to_json().unwrap()).unwrap();
 
-    let (root, library) = library();
-    let game = &library.games[0];
-    let mut app = game_app(&root);
+    let mut app = game_app(root.path());
     app.start_library_game(game.clone(), None, false);
     let mut h = session_harness(app);
-    common::settle_harness(&mut h);
-    h.get_by_label("Pause").click();
-    common::wait_harness(&mut h, |app| !app.host.status.running);
-    let set_marker = |app: &mut EmulatorApp, value| {
-        common::edit_fixture(
-            app,
-            HostCommand::SetRegister {
-                register: gui::EditRegister::D(7),
-                value,
-            },
-        );
-    };
-    set_marker(h.state_mut(), SAVED_D7);
-    h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.saves.len() == 1);
-    let saved_path = h.state().player.saves[0].path.clone();
-    let saved = save_state::SaveState::from_bytes(&std::fs::read(&saved_path).unwrap()).unwrap();
-    assert_eq!(saved.cpu().d_long(7), SAVED_D7);
-    assert!(h.state().player.saves[0].quicksave);
-    let disk_path = game.directory.join("disks/Disk 1.adf");
-    let current_disk = vec![0x5a; ADF_BYTES];
-    std::fs::write(&disk_path, &current_disk).unwrap();
-    let original_save = std::fs::read(&saved_path).unwrap();
-    assert!(h.query_by_label("State").is_none());
-    assert!(h.query_by_label("Save").is_none());
-    assert!(h.query_by_label("Load").is_none());
-    assert!(h.query_by_label("Continue").is_none());
-
-    for (running, action) in [
-        (false, Some("Load state")),
-        (true, Some("Load state")),
-        (false, Some("Quick load")),
-        (true, Some("Quick load")),
-        (false, None),
-        (true, None),
-    ] {
-        set_marker(h.state_mut(), LIVE_D7);
-        assert_eq!(common::read_cpu(h.state_mut()).d_long(7), LIVE_D7);
-        if running {
-            h.get_by_label("Resume").click_accesskit();
-            common::wait_harness(&mut h, |app| app.host.status.running);
-        }
-        let generation = h.state().host.status.generation;
-        if let Some(action) = action {
-            h.get_by_label(action).click_accesskit();
-        } else {
-            press_frontend_shortcut(&h, "F9");
-        }
-        common::wait_harness(&mut h, |app| {
-            app.host.status.running
-                && app.host.status.generation > generation
-                && app.host.status.cck > saved.cck()
-        });
-        assert!(h.query_by_label("Replace session").is_none());
-        assert!(h.query_by_label("Keep current session").is_none());
-        assert_eq!(h.state().player.screen, PlayerScreen::Session);
-        assert!(h.state().file_error.is_none());
-        assert_eq!(h.state().player.saves[0].path, saved_path);
-        h.get_by_label("Pause").click_accesskit();
-        common::wait_harness(&mut h, |app| !app.host.status.running);
-        assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
-        assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
-        let restored =
-            save_state::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
-        assert_eq!(restored.cpu().d_long(7), SAVED_D7);
-        assert_eq!(restored.header.association, saved.header.association);
-        assert_eq!(
-            observe_drive(h.state_mut(), 0, Some(current_disk.clone())),
-            (true, Some(true))
-        );
-        if !running && action.is_some() {
-            assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x5a; 512]);
-            common::settle_harness(&mut h);
-        }
-        assert_eq!(std::fs::read(&disk_path).unwrap(), current_disk);
-        assert_eq!(std::fs::read(&saved_path).unwrap(), original_save);
-    }
-
-    let generation = h.state().host.status.generation;
-    h.state_mut().load_state_file(&saved_path);
-    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
-    assert_eq!(h.state().host.status.generation, generation + 1);
-    assert!(!h.state().host.status.running);
-    assert_eq!(h.state().host.status.cck, saved.cck());
-    assert_eq!(h.state().player.mounted, saved.header.association.mounted);
-    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
-    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x5a; 512]);
-    common::settle_harness(&mut h);
-    assert_eq!(std::fs::read(&disk_path).unwrap(), current_disk);
-    assert_eq!(std::fs::read(&saved_path).unwrap(), original_save);
-
-    // A file can change after being shown as loadable. The action revalidates it.
-    set_marker(h.state_mut(), LIVE_D7);
-    let generation = h.state().host.status.generation;
-    h.get_by_label("Resume").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.running);
-    let cck = h.state().host.status.cck;
-    let mut malformed: serde_json::Value = serde_json::from_slice(&original_save).unwrap();
-    malformed["state"].as_object_mut().unwrap().remove("cpu");
-    std::fs::write(&saved_path, malformed.to_string()).unwrap();
-    h.get_by_label("Load state").click_accesskit();
-    common::wait_harness(&mut h, |app| app.file_error.is_some());
-    assert!(h
-        .state()
-        .file_error
-        .as_deref()
-        .unwrap()
-        .contains("Could not load save"));
-    assert!(h.state().host.status.running);
-    assert_eq!(h.state().host.status.generation, generation);
-    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
-    common::wait_harness(&mut h, |app| app.host.status.cck > cck);
-    h.get_by_label("Close").click_accesskit();
-    common::settle_harness(&mut h);
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), LIVE_D7);
+    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), 0);
+    let generation = h.state().host.status.generation;
+
+    h.get_by_label("Quick load").click_accesskit();
+    common::wait_harness(&mut h, |app| {
+        app.host.status.running
+            && app.host.status.generation > generation
+            && app.host.status.cck > quick.cck()
+    });
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert_eq!(h.state().player.screen, PlayerScreen::Session);
+    assert_eq!(
+        h.state().player.active_game.as_ref().unwrap().manifest.id,
+        game.manifest.id
+    );
+    assert!(h.state().file_error.is_none());
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
 }
 
 fn screenshot_directory(game: &LibraryGame) -> PathBuf {

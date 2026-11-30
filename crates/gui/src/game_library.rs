@@ -332,6 +332,8 @@ pub fn persist_cover(
 #[cfg(not(target_arch = "wasm32"))]
 mod saves;
 #[cfg(not(target_arch = "wasm32"))]
+pub use crate::start_state_storage::add_start_state;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use saves::{
     current_quicksave, delete_save, edit_save_description, initialize_quicksave,
     read_associated_save, same_save, saves_in,

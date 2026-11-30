@@ -2,17 +2,17 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
-#[path = "common/disk_dma.rs"]
-mod disk_dma;
-use common::TestContext as _;
-
-use egui::{accesskit::Role, RawInput, ViewportCommand, ViewportEvent, ViewportId};
+#[path = "common/library_save.rs"]
+mod library_save;
+use async_channel::Sender;
+use egui::{accesskit::Role, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
 use gui::game_library::{
-    persist_quicksave, persist_save, GameLibrary, GameManifest, GameStartState, LibraryGame,
+    add_start_state, persist_quicksave, persist_save, GameLibrary, GameManifest, GameStartState,
+    LibraryGame,
 };
 use gui::host_commands::HostCommand;
 use gui::player::PlayerScreen;
@@ -54,13 +54,17 @@ fn add_state(game: &mut LibraryGame, suffix: &str, name: &str, bytes: Option<&[u
     save_manifest(game);
 }
 
-fn fixture() -> (tempfile::TempDir, Vec<LibraryGame>) {
-    let root = tempfile::tempdir().unwrap();
+fn test_rom() -> Vec<u8> {
     let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
-    fs::write(root.path().join("kick.rom"), rom).unwrap();
+    rom
+}
+
+fn fixture() -> (tempfile::TempDir, Vec<LibraryGame>) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("kick.rom"), test_rom()).unwrap();
     for id in ["First game", "Other game"] {
         let directory = root.path().join(id);
         fs::create_dir_all(directory.join("disks")).unwrap();
@@ -83,7 +87,10 @@ fn fixture() -> (tempfile::TempDir, Vec<LibraryGame>) {
 }
 
 fn new_app(root: &Path) -> EmulatorApp {
-    let mut app = EmulatorApp::default();
+    configure_app(EmulatorApp::default(), root)
+}
+
+fn configure_app(mut app: EmulatorApp, root: &Path) -> EmulatorApp {
     app.set_view_mode(ViewMode::ScreenOnly);
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.player.catalog.configurations[0].launch.drives[1] = true;
@@ -175,194 +182,68 @@ fn promote(h: &mut PlayerHarness, row: usize, name: &str) {
     click(h, "Add start state");
 }
 
+fn save_fixture() -> (tempfile::TempDir, LibraryGame) {
+    let root = tempfile::tempdir().unwrap();
+    let mut draft = gui::library_edit::GameDraft::new("standard".into());
+    draft.name = "Start state game".into();
+    let game = draft
+        .save(root.path(), [true, false, false, false])
+        .unwrap()
+        .game;
+    (root, game)
+}
+
+fn assert_promoted_source(quicksave: bool, name: &str) {
+    let (_root, game) = save_fixture();
+    let mut save = library_save::prepared_save(&game.manifest.id, test_rom(), 0);
+    save.header.timestamp = 10;
+    let quick_bytes = save.to_json_pretty().unwrap();
+    let quick = persist_quicksave(&game, &quick_bytes).unwrap();
+    save.header.timestamp = 20;
+    let ordinary_bytes = save.to_json().unwrap();
+    let ordinary = persist_save(&game, &ordinary_bytes).unwrap();
+    let (source, expected) = if quicksave {
+        (&quick, &quick_bytes)
+    } else {
+        (&ordinary, &ordinary_bytes)
+    };
+
+    let published = add_start_state(
+        &game.directory,
+        &game.manifest.id,
+        source,
+        quicksave,
+        name.into(),
+    )
+    .unwrap();
+    let manifest = read_manifest(&game);
+    assert_eq!(manifest.start_states, published.start_states);
+    let [entry] = manifest.start_states.as_slice() else {
+        panic!("Expected one published start state");
+    };
+    assert_eq!(entry.name, name);
+    assert_eq!(
+        fs::read(state_file(&game, entry)).unwrap(),
+        expected.as_bytes()
+    );
+    assert_eq!(
+        fs::read_dir(game.directory.join("initial_states"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert_eq!(fs::read(ordinary).unwrap(), ordinary_bytes.as_bytes());
+    assert_eq!(fs::read(quick).unwrap(), quick_bytes.as_bytes());
+}
+
 #[test]
-fn promotion_copies_ordinary_progress_and_current_quicksave_then_loads_the_named_copy() {
-    let (root, games) = fixture();
-    let game = &games[0];
-    let mut app = paused_game(root.path(), game);
-    let ordinary = snapshot_with_time(&mut app, 10, 0x1111_1111);
-    let ordinary_json = ordinary.to_json().unwrap();
-    let ordinary_file = persist_save(game, &ordinary_json).unwrap();
-    let quick = snapshot_with_time(&mut app, 20, 0x2222_2222);
-    let quick_json = quick.to_json_pretty().unwrap().replacen(
-        r#""header": {"#,
-        "\"header\": {\n    \"version\": 20,",
-        1,
-    );
-    assert!(quick_json.contains(r#""version": 20"#));
-    let quick_file = persist_quicksave(game, &quick_json).unwrap();
-    let pointer = quick_file.with_file_name("quicksave.txt");
-    let original_pointer = fs::read(&pointer).unwrap();
-    set_d7(&mut app, 0x3333_3333);
-    let live = common::snapshot(&mut app);
-    let mut h = harness(app);
+fn promotion_copies_the_selected_ordinary_save_under_the_supplied_name() {
+    assert_promoted_source(false, "Menu");
+}
 
-    common::wait_harness(&mut h, |app| app.player.saves.len() == 2);
-    h.get_by_label("Quicksave");
-    h.get_all_by_label("Add to start states")
-        .next()
-        .unwrap()
-        .click_accesskit();
-    common::settle_harness(&mut h);
-    name_entry(&mut h, "Cancelled");
-    click(&mut h, "Cancel");
-    assert!(read_manifest(game).start_states.is_empty());
-    assert!(!game.directory.join("initial_states").exists());
-
-    promote(&mut h, 1, "Intro");
-    promote(&mut h, 0, "Level 1");
-    let entries = read_manifest(game).start_states;
-    assert_eq!(
-        entries
-            .iter()
-            .map(|entry| entry.name.as_str())
-            .collect::<Vec<_>>(),
-        ["Intro", "Level 1"]
-    );
-    assert_ne!(entries[0].id, entries[1].id);
-    assert_eq!(fs::read(&ordinary_file).unwrap(), ordinary_json.as_bytes());
-    assert_eq!(fs::read(&quick_file).unwrap(), quick_json.as_bytes());
-    assert_eq!(fs::read(&pointer).unwrap(), original_pointer);
-    assert_eq!(common::snapshot(h.state_mut()), live);
-    let copies = [state_file(game, &entries[0]), state_file(game, &entries[1])];
-    assert_eq!(fs::read(&copies[0]).unwrap(), ordinary_json.as_bytes());
-    assert_eq!(fs::read(&copies[1]).unwrap(), quick_json.as_bytes());
-
-    h.get_all_by_label("Add to start states")
-        .next()
-        .unwrap()
-        .click_accesskit();
-    common::settle_harness(&mut h);
-    name_entry(&mut h, "Stale quicksave");
-    let replacement = persist_quicksave(game, &ordinary_json).unwrap();
-    click(&mut h, "Add start state");
-    assert_eq!(read_manifest(game).start_states, entries);
-    assert!(h
-        .query_all_by(|node| node
-            .value()
-            .is_some_and(|value| value.contains("The current quicksave changed")))
-        .next()
-        .is_some());
-    click(&mut h, "Cancel");
-    click(&mut h, "Library");
-    library_game(&mut h, "First game");
-    click(&mut h, "Rename Intro");
-    name_entry(&mut h, "Menu");
-    click(&mut h, "Save name");
-    let amended = read_manifest(game).start_states;
-    assert_eq!(amended[0].id, entries[0].id);
-    assert_eq!(amended[0].name, "Menu");
-    assert_eq!(amended[1], entries[1]);
-    assert_eq!(fs::read(&copies[0]).unwrap(), ordinary_json.as_bytes());
-    let metadata: serde_json::Value =
-        serde_json::from_slice(&fs::read(game.directory.join("game.json")).unwrap()).unwrap();
-    assert_eq!(metadata["custom"], "keep");
-
-    fs::remove_file(ordinary_file).unwrap();
-    fs::remove_file(quick_file).unwrap();
-    assert_eq!(
-        fs::read_to_string(pointer).unwrap(),
-        replacement.file_name().unwrap().to_str().unwrap()
-    );
-    drop(h);
-    let moved = root.path().join("Renamed folder");
-    const ERROR_ACCESS_DENIED: i32 = 5;
-    const ERROR_SHARING_VIOLATION: i32 = 32;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match fs::rename(&game.directory, &moved) {
-            Ok(()) => break,
-            // On Windows the background library watcher can still be releasing its handles.
-            Err(error)
-                if cfg!(windows)
-                    && matches!(
-                        error.raw_os_error(),
-                        Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
-                    )
-                    && Instant::now() < deadline =>
-            {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(error) => panic!("Could not move the game directory: {error}"),
-        }
-    }
-
-    let disk = moved.join("disks/disk.adf");
-    let original = fs::read(&disk).unwrap();
-    let mut current = original.clone();
-    current[..512].fill(0x55);
-    fs::write(&disk, &current).unwrap();
-    let manifest_path = moved.join("game.json");
-    let mut manifest: GameManifest =
-        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-    manifest.mounted.swap(0, 1);
-    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-
-    let mut app = new_app(root.path());
-    app.navigate_player(PlayerScreen::Library);
-    let mut h = harness(app);
-    library_game(&mut h, "First game");
-    assert!(h
-        .query_by_label("Boot normally without initial state")
-        .is_none());
-    click(&mut h, "Start game");
-    common::wait_harness(&mut h, |app| app.host.status.running);
-    click(&mut h, "Pause");
-    common::wait_harness(&mut h, |app| !app.host.status.running);
-    let normal = common::snapshot(h.state_mut());
-    assert_eq!(normal.cpu.d_long(7), 0);
-    assert_eq!(h.state().player.mounted, manifest.mounted);
-    assert!(!normal.floppy.drives[0].disk_inserted);
-    assert_eq!(
-        normal.floppy.drives[1].tracks_match_adf(&current),
-        Some(true)
-    );
-    assert!(h.state().host.status.drives[1].read_only);
-
-    click(&mut h, "Library");
-    let generation = h.state().host.status.generation;
-    click(&mut h, "Load Level 1");
-    common::wait_harness(&mut h, |app| {
-        app.host.status.generation > generation && app.host.status.cck > quick.cck()
-    });
-    assert_eq!(h.state().host.status.generation, generation + 1);
-    assert!(h.query_by_label("Replace current session?").is_none());
-    assert!(h.state().host.status.running);
-    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
-    click(&mut h, "Pause");
-    common::wait_harness(&mut h, |app| !app.host.status.running);
-    let restored = common::snapshot(h.state_mut());
-    assert_eq!(restored.cpu.d_long(7), 0x2222_2222);
-    assert_eq!(
-        restored.floppy.drives[0].tracks_match_adf(&current),
-        Some(true)
-    );
-    assert_eq!(
-        restored.floppy.drives[0].tracks_match_adf(&original),
-        Some(false)
-    );
-    assert!(!restored.floppy.drives[1].disk_inserted);
-    assert!(h.state().host.status.drives[0].read_only);
-    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x55; 512]);
-    assert_eq!(fs::read(disk).unwrap(), current);
-    assert_eq!(
-        fs::read(
-            moved
-                .join("initial_states")
-                .join(format!("{}.json", entries[0].id))
-        )
-        .unwrap(),
-        ordinary_json.as_bytes()
-    );
-    assert_eq!(
-        fs::read(
-            moved
-                .join("initial_states")
-                .join(format!("{}.json", entries[1].id))
-        )
-        .unwrap(),
-        quick_json.as_bytes()
-    );
+#[test]
+fn promotion_copies_the_designated_quicksave_under_the_supplied_name() {
+    assert_promoted_source(true, "Level 1");
 }
 
 #[test]
@@ -457,120 +338,126 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
         .is_some());
 }
 
-#[test]
-fn named_deletion_can_be_undone_after_navigation_and_close_cancels_it_before_the_deadline() {
-    let (root, mut games) = fixture();
-    let mut app = paused_game(root.path(), &games[0]);
-    let (first, others) = games.split_at_mut(1);
-    let game = &mut first[0];
-    let other = &mut others[0];
-    let saved = snapshot_with_time(&mut app, 20, 42).to_json().unwrap();
-    let source = persist_quicksave(game, &saved).unwrap();
-    let pointer = fs::read(source.with_file_name("quicksave.txt")).unwrap();
-    let live = common::snapshot(&mut app);
-    let mut h = harness(app);
-    click(&mut h, "Library");
-    library_game(&mut h, "First game");
-
-    game.manifest.initial_state = Some("legacy.json".into());
-    fs::write(game.directory.join("legacy.json"), &saved).unwrap();
-    add_state(game, "0000000000000001", "Intro", Some(saved.as_bytes()));
-    add_state(game, "0000000000000002", "Menu", Some(saved.as_bytes()));
-    add_state(game, "0000000000000003", "Level 1", Some(saved.as_bytes()));
-    let intro = state_file(game, &game.manifest.start_states[0]);
-    let menu = state_file(game, &game.manifest.start_states[1]);
-    let level = state_file(game, &game.manifest.start_states[2]);
-    wait_until(|| {
-        h.step();
-        h.query_by_label("Load Level 1")
-            .is_some_and(|button| !button.accesskit_node().is_disabled())
+fn deletion_fixture() -> (
+    tempfile::TempDir,
+    LibraryGame,
+    PlayerHarness,
+    Sender<Duration>,
+) {
+    let (root, mut game) = save_fixture();
+    let saved = library_save::prepared_save(&game.manifest.id, test_rom(), 0)
+        .to_json()
+        .unwrap();
+    add_state(
+        &mut game,
+        "0000000000000001",
+        "Intro",
+        Some(saved.as_bytes()),
+    );
+    let (clock, updates) = async_channel::bounded(1);
+    let start = Instant::now();
+    let mut now = start;
+    let app = EmulatorApp::with_start_state_deletion_clock(move || {
+        if let Ok(elapsed) = updates.try_recv() {
+            now = start + elapsed;
+        }
+        now
     });
-    h.get_by_label("Boot normally without initial state");
+    let mut app = configure_app(app, root.path());
+    app.navigate_player(PlayerScreen::Library);
+    let mut h = harness(app);
+    library_game(&mut h, &game.manifest.title);
+    h.input_mut().time = Some(100.0);
+    h.step();
+    (root, game, h, clock)
+}
+
+#[test]
+fn named_deletion_survives_tab_navigation_and_only_removes_the_file_after_expiry() {
+    let (_root, game, mut h, clock) = deletion_fixture();
+    let path = state_file(&game, &game.manifest.start_states[0]);
 
     click(&mut h, "Delete Intro");
+    h.get_by_label("Deleting Start state game / Intro in 10 s");
     assert!(h.get_by_label("Load Intro").accesskit_node().is_disabled());
-    click(&mut h, "Other game");
-    other.manifest.title = "Updated other game".into();
-    save_manifest(other);
-    wait_until(|| {
-        h.step();
-        h.query_all_by_label("Updated other game").count() > 0
-    });
-    assert_eq!(read_manifest(game).start_states, game.manifest.start_states);
-    assert_eq!(fs::read(&intro).unwrap(), saved.as_bytes());
+    click(&mut h, "Manual setup");
+    assert_eq!(h.state().player.screen, PlayerScreen::Setup);
+    clock.try_send(Duration::from_secs(4)).unwrap();
+    h.input_mut().time = Some(104.0);
+    click(&mut h, "Library");
+    assert_eq!(h.state().player.screen, PlayerScreen::Library);
+    h.get_by_label("Deleting Start state game / Intro in 6 s");
+    assert!(!h.get_by_label("Undo").accesskit_node().is_disabled());
+
     click(&mut h, "Undo");
-    library_game(&mut h, "First game");
-    assert!(!h.get_by_label("Load Intro").accesskit_node().is_disabled());
-
-    click(&mut h, "Delete Menu");
-    click(&mut h, "Updated other game");
-    wait_until(|| {
-        h.step();
-        !menu.exists()
-    });
-    assert_eq!(
-        read_manifest(game).start_states,
-        [
-            game.manifest.start_states[0].clone(),
-            game.manifest.start_states[2].clone()
-        ]
-    );
     assert!(h.query_by_label("Undo").is_none());
-    assert_eq!(common::snapshot(h.state_mut()), live);
+    assert!(!h.get_by_label("Load Intro").accesskit_node().is_disabled());
+    let second_delete = Duration::from_secs(12);
+    clock.try_send(second_delete).unwrap();
+    h.input_mut().time = Some(110.0);
+    h.step();
+    assert!(path.is_file());
+    assert_eq!(
+        read_manifest(&game).start_states,
+        game.manifest.start_states
+    );
 
-    library_game(&mut h, "First game");
-    click(&mut h, "Delete Level 1");
-    assert!(level.exists());
-    let ctx = h.ctx.clone();
-    let app = h.state_mut();
-    let mut input = RawInput::default();
-    input
+    // The frame timestamp was sampled two seconds before the delete action.
+    click(&mut h, "Delete Intro");
+    clock
+        .try_send(second_delete + Duration::from_millis(9_500))
+        .unwrap();
+    h.input_mut().time = Some(121.5);
+    h.step();
+    h.get_by_label("Deleting Start state game / Intro in 1 s");
+    assert!(!h.get_by_label("Undo").accesskit_node().is_disabled());
+    assert!(path.is_file());
+
+    clock
+        .try_send(second_delete + Duration::from_millis(10_250))
+        .unwrap();
+    h.input_mut().time = Some(122.25);
+    h.step();
+    assert!(!path.exists());
+    assert!(read_manifest(&game).start_states.is_empty());
+    assert!(h.query_by_label("Undo").is_none());
+    assert!(h.query_by_label("Load Intro").is_none());
+}
+
+#[test]
+fn closing_before_named_deletion_expires_keeps_the_file_and_entry() {
+    let (_root, game, mut h, clock) = deletion_fixture();
+    let path = state_file(&game, &game.manifest.start_states[0]);
+    let original = fs::read(&path).unwrap();
+
+    click(&mut h, "Delete Intro");
+    clock.try_send(Duration::from_secs(3)).unwrap();
+    h.step();
+    h.get_by_label("Deleting Start state game / Intro in 7 s");
+    assert!(!h.get_by_label("Undo").accesskit_node().is_disabled());
+    h.input_mut()
         .viewports
         .get_mut(&ViewportId::ROOT)
         .unwrap()
         .events
         .push(ViewportEvent::Close);
-    let requested = ctx.run_test_ui(input, |ui| app.update_ui(ui));
-    let commands = &requested.viewport_output[&ViewportId::ROOT].commands;
+    h.step();
+    let commands = &h.output().viewport_output[&ViewportId::ROOT].commands;
     assert!(commands.contains(&ViewportCommand::CancelClose));
     if !commands.contains(&ViewportCommand::Close) {
         wait_until(|| {
-            let output = ctx.run_test_ui(RawInput::default(), |ui| app.update_ui(ui));
-            output.viewport_output[&ViewportId::ROOT]
+            h.step();
+            h.output().viewport_output[&ViewportId::ROOT]
                 .commands
                 .contains(&ViewportCommand::Close)
         });
     }
-    assert!(app.host.status.shutdown);
-    assert_eq!(fs::read(&level).unwrap(), saved.as_bytes());
-    let reopened = GameLibrary::discover(root.path()).unwrap();
+    assert!(h.state().host.status.shutdown);
     assert_eq!(
-        reopened.games[0].manifest.start_states,
-        [
-            game.manifest.start_states[0].clone(),
-            game.manifest.start_states[2].clone()
-        ]
+        read_manifest(&game).start_states,
+        game.manifest.start_states
     );
-    assert_eq!(fs::read(&intro).unwrap(), saved.as_bytes());
-    assert_eq!(
-        fs::read(game.directory.join("legacy.json")).unwrap(),
-        saved.as_bytes()
-    );
-    assert_eq!(fs::read(&source).unwrap(), saved.as_bytes());
-    assert_eq!(
-        fs::read(source.with_file_name("quicksave.txt")).unwrap(),
-        pointer
-    );
-    assert!(reopened.games[1].manifest.start_states.is_empty());
-
-    let mut reopened = harness(new_app(root.path()));
-    click(&mut reopened, "Library");
-    library_game(&mut reopened, "First game");
-    assert!(!reopened
-        .get_by_label("Load Level 1")
-        .accesskit_node()
-        .is_disabled());
-    assert!(reopened.query_by_label("Undo").is_none());
+    assert_eq!(fs::read(path).unwrap(), original);
 }
 
 #[test]
