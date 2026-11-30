@@ -22,9 +22,9 @@ for associating a report with a task execution.
 
 | Sentence | Scope |
 | --- | --- |
-| `commit` | Completion profile including the four release FPS cases |
-| `milestone [singlestep]` | Workspace public function scan, full SingleStep, and three floppy application cases on Windows |
-| `test fps` | Four release Mixed Scene FPS cases and reference comparison |
+| `commit` | Completion profile including the two uncapped Mixed Scene engine FPS cases |
+| `milestone [singlestep]` | Workspace public function scan, full SingleStep, Windows floppy applications, browser integration and two foreground Game FPS cases |
+| `test fps [engine\|game]` | Release Mixed Scene FPS comparison for all four cases by default, or the selected pair |
 | `test rust [unit|integration|all|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
 | `test coverage crate NAME` | All ordinary tests of one package with detailed coverage; excludes test_runner |
@@ -51,8 +51,8 @@ for associating a report with a task execution.
 `--plan` previews the exact child commands and their environment. `--log-level
 full|warn|error` controls output. Both options may appear among the command's
 selectors. `--results-dir PATH` puts verifier logs in `PATH/verify/`, SingleStep
-reports and history in `PATH/singlestep/`, the Mixed Scene FPS report at
-`PATH/mixed-scene-fps/result.json`, and public probe reports and build logs
+reports and history in `PATH/singlestep/`, Mixed Scene FPS reports in
+`PATH/mixed-scene-fps/`, and public probe reports and build logs
 under `PATH`. The verifier resolves relative paths
 from the repository root. Give each experiment a new directory to keep its
 SingleStep history separate. Ordinary crate coverage and CPU performance
@@ -464,20 +464,23 @@ execution. The profile runs these phases in order.
 4. Run the standard harness with its explicit integration targets, followed by
    every registered Python tool suite in registration order. A missing suite
    directory or a harness with no standard targets fails command selection.
-5. Run the four Mixed Scene FPS cases serially in release mode and compare
-   each result with the approved reference.
+5. Run the two uncapped Mixed Scene engine FPS cases serially in release mode.
+   FPS-01 runs the native machine loop. FPS-02 runs the browser worker in
+   headless Chromium. Compare each result with its approved reference.
 
-The FPS group requires a compatible host, release toolchain and browser runtime.
-Place your own 256 KiB (262144-byte) Kickstart 1.3 ROM at
-`tests/kickstarts/kickstart-1.3.rom` in the checkout. Git ignores
-the ROM and tracks its expected size and SHA-256. A missing, unreadable,
-wrong-size or wrong-checksum file fails the group before building or measuring
-any case. The desktop and browser Game cases use the verified bytes and require
-foreground access and a renderer, viewport and scale that match the reference.
-Run `test fps` to measure just this group. The verifier shows each measured case
-verdict and the report path. The group passes when all four comparisons pass in
-the current invocation.
-[Kickstart manifest](../../tests/kickstarts/manifest.json) · [Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+The ordinary workspace tests include a desktop GUI case that checks Kickstart
+recognition, the displayed labels and the bytes loaded at startup. Supply an
+authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the
+checkout before running `commit`. A missing or unreadable ROM fails the test.
+The test checks the image size and SHA-256 against the tracked fixture manifest.
+[Kickstart manifest](../../tests/kickstarts/manifest.json)
+
+The engine cases use the embedded Mixed Scene program and run without a
+Kickstart ROM. They require a compatible host, release toolchain and browser
+runtime. Run `test fps engine` to measure them separately. The verifier shows
+each selected case verdict and the report path.
+Every selected comparison must pass in the current invocation.
+[Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 
 The milestone profile first scans for candidate unused public functions in every
 Cargo workspace package. It starts full SingleStepTests only after every probe
@@ -503,6 +506,28 @@ invalid fixture fails its case before guest launch. If a case fails, Verify
 still runs the remaining cases. The milestone fails if a required case fails
 or runs zero tests. On other hosts Verify reports the cases as Windows-only.
 Routine commit and fast test selections omit these cases.
+
+The milestone then builds the production WebAssembly application from the current
+checkout. After a successful build, it runs three required headless Chromium
+integration suites. The save exchange exports a save from Chromium, edits a CPU
+register in native Studio and loads the native export in a fresh browser
+context. It checks the paused machine and resumes the guest to confirm it reads
+the restored disk. The disk write-back suite checks that guest writes persist
+and saved media can be restored. The worker runtime suite checks startup and
+lifecycle behavior. A build failure skips these suites even when an older web
+distribution exists. A failed suite fails the milestone.
+
+The browser suites use the Playwright Python package. Set
+`AMIGA_FPS_BROWSER_EXECUTABLE` to select a browser executable. Otherwise the
+suites select Playwright Chromium or fall back to Google Chrome.
+
+The final phase runs and compares FPS-03 in desktop Game and FPS-04 in browser
+Game at 4×. These cases require the verified local Kickstart 1.3 ROM and
+foreground access with a compatible renderer, viewport and scale.
+Run `test fps game` to measure just these two cases or `test fps` to run all
+four Mixed Scene benchmarks.
+[Kickstart manifest](../../tests/kickstarts/manifest.json) · [Game measurement requirements](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+
 Use `--plan` to preview both milestone forms without running checks or preparing
 media. [Desktop prerequisites and individual reruns](../../tests/apps/README.md)
 

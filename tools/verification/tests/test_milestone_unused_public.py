@@ -35,6 +35,16 @@ class MilestonePublicProbeTests(unittest.TestCase):
         # This workspace exercises the public scan and supplies no desktop application target.
         self.write("tools/verification/commands.py",
                    "\n\ndef milestone_desktop_commands():\n    return []\n", append=True)
+        # Supply stand-ins so the public scan can run without a browser or WebAssembly toolchain.
+        self.write("tools/web.py", "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
+        for script in ("browser_save_exchange", "browser_disk_write_back", "browser_worker_runtime"):
+            self.write(f"crates/gui/tests/{script}.py", "import sys\nraise SystemExit(bool(sys.argv[1:]))\n")
+        self.write("tools/verification/mixed_scene_fps.py", """
+FPS_SCOPES = {"game": ("FPS-03", "FPS-04")}
+
+def run(results_dir, *, scope):
+    return int(scope != "game")
+""")
         self.write("tools/verification/run_singlestep.py", """
 import json
 import os

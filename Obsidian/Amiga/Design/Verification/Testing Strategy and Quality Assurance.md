@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-29
+updated: 2026-11-30
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -31,13 +31,30 @@ The engineer can run focused checks or select the `commit` or `milestone` profil
 Every commit invocation uses the same profile on the current checkout. It runs
 preflight quality checks, Clippy and the production browser build, ordinary
 workspace tests with coverage, the standard harness, every registered Python
-suite and the Mixed Scene FPS group in that order. `commit --plan` shows the same commands without running them.
+suite and the two uncapped Mixed Scene FPS cases in that order. The browser
+case runs without a visible window. `commit --plan` shows the same commands
+without running them.
 A missing suite directory or an empty standard harness selection fails selection.
+
+The ordinary workspace tests include the desktop Kickstart catalog case. It
+checks the displayed recognition and support labels and the bytes loaded at
+startup. The case requires an authorized local `tests/kickstarts/kickstart-1.3.rom`
+matching the tracked fixture manifest. A missing or unreadable image fails the
+test. The Mixed Scene engine measurements run without a Kickstart ROM.
+[Kickstart manifest](../../../../tests/kickstarts/manifest.json)
+
 The milestone profile starts with the workspace scan for potentially unused
 public Rust functions. If the scan passes, it runs the full SingleStep CPU tests.
 On Windows, it then runs Workbench, X-Copy DOSCOPY with Verify, and Vigilante
 in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
 lists the required media and the approved Vigilante reference.
+The profile then builds the production browser application and uses it for
+the save exchange, disk write-back and worker runtime tests in headless Chromium.
+The worker test serves that application and checks ordinary and delayed
+startup, shared memory and idle notifications.
+[Browser worker tests](../../../../crates/gui/tests/browser_worker_runtime.py)
+
+The profile ends with the two foreground Mixed Scene Game FPS cases.
 The engineer can also request the full vectors for diagnosis or run benchmarks as explicit
 measurements. Commit, publication and plan closure each require authorization.
 The engineer can select closure and publication together.
@@ -107,23 +124,25 @@ stages, and diary and roadmap closure are separate duties. Required gaps still
 block readiness even if the caller did not select repairs.
 [Independent review](../../../../.agents/references/review-common.md)
 
-The final phase of the commit profile runs four Mixed Scene FPS cases to compare
-release builds with approved references. Engineers can run the same group alone
-with `test fps`. The operator supplies `tests/kickstarts/kickstart-1.3.rom` in
-the checkout. Before building or measuring any case, the runner reads the ROM
-and compares its size and SHA-256 with the tracked manifest. A missing,
-unreadable, wrong-size or wrong-checksum file fails the group. The desktop and
-reference floppy application tests use the same check for their fixed ROM.
+The commit profile measures the native machine loop and the headless browser
+worker without a speed limit. The milestone profile measures the desktop and
+browser Game views at 4x. `test fps` runs all four cases. The Game cases require
+`tests/kickstarts/kickstart-1.3.rom` in the checkout. Before measuring Game, the
+runner checks the ROM size and SHA-256 against the tracked manifest. A missing,
+unreadable, wrong-size or wrong-checksum file fails a selection that requires
+Game. The desktop floppy application tests use the same ROM check.
 [Kickstart manifest](../../../../tests/kickstarts/manifest.json)
-All four cases count completed emulated fields per host second. The native
-machine loop and browser worker run uncapped. The desktop and browser Game
-cases boot the same workload from DF0 with the local ROM, confirm guest progress
-and measure foreground playback at 4x. The report records three samples per
-case and compares each median with its compatible reference. The measurements
-require a matching host, release toolchain and runtime. For the Game cases,
-compare the renderer, viewport and scale. The comparison ignores monitor
-refresh rate.
-Keep the desktop window and browser tab in the foreground when each measures.
+All four cases count completed emulated fields per host second. The Game cases
+boot the same workload from DF0 with the local ROM and confirm guest progress.
+The report records three samples per case and compares each median with its
+compatible reference. The measurements require a matching host, release
+toolchain and runtime, including the browser launch mode. For the Game cases,
+compare the renderer, viewport and scale. The comparison ignores monitor refresh
+rate.
+Keep the desktop window and browser tab in the foreground during the Game
+measurements. The Game view, speed, session generation, focus, viewport and
+scale must stay valid through warmup and timing. Final guest observations
+must confirm continued progress without faults.
 A difference of up to 5% in either direction
 passes, including both endpoints. Any valid Game sample of at least 190 FPS
 fails its case before reference comparison because it approaches the 4x PAL
@@ -132,6 +151,11 @@ pacing behavior manually. Independent CPU, chip, bus, input, host-lifecycle,
 display-state and continuation tests remain available. Audio captures still
 have spectral and attachment acceptance limits.
 [Mixed Scene benchmark](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+
+Input freshness with physical controllers and execution on Linux and macOS
+remain unverified. The roadmap places broader display comparisons under native
+disk verification and the later subsystem suites.
+[Interactive input checks](../../../../ROADMAP.md#task-8-2) · [Native disk verification](../../../../ROADMAP.md#native-disk-verification)
 
 ### Roadmap and milestone completion
 

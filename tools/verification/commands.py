@@ -359,11 +359,12 @@ def runner_commands(action, words):
     raise ValueError(f"Unsupported runner action: {action}")
 
 
-def fps_group(results_dir):
-    command = [sys.executable, "tools/verification/verify.py", FPS_WORKER]
+def fps_group(results_dir, scope):
+    command = [sys.executable, "tools/verification/verify.py", FPS_WORKER, scope]
     if results_dir is not None:
         command.append(str(results_dir))
-    return ("Performance", [("Mixed Scene FPS", command, {})])
+    name = "Mixed Scene FPS" if scope == "all" else f"Mixed Scene FPS ({scope})"
+    return ("Performance", [(name, command, {})])
 
 
 def select_phases(args, changes=(), *, results_dir=None):
@@ -377,9 +378,18 @@ def select_phases(args, changes=(), *, results_dir=None):
             sweep = [sys.executable, "tools/verification/unused_public_workspace.py"]
             if results_dir is not None:
                 sweep += ["--results-dir", str(results_dir)]
-            return [("Preflight", [("Workspace unused public Rust functions", sweep, {})]),
-                    ("Verification", [full_singlestep()]),
-                    (DESKTOP_APPLICATIONS, milestone_desktop_commands())]
+            return [
+                ("Preflight", [("Workspace unused public Rust functions", sweep, {})]),
+                ("Verification", [full_singlestep()]),
+                (DESKTOP_APPLICATIONS, milestone_desktop_commands()),
+                ("Build checks", check_commands("web", [])),
+                ("Browser integration", [
+                    ("Browser save exchange", [sys.executable, "crates/gui/tests/browser_save_exchange.py"], {}),
+                    ("Browser disk write-back", [sys.executable, "crates/gui/tests/browser_disk_write_back.py"], {}),
+                    ("Browser worker runtime", [sys.executable, "crates/gui/tests/browser_worker_runtime.py"], {}),
+                ]),
+                fps_group(results_dir, "game"),
+            ]
         harness = standard_harness(REPO_ROOT)
         if not harness:
             raise ValueError("No standard harness test targets in crates/test_runner/tests")
@@ -390,7 +400,7 @@ def select_phases(args, changes=(), *, results_dir=None):
             ("Build checks", [item for item in quality if item[0] in build_checks]),
             ("Coverage", select_coverage_commands()),
             ("Verification", [*harness, *python_commands()]),
-            fps_group(results_dir),
+            fps_group(results_dir, "engine"),
         ]
     if args.command == "check":
         if args.exact:
@@ -403,7 +413,7 @@ def select_phases(args, changes=(), *, results_dir=None):
     elif args.kind == "fps":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        return [fps_group(results_dir)]
+        return [fps_group(results_dir, args.scope or "all")]
     elif args.kind == "coverage":
         if args.exact:
             raise ValueError("Coverage measures all ordinary tests of the selected packages; --exact is unsupported")

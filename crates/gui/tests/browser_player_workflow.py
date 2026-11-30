@@ -8,8 +8,9 @@ The write-back regression supplies real external file handles through that
 adapter and checks Chromium's permissions and the operating system file.
 
 The media case exports a paused browser state and generated inputs into the
-output's media directory. Supply --native-state with the native re-export from
-that directory to run the return trip in a fresh Chromium context.
+output's media directory. The milestone profile runs the full exchange.
+Supply --native-state to diagnose the return trip with an existing unchanged
+native re-export and its adjacent browser save and media fixtures.
 """
 import argparse
 from base64 import b64decode, b64encode
@@ -28,6 +29,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
+from browser_test_support import chromium_options, observed_context
 
 
 # eframe renders these controls into one canvas without individual browser
@@ -73,9 +75,6 @@ CONTROL_POINTS = {
     "DF0 Read only": (1154, 102),
     "Reset": (1093, 294),
 }
-BROWSER_FLAGS = [
-    "--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
-]
 # Visible text and its pixel mask in the fixed viewport at 100% zoom.
 WRITE_PROTECTION_REASONS = {
     "denied": (
@@ -846,7 +845,7 @@ def check_rejected_imports(browser, url, rom, disk, saved_path, output):
         context.close()
 
 
-def check_fresh_restore(browser, url, rom, first, second, saved_path, output):
+def check_fresh_restore(browser, url, rom, first, second, saved_path, output, *, edited_d7=None):
     context = player_context(browser)
     errors = []
     page = start_page(context, url, errors)
@@ -863,6 +862,8 @@ def check_fresh_restore(browser, url, rom, first, second, saved_path, output):
         restored = export_state(page, output / "fresh-restored.json")
         check_standard_encoding(page, restored)
         check_restored_state(restored, expected)
+        if edited_d7 is not None:
+            assert restored["state"]["cpu"]["d"][7] == edited_d7, "The restore lost the native D7 edit"
         restored_id = check_source(restored, rom, second)
         assert restored_id != expected["header"]["association"]["mounted"][0]
         current_sector = second.read_bytes()[:512]
@@ -872,6 +873,8 @@ def check_fresh_restore(browser, url, rom, first, second, saved_path, output):
             after_reads=guest_completed_reads(restored),
         )
         check_source(after_read, rom, second, restored_id)
+        if edited_d7 is not None:
+            assert after_read["state"]["cpu"]["d"][7] == edited_d7, "The guest read changed D7"
 
         restored_label = drive_label(page)
         swapped_label = select_disk(page, "DF0 second disk", "the first ADF")
@@ -1010,7 +1013,7 @@ def check_media_restore(browser, url, output):
     return result
 
 
-def check_native_exchange(browser, url, native_path, output):
+def check_native_export(native_path, *, edited_d7=None):
     original = native_path.with_name("browser.json")
     rom, first, second = (native_path.with_name(name) for name in ("test.rom", "first.adf", "second.adf"))
     browser_save = json.loads(original.read_text(encoding="utf-8"))
@@ -1020,10 +1023,21 @@ def check_native_exchange(browser, url, native_path, output):
     assert native_locator.is_absolute() and native_locator.resolve() == second.resolve()
     comparable = deepcopy(native_save)
     disk_reference(comparable)["locator"] = second.name
+    browser_id = check_source(browser_save, rom, second)
+    if edited_d7 is not None:
+        assert browser_save["state"]["cpu"]["d"][7] != edited_d7, "The D7 edit must change the state"
+        browser_save["state"]["cpu"]["d"][7] = edited_d7
     check_restored_state(comparable, browser_save)
     native_id = check_source(comparable, rom, second)
-    assert native_id != check_source(browser_save, rom, second)
-    return check_fresh_restore(browser, url, rom, first, second, native_path, output)
+    assert native_id != browser_id
+    return rom, first, second
+
+
+def check_native_exchange(browser, url, native_path, output, *, edited_d7=None):
+    rom, first, second = check_native_export(native_path, edited_d7=edited_d7)
+    return check_fresh_restore(
+        browser, url, rom, first, second, native_path, output, edited_d7=edited_d7,
+    )
 
 
 def check_archive_imports(browser, url, output):
@@ -1296,8 +1310,8 @@ def persistent_player_context(chromium, executable, profile, write_guard):
         "profile": {"default_content_setting_values": {"file_system_write_guard": write_guard}},
     }), encoding="utf-8")
     context = chromium.launch_persistent_context(
-        profile, executable_path=executable, headless=True, args=BROWSER_FLAGS,
-        viewport=VIEWPORT, device_scale_factor=1, accept_downloads=True,
+        profile, viewport=VIEWPORT, device_scale_factor=1, accept_downloads=True,
+        **chromium_options(chromium, executable),
     )
     observe_player_context(context)
     return context
@@ -1384,9 +1398,9 @@ def check_browser_disk_write_back(chromium, executable, url, output):
         disk.write_bytes(original)
         with TemporaryDirectory(prefix="chrome-", dir=case) as profile:
             context = persistent_player_context(chromium, executable, profile, chrome_setting)
-            errors = []
-            page = start_page(context, url, errors)
-            try:
+            with observed_context(context, case, "write-back-failure.png"):
+                errors = []
+                page = start_page(context, url, errors)
                 supply_kickstart(page, rom)
                 if permission == "byte-only":
                     select_file(page, "Select disk", disk)
@@ -1465,11 +1479,6 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     assert disk.read_bytes() == original, "Denied guest write changed the external file"
                 assert not errors and not page.evaluate("workerReport.failures"), errors
                 result[permission] = sha256(disk.read_bytes()).hexdigest()
-            except Exception:
-                page.screenshot(path=str(case / "write-back-failure.png"))
-                raise
-            finally:
-                context.close()
     assert result["granted"] != result["denied"] == result["byte-only"]
     return result
 
@@ -1565,9 +1574,9 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
 
     with TemporaryDirectory(prefix="chrome-", dir=output) as profile:
         context = persistent_player_context(chromium, executable, profile, 1)
-        errors = []
-        page = start_page(context, url, errors)
-        try:
+        with observed_context(context, output, "manual-restore-failure.png"):
+            errors = []
+            page = start_page(context, url, errors)
             supply_kickstart(page, rom)
             supply_local_disk_handle(context, page, live_disk, "granted")
             observe_selected_disk_handle(page)
@@ -1680,11 +1689,6 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
             return {"generation": 3, "unreadable_source": error, "file_operations": completed_io,
                     "game_return_cck": returned["state"]["cck"],
                     "guest_sector": sha256(guest_dma_sector(readback)).hexdigest()}
-        except Exception:
-            page.screenshot(path=str(output / "manual-restore-failure.png"))
-            raise
-        finally:
-            context.close()
 
 
 def main():
@@ -1696,18 +1700,21 @@ def main():
     parser.add_argument("--output", type=Path, default=Path(".agent/tmp/browser-player"))
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--native-state", type=Path,
-                           help="Native re-export of media/browser.json and its adjacent fixtures")
+                           help="Unchanged native re-export of media/browser.json with adjacent fixtures")
     selection.add_argument("--write-back-only", action="store_true",
                            help="Run only the browser ADF write-back and handle restoration regressions")
     args = parser.parse_args()
-    if not args.native_state and not args.write_back_only and (args.rom is None or args.disk is None):
-        parser.error("--rom and --disk are required unless --native-state is supplied")
+    if not __debug__:
+        parser.error("The browser player workflow requires Python assertions")
+    full_workflow = not (args.native_state or args.write_back_only)
+    if full_workflow and (args.rom is None or args.disk is None):
+        parser.error("--rom and --disk are required for the full workflow")
     args.output.mkdir(parents=True, exist_ok=True)
     with serve_distribution(args.dist) as url, sync_playwright() as playwright:
         result = {}
         if not args.write_back_only:
             browser = playwright.chromium.launch(
-                executable_path=args.browser_executable, headless=True, args=BROWSER_FLAGS,
+                **chromium_options(playwright.chromium, args.browser_executable),
             )
             try:
                 if args.native_state:
@@ -1720,7 +1727,7 @@ def main():
                     result["media_restore"] = check_media_restore(browser, url, args.output / "media")
             finally:
                 browser.close()
-        if not args.native_state:
+        if full_workflow or args.write_back_only:
             result["disk_write_back"] = check_browser_disk_write_back(
                 playwright.chromium, args.browser_executable, url, args.output / "write-back",
             )

@@ -43,6 +43,17 @@ PYTHON_GROUPS = (
 )
 FPS_GROUP = 'Mixed Scene FPS'
 FPS_COMMAND = [sys.executable, 'tools/verification/verify.py', '--_mixed-scene-fps']
+ENGINE_FPS_GROUP = f'{FPS_GROUP} (engine)'
+ENGINE_FPS_COMMAND = [*FPS_COMMAND, 'engine']
+GAME_FPS_GROUP = f'{FPS_GROUP} (game)'
+GAME_FPS_COMMAND = [*FPS_COMMAND, 'game']
+WEB_BUILD_GROUP = 'WebAssembly build'
+WEB_BUILD_COMMAND = [sys.executable, 'tools/web.py', 'build']
+BROWSER_COMMANDS = (
+    ('Browser save exchange', [sys.executable, 'crates/gui/tests/browser_save_exchange.py']),
+    ('Browser disk write-back', [sys.executable, 'crates/gui/tests/browser_disk_write_back.py']),
+    ('Browser worker runtime', [sys.executable, 'crates/gui/tests/browser_worker_runtime.py']),
+)
 DESKTOP_CASES = (
     ('APP-01 Workbench', 'test_desktop_floppy_apps', 'workbench'),
     ('APP-02 X-Copy DOSCOPY with Verify', 'test_desktop_floppy_apps', 'xcopy_ndos'),
@@ -69,7 +80,7 @@ def commit_inventory():
         ('Preflight', 'Hardware Quality', [python, f'{checks}/audit_hardware_quality.py']),
         ('Preflight', 'Code Quality', [python, f'{checks}/audit_code_quality.py']),
         ('Build checks', 'Clippy Invariants', [python, f'{checks}/check_clippy_policy.py']),
-        ('Build checks', 'WebAssembly build', [python, 'tools/web.py', 'build']),
+        ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         ('Coverage', 'Prepare coverage report', [python, coverage, '--prepare']),
         ('Coverage', 'Reset coverage counters', ['cargo', 'llvm-cov', 'clean', '--profraw-only']),
         ('Coverage', 'All ordinary crate tests',
@@ -90,7 +101,7 @@ def commit_inventory():
         if directory == 'tools/bootstrap/book-to-markdown/tests':
             command = [python, 'tools/bootstrap/book-to-markdown/run_tests.py']
         groups.append(('Verification', name, command))
-    groups.append(('Performance', FPS_GROUP, FPS_COMMAND))
+    groups.append(('Performance', ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND))
     return groups
 
 
@@ -241,8 +252,10 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(unit[1][unit[1].index('cpu') - 1], '-p')
 
 
-    def test_fps_selects_only_the_commit_measurement_group(self):
-        self.assertEqual(selected('test fps'), [(FPS_GROUP, FPS_COMMAND, {})])
+    def test_fps_selects_all_measurements_by_default_or_one_requested_pair(self):
+        self.assertEqual(selected('test fps'), [(FPS_GROUP, [*FPS_COMMAND, 'all'], {})])
+        self.assertEqual(selected('test fps engine'), [(ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND, {})])
+        self.assertEqual(selected('test fps game'), [(GAME_FPS_GROUP, GAME_FPS_COMMAND, {})])
         with self.assertRaisesRegex(ValueError, '--exact requires a focused Rust or SingleStep case'):
             selected('test fps --exact')
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -262,6 +275,11 @@ class SelectionTests(unittest.TestCase):
                     if host == 'win32':
                         expected.extend((name, desktop_command(target, case), {})
                                         for name, target, case in DESKTOP_CASES)
+                    expected.extend([
+                        (WEB_BUILD_GROUP, WEB_BUILD_COMMAND, {}),
+                        *((name, command, {}) for name, command in BROWSER_COMMANDS),
+                        (GAME_FPS_GROUP, GAME_FPS_COMMAND, {}),
+                    ])
                     for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md']):
                         self.assertEqual(selected(profile, changes), expected)
 
@@ -580,16 +598,22 @@ class ExecutionTests(unittest.TestCase):
                 release_probe.assert_not_called()
                 compiler_probe.assert_not_called()
                 self.assertNotIn('Stable update', output.getvalue())
-                (sweep, _), (command, overrides) = observed
+                (sweep, _), (command, overrides), *later = observed
                 self.assertEqual([sweep[1], command[1]], milestone)
                 self.assertEqual(sweep[2:], ['--results-dir', str(self.root / f'.agent/tmp/profile-test/{index}')])
                 self.assertEqual(command[-2:], ['--profile', 'verification'])
                 self.assertEqual([overrides[name] for name in ('SINGLESTEP_FULL', 'SINGLESTEP_LIMIT')], ['1', 'all'])
+                self.assertEqual(later, [
+                    (WEB_BUILD_COMMAND, {}),
+                    *((browser_command, {}) for _, browser_command in BROWSER_COMMANDS),
+                    ([*GAME_FPS_COMMAND, str(self.root / f'.agent/tmp/profile-test/{index}')], {}),
+                ])
 
     def test_milestone_preview_leaves_all_checks_and_media_preparation_unexecuted(self):
         results = self.root / 'reported'
         sweep = 'Preflight: Workspace unused public Rust functions'
         singlestep = 'Verification: Full SingleStepTests'
+        build = f'Build checks: {WEB_BUILD_GROUP}'
         for host in ('linux', 'win32'):
             for arguments in (['milestone'], ['milestone', 'singlestep']):
                 with (self.subTest(host=host, arguments=arguments), patch.object(sys, 'platform', host),
@@ -601,6 +625,16 @@ class ExecutionTests(unittest.TestCase):
                 self.assertFalse((self.root / '.agent/tmp/desktop-floppy-apps').exists())
                 plan = output.getvalue()
                 self.assertLess(plan.index(sweep), plan.index(singlestep))
+                self.assertLess(plan.index(singlestep), plan.index(build))
+                previous = plan.index(build)
+                for name, command in BROWSER_COMMANDS:
+                    position = plan.index(f'Browser integration: {name}')
+                    self.assertLess(previous, position)
+                    self.assertEqual(plan.count(subprocess.list2cmdline(command)), 1)
+                    previous = position
+                self.assertLess(previous, plan.index(f'Performance: {GAME_FPS_GROUP}'))
+                for command in (WEB_BUILD_COMMAND, [*GAME_FPS_COMMAND, str(results)]):
+                    self.assertEqual(plan.count(subprocess.list2cmdline(command)), 1)
                 self.assertIn(subprocess.list2cmdline([
                     sys.executable, 'tools/verification/unused_public_workspace.py', '--results-dir', str(results),
                 ]), plan)
@@ -611,6 +645,7 @@ class ExecutionTests(unittest.TestCase):
                         self.assertGreater(plan.index(name), previous)
                         previous = plan.index(name)
                         self.assertEqual(plan.count(subprocess.list2cmdline(desktop_command(target, case))), 1)
+                    self.assertLess(previous, plan.index(build))
                     self.assertNotIn('xcopy_scene', plan)
                     self.assertNotIn('xcopy_nibble', plan)
                     self.assertNotIn('desktop_child', plan)
@@ -619,7 +654,7 @@ class ExecutionTests(unittest.TestCase):
                     self.assertIn('The three desktop floppy cases run only on Windows.', plan)
                     self.assertNotIn('cargo test', plan)
 
-    def test_failed_milestone_scan_prevents_singlestep_and_windows_cases(self):
+    def test_failed_milestone_scan_prevents_all_later_checks(self):
         with (patch.object(sys, 'platform', 'win32'),
               patch.object(verify, 'execute_command', return_value=(1, 'scan failed', 0.25)) as execute,
               contextlib.redirect_stdout(io.StringIO()) as output):
@@ -627,8 +662,33 @@ class ExecutionTests(unittest.TestCase):
         execute.assert_called_once()
         self.assertIn('tools/verification/unused_public_workspace.py', execute.call_args.args[0])
         report = self.read_diagnostic_report(output.getvalue())
-        for name in ('Full SingleStepTests', *(name for name, _, _ in DESKTOP_CASES)):
+        for name in ('Full SingleStepTests', *(name for name, _, _ in DESKTOP_CASES),
+                     WEB_BUILD_GROUP, *(name for name, _ in BROWSER_COMMANDS), GAME_FPS_GROUP):
             self.assertRegex(report, rf'\| {re.escape(name)} \| .* \| missing \|')
+
+    def test_milestone_requires_current_build_browser_suites_and_game_fps(self):
+        stale_index = self.root / '.agent/tmp/web-dist/index.html'
+        stale_index.parent.mkdir(parents=True)
+        stale_index.write_text('Previous browser distribution', encoding='utf-8')
+
+        stages = ((WEB_BUILD_GROUP, WEB_BUILD_COMMAND), *BROWSER_COMMANDS, (GAME_FPS_GROUP, GAME_FPS_COMMAND))
+        commands = [command for _, command in stages]
+        for _, failing_command in stages:
+            with self.subTest(failing_command=failing_command):
+                def substitute(command, overrides, **options):
+                    return int(command == failing_command), 'child result', 0.25
+
+                with (patch.object(sys, 'platform', 'linux'),
+                      patch.object(verify, 'execute_command', side_effect=substitute) as execute,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main(['milestone']), 1, output.getvalue())
+                build_failed = failing_command == WEB_BUILD_COMMAND
+                self.assertEqual([call.args[0] for call in execute.call_args_list[2:]],
+                                 commands[:1] if build_failed else commands)
+                report = self.read_diagnostic_report(output.getvalue())
+                for name, command in stages:
+                    status = 'failed' if command == failing_command else 'missing' if build_failed else 'executed'
+                    self.assertRegex(report, rf'\| {re.escape(name)} \| .* \| {status} \|')
 
     def test_milestone_reports_desktop_outcomes_and_runs_independent_cases(self):
         cases = (
@@ -688,6 +748,10 @@ class ExecutionTests(unittest.TestCase):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
                 self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
                                  [desktop_command(target, case) for _, target, case in DESKTOP_CASES])
+                self.assertEqual(observed[-5:], [
+                    WEB_BUILD_COMMAND, *(command for _, command in BROWSER_COMMANDS),
+                    [*GAME_FPS_COMMAND, str(self.root / result)],
+                ])
                 text = output.getvalue()
                 report = self.read_diagnostic_report(text)
                 for name, _, case in DESKTOP_CASES:
@@ -842,25 +906,24 @@ class ExecutionTests(unittest.TestCase):
             '[PLAN] Preview only; no checks or tests will run.',
             f"[PLAN] Verifier logs: {results / 'verify'}",
             '  Performance: Mixed Scene FPS',
-            '    ' + subprocess.list2cmdline([*FPS_COMMAND, str(results)]),
+            '    ' + subprocess.list2cmdline([*FPS_COMMAND, 'all', str(results)]),
         ])
         self.assertFalse(results.exists())
 
-    def test_commit_uses_the_current_fps_process_failure(self):
+    def test_commit_uses_current_fps_process_failure(self):
         self.prepare_commit_checkout()
 
         def substitute(command, overrides, **options):
-            return int(command == FPS_COMMAND), 'child result', 0.25
+            return int(command == ENGINE_FPS_COMMAND), 'child result', 0.25
 
         with patch.object(verify, 'execute_command', side_effect=substitute) as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(verify.main(['commit']), 1, output.getvalue())
         self.assertEqual([call.args[0] for call in execute.call_args_list],
                          [command for _, _, command in commit_inventory()])
-        self.assert_commit_report(output.getvalue(), failed=(FPS_GROUP,))
+        self.assert_commit_report(output.getvalue(), failed=(ENGINE_FPS_GROUP,))
 
-    def test_commit_checks_fixed_rom_when_the_final_group_runs(self):
-        self.prepare_commit_checkout()
+    def test_milestone_checks_fixed_rom_when_the_game_group_runs(self):
         self.assertNotEqual(Path.cwd(), self.root)
         rom = self.root / ROM_PATH
         write_manifest(self.root)
@@ -868,7 +931,7 @@ class ExecutionTests(unittest.TestCase):
         decoy.write_bytes(bytes(262144))
 
         def substitute(command, overrides, **options):
-            if command != FPS_COMMAND:
+            if command != GAME_FPS_COMMAND:
                 return 0, 'ok', 0.25
             self.assertEqual(overrides, {})
             with contextlib.redirect_stdout(io.StringIO()) as child:
@@ -895,14 +958,15 @@ class ExecutionTests(unittest.TestCase):
             ):
                 if contents is not None:
                     rom.write_bytes(contents)
-                self.assertEqual(verify.main(['commit']), int(issue is not None), output.getvalue())
-                self.assertEqual([call.args[0] for call in execute.call_args_list],
-                                 [command for _, _, command in commit_inventory()])
+                self.assertEqual(verify.main(['milestone']), int(issue is not None), output.getvalue())
+                self.assertEqual(execute.call_args_list[-1].args[0], GAME_FPS_COMMAND)
+                report = self.read_diagnostic_report(output.getvalue())
                 if issue is None:
                     benchmark.assert_called_once()
                     self.assertEqual(benchmark.call_args.args[1].kickstart_rom, rom.resolve())
                     self.assertEqual(benchmark.call_args.args[1].kickstart_bytes, MATCHING_ROM)
-                    self.assert_commit_report(output.getvalue())
+                    self.assertEqual(benchmark.call_args.kwargs, {'scope': 'game'})
+                    self.assertRegex(report, rf'\| {re.escape(GAME_FPS_GROUP)} \| .* \| executed \|')
                 else:
                     benchmark.assert_not_called()
                     build.assert_not_called()
@@ -914,7 +978,7 @@ class ExecutionTests(unittest.TestCase):
                     self.assertIn(issue, console)
                     self.assertNotIn(str(rom), console)
                     self.assertNotIn(str(decoy), console)
-                    self.assert_commit_report(console, failed=(FPS_GROUP,))
+                    self.assertRegex(report, rf'\| {re.escape(GAME_FPS_GROUP)} \| .* \| failed \|')
 
     def test_commit_rejects_missing_registered_suite_and_empty_standard_harness(self):
         harness = self.prepare_commit_checkout()

@@ -1,11 +1,11 @@
-"""Check shared-memory worker startup, view changes, idle notifications and video in Chromium.
+"""Check Chromium worker startup, video publication, view changes and failure delivery.
 
-Build with python tools/web.py build. Use --dist to serve it on loopback.
-
-python crates/gui/tests/browser_worker_runtime.py --browser-executable <chromium-path> --dist .agent/tmp/web-dist
-
-For an already running server, use --url. The default is http://127.0.0.1:8080/.
-Requires the existing Playwright Python package. No browser is installed by this test.
+Build with python tools/web.py build, then run without arguments to serve
+.agent/tmp/web-dist on loopback. Use --dist or --url for another build or
+server. Use --browser-executable to select an explicit Chromium executable.
+With an explicit executable and no distribution or URL, the test uses the
+existing server at http://127.0.0.1:8080/.
+Use --fatal-snapshot to also exercise a Rust trap with a prepared save state.
 """
 
 import argparse
@@ -14,11 +14,11 @@ from contextlib import nullcontext
 import json
 from pathlib import Path
 from struct import pack
-from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
+from browser_test_support import DIST, browser_test_output, chromium_options, observed_context, require_distribution
 from browser_player_workflow import (
     click, export_state, player_context, start_page, supply_kickstart, wait_for_gui_draw,
     wait_for_worker_output, wait_gameplay_input, wait_generation,
@@ -29,117 +29,111 @@ FIRST_FIELD_COLOR = 0xF00
 PAL_LINE_CCKS = 227
 
 
-def check_startup(browser, url, delayed):
-    context = browser.new_context(viewport={"width": 1280, "height": 800})
-    if delayed:
-        def delay_initialization(route):
-            response = route.fetch()
-            source = response.text()
-            marker = "wasm = await init("
-            assert source.count(marker) == 1, "Worker initialization boundary changed"
-            source = source.replace(marker,
-                "await new Promise(resolve => setTimeout(resolve, 80));\n        " + marker)
-            route.fulfill(response=response, body=source)
-        context.route("**/machine_worker.js", delay_initialization)
-    page = context.new_page()
-    errors, console = [], []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("console", lambda message: console.append({"type": message.type, "text": message.text}))
-    page.add_init_script("""
-        const OriginalWorker = Worker;
-        window.workerReport = {created:0, outputs:0, failures:[], shared:false};
-        window.Worker = class extends OriginalWorker {
-            constructor(url, options) {
-                super(url, options);
-                workerReport.created++;
-                this.addEventListener('message', event => {
-                    if (event.data.type === 'output') workerReport.outputs++;
-                    if (event.data.type === 'failed') workerReport.failures.push(event.data.message);
-                });
-            }
-            postMessage(message, ...transfer) {
-                if (message?.memory) workerReport.shared = message.memory.buffer instanceof SharedArrayBuffer;
-                return super.postMessage(message, ...transfer);
-            }
-        };
-    """)
-    page.goto(url)
-    page.wait_for_function("workerReport.outputs > 0 || workerReport.failures.length > 0", timeout=30000)
-    initial = page.evaluate("workerReport")
-    assert not initial["failures"], initial
-    assert initial["created"] == 1 and initial["shared"], initial
-    page.wait_for_timeout(300)
-    before = page.evaluate("workerReport.outputs")
-    page.wait_for_timeout(300)
-    after = page.evaluate("workerReport.outputs")
-    assert before == after, "Paused worker repeatedly notified the GUI"
-    exported_probe_hooks = page.evaluate("""async () => {
-        const module = await WebAssembly.compileStreaming(fetch('gui_bg.wasm'));
-        return WebAssembly.Module.exports(module).filter(item => item.name.toLowerCase().includes('runtimeprobe'));
-    }""")
-    assert not exported_probe_hooks, "Production artifact contains diagnostic exports"
-    assert not errors, errors
-    assert not any(message["type"] == "error" for message in console), console
-    result = {"delayed_initialization": delayed, "initial": initial, "idle_outputs": after,
-              "page_errors": errors, "console": console}
-    context.close()
-    return result
+def check_startup(browser, url, delayed, output):
+    with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
+        if delayed:
+            def delay_initialization(route):
+                response = route.fetch()
+                source = response.text()
+                marker = "wasm = await init("
+                assert source.count(marker) == 1, "Worker initialization boundary changed"
+                source = source.replace(marker,
+                    "await new Promise(resolve => setTimeout(resolve, 80));\n        " + marker)
+                route.fulfill(response=response, body=source)
+            context.route("**/machine_worker.js", delay_initialization)
+        page = context.new_page()
+        errors, console = [], []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda message: console.append({"type": message.type, "text": message.text}))
+        page.add_init_script("""
+            const OriginalWorker = Worker;
+            window.workerReport = {created:0, outputs:0, failures:[], shared:false};
+            window.Worker = class extends OriginalWorker {
+                constructor(url, options) {
+                    super(url, options);
+                    workerReport.created++;
+                    this.addEventListener('message', event => {
+                        if (event.data.type === 'output') workerReport.outputs++;
+                        if (event.data.type === 'failed') workerReport.failures.push(event.data.message);
+                    });
+                }
+                postMessage(message, ...transfer) {
+                    if (message?.memory) workerReport.shared = message.memory.buffer instanceof SharedArrayBuffer;
+                    return super.postMessage(message, ...transfer);
+                }
+            };
+        """)
+        page.goto(url)
+        page.wait_for_function("workerReport.outputs > 0 || workerReport.failures.length > 0", timeout=30000)
+        initial = page.evaluate("workerReport")
+        assert not initial["failures"], initial
+        assert initial["created"] == 1 and initial["shared"], initial
+        page.wait_for_timeout(300)
+        before = page.evaluate("workerReport.outputs")
+        page.wait_for_timeout(300)
+        after = page.evaluate("workerReport.outputs")
+        assert before == after, "Paused worker repeatedly notified the GUI"
+        exported_probe_hooks = page.evaluate("""async () => {
+            const module = await WebAssembly.compileStreaming(fetch('gui_bg.wasm'));
+            return WebAssembly.Module.exports(module).filter(item => item.name.toLowerCase().includes('runtimeprobe'));
+        }""")
+        assert not exported_probe_hooks, "Production artifact contains diagnostic exports"
+        assert not errors, errors
+        assert not any(message["type"] == "error" for message in console), console
+        result = {"delayed_initialization": delayed, "initial": initial, "idle_outputs": after,
+                  "page_errors": errors, "console": console}
+        return result
 
 
-def check_unread_video(browser, url):
+def check_unread_video(browser, url, directory):
     """Run a colored guest while the window holds back every animation frame."""
-    context = player_context(browser)
-    errors = []
-    # Keep browser event delivery active so worker outputs can be counted while
-    # no GUI frame runs. Restore every queued callback exactly once on release.
-    context.add_init_script("""
-        const request = window.requestAnimationFrame.bind(window);
-        const pending = [];
-        window.holdGui = false;
-        window.heldGuiFrames = 0;
-        window.requestAnimationFrame = callback => request(time => {
-            if (!holdGui) return callback(time);
-            heldGuiFrames++;
-            pending.push(callback);
-        });
-        window.releaseGui = () => {
-            holdGui = false;
-            for (const callback of pending.splice(0)) request(callback);
-        };
-    """)
-    try:
-        with TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            rom = directory / "unread-video.rom"
-            image = bytearray(256 * 1024)
-            image[:8] = pack(">II", 0x7F000, 0xF80100)
-            # Set D0 to $2A, set COLOR00 to RGB $19E, then loop without using a disk.
-            image[0x100:0x10C] = bytes.fromhex("702a 33fc 019e 00dff180 60fe")
-            rom.write_bytes(image)
-            page = start_page(context, url, errors)
-            supply_kickstart(page, rom)
-            click(page, "Start")
-            wait_generation(page, 2)
-            page.evaluate("holdGui = true")
-            page.wait_for_function("heldGuiFrames > 0", timeout=30000, polling=20)
-            start = page.evaluate("workerReport.outputs")
-            page.wait_for_function("start => workerReport.outputs >= start + 5",
-                                   arg=start, timeout=30000, polling=20)
-            outputs = page.evaluate("workerReport.outputs") - start
-            page.evaluate("releaseGui()")
-            page.keyboard.press("F5")
-            page.wait_for_timeout(400)
-            saved = export_state(page, directory / "paused.json")
-            frame = saved["state"]["denise"]["frame_builder"]
-            frame_number = frame["frame_number"]
-            d0 = saved["state"]["cpu"]["d"][0]
-            assert frame_number >= 5, f"Only {frame_number} fields completed before pause"
-            assert d0 == 0x2A, f"Guest did not set D0 to $2A (observed ${d0:X})"
-            assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
-            assert not errors and not page.evaluate("workerReport.failures"), errors
-            return {"outputs_while_window_held": outputs, "paused_field": frame_number}
-    finally:
-        context.close()
+    with observed_context(player_context(browser), directory) as context:
+        errors = []
+        # Keep browser event delivery active so worker outputs can be counted while
+        # no GUI frame runs. Restore every queued callback exactly once on release.
+        context.add_init_script("""
+            const request = window.requestAnimationFrame.bind(window);
+            const pending = [];
+            window.holdGui = false;
+            window.heldGuiFrames = 0;
+            window.requestAnimationFrame = callback => request(time => {
+                if (!holdGui) return callback(time);
+                heldGuiFrames++;
+                pending.push(callback);
+            });
+            window.releaseGui = () => {
+                holdGui = false;
+                for (const callback of pending.splice(0)) request(callback);
+            };
+        """)
+        rom = directory / "unread-video.rom"
+        image = bytearray(256 * 1024)
+        image[:8] = pack(">II", 0x7F000, 0xF80100)
+        # Set D0 to $2A, set COLOR00 to RGB $19E, then loop without using a disk.
+        image[0x100:0x10C] = bytes.fromhex("702a 33fc 019e 00dff180 60fe")
+        rom.write_bytes(image)
+        page = start_page(context, url, errors)
+        supply_kickstart(page, rom)
+        click(page, "Start")
+        wait_generation(page, 2)
+        page.evaluate("holdGui = true")
+        page.wait_for_function("heldGuiFrames > 0", timeout=30000, polling=20)
+        start = page.evaluate("workerReport.outputs")
+        page.wait_for_function("start => workerReport.outputs >= start + 5",
+                               arg=start, timeout=30000, polling=20)
+        outputs = page.evaluate("workerReport.outputs") - start
+        page.evaluate("releaseGui()")
+        page.keyboard.press("F5")
+        page.wait_for_timeout(400)
+        saved = export_state(page, directory / "paused.json")
+        frame = saved["state"]["denise"]["frame_builder"]
+        frame_number = frame["frame_number"]
+        d0 = saved["state"]["cpu"]["d"][0]
+        assert frame_number >= 5, f"Only {frame_number} fields completed before pause"
+        assert d0 == 0x2A, f"Guest did not set D0 to $2A (observed ${d0:X})"
+        assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
+        assert not errors and not page.evaluate("workerReport.failures"), errors
+        return {"outputs_while_window_held": outputs, "paused_field": frame_number}
 
 
 def write_field_color_rom(path):
@@ -210,145 +204,158 @@ def assert_play_controls(snapshot, *, key, up, mouse=False):
     assert ports["port1"]["Mouse"]["left_button"] == mouse
 
 
-def check_game_studio_transitions(browser, url):
+def check_game_studio_transitions(browser, url, directory):
     """Switch the live browser machine and exercise input and paused stepping."""
-    context = player_context(browser)
-    context.route("**/machine_worker.js", control_worker_mode_ticks)
-    context.add_init_script("""
-        const ModeTestWorker = Worker;
-        const utcNow = Date.now();
-        Date.now = () => utcNow;
-        window.modeWorkerReport = {holds: 0, idle: 0};
-        window.Worker = class extends ModeTestWorker {
-            constructor(url, options) {
-                super(url, options);
-                window.modeWorker = this;
-                this.addEventListener('message', event => {
-                    if (event.data.type === 'test-owner-held') modeWorkerReport.holds++;
-                    if (event.data.type === 'test-owner-idle') modeWorkerReport.idle++;
-                });
-            }
-        };
-    """)
-    errors = []
-    try:
-        with TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            rom = directory / "game-studio.rom"
-            write_field_color_rom(rom)
-            page = start_page(context, url, errors)
-            supply_kickstart(page, rom)
-            click(page, "Start")
-            wait_generation(page, 2)
-            wait_gameplay_input(page, True)
+    with observed_context(player_context(browser), directory) as context:
+        context.route("**/machine_worker.js", control_worker_mode_ticks)
+        context.add_init_script("""
+            const ModeTestWorker = Worker;
+            const utcNow = Date.now();
+            Date.now = () => utcNow;
+            window.modeWorkerReport = {holds: 0, idle: 0};
+            window.Worker = class extends ModeTestWorker {
+                constructor(url, options) {
+                    super(url, options);
+                    window.modeWorker = this;
+                    this.addEventListener('message', event => {
+                        if (event.data.type === 'test-owner-held') modeWorkerReport.holds++;
+                        if (event.data.type === 'test-owner-idle') modeWorkerReport.idle++;
+                    });
+                }
+            };
+        """)
+        errors = []
+        rom = directory / "game-studio.rom"
+        write_field_color_rom(rom)
+        page = start_page(context, url, errors)
+        supply_kickstart(page, rom)
+        click(page, "Start")
+        wait_generation(page, 2)
+        wait_gameplay_input(page, True)
 
-            page.mouse.move(640, 425)
-            wait_for_gui_draw(page)
-            page.mouse.click(640, 425, delay=80)
-            page.wait_for_function("document.pointerLockElement?.id === 'amiga_canvas'", timeout=30000)
-            assert page.evaluate("observedInput.mouse"), "Game did not request pointer capture"
-            page.mouse.down()
-            page.keyboard.down("a")
-            page.keyboard.down("ArrowUp")
-            wait_for_playback(page)
-            game_running = export_state(page, directory / "game-running.json", via_shortcut=True)
-            assert_play_controls(game_running, key=True, up=True, mouse=True)
+        page.mouse.move(640, 425)
+        wait_for_gui_draw(page)
+        page.mouse.click(640, 425, delay=80)
+        page.wait_for_function("document.pointerLockElement?.id === 'amiga_canvas'", timeout=30000)
+        assert page.evaluate("observedInput.mouse"), "Game did not request pointer capture"
+        page.mouse.down()
+        page.keyboard.down("a")
+        page.keyboard.down("ArrowUp")
+        wait_for_playback(page)
+        game_running = export_state(page, directory / "game-running.json", via_shortcut=True)
+        assert_play_controls(game_running, key=True, up=True, mouse=True)
 
-            hold_mode_worker(page)
-            outputs = page.evaluate("workerReport.outputs")
-            page.keyboard.press("F12")
-            wait_gameplay_input(page, False)
-            page.wait_for_function("!document.pointerLockElement", timeout=30000)
-            assert not page.evaluate("observedInput.mouse"), "The pending switch kept mouse input enabled"
-            page.mouse.up()
-            page.keyboard.down("b")
-            page.keyboard.press("F11")
-            assert page.evaluate("workerReport.outputs") == outputs, "The held owner acknowledged a switch"
+        hold_mode_worker(page)
+        outputs = page.evaluate("workerReport.outputs")
+        page.keyboard.press("F12")
+        wait_gameplay_input(page, False)
+        page.wait_for_function("!document.pointerLockElement", timeout=30000)
+        assert not page.evaluate("observedInput.mouse"), "The pending switch kept mouse input enabled"
+        page.mouse.up()
+        page.keyboard.down("b")
+        page.keyboard.press("F11")
+        assert page.evaluate("workerReport.outputs") == outputs, "The held owner acknowledged a switch"
 
-            idle = page.evaluate("modeWorkerReport.idle")
-            page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})")
-            page.wait_for_function("idle => modeWorkerReport.idle > idle", arg=idle, timeout=30000)
-            wait_for_gui_draw(page)
-            stopped = export_state(page, directory / "studio-stopped.json", via_shortcut=True)
-            assert stopped["state"]["cck"] >= game_running["state"]["cck"]
-            assert stopped["state"]["denise"]["frame_cursor"]["field_finished"]
-            assert_play_controls(stopped, key=False, up=False)
+        idle = page.evaluate("modeWorkerReport.idle")
+        page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})")
+        page.wait_for_function("idle => modeWorkerReport.idle > idle", arg=idle, timeout=30000)
+        wait_for_gui_draw(page)
+        stopped = export_state(page, directory / "studio-stopped.json", via_shortcut=True)
+        assert stopped["state"]["cck"] >= game_running["state"]["cck"]
+        assert stopped["state"]["denise"]["frame_cursor"]["field_finished"]
+        assert_play_controls(stopped, key=False, up=False)
 
-            page.keyboard.press("F11")
-            stepped = export_state(page, directory / "studio-stepped.json", via_shortcut=True)
-            assert stepped["state"]["cck"] == stopped["state"]["cck"] + 1
-            assert_play_controls(stepped, key=False, up=False)
-            before_line = stepped["state"]["agnus"]
-            assert 0 < before_line["hpos"] < PAL_LINE_CCKS, "Fixture should be partway through a line"
-            click(page, "Studio Step Line")
-            line_step = export_state(page, directory / "studio-step-line.json", via_shortcut=True)
-            line_cck = line_step["state"]["cck"]
-            expected_line_cck = stepped["state"]["cck"] + PAL_LINE_CCKS - before_line["hpos"]
-            assert line_cck == expected_line_cck, f"Step Line stopped at CCK {line_cck}, expected {expected_line_cck}"
-            assert line_step["state"]["agnus"]["hpos"] == 0
-            assert line_step["state"]["agnus"]["vpos"] == before_line["vpos"] + 1
-            assert_play_controls(line_step, key=False, up=False)
+        page.keyboard.press("F11")
+        stepped = export_state(page, directory / "studio-stepped.json", via_shortcut=True)
+        assert stepped["state"]["cck"] == stopped["state"]["cck"] + 1
+        assert_play_controls(stepped, key=False, up=False)
+        before_line = stepped["state"]["agnus"]
+        assert 0 < before_line["hpos"] < PAL_LINE_CCKS, "Fixture should be partway through a line"
+        click(page, "Studio Step Line")
+        line_step = export_state(page, directory / "studio-step-line.json", via_shortcut=True)
+        line_cck = line_step["state"]["cck"]
+        expected_line_cck = stepped["state"]["cck"] + PAL_LINE_CCKS - before_line["hpos"]
+        assert line_cck == expected_line_cck, f"Step Line stopped at CCK {line_cck}, expected {expected_line_cck}"
+        assert line_step["state"]["agnus"]["hpos"] == 0
+        assert line_step["state"]["agnus"]["vpos"] == before_line["vpos"] + 1
+        assert_play_controls(line_step, key=False, up=False)
 
-            wait_for_worker_output(page, lambda: click(page, "Studio Game View"))
-            wait_gameplay_input(page, False)
-            paused_game = export_state(page, directory / "game-paused.json")
-            assert paused_game["state"] == line_step["state"], "Leaving paused Studio changed the machine"
+        wait_for_worker_output(page, lambda: click(page, "Studio Game View"))
+        wait_gameplay_input(page, False)
+        paused_game = export_state(page, directory / "game-paused.json")
+        assert paused_game["state"] == line_step["state"], "Leaving paused Studio changed the machine"
 
-            # A paused Game repaint has no inspection to refresh. The owner
-            # has already supplied this game image and the test keeps UTC fixed.
-            wait_for_gui_draw(page)
-            idle_output = page.evaluate("workerReport.outputs")
-            page.set_viewport_size({"width": 1360, "height": 840})
-            wait_for_gui_draw(page)
-            page.set_viewport_size({"width": 1280, "height": 800})
-            wait_for_gui_draw(page)
-            assert page.evaluate("workerReport.outputs") == idle_output, "Game resize requested owner work"
+        # A paused Game repaint has no inspection to refresh. The owner
+        # has already supplied this game image and the test keeps UTC fixed.
+        wait_for_gui_draw(page)
+        idle_output = page.evaluate("workerReport.outputs")
+        page.set_viewport_size({"width": 1360, "height": 840})
+        wait_for_gui_draw(page)
+        page.set_viewport_size({"width": 1280, "height": 800})
+        wait_for_gui_draw(page)
+        assert page.evaluate("workerReport.outputs") == idle_output, "Game resize requested owner work"
 
-            # Queue both F12 requests before the owner can acknowledge either.
-            # The older Studio request must leave the paused Game intact.
-            hold_mode_worker(page)
-            page.keyboard.press("F12")
-            wait_for_gui_draw(page)
-            page.keyboard.press("F12")
-            wait_for_gui_draw(page)
-            wait_for_worker_output(page, lambda: page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})"))
-            page.keyboard.press("F11")
-            still_paused = export_state(page, directory / "game-after-studio-shortcut.json")
-            assert still_paused["state"] == paused_game["state"], "The earlier Studio request or shortcut changed Game"
+        # Queue both F12 requests before the owner can acknowledge either.
+        # The older Studio request must leave the paused Game intact.
+        hold_mode_worker(page)
+        page.keyboard.press("F12")
+        wait_for_gui_draw(page)
+        page.keyboard.press("F12")
+        wait_for_gui_draw(page)
+        wait_for_worker_output(page, lambda: page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})"))
+        page.keyboard.press("F11")
+        still_paused = export_state(page, directory / "game-after-studio-shortcut.json")
+        assert still_paused["state"] == paused_game["state"], "The earlier Studio request or shortcut changed Game"
+        wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, True)
+        page.keyboard.down("a")
+        page.keyboard.down("ArrowUp")
+        page.keyboard.down("b")
+        wait_for_playback(page)
+        repeats = export_state(page, directory / "studio-held-repeats.json", via_shortcut=True)
+        assert_play_controls(repeats, key=False, up=False)
+        for host_key in ("a", "ArrowUp", "b"):
+            page.keyboard.up(host_key)
+        page.keyboard.down("a")
+        page.keyboard.down("ArrowUp")
+        wait_for_playback(page)
+        fresh_studio = export_state(page, directory / "studio-fresh-input.json", via_shortcut=True)
+        assert fresh_studio["state"]["cck"] > line_cck
+        assert_play_controls(fresh_studio, key=True, up=True)
 
-            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-            page.keyboard.press("F5")
-            wait_gameplay_input(page, True)
-            page.keyboard.down("a")
-            page.keyboard.down("ArrowUp")
-            page.keyboard.down("b")
-            wait_for_playback(page)
-            repeats = export_state(page, directory / "studio-held-repeats.json", via_shortcut=True)
-            assert_play_controls(repeats, key=False, up=False)
-            for host_key in ("a", "ArrowUp", "b"):
-                page.keyboard.up(host_key)
-            page.keyboard.down("a")
-            page.keyboard.down("ArrowUp")
-            wait_for_playback(page)
-            fresh_studio = export_state(page, directory / "studio-fresh-input.json", via_shortcut=True)
-            assert fresh_studio["state"]["cck"] > line_cck
-            assert_play_controls(fresh_studio, key=True, up=True)
+        hold_mode_worker(page)
+        outputs = page.evaluate("workerReport.outputs")
+        page.keyboard.press("F12")
+        wait_gameplay_input(page, False)
+        assert page.evaluate("workerReport.outputs") == outputs, "The held owner acknowledged a switch"
+        idle = page.evaluate("modeWorkerReport.idle")
+        page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})")
+        page.wait_for_function("idle => modeWorkerReport.idle > idle", arg=idle, timeout=30000)
+        wait_for_gui_draw(page)
 
-            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-            wait_gameplay_input(page, True)
-            returned = export_state(page, directory / "game-returned-running.json")
-            assert returned["state"]["cck"] > fresh_studio["state"]["cck"], "Returning to Game ended Run"
-            assert_play_controls(returned, key=False, up=False)
-            assert page.evaluate("observedGeneration") == 2, "View changes replaced the runtime generation"
-            worker_failures = page.evaluate("workerReport.failures")
-            assert not errors and not worker_failures, (errors, worker_failures)
-            return {"running_game_cck": game_running["state"]["cck"],
-                    "stopped_studio_cck": stopped["state"]["cck"],
-                    "stepped_cck": stepped["state"]["cck"],
-                    "line_step_cck": line_cck,
-                    "returned_game_cck": returned["state"]["cck"], "generation": 2}
-    finally:
-        context.close()
+        returned = export_state(page, directory / "game-returned-paused.json")
+        assert returned["state"]["cck"] >= fresh_studio["state"]["cck"]
+        assert returned["state"]["denise"]["frame_cursor"]["field_finished"]
+        still_paused = export_state(page, directory / "game-still-paused.json")
+        assert still_paused["state"] == returned["state"], "Game advanced before an explicit Resume"
+        assert_play_controls(returned, key=False, up=False)
+
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, True)
+        wait_for_playback(page)
+        resumed = export_state(page, directory / "game-resumed.json")
+        assert resumed["state"]["cck"] > returned["state"]["cck"], "Resume did not advance Game"
+        assert_play_controls(resumed, key=False, up=False)
+        assert page.evaluate("observedGeneration") == 2, "View changes replaced the runtime generation"
+        worker_failures = page.evaluate("workerReport.failures")
+        assert not errors and not worker_failures, (errors, worker_failures)
+        return {"running_game_cck": game_running["state"]["cck"],
+                "stopped_studio_cck": stopped["state"]["cck"],
+                "stepped_cck": stepped["state"]["cck"],
+                "line_step_cck": line_cck,
+                "returned_game_cck": returned["state"]["cck"],
+                "resumed_game_cck": resumed["state"]["cck"], "generation": 2}
 
 
 # Keep RTC queries from adding worker replies to the counted video notifications.
@@ -412,234 +419,255 @@ def marker_rgb(field):
     return ",".join(str(17 * ((color >> shift) & 15)) for shift in (8, 4, 0))
 
 
-def check_latest_video_after_window_resumes(browser, url):
+def check_latest_video_after_window_resumes(browser, url, directory):
     """Present the newest complete picture on the first GUI frame after a hold."""
-    context = player_context(browser)
-    errors = []
-    context.route("**/machine_worker.js", control_worker_video_ticks)
-    context.add_init_script(HELD_VIDEO_CLOCK)
-    context.add_init_script("""
-        const VideoWorker = Worker;
-        window.Worker = class extends VideoWorker {
-            constructor(url, options) {
-                super(url, options);
-                window.videoWorker = this;
-                this.addEventListener('message', event => {
-                    if (event.data.type === 'test-video-held') window.videoWorkerHeldAt = event.data.outputs;
-                });
-            }
-        };
-        const request = window.requestAnimationFrame.bind(window);
-        const pending = [];
-        let held = false;
-        window.requestAnimationFrame = callback => request(time => {
-            if (held) pending.push(callback);
-            else callback(time);
-        });
-        window.holdGuiFrames = () => { held = true; };
-        window.hasHeldGuiFrame = () => pending.length > 0;
-        window.waitForCompositor = () => new Promise(resolve => request(() => request(resolve)));
-        window.drawOneHeldGuiFrame = () => new Promise(resolve => {
-            const callback = pending.shift();
-            if (!callback) throw new Error('No held GUI frame');
-            request(time => {
-                callback(time);
-                resolve();
+    with observed_context(player_context(browser), directory) as context:
+        errors = []
+        context.route("**/machine_worker.js", control_worker_video_ticks)
+        context.add_init_script(HELD_VIDEO_CLOCK)
+        context.add_init_script("""
+            const VideoWorker = Worker;
+            window.Worker = class extends VideoWorker {
+                constructor(url, options) {
+                    super(url, options);
+                    window.videoWorker = this;
+                    this.addEventListener('message', event => {
+                        if (event.data.type === 'test-video-held') window.videoWorkerHeldAt = event.data.outputs;
+                    });
+                }
+            };
+            const request = window.requestAnimationFrame.bind(window);
+            const pending = [];
+            let held = false;
+            window.requestAnimationFrame = callback => request(time => {
+                if (held) pending.push(callback);
+                else callback(time);
             });
-        });
-    """)
-    try:
-        with TemporaryDirectory() as temporary:
-            rom = Path(temporary) / "field-colors.rom"
-            write_field_color_rom(rom)
-            page = start_page(context, url, errors)
-            supply_kickstart(page, rom)
-            click(page, "Start")
-            wait_generation(page, 2)
-            # Startup replies also notify the window. Identify the first visible
-            # marker from the screenshot once the worker has stopped ticking.
-            page.wait_for_function("window.videoWorkerHeldAt === 12", timeout=30000)
-            initial_outputs = page.evaluate("window.videoWorkerHeldAt")
-            page.evaluate("waitForCompositor()")
-            page.evaluate("holdGuiFrames()")
-            initial = displayed_center_colors(page)
-            first_marker = next((field for field in range(initial_outputs + 1)
-                                 if initial == [marker_rgb(field)]), None)
-            assert first_marker is not None, f"Expected a guest field marker, saw {initial}"
+            window.holdGuiFrames = () => { held = true; };
+            window.hasHeldGuiFrame = () => pending.length > 0;
+            window.waitForCompositor = () => new Promise(resolve => request(() => request(resolve)));
+            window.drawOneHeldGuiFrame = () => new Promise(resolve => {
+                const callback = pending.shift();
+                if (!callback) throw new Error('No held GUI frame');
+                request(time => {
+                    callback(time);
+                    resolve();
+                });
+            });
+        """)
+        rom = directory / "field-colors.rom"
+        write_field_color_rom(rom)
+        page = start_page(context, url, errors)
+        supply_kickstart(page, rom)
+        click(page, "Start")
+        wait_generation(page, 2)
+        # Startup replies also notify the window. Identify the first visible
+        # marker from the screenshot once the worker has stopped ticking.
+        page.wait_for_function("window.videoWorkerHeldAt === 12", timeout=30000)
+        initial_outputs = page.evaluate("window.videoWorkerHeldAt")
+        page.evaluate("waitForCompositor()")
+        page.evaluate("holdGuiFrames()")
+        initial = displayed_center_colors(page)
+        first_marker = next((field for field in range(initial_outputs + 1)
+                             if initial == [marker_rgb(field)]), None)
+        assert first_marker is not None, f"Expected a guest field marker, saw {initial}"
 
-            # At normal speed with no new commands, each output from the running
-            # worker announces one complete progressive picture. Each picture
-            # has its own marker, including the pictures the GUI should skip.
-            more_outputs = 5
-            page.evaluate("outputs => videoWorker.postMessage({type: 'test-video-advance', outputs})",
-                          more_outputs)
-            page.wait_for_function("expected => window.videoWorkerHeldAt === expected && hasHeldGuiFrame()",
-                                   arg=initial_outputs + more_outputs, timeout=30000, polling=20)
-            outputs_while_held = page.evaluate("window.videoWorkerHeldAt") - initial_outputs
-            held = displayed_center_colors(page)
-            assert held == initial, f"Picture changed while GUI frames were held: {held}"
-            page.evaluate("drawOneHeldGuiFrame()")
-            page.evaluate("waitForCompositor()")
-            resumed = displayed_center_colors(page)
-            expected_marker = first_marker + more_outputs
-            expected = marker_rgb(expected_marker)
-            assert resumed == [expected], f"First resumed draw should show {expected}, saw {resumed}"
-            worker_failures = page.evaluate("workerReport.failures")
-            assert not errors and not worker_failures, (errors, worker_failures)
-            return {"initial_marker": first_marker, "initial_rgb": initial, "held_rgb": held,
-                    "expected_marker": expected_marker, "first_resumed_rgb": resumed,
-                    "outputs_while_window_held": outputs_while_held}
-    finally:
-        context.close()
+        # At normal speed with no new commands, each output from the running
+        # worker announces one complete progressive picture. Each picture
+        # has its own marker, including the pictures the GUI should skip.
+        more_outputs = 5
+        page.evaluate("outputs => videoWorker.postMessage({type: 'test-video-advance', outputs})",
+                      more_outputs)
+        page.wait_for_function("expected => window.videoWorkerHeldAt === expected && hasHeldGuiFrame()",
+                               arg=initial_outputs + more_outputs, timeout=30000, polling=20)
+        outputs_while_held = page.evaluate("window.videoWorkerHeldAt") - initial_outputs
+        held = displayed_center_colors(page)
+        assert held == initial, f"Picture changed while GUI frames were held: {held}"
+        page.evaluate("drawOneHeldGuiFrame()")
+        page.evaluate("waitForCompositor()")
+        resumed = displayed_center_colors(page)
+        expected_marker = first_marker + more_outputs
+        expected = marker_rgb(expected_marker)
+        assert resumed == [expected], f"First resumed draw should show {expected}, saw {resumed}"
+        worker_failures = page.evaluate("workerReport.failures")
+        assert not errors and not worker_failures, (errors, worker_failures)
+        return {"initial_marker": first_marker, "initial_rgb": initial, "held_rgb": held,
+                "expected_marker": expected_marker, "first_resumed_rgb": resumed,
+                "outputs_while_window_held": outputs_while_held}
 
 
-def check_failure_delivery(browser, url, screenshot):
+def check_failure_delivery(browser, url, output, screenshot):
     """Inject at the JS boundary; real Rust invariant trap coverage is separate."""
     diagnostic = "Injected worker invariant: original diagnostic"
-    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
 
-    def fail_first_tick(route):
-        response = route.fetch()
-        source = response.text()
-        marker = "const delay = host_worker_tick();"
-        assert source.count(marker) == 1, "Worker execution boundary changed"
-        # Model the hook's retained pre-trap message and a subsequent generic
-        # Wasm trap. The original diagnostic must win at the existing catch.
-        source = source.replace(marker,
-            f"globalThis.machineFailureMessage = {json.dumps(diagnostic)};\n"
-            "        throw new Error('Generic Wasm trap must not replace the diagnostic');")
-        source = source.replace("wasm.__wbindgen_thread_destroy();",
-            "postMessage({type: 'unexpected_cleanup'});\n            wasm.__wbindgen_thread_destroy();")
-        route.fulfill(response=response, body=source)
+        def fail_first_tick(route):
+            response = route.fetch()
+            source = response.text()
+            marker = "const delay = host_worker_tick();"
+            assert source.count(marker) == 1, "Worker execution boundary changed"
+            # Model the hook's retained pre-trap message and a subsequent generic
+            # Wasm trap. The original diagnostic must win at the existing catch.
+            source = source.replace(marker,
+                f"globalThis.machineFailureMessage = {json.dumps(diagnostic)};\n"
+                "        throw new Error('Generic Wasm trap must not replace the diagnostic');")
+            source = source.replace("wasm.__wbindgen_thread_destroy();",
+                "postMessage({type: 'unexpected_cleanup'});\n            wasm.__wbindgen_thread_destroy();")
+            route.fulfill(response=response, body=source)
 
-    context.route("**/machine_worker.js", fail_first_tick)
-    page = context.new_page()
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    page.add_init_script("""
-        const OriginalWorker = Worker;
-        window.failureReport = {messages:[], terminations:0};
-        window.Worker = class extends OriginalWorker {
-            constructor(url, options) {
-                super(url, options);
-                this.addEventListener('message', event => failureReport.messages.push(event.data));
-            }
-            terminate() {
-                failureReport.terminations++;
-                return super.terminate();
-            }
-        };
-    """)
-    page.goto(url)
-    page.wait_for_function("failureReport.terminations === 1", timeout=30000)
-    page.wait_for_timeout(300)
-    report = page.evaluate("failureReport")
-    assert report["messages"] == [{"type": "failed", "message": diagnostic}], report
-    assert not errors, errors
-    if screenshot:
-        page.screenshot(path=str(screenshot))
-    context.close()
-    return {"injection_boundary": "JavaScript pre-trap diagnostic storage", "report": report,
-            "page_errors": errors}
-
+        context.route("**/machine_worker.js", fail_first_tick)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.add_init_script("""
+            const OriginalWorker = Worker;
+            window.failureReport = {messages:[], terminations:0};
+            window.Worker = class extends OriginalWorker {
+                constructor(url, options) {
+                    super(url, options);
+                    this.addEventListener('message', event => failureReport.messages.push(event.data));
+                }
+                terminate() {
+                    failureReport.terminations++;
+                    return super.terminate();
+                }
+            };
+        """)
+        page.goto(url)
+        page.wait_for_function("failureReport.terminations === 1", timeout=30000)
+        page.wait_for_timeout(300)
+        report = page.evaluate("failureReport")
+        assert report["messages"] == [{"type": "failed", "message": diagnostic}], report
+        assert not errors, errors
+        if screenshot:
+            page.screenshot(path=str(screenshot))
+        return {"injection_boundary": "JavaScript pre-trap diagnostic storage", "report": report,
+                "page_errors": errors}
 
 
-def check_rust_failure(browser, url, snapshot, screenshot):
+
+def check_rust_failure(browser, url, snapshot, output, screenshot):
     """Load an ordinary state file and execute its forced DMA queue overflow."""
-    context = browser.new_context(viewport={"width": 1280, "height": 800})
-    def observe_generation(route):
-        response = route.fetch()
-        source = response.text()
-        marker = "export function set_host_input_enabled(mouse, gamepads, interval_ms, generation) {"
-        assert source.count(marker) == 1
-        source = source.replace(marker, marker + "\n    globalThis.observedGeneration = Number(generation);")
-        route.fulfill(response=response, body=source)
-    def observe_cleanup(route):
-        response = route.fetch()
-        source = response.text().replace("wasm.__wbindgen_thread_destroy();",
-            "postMessage({type:'unexpected_cleanup'}); wasm.__wbindgen_thread_destroy();")
-        route.fulfill(response=response, body=source)
-    context.route("**/host_bridge.js", observe_generation)
-    context.route("**/machine_worker.js", observe_cleanup)
-    page = context.new_page()
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    state = snapshot.read_bytes()
-    context.route("**/forced-invariant.json", lambda route: route.fulfill(body=state, content_type="application/json"))
-    page.add_init_script("""
-        const OriginalWorker = Worker;
-        window.rustFailure = {messages:[], terminations:0};
-        window.Worker = class extends OriginalWorker {
-            constructor(url, options) {
-                super(url, options);
-                this.addEventListener('message', event => rustFailure.messages.push(event.data));
-            }
-            terminate() { rustFailure.terminations++; return super.terminate(); }
-        };
-    """)
-    page.add_init_script("window.showOpenFilePicker = async () => [{getFile: async () => new File([await (await fetch('/forced-invariant.json')).blob()], 'forced-invariant.json', {type:'application/json'})}];")
-    page.goto(url)
-    page.wait_for_function("globalThis.observedGeneration === 1", timeout=30000)
-    page.wait_for_timeout(400)
-    # Use the application shortcut for explicit state-file import.
-    page.keyboard.press("Control+l")
-    page.wait_for_timeout(1500)
-    if screenshot:
-        page.screenshot(path=str(screenshot))
-    page.wait_for_function("globalThis.observedGeneration === 2", timeout=30000)
-    page.keyboard.press("F5")
-    page.wait_for_function("rustFailure.terminations === 1", timeout=30000)
-    page.wait_for_timeout(300)
-    report = page.evaluate("rustFailure")
-    failures = [item for item in report["messages"] if item["type"] == "failed"]
-    assert len(failures) == 1, report
-    message = failures[0]["message"]
-    for expected in ("Mutation queue overflow", "queue=Paula", "CCK=Some(1)",
-                     "producer=DMA", "capacity=32", "occupancy=32"):
-        assert expected in message, message
-    assert not any(item["type"] in ("stopped", "unexpected_cleanup") for item in report["messages"]), report
-    count = len(report["messages"])
-    # A failed owner must not restart or publish more work after another Run.
-    page.keyboard.press("F5")
-    page.wait_for_timeout(300)
-    assert page.evaluate("rustFailure.messages.length") == count
-    assert page.evaluate("rustFailure.terminations") == 1
-    assert not errors, errors
-    if screenshot:
-        page.screenshot(path=str(screenshot))
-    context.close()
-    return {"boundary": "real Rust panic hook and Wasm trap after loading a forced DMA state",
-            "report": report, "page_errors": errors}
+    with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
+        def observe_generation(route):
+            response = route.fetch()
+            source = response.text()
+            marker = "export function set_host_input_enabled(mouse, gamepads, interval_ms, generation) {"
+            assert source.count(marker) == 1
+            source = source.replace(marker, marker + "\n    globalThis.observedGeneration = Number(generation);")
+            route.fulfill(response=response, body=source)
+        def observe_cleanup(route):
+            response = route.fetch()
+            source = response.text().replace("wasm.__wbindgen_thread_destroy();",
+                "postMessage({type:'unexpected_cleanup'}); wasm.__wbindgen_thread_destroy();")
+            route.fulfill(response=response, body=source)
+        context.route("**/host_bridge.js", observe_generation)
+        context.route("**/machine_worker.js", observe_cleanup)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        state = snapshot.read_bytes()
+        context.route("**/forced-invariant.json", lambda route: route.fulfill(body=state, content_type="application/json"))
+        page.add_init_script("""
+            const OriginalWorker = Worker;
+            window.rustFailure = {messages:[], terminations:0};
+            window.Worker = class extends OriginalWorker {
+                constructor(url, options) {
+                    super(url, options);
+                    this.addEventListener('message', event => rustFailure.messages.push(event.data));
+                }
+                terminate() { rustFailure.terminations++; return super.terminate(); }
+            };
+        """)
+        page.add_init_script("window.showOpenFilePicker = async () => [{getFile: async () => new File([await (await fetch('/forced-invariant.json')).blob()], 'forced-invariant.json', {type:'application/json'})}];")
+        page.goto(url)
+        page.wait_for_function("globalThis.observedGeneration === 1", timeout=30000)
+        page.wait_for_timeout(400)
+        # Use the application shortcut for explicit state-file import.
+        page.keyboard.press("Control+l")
+        page.wait_for_timeout(1500)
+        if screenshot:
+            page.screenshot(path=str(screenshot))
+        page.wait_for_function("globalThis.observedGeneration === 2", timeout=30000)
+        page.keyboard.press("F5")
+        page.wait_for_function("rustFailure.terminations === 1", timeout=30000)
+        page.wait_for_timeout(300)
+        report = page.evaluate("rustFailure")
+        failures = [item for item in report["messages"] if item["type"] == "failed"]
+        assert len(failures) == 1, report
+        message = failures[0]["message"]
+        for expected in ("Mutation queue overflow", "queue=Paula", "CCK=Some(1)",
+                         "producer=DMA", "capacity=32", "occupancy=32"):
+            assert expected in message, message
+        assert not any(item["type"] in ("stopped", "unexpected_cleanup") for item in report["messages"]), report
+        count = len(report["messages"])
+        # A failed owner must not restart or publish more work after another Run.
+        page.keyboard.press("F5")
+        page.wait_for_timeout(300)
+        assert page.evaluate("rustFailure.messages.length") == count
+        assert page.evaluate("rustFailure.terminations") == 1
+        assert not errors, errors
+        if screenshot:
+            page.screenshot(path=str(screenshot))
+        return {"boundary": "real Rust panic hook and Wasm trap after loading a forced DMA state",
+                "report": report, "page_errors": errors}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--browser-executable", required=True)
+    parser.add_argument("--browser-executable")
     origin = parser.add_mutually_exclusive_group()
-    origin.add_argument("--url", default="http://127.0.0.1:8080/")
+    origin.add_argument("--url")
     origin.add_argument("--dist", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--fatal-snapshot", type=Path)
     args = parser.parse_args()
-    application = serve_distribution(args.dist) if args.dist else nullcontext(args.url)
-    with application as url, sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=args.browser_executable, headless=True,
-            args=["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        results = {"browser": browser.version,
-                   "cases": [check_startup(browser, url, delayed) for delayed in (False, True)],
-                   "game_studio_transitions": check_game_studio_transitions(browser, url),
-                   "unread_video": check_unread_video(browser, url),
-                   "latest_video_after_window_resumes": check_latest_video_after_window_resumes(browser, url),
-                   "failure": check_failure_delivery(browser, url,
-                       args.output.with_suffix(".png") if args.output else None)}
-        if args.fatal_snapshot:
-            results["rust_failure"] = check_rust_failure(browser, url, args.fatal_snapshot,
-                args.output.with_name(args.output.stem + "-rust.png") if args.output else None)
-        browser.close()
+    if not __debug__:
+        parser.error("The browser worker runtime test requires Python assertions")
+    url = args.url
+    if args.browser_executable and args.dist is None and url is None:
+        url = "http://127.0.0.1:8080/"
+    if url is not None:
+        application = nullcontext(url)
+    else:
+        dist = args.dist or DIST
+        require_distribution(dist)
+        application = serve_distribution(dist)
+    with browser_test_output("browser-worker-runtime") as output:
+        with application as url, sync_playwright() as playwright:
+            browser = playwright.chromium.launch(**chromium_options(playwright.chromium, args.browser_executable))
+            try:
+                results = run_cases(browser, url, output, args.output, args.fatal_snapshot)
+            finally:
+                browser.close()
     encoded = json.dumps(results, indent=2)
     if args.output:
         args.output.write_text(encoded, encoding="utf-8")
     print(encoded)
+
+
+def run_cases(browser, url, output, report, fatal_snapshot):
+    results = {
+        "browser": browser.version,
+        "cases": [
+            check_startup(browser, url, False, output / "startup"),
+            check_startup(browser, url, True, output / "delayed-startup"),
+        ],
+        "game_studio_transitions": check_game_studio_transitions(browser, url, output / "game-studio"),
+        "unread_video": check_unread_video(browser, url, output / "unread-video"),
+        "latest_video_after_window_resumes": check_latest_video_after_window_resumes(
+            browser, url, output / "latest-video",
+        ),
+        "failure": check_failure_delivery(
+            browser, url, output / "injected-failure", report.with_suffix(".png") if report else None,
+        ),
+    }
+    if fatal_snapshot:
+        results["rust_failure"] = check_rust_failure(
+            browser, url, fatal_snapshot, output / "rust-failure",
+            report.with_name(report.stem + "-rust.png") if report else None,
+        )
+    return results
 
 
 if __name__ == "__main__":

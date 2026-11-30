@@ -80,25 +80,32 @@ observed events or counters, since register enable bits alone are insufficient.
 
 ### Run the FPS regression cases
 
-Place your own 256 KiB (262144-byte) Kickstart 1.3 ROM at
-`tests/kickstarts/kickstart-1.3.rom` in the checkout. Git ignores the ROM and
-tracks its expected size and SHA-256 in the manifest. When creating a task or
-test worktree, `tools/worktree.ps1` copies the ROM from the primary checkout
-if Git ignores the file in both checkouts. The FPS group checks the ROM before
-building or measuring any case and reports the required path and manifest if
-the file is missing, unreadable or has the wrong size or checksum.
-[Kickstart manifest](../kickstarts/manifest.json)
-From the repository root, run the group by itself with `test fps`. The `commit`
-profile runs the same group after its other phases.
+From the repository root, run all four cases with `test fps`. The `commit`
+profile runs the two uncapped engine cases. The `milestone` profile runs the
+two foreground Game cases. To run either pair by itself, select `engine`
+or `game`.
 
 ```powershell
 python tools/verification/verify.py test fps
+python tools/verification/verify.py test fps engine
+python tools/verification/verify.py test fps game
 ```
+
+For `test fps` and `test fps game`, place your own 256 KiB (262144-byte)
+Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the checkout.
+Git ignores the ROM and tracks its expected size and SHA-256 in the manifest.
+When creating a task or test worktree, `tools/worktree.ps1` copies the ROM
+from the primary checkout if Git ignores the file in both checkouts. The
+verifier checks the ROM before building or measuring the selected cases and
+reports the required path and manifest if the file is missing, unreadable or
+has the wrong size or checksum. The engine-only selection uses the embedded
+program and requires no ROM.
+[Kickstart manifest](../kickstarts/manifest.json)
 
 The verifier builds release targets and runs the cases serially. It uses
 Playwright and runs `tools/web.py build` with the verifier's Python interpreter.
 The browser build needs Trunk and the nightly Rust toolchain. Playwright's
-Chromium is the default.
+Chromium is the default, with Google Chrome as a fallback.
 [Browser build setup](../../README.md#web-browser)
 To select a local Chromium, Chrome or Edge, set `AMIGA_FPS_BROWSER_EXECUTABLE`.
 
@@ -117,7 +124,7 @@ measures the native machine loop by itself.
 | Case | What the command counts |
 | --- | --- |
 | FPS-01 | Completed emulated fields in the uncapped native machine loop |
-| FPS-02 | Completed emulated fields in the uncapped machine loop in a browser worker |
+| FPS-02 | Completed emulated fields in the uncapped machine loop in a headless Chromium worker |
 | FPS-03 | Completed emulated fields in desktop Game at 4× |
 | FPS-04 | Completed emulated fields in browser Game at 4× |
 
@@ -141,14 +148,17 @@ about 200 FPS. Measuring higher throughput requires a decision about raising
 the application's playback speed limit.
 
 The command reports the sample counts, elapsed times and rates, the median
-FPS, reference FPS, signed percentage change and verdict. It saves the
-schema-2 report to `.agent/tmp/mixed-scene-fps/result.json` by default.
-The report also records the Game field counts at warmup start and both
-timing boundaries. With `--results-dir DIR`, the report goes to
-`DIR/mixed-scene-fps/result.json` and the verifier writes command logs in
-`DIR/verify/`. The command reads
-`benchmarks/mixed_scene_fps_reference.json` and succeeds when all four cases
-pass. A missing or incompatible reference leaves a measured row unverified.
+FPS, reference FPS, signed percentage change and verdict. It saves schema-2
+reports under `.agent/tmp/mixed-scene-fps/` by default or under
+`DIR/mixed-scene-fps/` with `--results-dir DIR`. The report is `result.json`
+for all four cases, `engine.json` for the engine pair and `game.json` for the
+Game pair. With `--results-dir DIR` the verifier also writes command logs in
+`DIR/verify/`. Game reports record the field counts at warmup start and both
+timing boundaries. The command reads `benchmarks/mixed_scene_fps_reference.json`
+and succeeds when every selected case passes. A missing or incompatible
+reference leaves a measured row unverified. Headless launch is part of the
+browser settings, so a visible-browser reference leaves a headless result
+unverified.
 
 The reference is a JSON object with `schema` set to `2` and `cases` keyed
 by `FPS-01` through `FPS-04`. Each case records its approved

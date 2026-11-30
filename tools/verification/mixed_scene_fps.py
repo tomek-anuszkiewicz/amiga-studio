@@ -1,4 +1,4 @@
-"""Measure and compare four release Mixed Scene FPS cases serially."""
+"""Measure and compare selected release Mixed Scene FPS cases serially."""
 
 from dataclasses import dataclass, field
 import hashlib
@@ -44,6 +44,7 @@ CASES = {
 }
 GAME_CASES = ("FPS-03", "FPS-04")
 BROWSER_CASES = ("FPS-02", "FPS-04")
+FPS_SCOPES = {"all": tuple(CASES), "engine": ("FPS-01", "FPS-02"), "game": GAME_CASES}
 BROWSER_ENV = "AMIGA_FPS_BROWSER_EXECUTABLE"
 
 
@@ -51,7 +52,7 @@ BROWSER_ENV = "AMIGA_FPS_BROWSER_EXECUTABLE"
 class Settings:
     kickstart_rom: Path
     browser_executable: Path | None
-    kickstart_bytes: bytes = field(repr=False)
+    kickstart_bytes: bytes | None = field(repr=False)
 
 
 def optional_path(name):
@@ -62,8 +63,8 @@ def optional_path(name):
         raise ValueError(f"The path in {name} could not be resolved.") from None
 
 
-def load_settings():
-    kickstart = read_kickstart(REPO_ROOT)
+def load_settings(scope="all"):
+    kickstart = read_kickstart(REPO_ROOT) if scope != "engine" else None
     return Settings((REPO_ROOT / KICKSTART_PATH).resolve(), optional_path(BROWSER_ENV), kickstart)
 
 
@@ -177,16 +178,20 @@ def web_build(dist, *, machine_loop=False):
     return sha256(module)
 
 
-def chromium_settings(browser):
+def chromium_settings(browser, *, headless):
     return {"engine": "Chromium", "version": browser.version,
-            "playwright": importlib.metadata.version("playwright"), "headless": False,
+            "playwright": importlib.metadata.version("playwright"), "headless": headless,
             "window_size": [1600, 1000], "normal_background_throttling": True}
 
 
-def chromium(playwright, executable):
+def chromium(playwright, executable, *, headless):
+    if executable is None:
+        bundled = Path(playwright.chromium.executable_path)
+        launch_options = {"executable_path": str(bundled)} if bundled.is_file() else {"channel": "chrome"}
+    else:
+        launch_options = {"executable_path": str(executable)}
     return playwright.chromium.launch(
-        executable_path=str(executable) if executable is not None else None,
-        headless=False, args=["--window-size=1600,1000"],
+        **launch_options, headless=headless, args=["--window-size=1600,1000"],
         ignore_default_args=["--disable-background-timer-throttling",
                              "--disable-backgrounding-occluded-windows",
                              "--disable-renderer-backgrounding"],
@@ -397,15 +402,16 @@ def compare_case(case, row, reference, missing_reason=None, *, cap_warning=None)
             "reason": f"{abs(change):.3f}% {direction} reference (limit {100 * tolerance:g}%)"}
 
 
-def compare_all(report, path):
+def compare_results(report, path, *, scope="all"):
     if (not isinstance(report, dict) or report.get("schema") != SCHEMA
             or not isinstance(report.get("cases"), dict)):
         raise ValueError("Result schema is incompatible")
-    cases = {key: report["cases"].get(key, {}) for key in CASES}
-    warnings = {key: game_cap_warning(key, cases[key].get("samples", [])) for key in GAME_CASES}
+    cases = {key: report["cases"].get(key, {}) for key in FPS_SCOPES[scope]}
+    warnings = {key: game_cap_warning(key, row.get("samples", []))
+                for key, row in cases.items() if key in GAME_CASES}
     references, reason = load_reference(path)
     rows = {key: compare_case(key, cases[key], None if warnings.get(key) else references.get(key),
-                              reason, cap_warning=warnings.get(key)) for key in CASES}
+                              reason, cap_warning=warnings.get(key)) for key in cases}
     return rows, all(row["verdict"] == "passed" for row in rows.values())
 
 
@@ -584,9 +590,9 @@ def measure(row, case, host, directory, settings, native):
         if game:
             compatibility["build"]["features"] = ["game-fps-benchmark"]
         with serve_distribution(dist) as url, sync_playwright() as playwright, chromium(
-            playwright, settings.browser_executable,
+            playwright, settings.browser_executable, headless=not game,
         ) as browser:
-            compatibility["browser"] = chromium_settings(browser)
+            compatibility["browser"] = chromium_settings(browser, headless=not game)
             if game:
                 for _ in range(SERIES):
                     report = browser_game(url, browser, settings.kickstart_bytes)
@@ -666,7 +672,7 @@ def redact_diagnostics(value, pattern):
                 redact_diagnostics(item, pattern)
 
 
-def run_measurement(output_path, settings):
+def run_measurement(output_path, settings, *, scope="all"):
     resolved_output = output_path.resolve()
     if resolved_output == REFERENCE.resolve():
         raise ValueError("The report path must differ from the approved reference file.")
@@ -675,21 +681,21 @@ def run_measurement(output_path, settings):
     TEMP_ROOT.mkdir(parents=True, exist_ok=True)
     source = source_identity()
     host = host_identity()
-    cases = {case: {"name": name} for case, name in CASES.items()}
+    cases = {case: {"name": CASES[case]} for case in FPS_SCOPES[scope]}
     with tempfile.TemporaryDirectory(dir=TEMP_ROOT, prefix="run-") as staging:
         directory = Path(staging)
         private_paths = private_path_pattern(settings, directory / KICKSTART_PATH.name)
         for case, row in cases.items():
             print(f"[INFO] Measuring {case} {row['name']}", flush=True)
             try:
-                measure(row, case, host, directory, settings, cases["FPS-01"])
+                measure(row, case, host, directory, settings, cases.get("FPS-01", {}))
             except Exception as error:
                 row["error"] = f"{type(error).__name__}: {error}"
         if source_identity() != source:
             for row in cases.values():
                 row.setdefault("error", "The source checkout changed during the measurements")
-        result = {"schema": SCHEMA, "source": source, "cases": cases}
-        rows, passed = compare_all(result, REFERENCE)
+        result = {"schema": SCHEMA, "scope": scope, "source": source, "cases": cases}
+        rows, passed = compare_results(result, REFERENCE, scope=scope)
     result.update(cases=rows, passed=passed)
     redact_diagnostics(rows, private_paths)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -703,14 +709,14 @@ def run_measurement(output_path, settings):
     return 0 if passed else 1
 
 
-def run(results_dir=None):
+def run(results_dir=None, *, scope="all"):
     private_paths = None
     try:
-        settings = load_settings()
+        settings = load_settings(scope)
         private_paths = private_path_pattern(settings)
         report_dir = TEMP_ROOT if results_dir is None else Path(results_dir) / "mixed-scene-fps"
-        output_path = report_dir / "result.json"
-        return run_measurement(output_path, settings)
+        output_path = report_dir / ("result.json" if scope == "all" else f"{scope}.json")
+        return run_measurement(output_path, settings, scope=scope)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"[ERROR] {redact_paths(str(error), private_paths)}", flush=True)
         return 1

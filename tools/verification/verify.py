@@ -22,12 +22,12 @@ def main(argv=None):
     started = time.perf_counter()
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == [FPS_WORKER]:
-        from mixed_scene_fps import run
+        from mixed_scene_fps import FPS_SCOPES, run
 
-        if len(argv) > 2:
-            print("[ERROR] Mixed Scene FPS worker accepts at most one results directory.")
+        if len(argv) not in (2, 3) or argv[1] not in FPS_SCOPES:
+            print("[ERROR] Mixed Scene FPS worker requires all, engine or game and accepts one results directory.")
             return 2
-        return run(argv[1] if len(argv) == 2 else None)
+        return run(argv[2] if len(argv) == 3 else None, scope=argv[1])
     preview = not argv or any(value in argv for value in ("--plan", "--help", "-h"))
     if preview:
         return select_and_run(argv, started)

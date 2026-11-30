@@ -12,7 +12,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  │  └─ crate NAME [suite NAME] [case FILTER]
   │  ├─ coverage crate NAME|workspace
   │  ├─ python [directory PATH [file PATTERN] [case FILTER]]
-  │  ├─ fps
+  │  ├─ fps [engine|game]
   │  └─ runner
   │     ├─ [standard|silicon]
   │     └─ singlestep [case FILTER] [full|sample N]
@@ -69,9 +69,10 @@ EXAMPLES = """Examples (run from the repository root):
 
 Commit runs the quality checks, production WebAssembly build, ordinary workspace
 tests with coverage, standard harness tests, every registered Python suite and
-the four release Mixed Scene FPS cases on the current checkout. Commit --plan
-previews the same commands in any Git state. Test fps runs only the FPS group.
-Both require a compatible benchmark host and foreground access for the Game cases.
+the two uncapped release Mixed Scene engine FPS cases on the current checkout.
+The browser worker runs headless. Commit --plan previews the same commands in
+any Git state. Test fps runs all four FPS cases by default. Select engine or game
+to run only that pair.
 Use the test or check commands to run focused diagnostics. Test coverage measures
 an ordinary package or the ordinary workspace without completion gates.
 Without directory selectors, test python runs only contracts affected by changed
@@ -79,7 +80,10 @@ tool inputs. Explicit directory selection runs that suite even on a clean tree.
 Commit excludes full SingleStep. Milestone scans the workspace for potentially
 unused public Rust functions before running full SingleStepTests. On Windows, it
 then runs APP-01 Workbench, APP-02 X-Copy DOSCOPY with Verify, and EXT-06 Vigilante
-in that order.
+in that order. The milestone then builds the production WebAssembly application
+and, after a successful build, runs the Chromium save exchange, disk write-back
+and worker runtime tests. The milestone ends with the two release Game FPS cases,
+which require a compatible benchmark host and foreground access.
 The full English scan runs through check english. The removals selector checks
 a proposed batch without writing vocabulary. Standalone English checks print the
 path to each available scan report and return 0 for a pass, including a scan with
@@ -128,7 +132,8 @@ def parser():
     coverage.add_argument("words", nargs="+", metavar="SELECTOR")
     python = kinds.add_parser("python", help="Changed tool contracts or directory PATH [file PATTERN] [case FILTER]")
     python.add_argument("words", nargs="*", metavar="SELECTOR")
-    kinds.add_parser("fps", help="Measure and compare the four release Mixed Scene FPS cases")
+    fps = kinds.add_parser("fps", help="Measure and compare release Mixed Scene FPS cases")
+    fps.add_argument("scope", nargs="?", choices=("engine", "game"))
     runner = kinds.add_parser("runner", help="[standard|silicon|singlestep] [case FILTER] [sample N|full]")
     runner.add_argument("words", nargs="*", metavar="SELECTOR")
     checks = commands.add_parser("check", help="Run an individual quality or compilation check")

@@ -28,7 +28,7 @@ from mixed_scene_fps import (
     CASES,
     GAME_CASES,
     SCHEMA,
-    compare_all,
+    compare_results,
     game_media_identity,
     game_sample,
     install_browser_media,
@@ -82,7 +82,30 @@ class MixedSceneFpsTests(unittest.TestCase):
         return content.encode()
 
     def compare(self):
-        return compare_all({"schema": SCHEMA, "cases": self.cases}, self.path)
+        return compare_results({"schema": SCHEMA, "cases": self.cases}, self.path)
+
+    def test_engine_comparison_requires_both_selected_cases_and_the_recorded_launch_mode(self):
+        self.references["FPS-02"]["compatibility"]["browser"] = {"headless": False}
+        self.cases["FPS-02"]["compatibility"]["browser"] = {"headless": True}
+        content = self.save_reference()
+        report = {"schema": SCHEMA, "cases": {key: self.cases[key] for key in ("FPS-01", "FPS-02")}}
+        rows, passed = compare_results(report, self.path, scope="engine")
+        self.assertFalse(passed)
+        self.assertEqual(list(rows), ["FPS-01", "FPS-02"])
+        self.assertEqual(rows["FPS-01"]["verdict"], "passed")
+        self.assertEqual(rows["FPS-02"]["verdict"], "unverified")
+        self.assertEqual(rows["FPS-02"]["reason"], "Reference settings are incompatible")
+        self.assertEqual(rows["FPS-02"]["median_fps"], 100)
+        self.assertEqual(self.path.read_bytes(), content)
+
+        self.references["FPS-02"]["compatibility"]["browser"] = {"headless": True}
+        self.save_reference()
+        self.assertTrue(compare_results(report, self.path, scope="engine")[1])
+        self.assertFalse(compare_results(report, self.path)[1])
+        del report["cases"]["FPS-02"]
+        rows, passed = compare_results(report, self.path, scope="engine")
+        self.assertFalse(passed)
+        self.assertEqual(rows["FPS-02"]["reason"], "No complete measurement")
 
     def test_both_tolerance_edges_pass_and_excess_in_either_direction_fails(self):
         content = self.save_reference()
@@ -183,8 +206,9 @@ class MixedSceneFpsTests(unittest.TestCase):
             patch.object(fps, "PROGRAM", program),
             patch.object(fps, "ADF", adf),
             patch.object(fps, "command", side_effect=record_command),
-            patch.object(fps, "chromium", return_value=contextlib.nullcontext()),
-            patch.object(fps, "chromium_settings", return_value={"engine": "fixture"}),
+            patch.object(fps, "chromium",
+                         return_value=contextlib.nullcontext(SimpleNamespace(version="fixture"))) as launch,
+            patch.object(fps.importlib.metadata, "version", return_value="fixture"),
             patch.object(fps, "browser_bench", return_value=machine_report),
             patch.object(fps, "browser_game", return_value=game_run(1000, 10)) as game,
         ):
@@ -194,6 +218,8 @@ class MixedSceneFpsTests(unittest.TestCase):
                 self.cases[case] = row
             self.assertEqual({name: os.environ[name] for name in stale}, stale)
             self.assertEqual([call.args[2] for call in game.call_args_list], [MATCHING_ROM] * fps.SERIES)
+            self.assertEqual([call.kwargs for call in launch.call_args_list],
+                             [{"headless": True}, {"headless": False}])
 
         self.assertEqual(set(builds), set(browser_cases))
         for case, (_, contents) in browser_cases.items():
@@ -215,6 +241,7 @@ class MixedSceneFpsTests(unittest.TestCase):
                 self.assertEqual(env, expected_env)
                 row = self.cases[case]
                 self.assertEqual(row["artifact_sha256"], hashlib.sha256(contents).hexdigest())
+                self.assertEqual(row["compatibility"]["browser"]["headless"], case == "FPS-02")
                 self.assertNotIn("web_pipeline_sha256", row["compatibility"]["build"])
                 self.references[case]["compatibility"] = deepcopy(row["compatibility"])
 
@@ -278,16 +305,16 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertTrue(all(row["reason"] == "Reference schema is incompatible"
                             for row in measured.values()))
         with self.assertRaisesRegex(ValueError, "Result schema is incompatible"):
-            compare_all({"schema": 1, "cases": measured}, self.path)
+            compare_results({"schema": 1, "cases": measured}, self.path)
 
         content = self.save_reference()
         saved = {"schema": SCHEMA, "cases": measured, "passed": False}
-        compared, passed = compare_all(saved, self.path)
+        compared, passed = compare_results(saved, self.path)
         self.assertTrue(passed)
         for row in compared.values():
             self.assertEqual(row["change_percent"], 0)
             self.assertIsNone(row["reason"])
-        self.assertEqual(compare_all({**saved, "cases": compared}, self.path), (compared, True))
+        self.assertEqual(compare_results({**saved, "cases": compared}, self.path), (compared, True))
         self.assertEqual(self.path.read_bytes(), content)
 
     def test_any_game_sample_at_the_cap_guard_fails_before_reference_comparison(self):
@@ -690,6 +717,40 @@ class MixedSceneFpsTests(unittest.TestCase):
                 browser.assert_not_called()
                 measured.assert_not_called()
 
+    def test_public_scoped_reports_share_a_directory_and_engine_needs_no_rom(self):
+        self.save_reference()
+        results = self.path.with_name("reports")
+        directory = results / "mixed-scene-fps"
+        directory.mkdir(parents=True)
+        all_report = directory / "result.json"
+        all_report.write_text("Earlier all-case report", encoding="utf-8")
+        rom = self.path.parent / ROM_PATH
+
+        def fixture(row, case, _host, _directory, runtime, _native):
+            contents = MATCHING_ROM if case in GAME_CASES else None
+            self.assertEqual(runtime.kickstart_bytes, contents)
+            row.update(deepcopy(self.cases[case]))
+
+        def run_profile(scope, keys):
+            with patch.object(fps, "measure", side_effect=fixture) as measured:
+                code, console = self.run_public_fps({}, scope, "--results-dir", str(results))
+            self.assertEqual(code, 0, console)
+            self.assertEqual([call.args[1] for call in measured.call_args_list], keys)
+            report = directory / f"{scope}.json"
+            self.assertIn(f"[INFO] Mixed Scene FPS report: {report}", console)
+            result = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(result["scope"], scope)
+            self.assertEqual(list(result["cases"]), keys)
+            self.assertTrue(result["passed"])
+            return report.read_bytes()
+
+        self.assertFalse(rom.exists())
+        engine = run_profile("engine", ["FPS-01", "FPS-02"])
+        self.supply_rom()
+        run_profile("game", ["FPS-03", "FPS-04"])
+        self.assertEqual((directory / "engine.json").read_bytes(), engine)
+        self.assertEqual(all_report.read_text(encoding="utf-8"), "Earlier all-case report")
+
     def test_public_runtime_settings_default_output_and_private_diagnostics(self):
         self.save_reference()
         root = self.path.parent
@@ -719,19 +780,32 @@ class MixedSceneFpsTests(unittest.TestCase):
             self.assertNotIn(str(path), content + console)
             self.assertNotIn(path.as_posix(), content + console)
 
-    def test_browser_defaults_to_playwright_chromium_when_unset(self):
-        browser = self.path.with_name("private browser.exe").resolve()
-        self.supply_rom()
-        for supplied, expected in (({}, None), ({"AMIGA_FPS_BROWSER_EXECUTABLE": str(browser)}, str(browser))):
+    def test_browser_uses_override_then_playwright_chromium_then_chrome(self):
+        bundled = self.path.with_name("bundled chromium.exe").resolve()
+        bundled.touch()
+        configured = self.path.with_name("private browser.exe").resolve()
+        for path, supplied, headless, expected in (
+            (bundled, {}, True, {"executable_path": str(bundled)}),
+            (bundled, {"AMIGA_FPS_BROWSER_EXECUTABLE": str(configured)}, True,
+             {"executable_path": str(configured)}),
+            (configured, {}, True, {"channel": "chrome"}),
+            (bundled, {}, False, {"executable_path": str(bundled)}),
+        ):
             with (
-                self.subTest(supplied=supplied),
+                self.subTest(path=path, supplied=supplied, headless=headless),
                 patch.dict(os.environ, supplied, clear=True),
                 patch.object(fps, "REPO_ROOT", self.path.parent),
             ):
                 playwright = Mock()
-                fps.chromium(playwright, fps.load_settings().browser_executable)
-                playwright.chromium.launch.assert_called_once()
-                self.assertEqual(playwright.chromium.launch.call_args.kwargs["executable_path"], expected)
+                playwright.chromium.executable_path = str(path)
+                fps.chromium(playwright, fps.load_settings("engine").browser_executable, headless=headless)
+                playwright.chromium.launch.assert_called_once_with(
+                    **expected, headless=headless, args=["--window-size=1600,1000"],
+                    ignore_default_args=["--disable-background-timer-throttling",
+                                         "--disable-backgrounding-occluded-windows",
+                                         "--disable-renderer-backgrounding"],
+                    timeout=90000,
+                )
 
     def test_native_game_launches_with_checked_bytes_and_requests_foreground(self):
         root = self.path.parent
