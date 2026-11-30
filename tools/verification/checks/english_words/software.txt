@@ -1,4 +1,16 @@
 # Reviewed English technical forms, APIs and project abbreviations.
+attaches
+backends
+buildx
+dll
+dlls
+gcc
+glibc
+libgcc
+mingw
+nginx
+objdump
+refspec
 aarch
 aarrggbb
 absl
