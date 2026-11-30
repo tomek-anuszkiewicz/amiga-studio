@@ -3,7 +3,11 @@
 mod common;
 use common::TestContext as _;
 use egui::{Color32, Context, RawInput};
-use gui::{host_commands::HostCommand, AppTheme, EmulatorApp, ViewMode};
+use gui::{
+    host_commands::{HostCommand, HostStatus},
+    host_owner::MachineOwner,
+    AppTheme, EmulatorApp, ViewMode,
+};
 
 fn pending_step_session() -> debugger::DebuggerSession {
     let mut session = debugger::DebuggerSession::new();
@@ -184,48 +188,58 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
         // A delivered keyboard reset is captured after the initial head step.
         session.machine.keyboard.pins.reset_line_asserted = keyboard_reset;
         session.machine.keyboard_reset_asserted = false;
-        let mut app = EmulatorApp::with_session(Box::new(session));
-        // Draw the Game indicator while this fixture steps the preloaded reset
-        // contact through the Studio owner. A real view handoff releases it.
-        app.view_mode = ViewMode::ScreenOnly;
+        let mut owner = MachineOwner::from_debugger(session, ViewMode::Developer);
+        let mut app = EmulatorApp::default();
+        app.set_view_mode(ViewMode::ScreenOnly);
         let ctx = Context::default();
         common::settle(&mut app, &ctx);
-        frame(&mut app, &ctx, 1.0);
-        let generation = app.host.status.generation;
-        let reset_sequence = app.host.status.drive_reset_sequence;
-        assert!(common::command(&mut app, HostCommand::StepCck)
-            .value
-            .is_ok());
-        assert!(indicator(
-            &frame(&mut app, &ctx, 1.01),
-            AppTheme::Dark.tokens().accent_success
-        )
-        .is_some());
-        for _ in 0..3 {
-            assert!(common::command(
-                &mut app,
-                if keyboard_reset {
-                    HostCommand::StepCck
-                } else {
-                    HostCommand::StepInstruction
-                },
-            )
-            .value
-            .is_ok());
-            if app.host.status.drive_reset_sequence != reset_sequence {
+        assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+        // A view handoff would release the preloaded keyboard contact. Keep
+        // stepping in Studio and feed its drive observations to the Game view.
+        drop(app.host.runtime.take());
+        *app.player = Default::default();
+        let mut draw = |status: HostStatus, time| {
+            app.host.status.generation = status.generation;
+            app.host.status.drive_reset_sequence = status.drive_reset_sequence;
+            app.host.status.drives = status.drives;
+            frame(&mut app, &ctx, time)
+        };
+        let tokens = AppTheme::Dark.tokens();
+        let initial = owner.status();
+        let idle = draw(initial, 1.0);
+        let bounds = indicator(&idle, tokens.border_subtle).unwrap();
+        assert!(indicator(&idle, tokens.accent_success).is_none());
+
+        let head_step = owner.execute(initial.request(1, HostCommand::StepCck));
+        head_step.value.unwrap();
+        let mut status = head_step.status;
+        assert_eq!(status.drive_reset_sequence, initial.drive_reset_sequence);
+        assert!(!status.drives[0].sustained_activity);
+        assert_eq!(
+            indicator(&draw(status, 1.01), tokens.accent_success),
+            Some(bounds)
+        );
+        for id in 2..=4 {
+            let command = if keyboard_reset {
+                HostCommand::StepCck
+            } else {
+                HostCommand::StepInstruction
+            };
+            let reply = owner.execute(status.request(id, command));
+            reply.value.unwrap();
+            status = reply.status;
+            if status.drive_reset_sequence != initial.drive_reset_sequence {
                 break;
             }
         }
         assert_ne!(
-            app.host.status.drive_reset_sequence, reset_sequence,
+            status.drive_reset_sequence, initial.drive_reset_sequence,
             "reset source: keyboard={keyboard_reset}"
         );
-        assert_eq!(app.host.status.generation, generation);
-        assert!(indicator(
-            &frame(&mut app, &ctx, 1.02),
-            AppTheme::Dark.tokens().accent_success
-        )
-        .is_none());
+        assert_eq!(status.generation, initial.generation);
+        let reset = draw(status, 1.02);
+        assert!(indicator(&reset, tokens.accent_success).is_none());
+        assert_eq!(indicator(&reset, tokens.border_subtle), Some(bounds));
     }
 }
 
