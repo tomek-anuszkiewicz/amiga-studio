@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 const UNDO_PERIOD: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
-pub(crate) struct NameEdit {
+pub struct NameEdit {
     action: NameAction,
     pub(crate) name: String,
     pub(crate) error: Option<String>,
@@ -34,7 +34,7 @@ enum NameAction {
 }
 
 #[derive(Debug)]
-pub(crate) struct PendingDeletion {
+pub struct PendingDeletion {
     target: StartStateTarget,
     pub(crate) label: String,
     pub(crate) deadline: Instant,

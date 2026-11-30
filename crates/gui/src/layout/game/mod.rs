@@ -5,8 +5,8 @@ mod dialogs;
 mod screen;
 mod toolbar;
 
-pub(crate) use appearance::{apply as apply_theme, tokens};
-pub(crate) use screen::GameTexture;
+pub use appearance::{apply as apply_theme, tokens};
+pub use screen::GameTexture;
 
 use crate::EmulatorApp;
 

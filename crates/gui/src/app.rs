@@ -4,8 +4,7 @@
 //! to the resident machine owner.
 
 use crate::app_host::AppHost;
-use crate::host_commands::HostCommand;
-pub use crate::host_commands::ViewMode;
+use crate::host_commands::{HostCommand, ViewMode};
 use crate::host_owner::MachineOwner;
 use crate::layout::left_dock::disassembly::DisasmEditState;
 use crate::layout::left_dock::registers::EditRegister;

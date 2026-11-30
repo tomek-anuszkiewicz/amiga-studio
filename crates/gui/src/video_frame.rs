@@ -16,7 +16,7 @@ pub enum ScreenScale {
     Four,
 }
 
-pub(crate) struct VideoFrame {
+pub struct VideoFrame {
     pub(crate) info: FrameInfo,
     pub(crate) image: egui::ImageData,
 }
@@ -37,7 +37,7 @@ impl VideoFrame {
 }
 
 /// Converts the visible ARGB rows into a host color image.
-pub(crate) fn convert_frame(info: FrameInfo, raw: &[u32]) -> egui::ColorImage {
+pub fn convert_frame(info: FrameInfo, raw: &[u32]) -> egui::ColorImage {
     let size = [info.width, info.height];
     let mut pixels = Vec::with_capacity(info.width * info.height);
     for row in raw.chunks_exact(info.row_stride).take(info.height) {

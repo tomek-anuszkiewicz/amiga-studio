@@ -56,7 +56,8 @@ mod video_frame;
 pub mod window_keyboard;
 pub mod window_pointer;
 
-pub use app::{EmulatorApp, UserPreferences, ViewAppearance, ViewMode};
+pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
+pub use host_commands::ViewMode;
 pub use layout::left_dock::disassembly::DisasmEditState;
 pub use layout::left_dock::registers::EditRegister;
 pub use theme::AppTheme;

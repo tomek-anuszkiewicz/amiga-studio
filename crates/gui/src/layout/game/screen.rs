@@ -6,7 +6,7 @@ use egui::{load::SizedTexture, pos2, Color32, Rect, Stroke};
 
 /// Host texture refreshed after a completed field or paused debugger step.
 #[derive(Default)]
-pub(crate) struct GameTexture {
+pub struct GameTexture {
     texture: Option<egui::TextureHandle>,
     frame: Option<FrameInfo>,
     options: egui::TextureOptions,
@@ -93,11 +93,7 @@ fn image_size(
     source * (factor / pixels_per_point)
 }
 
-pub(super) fn render_screen(
-    ui: &mut egui::Ui,
-    texture: Option<SizedTexture>,
-    scale: ScreenScale,
-) -> bool {
+pub fn render_screen(ui: &mut egui::Ui, texture: Option<SizedTexture>, scale: ScreenScale) -> bool {
     let available = ui.available_size();
     if available.x < 50.0 || available.y < 50.0 {
         return false;

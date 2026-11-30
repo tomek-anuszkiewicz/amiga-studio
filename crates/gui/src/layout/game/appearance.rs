@@ -5,7 +5,7 @@ use crate::AppTheme;
 use egui::Color32;
 
 /// Applies the theme palette to the active egui Context
-pub(crate) fn apply(theme: AppTheme, ctx: &egui::Context) {
+pub fn apply(theme: AppTheme, ctx: &egui::Context) {
     let tokens = tokens(theme);
     match theme {
         AppTheme::Dark => {
@@ -63,7 +63,7 @@ pub(crate) fn apply(theme: AppTheme, ctx: &egui::Context) {
     ctx.set_global_style(style);
 }
 
-pub(crate) fn tokens(theme: AppTheme) -> &'static ColorTokens {
+pub fn tokens(theme: AppTheme) -> &'static ColorTokens {
     match theme {
         AppTheme::Dark => &DARK,
         AppTheme::Light => &LIGHT,
