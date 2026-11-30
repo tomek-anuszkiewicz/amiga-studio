@@ -417,7 +417,9 @@ fn outgoing_studio_remains_visible_while_its_switch_awaits_the_owner() {
     assert_eq!(app.host.status.view, ViewMode::Developer);
     let labels = texts(&pending);
     assert!(labels.iter().any(|label| label == "CPU Registers"));
-    assert!(labels.iter().any(|label| label.starts_with("Switching view")));
+    assert!(labels
+        .iter()
+        .any(|label| label.starts_with("Switching view")));
 
     app.host.runtime = Some(runtime);
     common::settle(&mut app, &ctx);
