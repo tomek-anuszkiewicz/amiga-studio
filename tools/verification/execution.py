@@ -10,6 +10,7 @@ import time
 from collections import deque
 from pathlib import Path
 from case_report import CONTEXT
+from coverage_windows import SCRIPT as WINDOWS_COVERAGE
 from repository import REPO_ROOT
 from run_rust_tests import is_rust_test
 from unused_dependencies import UnusedDependencies
@@ -185,7 +186,8 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
         exact_test_count = None
         english = cmd[1:2] == [ENGLISH_SCANNER]
         english_locators = []
-        coverage = cmd[:3] == ["cargo", "llvm-cov", "nextest"]
+        coverage = (cmd[:3] == ["cargo", "llvm-cov", "nextest"]
+                    or cmd[1:3] == [WINDOWS_COVERAGE, "test"])
         unused = UnusedDependencies(coverage) if check_unused or coverage else None
         child_env = {**(os.environ if env is None else env), VERIFIER_LOG_PATH: str(log_path)}
         with subprocess.Popen(native or cmd, cwd=cwd, env=child_env, stdout=subprocess.PIPE,

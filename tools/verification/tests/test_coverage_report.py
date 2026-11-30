@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import coverage_report
+import coverage_windows
 
 
 class CoverageReportTests(unittest.TestCase):
@@ -115,6 +118,96 @@ class CoverageReportTests(unittest.TestCase):
                  contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(coverage_report.main([]), 1)
             self.assertFalse(report.with_name("gaps.md").exists())
+
+
+class WindowsCoverageTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(directory).resolve() / "tests" / "checkout with spaces"
+        self.inputs = self.root / ".agent/tmp/coverage/attempt"
+        self.inputs.mkdir(parents=True)
+        self.target = self.root / coverage_windows.TARGET
+        self.target.mkdir()
+        self.report = self.inputs.parent / "coverage.json"
+
+    def test_export_uses_current_test_and_auxiliary_binaries_with_a_short_llvm_command(self):
+        tests = [self.target / f"test-{number:03d}-{'integration-case-' * 4}.exe" for number in range(245)]
+        auxiliary = self.target / "auxiliary tool.exe"
+        stale = self.target / "stale.exe"
+        for path in (*tests, auxiliary, stale):
+            path.touch()
+        profile = self.inputs / "current.profraw"
+        profile.touch()
+        self.target.joinpath("stale.profraw").touch()
+        inventory = {"rust-binaries": {path.stem: {"binary-path": str(path)} for path in tests},
+                     "rust-build-meta": {"target-directory": str(self.target), "build-directory": str(self.target),
+                                         "non-test-binaries": {"project": [{"path": auxiliary.name}],
+                                                               "dependency": [{"path": "external.dll"}]}}}
+        (self.inputs / "binaries.json").write_text(json.dumps(inventory), encoding="utf-8")
+
+        def llvm(command, *, cwd, stdout, **options):
+            self.assertEqual(cwd, self.root)
+            if command[0:2] == ["profdata", "merge"]:
+                self.assertEqual(Path(command[command.index("-f") + 1]).read_text(encoding="utf-8").splitlines(),
+                                 [str(profile)])
+                self.assertIn("-sparse", command)
+                return subprocess.CompletedProcess(command, 0, stderr="")
+
+            self.assertEqual(command[:3], ["cov", "export", "-format=text"])
+            response, = (Path(argument[1:]) for argument in command if argument.startswith("@"))
+            self.assertLess(len(subprocess.list2cmdline(command)), 1000)
+            entries = response.read_text(encoding="utf-8").splitlines()
+            self.assertGreater(sum(len(line) for line in entries), 32767)
+            self.assertCountEqual(entries, [f'-object "{path.as_posix()}"' for path in (*tests, auxiliary)])
+            excluded = command[command.index("-ignore-filename-regex") + 1]
+            self.assertIsNone(re.search(excluded, str(self.root / "crates/cpu/src/lib.rs")))
+            self.assertIsNotNone(re.search(excluded, str(self.root / "crates/cpu/tests/test_cpu.rs")))
+            self.assertIsNotNone(re.search(excluded, str(self.root / "crates/cpu/src/cpu_tests.rs")))
+            stdout.write(b'{"data": []}')
+            return subprocess.CompletedProcess(command, 0, stderr=diagnostic)
+
+        for diagnostic in ("warning: 312 functions have mismatched data\n", ""):
+            with self.subTest(diagnostic=diagnostic), \
+                 patch.object(coverage_windows, "workspace_packages", return_value=([{"id": "project"}], {})), \
+                 patch.object(coverage_windows, "llvm_tools", return_value=("profdata", "cov")), \
+                 patch.object(coverage_windows.subprocess, "run", side_effect=llvm) as launch, \
+                 contextlib.redirect_stderr(io.StringIO()) as errors:
+                if diagnostic:
+                    with self.assertRaisesRegex(ValueError, "did not complete without diagnostics"):
+                        coverage_windows.export(self.root, self.inputs)
+                    self.assertFalse(self.report.exists())
+                    self.assertIn(diagnostic.strip(), errors.getvalue())
+                    (self.inputs / "coverage.json").unlink()
+                else:
+                    self.assertEqual(coverage_windows.export(self.root, self.inputs), 0)
+                    self.assertEqual(json.loads(self.report.read_text(encoding="utf-8")), {"data": []})
+                self.assertEqual(launch.call_count, 2)
+
+    def test_nextest_runs_the_same_binaries_inventory_that_was_collected(self):
+        setup = {"CARGO_LLVM_COV": "1", "RUSTC_WRAPPER": r"D:\Coverage Tools\cargo-llvm-cov.exe"}
+        settings = "".join(f'$env:{key}="' + "".join(f"`u{{{ord(char):x}}}" for char in value) + '"\n'
+                           for key, value in setup.items())
+        with patch.dict(coverage_windows.os.environ, {}, clear=True), \
+             patch.object(coverage_windows.subprocess, "run", side_effect=[
+                 subprocess.CompletedProcess([], 0, stdout=settings),
+                 subprocess.CompletedProcess([], 0),
+                 subprocess.CompletedProcess([], 42),
+             ]) as launch:
+            self.assertEqual(coverage_windows.run_tests(self.root, self.inputs, ["-p", "cpu"]), 42)
+        show_env, collect, run = launch.call_args_list
+        self.assertEqual(show_env.args[0], ["cargo", "llvm-cov", "show-env", "--pwsh"])
+        self.assertEqual(show_env.kwargs["env"]["CARGO_BUILD_BUILD_DIR"], str(self.target))
+        self.assertEqual(collect.args[0][:7], ["cargo", "nextest", "list", "--list-type", "binaries-only",
+                                             "--message-format", "json"])
+        self.assertEqual(collect.args[0][-2:], ["-p", "cpu"])
+        inventory = collect.kwargs["stdout"].name
+        self.assertEqual(run.args[0][:5], ["cargo", "nextest", "run", "--binaries-metadata", inventory])
+        self.assertEqual(run.args[0][-7:], [".config/nextest.toml", "--profile", "default", "--retries", "0",
+                                          "--no-tests", "fail"])
+        self.assertIn("--no-fail-fast", run.args[0])
+        self.assertEqual(collect.kwargs["env"], run.kwargs["env"])
+        self.assertEqual(run.kwargs["env"]["RUSTC_WRAPPER"], setup["RUSTC_WRAPPER"])
+        self.assertEqual(run.kwargs["env"]["LLVM_PROFILE_FILE"], str(self.inputs / "%p-%m.profraw"))
 
 
 if __name__ == "__main__":

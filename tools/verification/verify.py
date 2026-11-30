@@ -4,12 +4,14 @@ import subprocess
 import sys
 import io
 from contextlib import redirect_stderr
+import tempfile
 import time
 from uuid import uuid4
 
 from case_report import CaseReport, run_reported
 from cli import parse_args
 from commands import DESKTOP_APPLICATIONS, FPS_WORKER, select_phases
+from coverage_windows import INPUTS_ENV, SCRIPT as WINDOWS_COVERAGE
 from execution import COMMAND_LOG, execute_command, print_info, result_label
 from repository import REPO_ROOT, collect_changes
 from timing_report import measurement, publish
@@ -188,6 +190,7 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
     active = None
     exit_code = 0
     blocked = False
+    coverage_inputs = None
     try:
         active = None
         for (phase, commands), rows in zip(phases, phase_timings):
@@ -202,6 +205,12 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
                 print_info("Building/reusing Cargo artifacts WITHOUT coverage instrumentation.")
             for (name, command, overrides), row in zip(commands, rows):
                 active = row
+                if command[1:2] == [WINDOWS_COVERAGE]:
+                    if coverage_inputs is None:
+                        coverage_root = REPO_ROOT / ".agent/tmp/coverage"
+                        coverage_root.mkdir(parents=True, exist_ok=True)
+                        coverage_inputs = tempfile.TemporaryDirectory(dir=coverage_root, prefix="run-")
+                    overrides = {**overrides, INPUTS_ENV: coverage_inputs.name}
                 print(f"[RUN] {name}", flush=True)
                 group = reserve_group(archive, phase, name, [(name, command, overrides)])
                 code = None
@@ -239,6 +248,14 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
             timings.append(measurement("Verification", "Diagnostic", "Diagnostic", status))
         else:
             active["status"] = status
+    finally:
+        if coverage_inputs is not None:
+            try:
+                coverage_inputs.cleanup()
+            except OSError as error:
+                print(f"{result_label(False)} Cannot remove temporary coverage inputs: {error}")
+                if exit_code != 130:
+                    exit_code = error_code
     if directory is not None:
         try:
             published = publish(REPO_ROOT, REPO_ROOT, directory, args.command, timings, time.perf_counter() - started)

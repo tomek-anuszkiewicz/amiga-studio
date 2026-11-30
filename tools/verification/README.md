@@ -604,8 +604,11 @@ The pipeline writes three files under `.agent/tmp/coverage/`:
   instances are also listed: they may execute in another instance even when
   the combined source view has no gap. Inspect their scenarios before adding tests.
 
-All three reports and raw counters are cleared before measurement; build caches
-remain. A failed coverage phase stops before exporting subsequent reports; other
+Each measurement starts without reports or raw counters from an earlier run.
+The build cache remains available. On Windows, the verifier takes its list of
+executables from the current test build and passes it to LLVM in a file. This
+keeps the launch command short even when the build contains many executables.
+A failed coverage phase stops before exporting subsequent reports. The other
 commit checks still run. Reports include only current files in the selected
 ordinary packages. They describe the current build target and instrumented code,
 not every platform or conditional build. Code absent from instrumentation is not

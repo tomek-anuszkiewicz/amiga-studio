@@ -1,6 +1,7 @@
 """Authoritative completion profiles and diagnostic command selection."""
 import sys
 from pathlib import Path
+from coverage_windows import IGNORE_FILENAME, NEXTEST_RUN, SCRIPT as WINDOWS_COVERAGE
 from repository import REPO_ROOT, workspace_packages
 
 
@@ -43,17 +44,19 @@ def select_coverage_commands(package=None):
     package_args = ["-p", package] if package is not None else []
     test_args = package_args or ["--workspace", "--exclude", "test_runner"]
     report_scope = ["--package", package] if package is not None else []
-    return [
-        ("Prepare coverage report", [sys.executable, "tools/verification/coverage_report.py", "--prepare"], {}),
-        ("Reset coverage counters", ["cargo", "llvm-cov", "clean", "--profraw-only"], {}),
-        ("Ordinary crate tests" if package is not None else "All ordinary crate tests",
-         ["cargo", "llvm-cov", "nextest", "--no-report", "--no-fail-fast", *test_args,
-          "--config-file", ".config/nextest.toml", "--profile", "default",
-          "--retries", "0", "--no-tests", "fail"], {}),
-        ("Export ordinary crate coverage", ["cargo", "llvm-cov", "report", "--json",
-                                            *package_args,
-                                            "--ignore-filename-regex", r"[/\\]test_runner[/\\]",
-                                            "--output-path", ".agent/tmp/coverage/coverage.json"], {}),
+    commands = [("Prepare coverage report", [sys.executable, "tools/verification/coverage_report.py", "--prepare"], {})]
+    if sys.platform == "win32":
+        test = [sys.executable, WINDOWS_COVERAGE, "test", *test_args]
+        export = [sys.executable, WINDOWS_COVERAGE, "export"]
+    else:
+        commands.append(("Reset coverage counters", ["cargo", "llvm-cov", "clean", "--profraw-only"], {}))
+        test = ["cargo", "llvm-cov", "nextest", "--no-report", "--no-fail-fast", *test_args, *NEXTEST_RUN]
+        export = ["cargo", "llvm-cov", "report", "--json", *package_args,
+                  "--ignore-filename-regex", IGNORE_FILENAME,
+                  "--output-path", ".agent/tmp/coverage/coverage.json"]
+    return commands + [
+        ("Ordinary crate tests" if package is not None else "All ordinary crate tests", test, {}),
+        ("Export ordinary crate coverage", export, {}),
         ("Ordinary crate coverage summary", [sys.executable, "tools/verification/coverage_report.py",
                                              *report_scope], {}),
     ]

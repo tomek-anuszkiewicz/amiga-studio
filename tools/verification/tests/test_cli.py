@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli import parse_args
 from commands import select_phases
 import coverage_report
+from coverage_windows import INPUTS_ENV, SCRIPT as WINDOWS_COVERAGE
 import verify
 import commands as selection
 import execution
@@ -73,6 +74,17 @@ def commit_inventory():
     python = sys.executable
     checks = 'tools/verification/checks'
     coverage = 'tools/verification/coverage_report.py'
+    test_scope = ['--workspace', '--exclude', 'test_runner']
+    if sys.platform == 'win32':
+        counters = []
+        run = [python, WINDOWS_COVERAGE, 'test', *test_scope]
+        export = [python, WINDOWS_COVERAGE, 'export']
+    else:
+        counters = [('Coverage', 'Reset coverage counters', ['cargo', 'llvm-cov', 'clean', '--profraw-only'])]
+        run = ['cargo', 'llvm-cov', 'nextest', '--no-report', '--no-fail-fast', *test_scope,
+               '--config-file', '.config/nextest.toml', '--profile', 'default', '--retries', '0', '--no-tests', 'fail']
+        export = ['cargo', 'llvm-cov', 'report', '--json', '--ignore-filename-regex', r'[/\\]test_runner[/\\]',
+                  '--output-path', '.agent/tmp/coverage/coverage.json']
     groups = [
         ('Preflight', 'Obsidian Frontmatter', [python, f'{checks}/check_obsidian_frontmatter.py']),
         ('Preflight', 'Formatting', ['cargo', 'fmt', '--all', '--', '--check']),
@@ -82,14 +94,9 @@ def commit_inventory():
         ('Build checks', 'Clippy Invariants', [python, f'{checks}/check_clippy_policy.py']),
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         ('Coverage', 'Prepare coverage report', [python, coverage, '--prepare']),
-        ('Coverage', 'Reset coverage counters', ['cargo', 'llvm-cov', 'clean', '--profraw-only']),
-        ('Coverage', 'All ordinary crate tests',
-         ['cargo', 'llvm-cov', 'nextest', '--no-report', '--no-fail-fast',
-          '--workspace', '--exclude', 'test_runner', '--config-file', '.config/nextest.toml',
-          '--profile', 'default', '--retries', '0', '--no-tests', 'fail']),
-        ('Coverage', 'Export ordinary crate coverage',
-         ['cargo', 'llvm-cov', 'report', '--json', '--ignore-filename-regex', r'[/\\]test_runner[/\\]',
-          '--output-path', '.agent/tmp/coverage/coverage.json']),
+        *counters,
+        ('Coverage', 'All ordinary crate tests', run),
+        ('Coverage', 'Export ordinary crate coverage', export),
         ('Coverage', 'Ordinary crate coverage summary', [python, coverage]),
         ('Verification', 'All standard harness tests',
          ['cargo', 'test', '--no-fail-fast', '-p', 'test_runner',
@@ -299,26 +306,24 @@ class SelectionTests(unittest.TestCase):
                         self.assertNotIn('--ignored', command)
 
     def test_development_coverage_reuses_pipeline_without_completion_gates(self):
-        for sentence, package in (('test coverage crate cpu', 'cpu'), ('test coverage workspace', None)):
-            with self.subTest(sentence=sentence):
-                commands = selected(sentence)
-                self.assertEqual(len(commands), 5)
-                run, export, summary = (command for _, command, _ in commands[2:])
-                self.assertIn('--no-report', run)
-                self.assertIn('--json', export)
-                self.assertNotIn('cargo test', ' '.join(run))
-                if package:
-                    self.assertEqual(run[run.index('-p') + 1], package)
-                    self.assertNotIn('--workspace', run)
-                    self.assertEqual(export[export.index('-p') + 1], package)
-                    self.assertEqual(summary[2:], ['--package', package])
-                else:
-                    self.assertIn('--workspace', run)
-                    self.assertEqual(run[run.index('--exclude') + 1], 'test_runner')
-                    self.assertNotIn('-p', export)
-                    self.assertEqual(summary[2:], [])
-                self.assertFalse(any(('check_' in ' '.join(command) for _, command, _ in commands)))
-                self.assertFalse(any(('run_singlestep.py' in ' '.join(command) for _, command, _ in commands)))
+        for platform in ('linux', 'win32'):
+            for sentence, package in (('test coverage crate cpu', 'cpu'), ('test coverage workspace', None)):
+                with self.subTest(platform=platform, sentence=sentence), patch.object(sys, 'platform', platform):
+                    commands = selected(sentence)
+                    self.assertEqual(len(commands), 4 if platform == 'win32' else 5)
+                    run, export, summary = (command for _, command, _ in commands[-3:])
+                    scope = ['-p', package] if package else ['--workspace', '--exclude', 'test_runner']
+                    if platform == 'win32':
+                        self.assertEqual(run, [sys.executable, WINDOWS_COVERAGE, 'test', *scope])
+                        self.assertEqual(export, [sys.executable, WINDOWS_COVERAGE, 'export'])
+                    else:
+                        self.assertEqual(run[:5 + len(scope)],
+                                         ['cargo', 'llvm-cov', 'nextest', '--no-report', '--no-fail-fast', *scope])
+                        self.assertEqual(export[:4], ['cargo', 'llvm-cov', 'report', '--json'])
+                        self.assertEqual(export[4:export.index('--ignore-filename-regex')], scope if package else [])
+                    self.assertEqual(summary[2:], ['--package', package] if package else [])
+                    self.assertFalse(any(('check_' in ' '.join(command) for _, command, _ in commands)))
+                    self.assertFalse(any(('run_singlestep.py' in ' '.join(command) for _, command, _ in commands)))
 
     def test_coverage_rejects_unknown_packages_harness_and_partial_test_filters(self):
         for sentence in ('test coverage crate unknown_package', 'test coverage crate test_runner', 'test coverage crate cpu suite test_add', 'test coverage workspace --exact'):
@@ -1054,12 +1059,15 @@ class ExecutionTests(unittest.TestCase):
         for artifact in artifacts:
             artifact.write_text('old coverage', encoding='utf-8')
 
+        groups = commit_inventory()
+        export, = (command for _, name, command in groups if name == 'Export ordinary crate coverage')
+
         def substitute(command, overrides, **options):
             if command[1:] == ['tools/verification/coverage_report.py', '--prepare']:
                 with patch.object(coverage_report, '__file__',
                                   self.root / 'tools/verification/coverage_report.py'):
                     return coverage_report.main(['--prepare']), 'prepared', 0.25
-            if command[:3] == ['cargo', 'llvm-cov', 'report']:
+            if command == export:
                 return 1, 'export failed', 0.25
             return 0, 'ok', 0.25
 
@@ -1068,9 +1076,33 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(verify.main(['commit']), 1, output.getvalue())
         summary = 'Ordinary crate coverage summary'
         self.assertEqual([call.args[0] for call in execute.call_args_list],
-                         [command for _, name, command in commit_inventory() if name != summary])
+                         [command for _, name, command in groups if name != summary])
         self.assertFalse(any(artifact.exists() for artifact in artifacts))
         self.assert_commit_report(output.getvalue(), failed=('Export ordinary crate coverage',), missing=(summary,))
+
+    def test_windows_coverage_shares_fresh_inputs_and_removes_them_after_export(self):
+        self.prepare_commit_checkout()
+        attempts = []
+
+        def substitute(command, overrides, **options):
+            if command[1:2] == [WINDOWS_COVERAGE]:
+                inputs = Path(overrides[INPUTS_ENV])
+                if command[2] == 'test':
+                    self.assertEqual(list(inputs.iterdir()), [])
+                    attempts.append(inputs)
+                    (inputs / 'test-marker').touch()
+                else:
+                    self.assertEqual(inputs, attempts[-1])
+                    self.assertTrue((inputs / 'test-marker').is_file())
+            return 0, 'ok', 0.25
+
+        with patch.object(sys, 'platform', 'win32'), \
+             patch.object(verify, 'execute_command', side_effect=substitute), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            for _ in range(2):
+                self.assertEqual(verify.main(['test', 'coverage', 'workspace']), 0, output.getvalue())
+        self.assertEqual(len(set(attempts)), 2)
+        self.assertFalse(any(path.exists() for path in attempts))
 
     def test_diagnostic_interrupt_retains_completed_and_interrupted_commands(self):
         (self.root / '.gitignore').write_text('.agent/tmp/\n', encoding='utf-8')
@@ -1100,8 +1132,12 @@ class ExecutionTests(unittest.TestCase):
         report = self.read_diagnostic_report(output.getvalue())
         self.assertIn('coverage_report.py --prepare | failed | 2.000 |', report)
         pending = [row.split(' | ')[1:4] for row in report.splitlines() if ' | missing | ' in row]
-        self.assertEqual([(group, status) for group, _, status in pending], [('Reset coverage counters', 'missing'), ('All ordinary crate tests', 'missing'), ('Export ordinary crate coverage', 'missing'), ('Ordinary crate coverage summary', 'missing')])
-        for (_, scope, _), selector in zip(pending, ('--profraw-only', '--workspace --exclude test_runner', 'cargo llvm-cov report --json', 'coverage_report.py')):
+        counters = [] if sys.platform == 'win32' else [('Reset coverage counters', '--profraw-only')]
+        export = 'coverage_windows.py export' if sys.platform == 'win32' else 'cargo llvm-cov report --json'
+        groups = [*counters, ('All ordinary crate tests', '--workspace --exclude test_runner'),
+                  ('Export ordinary crate coverage', export), ('Ordinary crate coverage summary', 'coverage_report.py')]
+        self.assertEqual([(group, status) for group, _, status in pending], [(group, 'missing') for group, _ in groups])
+        for (_, scope, _), (_, selector) in zip(pending, groups):
             self.assertIn(selector, scope)
 
     def test_diagnostic_report_publication_failure_exits_without_receipt(self):

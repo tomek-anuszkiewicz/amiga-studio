@@ -21,6 +21,7 @@ import commands
 import execution
 import unused_dependencies
 from case_report import CONTEXT
+from coverage_windows import SCRIPT as WINDOWS_COVERAGE
 
 
 WARNINGS = (
@@ -50,8 +51,11 @@ def findings(output):
 
 class RecordedDiagnosticsTests(unittest.TestCase):
     def test_coverage_keeps_both_manifest_findings_at_every_display_level(self):
-        command = commands.select_coverage_commands()[2][1]
-        self.assertEqual(command[:3], ["cargo", "llvm-cov", "nextest"])
+        command, = (command for name, command, _ in commands.select_coverage_commands()
+                    if name == "All ordinary crate tests")
+        expected_launcher = ([sys.executable, WINDOWS_COVERAGE, "test"] if sys.platform == "win32"
+                             else ["cargo", "llvm-cov", "nextest"])
+        self.assertEqual(command[:3], expected_launcher)
         self.assertEqual(command[command.index("--workspace") + 1:][:2], ["--exclude", "test_runner"])
         expected = ["`bitflags` at crates/cpu/Cargo.toml:15",
                     "`serde_json` at crates/physical_memory/Cargo.toml:14"]
@@ -82,7 +86,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
                                                                     log_level=level, log_dir=root)
                     launch.assert_called_once()
                     dispatched = launch.call_args.args[0]
-                    if archived:
+                    if archived and sys.platform != "win32":
                         self.assertEqual(Path(dispatched[1]).name, "run_rust_tests.py")
                         self.assertEqual(dispatched[3:], command)
                     else:
@@ -91,7 +95,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
                     self.assertEqual(findings(output.getvalue()), expected)
                     self.assertIn("command exited with code 0", detail)
                     self.assertTrue(all(finding in detail for finding in expected))
-                    log, = root.glob("cargo-*.log")
+                    log, = root.glob("*.log")
                     self.assertIn(full_output, log.read_text(encoding="utf-8"))
                     if level == "error":
                         self.assertNotIn("warning: unused dependency", output.getvalue())
@@ -108,7 +112,7 @@ class OfflineCargoTests(unittest.TestCase):
                         CARGO_TARGET_DIR=str(self.root / "target"), PYTHONIOENCODING="utf-8")
         tools = self.root / "tools/verification"
         tools.mkdir(parents=True)
-        for name in ("case_report", "cli", "commands", "coverage_report", "execution",
+        for name in ("case_report", "cli", "commands", "coverage_report", "coverage_windows", "execution",
                      "repository", "run_rust_tests", "timing_report", "unused_dependencies", "verify"):
             shutil.copyfile(TOOLS / f"{name}.py", tools / f"{name}.py")
         self.write(".config/nextest.toml", '[profile.default]\nsuccess-output = "immediate"\n')
@@ -138,8 +142,9 @@ class OfflineCargoTests(unittest.TestCase):
         process = self.child(sys.executable, "-B", "tools/verification/verify.py", *arguments,
                              "--log-level", "error", "--results-dir", str(directory), env=child_env)
         self.assertEqual(process.returncode, expected_code, process.stdout + process.stderr)
-        logs = [path.read_text(encoding="utf-8") for path in (directory / "verify").glob("cargo-*.log")]
-        build, = (log for log in logs if log.startswith(("Command: cargo check ", "Command: cargo llvm-cov nextest ")))
+        logs = [path.read_text(encoding="utf-8") for path in (directory / "verify").glob("*.log")]
+        build, = (log for log in logs if log.startswith(("Command: cargo check ", "Command: cargo llvm-cov nextest "))
+                  or f" {WINDOWS_COVERAGE} test " in log.partition("\n")[0])
         return process.stdout, build
 
     def ledger(self):
