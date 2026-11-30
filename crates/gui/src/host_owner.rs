@@ -61,7 +61,7 @@ pub struct MachineOwner {
     studio: Option<Box<Studio>>,
     view: ViewMode,
     view_epoch: u64,
-    switch_pending: bool,
+    pending_view: Option<ViewMode>,
     playback: Playback,
     generation: u64,
     publication: u64,
@@ -93,7 +93,7 @@ impl MachineOwner {
             studio: None,
             view,
             view_epoch: 0,
-            switch_pending: false,
+            pending_view: None,
             playback: Playback::default(),
             generation,
             publication: 0,
@@ -126,7 +126,7 @@ impl MachineOwner {
     fn gameplay_enabled(&self) -> bool {
         self.continuous_run()
             && !self.execution.pause_at_field
-            && !self.switch_pending
+            && self.pending_view.is_none()
             && !self.shutdown
             && !self.machine.cpu.state.is_halted()
     }
@@ -166,9 +166,7 @@ impl MachineOwner {
                 .control(&mut self.machine, &mut self.execution)
                 .reset_tracking(cold);
         }
-        if self.switch_pending {
-            self.attach_studio();
-        }
+        self.complete_view_switch();
     }
 
     pub fn status(&self) -> HostStatus {
@@ -177,7 +175,7 @@ impl MachineOwner {
             generation: self.generation,
             view: self.view,
             view_epoch: self.view_epoch,
-            switch_pending: self.switch_pending,
+            switch_pending: self.pending_view.is_some(),
             cck: self.machine.cck,
             input_deliveries: self.playback.input_deliveries,
             last_input_cck: self.playback.last_input_cck,
@@ -221,7 +219,7 @@ impl MachineOwner {
             Err("Command belongs to an obsolete runtime generation".into())
         } else if request.command.studio_only()
             && (self.view != ViewMode::Developer
-                || self.switch_pending
+                || self.pending_view.is_some()
                 || request.view_epoch != self.view_epoch)
         {
             Err("Studio command belongs to an inactive view".into())
@@ -685,16 +683,14 @@ impl MachineOwner {
             self.collect_disk_writes();
             self.service_disk_writes();
             if self.playback.reset_seen {
-                if self.switch_pending {
+                if self.pending_view.is_some() {
                     self.execution.stop();
                 }
                 self.new_generation();
             }
             if !self.execution.running {
                 self.release_gameplay();
-                if self.switch_pending {
-                    self.attach_studio();
-                }
+                self.complete_view_switch();
             }
             self.revision = self.revision.wrapping_add(1);
         }

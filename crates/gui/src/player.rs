@@ -324,7 +324,6 @@ impl EmulatorApp {
         }
         self.player.captured = false;
         self.view_mode = mode;
-        self.inspection = None;
         self.host.switch_view(mode);
     }
 

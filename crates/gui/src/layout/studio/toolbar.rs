@@ -36,7 +36,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                     if app.shortcut_tooltip(
                         ui.button("🎮 Game View"),
                         KeyCommand::ToggleView,
-                        "Show the Game view of this machine and release held gameplay controls.",
+                        "Pause this machine, release held gameplay controls and open Game view.",
                     ).clicked() {
                         app.set_view_mode(ViewMode::ScreenOnly);
                     }

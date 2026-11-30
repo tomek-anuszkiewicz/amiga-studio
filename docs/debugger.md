@@ -11,10 +11,12 @@ with links to implementation details.
 Run the application with `cargo run -p gui`. Start a game from the desktop
 library or use **Manual setup** to select a Kickstart ROM and bootable disk.
 To open Developer Studio from the setup screens, select **Return to session**
-and press **F12**. Pressing **F12** in a running game finishes the current video field or stops
-early on CPU halt, then opens Developer Studio. A paused game opens it at the
-current Color Clock. **Game View** or **F12** returns to Game, preserving Run
-or Pause.
+and press **F12**. Use **F12** in either direction or choose **Game View** in
+Developer Studio. The current view stays open while the emulator pauses.
+During Run, it normally finishes the current video field. A CPU halt, a Studio
+breakpoint or a reset requested by an Amiga program can stop it sooner. An
+already paused session switches at its current Color Clock. The new view stays
+paused until you choose **Run** in Studio or **Resume** in Game.
 
 ---
 

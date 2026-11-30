@@ -304,7 +304,9 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
         .fill(0xff1946a1);
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);
-    let output = common::wait(&mut app, &ctx, |app| app.host.presented.is_some());
+    let output = common::wait(&mut app, &ctx, |app| {
+        app.host.status.view == ViewMode::ScreenOnly && app.host.presented.is_some()
+    });
     let initial_info = app.host.presented.unwrap();
     let size = [initial_info.width, initial_info.height];
     let mut game = common::ScreenCapture::new(size);
@@ -378,8 +380,8 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     let stopped_studio = app.host.presented.unwrap();
     assert_eq!(stopped_studio.generation, initial_info.generation);
 
-    // A running Studio hands the same running machine back to Game. After
-    // acknowledgement, only the Game texture receives subsequent publications.
+    // Studio pauses before handing the machine back. Game receives the stopped
+    // publication after acknowledgement.
     app.host.queue(HostCommand::Run);
     let running = common::wait(&mut app, &ctx, |app| {
         app.host.status.running
@@ -393,12 +395,12 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     app.set_view_mode(ViewMode::ScreenOnly);
     let output = common::wait(&mut app, &ctx, |app| {
         app.host.status.view == ViewMode::ScreenOnly
-            && app
-                .host
-                .presented
-                .is_some_and(|info| info.publication > running_studio.publication)
+            && !app.host.status.running
+            && app.host.presented.is_some_and(|info| {
+                info.publication > running_studio.publication && info.cck == app.host.status.cck
+            })
     });
-    assert!(app.host.status.running);
+    assert!(!app.host.status.running);
     assert_eq!(app.host.status.generation, initial_info.generation);
     assert!(no_texture_updates(&output, studio_id));
     game.apply(&output);

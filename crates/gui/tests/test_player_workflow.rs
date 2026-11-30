@@ -2513,7 +2513,9 @@ fn game_capture_after_returning_from_studio_uses_the_newly_displayed_picture() {
             capture: common::ScreenCapture::new(size),
         })
         .build_ui_state(|ui, app| app.update_ui(ui), app);
-    common::wait_harness(&mut h, |app| app.host.presented.is_some());
+    common::wait_harness(&mut h, |app| {
+        app.host.status.view == ViewMode::ScreenOnly && app.host.presented.is_some()
+    });
     let old_game = h.render().unwrap();
     let initial = h.state().host.presented.unwrap();
 
@@ -2815,7 +2817,9 @@ fn cover_replaces_one_png_and_updates_the_drawn_thumbnail_at_each_precedence() {
         let mut h = session_harness_builder()
             .renderer(CoverTextureObserver::default())
             .build_ui_state(|ui, app| app.update_ui(ui), app);
-        common::wait_harness(&mut h, |app| app.host.presented.is_some());
+        common::wait_harness(&mut h, |app| {
+            app.host.status.view == ViewMode::ScreenOnly && app.host.presented.is_some()
+        });
         h.get_by_label("Library").click_accesskit();
         common::settle_harness(&mut h);
         h.get_by_label("two").click_accesskit();

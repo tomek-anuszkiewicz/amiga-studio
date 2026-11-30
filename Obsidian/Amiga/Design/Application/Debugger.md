@@ -40,6 +40,11 @@ address. A CPU halt also stops execution. Both stops take precedence over
 completing a field or line step. Pause cancels a pending line step between
 bounded slices.
 
+The application applies this pause while the outgoing view still controls the
+machine. The owner opens the new view after the pause completes, or immediately
+if the machine is already paused. The player starts execution again with Run
+in Studio or Resume in Game. [Developer Studio GUI](GUI.md)
+
 Run, Step Frame and Step Line keep chip clocks, video and interrupts advancing during CPU
 STOP. While the CPU waits, the debugger records no instructions and cannot
 trigger a breakpoint at the following instruction until the CPU resumes. An

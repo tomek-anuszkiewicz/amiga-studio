@@ -753,26 +753,27 @@ fn view_change_releases_gameplay(start: ViewMode, via_toolbar: bool) {
         ViewMode::Developer
     };
     assert_eq!(app.view_mode, expected_view);
-    if expected_view == ViewMode::Developer {
-        common::wait(&mut app, &ctx, |app| !app.host.status.running);
-        let paused_cck = app.host.status.cck;
-        let paused = owner_snapshot(&mut app);
-        assert!(!app.host.status.running);
-        assert_eq!(paused.cck, paused_cck);
-        assert!(!saved_key_held(&paused, 0x20), "Amiga A key at pause");
-        for (port, label) in [
-            (paused.game_ports.port1(), "Keyboard joystick"),
-            (paused.game_ports.port2(), "Gamepad"),
-        ] {
-            let device = serde_json::to_value(port).unwrap();
-            let contacts = device["Joystick"]["direction_contacts"].as_u64().unwrap();
-            assert_eq!(contacts & 1, 0, "{label} Up contact at pause");
-        }
-        assert!(
-            !paused.game_ports.fire1_port2(),
-            "Gamepad fire contact at pause"
-        );
+    common::settle(&mut app, &ctx);
+    assert_eq!(app.host.status.view, expected_view);
+    let paused_cck = app.host.status.cck;
+    let paused = owner_snapshot(&mut app);
+    assert!(!app.host.status.running);
+    assert_eq!(paused.cck, paused_cck);
+    assert!(!saved_key_held(&paused, 0x20), "Amiga A key at pause");
+    for (port, label) in [
+        (paused.game_ports.port1(), "Keyboard joystick"),
+        (paused.game_ports.port2(), "Gamepad"),
+    ] {
+        let device = serde_json::to_value(port).unwrap();
+        let contacts = device["Joystick"]["direction_contacts"].as_u64().unwrap();
+        assert_eq!(contacts & 1, 0, "{label} Up contact at pause");
+    }
+    assert!(
+        !paused.game_ports.fire1_port2(),
+        "Gamepad fire contact at pause"
+    );
 
+    if expected_view == ViewMode::Developer {
         // The machine samples the released contacts on the next CCK.
         let step = common::idle_command(&mut app, HostCommand::StepCck);
         assert!(
@@ -787,8 +788,8 @@ fn view_change_releases_gameplay(start: ViewMode, via_toolbar: bool) {
         assert_eq!(sampled.cck, step.status.cck);
         assert_held_view_controls(&sampled, false);
         assert_ne!(sampled.cia_a.pins.port_a_input & 0x80, 0, "CIA-A Fire pin");
-        common::command(&mut app, HostCommand::Run);
     }
+    common::command(&mut app, HostCommand::Run);
     delivered(&mut app, &ctx);
     assert!(app.host.status.running);
     assert_eq!(app.host.status.generation, generation);
@@ -865,12 +866,14 @@ fn switching_to_game_accepts_the_first_press_from_a_neutral_gamepad() {
     assert!(!fire(&mut app));
 
     window_keys(&mut app, &ctx, &[("F12", true, generation)]);
-    delivered(&mut app, &ctx);
+    common::settle(&mut app, &ctx);
     assert_eq!(app.view_mode, ViewMode::ScreenOnly);
-    assert!(app.host.status.running);
+    assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+    assert!(!app.host.status.running);
     assert_eq!(app.host.status.generation, generation);
     assert!(!fire(&mut app));
 
+    common::command(&mut app, HostCommand::Run);
     pad(&sender, generation, true);
     delivered(&mut app, &ctx);
     let snapshot = owner_snapshot(&mut app);
@@ -919,9 +922,10 @@ fn changing_views_releases_the_captured_mouse_button() {
     );
 
     click_view_toolbar(&mut app, &ctx);
-    delivered(&mut app, &ctx);
+    common::settle(&mut app, &ctx);
     assert_eq!(app.view_mode, ViewMode::ScreenOnly);
-    assert!(app.host.status.running);
+    assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+    assert!(!app.host.status.running);
     assert!(!app.player.captured);
     assert_eq!(
         owner_snapshot(&mut app)

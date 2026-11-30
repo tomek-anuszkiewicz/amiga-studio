@@ -42,49 +42,44 @@ impl MachineOwner {
     }
 
     pub(super) fn switch_view(&mut self, view: ViewMode) -> Result<(), String> {
-        if self.switch_pending {
-            return Err("A view switch is already waiting for the current field".into());
+        if self.pending_view.is_some() {
+            return Err("A view switch is already waiting for the machine to pause".into());
         }
         if self.view == view {
             return Ok(());
         }
-        self.release_gameplay();
+        if self.execution.running {
+            self.pause();
+        } else {
+            self.release_gameplay();
+        }
+        self.pending_view = Some(view);
+        if !self.execution.running {
+            self.complete_view_switch();
+        }
+        Ok(())
+    }
+
+    pub(super) fn complete_view_switch(&mut self) {
+        let Some(view) = self.pending_view.take() else {
+            return;
+        };
         match view {
             ViewMode::Developer => {
-                self.execution.request_pause(&self.machine);
-                self.switch_pending = self.execution.running;
-                if !self.switch_pending {
-                    self.attach_studio();
-                }
+                self.studio_control().synchronize_inspection();
+                self.pending_image = true;
+                self.present_image = true;
             }
             ViewMode::ScreenOnly => {
-                let was_running = self.execution.running;
                 if let Some(studio) = &mut self.studio {
                     studio
                         .control(&mut self.machine, &mut self.execution)
                         .detach();
                 }
-                if self.execution.running && !self.execution.pause_at_field {
-                    self.machine.discard_audio_samples();
-                } else if was_running && !self.execution.running {
-                    // Detaching can cancel a bounded step between video publications.
-                    self.pending_image = true;
-                    self.present_image = true;
-                }
-                self.view = view;
-                self.view_epoch = self.view_epoch.wrapping_add(1);
             }
         }
-        Ok(())
-    }
-
-    pub(super) fn attach_studio(&mut self) {
-        self.view = ViewMode::Developer;
+        self.view = view;
         self.view_epoch = self.view_epoch.wrapping_add(1);
-        self.switch_pending = false;
-        self.studio_control().synchronize_inspection();
-        self.pending_image = true;
-        self.present_image = true;
     }
 
     pub(super) fn apply_studio(&mut self, command: HostCommand) -> Result<HostValue, String> {

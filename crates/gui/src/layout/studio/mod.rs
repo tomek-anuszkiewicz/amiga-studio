@@ -33,7 +33,7 @@ impl EmulatorApp {
         if first_pass {
             self.handle_keyboard_input(&ctx);
         }
-        let capture_requested = self.host.studio_active(self.view_mode) && self.present_studio(ui);
+        let capture_requested = self.present_studio(ui) && self.host.studio_active(self.view_mode);
         self.poll_window_actions(&ctx, first_pass);
         #[cfg(not(target_arch = "wasm32"))]
         dialogs::render_native_dialogs(self, &ctx);
@@ -62,7 +62,10 @@ impl EmulatorApp {
             return false;
         };
         let ctx = ui.ctx().clone();
-        inspection.frozen = (self.host.continuous_requested()
+        let switching_view = self.host.switch_pending();
+        let controls_blocked = self.host.status.running || switching_view;
+        inspection.frozen = (switching_view
+            || self.host.continuous_requested()
             || (self.host.inspector_revision.is_none() && self.host.data.is_some()))
             && (inspection.ready || self.host.status.pause_pending);
         let screen_texture = self.studio_texture.image();
@@ -132,7 +135,7 @@ impl EmulatorApp {
                         egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
                     .show(ui, |ui| {
-                        if self.host.status.running {
+                        if controls_blocked {
                             ui.disable();
                         }
                         render_registers(
@@ -169,7 +172,7 @@ impl EmulatorApp {
                 }),
             )
             .show(ui, |ui| {
-                if self.host.status.running {
+                if controls_blocked {
                     ui.disable();
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {

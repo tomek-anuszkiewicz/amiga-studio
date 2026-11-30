@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-29
+updated: 2026-11-30
 related: ["[egui Guidelines.md](../egui%20Guidelines.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -319,13 +319,19 @@ held controls, and discards pending gameplay input. Playback stops immediately.
 A held control needs a fresh press. A selected gamepad first needs to return
 to neutral. Choosing the current view leaves its controls alone.
 
-Returning to Game restores the live CPU if the developer browsed history.
-The same continuous Run or Pause state carries into Game. If Studio is partway
-through a step, the switch stops that step and publishes the image at the
-resulting Color Clock. Game and Studio accept input and supply fresh samples
-to an available host sound consumer only during acknowledged continuous Run. Pauses, pending stops and explicit
-steps exclude guest input and host sound. Paula still generates samples
-during steps. The native and browser playback backends are pending.
+The current view remains on screen and runs its ordinary pause before the
+owner acknowledges the switch. Run or Step Frame finishes the current video
+field. A CPU halt, a matching Studio breakpoint or a guest RESET can end the
+wait earlier. Studio cancels a pending line step between bounded slices and
+publishes the stopped image. If the machine is already paused, the owner opens
+the requested view at the current Color Clock. Returning to Game restores the
+live CPU if the developer browsed history. Either destination stays paused
+until the player chooses Run or Resume.
+
+Game and Studio accept input and supply fresh samples to an available host
+sound consumer only during acknowledged continuous Run. Pauses, pending stops
+and explicit steps exclude guest input and host sound. Paula still generates
+samples during steps. The native and browser playback backends are pending.
 The middle mouse button releases the mouse without pausing. The guest never
 receives that button. The optional binding for mouse release starts unassigned,
 and F2 ordinarily remains a guest key. During native captured gameplay,
@@ -334,10 +340,8 @@ Pause/resume and quick save/load are configurable and start at F5, F6 and F9.
 Reset has no keyboard shortcut. Debugger stepping shortcuts are fixed and work
 only in Developer Studio.
 
-Opening Developer Studio from running Game completes the pending field in
-Game, with an earlier stop for CPU halt. A paused Game opens Studio at its
-current Color Clock. Studio inspection and commands become available after
-the owner acknowledges the switch. The owner rejects Studio requests
+Studio inspection and commands become available after the owner acknowledges
+the switch into Studio. The owner rejects Studio requests
 submitted for an older view or while Game is active. Game selects its
 machine execution loop before each slice. That loop bypasses breakpoints,
 disassembly, trace collection, CPU history and memory diff snapshots. On return, previously collected history is still available.
@@ -613,15 +617,16 @@ Keys received while host mapping or keyboard activation is pending stay
 queued until the owner can accept them. Focus loss, editor or dialog
 ownership, pause and queue overflow discard pending gameplay input and
 release controls. Gameplay resumes on fresh physical presses after a key has
-been released. Reset, successful load and keyboard reset
-invalidate the old input generation. Window keyboard buffers and queued input
-carry their session generation. Entries from stale generations are discarded.
+been released. An emulator reset, a successful load and a keyboard reset
+invalidate the old input generation. A guest RESET during Run or while a line
+or field step is in progress also invalidates the input generation and releases
+mouse capture and held gameplay controls. Window keyboard buffers and queued
+input carry their session generation. Entries from stale generations are discarded.
 
 On native hosts, timestamps let the controller input handler reject samples
 older than controller activation. Fresh controller events re-establish state
 after resume. Host queues and listeners are runtime handles outside serialized
-machine state. Input freshness with physical controllers and execution on
-Linux/macOS remain unverified. The interactive checks belong to [8.2](../../../../ROADMAP.md#task-8-2).
+machine state.
 
 Denise builds the rendered frame in the frame buffer. [Denise](../Denise.md), [frame buffer](../Frame%20Buffer.md)
 
@@ -658,37 +663,13 @@ pair. This inspection does not complete a pair. The frontend owns host
 timing, texture allocation and upload.
 
 The emulation core generates audio samples. Before admitting playback on
-resume or a running view handoff, the owner drops buffered samples from the
-preceding interval. A paused save or restore retains the unread PCM ring in
+resume, the owner drops buffered samples from the preceding interval. A paused
+save or restore retains the unread PCM ring in
 the machine snapshot. Delivery to the native and browser playback devices
 is pending. [audio subsystem](../Audio.md)
 
-The Mixed Scene FPS group in `commit` and `test fps` boots its ADF from DF0
-through Manual Setup using a fixed Kickstart 1.3 fixture. The FPS runner checks
-the ROM against the tracked size and SHA-256 before any measurement and supplies
-the verified bytes to both Game launches. For an ordinary manual launch, add
-firmware in **Configurations** and select it in **Manual setup**.
-[Kickstart manifest](../../../../tests/kickstarts/manifest.json)
-In the foreground desktop window and visible browser tab, each Game sample
-confirms guest progress and uses the ordinary Faster command to reach 4x.
-Once the running owner confirms 4x,
-the benchmark observes at least 32 more completed fields before timing.
-It reads the machine owner's cumulative completed-field count at the start
-and at the first sampling opportunity at or after ten seconds of monotonic
-host time. The count includes every completed field across batches. The window
-continues to display the latest completed image at its normal presentation rate.
-The Game screen, speed, machine generation, foreground focus, viewport and
-scale must stay valid through warmup and timing. Final guest observations
-must confirm continued progress without faults. A valid sample of at least
-190 FPS fails the Game case because it approaches the 4x PAL playback limit.
-Other host pacing and graphical guest output are assessed manually. Independent
-correctness tests can still use guest programs as fixtures. Input correctness
-and host command and lifecycle checks remain automated.
-[Mixed Scene benchmark](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
-Broader display comparisons remain part of native disk verification and its
-later subsystem suites. [native disk verification](../../../../ROADMAP.md#native-disk-verification)
-
-Host audio and advanced input mappings remain incomplete. [native test prerequisites](../../../../ROADMAP.md#native-disk-verification)
+Host audio and advanced input mappings remain incomplete.
+[Host audio roadmap](../../../../ROADMAP.md#task-6-1) · [Host input roadmap](../../../../ROADMAP.md#task-6-2)
 
 The host runtime moves the complete session to one native thread or browser
 Web Worker. This owner executes all CPU, chip and peripheral work in the
@@ -779,9 +760,7 @@ the worker finishes its single initialization. [The launcher](../../../../tools/
 Worker shutdown drops the owner and releases its stack and thread-local
 storage before acknowledging completion. On native close, the application
 waits asynchronously for the owner's final battery data before normal
-persistence. Against the served application, the browser worker regression
-checks ordinary and delayed startup, shared memory and idle notifications.
-[browser worker regression](../../../../crates/gui/tests/browser_worker_runtime.py)
+persistence.
 
 The frontend refreshes the RTC's UTC seconds on the first UI pass when its
 latest coherent sample changes. The same rule applies during paused inspection

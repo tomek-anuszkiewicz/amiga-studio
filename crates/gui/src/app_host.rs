@@ -140,8 +140,6 @@ impl AppHost {
         self.keyboard_pending.clear();
         self.commands.clear();
         self.view_release_generation = Some(self.status.generation);
-        self.data = None;
-        self.inspector_revision = None;
         self.queue(HostCommand::SwitchView(view));
     }
 
@@ -227,16 +225,22 @@ impl AppHost {
         if self.error.is_some() || self.status.shutdown {
             return;
         }
-        let studio_active = self.studio_active(ViewMode::Developer);
         let Some(runtime) = &mut self.runtime else {
             return;
         };
         while let Some((mut command, mut effect)) = self.queued.pop_front() {
-            if matches!(&command, HostCommand::Run) && studio_active && !self.inspector_request {
-                self.queued.push_front((command, effect));
-                command = HostCommand::Inspect;
-                effect = HostEffect::Inspection;
-                self.inspector_request = true;
+            if matches!(&command, HostCommand::Run) {
+                // Wait for an earlier view switch so Inspect uses the acknowledged epoch.
+                if runtime.view_pending() || self.status.switch_pending {
+                    self.queued.push_front((command, effect));
+                    break;
+                }
+                if self.status.view == ViewMode::Developer && !self.inspector_request {
+                    self.queued.push_front((command, effect));
+                    command = HostCommand::Inspect;
+                    effect = HostEffect::Inspection;
+                    self.inspector_request = true;
+                }
             }
             match runtime.submit(command) {
                 Ok(id) => {
@@ -351,7 +355,7 @@ impl crate::EmulatorApp {
         let previous_inspection = self.host.inspector_revision;
         let completed = self.host.poll(ctx, self.view_mode);
         if previous.view_epoch != self.host.status.view_epoch {
-            self.invalidate_inspection();
+            self.inspection = None;
         }
         if previous_inspection != self.host.inspector_revision
             && (self.host.inspector_revision.is_some() || self.host.data.is_none())

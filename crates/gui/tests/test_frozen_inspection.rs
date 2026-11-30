@@ -364,6 +364,9 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
     game.set_view_mode(ViewMode::ScreenOnly);
     game.host.queue(HostCommand::Run);
     let ctx = egui::Context::default();
+    common::wait(&mut game, &ctx, |app| {
+        app.host.status.view == ViewMode::ScreenOnly
+    });
     let output = ctx.run_test_ui(input, |ui| game.update_ui(ui));
     let labels = texts(&output);
     assert!(!labels
@@ -382,7 +385,9 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
     game.set_view_mode(ViewMode::Developer);
     let mut output = ctx.run_test_ui(egui::RawInput::default(), |ui| game.update_ui(ui));
     output.append(common::wait(&mut game, &ctx, |app| {
-        !app.host.status.running
+        app.host.status.view == ViewMode::Developer
+            && !app.host.status.running
+            && app.host.data.is_some()
     }));
     assert!(game
         .host
@@ -395,6 +400,29 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
         .is_empty());
     assert!(!game.host.status.running);
     assert!(texts(&output).contains(&format!("CCK: {}", game.host.status.cck)));
+}
+
+#[test]
+fn outgoing_studio_remains_visible_while_its_switch_awaits_the_owner() {
+    let mut app = inspection_app();
+    let ctx = egui::Context::default();
+    common::settle(&mut app, &ctx);
+    app.host.queue(HostCommand::Run);
+    common::wait(&mut app, &ctx, |app| app.host.status.continuous_run);
+
+    // Withhold access to the worker so this frame must render its last view.
+    let runtime = app.host.runtime.take().unwrap();
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let pending = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+    assert_eq!(app.host.status.view, ViewMode::Developer);
+    let labels = texts(&pending);
+    assert!(labels.iter().any(|label| label == "CPU Registers"));
+    assert!(labels.iter().any(|label| label.starts_with("Switching view")));
+
+    app.host.runtime = Some(runtime);
+    common::settle(&mut app, &ctx);
+    assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+    assert!(!app.host.status.running);
 }
 
 #[test]

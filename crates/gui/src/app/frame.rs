@@ -32,7 +32,7 @@ impl EmulatorApp {
             });
             self.update_player_screen(ui, first_pass);
             false
-        } else if self.host.studio_active(self.view_mode) {
+        } else if self.host.status.view == crate::ViewMode::Developer {
             self.synchronize_appearance(ui, AppearanceTarget::Studio, studio::apply_theme);
             self.update_studio(ui, first_pass)
         } else {
@@ -79,6 +79,9 @@ impl EmulatorApp {
         let previous = self.host.status;
         self.host.accept_status(status);
         if previous != status {
+            if previous.view_epoch != status.view_epoch {
+                self.inspection = None;
+            }
             if previous.generation != status.generation {
                 self.player.captured = false;
                 if self.host.data.is_none() {

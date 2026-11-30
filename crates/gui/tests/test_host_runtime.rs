@@ -1818,17 +1818,41 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
         }))
     ));
 
-    // An ordinary Studio Run continues in Game but must lose the pending PCM.
+    // Studio runs to the ordinary pause boundary before handing over to Game.
     advance(&mut owner);
     let studio = owner.status();
-    let running_game = command(&mut owner, HostCommand::SwitchView(ViewMode::ScreenOnly));
-    assert_eq!(running_game.cck, studio.cck);
-    assert_eq!(running_game.generation, studio.generation);
-    assert!(running_game.gameplay_enabled());
-    assert_eq!(running_game.view, ViewMode::ScreenOnly);
+    let pending = command(&mut owner, HostCommand::SwitchView(ViewMode::ScreenOnly));
+    assert_eq!(pending.view, ViewMode::Developer);
+    assert_eq!(pending.view_epoch, studio.view_epoch);
+    assert_eq!(pending.cck, studio.cck);
+    assert!(pending.running && pending.pause_pending && pending.switch_pending);
+    assert!(!pending.gameplay_enabled());
     assert_eq!(owner.read_audio_samples(&mut sample), 0);
-    expected.step_cycles(running_game.cck - expected.cck);
+    for _ in 0..64 {
+        let status = owner.status();
+        if !status.switch_pending {
+            break;
+        }
+        assert_eq!(status.view, ViewMode::Developer);
+        assert_eq!(status.view_epoch, studio.view_epoch);
+        advance(&mut owner);
+        assert_eq!(owner.read_audio_samples(&mut sample), 0);
+    }
+    let game = owner.status();
+    assert_eq!(game.view, ViewMode::ScreenOnly);
+    assert_eq!(game.view_epoch, studio.view_epoch + 1);
+    assert_eq!(game.generation, studio.generation);
+    assert_eq!(game.field_number, studio.field_number + 1);
+    assert!(game.cck > studio.cck);
+    assert!(!game.running && !game.switch_pending);
+    advance(&mut owner);
+    assert_eq!(owner.status().cck, game.cck);
+    expected.step_cycles(game.cck - expected.cck);
+    assert!(expected.denise.frame_cursor.field_finished);
     expected.discard_audio_samples();
+    command(&mut owner, HostCommand::Run);
+    assert!(owner.status().gameplay_enabled());
+    assert_eq!(owner.read_audio_samples(&mut sample), 0);
     advance(&mut owner);
     expected.step_cycles(owner.status().cck - expected.cck);
     let count = owner.read_audio_samples(&mut sample);

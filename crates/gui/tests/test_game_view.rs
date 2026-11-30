@@ -46,7 +46,9 @@ fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() 
     let pending = owner.execute(started.request(5, HostCommand::SwitchView(ViewMode::Developer)));
     assert!(pending.value.is_ok());
     assert!(pending.status.switch_pending);
+    assert!(pending.status.running && pending.status.pause_pending);
     assert!(!pending.status.gameplay_enabled());
+    assert_eq!(pending.status.view, ViewMode::ScreenOnly);
     assert_eq!(pending.status.view_epoch, game.view_epoch);
     let rejected = owner.execute(started.request(6, HostCommand::StepInstruction));
     assert!(rejected.value.is_err());
@@ -102,6 +104,140 @@ fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() 
         panic!("Missing machine observations");
     };
     assert_eq!(after, before);
+}
+
+#[test]
+fn leaving_historical_inspection_restores_the_live_cpu_and_retains_history() {
+    let mut source = debugger::DebuggerSession::new();
+    // MOVEQ #1,D0; MOVEQ #2,D0; BRA.S *
+    source
+        .load_binary(0x1000, &[0x70, 1, 0x70, 2, 0x60, 0xfe], true)
+        .unwrap();
+    let mut owner = gui::host_owner::MachineOwner::from_debugger(source, ViewMode::Developer);
+    let mut execute = |command| {
+        let reply = owner.execute(owner.status().request(1, command));
+        (reply.status, reply.value.unwrap())
+    };
+    execute(HostCommand::History(HistoryCommand::ToggleRecording));
+    execute(HostCommand::StepInstruction);
+    execute(HostCommand::StepInstruction);
+    let (live, HostValue::Inspection(live_data)) = execute(HostCommand::Inspect) else {
+        panic!("Missing live Studio inspection");
+    };
+    assert_eq!(live_data.cpu.d_long(0), 2);
+    assert_eq!(live_data.temporal.len(), 2);
+
+    execute(HostCommand::History(HistoryCommand::Index(0)));
+    let (_, HostValue::Inspection(historical)) = execute(HostCommand::Inspect) else {
+        panic!("Missing historical Studio inspection");
+    };
+    assert_eq!(historical.temporal.scrub_cursor, Some(0));
+    assert_ne!(historical.cpu.d_long(0), live_data.cpu.d_long(0));
+
+    let (game, _) = execute(HostCommand::SwitchView(ViewMode::ScreenOnly));
+    assert_eq!(game.view, ViewMode::ScreenOnly);
+    assert!(!game.running && !game.switch_pending);
+    assert_eq!(game.generation, live.generation);
+    assert_eq!(game.cck, live.cck);
+    let (_, HostValue::MachineState(machine)) =
+        execute(HostCommand::Observe(HostObservation::MachineState))
+    else {
+        panic!("Missing paused Game state");
+    };
+    assert_eq!(machine.cpu, live_data.cpu);
+    assert_eq!(machine.physical_memory, live_data.memory);
+
+    let (studio, _) = execute(HostCommand::SwitchView(ViewMode::Developer));
+    assert_eq!(studio.view, ViewMode::Developer);
+    assert!(!studio.running && !studio.switch_pending);
+    assert_eq!(studio.generation, live.generation);
+    assert_eq!(studio.cck, live.cck);
+    let (_, HostValue::Inspection(returned)) = execute(HostCommand::Inspect) else {
+        panic!("Missing restored Studio inspection");
+    };
+    assert_eq!(returned.cpu, live_data.cpu);
+    assert_eq!(returned.temporal.scrub_cursor, None);
+    assert_eq!(returned.temporal.len(), live_data.temporal.len());
+    for index in 0..live_data.temporal.len() {
+        let expected = live_data.temporal.get_chronological(index).unwrap();
+        let actual = returned.temporal.get_chronological(index).unwrap();
+        assert_eq!((actual.pc, actual.cck), (expected.pc, expected.cck));
+    }
+}
+
+#[test]
+fn first_studio_entry_keeps_stopped_inspection_when_run_arrives_before_ack() {
+    let mut app = common::app_with_program(&[0x60, 0xfe]);
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 720.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut harness);
+    harness.get_by_label("Resume").click_accesskit();
+    common::wait_harness(&mut harness, |app| app.host.status.field_number > 0);
+    harness.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut harness, |app| !app.host.status.running);
+    let stopped = harness.state().host.status;
+    assert_eq!(stopped.view, ViewMode::ScreenOnly);
+    assert!(harness.state().host.data.is_none());
+
+    // Deliver both shortcuts before the GUI can receive the Studio acknowledgement.
+    for key in ["F12", "F5"] {
+        for pressed in [true, false] {
+            assert!(gui::keyboard_input::receive_key(
+                &harness.ctx,
+                common::keyboard::key(key, pressed),
+                Some(stopped.generation),
+            ));
+        }
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        harness.step();
+        let host = &harness.state().host;
+        if host.status.view == ViewMode::Developer
+            && host.status.continuous_run
+            && host.is_idle()
+            && host
+                .presented
+                .is_some_and(|frame| frame.cck > stopped.cck && frame.complete)
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Studio did not resume and receive a live frame: {:?}",
+            host.status,
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    let host = &harness.state().host;
+    let retained = host
+        .data
+        .as_ref()
+        .expect("Studio must keep the stopped inspection while running");
+    assert_eq!(retained.cck, stopped.cck);
+    assert_eq!(host.status.generation, stopped.generation);
+    assert_eq!(host.status.view_epoch, stopped.view_epoch + 1);
+    harness.get_by_label("CPU Registers");
+    assert!(harness
+        .query_by_label("Preparing debugger inspection...")
+        .is_none());
+    let studio_texture = harness
+        .ctx
+        .tex_manager()
+        .read()
+        .allocated()
+        .find_map(|(id, texture)| (texture.name == "Studio display").then_some(*id))
+        .expect("Studio must upload the resumed Amiga image");
+    let output = harness.output();
+    assert!(harness
+        .ctx
+        .tessellate(output.shapes.clone(), output.pixels_per_point)
+        .iter()
+        .any(|draw| matches!(&draw.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == studio_texture)));
 }
 
 #[test]
