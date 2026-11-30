@@ -608,6 +608,7 @@ scancode
 scancodes
 scanline
 scanlines
+sccache
 sched
 screenshot
 screenshots

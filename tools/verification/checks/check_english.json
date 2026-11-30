@@ -96,6 +96,7 @@
     "crates/gui/tests/test_host_input.rs": ["ilog"],
     "tests/apps/media.py": ["blkdev"],
     "tests/apps/vigilante_fixture.py": ["iread", "xb"],
+    "tools/update-sccache.ps1": ["awaiter", "basedirs", "ceq", "cin", "cnotin", "nbasedirs", "prunable", "pscustomobject"],
     "tools/verification/kickstart_fixture.py": ["xb"],
     "tools/verification/tests/test_web_launcher.py": ["runpy"],
     "tools/verification/worker_processes.py": [],

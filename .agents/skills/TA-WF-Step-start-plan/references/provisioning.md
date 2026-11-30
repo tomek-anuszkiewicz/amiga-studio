@@ -11,6 +11,21 @@ Run this command directly from the surviving checkout.
 The script handles local asset copying. If the command fails, report the error
 and stop.
 
+## Prepare the Windows compiler cache
+
+From the selected worktree, run this command once in PowerShell before handing
+off the checkout or starting a build.
+
+```powershell
+./tools/update-sccache.ps1
+```
+
+If the selected revision lacks the script, invoke the updated primary
+checkout's script by its full path and keep the selected worktree as the
+working directory. Report the cache status from the command, including any
+deferred refresh or unavailable activation. Use direct compilation if the
+cache is unavailable. See the [developer guide](../../../../docs/developers.md#reuse-windows-compiler-results).
+
 ## Run detached diagnostics
 
 Use `./tools/worktree.ps1 test <name> -Base <commit>` for bounded diagnostics in a

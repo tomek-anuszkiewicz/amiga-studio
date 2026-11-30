@@ -23,6 +23,15 @@ A browser frontend uses WebAssembly and Trunk. Find its installation and
 launch commands in the
 [environment setup reference](../.agents/references/developer-setup.md#1-build-run).
 
+### Reuse Windows compiler results
+
+Reusing libraries compiled in another worktree can shorten the first release
+build in a new checkout.
+Download [sccache 0.20.1](https://github.com/mozilla/sccache/releases/tag/v0.20.1)
+for Windows MSVC and put `sccache.exe` on `PATH`. Run
+`./tools/update-sccache.ps1` in PowerShell 7.2 or later from the checkout.
+For a direct build, use `cargo --config "build.rustc-wrapper=''" build`.
+
 ### Docker Linux runtime
 
 The Docker build targets Debian 13 x64. The build log under `linux-build`

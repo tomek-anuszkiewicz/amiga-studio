@@ -14,6 +14,10 @@ its recorded checkout. For a new selected task worktree use the
 [provisioning command](references/provisioning.md#create-a-task-worktree) directly.
 The script copies local assets. If an input is missing or the branch or path
 already exists, report the obstacle. Do not silently switch destinations.
+On Windows, run the
+[compiler cache step](references/provisioning.md#prepare-the-windows-compiler-cache)
+after successful provisioning or when entering an existing checkout. Run it
+from the selected checkout before its first build.
 
 When the assignment requests a copy, copy the selected plan and its required
 linked inputs while keeping their relative locations. Preserve the task

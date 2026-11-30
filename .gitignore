@@ -8,6 +8,8 @@
 # Local environment variables (e.g. RAG_CACHE_FILE path, Qdrant URL, host ports).
 # Critical for tools and scripts; preserved across worktrees via copy.
 .env
+/.cargo/sccache.local.toml
+/.cargo/sccache.local.toml.*.tmp
 
 # ------------------------------------------------------------------------------
 # 3. Editor & Workspace UI State (Safe to delete)

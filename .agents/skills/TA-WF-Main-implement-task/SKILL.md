@@ -35,9 +35,12 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    the selected plan and required inputs at their corresponding relative
    paths. In an authorized existing checkout, including primary `master`,
    use the governing plan in place. Transfer only missing required inputs
-   and resolve conflicting copies before writing. Check the working plan
-   against the approved inputs before handoff. If preparation fails, report
-   the obstacle and preserve any partial checkout.
+   and resolve conflicting copies before writing. On Windows, perform the
+   [compiler cache step](../TA-WF-Step-start-plan/references/provisioning.md#prepare-the-windows-compiler-cache)
+   in an existing checkout before handoff, including on resume. Start Plan
+   performs this step for a newly provisioned checkout. Check the working
+   plan against the approved inputs before handoff. If preparation fails,
+   report the obstacle and preserve any partial checkout.
 4. In that checkout, assign [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md)
    to `TA-implementer` with the plan, agreed scenarios, checkout, branch,
    relevant requirements and write scope. The implementer writes the change,
