@@ -47,10 +47,10 @@ the service configuration is optional.
 In changed-input diagnostics, ignore gaps in automatic test selection caused
 by changes to workflow programs, their shared functions or the `.graphifyignore`
 filter. This includes omitted tests of tools using the changed code and tests
-of later use of a generated report. The full commit profile requires every
-registered suite. Also ignore obsolete columns, descriptions and links left in
-report templates after changes to these programs. This exclusion includes
-effects that appear during a later invocation.
+of later use of a generated report. The two fixed completion profiles each
+require their assigned suites. Also ignore obsolete columns, descriptions and
+links left in report templates after changes to these programs. This exclusion
+includes effects that appear during a later invocation.
 
 ## RD-005 Filesystem links and path redirection
 

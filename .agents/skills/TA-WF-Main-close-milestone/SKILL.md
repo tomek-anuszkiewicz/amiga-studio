@@ -19,9 +19,9 @@ milestone or remove an unfinished requirement implicitly.
    `--results-dir <path>` when selected, under the existing
    [verification command contract](../../../tools/verification/README.md#completion-verification).
    Verify first scans every Cargo workspace package for candidate unused public
-   functions. After the scan passes, it runs full SingleStepTests and, on
-   Windows, the Workbench copy, X-Copy DOSCOPY with Verify and exact Vigilante
-   regression in that order. Confirm the
+   functions. After the scan passes, it runs full SingleStepTests and the seven
+   milestone Python suites. On Windows, the Workbench copy, X-Copy DOSCOPY with
+   Verify and exact Vigilante regression follow in that order. Confirm the
    [floppy fixtures](../../../tests/apps/README.md), including the approved
    Vigilante baseline, on Windows. Wait for
    Verify to exit, check its status and inspect the reports. If any required

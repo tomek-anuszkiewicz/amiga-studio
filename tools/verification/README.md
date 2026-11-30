@@ -22,8 +22,8 @@ for associating a report with a task execution.
 
 | Sentence | Scope |
 | --- | --- |
-| `commit` | Completion profile including the two uncapped Mixed Scene engine FPS cases |
-| `milestone [singlestep]` | Workspace public function scan, full SingleStep, Windows floppy applications, browser integration and two foreground Game FPS cases |
+| `commit` | Quality and build checks, covered workspace tests, standard harness, three Python tool suites and two uncapped Mixed Scene engine FPS cases |
+| `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration and two foreground Game FPS cases |
 | `test fps [engine\|game]` | Release Mixed Scene FPS comparison for all four cases by default, or the selected pair |
 | `test rust [unit|integration|all|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
@@ -451,9 +451,10 @@ python tools/verification/verify.py commit
 python tools/verification/verify.py milestone
 ```
 
-The commit profile uses the same commands on clean checkouts and checkouts with
-staged, unstaged or new files. Run `commit --plan` to see the commands before
-execution. The profile runs these phases in order.
+Each profile uses the same commands on clean checkouts and checkouts with
+staged, unstaged or new files. Use `--plan` to see the commands without running
+checks, preparing media or writing reports. The commit profile runs these phases
+in order.
 
 1. Check Obsidian frontmatter, formatting, architecture, hardware quality and
    code quality.
@@ -462,8 +463,9 @@ execution. The profile runs these phases in order.
    tests once with instrumentation, export coverage and write the workspace
    summary and gap report.
 4. Run the standard harness with its explicit integration targets, followed by
-   every registered Python tool suite in registration order. A missing suite
-   directory or a harness with no standard targets fails command selection.
+   Artifact report contracts, Verification CLI contracts and Workflow capture
+   contracts, once each in that order. A harness with no standard targets fails
+   commit selection.
 5. Run the two uncapped Mixed Scene engine FPS cases serially in release mode.
    FPS-01 runs the native machine loop. FPS-02 runs the browser worker in
    headless Chromium. Compare each result with its approved reference.
@@ -497,7 +499,15 @@ sweep keeps its package reports in a new `unused-public-workspace-*` directory
 under `.agent/tmp/verify/` or the selected `--results-dir <path>`. Rerun the
 milestone profile after addressing the findings.
 
-On Windows, after full SingleStepTests, the milestone runs APP-01 Workbench,
+After full SingleStepTests, the milestone runs Bootstrap contracts, Graphify
+contracts, Conversion contracts, HTML conversion contracts, PDF conversion
+contracts, Book review contracts and RAG MCP contracts once each in that order.
+A missing suite directory fails selection for its owning profile before any
+child commands start. A Python suite failure appears in the report and fails
+its profile. Verify continues with the later independent commands. Both explicit
+selection and changed-input diagnostics can select from all ten registered suites.
+
+On Windows, after the Python suites, the milestone runs APP-01 Workbench,
 APP-02 X-Copy DOSCOPY with Verify, and EXT-06 Vigilante in that order. It selects
 one exact release test per case. Each case checks its fixtures before launching
 the guest. Vigilante compares its captures with the approved native baseline.
@@ -528,8 +538,8 @@ Run `test fps game` to measure just these two cases or `test fps` to run all
 four Mixed Scene benchmarks.
 [Kickstart manifest](../../tests/kickstarts/manifest.json) · [Game measurement requirements](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 
-Use `--plan` to preview both milestone forms without running checks or preparing
-media. [Desktop prerequisites and individual reruns](../../tests/apps/README.md)
+`milestone` and `milestone singlestep` run the same profile.
+[Desktop prerequisites and individual reruns](../../tests/apps/README.md)
 
 The caller chooses the checkout and keeps shared build and coverage outputs
 isolated. Each invocation executes its selected checks and reports the commands

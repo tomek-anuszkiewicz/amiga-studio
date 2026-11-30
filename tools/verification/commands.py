@@ -105,16 +105,16 @@ def select_diagnostic_commands(unit=False, integration=False):
 
 
 PYTHON_SUITES = (
-    ("Bootstrap contracts", "tools/bootstrap/tests"),
-    ("Graphify contracts", "tools/graphify/tests"),
-    ("Conversion contracts", "tools/bootstrap/conversion/tests"),
-    ("HTML conversion contracts", "tools/bootstrap/html-to-markdown/tests"),
-    ("PDF conversion contracts", "tools/bootstrap/pdf-to-markdown/tests"),
-    ("Book review contracts", "tools/bootstrap/book-to-markdown/tests"),
-    ("RAG MCP contracts", "tools/amiga-rag-mcp-server/tests"),
-    ("Artifact report contracts", "tools/artifacts/tests"),
-    ("Verification CLI contracts", "tools/verification/tests"),
-    (CAPTURE_CONTRACTS, "tools/workflow/capture/tests"),
+    ("Bootstrap contracts", "tools/bootstrap/tests", "milestone"),
+    ("Graphify contracts", "tools/graphify/tests", "milestone"),
+    ("Conversion contracts", "tools/bootstrap/conversion/tests", "milestone"),
+    ("HTML conversion contracts", "tools/bootstrap/html-to-markdown/tests", "milestone"),
+    ("PDF conversion contracts", "tools/bootstrap/pdf-to-markdown/tests", "milestone"),
+    ("Book review contracts", "tools/bootstrap/book-to-markdown/tests", "milestone"),
+    ("RAG MCP contracts", "tools/amiga-rag-mcp-server/tests", "milestone"),
+    ("Artifact report contracts", "tools/artifacts/tests", "commit"),
+    ("Verification CLI contracts", "tools/verification/tests", "commit"),
+    (CAPTURE_CONTRACTS, "tools/workflow/capture/tests", "commit"),
 )
 
 CAPTURE_TEST_INPUTS = (
@@ -170,9 +170,13 @@ def verification_contract_input(path):
             and python_contract_input("Verification CLI contracts", path))
 
 
-def python_commands(directory=None, pattern=None, case=None, changes=None):
-    registered_directories = {REPO_ROOT / suite for _, suite in PYTHON_SUITES}
-    selections = PYTHON_SUITES if directory is None else [("Python contracts", directory)]
+def python_commands(directory=None, pattern=None, case=None, changes=None, *, profile=None):
+    registered_directories = {REPO_ROOT / target for _, target, _ in PYTHON_SUITES}
+    if directory is None:
+        selections = [(name, target) for name, target, owner in PYTHON_SUITES
+                      if profile is None or owner == profile]
+    else:
+        selections = [("Python contracts", directory)]
     if directory is None and changes is not None:
         selections = [(name, target) for name, target in selections
                       if any(python_contract_input(name, path) for path in changes)]
@@ -383,7 +387,7 @@ def select_phases(args, changes=(), *, results_dir=None):
                 sweep += ["--results-dir", str(results_dir)]
             return [
                 ("Preflight", [("Workspace unused public Rust functions", sweep, {})]),
-                ("Verification", [full_singlestep()]),
+                ("Verification", [full_singlestep(), *python_commands(profile="milestone")]),
                 (DESKTOP_APPLICATIONS, milestone_desktop_commands()),
                 ("Build checks", check_commands("web", [])),
                 ("Browser integration", [
@@ -402,7 +406,7 @@ def select_phases(args, changes=(), *, results_dir=None):
             ("Preflight", [item for item in quality if item[0] not in build_checks]),
             ("Build checks", [item for item in quality if item[0] in build_checks]),
             ("Coverage", select_coverage_commands()),
-            ("Verification", [*harness, *python_commands()]),
+            ("Verification", [*harness, *python_commands(profile="commit")]),
             fps_group(results_dir, "engine"),
         ]
     if args.command == "check":

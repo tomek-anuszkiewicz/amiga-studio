@@ -84,21 +84,24 @@ python tools/verification/verify.py commit
 ```
 
 The profile runs preflight quality checks, Clippy, the production WebAssembly
-build, ordinary workspace tests with coverage, the standard harness and every
-registered Python suite. It also measures the native engine and the engine in
-headless Chromium, both without a visible window. Before running Commit, supply
-an authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` for the
-ordinary GUI tests. The profile uses the same commands on the current checkout
-regardless of Git status. Use `commit --plan` to preview the commands. The
-verifier reads the working files and leaves Git commit creation to a separate action.
+build, ordinary workspace tests with coverage and the standard harness. It then
+runs the Artifact report, Verification CLI and Workflow capture contracts before
+measuring the native engine and the engine in headless Chromium, both without a
+visible window. Before running `commit`, supply an authorized Kickstart 1.3 ROM
+at `tests/kickstarts/kickstart-1.3.rom` for the ordinary GUI tests. The profile
+uses the same commands on the current checkout regardless of Git status. Use
+`commit --plan` to preview the commands. The verifier reads the working files
+and leaves Git commit creation to a separate action.
 
 Use `test rust crate NAME` for a focused Rust run and `test python directory PATH`
-for a Python suite. A bare `test python` selects suites affected by working-tree
-changes. The milestone profile first scans the workspace for potentially unused
-public Rust functions. If the scan passes, the milestone runs the full
-SingleStep CPU tests. On Windows, it then runs Workbench, X-Copy DOSCOPY with
-Verify, and Vigilante in that order. The [Windows floppy test guide](../tests/apps/README.md)
-lists the required media and the approved Vigilante reference.
+for a Python suite. A bare `test python` selects from all ten registered suites
+using working-tree changes. The milestone profile first scans the workspace for
+potentially unused public Rust functions. If the scan passes, the milestone runs
+the full SingleStep CPU tests, followed by the Bootstrap, Graphify, Conversion,
+HTML conversion, PDF conversion, Book review and RAG MCP contracts. On Windows,
+Workbench, X-Copy DOSCOPY with Verify, and Vigilante follow in that order. The
+Windows floppy test guide lists the required media and the approved Vigilante
+reference. [Windows floppy test guide](../tests/apps/README.md)
 The milestone then builds the browser application and runs the Chromium save
 exchange, disk write-back and worker runtime suites without a visible window.
 Its final phase measures Game in the desktop app and in the browser. Those two

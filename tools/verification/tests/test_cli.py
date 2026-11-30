@@ -30,7 +30,7 @@ import timing_report
 from test_case_report import ignore_archive
 
 
-PYTHON_GROUPS = (
+MILESTONE_PYTHON_GROUPS = (
     ('Bootstrap contracts', 'tools/bootstrap/tests'),
     ('Graphify contracts', 'tools/graphify/tests'),
     ('Conversion contracts', 'tools/bootstrap/conversion/tests'),
@@ -38,10 +38,15 @@ PYTHON_GROUPS = (
     ('PDF conversion contracts', 'tools/bootstrap/pdf-to-markdown/tests'),
     ('Book review contracts', 'tools/bootstrap/book-to-markdown/tests'),
     ('RAG MCP contracts', 'tools/amiga-rag-mcp-server/tests'),
+)
+COMMIT_PYTHON_GROUPS = (
     ('Artifact report contracts', 'tools/artifacts/tests'),
     ('Verification CLI contracts', 'tools/verification/tests'),
     ('Workflow capture contracts', 'tools/workflow/capture/tests'),
 )
+PYTHON_GROUPS = (*MILESTONE_PYTHON_GROUPS, *COMMIT_PYTHON_GROUPS)
+FULL_SINGLESTEP_GROUP = 'Full SingleStepTests'
+FULL_SINGLESTEP_ENV = {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}
 FPS_GROUP = 'Mixed Scene FPS'
 FPS_COMMAND = [sys.executable, 'tools/verification/verify.py', '--_mixed-scene-fps']
 ENGINE_FPS_GROUP = f'{FPS_GROUP} (engine)'
@@ -70,6 +75,16 @@ def desktop_command(target, case):
             '--', '--ignored', '--nocapture', '--exact', case]
 
 
+def python_inventory(suites):
+    groups = []
+    for name, directory in suites:
+        command = [sys.executable, 'tools/verification/run_tests.py', '-s', directory, '-q']
+        if name == 'Book review contracts':
+            command = [sys.executable, 'tools/bootstrap/book-to-markdown/run_tests.py']
+        groups.append(('Verification', name, command))
+    return groups
+
+
 def commit_inventory():
     python = sys.executable
     checks = 'tools/verification/checks'
@@ -85,7 +100,7 @@ def commit_inventory():
                '--config-file', '.config/nextest.toml', '--profile', 'default', '--retries', '0', '--no-tests', 'fail']
         export = ['cargo', 'llvm-cov', 'report', '--json', '--ignore-filename-regex', r'[/\\]test_runner[/\\]',
                   '--output-path', '.agent/tmp/coverage/coverage.json']
-    groups = [
+    return [
         ('Preflight', 'Obsidian Frontmatter', [python, f'{checks}/check_obsidian_frontmatter.py']),
         ('Preflight', 'Formatting', ['cargo', 'fmt', '--all', '--', '--check']),
         ('Preflight', 'Architecture Rules', [python, f'{checks}/check_architecture.py']),
@@ -102,14 +117,31 @@ def commit_inventory():
          ['cargo', 'test', '--no-fail-fast', '-p', 'test_runner',
           '--test', 'test_benchmark_workloads', '--test', 'test_singlestep_mutations',
           '--test', 'test_singlestep_overrides', '--test', 'test_transactions', '--', '--quiet']),
+        *python_inventory(COMMIT_PYTHON_GROUPS),
+        ('Performance', ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND),
     ]
-    for name, directory in PYTHON_GROUPS:
-        command = [python, 'tools/verification/run_tests.py', '-s', directory, '-q']
-        if directory == 'tools/bootstrap/book-to-markdown/tests':
-            command = [python, 'tools/bootstrap/book-to-markdown/run_tests.py']
-        groups.append(('Verification', name, command))
-    groups.append(('Performance', ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND))
-    return groups
+
+
+def milestone_inventory(results=None):
+    sweep = [sys.executable, 'tools/verification/unused_public_workspace.py']
+    fps = GAME_FPS_COMMAND
+    if results is not None:
+        sweep += ['--results-dir', str(results)]
+        fps = [*fps, str(results)]
+    desktop = [
+        ('Windows desktop applications', name, desktop_command(target, case))
+        for name, target, case in DESKTOP_CASES
+    ] if sys.platform == 'win32' else []
+    return [
+        ('Preflight', 'Workspace unused public Rust functions', sweep),
+        ('Verification', FULL_SINGLESTEP_GROUP,
+         [sys.executable, 'tools/verification/run_singlestep.py', '--profile', 'verification']),
+        *python_inventory(MILESTONE_PYTHON_GROUPS),
+        *desktop,
+        ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
+        *(('Browser integration', name, command) for name, command in BROWSER_COMMANDS),
+        ('Performance', GAME_FPS_GROUP, fps),
+    ]
 
 
 def selected(sentence, changes=()):
@@ -133,6 +165,10 @@ class SelectionTests(unittest.TestCase):
                             'check unused dependencies\n', 'check unused dependencies crate cpu\n',
                             'check unused public crate cpu\n'):
                 self.assertIn(command, help_text)
+            help_text = ' '.join(help_text.split())
+            self.assertIn('Artifact report, Verification CLI and Workflow capture contracts', help_text)
+            self.assertIn('Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book review '
+                          'and RAG MCP contracts', help_text)
 
     def test_focused_rust_preserves_suite_and_case_without_completion(self):
         commands = selected('test rust crate test_runner suite test_singlestep case test_sub')
@@ -272,22 +308,10 @@ class SelectionTests(unittest.TestCase):
         for host in ('linux', 'win32'):
             for profile in ('milestone', 'milestone singlestep'):
                 with self.subTest(host=host, profile=profile), patch.object(sys, 'platform', host):
-                    expected = [
-                        ('Workspace unused public Rust functions',
-                         [sys.executable, 'tools/verification/unused_public_workspace.py'], {}),
-                        ('Full SingleStepTests',
-                         [sys.executable, 'tools/verification/run_singlestep.py', '--profile', 'verification'],
-                         {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}),
-                    ]
-                    if host == 'win32':
-                        expected.extend((name, desktop_command(target, case), {})
-                                        for name, target, case in DESKTOP_CASES)
-                    expected.extend([
-                        (WEB_BUILD_GROUP, WEB_BUILD_COMMAND, {}),
-                        *((name, command, {}) for name, command in BROWSER_COMMANDS),
-                        (GAME_FPS_GROUP, GAME_FPS_COMMAND, {}),
-                    ])
-                    for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md']):
+                    expected = [(name, command, FULL_SINGLESTEP_ENV if name == FULL_SINGLESTEP_GROUP else {})
+                                for _, name, command in milestone_inventory()]
+                    for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md'],
+                                    ['tools/bootstrap/conversion/client.py']):
                         self.assertEqual(selected(profile, changes), expected)
 
     def test_slow_desktop_cases_are_outside_routine_and_fast_selectors(self):
@@ -403,7 +427,7 @@ class ExecutionTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         restore_repository('empty', self.root)
         ignore_archive(self.root)
         self.enterContext(patch.object(verify, 'REPO_ROOT', self.root))
@@ -577,125 +601,122 @@ class ExecutionTests(unittest.TestCase):
         config.write_text('{', encoding='utf-8')
         read_report(run('files', source.name), 2, ['scan_error'], complete=False)
 
-    def test_milestone_launches_the_public_scan_before_full_singlestep(self):
-        milestone = ['tools/verification/unused_public_workspace.py', 'tools/verification/run_singlestep.py']
+    def test_milestone_executes_each_advertised_group_once(self):
+        self.prepare_profile_checkout()
         native = verify.execute_command
-        for index, arguments in enumerate((['milestone'], ['milestone', 'singlestep'])):
-            with self.subTest(arguments=arguments):
-                observed = []
-
-                def substitute(command, overrides, **options):
-                    observed.append((command, overrides))
-                    child = 'raise SystemExit(0)'
-                    if 'SINGLESTEP_RESULTS_DIR' in overrides:
-                        child = "import os; from pathlib import Path; out = Path(os.environ['SINGLESTEP_RESULTS_DIR']); out.mkdir(parents=True); [(out / name).write_text('{}') for name in ('run.json', 'timing.json', 'summary.json', 'execution.log')]"
-                    return native([sys.executable, '-c', child], overrides, **options)
-                with (patch.object(verify, 'execute_command', side_effect=substitute),
-                      patch.object(sys, 'platform', 'linux'),
-                      patch.object(execution, 'REPO_ROOT', self.root),
-                      patch.object(subprocess, 'check_output', return_value='rustc 1.99.0') as compiler_probe,
-                      patch('urllib.request.urlopen') as release_probe,
-                      contextlib.redirect_stdout(io.StringIO()) as output):
-                    release_probe.return_value.__enter__.return_value.read.return_value = (
-                        b'[pkg.rust]\nversion = "1.100.0"\n')
-                    code = verify.main([*arguments, '--results-dir', f'.agent/tmp/profile-test/{index}'])
-                self.assertEqual(code, 0, output.getvalue())
-                release_probe.assert_not_called()
-                compiler_probe.assert_not_called()
-                self.assertNotIn('Stable update', output.getvalue())
-                (sweep, _), (command, overrides), *later = observed
-                self.assertEqual([sweep[1], command[1]], milestone)
-                self.assertEqual(sweep[2:], ['--results-dir', str(self.root / f'.agent/tmp/profile-test/{index}')])
-                self.assertEqual(command[-2:], ['--profile', 'verification'])
-                self.assertEqual([overrides[name] for name in ('SINGLESTEP_FULL', 'SINGLESTEP_LIMIT')], ['1', 'all'])
-                self.assertEqual(later, [
-                    (WEB_BUILD_COMMAND, {}),
-                    *((browser_command, {}) for _, browser_command in BROWSER_COMMANDS),
-                    ([*GAME_FPS_COMMAND, str(self.root / f'.agent/tmp/profile-test/{index}')], {}),
-                ])
-
-    def test_milestone_preview_leaves_all_checks_and_media_preparation_unexecuted(self):
-        results = self.root / 'reported'
-        sweep = 'Preflight: Workspace unused public Rust functions'
-        singlestep = 'Verification: Full SingleStepTests'
-        build = f'Build checks: {WEB_BUILD_GROUP}'
         for host in ('linux', 'win32'):
             for arguments in (['milestone'], ['milestone', 'singlestep']):
-                with (self.subTest(host=host, arguments=arguments), patch.object(sys, 'platform', host),
-                      patch.object(verify, 'execute_command') as execute,
-                      contextlib.redirect_stdout(io.StringIO()) as output):
-                    self.assertEqual(verify.main([*arguments, '--results-dir', str(results), '--plan']), 0)
-                execute.assert_not_called()
-                self.assertFalse(results.exists())
-                self.assertFalse((self.root / '.agent/tmp/desktop-floppy-apps').exists())
-                plan = output.getvalue()
-                self.assertLess(plan.index(sweep), plan.index(singlestep))
-                self.assertLess(plan.index(singlestep), plan.index(build))
-                previous = plan.index(build)
-                for name, command in BROWSER_COMMANDS:
-                    position = plan.index(f'Browser integration: {name}')
-                    self.assertLess(previous, position)
-                    self.assertEqual(plan.count(subprocess.list2cmdline(command)), 1)
-                    previous = position
-                self.assertLess(previous, plan.index(f'Performance: {GAME_FPS_GROUP}'))
-                for command in (WEB_BUILD_COMMAND, [*GAME_FPS_COMMAND, str(results)]):
-                    self.assertEqual(plan.count(subprocess.list2cmdline(command)), 1)
-                self.assertIn(subprocess.list2cmdline([
-                    sys.executable, 'tools/verification/unused_public_workspace.py', '--results-dir', str(results),
-                ]), plan)
-                if host == 'win32':
-                    self.assertEqual(plan.count('cargo test --release'), len(DESKTOP_CASES))
-                    previous = plan.index(singlestep)
-                    for name, target, case in DESKTOP_CASES:
-                        self.assertGreater(plan.index(name), previous)
-                        previous = plan.index(name)
-                        self.assertEqual(plan.count(subprocess.list2cmdline(desktop_command(target, case))), 1)
-                    self.assertLess(previous, plan.index(build))
-                    self.assertNotIn('xcopy_scene', plan)
-                    self.assertNotIn('xcopy_nibble', plan)
-                    self.assertNotIn('desktop_child', plan)
-                    self.assertNotIn('vigilante_capture', plan)
-                else:
-                    self.assertIn('The three desktop floppy cases run only on Windows.', plan)
-                    self.assertNotIn('cargo test', plan)
+                with self.subTest(host=host, arguments=arguments), patch.object(sys, 'platform', host):
+                    results = self.root / '.agent/tmp/profile-test' / f'{host}-{len(arguments)}'
+                    reports = results / 'singlestep'
+                    groups = milestone_inventory(results)
+                    environment = {**FULL_SINGLESTEP_ENV, 'SINGLESTEP_RESULTS_DIR': str(reports)}
+
+                    def substitute(command, overrides, **options):
+                        if host == 'linux' and 'tools/verification/run_singlestep.py' in command:
+                            child = """
+import os
+from pathlib import Path
+
+out = Path(os.environ['SINGLESTEP_RESULTS_DIR'])
+out.mkdir(parents=True)
+for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
+    (out / name).write_text('{}', encoding='utf-8')
+"""
+                            return native([sys.executable, '-c', child], overrides, **options)
+                        return 0, 'ok', 0.25
+
+                    with (patch.object(verify, 'execute_command', side_effect=substitute) as execute,
+                          patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
+                          patch.object(execution, 'REPO_ROOT', self.root),
+                          patch.object(subprocess, 'check_output', return_value='rustc 1.99.0') as compiler_probe,
+                          patch('urllib.request.urlopen') as release_probe,
+                          contextlib.redirect_stdout(io.StringIO()) as output):
+                        release_probe.return_value.__enter__.return_value.read.return_value = (
+                            b'[pkg.rust]\nversion = "1.100.0"\n')
+                        self.assertEqual(verify.main([*arguments, '--results-dir', str(results)]), 0,
+                                         output.getvalue())
+                    compiler_probe.assert_not_called()
+                    release_probe.assert_not_called()
+                    self.assertNotIn('Stable update', output.getvalue())
+                    self.assertEqual([call.args for call in execute.call_args_list], [
+                        (command, environment if name == FULL_SINGLESTEP_GROUP else {})
+                        for _, name, command in groups
+                    ])
+                    self.assert_profile_report(output.getvalue(), groups)
+
+    def test_milestone_preview_leaves_all_checks_and_media_preparation_unexecuted(self):
+        self.prepare_profile_checkout()
+        results = self.root / 'reported'
+        source = 'tools/bootstrap/conversion/client.py'
+        (self.root / source).write_text('baseline\n', encoding='utf-8')
+        git(self.root, 'add', '.')
+        git(self.root, 'commit', '--quiet', '-m', 'Add integrated fixture changes')
+        environment = {**FULL_SINGLESTEP_ENV, 'SINGLESTEP_RESULTS_DIR': str(results / 'singlestep')}
+        for changed in (False, True):
+            if changed:
+                (self.root / source).write_text('edited\n', encoding='utf-8')
+            status = git(self.root, 'status', '--porcelain', '--untracked-files=all')
+            self.assertEqual(status.replace(b'\r\n', b'\n'), f' M {source}\n'.encode() if changed else b'')
+            for host in ('linux', 'win32'):
+                for arguments in (['milestone'], ['milestone', 'singlestep']):
+                    with (self.subTest(changed=changed, host=host, arguments=arguments),
+                          patch.object(sys, 'platform', host),
+                          patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
+                          patch.object(verify, 'execute_command') as execute,
+                          contextlib.redirect_stdout(io.StringIO()) as output):
+                        expected = ['[PLAN] Preview only; no checks or tests will run.',
+                                    f"[PLAN] Verifier logs: {results / 'verify'}"]
+                        for phase, name, command in milestone_inventory(results):
+                            if phase == 'Build checks' and host != 'win32':
+                                expected.append('  [SKIP] The three desktop floppy cases run only on Windows.')
+                            expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
+                            if name == FULL_SINGLESTEP_GROUP:
+                                expected.append(f'    Environment: {environment}')
+                        self.assertEqual(verify.main([*arguments, '--results-dir', str(results), '--plan']), 0)
+                        self.assertEqual(output.getvalue().splitlines(), expected)
+                    execute.assert_not_called()
+                    self.assertFalse(results.exists())
+                    self.assertFalse((self.root / '.agent').exists())
 
     def test_failed_milestone_scan_prevents_all_later_checks(self):
+        self.prepare_profile_checkout()
         with (patch.object(sys, 'platform', 'win32'),
               patch.object(verify, 'execute_command', return_value=(1, 'scan failed', 0.25)) as execute,
               contextlib.redirect_stdout(io.StringIO()) as output):
+            groups = milestone_inventory()
             self.assertEqual(verify.main(['milestone']), 1)
         execute.assert_called_once()
         self.assertIn('tools/verification/unused_public_workspace.py', execute.call_args.args[0])
-        report = self.read_diagnostic_report(output.getvalue())
-        for name in ('Full SingleStepTests', *(name for name, _, _ in DESKTOP_CASES),
-                     WEB_BUILD_GROUP, *(name for name, _ in BROWSER_COMMANDS), GAME_FPS_GROUP):
-            self.assertRegex(report, rf'\| {re.escape(name)} \| .* \| missing \|')
+        self.assert_profile_report(output.getvalue(), groups,
+                                   failed=('Workspace unused public Rust functions',),
+                                   missing=[name for _, name, _ in groups[1:]])
 
     def test_milestone_requires_current_build_browser_suites_and_game_fps(self):
+        self.prepare_profile_checkout()
         stale_index = self.root / '.agent/tmp/web-dist/index.html'
         stale_index.parent.mkdir(parents=True)
         stale_index.write_text('Previous browser distribution', encoding='utf-8')
 
-        stages = ((WEB_BUILD_GROUP, WEB_BUILD_COMMAND), *BROWSER_COMMANDS, (GAME_FPS_GROUP, GAME_FPS_COMMAND))
-        commands = [command for _, command in stages]
-        for _, failing_command in stages:
-            with self.subTest(failing_command=failing_command):
-                def substitute(command, overrides, **options):
-                    return int(command == failing_command), 'child result', 0.25
+        with patch.object(sys, 'platform', 'linux'):
+            groups = milestone_inventory()
+            build_index = next(index for index, (_, name, _) in enumerate(groups) if name == WEB_BUILD_GROUP)
+            for _, failing_name, failing_command in groups[build_index:]:
+                with self.subTest(failing_name=failing_name):
+                    def substitute(command, overrides, **options):
+                        return int(command == failing_command), 'child result', 0.25
 
-                with (patch.object(sys, 'platform', 'linux'),
-                      patch.object(verify, 'execute_command', side_effect=substitute) as execute,
-                      contextlib.redirect_stdout(io.StringIO()) as output):
-                    self.assertEqual(verify.main(['milestone']), 1, output.getvalue())
-                build_failed = failing_command == WEB_BUILD_COMMAND
-                self.assertEqual([call.args[0] for call in execute.call_args_list[2:]],
-                                 commands[:1] if build_failed else commands)
-                report = self.read_diagnostic_report(output.getvalue())
-                for name, command in stages:
-                    status = 'failed' if command == failing_command else 'missing' if build_failed else 'executed'
-                    self.assertRegex(report, rf'\| {re.escape(name)} \| .* \| {status} \|')
+                    with (patch.object(verify, 'execute_command', side_effect=substitute) as execute,
+                          contextlib.redirect_stdout(io.StringIO()) as output):
+                        self.assertEqual(verify.main(['milestone']), 1, output.getvalue())
+                    stop = build_index + 1 if failing_name == WEB_BUILD_GROUP else len(groups)
+                    self.assertEqual([call.args[0] for call in execute.call_args_list],
+                                     [command for _, _, command in groups[:stop]])
+                    self.assert_profile_report(output.getvalue(), groups, failed=(failing_name,),
+                                               missing=[name for _, name, _ in groups[stop:]])
 
     def test_milestone_reports_desktop_outcomes_and_runs_independent_cases(self):
+        self.prepare_profile_checkout()
         cases = (
             ('workbench', 'tests/apps/workbench-1.3.adf: presence check failed.', True),
             ('xcopy_ndos', 'tests/apps/x-copy-1.2-19881001.adf: SHA-256 check failed.', True),
@@ -825,7 +846,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertIn(f'[TIMING] Report SHA-256: {sha256(content).hexdigest()}', output)
         return content.decode('utf-8')
 
-    def prepare_commit_checkout(self):
+    def prepare_profile_checkout(self):
         for _, directory in PYTHON_GROUPS:
             (self.root / directory).mkdir(parents=True, exist_ok=True)
         harness = self.root / 'crates/test_runner/tests'
@@ -835,19 +856,21 @@ class ExecutionTests(unittest.TestCase):
         self.enterContext(patch.object(selection, 'REPO_ROOT', self.root))
         return harness
 
-    def assert_commit_report(self, output, *, failed=(), missing=()):
+    def assert_profile_report(self, output, inventory, *, failed=(), missing=()):
         report = self.read_diagnostic_report(output)
         rows = [line.split(' | ')[:4] for line in report.splitlines()
-                if line.startswith(('| Preflight |', '| Build checks |', '| Coverage |',
-                                    '| Verification |', '| Performance |'))]
+                if line.startswith('| ') and not line.startswith(('| Phase |', '| ---'))]
         self.assertEqual([(phase[2:], name, status) for phase, name, _, status in rows], [
             (phase, name, 'failed' if name in failed else 'missing' if name in missing else 'executed')
-            for phase, name, _ in commit_inventory()
+            for phase, name, _ in inventory
         ])
         return report
 
+    def assert_commit_report(self, output, *, failed=(), missing=()):
+        return self.assert_profile_report(output, commit_inventory(), failed=failed, missing=missing)
+
     def test_commit_preview_has_fixed_inventory_in_every_git_state(self):
-        self.prepare_commit_checkout()
+        self.prepare_profile_checkout()
         documentation = 'docs/testing.md'
         rust = 'crates/cpu/src/lib.rs'
         tool = 'tools/bootstrap/conversion/client.py'
@@ -890,7 +913,7 @@ class ExecutionTests(unittest.TestCase):
                     documentation, rust, vocabulary)
 
     def test_commit_executes_each_advertised_group_once(self):
-        self.prepare_commit_checkout()
+        self.prepare_profile_checkout()
         with patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')), \
              patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
@@ -916,7 +939,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(results.exists())
 
     def test_commit_uses_current_fps_process_failure(self):
-        self.prepare_commit_checkout()
+        self.prepare_profile_checkout()
 
         def substitute(command, overrides, **options):
             return int(command == ENGINE_FPS_COMMAND), 'child result', 0.25
@@ -929,6 +952,7 @@ class ExecutionTests(unittest.TestCase):
         self.assert_commit_report(output.getvalue(), failed=(ENGINE_FPS_GROUP,))
 
     def test_milestone_checks_fixed_rom_when_the_game_group_runs(self):
+        self.prepare_profile_checkout()
         self.assertNotEqual(Path.cwd(), self.root)
         rom = self.root / ROM_PATH
         write_manifest(self.root)
@@ -985,35 +1009,84 @@ class ExecutionTests(unittest.TestCase):
                     self.assertNotIn(str(decoy), console)
                     self.assertRegex(report, rf'\| {re.escape(GAME_FPS_GROUP)} \| .* \| failed \|')
 
-    def test_commit_rejects_missing_registered_suite_and_empty_standard_harness(self):
-        harness = self.prepare_commit_checkout()
-        suite = 'tools/bootstrap/pdf-to-markdown/tests'
+    def assert_missing_suite_fails_only_its_profile(self, owner, other, name, suite):
+        self.prepare_profile_checkout()
         (self.root / suite).rmdir()
-        for missing in ('Python suite', 'standard harness'):
-            with self.subTest(missing=missing):
-                if missing == 'standard harness':
-                    (self.root / suite).mkdir()
-                    for target in STANDARD_TARGETS:
-                        (harness / f'{target}.rs').unlink()
-                    self.assertEqual(selected('test runner standard'), [])
-                for flags in ([], ['--plan']):
-                    with patch.object(verify, 'execute_command') as execute, \
-                         contextlib.redirect_stderr(io.StringIO()) as diagnostics, \
-                         self.assertRaises(SystemExit) as status:
-                        verify.main(['commit', *flags])
-                    self.assertEqual(status.exception.code, 2)
-                    execute.assert_not_called()
-                    if missing == 'Python suite':
-                        self.assertIn(f'PDF conversion contracts: Python test directory does not exist: {suite}',
-                                      diagnostics.getvalue())
-                    else:
-                        self.assertIn('No standard harness test targets in crates/test_runner/tests',
-                                      diagnostics.getvalue())
+        for flags in ([], ['--plan']):
+            with (self.subTest(profile=owner, flags=flags),
+                  patch.object(verify, 'execute_command') as execute,
+                  contextlib.redirect_stderr(io.StringIO()) as diagnostics,
+                  self.assertRaises(SystemExit) as status):
+                verify.main([owner, *flags])
+            self.assertEqual(status.exception.code, 2)
+            execute.assert_not_called()
+            self.assertIn(f'{name}: Python test directory does not exist: {suite}', diagnostics.getvalue())
 
-    def test_commit_reports_launcher_failure_and_runs_later_verification_groups(self):
-        self.prepare_commit_checkout()
+        groups = commit_inventory() if other == 'commit' else milestone_inventory()
+        with (patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(verify.main([other]), 0, output.getvalue())
+        self.assertEqual([call.args[0] for call in execute.call_args_list],
+                         [command for _, _, command in groups])
+        self.assert_profile_report(output.getvalue(), groups)
+
+    def test_missing_milestone_suite_fails_only_milestone_selection(self):
+        self.assert_missing_suite_fails_only_its_profile('milestone', 'commit', 'PDF conversion contracts',
+                                                       'tools/bootstrap/pdf-to-markdown/tests')
+
+    def test_missing_commit_suite_fails_only_commit_selection(self):
+        self.assert_missing_suite_fails_only_its_profile('commit', 'milestone', 'Artifact report contracts',
+                                                       'tools/artifacts/tests')
+
+    def test_commit_rejects_empty_standard_harness(self):
+        harness = self.prepare_profile_checkout()
+        for target in STANDARD_TARGETS:
+            (harness / f'{target}.rs').unlink()
+        self.assertEqual(selected('test runner standard'), [])
+        for flags in ([], ['--plan']):
+            with (self.subTest(flags=flags), patch.object(verify, 'execute_command') as execute,
+                  contextlib.redirect_stderr(io.StringIO()) as diagnostics,
+                  self.assertRaises(SystemExit) as status):
+                verify.main(['commit', *flags])
+            self.assertEqual(status.exception.code, 2)
+            execute.assert_not_called()
+            self.assertIn('No standard harness test targets in crates/test_runner/tests', diagnostics.getvalue())
+
+    def test_milestone_reports_python_test_and_launcher_failures_and_runs_later_groups(self):
+        self.prepare_profile_checkout()
         native = verify.execute_command
         name = 'Book review contracts'
+        outcomes = (
+            ((7, 'Book review tests failed', 0.25), 'Book review tests failed'),
+            (FileNotFoundError('launcher unavailable'), 'Cannot launch command: launcher unavailable'),
+        )
+        with patch.object(sys, 'platform', 'win32'):
+            groups = milestone_inventory()
+            book, = (command for _, group, command in groups if group == name)
+
+            def substitute(command, overrides, **options):
+                if command == book:
+                    return native(command, overrides, **options)
+                return 0, 'ok', 0.25
+
+            for outcome, detail in outcomes:
+                with (self.subTest(detail=detail),
+                      patch.object(execution, 'run_cmd', side_effect=[outcome]) as launch,
+                      patch.object(verify, 'execute_command', side_effect=substitute) as execute,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main(['milestone']), 1, output.getvalue())
+                launch.assert_called_once()
+                self.assertEqual(launch.call_args.args[0], book)
+                self.assertEqual([call.args[0] for call in execute.call_args_list],
+                                 [command for _, _, command in groups])
+                self.assertIn(f'[FAIL] {name}', output.getvalue())
+                self.assertIn(detail, output.getvalue())
+                self.assert_profile_report(output.getvalue(), groups, failed=(name,))
+
+    def test_commit_reports_launcher_failure_and_runs_later_verification_groups(self):
+        self.prepare_profile_checkout()
+        native = verify.execute_command
+        name = 'Artifact report contracts'
         groups = commit_inventory()
         missing, = (command for _, group, command in groups if group == name)
 
@@ -1033,7 +1106,7 @@ class ExecutionTests(unittest.TestCase):
         self.assert_commit_report(output.getvalue(), failed=(name,))
 
     def test_commit_gate_failure_finishes_its_phase_and_reports_later_phases_missing(self):
-        self.prepare_commit_checkout()
+        self.prepare_profile_checkout()
         groups = commit_inventory()
         for failing in ('Architecture Rules', 'Clippy Invariants', 'WebAssembly build'):
             with self.subTest(failing=failing):
@@ -1052,7 +1125,7 @@ class ExecutionTests(unittest.TestCase):
                                           missing=[name for _, name, _ in groups[len(expected):]])
 
     def test_commit_coverage_export_failure_discards_old_reports_and_runs_verification(self):
-        self.prepare_commit_checkout()
+        self.prepare_profile_checkout()
         folder = self.root / '.agent/tmp/coverage'
         folder.mkdir(parents=True)
         artifacts = [folder / name for name in ('coverage.json', 'summary.json', 'gaps.md')]
@@ -1081,7 +1154,7 @@ class ExecutionTests(unittest.TestCase):
         self.assert_commit_report(output.getvalue(), failed=('Export ordinary crate coverage',), missing=(summary,))
 
     def test_windows_coverage_shares_fresh_inputs_and_removes_them_after_export(self):
-        self.prepare_commit_checkout()
+        self.prepare_profile_checkout()
         attempts = []
 
         def substitute(command, overrides, **options):
@@ -1196,6 +1269,32 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(verify.main(['test', 'python']), 0)
             self.assertEqual(execute.call_count, 2)
             self.assertEqual(execute.call_args.args[0], runner)
+
+    def test_python_diagnostics_can_run_milestone_suites_before_milestone(self):
+        self.prepare_profile_checkout()
+        source = self.root / 'tools/bootstrap/conversion/client.py'
+        source.write_text('baseline\n', encoding='utf-8')
+        git(self.root, 'add', '.')
+        git(self.root, 'commit', '--quiet', '-m', 'Add conversion fixture')
+        self.assertEqual(git(self.root, 'status', '--porcelain'), b'')
+        book = 'tools/bootstrap/book-to-markdown'
+        with (patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(verify.main(['test', 'python', 'directory', f'{book}/tests']), 0,
+                             output.getvalue())
+            self.assertEqual([call.args[0] for call in execute.call_args_list],
+                             [[sys.executable, f'{book}/run_tests.py']])
+            execute.reset_mock()
+
+            source.write_text('edited\n', encoding='utf-8')
+            self.assertEqual(verify.main(['test', 'python']), 0, output.getvalue())
+        runner = [sys.executable, 'tools/verification/run_tests.py', '-s']
+        self.assertEqual([call.args[0] for call in execute.call_args_list], [
+            [*runner, 'tools/bootstrap/conversion/tests', '-q'],
+            [*runner, 'tools/bootstrap/html-to-markdown/tests', '-q'],
+            [*runner, 'tools/bootstrap/pdf-to-markdown/tests', '-q'],
+            [sys.executable, f'{book}/run_tests.py'],
+        ])
 
     def test_plan_never_executes_commands(self):
         with patch.object(verify, 'execute_command') as execute:

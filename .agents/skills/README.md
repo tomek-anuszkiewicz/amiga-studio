@@ -137,9 +137,10 @@ Use [Correct English](TA-WF-Step-correct-english/SKILL.md),
 profile, [Review Code](TA-WF-Step-review-code/SKILL.md),
 [Challenge Findings](TA-WF-Step-challenge-findings/SKILL.md) and
 [Commit Changes](TA-WF-Main-commit-changes/SKILL.md) for scoped commits on master.
-The default profile runs the ordinary workspace tests with coverage, the
-standard harness and every registered Python suite. Select full milestone
-vectors here only when requested.
+The default profile runs ordinary workspace tests with coverage, the standard
+harness and the Artifact report, Verification CLI and Workflow capture contracts.
+Select the milestone profile here only when requested. It runs seven other
+Python suites after the full SingleStepTests. [Profile contents](../../tools/verification/README.md#completion-verification)
 
 ### Close task
 
@@ -187,8 +188,8 @@ flowchart TD
     Scope["Select exact completed roadmap scope"] --> Scan["Scan every workspace package for candidate<br/>unused public functions"]
     Scan --> ScanPassed{"Workspace scan passed?"}
     ScanPassed -->|No| Keep["Keep roadmap and diary in place<br/>and report the findings or failure"]
-    ScanPassed -->|Yes| Tests["Run full SingleStepTests"]
-    Tests --> Passed{"SingleStepTests passed?"}
+    ScanPassed -->|Yes| Tests["Run full SingleStepTests, Python suites and<br/>remaining milestone checks"]
+    Tests --> Passed{"Milestone profile passed?"}
     Passed -->|No| Keep
     Passed -->|Yes| Remove["Remove verified completed scope<br/>and check the roadmap and affected references"]
     Remove --> Diary["TA-WF-Step-compact-diary for settled milestone<br/>history"]
@@ -202,7 +203,7 @@ The included components are
 candidates, an assessment of their use and suggested vocabulary exclusions. It
 does not edit text or set a word-frequency pass/fail threshold. This operation
 runs the full milestone profile. After a failure, the engineer directs any
-repairs and commits, and a fresh milestone run must pass both checks before
+repairs and commits, and a fresh milestone run must pass all required checks before
 the roadmap edit proceeds. The operation ends with the word-usage report.
 
 ## Three review rounds and up to two corrective passes

@@ -35,6 +35,15 @@ class MilestonePublicProbeTests(unittest.TestCase):
         # This workspace exercises the public scan and supplies no desktop application target.
         self.write("tools/verification/commands.py",
                    "\n\ndef milestone_desktop_commands():\n    return []\n", append=True)
+        # Keep the Python workload local to this disposable workspace.
+        for suite in ("bootstrap", "graphify", "bootstrap/conversion", "bootstrap/html-to-markdown",
+                      "bootstrap/pdf-to-markdown", "bootstrap/book-to-markdown", "amiga-rag-mcp-server"):
+            (self.root / "tools" / suite / "tests").mkdir(parents=True)
+        self.write("tools/verification/run_tests.py", "import sys\nfrom pathlib import Path\n"
+                   "raise SystemExit(sys.argv[1] != '-s' or not Path(sys.argv[2]).is_dir() "
+                   "or sys.argv[3:] != ['-q'])\n")
+        self.write("tools/bootstrap/book-to-markdown/run_tests.py", "import sys\n"
+                   "raise SystemExit(bool(sys.argv[1:]))\n")
         # Supply stand-ins so the public scan can run without a browser or WebAssembly toolchain.
         self.write("tools/web.py", "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
         for script in ("browser_save_exchange", "browser_disk_write_back", "browser_worker_runtime"):

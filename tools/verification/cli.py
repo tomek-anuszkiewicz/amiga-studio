@@ -68,22 +68,26 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verification/verify.py runner bench mnemonic ADD
 
 Commit runs the quality checks, production WebAssembly build, ordinary workspace
-tests with coverage, standard harness tests, every registered Python suite and
-the two uncapped release Mixed Scene engine FPS cases on the current checkout.
-The browser worker runs headless. Commit --plan previews the same commands in
-any Git state. Test fps runs all four FPS cases by default. Select engine or game
-to run only that pair.
+tests with coverage and standard harness tests. It then runs the Artifact report,
+Verification CLI and Workflow capture contracts before the two uncapped release
+Mixed Scene engine FPS cases. The browser worker runs headless. Use --plan with
+either completion profile to preview its fixed selection without running checks
+or writing reports. Test fps runs all four FPS cases by default. Select engine
+or game to run only that pair.
 Use the test or check commands to run focused diagnostics. Test coverage measures
 an ordinary package or the ordinary workspace without completion gates.
-Without directory selectors, test python runs only contracts affected by changed
-tool inputs. Explicit directory selection runs that suite even on a clean tree.
+Without directory selectors, test python selects from all ten registered suites
+by changed tool inputs. Explicit directory selection runs that suite even on a
+clean tree.
 Commit excludes full SingleStep. Milestone scans the workspace for potentially
-unused public Rust functions before running full SingleStepTests. On Windows, it
-then runs APP-01 Workbench, APP-02 X-Copy DOSCOPY with Verify, and EXT-06 Vigilante
-in that order. The milestone then builds the production WebAssembly application
-and, after a successful build, runs the Chromium save exchange, disk write-back
-and worker runtime tests. The milestone ends with the two release Game FPS cases,
-which require a compatible benchmark host and foreground access.
+unused public Rust functions before running full SingleStepTests, followed by the
+Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book review
+and RAG MCP contracts. On Windows, APP-01 Workbench, APP-02 X-Copy DOSCOPY with
+Verify, and EXT-06 Vigilante follow in that order. The milestone then builds the
+production WebAssembly application and, after a successful build, runs the
+Chromium save exchange, disk write-back and worker runtime tests. The milestone
+ends with the two release Game FPS cases, which require a compatible benchmark
+host and foreground access.
 The full English scan runs through check english. The removals selector checks
 a proposed batch without writing vocabulary. Standalone English checks print the
 path to each available scan report and return 0 for a pass, including a scan with

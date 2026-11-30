@@ -28,13 +28,12 @@ tracked_paths:
 ## Completion entry point
 
 The engineer can run focused checks or select the `commit` or `milestone` profile.
-Every commit invocation uses the same profile on the current checkout. It runs
-preflight quality checks, Clippy and the production browser build, ordinary
-workspace tests with coverage, the standard harness, every registered Python
-suite and the two uncapped Mixed Scene FPS cases in that order. The browser
-case runs without a visible window. `commit --plan` shows the same commands
-without running them.
-A missing suite directory or an empty standard harness selection fails selection.
+The commit profile runs preflight quality checks, Clippy and the production
+browser build, ordinary workspace tests with coverage, and the standard harness
+in that order. It then runs Artifact report contracts, Verification CLI
+contracts and Workflow capture contracts once each in that order. It ends with
+the two uncapped Mixed Scene engine FPS cases. The browser case runs without a
+visible window. An empty standard harness fails commit selection.
 
 The ordinary workspace tests include the desktop Kickstart catalog case. It
 checks the displayed recognition and support labels and the bytes loaded at
@@ -45,9 +44,12 @@ test. The Mixed Scene engine measurements run without a Kickstart ROM.
 
 The milestone profile starts with the workspace scan for potentially unused
 public Rust functions. If the scan passes, it runs the full SingleStep CPU tests.
-On Windows, it then runs Workbench, X-Copy DOSCOPY with Verify, and Vigilante
-in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
-lists the required media and the approved Vigilante reference.
+It then runs Bootstrap contracts, Graphify contracts, Conversion contracts, HTML
+conversion contracts, PDF conversion contracts, Book review contracts and RAG
+MCP contracts once each in that order. On Windows, Workbench, X-Copy DOSCOPY with
+Verify, and Vigilante follow in that order. The Windows floppy test guide lists
+the required media and the approved Vigilante reference.
+[Windows floppy test guide](../../../../tests/apps/README.md)
 The profile then builds the production browser application and uses it for
 the save exchange, disk write-back and worker runtime tests in headless Chromium.
 The worker test serves that application and checks ordinary and delayed
@@ -62,11 +64,15 @@ The whole-machine capture comparator is unavailable to either profile.
 Select language scans separately through
 `python tools/verification/verify.py check english`.
 
-The verification reference defines the commands, profile contents, environment
-requirements and failure handling. The engineer can select focused diagnostics
-explicitly. A bare `test python` selects suites from staged changes, unstaged
-changes, new nonignored files and both paths of a rename. The commit profile
-uses the same command selection in each of those Git states and in a clean checkout.
+Each profile uses the same command selection across Git states, including clean
+checkouts. A missing Python suite directory fails selection for its owning
+profile. A failed Python suite fails that profile. The verifier still runs later
+independent checks. Use `--plan` with either profile to preview its commands
+without running checks, preparing media or writing reports. The verification
+reference defines the commands, environment requirements and failure handling.
+The engineer can select any of the ten Python suites explicitly. A bare
+`test python` selects from the same ten suites using staged changes, unstaged
+changes, new nonignored files and both paths of a rename.
 [Verification reference](../../../../tools/verification/README.md#completion-verification),
 [input-selection contract](../../../../tools/verification/README.md#selection-from-changed-inputs)
 

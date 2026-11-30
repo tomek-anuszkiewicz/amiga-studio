@@ -45,9 +45,10 @@ That range scopes review. Run full checks where required.
    gates directly on master, even when implementation tests passed. Use
    [TA-WF-Step-verify-commit](../TA-WF-Step-verify-commit/SKILL.md) and its
    `commit` profile unless the engineer selected a narrower scope. The profile
-   runs the full inventory on the current checkout, including every registered
-   Python suite. Use those results for the initial review. Use the delivered
-   changes and applicable pending files to scope the review, narrower checks
+   runs the full commit inventory on the current checkout, including the
+   Artifact report, Verification CLI and Workflow capture contracts. Use those
+   results for the initial review. Use the delivered changes and applicable
+   pending files to scope the review, narrower checks
    selected by the engineer, and tests for separately required behavior.
    Run the full milestone vectors here only when expressly selected.
    [Verifier profiles](../../../tools/verification/README.md#completion-verification)
