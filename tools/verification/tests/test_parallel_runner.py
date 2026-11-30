@@ -462,6 +462,54 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([row["outcome"] for row in skipped["cases"]], ["skipped"])
         self.assertEqual(skipped["missing"], [])
 
+    @unittest.skipUnless(os.name == "nt", "Directory sharing violations are Windows-specific")
+    def test_transient_worker_directory_lock_preserves_incomplete_case_report(self):
+        self.module("test_workspace_lock", """
+            import os
+            import unittest
+
+            class Cases(unittest.TestCase):
+                def test_exit(self):
+                    print("OK", flush=True)
+                    os._exit(0)
+            """)
+        marker = self.root / "worker-directory-error.json"
+        launch = dedent(f"""
+            import json
+            import os
+            from pathlib import Path
+            import sys
+            sys.path.insert(0, {str(run_tests.RUNNER.parent)!r})
+            import run_tests
+
+            cleanup = run_tests.tempfile.TemporaryDirectory.cleanup
+            marker = Path({str(marker)!r})
+
+            def cleanup_with_temporary_lock(temporary):
+                if marker.exists():
+                    return cleanup(temporary)
+                workspace = Path(temporary.name)
+                caller = Path.cwd()
+                os.chdir(workspace / "1" / "cwd")
+                try:
+                    cleanup(temporary)
+                except OSError as error:
+                    marker.write_text(json.dumps([str(workspace), error.winerror]), encoding="utf-8")
+                    raise
+                finally:
+                    os.chdir(caller)
+
+            run_tests.tempfile.TemporaryDirectory.cleanup = cleanup_with_temporary_lock
+            raise SystemExit(run_tests.main())
+            """)
+        result, output = self.run_tests(code=1, invocation=["-c", launch])
+        self.assertEqual(result["missing"], ["test_workspace_lock.Cases.test_exit"])
+        self.assertEqual(result["cases"], [])
+        self.assertIn("\nOK\n", output)
+        workspace, winerror = json.loads(marker.read_text(encoding="utf-8"))
+        self.assertEqual(winerror, 32)
+        self.assertFalse(Path(workspace).exists())
+
     def test_discovery_error_fails_the_run_while_a_valid_case_is_reported(self):
         self.module("test_broken", "raise RuntimeError('import failed visibly')")
         self.module("test_valid", """

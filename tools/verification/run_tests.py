@@ -21,6 +21,8 @@ RUNNER = Path(__file__).resolve()
 PROJECT_ROOT = RUNNER.parents[2]
 OUTCOME_KINDS = ("error", "failure", "unexpected success", "expected failure", "skipped")
 FAILURES = {"error", "failure", "unexpected success"}
+WINDOWS_SHARING_VIOLATION = 32
+WORKER_DIRECTORY_CLEANUP_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -412,6 +414,25 @@ def summarize(work, selected, results, errors, interrupted, quiet):
     return code, cases, diagnostics, missing, counts
 
 
+@contextmanager
+def temporary_worker_directory():
+    temporary = tempfile.TemporaryDirectory(prefix="verify-tests-")
+    try:
+        yield Path(temporary.name)
+    finally:
+        deadline = time.monotonic() + WORKER_DIRECTORY_CLEANUP_SECONDS
+        while True:
+            try:
+                temporary.cleanup()
+                break
+            except OSError as error:
+                # Windows can still report a sharing violation after workers have exited.
+                if (getattr(error, "winerror", None) != WINDOWS_SHARING_VIOLATION
+                        or time.monotonic() >= deadline):
+                    raise
+                time.sleep(CLEANUP_POLL_SECONDS)
+
+
 def run_suite(argv, archive):
     archive.phase("argument selection")
     parser = ReportArgumentParser(archive, description=__doc__)
@@ -432,8 +453,8 @@ def run_suite(argv, archive):
     results = {}
     interrupted = False
     workers = 0
-    with tempfile.TemporaryDirectory(prefix="verify-tests-") as temporary:
-        work = Work(Path(temporary), args.start_directory.resolve(), Path.cwd(), args.pattern,
+    with temporary_worker_directory() as temporary:
+        work = Work(temporary, args.start_directory.resolve(), Path.cwd(), args.pattern,
                     args.filters, args.exact, archive)
         archive.phase("discovery", directory=str(work.directory), pattern=args.pattern,
                       filters=args.filters, exact=args.exact)

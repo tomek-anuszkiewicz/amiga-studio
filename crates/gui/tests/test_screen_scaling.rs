@@ -53,7 +53,13 @@ fn conversion_respects_visible_rows_and_argb_alpha() {
     );
 }
 
-fn render(app: &mut EmulatorApp, ctx: &Context, width: f32, dpi: f32) -> common::FrameOutput {
+fn render(
+    app: &mut EmulatorApp,
+    ctx: &Context,
+    view: ViewMode,
+    width: f32,
+    dpi: f32,
+) -> common::FrameOutput {
     let mut input = RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 900.0))),
         time: Some(0.0),
@@ -68,12 +74,16 @@ fn render(app: &mut EmulatorApp, ctx: &Context, width: f32, dpi: f32) -> common:
     let mut combined = common::FrameOutput::default();
     loop {
         combined.append(ctx.run_test_ui(input.clone(), |ui| app.update_ui(ui)));
-        if app.host.is_idle() && app.host.presented.is_some() {
+        if app.host.status.view == view
+            && app.host.is_idle()
+            && app.host.presented.is_some()
+            && (view != ViewMode::Developer || app.host.data.is_some())
+        {
             return combined;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "Initial screen was not published"
+            "Screen was not ready in {view:?}"
         );
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
@@ -91,10 +101,23 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
             let ctx = Context::default();
             let mut app = EmulatorApp::default();
             app.set_view_mode(view);
-            let initial = render(&mut app, &ctx, width, dpi);
+            let initial = render(&mut app, &ctx, view, width, dpi);
             let info = app.host.presented.unwrap();
-            let mut captured = common::ScreenCapture::new([info.width, info.height]);
-            captured.apply(&initial);
+            // The handoff can upload images for both views. Follow the texture
+            // drawn in the acknowledged view's frame.
+            let (id, initial_upload) = common::texture_updates(&initial.textures_delta)
+                .find(|(id, delta)| {
+                    delta.pos.is_none()
+                        && delta.image.size() == [info.width, info.height]
+                        && initial.shapes.iter().any(|shape| {
+                            matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == **id)
+                        })
+                })
+                .expect("No uploaded texture for the active screen");
+            let mut options = initial_upload.options;
+            let sampler_update = |output: &common::FrameOutput| {
+                Some(output.textures_delta.set.get(id)?.last()?.options)
+            };
             ctx.set_zoom_factor(zoom);
             let source_size = vec2(info.width as f32, info.height as f32);
             for (scale, factor) in [
@@ -104,11 +127,10 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                 (ScreenScale::Four, 4.0),
             ] {
                 appearance(&mut app, view).screen_scale = scale;
-                captured.apply(&render(&mut app, &ctx, width, dpi));
-                let output = render(&mut app, &ctx, width, dpi);
-                captured.apply(&output);
-                let id = captured.id.as_ref().expect("No retained screen texture");
-                assert_eq!(captured.options, TextureOptions::NEAREST);
+                let mut output = render(&mut app, &ctx, view, width, dpi);
+                output.append(render(&mut app, &ctx, view, width, dpi));
+                options = sampler_update(&output).unwrap_or(options);
+                assert_eq!(options, TextureOptions::NEAREST);
                 let (shape, bounds) = output
                     .shapes
                     .iter()
@@ -140,10 +162,11 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                 assert_eq!(app.host.status.cck, 0);
             }
             appearance(&mut app, view).screen_scale = ScreenScale::Fit;
-            let output = render(&mut app, &ctx, width, dpi);
-            captured.apply(&output);
-            let id = captured.id.as_ref().unwrap();
-            assert_eq!(captured.options, TextureOptions::LINEAR);
+            let output = render(&mut app, &ctx, view, width, dpi);
+            assert_eq!(
+                sampler_update(&output).unwrap_or(options),
+                TextureOptions::LINEAR
+            );
             let (shape, bounds) = output
                 .shapes
                 .iter()
