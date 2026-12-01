@@ -61,7 +61,7 @@ impl DebuggerSession {
     }
 
     pub fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
-        self.execution.take_floppy_recordings(&mut self.machine)
+        self.machine.floppy.take_floppy_recordings()
     }
 
     /// Direct reference to the machine's physical memory
@@ -114,7 +114,6 @@ impl DebuggerSession {
     }
 
     fn finish_state_load(&mut self) {
-        self.execution.clear_floppy_recordings();
         self.execution.reset_tracking(false);
         self.control().reset_tracking(false);
         self.control().synchronize_inspection();

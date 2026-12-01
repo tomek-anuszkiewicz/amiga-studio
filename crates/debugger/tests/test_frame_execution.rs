@@ -74,6 +74,178 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
 }
 
 #[test]
+fn game_yields_and_pauses_on_both_retiring_and_unfinished_field_ticks() {
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let start = session(standard);
+        let mut receiver = start.machine.clone();
+        while !receiver.denise.frame_cursor.field_finished {
+            receiver.step_cck();
+            assert!(receiver.cck <= MAX_FRAME_SLICE_CCK as u64);
+        }
+        let boundary = receiver.cck;
+        let mut near = start;
+        near.machine.step_cycles(boundary - 20);
+        let mut seen = [false; 2];
+        for delay in 0..16 {
+            let mut initial = near.clone();
+            initial.machine.step_cycles(delay);
+            initial
+                .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
+                .unwrap();
+            let mut expected = initial.machine.clone();
+            let mut count = 0;
+            let retiring = loop {
+                let retired = expected.step_cck();
+                count += u64::from(retired);
+                if expected.denise.frame_cursor.field_finished {
+                    break retired;
+                }
+            };
+            assert_eq!(expected.cck, boundary);
+            if seen[usize::from(retiring)] {
+                continue;
+            }
+            seen[usize::from(retiring)] = true;
+            for pause in [false, true] {
+                let mut actual = initial.clone();
+                actual.execution.run();
+                if pause {
+                    actual.execution.request_pause(&actual.machine);
+                }
+                actual.execution.run_slice(&mut actual.machine, 1);
+                assert!(actual.execution.running);
+                assert_eq!(actual.pause_pending(), pause);
+                actual
+                    .execution
+                    .run_slice(&mut actual.machine, MAX_FRAME_SLICE_CCK);
+                assert_eq!(actual.machine.cck, boundary);
+                assert_eq!(actual.execution.running, !pause);
+                assert!(!actual.pause_pending());
+                assert_eq!(actual.execution.instruction_started, !retiring);
+                assert_eq!(actual.execution.instructions, count);
+                assert_eq!(actual.machine.cpu.state, expected.cpu.state);
+                actual.execution.request_pause(&actual.machine);
+                assert_eq!(actual.execution.run_slice(&mut actual.machine, 100), 0);
+                assert_eq!(actual.machine.cck, boundary);
+            }
+            if seen == [true, true] {
+                break;
+            }
+        }
+        assert_eq!(seen, [true, true], "{standard:?} retirement phases");
+    }
+}
+
+#[test]
+fn guest_reset_yields_only_when_it_changes_the_starting_field_number() {
+    for initial_field in [0, 1] {
+        let mut initial = session(VideoStandard::Pal);
+        while initial.machine.denise.frame_builder.frame_number < initial_field {
+            initial.machine.step_cck();
+            assert!(initial.machine.cck <= MAX_FRAME_SLICE_CCK as u64);
+        }
+        initial.machine.step_cycles(7);
+        initial
+            .load_binary(0x1000, &[0x4e, 0x70, 0x60, 0xfe], true)
+            .unwrap();
+        let start = initial.machine.cck;
+        let generation = initial.machine.disk_activity_generation;
+        let mut reference = initial.machine.clone();
+        while reference.disk_activity_generation == generation {
+            reference.step_cck();
+            assert!(reference.cck - start < 100);
+        }
+        let reset_cck = reference.cck;
+        // The starting revision asserted guest RESET at these CCKs in this PAL fixture.
+        assert_eq!(reset_cck, if initial_field == 0 { 10 } else { 70_854 });
+        let budget = (reset_cck - start) as usize + 1;
+        if initial_field == 0 {
+            reference.step_cck();
+        }
+        for studio in [false, true] {
+            for pause in [false, true] {
+                let mut actual = initial.clone();
+                actual.execution.run();
+                if pause {
+                    actual.execution.request_pause(&actual.machine);
+                }
+                run(&mut actual, studio, budget);
+                assert_eq!(actual.machine.cck, reference.cck);
+                assert_eq!(actual.machine.cpu.state, reference.cpu.state);
+                assert_eq!(actual.machine.disk_activity_generation, generation + 1);
+                assert_eq!(actual.machine.denise.frame_builder.frame_number, 0);
+                assert!(actual
+                    .machine
+                    .denise
+                    .frame_builder
+                    .completed_field
+                    .is_none());
+                assert!(!actual.machine.denise.frame_cursor.field_finished);
+                assert_eq!(actual.execution.running, initial_field == 0 || !pause);
+                assert_eq!(actual.pause_pending(), initial_field == 0 && pause);
+            }
+        }
+    }
+}
+
+#[test]
+fn newly_halted_cpu_stops_on_the_same_clock_as_a_receiver_or_line_boundary() {
+    let mut fault = session(VideoStandard::Pal);
+    fault
+        .load_binary(0x1000, &[0x30, 0x10, 0x60, 0xfe], true)
+        .unwrap();
+    fault.machine.cpu.state.set_a_long(0, 0x3001);
+    fault.machine.cpu.state.set_ssp(0x8001);
+    // Capture the real double-fault micro-step immediately before it enters HALT.
+    let before_halt = loop {
+        let cpu = fault.machine.cpu.clone();
+        let retired = fault.machine.step_cck();
+        if fault.machine.cpu.state.is_halted() {
+            assert!(!retired);
+            break cpu;
+        }
+        assert!(fault.machine.cck < 128);
+    };
+    for field in [false, true] {
+        let mut initial = session(VideoStandard::Pal);
+        let mut receiver = initial.machine.clone();
+        loop {
+            let end_line = receiver.agnus.next_cck_rolls_line();
+            receiver.step_cck();
+            let boundary = if field {
+                receiver.denise.frame_cursor.field_finished
+            } else {
+                end_line
+            };
+            if boundary {
+                break;
+            }
+            assert!(receiver.cck <= MAX_FRAME_SLICE_CCK as u64);
+        }
+        initial.machine.step_cycles(receiver.cck - 1);
+        initial.machine.cpu = before_halt.clone();
+        for studio in [false, true] {
+            let mut actual = initial.clone();
+            if studio && !field {
+                actual.control().step_line();
+            } else {
+                actual.execution.run();
+            }
+            run(&mut actual, studio, 100);
+            assert!(actual.machine.cpu.state.is_halted());
+            assert!(!actual.execution.running);
+            assert_eq!(actual.execution.instructions, 0);
+            assert_eq!(actual.machine.cck, receiver.cck);
+            assert_eq!(actual.machine.denise.frame_cursor.field_finished, field);
+            actual.execution.run();
+            run(&mut actual, studio, 100);
+            assert_eq!(actual.machine.cck, receiver.cck);
+            assert!(!actual.execution.running);
+        }
+    }
+}
+
+#[test]
 fn partial_instruction_resumes_once_and_breakpoint_precedes_frame_completion() {
     let mut session = session(VideoStandard::Pal);
     session
@@ -446,16 +618,60 @@ fn explicit_step_after_an_unrecorded_partial_instruction_starts_diagnostics() {
 }
 #[test]
 fn keyboard_warm_reset_ends_the_slice_at_the_new_timeline() {
-    let mut session = debugger::DebuggerSession::new();
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    session.execution.run();
-    session.execution.run_slice(&mut session.machine, 1000);
-    for code in [0x63, 0x66, 0x67] {
-        session.machine.keyboard.key_down(code);
+    for explicit in [false, true] {
+        let mut session = session(VideoStandard::Pal);
+        session.execution.run();
+        session.execution.run_slice(&mut session.machine, 1000);
+        let previous = session.machine.disk_activity_generation;
+        for code in [0x63, 0x66, 0x67] {
+            session.machine.keyboard.key_down(code);
+        }
+        if explicit {
+            session.control().step_frame();
+        }
+        run(&mut session, explicit, 100);
+        assert_eq!(session.machine.cck, 0);
+        assert_eq!(session.machine.disk_activity_generation, previous + 1);
+        assert_eq!(session.execution.running, !explicit);
+        assert!(!session.execution.instruction_started);
+        assert!(!session.studio.stepping());
     }
-    session.execution.run_slice(&mut session.machine, 100);
-    assert_eq!(session.machine.cck, 0);
-    assert!(session.execution.running);
+}
+
+#[test]
+fn keyboard_reset_during_step_instruction_discards_the_partial_instruction() {
+    let mut studio = session(VideoStandard::Pal);
+    studio
+        .load_binary(0x1000, &[0x80, 0xfc, 0, 3, 0x4e, 0x71], true)
+        .unwrap();
+    studio.machine.cpu.state.set_d_long(0, 0x1234);
+    for _ in 0..32 {
+        studio.control().step_cck();
+        if studio.machine.cpu.state.micro().clocks_remaining > 4 {
+            break;
+        }
+    }
+    assert!(studio.machine.cpu.state.micro().clocks_remaining > 4);
+    assert!(studio.execution.instruction_started);
+    assert_eq!(studio.execution.instructions, 0);
+    let generation = studio.machine.disk_activity_generation;
+    let trace_len = studio.studio.debugger.trace.len();
+    for code in [0x63, 0x66, 0x67] {
+        studio.machine.keyboard.key_down(code);
+    }
+    studio.control().step_instruction();
+    assert_eq!(studio.machine.cck, 0);
+    assert_eq!(studio.machine.disk_activity_generation, generation + 1);
+    assert!(!studio.execution.instruction_started);
+    assert!(!studio.execution.running);
+    assert_eq!(studio.execution.instructions, 0);
+    assert_eq!(studio.studio.instructions_executed, 0);
+    assert_eq!(studio.studio.debugger.trace.len(), trace_len);
+    let restart_pc = studio.machine.cpu.state.instruction_pc();
+    studio.control().step_cck();
+    let trace = studio.studio.debugger.trace.entries();
+    assert_eq!(trace.len(), trace_len + 1);
+    assert_eq!((trace[trace_len].cck, trace[trace_len].pc), (0, restart_pc));
 }
 
 #[test]

@@ -3,7 +3,10 @@
 use crate::stepping::Debugger;
 use crate::temporal::{TemporalHistory, DEFAULT_TEMPORAL_CAPACITY, PAL_FRAME_CCK};
 use cpu::CpuState;
-use machine_loop::{execution::Execution, A500Machine};
+use machine_loop::{
+    execution::{Execution, MAX_FRAME_SLICE_CCK},
+    A500Machine,
+};
 
 pub const MEMORY_DIFF_BYTES: usize = 256;
 
@@ -128,21 +131,24 @@ impl StudioControl<'_> {
     pub fn step_instruction(&mut self) {
         self.jump_to_live_head();
         self.prepare_step();
-        self.execution.collect_floppy_recordings(self.machine);
-        loop {
-            let previous = self.machine.cck;
-            let completed = self.machine.step_cck();
-            self.execution.collect_floppy_recordings(self.machine);
-            if self.machine.cck.wrapping_sub(previous) != 1 {
-                self.invalidate_instruction_tracking();
-                break;
-            }
-            self.observe_cck(completed);
-            if completed
-                || self.machine.cpu.state.is_halted()
-                || self.machine.cpu.state.is_stopped()
-            {
-                break;
+        'instruction: loop {
+            self.machine
+                .floppy
+                .reserve_recording_interval(MAX_FRAME_SLICE_CCK);
+            for _ in 0..MAX_FRAME_SLICE_CCK {
+                let previous = self.machine.cck;
+                let completed = self.machine.step_cck();
+                if self.machine.cck.wrapping_sub(previous) != 1 {
+                    self.invalidate_instruction_tracking();
+                    break 'instruction;
+                }
+                self.observe_cck(completed);
+                if completed
+                    || self.machine.cpu.state.is_halted()
+                    || self.machine.cpu.state.is_stopped()
+                {
+                    break 'instruction;
+                }
             }
         }
     }
@@ -189,10 +195,9 @@ impl StudioControl<'_> {
     pub fn step_cck(&mut self) {
         self.jump_to_live_head();
         self.prepare_step();
-        self.execution.collect_floppy_recordings(self.machine);
+        self.machine.floppy.reserve_recording_interval(1);
         let previous = self.machine.cck;
         let completed = self.machine.step_cck();
-        self.execution.collect_floppy_recordings(self.machine);
         if self.machine.cck.wrapping_sub(previous) != 1 {
             self.invalidate_instruction_tracking();
             self.studio.debugger.current_cck = self.machine.cck;
@@ -224,63 +229,70 @@ impl StudioControl<'_> {
             .pc_breakpoints
             .iter()
             .any(|bp| bp.enabled);
+        let pause_at_field = self.execution.pause_at_field;
         let field = self.machine.denise.frame_builder.frame_number;
         let mut retired = 0;
-        self.execution.collect_floppy_recordings(self.machine);
-        for _ in 0..budget {
-            if self.machine.cpu.state.is_halted() {
-                self.execution.stop();
-                break;
-            }
-            // STOP waits for an interrupt while the rest of the machine advances.
-            let needs_debugger = (check_breakpoints && !self.execution.instruction_started)
-                || (diagnostics && !self.studio.instruction_recorded);
-            if needs_debugger && !self.machine.cpu.state.is_stopped() {
-                if check_breakpoints
-                    && !self.execution.instruction_started
-                    && self.studio.debugger.breakpoints.check_pc_with_state(
-                        self.machine.cpu.state.instruction_pc(),
-                        &self.machine.cpu.state,
-                    )
-                {
+        let budget = if budget != 0 && self.machine.cpu.state.is_halted() {
+            self.execution.stop();
+            0
+        } else {
+            budget
+        };
+        'slice: for start in (0..budget).step_by(MAX_FRAME_SLICE_CCK) {
+            let clocks = (budget - start).min(MAX_FRAME_SLICE_CCK);
+            self.machine.floppy.reserve_recording_interval(clocks);
+            for _ in 0..clocks {
+                // STOP waits for an interrupt while the rest of the machine advances.
+                let needs_debugger = (check_breakpoints && !self.execution.instruction_started)
+                    || (diagnostics && !self.studio.instruction_recorded);
+                if needs_debugger && !self.machine.cpu.state.is_stopped() {
+                    if check_breakpoints
+                        && !self.execution.instruction_started
+                        && self.studio.debugger.breakpoints.check_pc_with_state(
+                            self.machine.cpu.state.instruction_pc(),
+                            &self.machine.cpu.state,
+                        )
+                    {
+                        self.execution.stop();
+                        break 'slice;
+                    }
+                    if diagnostics && !self.studio.instruction_recorded {
+                        self.prepare_step();
+                    }
+                }
+                let line_finished = self.studio.step == Some(StepBoundary::Line)
+                    && self.machine.agnus.next_cck_rolls_line();
+                let previous = self.machine.cck;
+                let completed = self.machine.step_cck();
+                self.execution.instruction_started = !completed;
+                if completed {
+                    self.studio.instruction_recorded = false;
+                    retired += 1;
+                } else {
+                    if self.machine.cck.wrapping_sub(previous) != 1 {
+                        self.invalidate_instruction_tracking();
+                        if diagnostics {
+                            self.execution.stop();
+                        }
+                        break 'slice;
+                    }
+                    if self.machine.cpu.state.is_halted() {
+                        self.execution.stop();
+                        break 'slice;
+                    }
+                }
+                if line_finished {
                     self.execution.stop();
-                    break;
+                    break 'slice;
                 }
-                if diagnostics && !self.studio.instruction_recorded {
-                    self.prepare_step();
+                if self.machine.denise.frame_builder.frame_number != field {
+                    if pause_at_field {
+                        self.execution.stop();
+                    }
+                    break 'slice;
                 }
-            }
-            let line_finished = self.studio.step == Some(StepBoundary::Line)
-                && self.machine.agnus.next_cck_rolls_line();
-            let previous = self.machine.cck;
-            let completed = self.machine.step_cck();
-            if self.machine.cck.wrapping_sub(previous) != 1 {
-                self.invalidate_instruction_tracking();
-                if diagnostics {
-                    self.execution.stop();
-                }
-                break;
-            }
-            self.execution.instruction_started = !completed;
-            if completed {
-                self.studio.instruction_recorded = false;
-                retired += 1;
-            }
-            let field_finished = self.machine.denise.frame_builder.frame_number != field;
-            if self.machine.cpu.state.is_halted()
-                || line_finished
-                || (field_finished && self.execution.pause_at_field)
-            {
-                self.execution.stop();
-            }
-            if !self.execution.running || field_finished {
-                break;
-            }
-            if self.machine.floppy.has_floppy_recordings() {
-                self.execution.collect_floppy_recordings(self.machine);
             }
         }
-        self.execution.collect_floppy_recordings(self.machine);
         self.execution.instructions = self.execution.instructions.saturating_add(retired as u64);
         self.studio.instructions_executed = self.execution.instructions;
         self.studio.debugger.current_cck = self.machine.cck;

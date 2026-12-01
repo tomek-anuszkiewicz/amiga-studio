@@ -18,13 +18,22 @@ impl DiskActivity {
         self.recipients = recipients;
     }
 
-    pub fn record_control(&mut self, drive: usize) {
-        self.sequences[drive] = self.sequences[drive].wrapping_add(1);
+    pub fn apply_controls(
+        &mut self,
+        events: [bool; FLOPPY_DRIVE_COUNT],
+        recipients: [bool; FLOPPY_DRIVE_COUNT],
+    ) {
+        self.record_events(events);
+        self.recipients = recipients;
     }
 
     pub(super) fn record_transfer(&mut self) {
-        for (sequence, recipient) in self.sequences.iter_mut().zip(self.recipients) {
-            if recipient {
+        self.record_events(self.recipients);
+    }
+
+    fn record_events(&mut self, events: [bool; FLOPPY_DRIVE_COUNT]) {
+        for (sequence, event) in self.sequences.iter_mut().zip(events) {
+            if event {
                 *sequence = sequence.wrapping_add(1);
             }
         }

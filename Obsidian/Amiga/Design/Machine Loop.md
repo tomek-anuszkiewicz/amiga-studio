@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "machine_loop"
 status: "active"
 created: 2026-08-31
-updated: 2026-11-28
+updated: 2026-12-01
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[DMA.md](DMA.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[RTC.md](RTC.md)"]
 tracked_paths:
   - "crates/machine_loop"
@@ -307,8 +307,8 @@ Denise and the frame buffer component define how video buffers are produced.
 ## Reference Documentation & Upstream Ground Truth
 
 - [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs): Source of component ownership, CCK ordering, signal dispatch, resets, and stepping APIs described here.
-- [`state.rs`](../../../crates/machine_loop/src/state.rs): Defines the pure machine snapshot.
-- [`save_state`](../../../crates/save_state/src/save_state.rs): Owns the file envelope, JSON and preview encoding.
+- [`state.rs`](../../../crates/machine_loop/src/state.rs): Defines the machine snapshot and captures and installs its component state.
+- [`save_state`](../../../crates/save_state/src/save_state.rs): Owns Manual Quick Load preparation, the file envelope, JSON and preview encoding.
 - [`signals.rs`](../../../crates/machine_loop/src/signals.rs) and [transport tests](../../../crates/machine_loop/tests/test_signal_transport.rs): Fixed capture/delivery phases, connector direction and serialized continuation checks using deterministic endpoints.
 - [General Architecture.md](General%20Architecture.md): Places the coordinator within the machine's component structure.
 - [MemoryBus.md](MemoryBus.md): Describes address routing and bus access between the CPU and connected devices.

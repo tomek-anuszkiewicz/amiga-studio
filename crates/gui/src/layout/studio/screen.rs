@@ -103,9 +103,6 @@ pub fn render_screen(ui: &mut egui::Ui, texture: Option<SizedTexture>, scale: Sc
         egui::Sense::click() - egui::Sense::focusable_noninteractive(),
     );
     let capture_requested = input.clicked_by(egui::PointerButton::Primary);
-    input.on_hover_text(
-        "Click to capture the mouse. The keyboard works while the running session is active.",
-    );
 
     // Outer CRT Bezel
     let bezel_rect = screen_rect.expand(6.0);

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use machine_loop::A500Machine;
-use physical_memory::{AddressBus, BusResult};
+use machine_loop::{AddressBus, BusResult};
 
 /// Retries one stable write until accepted, leaving it pending before the falling edge.
 pub fn accept_write(machine: &mut A500Machine, addr: u32, value: u8) -> BusResult<()> {

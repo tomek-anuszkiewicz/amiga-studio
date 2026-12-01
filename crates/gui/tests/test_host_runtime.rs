@@ -1444,6 +1444,75 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
 }
 
 #[test]
+fn guest_reset_changes_generation_without_publishing_a_completed_field() {
+    use gui::host_video::VideoExchange;
+
+    for previous_field in [0, 1] {
+        let mut source = session();
+        while source.machine.denise.frame_builder.frame_number < previous_field {
+            source.machine.step_cck();
+            assert!(source.machine.cck < 72_000);
+        }
+        source.machine.step_cycles(7);
+        source
+            .load_binary(0x1000, &[0x4e, 0x70, 0x60, 0xfe], true)
+            .unwrap();
+        let mut reference = source.machine.clone();
+        let before = reference.disk_activity_generation;
+        while reference.disk_activity_generation == before {
+            reference.step_cck();
+            assert!(reference.cck - source.machine.cck < 100);
+        }
+
+        for pause in [false, true] {
+            let mut owner = MachineOwner::from_debugger(*source.clone(), gui::ViewMode::ScreenOnly);
+            let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+            let generation = owner.status().generation;
+            assert!(owner.publish(&video).unwrap());
+            assert_eq!(
+                video.try_consume(generation, |_, _| ()).unwrap(),
+                VideoRead::Frame(())
+            );
+            let original_publication = owner.status().publication;
+            owner
+                .execute(owner.status().request(1, HostCommand::Run))
+                .value
+                .unwrap();
+            if pause {
+                owner
+                    .execute(owner.status().request(2, HostCommand::Pause))
+                    .value
+                    .unwrap();
+            }
+            owner.advance(1.0, || 0.0);
+            let status = owner.status();
+            assert_eq!(status.cck, reference.cck);
+            assert_eq!(status.generation, generation + 1);
+            assert_eq!(status.field_number, 0);
+            let stopped = previous_field != 0 && pause;
+            assert_eq!(status.running, !stopped);
+            assert_eq!(status.pause_pending, pause && !stopped);
+            assert_eq!(owner.publish(&video).unwrap(), stopped);
+            assert_eq!(
+                owner.status().publication,
+                original_publication + u64::from(stopped)
+            );
+            let image = video
+                .try_consume(status.generation, |info, _| (info.cck, info.complete))
+                .unwrap();
+            assert_eq!(
+                image,
+                if stopped {
+                    VideoRead::Frame((reference.cck, false))
+                } else {
+                    VideoRead::Pending
+                }
+            );
+        }
+    }
+}
+
+#[test]
 fn machine_owner_finishes_fields_pause_and_shutdown_during_an_older_read() {
     use gui::host_commands::HostRequest;
     use gui::host_video::VideoExchange;

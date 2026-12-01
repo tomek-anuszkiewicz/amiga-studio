@@ -182,6 +182,7 @@ impl ScheduledFloppy {
     }
 
     pub fn drive_mut(&mut self, index: usize) -> DriveEdit<'_> {
+        self.controller.detach_closed_recordings();
         self.synchronize(index);
         DriveEdit {
             floppy: self,
@@ -323,8 +324,12 @@ impl ScheduledFloppy {
         self.controller.floppy_recording_progress()
     }
 
-    pub fn has_floppy_recordings(&self) -> bool {
-        self.controller.has_floppy_recordings()
+    /// Reserve closure data off-clock when a headless client runs several portions
+    /// between collections or requests a longer interval than ordinary playback.
+    pub fn reserve_recording_interval(&mut self, clocks: usize) {
+        if let Some(observer) = self.controller.recording.observer() {
+            observer.reserve_interval(clocks);
+        }
     }
 
     pub fn sample_ciaa_port_a_inputs(&self) -> u8 {
@@ -440,6 +445,8 @@ impl ScheduledFloppy {
     }
 
     /// Clock both phases when the connector runs independently of the motherboard.
+    /// A caller retaining observations beyond the startup reservation must call
+    /// `reserve_recording_interval` off-clock before its next portion.
     pub fn step_cck(&mut self) {
         self.sample_input_pins();
         self.step_at(self.cck.wrapping_add(1))

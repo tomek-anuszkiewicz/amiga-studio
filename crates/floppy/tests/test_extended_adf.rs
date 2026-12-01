@@ -119,42 +119,93 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
     for index in 0..config::FLOPPY_DRIVE_COUNT {
         assert!(drives.drive_mut(index).insert_disk(&original));
     }
-    capture(&mut drives, |inputs| inputs.control = 0x7f);
-    drives.step_cck();
-    capture(&mut drives, |inputs| inputs.control = 0x07);
-    for _ in 0..standard.color_clock_hz().div_ceil(2) {
+    for _ in 0..2 {
+        capture(&mut drives, |inputs| inputs.control = 0x7f);
         drives.step_cck();
-    }
-    assert!(drives.drives().iter().all(|drive| drive.is_ready()));
-    next_index(&mut drives, standard);
-    capture(&mut drives, |inputs| {
-        inputs.write_enable_high = false;
-        inputs.write_data_high = false;
-    });
-    drives.step_cck();
-    assert!(drives.take_floppy_recordings().is_empty());
+        capture(&mut drives, |inputs| inputs.control = 0x07);
+        for _ in 0..standard.color_clock_hz().div_ceil(2) {
+            drives.step_cck();
+        }
+        assert!(drives.drives().iter().all(|drive| drive.is_ready()));
+        next_index(&mut drives, standard);
+        capture(&mut drives, |inputs| {
+            inputs.write_enable_high = false;
+            inputs.write_data_high = false;
+        });
+        drives.step_cck();
+        assert!(drives.take_floppy_recordings().is_empty());
+        capture(&mut drives, |inputs| inputs.write_enable_high = true);
+        drives.step_cck();
 
-    // A machine CCK advances the floppy before delivering CPU or keyboard reset.
-    // Changing side ends the first write and records on the other surface.
-    capture(&mut drives, |inputs| inputs.control = 0x03);
-    drives.step_cck();
-    drives.reset();
-    let recordings = drives.take_floppy_recordings();
-    assert_eq!(recordings.len(), 8);
-    let mut changed = empty.clone();
-    set_bit(&mut changed.2, COUNT as usize - 1, true);
-    for (index, recording) in recordings.iter().enumerate() {
-        assert_eq!(recording.drive, index % 4);
-        let mut file = original.clone();
-        recording.apply_to(&mut file).unwrap();
-        let expected = if index < 4 {
-            image(&[changed.clone(), empty.clone()])
-        } else {
-            image(&[empty.clone(), changed.clone()])
-        };
-        assert_eq!(file, expected);
+        // Read the new transition on its next revolution before collecting any gates.
+        next_index(&mut drives, standard);
+        drives.step_cck();
+        assert!(!drives.pins.read_data_high);
+        next_index(&mut drives, standard);
+        capture(&mut drives, |inputs| {
+            inputs.write_enable_high = false;
+            inputs.write_data_high = true;
+        });
+        drives.step_cck();
+
+        // The latest sampled values now erase the old pulses. Taking closed
+        // gates on a copy must both recover those pulses and leave the erasures open.
+        let mut in_progress = drives.clone();
+        let earlier = in_progress.take_floppy_recordings();
+        assert_eq!(earlier.len(), 4);
+        let mut restored = empty.clone();
+        set_bit(&mut restored.2, COUNT as usize - 1, true);
+        let first = image(&[restored, empty.clone()]);
+        for (drive, record) in earlier.iter().enumerate() {
+            assert_eq!(record.drive, drive);
+            let mut file = original.clone();
+            record.apply_to(&mut file).unwrap();
+            assert_eq!(file, first);
+        }
+        in_progress.finish_floppy_recordings();
+        let erasures = in_progress.take_floppy_recordings();
+        assert_eq!(erasures.len(), 4);
+        for (drive, record) in erasures.iter().enumerate() {
+            assert_eq!(record.drive, drive);
+            let mut file = first.clone();
+            record.apply_to(&mut file).unwrap();
+            assert_eq!(file, original);
+        }
+
+        // The side change closes four erasures and reset closes four new writes.
+        capture(&mut drives, |inputs| {
+            inputs.control = 0x03;
+            inputs.write_data_high = false;
+        });
+        drives.step_cck();
+        drives.reset();
+        // Ejection removes the source tracks before the pending results are requested.
+        // Another drive immediately acquires unrelated media with a different bit grid.
+        drives.drive_mut(0).eject_disk();
+        assert!(drives
+            .drive_mut(1)
+            .insert_disk(&image(&[(1, 16, vec![0xa4, 0x55])])));
+        let recordings = drives.take_floppy_recordings();
+        assert_eq!(recordings.len(), 12);
+        let mut changed = empty.clone();
+        set_bit(&mut changed.2, COUNT as usize - 1, true);
+        let mut files = [(); 4].map(|_| original.clone());
+        for (index, recording) in recordings.iter().enumerate() {
+            assert_eq!(recording.drive, index % 4);
+            let file = &mut files[recording.drive];
+            recording.apply_to(file).unwrap();
+            let expected = match index / 4 {
+                0 => image(&[changed.clone(), empty.clone()]),
+                1 => original.clone(),
+                _ => image(&[empty.clone(), changed.clone()]),
+            };
+            assert_eq!(*file, expected);
+        }
+        assert!(drives.take_floppy_recordings().is_empty());
+        for index in 0..4 {
+            assert!(drives.drive_mut(index).insert_disk(&original));
+        }
     }
-    assert!(drives.take_floppy_recordings().is_empty());
 }
 
 // The trailing edge of bit i occurs at (i + 1) / count revolutions.

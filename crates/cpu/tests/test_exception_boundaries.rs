@@ -111,6 +111,19 @@ fn group_zero_double_fault_stops_bus_activity_until_external_reset() {
         } else {
             memory.write_word_debug(14, 0x2001);
         }
+        let mut ticking = cpu.clone();
+        let mut bus = memory.clone();
+        for _ in 0..128 {
+            let retired = ticking.step_cck(&mut bus);
+            if ticking.state.is_halted() {
+                assert!(
+                    !retired,
+                    "entering HALT cannot retire the faulting instruction"
+                );
+                break;
+            }
+        }
+        assert!(ticking.state.is_halted());
         cpu.step_instruction(&mut memory);
         assert!(cpu.state.is_halted());
         let clocks = cpu.cycle_counter();

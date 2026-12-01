@@ -67,16 +67,25 @@ impl A500Machine {
     /// Constructs a stack-allocated MemoryBus router spanning all subsystems
     #[inline]
     pub fn memory_bus(&mut self) -> MemoryBus<'_> {
-        MemoryBus {
-            cck: self.cck,
-            mem: &mut self.physical_memory,
-            agnus: &mut self.agnus,
-            denise: &mut self.denise,
-            paula: &mut self.paula,
-            cia_a: &mut self.cia_a,
-            cia_b: &mut self.cia_b,
-            rtc: &mut self.rtc,
-        }
+        self.cpu_and_bus().1
+    }
+
+    /// Borrow the CPU and its board wiring as disjoint parts of the machine.
+    #[inline]
+    fn cpu_and_bus(&mut self) -> (&mut Cpu, MemoryBus<'_>) {
+        (
+            &mut self.cpu,
+            MemoryBus {
+                cck: self.cck,
+                mem: &mut self.physical_memory,
+                agnus: &mut self.agnus,
+                denise: &mut self.denise,
+                paula: &mut self.paula,
+                cia_a: &mut self.cia_a,
+                cia_b: &mut self.cia_b,
+                rtc: &mut self.rtc,
+            },
+        )
     }
 
     /// Creates and initializes a complete Amiga 500 machine, constructing all
@@ -246,36 +255,27 @@ impl A500Machine {
     }
 
     /// Advances the entire machine by exactly 1 Color Clock (~280 ns).
-    /// Subsystems receive required peer handles via method call parameters.
+    /// Direct clock drivers retaining floppy observations across multiple portions
+    /// reserve their next interval before stepping. Playback does this at slice entry.
     /// Returns `true` if the M68000 CPU completed an instruction on this Color Clock.
     pub fn step_cck(&mut self) -> bool {
         // Retain the previous capture before subsystem routing samples the source again.
         let keyboard_reset_asserted = self.keyboard_reset_asserted;
-        // 2. Advance non-CPU subsystems
+        // Advance the board before either CPU reset delivery or a CPU bus phase.
         self.advance_subsystems_cck();
 
-        // 3. Hardware keyboard reset line (Ctrl-Amiga-Amiga)
+        // Hardware keyboard reset line (Ctrl-Amiga-Amiga).
         if keyboard_reset_asserted {
             self.keyboard.pins.reset_line_asserted = false;
             self.reset_warm();
             return false;
         }
 
-        // 4. Sample the CPU output before stepping to detect its assertion edge.
+        // Detect the guest RESET assertion edge across the CPU phase.
         let reset_was_asserted = self.cpu.state.is_reset_line_asserted();
 
-        // 5. Step CPU Color Clock phase with bus reference
-        let mut bus = MemoryBus {
-            cck: self.cck,
-            mem: &mut self.physical_memory,
-            agnus: &mut self.agnus,
-            denise: &mut self.denise,
-            paula: &mut self.paula,
-            cia_a: &mut self.cia_a,
-            cia_b: &mut self.cia_b,
-            rtc: &mut self.rtc,
-        };
-        let completed = self.cpu.step_cck(&mut bus);
+        let (cpu, mut bus) = self.cpu_and_bus();
+        let completed = cpu.step_cck(&mut bus);
         self.route_disk_control_activity();
         self.deliver_cpu_reset_pin(reset_was_asserted);
         completed
@@ -288,136 +288,64 @@ impl A500Machine {
             .poll_prb_output()
             .and_then(|levels| self.floppy.observe_disk_controls(levels))
         {
-            for (drive, event) in activity.events.into_iter().enumerate() {
-                if event {
-                    self.paula.disk_activity.record_control(drive);
-                }
-            }
-            self.paula.disk_activity.set_recipients(activity.recipients);
+            self.paula
+                .disk_activity
+                .apply_controls(activity.events, activity.recipients);
         }
     }
 
     /// Advances the machine by a given number of Color Clocks
     pub fn step_cycles(&mut self, cck_count: u64) {
-        for _ in 0..cck_count {
-            self.step_cck();
+        let mut remaining = cck_count;
+        while remaining != 0 {
+            let clocks = remaining.min(execution::MAX_FRAME_SLICE_CCK as u64) as usize;
+            self.floppy.reserve_recording_interval(clocks);
+            for _ in 0..clocks {
+                self.step_cck();
+            }
+            remaining -= clocks as u64;
+        }
+    }
+
+    /// The guest can delay a beam transition or a CPU bus grant indefinitely.
+    fn step_until(&mut self, done: impl Fn(&Self, bool) -> bool) {
+        loop {
+            self.floppy
+                .reserve_recording_interval(execution::MAX_FRAME_SLICE_CCK);
+            for _ in 0..execution::MAX_FRAME_SLICE_CCK {
+                let retired = self.step_cck();
+                if done(self, retired) {
+                    return;
+                }
+            }
         }
     }
 
     /// Executes Color Clocks until the current M68000 CPU instruction completes
     pub fn step_instruction(&mut self) {
-        loop {
-            let completed = self.step_cck();
-            if completed || self.cpu.state.is_halted() || self.cpu.state.is_stopped() {
-                break;
-            }
-        }
+        self.step_until(|machine, retired| {
+            retired || machine.cpu.state.is_halted() || machine.cpu.state.is_stopped()
+        });
     }
 
     /// Executes Color Clocks until the current horizontal scanline completes (beam advances to next line)
     pub fn step_line(&mut self) {
-        let current_vpos = self.agnus.vpos;
-        while self.agnus.vpos == current_vpos {
-            self.step_cck();
-        }
+        let vpos = self.agnus.vpos;
+        self.step_until(|machine, _| machine.agnus.vpos != vpos);
     }
 
     /// Executes Color Clocks until a full vertical video frame completes (VBlank transition)
     pub fn step_frame(&mut self) {
         if self.agnus.vpos == 0 {
-            while self.agnus.vpos == 0 {
-                self.step_cck();
-            }
+            self.step_until(|machine, _| machine.agnus.vpos != 0);
         }
-        while self.agnus.vpos != 0 {
-            self.step_cck();
-        }
+        self.step_until(|machine, _| machine.agnus.vpos == 0);
     }
 
     /// Test & Debugger helper: Sets CPU PC to `target_pc` and primes prefetch pipeline
     #[inline]
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32) {
-        let mut bus = MemoryBus {
-            cck: self.cck,
-            mem: &mut self.physical_memory,
-            agnus: &mut self.agnus,
-            denise: &mut self.denise,
-            paula: &mut self.paula,
-            cia_a: &mut self.cia_a,
-            cia_b: &mut self.cia_b,
-            rtc: &mut self.rtc,
-        };
-        self.cpu.set_pc_and_prime_prefetch(target_pc, &mut bus);
-    }
-
-    /// Captures a pure machine snapshot without host I/O or preview encoding
-    pub fn save_state(&self) -> A500State {
-        self.capture_progress(
-            self.floppy
-                .with_track_storage(|drive| self.floppy.tracks(drive).clone()),
-        )
-    }
-
-    /// Captures resident memory, ROM and display with the supplied disk storage.
-    pub fn capture_progress<Disk>(&self, floppy: Disk) -> MachineProgress<Disk> {
-        self.capture_with_storage(self.physical_memory.clone(), self.denise.clone(), floppy)
-    }
-
-    /// Captures the motherboard and unaffected components alongside the
-    /// supplied storage representations.
-    pub fn capture_with_storage<M, V, F>(
-        &self,
-        physical_memory: M,
-        denise: V,
-        floppy: F,
-    ) -> A500State<M, V, F> {
-        A500State {
-            keyboard_reset_asserted: self.keyboard_reset_asserted,
-            disk_activity_generation: self.disk_activity_generation,
-            cck: self.cck,
-            config: self.config.clone(),
-            cpu: self.cpu.state.clone(),
-            physical_memory,
-            agnus: self.agnus.clone(),
-            denise,
-            paula: self.paula.clone(),
-            cia_a: self.cia_a.clone(),
-            cia_b: self.cia_b.clone(),
-            floppy,
-            keyboard: self.keyboard.clone(),
-            game_ports: self.game_ports.clone(),
-        }
-    }
-
-    /// Restores a complete machine state snapshot, adopting configuration and memory
-    pub fn load_state(&mut self, state: &A500State) {
-        self.load_owned_state(state.clone());
-    }
-
-    /// Installs an owned full snapshot without copying prepared media.
-    pub fn load_owned_state(&mut self, state: A500State) {
-        self.config = state.config;
-        self.physical_memory = state.physical_memory;
-        self.cck = state.cck;
-        self.cpu.restore_state(state.cpu);
-        // Battery time and register latches remain independent of snapshots.
-        self.rtc.model = self.config.rtc();
-        self.agnus = state.agnus;
-        self.denise = state.denise;
-        self.paula = state.paula;
-        self.cia_a = state.cia_a;
-        self.cia_b = state.cia_b;
-        let mut floppy = floppy::ScheduledFloppy::from_state(state.floppy, self.cck);
-        let pins = &self.cia_a.pins;
-        floppy.restore_captured_drive_sense(pins.incoming_port_a.unwrap_or(pins.port_a_input));
-        floppy.reuse_floppy_recording_observer(&mut self.floppy);
-        self.floppy = floppy;
-        self.keyboard = state.keyboard;
-        self.game_ports = state.game_ports;
-        self.keyboard_reset_asserted = state.keyboard_reset_asserted;
-        self.disk_activity_generation = state.disk_activity_generation;
-
-        // Signal levels and unconsumed output changes are serialized state.
-        // Routing here would consume an event before its next modeled phase.
+        let (cpu, mut bus) = self.cpu_and_bus();
+        cpu.set_pc_and_prime_prefetch(target_pc, &mut bus);
     }
 }

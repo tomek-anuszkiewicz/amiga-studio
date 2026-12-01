@@ -1,6 +1,6 @@
 //! Host observations of the magnetic medium before and after a write gate.
 
-use crate::media::{cell_at_tick, nominal_turn_cck, TrackSnapshot, RAW_CELL_HZ, TRACK_BITS};
+use crate::media::{cell_at_tick, nominal_turn_cck, RAW_CELL_HZ, TRACK_BITS};
 use crate::mfm::{MFM_SYNC_WORD, PREAMBLE_BYTES, RAW_MFM_SECTOR_BYTES};
 use crate::{
     decode_amiga_sector, FloppyController, FloppyDrive, Track, HEADS_PER_DISK, SECTORS_PER_TRACK,
@@ -10,9 +10,8 @@ use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
 
 const SAMPLE_BYTES: usize =
     nominal_turn_cck(VideoStandard::Ntsc.color_clock_hz()).div_ceil(4) as usize;
-// A head change and the subsequent motherboard reset can each close a gate
-// in the same machine CCK. Every connected drive may be selected.
-const COMPLETED_GATES: usize = 2 * FLOPPY_DRIVE_COUNT;
+// Covers a playback portion, including startup alignment and its input budget.
+const RESERVED_CCKS: usize = 96_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedSector {
@@ -46,12 +45,12 @@ pub struct RawTrackRecording {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct OpenRecording {
+struct OpenRecording<Samples = Box<[u8]>> {
     surface: usize,
     first_tick: u32,
     count: u32,
     // Two bits per visited angular sample: its original and most recent value.
-    samples: Box<[u8]>,
+    samples: Samples,
 }
 
 impl OpenRecording {
@@ -73,14 +72,6 @@ impl OpenRecording {
         })
     }
 
-    fn offset(&self, tick: u32, lap: u32) -> u32 {
-        if tick >= self.first_tick {
-            tick - self.first_tick
-        } else {
-            lap - self.first_tick + tick
-        }
-    }
-
     fn record(&mut self, offset: u32, before: bool, pulse: bool) {
         let shift = (offset % 4) * 2;
         let byte = (offset / 4) as usize;
@@ -99,11 +90,6 @@ impl OpenRecording {
         }
     }
 
-    fn sample(&self, offset: u32) -> (bool, bool) {
-        let pair = self.samples[(offset / 4) as usize] >> ((offset % 4) * 2);
-        (pair & 1 != 0, pair & 2 != 0)
-    }
-
     /// Install recorded samples on the freshly opened file, remembering its values
     /// for the comparison when this gate eventually closes.
     fn rebase(&mut self, track: &mut Track, clock_hz: u32) {
@@ -120,12 +106,43 @@ impl OpenRecording {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ClosedRecording {
+impl<Samples: AsRef<[u8]>> OpenRecording<Samples> {
+    fn offset(&self, tick: u32, lap: u32) -> u32 {
+        if tick >= self.first_tick {
+            tick - self.first_tick
+        } else {
+            lap - self.first_tick + tick
+        }
+    }
+
+    fn sample(&self, offset: u32) -> (bool, bool) {
+        let pair = self.samples.as_ref()[(offset / 4) as usize] >> ((offset % 4) * 2);
+        (pair & 1 != 0, pair & 2 != 0)
+    }
+
+    fn rewind(&self, track: &mut Track, clock_hz: u32) {
+        let lap = nominal_turn_cck(clock_hz);
+        for offset in 0..self.count {
+            let tick = (self.first_tick + offset) % lap;
+            let (cell, phase) = cell_at_tick(tick, clock_hz);
+            track.record(cell, phase, self.sample(offset).0);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ClosedGate {
+    drive: u8,
+    surface: u8,
+    first_tick: u32,
+    count: u32,
+    clock_hz: u32,
+}
+
+struct ClosedRecording<'a> {
     drive: usize,
     clock_hz: u32,
-    open: OpenRecording,
-    after: TrackSnapshot,
+    open: OpenRecording<&'a [u8]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -145,11 +162,13 @@ impl Recording {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct RecordingObserver {
     active: [OpenRecording; FLOPPY_DRIVE_COUNT],
-    closed: [ClosedRecording; COMPLETED_GATES],
-    closed_count: usize,
+    closed: Vec<ClosedGate>,
+    samples: Vec<u8>,
+    // Completed observations whose medium was about to become mutable at a host boundary.
+    detached: Vec<FloppyRecording>,
 }
 
 /// Only the sample intervals physically reached by currently open write gates.
@@ -159,7 +178,7 @@ pub struct FloppyRecordingProgress {
 }
 
 impl FloppyController {
-    pub fn enable_floppy_recording_observer(&mut self) {
+    pub(super) fn enable_floppy_recording_observer(&mut self) {
         if !matches!(self.recording, Recording::Live(_)) {
             let mut observer = Box::new(RecordingObserver::new());
             if let Recording::Prepared(progress) = core::mem::take(&mut self.recording) {
@@ -170,7 +189,7 @@ impl FloppyController {
     }
 
     /// Move the running session's reservation into its replacement after a load.
-    pub fn reuse_floppy_recording_observer(&mut self, previous: &mut Self) {
+    pub(super) fn reuse_floppy_recording_observer(&mut self, previous: &mut Self) {
         let Recording::Live(observer) = core::mem::take(&mut previous.recording) else {
             self.recording = Recording::Disabled;
             return;
@@ -183,7 +202,7 @@ impl FloppyController {
         self.restore_floppy_recording_progress(progress);
     }
 
-    pub fn floppy_recording_progress(&self) -> FloppyRecordingProgress {
+    pub(super) fn floppy_recording_progress(&self) -> FloppyRecordingProgress {
         match &self.recording {
             Recording::Live(observer) => observer.progress(),
             Recording::Prepared(progress) => (**progress).clone(),
@@ -192,7 +211,7 @@ impl FloppyController {
     }
 
     /// A full snapshot already contains the magnetic changes made before capture.
-    pub fn restore_floppy_recording_progress(&mut self, progress: FloppyRecordingProgress) {
+    pub(super) fn restore_floppy_recording_progress(&mut self, progress: FloppyRecordingProgress) {
         if let Some(observer) = self.recording.observer() {
             observer.restore(progress);
         }
@@ -220,31 +239,29 @@ impl FloppyController {
         }
     }
 
-    /// The live owner must collect these observations before stepping another CCK.
-    pub fn has_floppy_recordings(&self) -> bool {
-        matches!(&self.recording, Recording::Live(observer) if observer.closed_count != 0)
+    pub(super) fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
+        if let Some(observer) = self.recording.observer() {
+            observer.decode(&self.drives);
+            core::mem::take(&mut observer.detached)
+        } else {
+            Vec::new()
+        }
     }
 
-    pub fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
-        self.recording
-            .observer()
-            .map(|observer| {
-                let count = core::mem::take(&mut observer.closed_count);
-                observer.closed[..count]
-                    .iter()
-                    .map(ClosedRecording::decode)
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// Keep observations tied to the old medium before giving the host mutable access.
+    pub(super) fn detach_closed_recordings(&mut self) {
+        if let Some(observer) = self.recording.observer() {
+            observer.decode(&self.drives);
+        }
     }
 
-    pub fn finish_floppy_recording(&mut self, index: usize) {
+    pub(super) fn finish_floppy_recording(&mut self, index: usize) {
         if let (Some(observer), Some(drive)) = (self.recording.observer(), self.drives.get(index)) {
             observer.finish(index, drive);
         }
     }
 
-    pub fn finish_floppy_recordings(&mut self) {
+    pub(super) fn finish_floppy_recordings(&mut self) {
         if let Some(observer) = self.recording.observer() {
             for (index, drive) in self.drives.iter().enumerate() {
                 observer.finish(index, drive);
@@ -255,16 +272,66 @@ impl FloppyController {
 
 impl RecordingObserver {
     fn new() -> Self {
-        Self {
+        let mut observer = Self {
             active: core::array::from_fn(|_| OpenRecording::new()),
-            closed: core::array::from_fn(|_| ClosedRecording {
-                drive: 0,
-                clock_hz: 0,
-                open: OpenRecording::new(),
-                after: TrackSnapshot::new(),
-            }),
-            closed_count: 0,
+            closed: Vec::new(),
+            samples: Vec::new(),
+            detached: Vec::new(),
+        };
+        observer.reserve_interval(RESERVED_CCKS);
+        observer
+    }
+
+    // One previously open full turn per drive, then at most one new sample per
+    // drive per CCK. Even one-sample gates fit in one packed byte each. Every
+    // nonempty gate consumes a sample, including immediate reset/host closures.
+    pub(super) fn reserve_interval(&mut self, clocks: usize) {
+        self.closed.reserve(FLOPPY_DRIVE_COUNT * (clocks + 1));
+        self.samples
+            .reserve(FLOPPY_DRIVE_COUNT * (SAMPLE_BYTES + clocks));
+    }
+
+    fn decode(&mut self, drives: &[FloppyDrive; FLOPPY_DRIVE_COUNT]) {
+        if self.closed.is_empty() {
+            return;
         }
+        let start = self.detached.len();
+        let mut tracks = std::collections::BTreeMap::new();
+        let mut end = self.samples.len();
+        // Undo later writes on private copies to recover the surface at each closure.
+        for gate in self.closed.iter().rev() {
+            let drive = usize::from(gate.drive);
+            let surface = usize::from(gate.surface);
+            let length = gate.count.div_ceil(4) as usize;
+            let open = OpenRecording {
+                surface,
+                first_tick: gate.first_tick,
+                count: gate.count,
+                samples: &self.samples[end - length..end],
+            };
+            end -= length;
+            let track = tracks.entry((drive, surface)).or_insert_with(|| {
+                // A closure is enqueued only for a mounted track. Host edits
+                // detach this queue before they can replace or eject that track.
+                let mut track =
+                    drives[drive].tracks().as_deref().unwrap_or_default()[surface].clone();
+                let active = &self.active[drive];
+                if active.surface == surface {
+                    active.rewind(&mut track, gate.clock_hz);
+                }
+                track
+            });
+            let recording = ClosedRecording {
+                drive,
+                clock_hz: gate.clock_hz,
+                open,
+            };
+            self.detached.push(recording.decode(track));
+            recording.open.rewind(track, gate.clock_hz);
+        }
+        self.detached[start..].reverse();
+        self.closed.clear();
+        self.samples.clear();
     }
 
     fn progress(&self) -> FloppyRecordingProgress {
@@ -274,7 +341,9 @@ impl RecordingObserver {
     }
 
     fn restore(&mut self, progress: FloppyRecordingProgress) {
-        self.closed_count = 0;
+        self.detached.clear();
+        self.closed.clear();
+        self.samples.clear();
         for (open, saved) in self.active.iter_mut().zip(progress.active) {
             open.count = 0;
             if let Some(saved) = saved {
@@ -322,23 +391,38 @@ impl RecordingObserver {
         if open.count == 0 {
             return;
         }
-        if let Some(after) = drive
+        if drive
             .tracks()
             .as_ref()
-            .and_then(|tracks| tracks.get(open.surface))
+            .is_some_and(|tracks| open.surface < tracks.len())
         {
-            let Some(slot) = self.closed.get_mut(self.closed_count) else {
-                config::fatal_emulation_error(format_args!(
-                    "Completed floppy recordings must be collected before continuing execution"
-                ));
-            };
-            core::mem::swap(open, &mut slot.open);
-            slot.drive = index;
-            slot.clock_hz = drive.motion.clock_hz;
-            slot.after.capture(after);
-            self.closed_count += 1;
+            self.closed.push(ClosedGate {
+                drive: index as u8,
+                surface: open.surface as u8,
+                first_tick: open.first_tick,
+                count: open.count,
+                clock_hz: drive.motion.clock_hz,
+            });
+            self.samples
+                .extend_from_slice(&open.samples[..open.count.div_ceil(4) as usize]);
         }
         open.count = 0;
+    }
+}
+
+impl Clone for RecordingObserver {
+    fn clone(&self) -> Self {
+        // Vec::clone copies occupied entries but drops their spare reservation.
+        let mut closed = Vec::with_capacity(self.closed.capacity());
+        closed.extend_from_slice(&self.closed);
+        let mut samples = Vec::with_capacity(self.samples.capacity());
+        samples.extend_from_slice(&self.samples);
+        Self {
+            active: self.active.clone(),
+            closed,
+            samples,
+            detached: self.detached.clone(),
+        }
     }
 }
 
@@ -433,7 +517,7 @@ fn sectors_on_track(track: &Track, surface: u8, clock_hz: u32) -> Vec<SectorOnTr
     result
 }
 
-impl ClosedRecording {
+impl ClosedRecording<'_> {
     fn project_raw(&self, track: &Track, bits: u32) -> Option<RawTrackRecording> {
         let bytes = bits.div_ceil(8) as usize;
         let mut mask = vec![0; bytes];
@@ -484,7 +568,7 @@ impl ClosedRecording {
         })
     }
 
-    fn decode(&self) -> FloppyRecording {
+    fn decode(&self, after: &Track) -> FloppyRecording {
         let mut result = FloppyRecording {
             drive: self.drive,
             sectors: Vec::new(),
@@ -496,23 +580,18 @@ impl ClosedRecording {
         }) {
             return result;
         }
-        let after = self.after.to_track();
         if let Some(bits) = after.extended_bit_count() {
-            result.raw = self.project_raw(&after, bits);
+            result.raw = self.project_raw(after, bits);
             return result;
         }
         let mut before = after.clone();
-        for offset in 0..self.open.count {
-            let tick = (self.open.first_tick + offset) % nominal_turn_cck(self.clock_hz);
-            let (cell, phase) = cell_at_tick(tick, self.clock_hz);
-            before.record(cell, phase, self.open.sample(offset).0);
-        }
-        if before == after {
+        self.open.rewind(&mut before, self.clock_hz);
+        if &before == after {
             return result;
         }
         let surface = self.open.surface as u8;
         let previous = sectors_on_track(&before, surface, self.clock_hz);
-        let current = sectors_on_track(&after, surface, self.clock_hz);
+        let current = sectors_on_track(after, surface, self.clock_hz);
         let mut counts = [0; SECTORS_PER_TRACK];
         for sector in &current {
             counts[sector.number] += 1;

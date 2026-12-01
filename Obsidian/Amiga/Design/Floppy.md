@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-28
+updated: 2026-12-01
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -217,12 +217,17 @@ protected. Paula can finish disk DMA before the drive consumes the last write
 signal. The controller's optional recording observer captures the drive, surface and
 angular samples that the head writes, including erasures and repeated values.
 It closes an observation when the physical write ends or before the drive's
-medium or protection changes. Reset closes all open observations. An observing
-session reserves and reuses the sample and track storage for all drives from
-startup, including empty drives. A head change can close one recording and start
-another in the same CCK. A reset later in that CCK can close the new recording as
-well. The host collects finished observations in order before the next CCK and
-decodes them outside the emulated clock loop.
+medium or protection changes. Reset closes all open observations. The controller queues every closed gate in closure order. Each
+entry preserves the samples written and the magnetic surface at that closure,
+including when a later gate overwrites the same positions. A head change and
+a subsequent reset can each close a gate on every selected drive in one CCK.
+
+An observing session reserves reusable storage outside the emulated step,
+including space for gates already open when a portion of playback starts.
+The host collects and decodes completed gates after each bounded portion and
+at disk command boundaries. Collection leaves open gates active. The receiving
+session retains its reservation across loads. A session with observation
+disabled requires no queue.
 
 For a writable ordinary ADF, the host decodes the affected sectors from the
 circular track. It checks the track and sector numbers and both sector

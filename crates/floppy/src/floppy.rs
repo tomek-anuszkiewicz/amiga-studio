@@ -482,10 +482,13 @@ impl FloppyController {
         if !connected[0] {
             return Err("The internal DF0 drive must remain connected".into());
         }
-        for (index, connected) in connected.into_iter().enumerate() {
-            if !connected {
+        for (index, attached) in connected.iter().enumerate() {
+            if !attached {
                 self.finish_floppy_recording(index);
             }
+        }
+        self.detach_closed_recordings();
+        for (index, connected) in connected.into_iter().enumerate() {
             let drive = &mut self.drives[index];
             drive.connected = connected;
             if !connected {

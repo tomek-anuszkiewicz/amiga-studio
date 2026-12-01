@@ -300,6 +300,55 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
 }
 
 #[test]
+fn game_publishes_a_short_gate_before_the_next_field_and_disk_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("original.adf");
+    let other = directory.path().join("replacement.adf");
+    let mut original = extended_adf(&[(0, vec![0x5a; BYTES])]);
+    let replacement = extended_adf(&[(0, vec![0xaa; BYTES])]);
+    fs::write(&path, &original).unwrap();
+    fs::write(&other, &replacement).unwrap();
+
+    let session = ready_session([true, false, false, false], 0);
+    let index_cck = session.machine.cck;
+    let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::Developer);
+    execute(&mut owner, file_mount(0, "source", &path));
+    execute(&mut owner, read_only(0, false));
+    select(&mut owner, 0, 0);
+    let payload = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
+    execute(
+        &mut owner,
+        HostCommand::WriteMemory {
+            address: u32::from(BUFFER),
+            bytes: payload.to_vec(),
+            restart_instruction: false,
+        },
+    );
+    let origin = start_write(&mut owner, 0, 4, index_cck);
+    original[TABLE_END + BYTES / 2] ^= 0x81;
+    fs::write(&path, &original).unwrap();
+    let expected_track = expected_recording(&original[TABLE_END..], &payload, origin);
+    let mut expected = original.clone();
+    expected[TABLE_END..].copy_from_slice(&expected_track);
+    assert_ne!(expected, original);
+    execute(
+        &mut owner,
+        HostCommand::SwitchView(gui::ViewMode::ScreenOnly),
+    );
+    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    owner.publish(&video).unwrap();
+    let field = owner.status().field_number;
+    execute(&mut owner, HostCommand::Run);
+    owner.advance(1.0, || 0.0);
+    assert!(owner.status().running);
+    assert_eq!(owner.status().field_number, field);
+    assert_image(&fs::read(&path).unwrap(), &expected);
+    execute(&mut owner, file_mount(0, "replacement", &other));
+    assert_image(&fs::read(&path).unwrap(), &expected);
+    assert_image(&fs::read(&other).unwrap(), &replacement);
+}
+
+#[test]
 fn copies_extended_adf_surfaces_80_and_159_through_chip_ram() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.adf");
@@ -400,14 +449,21 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             .memory_bus()
             .write_custom_word(paula::REGISTER_DSKLEN, 0xc004, "DMA"));
         let mut origin = None;
+        session.control().run();
         for _ in 0..1_000 {
-            machine.step_cck();
-            if !machine.floppy.pins.write_enable_high {
-                origin.get_or_insert((machine.cck - index_cck) as usize % TURN_CCK);
+            // Drive the same short transfer through continuous and explicit Studio clocks.
+            if drive % 2 == 0 {
+                session.control().run_slice(1);
+            } else {
+                session.control().step_cck();
+            }
+            if !session.machine.floppy.pins.write_enable_high {
+                origin.get_or_insert((session.machine.cck - index_cck) as usize % TURN_CCK);
             } else if origin.is_some() {
                 break;
             }
         }
+        let machine = &session.machine;
         let origin = origin.expect("The write gate never opened");
         assert!(
             machine.floppy.pins.write_enable_high,
@@ -442,7 +498,8 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
                 );
             }
         }
-        let [recording]: [_; 1] = machine.floppy.take_floppy_recordings().try_into().unwrap();
+        let [recording]: [_; 1] = session.take_floppy_recordings().try_into().unwrap();
+        assert!(session.take_floppy_recordings().is_empty());
         assert_eq!(recording.drive, drive);
         let expected_track = expected_recording(&images[drive][TABLE_END..], &payload, origin);
         let mut expected = images[drive].clone();

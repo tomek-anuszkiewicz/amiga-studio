@@ -306,11 +306,13 @@ impl ManualProgress {
     }
 
     pub fn restore(&self, sources: &MediaSources) -> Result<Box<A500State>, SaveStateError> {
-        let floppy = restore_floppy(&self.state.floppy, sources)?;
-        Ok(Box::new(
-            self.state
-                .prepare_manual_load(floppy, self.recording.clone()),
-        ))
+        let mut floppy = restore_floppy(&self.state.floppy, sources)?;
+        floppy.restore_manual_recording_progress(self.recording.clone());
+        Ok(Box::new((*self.state).clone().map_storage(
+            |memory| memory,
+            |display| display,
+            |_| floppy,
+        )))
     }
 }
 

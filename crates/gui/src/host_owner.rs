@@ -418,7 +418,6 @@ impl MachineOwner {
     ) -> HostValue {
         self.machine.load_owned_state(*restore.state);
         self.sources = restore.sources;
-        self.execution.clear_floppy_recordings();
         self.reset_tracking(false);
         if self.view == ViewMode::Developer {
             self.studio_control().synchronize_inspection();
