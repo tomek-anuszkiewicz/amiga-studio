@@ -8,10 +8,31 @@ use crate::{
 };
 use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
 
-const SAMPLE_BYTES: usize =
-    nominal_turn_cck(VideoStandard::Ntsc.color_clock_hz()).div_ceil(4) as usize;
+const BITS_PER_SAMPLE: u32 = 2;
+const SAMPLES_PER_BYTE: u32 = u8::BITS / BITS_PER_SAMPLE;
+const BIT_BEFORE: u8 = 1;
+const BIT_AFTER: u8 = 2;
+
+const fn packed_bytes(count: u32) -> usize {
+    count.div_ceil(SAMPLES_PER_BYTE) as usize
+}
+
+fn sample_bits(offset: u32) -> (usize, u8, u8) {
+    let shift = (offset % SAMPLES_PER_BYTE) * BITS_PER_SAMPLE;
+    (
+        (offset / SAMPLES_PER_BYTE) as usize,
+        BIT_BEFORE << shift,
+        BIT_AFTER << shift,
+    )
+}
+
+const SAMPLE_BYTES: usize = packed_bytes(nominal_turn_cck(VideoStandard::Ntsc.color_clock_hz()));
 // Covers a playback portion, including startup alignment and its input budget.
 const RESERVED_CCKS: usize = 96_000;
+// Each drive can close one carried full turn, then one nonempty gate per
+// new sample. Even one-sample gates occupy a whole packed byte each.
+const GATE_CAPACITY: usize = FLOPPY_DRIVE_COUNT * (1 + RESERVED_CCKS);
+const PACKED_BYTE_CAPACITY: usize = FLOPPY_DRIVE_COUNT * (SAMPLE_BYTES + RESERVED_CCKS);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedSector {
@@ -68,25 +89,26 @@ impl OpenRecording {
             surface: self.surface,
             first_tick: self.first_tick,
             count: self.count,
-            samples: Box::from(&self.samples[..self.count.div_ceil(4) as usize]),
+            samples: Box::from(&self.samples[..packed_bytes(self.count)]),
         })
     }
 
     fn record(&mut self, offset: u32, before: bool, pulse: bool) {
-        let shift = (offset % 4) * 2;
-        let byte = (offset / 4) as usize;
+        let (byte, before_bit, after_bit) = sample_bits(offset);
+        let packed = &mut self.samples[byte];
         if offset == self.count {
             self.count += 1;
-            if shift == 0 {
-                self.samples[byte] = 0;
+            if before_bit == BIT_BEFORE {
+                *packed = 0;
             }
-            self.samples[byte] |= u8::from(before) << shift;
+            if before {
+                *packed |= before_bit;
+            }
         }
-        let bit = 2 << shift;
         if pulse {
-            self.samples[byte] |= bit;
+            *packed |= after_bit;
         } else {
-            self.samples[byte] &= !bit;
+            *packed &= !after_bit;
         }
     }
 
@@ -98,10 +120,14 @@ impl OpenRecording {
             let tick = (self.first_tick + offset) % lap;
             let (cell, phase) = cell_at_tick(tick, clock_hz);
             let source = track.transition(cell, phase, clock_hz);
-            let shift = (offset % 4) * 2;
-            let byte = &mut self.samples[(offset / 4) as usize];
-            *byte = (*byte & !(1 << shift)) | (u8::from(source) << shift);
-            track.record(cell, phase, (*byte & (2 << shift)) != 0);
+            let (byte, before_bit, after_bit) = sample_bits(offset);
+            let packed = &mut self.samples[byte];
+            if source {
+                *packed |= before_bit;
+            } else {
+                *packed &= !before_bit;
+            }
+            track.record(cell, phase, *packed & after_bit != 0);
         }
     }
 }
@@ -116,8 +142,9 @@ impl<Samples: AsRef<[u8]>> OpenRecording<Samples> {
     }
 
     fn sample(&self, offset: u32) -> (bool, bool) {
-        let pair = self.samples.as_ref()[(offset / 4) as usize] >> ((offset % 4) * 2);
-        (pair & 1 != 0, pair & 2 != 0)
+        let (byte, before_bit, after_bit) = sample_bits(offset);
+        let packed = self.samples.as_ref()[byte];
+        (packed & before_bit != 0, packed & after_bit != 0)
     }
 
     fn rewind(&self, track: &mut Track, clock_hz: u32) {
@@ -198,17 +225,12 @@ pub struct FloppyRecordingProgress {
 }
 
 impl FloppyController {
-    pub(super) fn enable_floppy_recording_observer(&mut self) {
-        if let Recording::Live(observer) = &mut self.recording {
-            // An adopted session can already have finished gates waiting for collection.
-            observer.reserve_interval(RESERVED_CCKS);
-        } else {
-            let mut observer = Box::new(RecordingObserver::new());
-            if let Recording::Prepared(progress) = core::mem::take(&mut self.recording) {
-                observer.restore(*progress);
-            }
-            self.recording = Recording::Live(observer);
+    pub(super) fn start_floppy_recording_observer(&mut self) {
+        let mut observer = Box::new(RecordingObserver::new());
+        if let Recording::Prepared(progress) = core::mem::take(&mut self.recording) {
+            observer.restore(*progress);
         }
+        self.recording = Recording::Live(observer);
     }
 
     /// Move the running session's reservation into its replacement after a load.
@@ -295,23 +317,12 @@ impl FloppyController {
 
 impl RecordingObserver {
     fn new() -> Self {
-        let mut observer = Self {
+        Self {
             active: core::array::from_fn(|_| OpenRecording::new()),
-            closed: Vec::new(),
-            samples: Vec::new(),
+            closed: Vec::with_capacity(GATE_CAPACITY),
+            samples: Vec::with_capacity(PACKED_BYTE_CAPACITY),
             detached: Vec::new(),
-        };
-        observer.reserve_interval(RESERVED_CCKS);
-        observer
-    }
-
-    // One previously open full turn per drive, then at most one new sample per
-    // drive per CCK. Even one-sample gates fit in one packed byte each. Every
-    // nonempty gate consumes a sample, including immediate reset/host closures.
-    pub(super) fn reserve_interval(&mut self, clocks: usize) {
-        self.closed.reserve(FLOPPY_DRIVE_COUNT * (clocks + 1));
-        self.samples
-            .reserve(FLOPPY_DRIVE_COUNT * (SAMPLE_BYTES + clocks));
+        }
     }
 
     fn decode(&mut self, drives: &[FloppyDrive; FLOPPY_DRIVE_COUNT]) {
@@ -325,7 +336,7 @@ impl RecordingObserver {
         for gate in self.closed.iter().rev() {
             let drive = usize::from(gate.drive);
             let surface = usize::from(gate.surface);
-            let length = gate.count.div_ceil(4) as usize;
+            let length = packed_bytes(gate.count);
             let open = OpenRecording {
                 surface,
                 first_tick: gate.first_tick,
@@ -419,6 +430,15 @@ impl RecordingObserver {
             .as_ref()
             .is_some_and(|tracks| open.surface < tracks.len())
         {
+            let bytes = packed_bytes(open.count);
+            if self.closed.len() >= GATE_CAPACITY
+                || bytes > PACKED_BYTE_CAPACITY - self.samples.len()
+            {
+                config::fatal_emulation_error(format_args!(
+                    "Floppy recording queue overflow on DF{index}: {} of {GATE_CAPACITY} gates, {} of {PACKED_BYTE_CAPACITY} sample bytes, next gate needs {bytes} bytes",
+                    self.closed.len(), self.samples.len(),
+                ));
+            }
             self.closed.push(ClosedGate {
                 drive: index as u8,
                 surface: open.surface as u8,
@@ -426,8 +446,7 @@ impl RecordingObserver {
                 count: open.count,
                 clock_hz: drive.motion.clock_hz,
             });
-            self.samples
-                .extend_from_slice(&open.samples[..open.count.div_ceil(4) as usize]);
+            self.samples.extend_from_slice(&open.samples[..bytes]);
         }
         open.count = 0;
     }
@@ -436,9 +455,9 @@ impl RecordingObserver {
 impl Clone for RecordingObserver {
     fn clone(&self) -> Self {
         // Vec::clone copies occupied entries but drops their spare reservation.
-        let mut closed = Vec::with_capacity(self.closed.capacity());
+        let mut closed = Vec::with_capacity(GATE_CAPACITY);
         closed.extend_from_slice(&self.closed);
-        let mut samples = Vec::with_capacity(self.samples.capacity());
+        let mut samples = Vec::with_capacity(PACKED_BYTE_CAPACITY);
         samples.extend_from_slice(&self.samples);
         Self {
             active: self.active.clone(),

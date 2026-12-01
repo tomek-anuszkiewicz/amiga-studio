@@ -3,7 +3,7 @@
 use crate::stepping::Debugger;
 use crate::temporal::{TemporalHistory, DEFAULT_TEMPORAL_CAPACITY, PAL_FRAME_CCK};
 use cpu::CpuState;
-use machine_loop::{execution::MAX_FRAME_SLICE_CCK, A500Machine};
+use machine_loop::A500Machine;
 
 pub const MEMORY_DIFF_BYTES: usize = 256;
 
@@ -122,24 +122,19 @@ impl StudioControl<'_> {
     pub fn step_instruction(&mut self) {
         self.jump_to_live_head();
         self.prepare_step();
-        'instruction: loop {
-            self.machine
-                .floppy
-                .reserve_recording_interval(MAX_FRAME_SLICE_CCK);
-            for _ in 0..MAX_FRAME_SLICE_CCK {
-                let previous = self.machine.cck;
-                let completed = self.machine.step_cck();
-                if self.machine.cck.wrapping_sub(previous) != 1 {
-                    self.invalidate_instruction_tracking();
-                    break 'instruction;
-                }
-                self.observe_cck(completed);
-                if completed
-                    || self.machine.cpu.state.is_halted()
-                    || self.machine.cpu.state.is_stopped()
-                {
-                    break 'instruction;
-                }
+        loop {
+            let previous = self.machine.cck;
+            let completed = self.machine.step_cck();
+            if self.machine.cck.wrapping_sub(previous) != 1 {
+                self.invalidate_instruction_tracking();
+                break;
+            }
+            self.observe_cck(completed);
+            if completed
+                || self.machine.cpu.state.is_halted()
+                || self.machine.cpu.state.is_stopped()
+            {
+                break;
             }
         }
     }
@@ -186,7 +181,6 @@ impl StudioControl<'_> {
     pub fn step_cck(&mut self) {
         self.jump_to_live_head();
         self.prepare_step();
-        self.machine.floppy.reserve_recording_interval(1);
         let previous = self.machine.cck;
         let completed = self.machine.step_cck();
         if self.machine.cck.wrapping_sub(previous) != 1 {
@@ -209,21 +203,6 @@ impl StudioControl<'_> {
 
     /// Run bounded Studio clocks, yielding at each completed video field.
     pub fn run_slice(&mut self, budget: usize) -> usize {
-        self.run_slice_with(budget, |machine, clocks| {
-            machine.floppy.reserve_recording_interval(clocks)
-        })
-    }
-
-    /// The playback owner collects completed recordings within the startup reservation.
-    pub fn run_playback_slice(&mut self, budget: usize) -> usize {
-        self.run_slice_with(budget, |_, _| {})
-    }
-
-    fn run_slice_with(
-        &mut self,
-        budget: usize,
-        mut prepare: impl FnMut(&mut A500Machine, usize),
-    ) -> usize {
         if !self.machine.running {
             return 0;
         }
@@ -244,59 +223,55 @@ impl StudioControl<'_> {
         } else {
             budget
         };
-        'slice: for start in (0..budget).step_by(MAX_FRAME_SLICE_CCK) {
-            let clocks = (budget - start).min(MAX_FRAME_SLICE_CCK);
-            prepare(self.machine, clocks);
-            for _ in 0..clocks {
-                // STOP waits for an interrupt while the rest of the machine advances.
-                let needs_debugger = (check_breakpoints && !self.machine.instruction_started)
-                    || (diagnostics && !self.studio.instruction_recorded);
-                if needs_debugger && !self.machine.cpu.state.is_stopped() {
-                    if check_breakpoints
-                        && !self.machine.instruction_started
-                        && self.studio.debugger.breakpoints.check_pc_with_state(
-                            self.machine.cpu.state.instruction_pc(),
-                            &self.machine.cpu.state,
-                        )
-                    {
-                        self.machine.stop();
-                        break 'slice;
-                    }
-                    if diagnostics && !self.studio.instruction_recorded {
-                        self.prepare_step();
-                    }
-                }
-                let line_finished = self.studio.step == Some(StepBoundary::Line)
-                    && self.machine.agnus.next_cck_rolls_line();
-                let previous = self.machine.cck;
-                let completed = self.machine.step_cck();
-                self.machine.instruction_started = !completed;
-                if completed {
-                    self.studio.instruction_recorded = false;
-                    retired += 1;
-                } else {
-                    if self.machine.cck.wrapping_sub(previous) != 1 {
-                        self.invalidate_instruction_tracking();
-                        if diagnostics {
-                            self.machine.stop();
-                        }
-                        break 'slice;
-                    }
-                    if self.machine.cpu.state.is_halted() {
-                        self.machine.stop();
-                        break 'slice;
-                    }
-                }
-                if line_finished {
+        for _ in 0..budget {
+            // STOP waits for an interrupt while the rest of the machine advances.
+            let needs_debugger = (check_breakpoints && !self.machine.instruction_started)
+                || (diagnostics && !self.studio.instruction_recorded);
+            if needs_debugger && !self.machine.cpu.state.is_stopped() {
+                if check_breakpoints
+                    && !self.machine.instruction_started
+                    && self.studio.debugger.breakpoints.check_pc_with_state(
+                        self.machine.cpu.state.instruction_pc(),
+                        &self.machine.cpu.state,
+                    )
+                {
                     self.machine.stop();
-                    break 'slice;
+                    break;
                 }
-                if self.machine.denise.frame_builder.frame_number != field {
-                    if pause_at_field {
+                if diagnostics && !self.studio.instruction_recorded {
+                    self.prepare_step();
+                }
+            }
+            let line_finished = self.studio.step == Some(StepBoundary::Line)
+                && self.machine.agnus.next_cck_rolls_line();
+            let previous = self.machine.cck;
+            let completed = self.machine.step_cck();
+            self.machine.instruction_started = !completed;
+            if completed {
+                self.studio.instruction_recorded = false;
+                retired += 1;
+            } else {
+                if self.machine.cck.wrapping_sub(previous) != 1 {
+                    self.invalidate_instruction_tracking();
+                    if diagnostics {
                         self.machine.stop();
                     }
-                    break 'slice;
+                    break;
                 }
+                if self.machine.cpu.state.is_halted() {
+                    self.machine.stop();
+                    break;
+                }
+            }
+            if line_finished {
+                self.machine.stop();
+                break;
+            }
+            if self.machine.denise.frame_builder.frame_number != field {
+                if pause_at_field {
+                    self.machine.stop();
+                }
+                break;
             }
         }
         self.machine.instructions = self.machine.instructions.saturating_add(retired as u64);

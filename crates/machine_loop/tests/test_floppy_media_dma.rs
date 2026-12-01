@@ -11,6 +11,44 @@ use fixture::*;
 use machine_loop::{A500Machine, A500State};
 
 #[test]
+fn repeated_headless_slices_stop_before_appending_a_gate_beyond_capacity() {
+    let mut machine = mounted(
+        VideoStandard::Pal,
+        0,
+        &vec![0; floppy::FORMATTED_DISK_BYTES],
+    );
+    machine.floppy.enable_floppy_recording_observer();
+    machine.run();
+    let initial = machine.floppy.recording_storage().unwrap();
+    // Alternate the captured SIDE wire with the write gate held active. Each
+    // slice after the first closes one nonempty gate on the physical drive.
+    let clock = |machine: &mut A500Machine, n: usize| {
+        machine.floppy.capture_inputs(floppy::FloppyInputs {
+            control: if n % 2 == 0 { 0x77 } else { 0x73 },
+            write_enable_high: false,
+            write_data_high: true,
+        });
+        machine.run_slice(1);
+    };
+    for n in 0..=initial.gate_capacity {
+        clock(&mut machine, n);
+    }
+    let full = machine.floppy.recording_storage().unwrap();
+    assert_eq!(full.gates, initial.gate_capacity);
+    assert_eq!(full.sample_bytes, full.gates);
+    assert!(full.sample_bytes < full.sample_capacity);
+    let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        clock(&mut machine, initial.gate_capacity + 1);
+    }));
+    let error = error.expect_err("the next headless slice must report recording queue overflow");
+    assert!(error
+        .downcast_ref::<String>()
+        .unwrap()
+        .contains("Floppy recording queue overflow"));
+    assert_eq!(machine.floppy.recording_storage(), Some(full));
+}
+
+#[test]
 fn final_header_word_depends_on_pending_disk_words() {
     let ready = mounted(
         VideoStandard::Pal,
@@ -90,7 +128,9 @@ fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labele
     assert!(m.paula.dma_active && !m.floppy.pins.write_enable_high);
     let mut resumed = A500Machine::new(config::A500Config::default());
     resumed.floppy.enable_floppy_recording_observer();
+    let receiving_storage = resumed.floppy.recording_storage().unwrap();
     resumed.load_owned_state(m.save_state());
+    assert_eq!(resumed.floppy.recording_storage(), Some(receiving_storage));
     resumed
         .floppy
         .restore_floppy_recording_progress(m.floppy.floppy_recording_progress());
@@ -102,6 +142,7 @@ fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labele
     // The receiving observer already has a completed write waiting for collection.
     let mut stale = resumed.clone();
     stale.load_state(&after_write);
+    assert_eq!(stale.floppy.recording_storage(), Some(receiving_storage));
     assert!(stale.floppy.take_floppy_recordings().is_empty());
     let expected = [floppy::RecordedSector {
         track: 0,

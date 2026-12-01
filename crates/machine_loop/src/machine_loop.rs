@@ -262,8 +262,6 @@ impl A500Machine {
     }
 
     /// Advances the entire machine by exactly 1 Color Clock (~280 ns).
-    /// Direct clock drivers retaining floppy observations across multiple portions
-    /// reserve their next interval before stepping. Continuous playback uses its startup reservation.
     /// Returns `true` if the M68000 CPU completed an instruction on this Color Clock.
     pub fn step_cck(&mut self) -> bool {
         // Retain the previous capture before subsystem routing samples the source again.
@@ -289,27 +287,17 @@ impl A500Machine {
 
     /// Advances the machine by a given number of Color Clocks
     pub fn step_cycles(&mut self, cck_count: u64) {
-        let mut remaining = cck_count;
-        while remaining != 0 {
-            let clocks = remaining.min(execution::MAX_FRAME_SLICE_CCK as u64) as usize;
-            self.floppy.reserve_recording_interval(clocks);
-            for _ in 0..clocks {
-                self.step_cck();
-            }
-            remaining -= clocks as u64;
+        for _ in 0..cck_count {
+            self.step_cck();
         }
     }
 
     /// The guest can delay a beam transition or a CPU bus grant indefinitely.
     fn step_until(&mut self, done: impl Fn(&Self, bool) -> bool) {
         loop {
-            self.floppy
-                .reserve_recording_interval(execution::MAX_FRAME_SLICE_CCK);
-            for _ in 0..execution::MAX_FRAME_SLICE_CCK {
-                let retired = self.step_cck();
-                if done(self, retired) {
-                    return;
-                }
+            let retired = self.step_cck();
+            if done(self, retired) {
+                return;
             }
         }
     }

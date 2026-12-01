@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-01
+updated: 2026-12-02
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -221,16 +221,23 @@ entry preserves the samples written and the magnetic surface at that closure,
 including when a later gate overwrites the same positions. A head change and
 a subsequent reset can each close a gate on every selected drive in one CCK.
 
-An observing session reserves storage at startup for 96,000 CCKs between
-collections. A drive can carry one open full turn into the interval, add at
-most one angular sample per CCK and close a one-sample gate in one byte.
-The reservation covers the packed full turn and one more byte per clock per
-drive, plus one gate descriptor per clock and one for the open turn.
-Continuous playback collects within this allowance. Explicit and headless
-execution reserve capacity before each bounded portion, accounting for both
-occupied queues. Collection leaves open gates active. The receiving session
-retains its reservation across loads. Disabling observation leaves the queue
-unallocated.
+An observing session allocates fixed space for completed gates at startup.
+The host can run for 96,000 CCKs between collections, enough for a full
+PAL or NTSC field including playback's initial alignment. Each drive can
+carry one open turn into that interval and add at most one sample per CCK.
+Each new nonempty gate needs a descriptor and at least one sample. Four
+samples fit in a byte, but even a one-sample gate occupies a whole byte.
+The buffers therefore hold one descriptor and one packed full turn per
+drive, plus one descriptor and one byte per drive per clock in the interval.
+
+Collection returns closed gates in order, clears both buffers for reuse
+and leaves open gates active. When playback adopts an observing session, it
+decodes already completed gates before running the first frame. Those results
+remain first in collection order and the full buffer capacity is available
+for new gates. Longer runs can continue while space remains.
+If the next gate cannot fit, the observer panics before appending either its
+descriptor or its samples. The receiving session reuses its buffers across
+loads. A session with observation disabled allocates neither buffer.
 
 For a writable ordinary ADF, the host decodes the affected sectors from the
 circular track. It checks the track and sector numbers and both sector

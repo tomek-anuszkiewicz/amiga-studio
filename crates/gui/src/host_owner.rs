@@ -684,7 +684,7 @@ impl MachineOwner {
                     let studio = self.studio.get_or_insert_with(Box::default);
                     self.playback
                         .advance(now, &mut self.machine, elapsed, |machine, budget| {
-                            studio.control(machine).run_playback_slice(budget)
+                            studio.control(machine).run_slice(budget)
                         })
                 }
             };

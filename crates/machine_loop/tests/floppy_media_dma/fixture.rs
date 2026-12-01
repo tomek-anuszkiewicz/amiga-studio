@@ -2,7 +2,7 @@ use super::common::{self, MachineHarness};
 use config::{custom_reg, A500Preset, VideoStandard};
 use machine_loop::{floppy, A500Machine};
 
-pub(super) fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Machine {
+pub fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Machine {
     let mut harness = MachineHarness::new_with_preset(A500Preset::Standard1Mb);
     if standard == VideoStandard::Ntsc {
         harness.machine = A500Machine::new(config::A500Config::standard_1mb(standard));
@@ -24,14 +24,14 @@ pub(super) fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Mach
 }
 
 // Move the drive while keeping the motherboard and its pending capture parked.
-pub(super) fn advance_drive_clock(m: &mut A500Machine, ticks: u32) {
+pub fn advance_drive_clock(m: &mut A500Machine, ticks: u32) {
     for tick in 1..=ticks {
         m.floppy.step_at(m.cck.wrapping_add(u64::from(tick)));
     }
     m.floppy.rebase_cck(m.cck);
 }
 
-pub(super) fn align_to_index(m: &mut A500Machine, standard: VideoStandard) {
+pub fn align_to_index(m: &mut A500Machine, standard: VideoStandard) {
     let mut ticks = 0u32;
     loop {
         let released = m.floppy.pins.index_high;
@@ -45,7 +45,7 @@ pub(super) fn align_to_index(m: &mut A500Machine, standard: VideoStandard) {
     m.floppy.rebase_cck(m.cck);
 }
 
-pub(super) fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
+pub fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
     assert!(m
         .memory_bus()
         .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, address, "DMA"));
@@ -63,7 +63,7 @@ pub(super) fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u1
     assert_ne!(m.paula.peek_dskbytr() & 0x4000, 0);
 }
 
-pub(super) fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
+pub fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
     let mut machine = mounted(standard, side, &vec![0; floppy::FORMATTED_DISK_BYTES]);
     // Keep an earlier word queued at the end of the header and wrap reads.
     machine.agnus.hpos = 120;
@@ -71,7 +71,7 @@ pub(super) fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Mach
     machine
 }
 
-pub(super) fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
+pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
     let mut transfers = Vec::new();
     let mut pointer = machine.agnus.dskpt;
     for _ in 0..800_000 {
@@ -92,7 +92,7 @@ pub(super) fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
 }
 
 // Give the sector a nonzero label and independently repair its header checksum.
-pub(super) fn labeled_sector(number: u8, data: &[u8; 512]) -> Vec<u8> {
+pub fn labeled_sector(number: u8, data: &[u8; 512]) -> Vec<u8> {
     let mut raw = floppy::encode_amiga_sector(0, number, data);
     raw[19] ^= 1;
     raw[55] ^= 1;
@@ -105,7 +105,7 @@ pub(super) fn labeled_sector(number: u8, data: &[u8; 512]) -> Vec<u8> {
     raw
 }
 
-pub(super) fn write_sector(m: &mut A500Machine, raw: &[u8]) {
+pub fn write_sector(m: &mut A500Machine, raw: &[u8]) {
     for (i, bytes) in raw.chunks_exact(2).enumerate() {
         m.physical_memory.write_chip_word_debug(
             0x2000 + 2 * i as u32,
@@ -115,7 +115,7 @@ pub(super) fn write_sector(m: &mut A500Machine, raw: &[u8]) {
     start_dma(m, 0x2000, 0xc000 | (raw.len() as u16 / 2), 0x4489);
 }
 
-pub(super) fn finish_sector(m: &mut A500Machine) {
+pub fn finish_sector(m: &mut A500Machine) {
     complete(m);
     assert!(
         !m.floppy.pins.write_enable_high,

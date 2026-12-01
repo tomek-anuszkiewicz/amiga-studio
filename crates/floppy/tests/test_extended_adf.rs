@@ -488,17 +488,10 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
     }
 }
 
-#[test]
-fn delayed_collection_reserves_for_occupied_queues_before_full_turn_gates_close() {
-    const BITS: u32 = 128;
-    let standard = VideoStandard::Pal;
-    let lap = standard.color_clock_hz() / 5;
+fn four_recording_drives(standard: VideoStandard, files: &[Vec<u8>; 4]) -> ScheduledFloppy {
     let mut drives = ScheduledFloppy::new(standard);
-    drives.set_connections([true; 4]).unwrap();
+    assert!(drives.set_connections([true; 4]).is_ok());
     drives.enable_floppy_recording_observer();
-    let initial = drives.recording_storage().unwrap();
-    let mut files: [_; 4] =
-        std::array::from_fn(|index| image(&[(1, BITS, vec![0x11 << index; 16])]));
     for (index, file) in files.iter().enumerate() {
         assert!(drives.drive_mut(index).insert_disk(file));
     }
@@ -509,75 +502,129 @@ fn delayed_collection_reserves_for_occupied_queues_before_full_turn_gates_close(
         drives.step_cck();
     }
     next_index(&mut drives, standard);
-    let mut tick = 0;
-    for turn in 0..2 {
-        capture(&mut drives, |pins| pins.write_enable_high = false);
-        for start in (0..lap).step_by(12_000) {
-            let portion = (lap - start).min(12_000);
-            drives.reserve_recording_interval(portion as usize);
-            for _ in 0..portion {
-                tick += 1;
-                capture(&mut drives, |pins| {
-                    pins.write_data_high = !(turn == 1 && tick % lap == 0)
-                });
-                drives.step_cck();
-            }
-        }
-        // Repeated single-clock reservations must account for the occupied queue.
-        drives.reserve_recording_interval(1);
-        let before = drives.recording_storage().unwrap();
+    drives
+}
+
+#[test]
+fn four_carried_turns_and_a_full_playback_interval_fit_and_keep_their_contents_on_adoption() {
+    const BITS: u32 = 128;
+    const INTERVAL_CCKS: u32 = 96_000;
+    let standard = VideoStandard::Ntsc;
+    let lap = standard.color_clock_hz() / 5;
+    let mut files: [_; 4] =
+        std::array::from_fn(|index| image(&[(1, BITS, vec![0x11 << index; 16])]));
+    let mut drives = four_recording_drives(standard, &files);
+    let initial = drives.recording_storage().unwrap();
+    assert_eq!(initial.gate_capacity, 4 * (1 + INTERVAL_CCKS as usize));
+    assert_eq!(
+        initial.sample_capacity,
+        4 * (lap.div_ceil(4) + INTERVAL_CCKS) as usize
+    );
+
+    capture(&mut drives, |pins| pins.write_enable_high = false);
+    for _ in 0..lap {
+        drives.step_cck();
+    }
+    assert!(drives.take_floppy_recordings().is_empty());
+    // The full turns were still open at collection. Close them on the first
+    // clock of the new interval and record a pulse at the next bit boundary.
+    capture(&mut drives, |pins| pins.write_enable_high = true);
+    drives.step_cck();
+    let pulse_tick = lap.div_ceil(BITS);
+    for tick in 2..INTERVAL_CCKS {
         capture(&mut drives, |pins| {
-            pins.write_enable_high = true;
-            pins.write_data_high = true;
+            pins.write_enable_high = false;
+            pins.write_data_high = tick != pulse_tick;
         });
         drives.step_cck();
-        tick += 1;
-        let closed = drives.recording_storage().unwrap();
-        assert_eq!(closed.gates, 4 * (turn + 1));
-        assert_eq!(
-            closed.sample_bytes,
-            4 * lap.div_ceil(4) as usize * (turn + 1)
-        );
-        assert_eq!(before.gate_capacity, closed.gate_capacity);
-        assert_eq!(before.sample_capacity, closed.sample_capacity);
-        drives.reserve_recording_interval(1);
-        if turn == 1 {
-            assert!(closed.sample_bytes > initial.sample_capacity);
-            assert!(before.sample_capacity > initial.sample_capacity);
-        }
     }
-    // A playback owner can adopt this observing session before its first collection.
-    // Re-enabling observation must preserve queued gates and restore startup headroom.
-    let occupied = drives.recording_storage().unwrap();
-    drives.enable_floppy_recording_observer();
-    let peak = drives.recording_storage().unwrap();
+    capture(&mut drives, |pins| pins.write_enable_high = true);
+    drives.step_cck();
+    let closed = drives.recording_storage().unwrap();
+    assert_eq!(closed.gates, 8);
     assert_eq!(
-        (peak.gates, peak.sample_bytes),
-        (occupied.gates, occupied.sample_bytes)
+        closed.sample_bytes,
+        4 * (lap.div_ceil(4) + (INTERVAL_CCKS - 2).div_ceil(4)) as usize
     );
-    assert!(peak.gate_capacity - peak.gates >= 4 * (96_000 + 1));
-    assert!(peak.sample_capacity - peak.sample_bytes >= 4 * (96_000 + lap.div_ceil(4) as usize));
-    // Read the new transition on its first return to INDEX before collecting.
+    assert_eq!(
+        (closed.gate_capacity, closed.sample_capacity),
+        (initial.gate_capacity, initial.sample_capacity)
+    );
+    assert_eq!(drives.clone().recording_storage(), Some(closed));
+
+    // The written transition is readable before either gate is collected.
     next_index(&mut drives, standard);
+    for _ in 0..pulse_tick {
+        drives.step_cck();
+    }
     assert!(!drives.pins.read_data_high);
+
+    drives.enable_floppy_recording_observer();
+    assert_eq!(drives.recording_storage(), Some(initial));
+    // Erase that pulse on the next turn. Its result must follow the eight
+    // gates that were already complete when the playback owner adopted them.
+    next_index(&mut drives, standard);
+    capture(&mut drives, |pins| {
+        pins.write_enable_high = false;
+        pins.write_data_high = true;
+    });
+    for _ in 0..pulse_tick {
+        drives.step_cck();
+    }
+    capture(&mut drives, |pins| pins.write_enable_high = true);
+    drives.step_cck();
+    let reused = drives.recording_storage().unwrap();
+    assert_eq!(reused.gates, 4);
+    assert_eq!(reused.sample_bytes, 4 * pulse_tick.div_ceil(4) as usize);
+    assert_eq!(
+        (reused.gate_capacity, reused.sample_capacity),
+        (initial.gate_capacity, initial.sample_capacity)
+    );
     let recordings = drives.take_floppy_recordings();
-    assert_eq!(recordings.len(), 8);
+    assert_eq!(recordings.len(), 12);
     for (entry, recording) in recordings.iter().enumerate() {
         assert_eq!(recording.drive, entry % 4);
         recording.apply_to(&mut files[entry % 4]).unwrap();
         let mut expected = vec![0; 16];
-        if entry >= 4 {
-            expected[15] = 1;
+        if (4..8).contains(&entry) {
+            expected[0] = 0x80;
         }
         assert_eq!(files[entry % 4], image(&[(1, BITS, expected)]));
     }
     assert!(drives.take_floppy_recordings().is_empty());
-    let empty = drives.recording_storage().unwrap();
-    assert_eq!((empty.gates, empty.sample_bytes), (0, 0));
-    assert_eq!(
-        (empty.gate_capacity, empty.sample_capacity),
-        (peak.gate_capacity, peak.sample_capacity)
-    );
+    assert_eq!(drives.recording_storage(), Some(initial));
+}
+
+#[test]
+fn a_full_turn_that_exceeds_the_packed_byte_limit_leaves_both_queues_intact() {
+    let standard = VideoStandard::Ntsc;
+    let lap = standard.color_clock_hz() / 5;
+    let files = std::array::from_fn(|_| image(&[(1, 128, vec![0; 16])]));
+    let mut drives = four_recording_drives(standard, &files);
+    capture(&mut drives, |pins| pins.write_enable_high = false);
+    for _ in 0..lap {
+        drives.step_cck();
+    }
+    drives.finish_floppy_recordings();
+    for _ in 0..lap {
+        drives.step_cck();
+    }
+    drives.finish_floppy_recording(0);
+    drives.finish_floppy_recording(1);
+    let before = drives.recording_storage().unwrap();
+    assert_eq!(before.gates, 6);
+    let packed_turn = lap.div_ceil(4) as usize;
+    assert_eq!(before.sample_bytes, 6 * packed_turn);
+    assert!(before.sample_capacity - before.sample_bytes < packed_turn);
+    let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drives.finish_floppy_recording(2);
+    }))
+    .expect_err("the packed samples of another turn must exceed the limit");
+    assert!(error
+        .downcast_ref::<String>()
+        .unwrap()
+        .contains("Floppy recording queue overflow on DF2"));
+    assert_eq!(drives.recording_storage(), Some(before));
 }
 
 #[test]

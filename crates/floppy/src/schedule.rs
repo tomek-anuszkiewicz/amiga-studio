@@ -270,7 +270,13 @@ impl ScheduledFloppy {
     }
 
     pub fn enable_floppy_recording_observer(&mut self) {
-        self.controller.enable_floppy_recording_observer();
+        match self.recording_storage() {
+            None => self.controller.start_floppy_recording_observer(),
+            // An adopted session can already hold completed gates. Keep their
+            // results in order and give the new owner a full collection interval.
+            Some(storage) if storage.gates != 0 => self.controller.detach_closed_recordings(),
+            Some(_) => {}
+        }
     }
 
     pub fn take_floppy_recordings(&mut self) -> Vec<crate::FloppyRecording> {
@@ -329,14 +335,6 @@ impl ScheduledFloppy {
         match &self.controller.recording {
             crate::Recording::Live(observer) => Some(observer.storage()),
             _ => None,
-        }
-    }
-
-    /// Reserve closure data off-clock when a headless client runs several portions
-    /// between collections or requests a longer interval than ordinary playback.
-    pub fn reserve_recording_interval(&mut self, clocks: usize) {
-        if let Some(observer) = self.controller.recording.observer() {
-            observer.reserve_interval(clocks);
         }
     }
 
@@ -453,8 +451,6 @@ impl ScheduledFloppy {
     }
 
     /// Clock both phases when the connector runs independently of the motherboard.
-    /// A caller retaining observations beyond the startup reservation must call
-    /// `reserve_recording_interval` off-clock before its next portion.
     pub fn step_cck(&mut self) {
         self.sample_input_pins();
         self.step_at(self.cck.wrapping_add(1))
