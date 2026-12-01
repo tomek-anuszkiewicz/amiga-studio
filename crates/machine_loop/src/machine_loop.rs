@@ -32,6 +32,10 @@ pub struct A500Machine {
     pub keyboard_reset_asserted: bool,
     /// Observation baseline for cold, warm and guest resets; no wall-clock state.
     pub disk_activity_generation: u64,
+    pub running: bool,
+    pub pause_at_field: bool,
+    pub instruction_started: bool,
+    pub instructions: u64,
     pub config: A500Config,
     pub cpu: Cpu,
     pub physical_memory: PhysicalMemory,
@@ -111,6 +115,10 @@ impl A500Machine {
         let mut machine = Self {
             keyboard_reset_asserted: false,
             disk_activity_generation: 0,
+            running: false,
+            pause_at_field: false,
+            instruction_started: false,
+            instructions: 0,
             config,
             cpu,
             physical_memory,
@@ -192,7 +200,6 @@ impl A500Machine {
     /// dispatching matured actions and arbitrating interrupts.
     pub fn step_subsystems_cck(&mut self) {
         self.advance_subsystems_cck();
-        self.route_disk_control_activity();
     }
 
     fn advance_subsystems_cck(&mut self) {
@@ -256,7 +263,7 @@ impl A500Machine {
 
     /// Advances the entire machine by exactly 1 Color Clock (~280 ns).
     /// Direct clock drivers retaining floppy observations across multiple portions
-    /// reserve their next interval before stepping. Playback does this at slice entry.
+    /// reserve their next interval before stepping. Continuous playback uses its startup reservation.
     /// Returns `true` if the M68000 CPU completed an instruction on this Color Clock.
     pub fn step_cck(&mut self) -> bool {
         // Retain the previous capture before subsystem routing samples the source again.
@@ -276,22 +283,8 @@ impl A500Machine {
 
         let (cpu, mut bus) = self.cpu_and_bus();
         let completed = cpu.step_cck(&mut bus);
-        self.route_disk_control_activity();
         self.deliver_cpu_reset_pin(reset_was_asserted);
         completed
-    }
-
-    /// Route CIA-B's last output change after this CCK's disk transfers.
-    fn route_disk_control_activity(&mut self) {
-        if let Some(activity) = self
-            .cia_b
-            .poll_prb_output()
-            .and_then(|levels| self.floppy.observe_disk_controls(levels))
-        {
-            self.paula
-                .disk_activity
-                .apply_controls(activity.events, activity.recipients);
-        }
     }
 
     /// Advances the machine by a given number of Color Clocks

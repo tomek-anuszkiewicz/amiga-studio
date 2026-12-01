@@ -13,29 +13,29 @@ impl MachineOwner {
     pub(super) fn studio_control(&mut self) -> StudioControl<'_> {
         self.studio
             .get_or_insert_with(Box::default)
-            .control(&mut self.machine, &mut self.execution)
+            .control(&mut self.machine)
     }
 
     pub(super) fn run(&mut self) {
-        if !self.execution.running {
+        if !self.machine.running {
             self.machine.discard_audio_samples();
             if self.view == ViewMode::Developer {
                 self.studio_control().run();
             } else {
-                self.execution.run();
+                self.machine.run();
             }
         }
     }
 
     pub(super) fn pause(&mut self) {
         self.release_gameplay();
-        let running = self.execution.running;
+        let running = self.machine.running;
         if self.view == ViewMode::Developer {
             self.studio_control().request_pause();
         } else {
-            self.execution.request_pause(&self.machine);
+            self.machine.request_pause();
         }
-        if running && !self.execution.running {
+        if running && !self.machine.running {
             self.pending_image = true;
             self.present_image = true;
         }
@@ -48,13 +48,13 @@ impl MachineOwner {
         if self.view == view {
             return Ok(());
         }
-        if self.execution.running {
+        if self.machine.running {
             self.pause();
         } else {
             self.release_gameplay();
         }
         self.pending_view = Some(view);
-        if !self.execution.running {
+        if !self.machine.running {
             self.complete_view_switch();
         }
         Ok(())
@@ -72,9 +72,7 @@ impl MachineOwner {
             }
             ViewMode::ScreenOnly => {
                 if let Some(studio) = &mut self.studio {
-                    studio
-                        .control(&mut self.machine, &mut self.execution)
-                        .detach();
+                    studio.control(&mut self.machine).detach();
                 }
             }
         }

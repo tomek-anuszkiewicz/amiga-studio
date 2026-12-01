@@ -42,9 +42,6 @@ fn read_requests_use_the_last_available_disk_slots() {
 fn read_fifo_resynchronizes_and_counts_incoming_words_before_ram_service() {
     for (control, clocks) in [(0x0500, 7), (0x0400, 14)] {
         let mut paula = arm(0x8004, control);
-        paula
-            .disk_activity
-            .set_recipients([true, false, true, false]);
         send_bits(&mut paula, 0x1234, 16, clocks);
         assert_eq!(paula.disk.buffered_words(), 0);
         assert_eq!(paula.disk_dma_word(), None);
@@ -58,26 +55,22 @@ fn read_fifo_resynchronizes_and_counts_incoming_words_before_ram_service() {
         assert_eq!(paula.disk.buffered_words(), 2);
         assert_eq!(paula.interrupts.intreq & 0x1000, 0x1000);
         assert_read_count(&paula, 2);
-        assert_eq!(paula.disk_activity.sequences, [0; 4]);
-        check_read_transfer(&mut paula, 0x5a42, 2, 1);
+        check_read_transfer(&mut paula, 0x5a42, 2);
         send_bits(&mut paula, 0xa55a, 16, clocks);
         send_bits(&mut paula, 0xffff, 16, clocks);
         assert_eq!(paula.disk.buffered_words(), 3);
         assert_read_count(&paula, 0);
-        assert_eq!(paula.disk_activity.sequences, [1, 0, 1, 0]);
         assert_eq!(paula.peek_dskbytr(), 0xc0ff);
         assert_eq!(paula.read_dskbytr(), 0xc0ff);
         assert_eq!(paula.peek_dskbytr(), 0x40ff);
         assert_eq!(paula.read_dskbytr(), 0x40ff);
-        assert_eq!(paula.disk_activity.sequences, [2, 0, 2, 0]);
         paula.strobe_sync(0x03c);
         assert_eq!(paula.sync.dmal_frame & 0xff, 0xa8);
-        for (word, events) in [(0x4489, 3), (0xa55a, 4), (0xffff, 5)] {
-            check_read_transfer(&mut paula, word, 0, events);
+        for word in [0x4489, 0xa55a, 0xffff] {
+            check_read_transfer(&mut paula, word, 0);
         }
         assert_eq!(paula.disk_dma_word(), None);
         assert_eq!(paula.take_disk_dma_word(), None);
-        assert_eq!(paula.disk_activity.sequences, [5, 0, 5, 0]);
         assert!(!paula.dma_active);
         paula.step_cck();
         assert_eq!(paula.interrupts.intreq & 2, 2);
@@ -92,18 +85,15 @@ fn assert_read_count(paula: &Paula, input_words: usize) {
     );
 }
 
-fn check_read_transfer(paula: &mut Paula, word: u16, remaining: usize, events: u64) {
+fn check_read_transfer(paula: &mut Paula, word: u16, remaining: usize) {
     let before = (paula.disk.buffered_words(), paula.dsklen, paula.dskdat);
-    let activity = paula.disk_activity.sequences;
     assert_eq!(paula.disk_dma_word(), Some(word));
     assert_eq!(paula.disk_dma_word(), Some(word));
     assert_eq!(
         (paula.disk.buffered_words(), paula.dsklen, paula.dskdat),
         before
     );
-    assert_eq!(paula.disk_activity.sequences, activity);
     assert_eq!(paula.take_disk_dma_word(), Some(word));
-    assert_eq!(paula.disk_activity.sequences, [events, 0, events, 0]);
     assert_read_count(paula, remaining);
 }
 
@@ -111,9 +101,6 @@ fn check_read_transfer(paula: &mut Paula, word: u16, remaining: usize, events: u
 fn empty_fifo_omits_the_final_word_and_completes_at_assembly() {
     for length in [1, 4] {
         let mut paula = arm(0x8000 | length, 0x0500);
-        paula
-            .disk_activity
-            .set_recipients([true, false, false, false]);
         send_bits(&mut paula, 0x4489, 16, 7);
         for word in [0x9357, 0x2468, 0x5aa5]
             .into_iter()
@@ -137,10 +124,6 @@ fn empty_fifo_omits_the_final_word_and_completes_at_assembly() {
         assert_eq!(paula.disk_dma_word(), None);
         assert_eq!(paula.take_disk_dma_word(), None);
         assert_eq!(paula.disk.buffered_words(), 0);
-        assert_eq!(
-            paula.disk_activity.sequences,
-            [u64::from(length - 1), 0, 0, 0]
-        );
         assert_eq!(paula.intreqr() & 2, 0);
     }
 }
@@ -375,9 +358,6 @@ fn quiet_samples_match_a_nonzero_sync_word_mid_byte_after_clone() {
 fn write_fifo_drains_msb_first_after_dma_count_reaches_zero() {
     for (control, clocks) in [(0x0100, 7), (0, 14)] {
         let mut paula = arm(0xc003, control);
-        paula
-            .disk_activity
-            .set_recipients([false, true, false, false]);
         let words = [0xa55a, 0x8001, 0xffff];
         // All three queued register commits enter the FIFO on the next CCK.
         for word in words {
@@ -385,7 +365,6 @@ fn write_fifo_drains_msb_first_after_dma_count_reaches_zero() {
         }
         paula.step_cck();
         assert_eq!(paula.disk.buffered_words(), 3);
-        assert_eq!(paula.disk_activity.sequences, [0; 4]);
         assert_eq!(paula.dsklen & 0x3fff, 0);
         assert!(!paula.dma_active);
         assert_eq!(paula.interrupts.intreq & 2, 2);
@@ -403,7 +382,6 @@ fn write_fifo_drains_msb_first_after_dma_count_reaches_zero() {
         paula.step_cck();
         assert!(!paula.pins.disk_write_enable);
         assert_eq!(paula.disk.buffered_words(), 0);
-        assert_eq!(paula.disk_activity.sequences, [0, 3, 0, 0]);
     }
 }
 

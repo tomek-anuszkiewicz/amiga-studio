@@ -148,20 +148,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else if scenario == "drive_activity" {
         const IDLE_GUEST_CODE: [u8; 4] = [0x4e, 0x71, 0x60, 0xfc];
         const RELEASED_CONTROLS: u8 = u8::MAX;
-        const MOTOR_READY_CONTROLS: u8 = 0x7f;
-        const RUNNING_DF0_CONTROLS: u8 = 0x77;
-        const CIA_CAPTURE_CCKS: u64 = 5;
-        const SUSTAINED_DRIVE_CCKS: u64 = 2000;
+        const DF0_STEP_LOW: u8 = 0xf4;
+        const DF0_STEP_RELEASED: u8 = 0xf5;
+        const CIA_CAPTURE_CCKS: u64 = 10;
         let mut session = Box::new(debugger::DebuggerSession::new());
         session.load_binary(debugger::DEFAULT_TARGET_ADDRESS, &IDLE_GUEST_CODE, true)?;
         // Commit generic CIA registers, then deliver the connector normally.
         session.machine.cia_b.set_prb(RELEASED_CONTROLS);
         session.machine.cia_b.set_ddrb(RELEASED_CONTROLS);
         session.machine.step_cycles(CIA_CAPTURE_CCKS);
-        session.machine.cia_b.set_prb(MOTOR_READY_CONTROLS);
+        session.machine.cia_b.set_prb(DF0_STEP_LOW);
         session.machine.step_cycles(CIA_CAPTURE_CCKS);
-        session.machine.cia_b.set_prb(RUNNING_DF0_CONTROLS);
-        session.machine.step_cycles(SUSTAINED_DRIVE_CCKS);
+        session.machine.cia_b.set_prb(DF0_STEP_RELEASED);
         let mut app = EmulatorApp::with_session(session);
         app.set_view_mode(gui::ViewMode::ScreenOnly);
         app
@@ -332,6 +330,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 harness.get_by_label("Game controls").click_accesskit();
                 harness.step();
                 harness.step();
+            }
+            if scenario == "drive_activity" {
+                harness.get_by_label("DF0 activity: idle");
+                harness
+                    .state_mut()
+                    .host
+                    .queue(gui::host_commands::HostCommand::Run);
+                let deadline = std::time::Instant::now() + OWNER_REPLY_TIMEOUT;
+                loop {
+                    harness.step();
+                    if harness.query_by_label("DF0 activity: active").is_some() {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err("The head step did not light DF0".into());
+                    }
+                    std::thread::sleep(OWNER_POLL_INTERVAL);
+                }
             }
         }
         "workbench_theme" => {

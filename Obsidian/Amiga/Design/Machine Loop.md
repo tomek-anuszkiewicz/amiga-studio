@@ -224,21 +224,17 @@ Current JSON snapshots must provide every pin field. Construction and
 reset initialize released levels. The decoder has no compatibility fallback
 for missing fields. The snapshot stores no host handles.
 
-Disk activity is observation metadata that travels separately from the
-physical connector pins. After the CPU phase, or at the non-CPU stepping
-boundary, the board passes CIA-B's effective port-B output change to the
-floppy controller. The controller uses attachment, selection, the motor
-latch and step edges to identify control events. A selected drive with its
-motor on and media present can receive transfer activity. The board passes
-these results to Paula, which counts events for each drive. A CPU read in
-CCK n still counts for the selection in effect before that boundary. The
-physical controls reach the drives on their scheduled CCK. Mounting or
-ejecting a disk updates the eligible recipients without adding a control
-event.
+The physical controls reach the drives on their scheduled CCK. The floppy
+controller retains per-drive activity for the machine owner to collect at a
+receiver field or stopped execution boundary. [GUI](Application/GUI.md)
 
-Source counters keep events between publications, so the model needs no
-activity collector each CCK. The GUI owns sustained
-indication and hold timing. [GUI](Application/GUI.md)
+The live machine owns Run, a pending field pause, the partial instruction
+and the saturating count of retired instructions. A slice accounts for the
+retirements reported by the board clock and returns the number retired
+during that call. Session commands clear partial tracking and pending pauses
+on reset or successful load. Cold reset clears the total. Warm reset and
+load retain the receiving session's count. The four fields stay outside
+snapshots. Guest and keyboard resets follow their board clock behavior.
 
 ## RGA synchronization transport
 

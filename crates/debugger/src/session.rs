@@ -1,7 +1,7 @@
 //! An owned machine and Studio controls for headless diagnostic sessions.
 
 use config::A500Config;
-use machine_loop::{execution::Execution, floppy::FloppyRecording, A500Machine, A500State};
+use machine_loop::{floppy::FloppyRecording, A500Machine, A500State};
 use physical_memory::PhysicalMemory;
 use save_state::{MediaSources, SaveState, SaveStateError, SourceImage};
 
@@ -12,7 +12,6 @@ use crate::studio::{Studio, StudioControl};
 pub struct DebuggerSession {
     pub machine: A500Machine,
     pub studio: Studio,
-    pub execution: Execution,
     pub sources: MediaSources,
     quicksave: Option<(Box<A500State>, MediaSources)>,
 }
@@ -22,7 +21,6 @@ impl DebuggerSession {
         Self {
             machine: A500Machine::new(config),
             studio: Studio::default(),
-            execution: Execution::default(),
             sources: MediaSources::default(),
             quicksave: None,
         }
@@ -33,15 +31,15 @@ impl DebuggerSession {
     }
 
     pub fn control(&mut self) -> StudioControl<'_> {
-        self.studio.control(&mut self.machine, &mut self.execution)
+        self.studio.control(&mut self.machine)
     }
 
     pub fn pause_pending(&self) -> bool {
-        self.execution.running && self.execution.pause_at_field
+        self.machine.running && self.machine.pause_at_field
     }
 
     pub fn toggle_run(&mut self) {
-        if self.execution.running {
+        if self.machine.running {
             self.control().request_pause();
         } else {
             self.control().run();
@@ -50,13 +48,13 @@ impl DebuggerSession {
 
     pub fn reset(&mut self) {
         self.machine.reset();
-        self.execution.reset_tracking(true);
+        self.machine.reset_tracking(true);
         self.control().reset_tracking(true);
     }
 
     pub fn reset_warm(&mut self) {
         self.machine.reset_warm();
-        self.execution.reset_tracking(false);
+        self.machine.reset_tracking(false);
         self.control().reset_tracking(false);
     }
 
@@ -114,7 +112,7 @@ impl DebuggerSession {
     }
 
     fn finish_state_load(&mut self) {
-        self.execution.reset_tracking(false);
+        self.machine.reset_tracking(false);
         self.control().reset_tracking(false);
         self.control().synchronize_inspection();
     }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::host_input::{InputConsumer, InputQueue, DELIVERIES_PER_FIELD};
 use config::VideoStandard;
 use machine_loop::execution::MAX_FRAME_SLICE_CCK;
-use machine_loop::{execution::Execution, A500Machine};
+use machine_loop::A500Machine;
 
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 pub const MIN_SPEED: f64 = SPEEDS[0];
@@ -87,13 +87,12 @@ impl Playback {
         &mut self,
         now: f64,
         machine: &mut A500Machine,
-        execution: &mut Execution,
         elapsed: impl Fn() -> f64,
-        mut advance: impl FnMut(&mut Execution, &mut A500Machine, usize) -> usize,
+        mut advance: impl FnMut(&mut A500Machine, usize) -> usize,
     ) -> bool {
         self.reset_seen = false;
         let reset_generation = machine.disk_activity_generation;
-        if !execution.running {
+        if !machine.running {
             self.reset_timing();
             return true;
         }
@@ -111,7 +110,7 @@ impl Playback {
         let presentation_period = 1.0 / presentation_hz(standard);
         self.presentation_start.get_or_insert(now);
         self.next_field_time.get_or_insert(now);
-        if now < self.wake_time(now) && !execution.pause_at_field {
+        if now < self.wake_time(now) && !machine.pause_at_field {
             return accelerated && self.presentation_due(now, standard);
         }
         let mut deadline = self.next_field_time.unwrap_or(now);
@@ -125,11 +124,11 @@ impl Playback {
             // A guest suppressing synchronization must not prevent input indefinitely.
             let start_cck = machine.cck;
             let limit = machine.agnus.field_ccks() / DELIVERIES_PER_FIELD;
-            while execution.running
+            while machine.running
                 && !machine.denise.sync.field_started()
                 && machine.cck.wrapping_sub(start_cck) < u64::from(limit)
             {
-                advance(execution, machine, 1);
+                advance(machine, 1);
                 if machine.disk_activity_generation != reset_generation {
                     self.reset_timing();
                     self.reset_seen = true;
@@ -161,7 +160,7 @@ impl Playback {
                 / u64::from(DELIVERIES_PER_FIELD),
         );
         let budget = target.wrapping_sub(cck).min(MAX_FRAME_SLICE_CCK as u64) as usize;
-        self.input.run_slice(machine, execution, budget, advance);
+        self.input.run_slice(machine, budget, advance);
         let executed = machine.cck.wrapping_sub(cck);
         if machine.disk_activity_generation != reset_generation {
             self.collected_input.clear();
@@ -176,7 +175,7 @@ impl Playback {
             .frame_number
             .wrapping_sub(frame);
         self.sample_fields = self.sample_fields.wrapping_add(fields);
-        if !execution.running {
+        if !machine.running {
             self.reset_timing();
             return true;
         }

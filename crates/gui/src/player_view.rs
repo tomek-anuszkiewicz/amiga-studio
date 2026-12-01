@@ -300,10 +300,7 @@ impl EmulatorApp {
                         self.player.drive_activity[drive].show(
                             ui,
                             drive,
-                            (
-                                self.host.status.generation,
-                                self.host.status.drive_reset_sequence,
-                            ),
+                            self.host.status.drive_reset_sequence,
                             status,
                             crate::layout::game::tokens(self.game_appearance.theme),
                         );

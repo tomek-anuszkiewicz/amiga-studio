@@ -102,13 +102,12 @@ guest RESET use that same drive contract.
 
 On the physical drive, `DSKMOTOR*` also controls the front activity light
 ([HRM Chapter 8, Table 8-5](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem)).
-For the [GUI activity indicator](Application/GUI.md), the controller interprets
-effective CIA-B output changes after the CPU phase. It identifies selection,
-motor and step events, and the drives eligible for later Paula transfers.
-Mounting or ejecting a disk refreshes eligibility at the current control levels.
-Paula owns the transfer events and counters. Selection with a latched running motor
-keeps it active; deselected rotation alone does not. This presentation metadata
-belongs outside the drive mechanics and does not change the physical LED contract.
+For the [GUI activity indicator](Application/GUI.md), the controller remembers
+which drives began moving to another cylinder, emitted a READ pulse or wrote
+an angular sample. It records each drive's own pulse before combining connector
+outputs. Each accepted write counts even when it clears a pulse, repeats a
+value, or the host has disabled the recording observer. The bits remain set
+until collection and clear on electronic reset or restoration.
 
 DF0 is the internal drive. DF1 through DF3 can be connected with or without
 media. A disconnected drive supplies no data, INDEX or sense output. A
@@ -222,12 +221,16 @@ entry preserves the samples written and the magnetic surface at that closure,
 including when a later gate overwrites the same positions. A head change and
 a subsequent reset can each close a gate on every selected drive in one CCK.
 
-An observing session reserves reusable storage outside the emulated step,
-including space for gates already open when a portion of playback starts.
-The host collects and decodes completed gates after each bounded portion and
-at disk command boundaries. Collection leaves open gates active. The receiving
-session retains its reservation across loads. A session with observation
-disabled requires no queue.
+An observing session reserves storage at startup for 96,000 CCKs between
+collections. A drive can carry one open full turn into the interval, add at
+most one angular sample per CCK and close a one-sample gate in one byte.
+The reservation covers the packed full turn and one more byte per clock per
+drive, plus one gate descriptor per clock and one for the open turn.
+Continuous playback collects within this allowance. Explicit and headless
+execution reserve capacity before each bounded portion, accounting for both
+occupied queues. Collection leaves open gates active. The receiving session
+retains its reservation across loads. Disabling observation leaves the queue
+unallocated.
 
 For a writable ordinary ADF, the host decodes the affected sectors from the
 circular track. It checks the track and sector numbers and both sector

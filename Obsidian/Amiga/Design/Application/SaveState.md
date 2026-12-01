@@ -62,11 +62,12 @@ another transfer opportunity. Pending keyboard releases survive a full
 type-ahead queue, preserving release delivery through another capture and exact
 restoration.
 
-The snapshot records which drives are attached. The chipset activity observations preserve drive attribution across the
-captured control boundary, so they still identify which drives a transfer
-belonged to. When the frontend restores the machine, it starts drive-activity
-feedback from a new baseline. The snapshot omits the wall-clock hold times
-for that feedback. [GUI](GUI.md)
+The snapshot records attached drives, their mechanics, pending connector
+delivery and the machine reset generation. Player activity bits, publication
+sequences and visible hold times belong to the live session. Restoration
+starts their values at zero. The decoder accepts older files containing
+Paula's former activity counters and recipient flags. Current exports omit
+those members and the live machine's run and instruction tracking. [GUI](GUI.md)
 
 The snapshot excludes the live RTC and its independent battery offset. It
 stores Denise's frame cursor with the frame buffer, preserving the write

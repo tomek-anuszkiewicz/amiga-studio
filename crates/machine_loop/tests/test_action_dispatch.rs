@@ -470,6 +470,7 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
         "no select edge has latched the motor"
     );
 
+    assert_eq!(machine.cia_b.poll_prb_output(), Some(0x7f));
     // CPU writes to CIA-B PRB ($BFD100) selecting DF0 with motor on: 0x75
     assert_eq!(
         common::cia::accept_write(&mut machine, 0xBFD100, 0x75),
@@ -477,14 +478,15 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
     );
 
     // The accepted write is pending; pins and drive control have not changed.
-    assert!(!machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.poll_prb_output(), None);
     assert!(!machine.floppy.drive(0).motor_on);
     assert_eq!(machine.cia_b.mutations.len(), 1);
 
     // CIA capture changes the source latch first. The retained connector frame
     // is delivered at our next input phase, not during that register commitment.
     machine.step_cck();
-    assert!(!machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.poll_prb_output(), Some(0x75));
+    assert_eq!(machine.cia_b.poll_prb_output(), None);
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
     assert!(!machine.floppy.drive(0).motor_on);
     machine.step_cck();

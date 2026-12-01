@@ -209,7 +209,7 @@ fn test_debugger_session_controller() {
 
     let mut session = DebuggerSession::new();
     assert_eq!(session.studio.instructions_executed, 0);
-    assert!(!session.execution.running);
+    assert!(!session.machine.running);
     assert!(!session.studio.temporal.is_recording());
     session.studio.temporal.set_recording(true); // Enable temporal for time-travel assertions
 
@@ -240,7 +240,7 @@ fn test_debugger_session_controller() {
 
     // Toggle run and execute bounded slice
     session.toggle_run();
-    assert!(session.execution.running);
+    assert!(session.machine.running);
     let executed = session.control().run_slice(10);
     assert!(executed > 0);
     assert_eq!(session.studio.instructions_executed, 1 + executed as u64);
@@ -249,5 +249,5 @@ fn test_debugger_session_controller() {
     session.reset();
     assert_eq!(session.studio.instructions_executed, 0);
     assert_eq!(session.studio.temporal.len(), 0);
-    assert!(!session.execution.running);
+    assert!(!session.machine.running);
 }

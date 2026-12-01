@@ -33,7 +33,6 @@ fn pending_step_session() -> debugger::DebuggerSession {
         m.step_cck();
     }
     m.step_cycles(10); // Hold STEP low before leaving its rising edge pending.
-    m.paula.disk_activity.sequences[0] = u64::MAX;
     loop {
         if matches!(
             m.memory_bus().write_byte(0xbfd100, 0xf5),
@@ -43,7 +42,18 @@ fn pending_step_session() -> debugger::DebuggerSession {
         }
         m.step_cck();
     }
-    session
+    for _ in 0..10 {
+        if m.floppy
+            .pins
+            .incoming
+            .is_some_and(|pins| pins.control == 0xf5)
+        {
+            assert_eq!(m.floppy.pins.control_input, 0xf4);
+            return session;
+        }
+        m.step_cck();
+    }
+    panic!("STEP release was not captured");
 }
 
 fn frame(app: &mut EmulatorApp, ctx: &Context, time: f64) -> common::FrameOutput {
@@ -133,7 +143,7 @@ fn head_step_lights_fixed_indicator_for_120_ms_and_restore_clears_it() {
     // Drain replies from the preceding frame at the same controlled time.
     common::settle(&mut app, &ctx);
     step_from_game(&mut app, 1);
-    assert_eq!(app.host.status.drives[0].activity_sequence, 0);
+    assert_eq!(app.host.status.drives[0].activity_sequence, 1);
     let active = frame(&mut app, &ctx, 1.01);
     assert_eq!(indicator(&active, tokens.accent_success), Some(bounds));
     assert!(indicator(&frame(&mut app, &ctx, 1.129), tokens.accent_success).is_some());
@@ -214,7 +224,7 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
         head_step.value.unwrap();
         let mut status = head_step.status;
         assert_eq!(status.drive_reset_sequence, initial.drive_reset_sequence);
-        assert!(!status.drives[0].sustained_activity);
+        assert_eq!(status.drives[0].activity_sequence, 1);
         assert_eq!(
             indicator(&draw(status, 1.01), tokens.accent_success),
             Some(bounds)
@@ -244,7 +254,7 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
 }
 
 #[test]
-fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
+fn selected_empty_drive_and_deselection_remain_idle_through_restore() {
     use physical_memory::{AddressBus, BusResult};
     let mut session = debugger::DebuggerSession::new();
     let m = &mut session.machine;
@@ -284,18 +294,13 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
     let ctx = Context::default();
     common::settle(&mut app, &ctx);
     let tokens = AppTheme::Dark.tokens();
-    let active = frame(&mut app, &ctx, 1.0);
-    let bounds = indicator(&active, tokens.accent_success).unwrap();
-    assert_eq!(
-        indicator(&frame(&mut app, &ctx, 10.0), tokens.accent_success),
-        Some(bounds)
-    );
+    let idle = frame(&mut app, &ctx, 1.0);
+    let bounds = indicator(&idle, tokens.border_subtle).unwrap();
+    assert!(indicator(&idle, tokens.accent_success).is_none());
     step_from_game(&mut app, 2);
-    assert!(!app.host.status.drives[0].sustained_activity);
-    assert!(indicator(&frame(&mut app, &ctx, 10.01), tokens.accent_success).is_some());
-    assert!(indicator(&frame(&mut app, &ctx, 10.129), tokens.accent_success).is_some());
+    assert_eq!(app.host.status.drives[0].activity_sequence, 0);
     assert_eq!(
-        indicator(&frame(&mut app, &ctx, 10.131), tokens.border_subtle),
+        indicator(&frame(&mut app, &ctx, 10.01), tokens.border_subtle),
         Some(bounds)
     );
     common::command(
@@ -312,12 +317,128 @@ fn restored_running_selection_is_sustained_and_deselection_starts_the_hold() {
             resume: false,
         },
     );
-    assert!(app.host.status.drives[0].sustained_activity);
+    assert_eq!(app.host.status.drives[0].activity_sequence, 0);
+    assert!(indicator(&frame(&mut app, &ctx, 10.14), tokens.accent_success).is_none());
+    common::command(&mut app, HostCommand::Reset);
+    assert_eq!(app.host.status.drives[0].activity_sequence, 0);
+    assert!(indicator(&frame(&mut app, &ctx, 10.15), tokens.accent_success).is_none());
+}
+
+#[test]
+fn a_new_sequence_extends_the_visible_hold_through_wrap_and_a_missed_reset() {
+    let ctx = Context::default();
+    let mut app = EmulatorApp::default();
+    app.set_view_mode(ViewMode::ScreenOnly);
+    common::settle(&mut app, &ctx);
+    drop(app.host.runtime.take());
+    app.host.status.drives[1].connected = true;
+    let tokens = AppTheme::Dark.tokens();
+    let idle = frame(&mut app, &ctx, 1.0);
+    let bounds = indicator(&idle, tokens.border_subtle).unwrap();
+    app.host.status.drives[0].activity_sequence = u64::MAX;
+    ctx.enable_accesskit();
+    let active = frame(&mut app, &ctx, 1.01);
+    assert_eq!(indicator(&active, tokens.accent_success), Some(bounds));
+    let tree = active.into_platform_output().accesskit_update.unwrap();
+    let labels: Vec<_> = tree
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == egui::accesskit::Role::Image)
+        .filter_map(|(_, node)| node.label())
+        .collect();
+    assert!(labels.contains(&"DF0 activity: active"));
+    assert!(labels.contains(&"DF1 activity: idle"));
+    app.host.status.drives[0].activity_sequence = 0;
     assert_eq!(
-        indicator(&frame(&mut app, &ctx, 10.14), tokens.accent_success),
+        indicator(&frame(&mut app, &ctx, 1.12), tokens.accent_success),
         Some(bounds)
     );
-    common::command(&mut app, HostCommand::Reset);
-    assert!(!app.host.status.drives[0].sustained_activity);
-    assert!(indicator(&frame(&mut app, &ctx, 10.15), tokens.accent_success).is_none());
+    assert_eq!(
+        indicator(&frame(&mut app, &ctx, 1.239), tokens.accent_success),
+        Some(bounds)
+    );
+    assert!(indicator(&frame(&mut app, &ctx, 1.241), tokens.accent_success).is_none());
+    app.host.status.drive_reset_sequence += 1;
+    app.host.status.drives[0].activity_sequence = 1;
+    assert_eq!(
+        indicator(&frame(&mut app, &ctx, 1.25), tokens.accent_success),
+        Some(bounds)
+    );
+    app.host.status.drive_reset_sequence += 1;
+    app.host.status.drives[0].activity_sequence = 0;
+    assert!(indicator(&frame(&mut app, &ctx, 1.26), tokens.accent_success).is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn reset_and_manual_restore_clear_pending_activity_and_resume_head_travel_once() {
+    for cold in [false, true] {
+        let mut source = pending_step_session();
+        source.machine.step_cck(); // An accepted seek has not yet been published.
+        let mut owner = MachineOwner::from_debugger(source, ViewMode::Developer);
+        let reset = if cold {
+            HostCommand::Reset
+        } else {
+            HostCommand::ResetWarm
+        };
+        let status = owner.status();
+        let reply = owner.execute(status.request(1, reset));
+        reply.value.unwrap();
+        assert_ne!(
+            reply.status.drive_reset_sequence,
+            status.drive_reset_sequence
+        );
+        let stepped = owner.execute(reply.status.request(2, HostCommand::StepCck));
+        stepped.value.unwrap();
+        assert_eq!(stepped.status.drives[0].activity_sequence, 0);
+    }
+    for already_moving in [false, true] {
+        let mut source = pending_step_session();
+        if already_moving {
+            source.machine.step_cck();
+        }
+        let mut owner = MachineOwner::from_debugger(source, ViewMode::Developer);
+        let saved = owner.execute(owner.status().request(1, HostCommand::QuickSave));
+        saved.value.unwrap();
+        let step = owner.execute(saved.status.request(2, HostCommand::StepCck));
+        step.value.unwrap();
+        assert_eq!(step.status.drives[0].activity_sequence, 1);
+        let loaded = owner.execute(step.status.request(
+            3,
+            HostCommand::QuickLoad {
+                media: Default::default(),
+                ports: step.status.ports,
+            },
+        ));
+        loaded.value.unwrap();
+        assert!(loaded.status.running);
+        assert_ne!(
+            loaded.status.drive_reset_sequence,
+            step.status.drive_reset_sequence
+        );
+        assert_eq!(loaded.status.drives[0].activity_sequence, 0);
+        let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
+        owner.publish(&video).unwrap();
+        for tick in 0..100 {
+            owner.advance(f64::from(tick) / 1000.0, || 0.0);
+            owner.publish(&video).unwrap();
+            if owner.status().field_number != loaded.status.field_number {
+                break;
+            }
+        }
+        let completed = owner.status();
+        assert_eq!(completed.field_number, loaded.status.field_number + 1);
+        assert_eq!(
+            completed.drives[0].activity_sequence,
+            u64::from(!already_moving)
+        );
+        let state = owner.execute(completed.request(
+            4,
+            HostCommand::Observe(gui::host_commands::HostObservation::MachineState),
+        ));
+        let gui::host_commands::HostValue::MachineState(machine) = state.value.unwrap() else {
+            panic!("Missing restored machine");
+        };
+        assert_eq!(machine.floppy.drives[0].cylinder, 1);
+    }
 }

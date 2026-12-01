@@ -283,25 +283,18 @@ PNG but could not select it. The session remains usable and the player can
 retry. Cover is available only in the native library player.
 
 Each connected drive has a fixed-position activity light beside its DF label.
-Effective CIA-B selection or motor changes, active STEP edges, disk DMA reads,
-consumption of fresh DSKBYTR bytes and serialized write words extend the
-120 ms event indication. A connected and selected drive stays active while its
-latched motor is enabled, even without new events. Deselected rotation, raw
-magnetic transitions and debugger peeks alone leave the light off once the
-hold expires. Ending sustained activity starts the same 120 ms hold. Control
-activity can occur without inserted media. Each transfer is attributed to
-every drive that is selected, running, connected and contains media at the
-event boundary. This preserves the captured connector phase.
+A drive lights when its head begins a seek, emits a READ pulse, or accepts a
+write sample on its surface. A seek can start with the drive empty and its
+motor off. Writing includes erasing a pulse and writing the existing value.
 
-The frontend defines the light as player feedback with its own rules,
-independent of the physical drive LED. Wrapping source sequences preserve
-short events between reports from the machine owner and GUI updates. The
-owner publishes observations with completed fields and explicit steps or
-commands. Loading starts a new event baseline and cancels the previous hold.
-A restored drive that is selected and running may immediately show sustained
-activity. Reset stops the motors and cancels the indication. Write activity
-shows that the controller produced output. Establishing whether the disk
-image changed or was saved requires separate evidence.
+The machine owner collects activity from all four drives when a receiver
+field completes, even if the GUI skips the picture. It also collects when
+execution stops and after a Studio step that advances the machine. Each
+drive with activity advances its wrapping sequence once. A quiet field keeps
+the last sequence available to a delayed GUI. The GUI lights the drive for
+120 ms each time it observes a new sequence. Reset and successful load
+clear prior activity and the visible hold. The first event after either
+boundary starts a new hold even if the GUI missed the initial idle report.
 [Floppy](../Floppy.md#autonomous-adf-reads-and-continuation)
 
 Game and Developer Studio each own their layout, controls, dialogs, screen
@@ -746,8 +739,10 @@ run through the host UI. The active machine's ROM filename changes after a
 successful owner reply. The Kickstart import picker directory changes after a
 successful catalog import.
 
-The machine owner sequences automatic writes to mounted ADFs between execution
-slices. The native host updates selected paths from the owner thread. In the
+The machine owner collects completed disk recordings after each executed
+playback portion and at command boundaries, before replacing a disk binding.
+A portion can finish mid-field. Open gates continue recording while the
+host writes completed changes to their bound ADFs. The native host updates selected paths from the owner thread. In the
 browser, the page keeps the selected file handles and reports read and write
 results to the worker. The owner reports a media change after the pending file
 updates complete.

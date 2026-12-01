@@ -318,6 +318,7 @@ impl FloppyDrive {
         pins: &crate::FloppyPins,
         recording: &mut crate::Recording,
         index_in_controller: usize,
+        active: &mut bool,
     ) -> (bool, bool) {
         self.advance_head(1);
         if !self.has_spindle_work() {
@@ -336,6 +337,7 @@ impl FloppyDrive {
             pins,
             recording,
             index_in_controller,
+            active,
         )
     }
 
@@ -347,6 +349,7 @@ impl FloppyDrive {
         pins: &crate::FloppyPins,
         recording: &mut crate::Recording,
         index_in_controller: usize,
+        active: &mut bool,
     ) -> (bool, bool) {
         let gate = !pins.write_enable_high;
         let pulse = !pins.write_data_high;
@@ -403,6 +406,7 @@ impl FloppyDrive {
                 );
             }
             track.record(self.motion.rotation_bit, self.motion.cell_phase, pulse);
+            *active = true;
             (false, index)
         } else {
             (

@@ -48,6 +48,7 @@ fn capture_deselection_and_write_gate() -> A500Machine {
 
     // Supply Paula's output levels at their source. The motherboard captures
     // them along with the CIA's completed write at the end of N.
+    m.floppy.take_activity();
     m.paula.pins.disk_write_enable = true;
     m.step_cck();
     assert_eq!(m.floppy.pins.control_input, BOTH);
@@ -61,7 +62,7 @@ fn capture_deselection_and_write_gate() -> A500Machine {
             write_data_high: true,
         })
     );
-    assert_eq!(m.paula.disk_activity.sequences, [1, 2, 0, 0]);
+    assert_eq!(m.floppy.take_activity(), [false; 4]);
     m
 }
 
@@ -100,7 +101,15 @@ fn observe_delivery(m: &mut A500Machine, repeated_writes: bool) -> Vec<(u64, boo
             tick != first_read,
             "read at {tick}"
         );
-        assert_eq!(m.paula.disk_activity.sequences, [1, 2, 0, 0]);
+        assert_eq!(
+            m.floppy.take_activity(),
+            [
+                tick <= OPEN_TICKS || tick == first_read,
+                false,
+                false,
+                false
+            ]
+        );
         let next = (
             m.floppy.pins.write_enable_high,
             m.floppy.pins.read_data_high,

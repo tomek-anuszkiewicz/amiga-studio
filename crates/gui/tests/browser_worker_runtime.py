@@ -1,4 +1,4 @@
-"""Check Chromium worker startup, video publication, view changes and failure delivery.
+"""Check Chromium worker startup, video, drive activity, view changes and failures.
 
 Build with python tools/web.py build, then run without arguments to serve
 .agent/tmp/web-dist on loopback. Use --dist or --url for another build or
@@ -27,6 +27,8 @@ from browser_player_workflow import (
 
 FIRST_FIELD_COLOR = 0xF00
 PAL_LINE_CCKS = 227
+DRIVE_SELECTION_FIELD = 20
+DRIVE_SEEK_FIELD = 23
 
 
 def check_startup(browser, url, delayed, output):
@@ -136,7 +138,7 @@ def check_unread_video(browser, url, directory):
         return {"outputs_while_window_held": outputs, "paused_field": frame_number}
 
 
-def write_field_color_rom(path):
+def write_field_color_rom(path, *, field_actions=()):
     """Write a disk-free PAL guest that marks each field with a new COLOR00."""
     rom = bytearray(256 * 1024)
     rom[:8] = pack(">II", 0x7F000, 0xF80100)
@@ -144,14 +146,43 @@ def write_field_color_rom(path):
         "3239 00df f004 0801 0000 67f4 "  # Wait for VPOSR line bit 8 to become set.
         "3239 00df f004 0801 0000 66f4"  # Wait for the bit to clear at the top.
     )
-    program = b"".join((
-        pack(">HH", 0x343C, FIRST_FIELD_COLOR),  # MOVE.W #color,D2
+    actions = b"".join(
+        pack(">HHBB", 0x0C42, FIRST_FIELD_COLOR + field, 0x66, len(code)) + code
+        for field, code in field_actions  # CMP.W #color,D2, then BNE.S past the action.
+    )
+    field_loop = b"".join((
+        actions,
         bytes.fromhex("33c2 00df f180"),  # MOVE.W D2,COLOR00
         next_field,
-        bytes.fromhex("5242 60de"),  # ADDQ.W #1,D2 and branch back to the COLOR00 write.
+        bytes.fromhex("5242"),  # ADDQ.W #1,D2
+    ))
+    program = b"".join((
+        pack(">HH", 0x343C, FIRST_FIELD_COLOR),  # MOVE.W #color,D2
+        field_loop,
+        pack(">Bb", 0x60, -len(field_loop) - 2),  # BRA.S back to the field loop.
     ))
     rom[0x100:0x100 + len(program)] = program
     path.write_bytes(rom)
+
+
+def write_drive_activity_rom(path):
+    write_field_color_rom(path, field_actions=(
+        # Release all outputs, enable the CIA-B data direction, then select
+        # empty DF0 with MOTOR off and inward direction established.
+        (DRIVE_SELECTION_FIELD, bytes.fromhex(
+            "13fc 00ff 00bf d100 13fc 00ff 00bf d300 13fc 00f5 00bf d100"
+        )),
+        # CIA-A PRA bit 4 is low at track zero on a selected drive. Stop
+        # marking fields if the selection did not reach the connector.
+        (DRIVE_SELECTION_FIELD + 1, bytes.fromhex("0839 0004 00bf e001 66fe")),
+        # Pulse STEP once. Its release starts travel with the motor off.
+        (DRIVE_SEEK_FIELD, bytes.fromhex("13fc 00f4 00bf d100 13fc 00f5 00bf d100")),
+        # Two fields later TRACK0 is high and CHANGE is still low. Together
+        # they show the empty drive stayed selected and left track zero.
+        (DRIVE_SEEK_FIELD + 2, bytes.fromhex(
+            "1239 00bf e001 0201 0014 0c01 0010 66fe"
+        )),
+    ))
 
 
 def control_worker_mode_ticks(route):
@@ -395,9 +426,8 @@ globalThis.postMessage = (message, ...options) => {
     route.fulfill(response=response, body=HELD_VIDEO_CLOCK + source)
 
 
-def displayed_center_colors(page):
-    # Read a patch well inside the displayed guest image in the player viewport.
-    png = page.screenshot(clip={"x": 632, "y": 412, "width": 16, "height": 16})
+def displayed_colors(page, clip):
+    png = page.screenshot(clip=clip)
     return page.evaluate("""async encoded => {
         const png = Uint8Array.from(atob(encoded), byte => byte.charCodeAt(0));
         const image = await createImageBitmap(new Blob([png], {type: 'image/png'}));
@@ -414,13 +444,74 @@ def displayed_center_colors(page):
     }""", b64encode(png).decode("ascii"))
 
 
+def displayed_center_colors(page):
+    # Read a patch well inside the displayed guest image in the player viewport.
+    return displayed_colors(page, {"x": 632, "y": 412, "width": 16, "height": 16})
+
+
 def marker_rgb(field):
     color = FIRST_FIELD_COLOR + field
     return ",".join(str(17 * ((color >> shift) & 15)) for shift in (8, 4, 0))
 
 
+def advance_held_worker(page, outputs):
+    initial = page.evaluate("window.videoWorkerHeldAt")
+    page.evaluate("outputs => videoWorker.postMessage({type: 'test-video-advance', outputs})", outputs)
+    page.wait_for_function("expected => window.videoWorkerHeldAt === expected && hasHeldGuiFrame()",
+                           arg=initial + outputs, timeout=30000, polling=20)
+    return page.evaluate("window.videoWorkerHeldAt") - initial
+
+
+def draw_held_gui_frame(page):
+    page.wait_for_function("hasHeldGuiFrame()", timeout=30000, polling=20)
+    page.evaluate("drawOneHeldGuiFrame()")
+    page.evaluate("waitForCompositor()")
+
+
+def check_drive_activity_after_skipped_fields(page, initial_field):
+    # Sample the DF0 light between its label and dropdown at the player viewport.
+    clip = {"x": 1096, "y": 70, "width": 32, "height": 18}
+    idle_color, active_color = "46,54,70", "52,211,153"
+    selected_field = DRIVE_SELECTION_FIELD + 1
+    quiet_field = DRIVE_SEEK_FIELD + 2
+    assert initial_field < DRIVE_SELECTION_FIELD
+
+    # Hold the GUI clock while taking screenshots. Worker time remains live.
+    page.evaluate("freezeGuiClock()")
+    advance_held_worker(page, selected_field - initial_field)
+    draw_held_gui_frame(page)
+    assert displayed_center_colors(page) == [marker_rgb(selected_field)], (
+        "Guest did not confirm DF0 selection"
+    )
+    selected = displayed_colors(page, clip)
+    assert idle_color in selected and active_color not in selected, (
+        f"Expected idle after selecting empty DF0, saw {selected}"
+    )
+
+    # Skip the field that began the seek and the following field. The first
+    # resumed GUI frame must see the latest picture and the retained activity.
+    advance_held_worker(page, quiet_field - selected_field)
+    assert displayed_colors(page, clip) == selected, "DF0 changed while GUI frames were held"
+    draw_held_gui_frame(page)
+    assert displayed_center_colors(page) == [marker_rgb(quiet_field)], (
+        "Guest did not confirm DF0 left track zero while selected and empty"
+    )
+    active = displayed_colors(page, clip)
+    assert active_color in active, f"DF0 did not light after the skipped seek field: {active}"
+
+    # No new worker output is needed for the light to return to idle.
+    outputs = page.evaluate("workerReport.outputs")
+    page.evaluate("advanceGuiClock(200)")
+    draw_held_gui_frame(page)
+    expired = displayed_colors(page, clip)
+    assert expired == selected, f"DF0 did not return to its idle appearance: {expired}"
+    assert page.evaluate("workerReport.outputs") == outputs, "DF0 idle required new worker output"
+    return {"first_field_after_selection": selected_field, "seek_field": DRIVE_SEEK_FIELD,
+            "first_resumed_field": quiet_field, "active_rgb": active_color, "idle_rgb": idle_color}
+
+
 def check_latest_video_after_window_resumes(browser, url, directory):
-    """Present the newest complete picture on the first GUI frame after a hold."""
+    """Present the newest picture and retained drive activity after a GUI hold."""
     with observed_context(player_context(browser), directory) as context:
         errors = []
         context.route("**/machine_worker.js", control_worker_video_ticks)
@@ -439,6 +530,11 @@ def check_latest_video_after_window_resumes(browser, url, directory):
             const request = window.requestAnimationFrame.bind(window);
             const pending = [];
             let held = false;
+            const realNow = performance.now.bind(performance);
+            let guiTime;
+            performance.now = () => guiTime ?? realNow();
+            window.freezeGuiClock = () => { guiTime = realNow(); };
+            window.advanceGuiClock = elapsed => { guiTime += elapsed; };
             window.requestAnimationFrame = callback => request(time => {
                 if (held) pending.push(callback);
                 else callback(time);
@@ -456,7 +552,7 @@ def check_latest_video_after_window_resumes(browser, url, directory):
             });
         """)
         rom = directory / "field-colors.rom"
-        write_field_color_rom(rom)
+        write_drive_activity_rom(rom)
         page = start_page(context, url, errors)
         supply_kickstart(page, rom)
         click(page, "Start")
@@ -476,24 +572,20 @@ def check_latest_video_after_window_resumes(browser, url, directory):
         # worker announces one complete progressive picture. Each picture
         # has its own marker, including the pictures the GUI should skip.
         more_outputs = 5
-        page.evaluate("outputs => videoWorker.postMessage({type: 'test-video-advance', outputs})",
-                      more_outputs)
-        page.wait_for_function("expected => window.videoWorkerHeldAt === expected && hasHeldGuiFrame()",
-                               arg=initial_outputs + more_outputs, timeout=30000, polling=20)
-        outputs_while_held = page.evaluate("window.videoWorkerHeldAt") - initial_outputs
+        outputs_while_held = advance_held_worker(page, more_outputs)
         held = displayed_center_colors(page)
         assert held == initial, f"Picture changed while GUI frames were held: {held}"
-        page.evaluate("drawOneHeldGuiFrame()")
-        page.evaluate("waitForCompositor()")
+        draw_held_gui_frame(page)
         resumed = displayed_center_colors(page)
         expected_marker = first_marker + more_outputs
         expected = marker_rgb(expected_marker)
         assert resumed == [expected], f"First resumed draw should show {expected}, saw {resumed}"
+        drive_activity = check_drive_activity_after_skipped_fields(page, expected_marker)
         worker_failures = page.evaluate("workerReport.failures")
         assert not errors and not worker_failures, (errors, worker_failures)
         return {"initial_marker": first_marker, "initial_rgb": initial, "held_rgb": held,
                 "expected_marker": expected_marker, "first_resumed_rgb": resumed,
-                "outputs_while_window_held": outputs_while_held}
+                "outputs_while_window_held": outputs_while_held, "drive_activity": drive_activity}
 
 
 def check_failure_delivery(browser, url, output, screenshot):

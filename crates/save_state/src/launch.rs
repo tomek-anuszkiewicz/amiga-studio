@@ -151,10 +151,6 @@ pub fn mount_prepared(
         drive.write_protected = write_protected;
     }
     sources.disks[index] = source;
-    let recipients = machine
-        .floppy
-        .disk_activity_recipients(machine.cia_b.port_b_output_pins());
-    machine.paula.disk_activity.set_recipients(recipients);
     Ok(())
 }
 

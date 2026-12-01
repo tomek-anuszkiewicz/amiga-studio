@@ -63,13 +63,19 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
         let mut current = image(&[(1, COUNT, vec![0xff; 20_000])]);
         assert!(drive.drive_mut(0).insert_disk(&current));
         nominal_index(&mut drive, standard);
+        let startup = drive.recording_storage().unwrap();
         let lap = standard.color_clock_hz() / 5;
         let mut expected = vec![0; 20_000];
 
         // First erase the whole turn. On the next turn record a pulse at bit 7's boundary.
         capture(&mut drive, |inputs| inputs.write_enable_high = false);
-        for _ in 0..lap {
-            drive.step_cck();
+        for clock in (0..lap).step_by(72_000) {
+            // Collection during the full turn leaves the current gate open.
+            assert!(drive.take_floppy_recordings().is_empty());
+            let remaining = lap - clock;
+            for _ in 0..remaining.min(72_000) {
+                drive.step_cck();
+            }
         }
         let pulse_tick = (8 * lap).div_ceil(COUNT);
         for tick in 1..=pulse_tick {
@@ -80,6 +86,13 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
         }
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
+        let closed = drive.recording_storage().unwrap();
+        assert_eq!(closed.gates, 1);
+        assert_eq!(closed.sample_bytes, lap.div_ceil(4) as usize);
+        assert_eq!(
+            (closed.gate_capacity, closed.sample_capacity),
+            (startup.gate_capacity, startup.sample_capacity)
+        );
         let recordings = drive.take_floppy_recordings();
         assert_eq!(recordings.len(), 1);
         set_bit(&mut expected, 7, true);
@@ -173,12 +186,20 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
         }
 
         // The side change closes four erasures and reset closes four new writes.
+        let before = drives.recording_storage().unwrap();
         capture(&mut drives, |inputs| {
             inputs.control = 0x03;
             inputs.write_data_high = false;
         });
         drives.step_cck();
         drives.reset();
+        let closed = drives.recording_storage().unwrap();
+        assert_eq!(closed.gates, before.gates + 8);
+        assert_eq!(closed.sample_bytes, before.sample_bytes + 8);
+        assert_eq!(
+            (closed.gate_capacity, closed.sample_capacity),
+            (before.gate_capacity, before.sample_capacity)
+        );
         // Ejection removes the source tracks before the pending results are requested.
         // Another drive immediately acquires unrelated media with a different bit grid.
         drives.drive_mut(0).eject_disk();
@@ -433,6 +454,7 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
             drives.step_cck();
         }
         next_index(&mut drives, standard);
+        drives.take_activity();
         let edge = turn.div_ceil(2);
         let first_travel = edge - 10_641 + 1;
         let only_seeker = 0x7f & !(0x08 << moving_drive);
@@ -447,6 +469,12 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
                 capture(&mut drives, |inputs| inputs.control = 0x67);
             }
             drives.step_cck();
+            assert_eq!(
+                drives.take_activity(),
+                std::array::from_fn(|drive| (drive == moving_drive && tick == first_travel)
+                    || (drive == reading_drive && tick == edge)),
+                "drive activity at {tick}"
+            );
             let sense = drives.sample_ciaa_port_a_inputs();
             assert_eq!(sense & 0x10 == 0, tick >= edge, "TRACK0 at {tick}");
             assert_eq!(
@@ -458,4 +486,138 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
         assert_eq!(drives.drive(reading_drive).cylinder, 1);
         assert_eq!(drives.drive(moving_drive).cylinder, 0);
     }
+}
+
+#[test]
+fn delayed_collection_reserves_for_occupied_queues_before_full_turn_gates_close() {
+    const BITS: u32 = 128;
+    let standard = VideoStandard::Pal;
+    let lap = standard.color_clock_hz() / 5;
+    let mut drives = ScheduledFloppy::new(standard);
+    drives.set_connections([true; 4]).unwrap();
+    drives.enable_floppy_recording_observer();
+    let initial = drives.recording_storage().unwrap();
+    let mut files: [_; 4] =
+        std::array::from_fn(|index| image(&[(1, BITS, vec![0x11 << index; 16])]));
+    for (index, file) in files.iter().enumerate() {
+        assert!(drives.drive_mut(index).insert_disk(file));
+    }
+    capture(&mut drives, |pins| pins.control = 0x7f);
+    drives.step_cck();
+    capture(&mut drives, |pins| pins.control = 0x07);
+    for _ in 0..standard.color_clock_hz().div_ceil(2) {
+        drives.step_cck();
+    }
+    next_index(&mut drives, standard);
+    let mut tick = 0;
+    for turn in 0..2 {
+        capture(&mut drives, |pins| pins.write_enable_high = false);
+        for start in (0..lap).step_by(12_000) {
+            let portion = (lap - start).min(12_000);
+            drives.reserve_recording_interval(portion as usize);
+            for _ in 0..portion {
+                tick += 1;
+                capture(&mut drives, |pins| {
+                    pins.write_data_high = !(turn == 1 && tick % lap == 0)
+                });
+                drives.step_cck();
+            }
+        }
+        // Repeated single-clock reservations must account for the occupied queue.
+        drives.reserve_recording_interval(1);
+        let before = drives.recording_storage().unwrap();
+        capture(&mut drives, |pins| {
+            pins.write_enable_high = true;
+            pins.write_data_high = true;
+        });
+        drives.step_cck();
+        tick += 1;
+        let closed = drives.recording_storage().unwrap();
+        assert_eq!(closed.gates, 4 * (turn + 1));
+        assert_eq!(
+            closed.sample_bytes,
+            4 * lap.div_ceil(4) as usize * (turn + 1)
+        );
+        assert_eq!(before.gate_capacity, closed.gate_capacity);
+        assert_eq!(before.sample_capacity, closed.sample_capacity);
+        drives.reserve_recording_interval(1);
+        if turn == 1 {
+            assert!(closed.sample_bytes > initial.sample_capacity);
+            assert!(before.sample_capacity > initial.sample_capacity);
+        }
+    }
+    // A playback owner can adopt this observing session before its first collection.
+    // Re-enabling observation must preserve queued gates and restore startup headroom.
+    let occupied = drives.recording_storage().unwrap();
+    drives.enable_floppy_recording_observer();
+    let peak = drives.recording_storage().unwrap();
+    assert_eq!(
+        (peak.gates, peak.sample_bytes),
+        (occupied.gates, occupied.sample_bytes)
+    );
+    assert!(peak.gate_capacity - peak.gates >= 4 * (96_000 + 1));
+    assert!(peak.sample_capacity - peak.sample_bytes >= 4 * (96_000 + lap.div_ceil(4) as usize));
+    // Read the new transition on its first return to INDEX before collecting.
+    next_index(&mut drives, standard);
+    assert!(!drives.pins.read_data_high);
+    let recordings = drives.take_floppy_recordings();
+    assert_eq!(recordings.len(), 8);
+    for (entry, recording) in recordings.iter().enumerate() {
+        assert_eq!(recording.drive, entry % 4);
+        recording.apply_to(&mut files[entry % 4]).unwrap();
+        let mut expected = vec![0; 16];
+        if entry >= 4 {
+            expected[15] = 1;
+        }
+        assert_eq!(files[entry % 4], image(&[(1, BITS, expected)]));
+    }
+    assert!(drives.take_floppy_recordings().is_empty());
+    let empty = drives.recording_storage().unwrap();
+    assert_eq!((empty.gates, empty.sample_bytes), (0, 0));
+    assert_eq!(
+        (empty.gate_capacity, empty.sample_capacity),
+        (peak.gate_capacity, peak.sample_capacity)
+    );
+}
+
+#[test]
+fn pulse_at_index_belongs_to_the_drive_that_emitted_it() {
+    let standard = VideoStandard::Pal;
+    for reader in 0..2 {
+        let mut drives = ScheduledFloppy::new(standard);
+        drives.set_connections([true, true, false, false]).unwrap();
+        for drive in 0..2 {
+            let last_bit = u8::from(drive == reader);
+            assert!(drives
+                .drive_mut(drive)
+                .insert_disk(&image(&[(1, 16, vec![0, last_bit])])));
+        }
+        capture(&mut drives, |pins| pins.control = 0x7f);
+        drives.step_cck();
+        capture(&mut drives, |pins| pins.control = 0x67);
+        for _ in 0..standard.color_clock_hz().div_ceil(2) {
+            drives.step_cck();
+        }
+        next_index(&mut drives, standard);
+        assert!(!drives.pins.read_data_high);
+        assert_eq!(
+            drives.take_activity(),
+            std::array::from_fn(|drive| drive == reader)
+        );
+        for _ in 0..standard.color_clock_hz() / 5 - 1 {
+            drives.step_cck();
+            assert!(drives.pins.read_data_high);
+        }
+        assert_eq!(drives.take_activity(), [false; 4]);
+        drives.step_cck();
+        assert!(!drives.pins.index_high && !drives.pins.read_data_high);
+        assert_eq!(
+            drives.take_activity(),
+            std::array::from_fn(|drive| drive == reader)
+        );
+    }
+    let mut external = ScheduledFloppy::default();
+    external.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
+    assert!(!external.pins.read_data_high && !external.pins.index_high);
+    assert_eq!(external.take_activity(), [false; 4]);
 }

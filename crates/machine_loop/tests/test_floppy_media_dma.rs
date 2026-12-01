@@ -234,10 +234,7 @@ fn image_alone_supplies_exact_words_on_both_surfaces_and_video_clocks() {
             assert_eq!(actual, expected);
             assert_eq!(m.floppy.drive(0).side, side);
             assert_eq!(m.agnus.dskpt, 0x201a);
-            assert_eq!(m.paula.disk_activity.sequences[0], 14);
-            assert!(m.paula.disk_activity.sequences[1..]
-                .iter()
-                .all(|sequence| *sequence == 0));
+            assert_eq!(m.floppy.take_activity(), [true, false, false, false]);
             assert_eq!(m.physical_memory.read_chip_word_debug(0x201a), 0);
             assert_eq!(m.paula.dsklen & 0x3fff, 0);
             assert_eq!(m.paula.interrupts.intreq & 0x1002, 0x1002);

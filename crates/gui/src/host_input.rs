@@ -1,6 +1,6 @@
 //! Ordered host input, separate from serialized peripheral state.
 
-use machine_loop::{execution::Execution, A500Machine};
+use machine_loop::A500Machine;
 use std::collections::VecDeque;
 
 pub const INPUT_QUEUE_CAPACITY: usize = 1024;
@@ -119,13 +119,12 @@ impl InputConsumer {
     pub fn run_slice(
         &mut self,
         machine: &mut A500Machine,
-        execution: &mut Execution,
         budget: usize,
-        mut advance: impl FnMut(&mut Execution, &mut A500Machine, usize) -> usize,
+        mut advance: impl FnMut(&mut A500Machine, usize) -> usize,
     ) {
         let field = machine.denise.frame_builder.frame_number;
         let start = machine.cck;
-        while execution.running && machine.cck.wrapping_sub(start) < budget as u64 {
+        while machine.running && machine.cck.wrapping_sub(start) < budget as u64 {
             let Some(event) = self.pending.pop() else {
                 break;
             };
@@ -165,8 +164,8 @@ impl InputConsumer {
                 HostInputEvent::ReleaseAll => Self::release_controls(machine),
             }
             let previous_cck = machine.cck;
-            advance(execution, machine, 1);
-            if execution.running && machine.cck.wrapping_sub(previous_cck) != 1 {
+            advance(machine, 1);
+            if machine.running && machine.cck.wrapping_sub(previous_cck) != 1 {
                 self.pending.clear();
                 return;
             }
@@ -176,7 +175,7 @@ impl InputConsumer {
         }
         let used = machine.cck.wrapping_sub(start) as usize;
         if used < budget {
-            advance(execution, machine, budget - used);
+            advance(machine, budget - used);
         }
     }
 }

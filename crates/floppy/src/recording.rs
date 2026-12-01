@@ -171,6 +171,26 @@ pub struct RecordingObserver {
     detached: Vec<FloppyRecording>,
 }
 
+/// Occupied entries and allocated capacity of the two queues used on drive clocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordingStorage {
+    pub gates: usize,
+    pub gate_capacity: usize,
+    pub sample_bytes: usize,
+    pub sample_capacity: usize,
+}
+
+impl RecordingObserver {
+    pub(super) fn storage(&self) -> RecordingStorage {
+        RecordingStorage {
+            gates: self.closed.len(),
+            gate_capacity: self.closed.capacity(),
+            sample_bytes: self.samples.len(),
+            sample_capacity: self.samples.capacity(),
+        }
+    }
+}
+
 /// Only the sample intervals physically reached by currently open write gates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FloppyRecordingProgress {
@@ -179,7 +199,10 @@ pub struct FloppyRecordingProgress {
 
 impl FloppyController {
     pub(super) fn enable_floppy_recording_observer(&mut self) {
-        if !matches!(self.recording, Recording::Live(_)) {
+        if let Recording::Live(observer) = &mut self.recording {
+            // An adopted session can already have finished gates waiting for collection.
+            observer.reserve_interval(RESERVED_CCKS);
+        } else {
             let mut observer = Box::new(RecordingObserver::new());
             if let Recording::Prepared(progress) = core::mem::take(&mut self.recording) {
                 observer.restore(*progress);

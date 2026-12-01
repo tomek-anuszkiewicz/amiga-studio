@@ -113,17 +113,15 @@ fn keyboard_and_selected_gamepad_reach_independent_ports_and_release_both() {
     .prepare()
     .unwrap();
 
-    let mut execution = machine_loop::execution::Execution::default();
-    execution.run();
+    session.machine.run();
     let mut input = InputConsumer::default();
     for event in events {
         input.pending.push(event);
     }
     input.run_slice(
         &mut session.machine,
-        &mut execution,
         8,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert!(session.machine.game_ports.fire1_port1());
     assert!(session.machine.game_ports.fire1_port2());

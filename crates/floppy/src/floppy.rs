@@ -13,7 +13,9 @@ pub use media::Track;
 pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;
-pub use recording::{FloppyRecording, FloppyRecordingProgress, RawTrackRecording, RecordedSector};
+pub use recording::{
+    FloppyRecording, FloppyRecordingProgress, RawTrackRecording, RecordedSector, RecordingStorage,
+};
 mod image;
 pub use image::{validate_adf, MAX_ADF_BYTES};
 
@@ -222,7 +224,7 @@ impl FloppyDrive {
 
     /// Action method: steps the head one cylinder inward or outward.
     /// If a disk is inserted, receiving a step pulse clears the `_CHNG` flip-flop.
-    fn step_pulse(&mut self, inward: bool) {
+    fn step_pulse(&mut self, inward: bool) -> bool {
         if self.disk_inserted {
             self.disk_change_flip_flop = false;
         }
@@ -234,7 +236,9 @@ impl FloppyDrive {
         if next != self.cylinder && self.motion.head_travel.is_none() {
             self.motion.head_travel = Some((next, self.delay_us(HEAD_TRAVEL_US)));
             self.motion.settle_cck = self.delay_us(HEAD_SETTLE_US);
+            return true;
         }
+        false
     }
 
     fn delay_us(&self, micros: u32) -> u32 {
@@ -283,15 +287,16 @@ impl FloppyDrive {
         self.disk_change_flip_flop = true;
     }
 
-    fn apply_control(&mut self, control: DriveControl) {
+    fn apply_control(&mut self, control: DriveControl) -> bool {
         self.selected = control.selected;
         self.motor_on = control.motor_on;
         if control.selected {
             self.set_side(control.side);
             if let Some(inward) = control.step {
-                self.step_pulse(inward);
+                return self.step_pulse(inward);
             }
         }
+        false
     }
 
     fn index_high(&self) -> bool {
@@ -340,11 +345,13 @@ impl FloppyDrive {
         pins: &FloppyPins,
         recording: &mut Recording,
         number: usize,
+        active: &mut bool,
     ) -> DriveOutputs {
         if !self.connected {
             return DriveOutputs::RELEASED;
         }
-        let (transition, index) = self.step_media(pins, recording, number);
+        let (transition, index) = self.step_media(pins, recording, number, active);
+        *active |= transition;
         DriveOutputs {
             has_media: self.track_data.is_some(),
             read_high: !transition,
@@ -399,12 +406,6 @@ struct DriveControl {
     pub motor_on: bool,
     pub side: u8,
     pub step: Option<bool>,
-}
-
-#[derive(Debug)]
-pub struct DiskControlActivity {
-    pub events: [bool; FLOPPY_DRIVE_COUNT],
-    pub recipients: [bool; FLOPPY_DRIVE_COUNT],
 }
 
 /// Four drives and the captured connector boundary; disk registers live in Paula.
@@ -509,8 +510,7 @@ impl FloppyController {
         }
     }
 
-    /// Projects the next connector control delivery from the existing mechanical state.
-    /// The motherboard can inspect these transitions without applying them early.
+    /// Decode the delivered levels using the motor data present before selection.
     fn control_states(&self, control: u8) -> [DriveControl; FLOPPY_DRIVE_COUNT] {
         let previous = self.prev_ciab_prb;
         core::array::from_fn(|index| {
@@ -538,38 +538,6 @@ impl FloppyController {
                     None
                 },
             }
-        })
-    }
-
-    /// Routes control changes to host activity counters without stepping the connector.
-    pub fn observe_disk_controls(&self, levels: u8) -> Option<DiskControlActivity> {
-        if levels == self.prev_ciab_prb {
-            return None;
-        }
-        let controls = self.control_states(levels);
-        Some(DiskControlActivity {
-            events: core::array::from_fn(|index| {
-                let next = controls[index];
-                let drive = &self.drives[index];
-                drive.connected
-                    && (next.selected != drive.selected
-                        || next.motor_on != drive.motor_on
-                        || next.step.is_some())
-            }),
-            recipients: self.transfer_recipients(&controls),
-        })
-    }
-
-    pub fn disk_activity_recipients(&self, levels: u8) -> [bool; FLOPPY_DRIVE_COUNT] {
-        self.transfer_recipients(&self.control_states(levels))
-    }
-
-    fn transfer_recipients(
-        &self,
-        controls: &[DriveControl; FLOPPY_DRIVE_COUNT],
-    ) -> [bool; FLOPPY_DRIVE_COUNT] {
-        core::array::from_fn(|i| {
-            controls[i].selected && controls[i].motor_on && self.drives[i].disk_inserted
         })
     }
 

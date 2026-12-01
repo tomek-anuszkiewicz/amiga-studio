@@ -233,14 +233,8 @@ despite seven/eight-CCK cell quantization. These read-boot observations
 leave analog PLL calibration and media writes unverified.
 [Floppy](Floppy.md#autonomous-adf-reads-and-continuation)
 
-The GUI activity observation records an event only when a live read consumes
-a fresh byte, a granted read word is consumed after RAM admission, or a
-buffered write word starts serialization. Register setup, empty retries, and
-debugger peeks add no event. [GUI activity observation](Application/GUI.md)
-
-The motherboard supplies the recipient context separately from the physical
-pins. Snapshots preserve fixed wrapping sequences for each drive without
-changing guest-visible counts. [Motherboard](Machine%20Loop.md)
+The drive observes the physical READ and write samples for the player's
+activity light. [Floppy](Floppy.md#spindle-heads-and-magnetic-recording)
 
 ## References
 

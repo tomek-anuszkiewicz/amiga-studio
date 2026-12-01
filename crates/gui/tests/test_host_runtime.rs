@@ -1957,3 +1957,89 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
     assert_eq!(count, expected.read_audio_samples(&mut reference));
     assert_eq!(sample[..count], reference[..count]);
 }
+
+#[test]
+fn head_moves_survive_partial_fields_a_rejected_load_and_an_undisplayed_interlaced_field() {
+    for interlaced in [false, true] {
+        let mut source = session();
+        source
+            .machine
+            .floppy
+            .set_connections([true, true, false, false])
+            .unwrap();
+        if interlaced {
+            assert!(source.machine.memory_bus().write_custom_word(
+                config::custom_reg::denise::REGISTER_BPLCON0,
+                config::mask::bplcon0::BIT_LACE,
+                "CPU",
+            ));
+        }
+        // The guest starts one inward step on both empty drives, then loops.
+        let mut program = Vec::new();
+        for (port, value) in [
+            (0xbfd100_u32, 0xff),
+            (0xbfd300, 0xff),
+            (0xbfd100, 0xe4),
+            (0xbfd100, 0xe5),
+        ] {
+            program.extend([0x13, 0xfc, 0, value]);
+            program.extend(port.to_be_bytes());
+        }
+        program.extend([0x60, 0xfe]);
+        source.load_binary(0x1000, &program, true).unwrap();
+        source.machine.run();
+        let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::ScreenOnly);
+        let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
+        assert!(owner.status().running);
+        owner.advance(0.0, || 0.0);
+        let partial = owner.status();
+        assert!(partial.cck > 10_641 && partial.field_number == 0);
+        assert_eq!(partial.drives.map(|drive| drive.activity_sequence), [0; 4]);
+        let bad = owner.execute(partial.request(
+            1,
+            HostCommand::RestorePlayer {
+                start: false,
+                media: Default::default(),
+                json: "invalid".into(),
+                game_id: None,
+                ports: [
+                    save_state::launch::DeviceKind::Mouse,
+                    save_state::launch::DeviceKind::Joystick,
+                ],
+                resume: true,
+            },
+        ));
+        assert!(bad.value.is_err());
+        assert_eq!(bad.status.cck, partial.cck);
+        assert_eq!(
+            bad.status.drive_reset_sequence,
+            partial.drive_reset_sequence
+        );
+        let mut completed = 0;
+        for tick in 1..100 {
+            owner.advance(f64::from(tick) / 1000.0, || 0.0);
+            let status = owner.status();
+            let published = owner.publish(&video).unwrap();
+            if status.field_number == completed {
+                continue;
+            }
+            completed = status.field_number;
+            if completed == 1 {
+                assert_eq!(published, !interlaced);
+                assert_eq!(
+                    status.drives.map(|drive| drive.activity_sequence),
+                    [1, 1, 0, 0]
+                );
+                // A slow player reads neither the status nor the first picture.
+            } else {
+                assert_eq!(completed, 2);
+                assert_eq!(
+                    status.drives.map(|drive| drive.activity_sequence),
+                    [1, 1, 0, 0]
+                );
+                break;
+            }
+        }
+        assert_eq!(completed, 2);
+    }
+}

@@ -38,7 +38,7 @@ fn test_debugger_session_save_and_load() {
     assert_eq!(session.machine.cck, 400);
     assert_eq!(session.studio.debugger.current_cck, 400);
     assert_eq!(session.machine.cpu.state, saved_state.cpu);
-    assert!(!session.execution.running);
+    assert!(!session.machine.running);
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
     assert!(session.save_state() == expected);
     assert_eq!(&session.sources, &expected_sources);
     assert_eq!(session.studio.debugger.current_cck, 120);
-    assert!(!session.execution.running);
+    assert!(!session.machine.running);
 
     let mut reopened = DebuggerSession::new();
     reopened
@@ -258,7 +258,7 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
     )
     .unwrap();
     session.machine.step_cycles(40);
-    session.execution.running = true;
+    session.machine.running = true;
     let previous = session.save_state();
     let previous_sources = session.sources.clone();
 
@@ -291,7 +291,7 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
     );
     assert!(session.save_state() == previous);
     assert_eq!(&session.sources, &previous_sources);
-    assert!(session.execution.running);
+    assert!(session.machine.running);
 }
 
 #[test]
@@ -454,4 +454,43 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
         .write_byte_debug(config::address_map::KICKSTART_BASE + 0x200, 0xaa);
     session.quick_load().unwrap();
     assert_eq!(session.machine.save_state(), patched);
+}
+
+#[test]
+fn restore_and_warm_reset_keep_receiving_instruction_count_while_cold_reset_clears_it() {
+    let mut session = DebuggerSession::new();
+    session
+        .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
+        .unwrap();
+    session.control().step_instruction();
+    let saved = session.save_state();
+    let at_capture = session.machine.instructions;
+    session.control().step_instruction();
+    session.control().run();
+    session.control().run_slice(1);
+    session.control().request_pause();
+    assert!(session.machine.instruction_started && session.pause_pending());
+    let receiving = session.machine.instructions;
+    assert!(receiving > at_capture);
+    for operation in 0..3 {
+        let mut target = session.clone();
+        match operation {
+            0 => target.load_state(&saved),
+            1 => target.reset_warm(),
+            _ => target.reset(),
+        }
+        assert!(
+            !target.machine.running
+                && !target.machine.instruction_started
+                && !target.pause_pending()
+        );
+        assert_eq!(
+            target.machine.instructions,
+            if operation == 2 { 0 } else { receiving }
+        );
+        if operation == 0 {
+            assert_eq!(target.studio.instructions_executed, receiving);
+            assert_eq!(target.studio.debugger.current_cck, saved.cck);
+        }
+    }
 }

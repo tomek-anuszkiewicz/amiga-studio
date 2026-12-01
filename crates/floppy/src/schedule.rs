@@ -1,8 +1,8 @@
 //! Physical drive deadlines in the connector's color-clock domain.
 
 use crate::{
-    DiskControlActivity, DiskSignalSource, DriveConnector, DriveOutputs, FloppyController,
-    FloppyDrive, FloppyInputs, FloppyRecordingProgress, Track, FLOPPY_DRIVE_COUNT,
+    DiskSignalSource, DriveConnector, DriveOutputs, FloppyController, FloppyDrive, FloppyInputs,
+    FloppyRecordingProgress, Track, FLOPPY_DRIVE_COUNT,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -83,6 +83,7 @@ pub struct ScheduledFloppy {
     captured_sense: Option<u8>,
     sense_pending: bool,
     external_outputs: bool,
+    activity: [bool; FLOPPY_DRIVE_COUNT],
 }
 
 impl std::ops::Deref for ScheduledFloppy {
@@ -142,6 +143,7 @@ impl ScheduledFloppy {
             captured_sense: None,
             sense_pending: true,
             external_outputs,
+            activity: [false; FLOPPY_DRIVE_COUNT],
         };
         for index in 0..FLOPPY_DRIVE_COUNT {
             unit.predict(index, cck);
@@ -234,6 +236,7 @@ impl ScheduledFloppy {
             self.synchronize(i);
         }
         self.controller.reset();
+        self.activity.fill(false);
         self.cck = 0;
         self.queue = DriveQueue::default();
         self.drives.fill(DriveTiming {
@@ -312,16 +315,21 @@ impl ScheduledFloppy {
         state
     }
 
-    pub fn observe_disk_controls(&self, levels: u8) -> Option<DiskControlActivity> {
-        self.controller.observe_disk_controls(levels)
-    }
-
-    pub fn disk_activity_recipients(&self, levels: u8) -> [bool; FLOPPY_DRIVE_COUNT] {
-        self.controller.disk_activity_recipients(levels)
+    /// Take the drives that started a seek, produced READ or accepted a write sample.
+    pub fn take_activity(&mut self) -> [bool; FLOPPY_DRIVE_COUNT] {
+        core::mem::take(&mut self.activity)
     }
 
     pub fn floppy_recording_progress(&self) -> FloppyRecordingProgress {
         self.controller.floppy_recording_progress()
+    }
+
+    /// Inspect live recording storage without decoding or collecting a gate.
+    pub fn recording_storage(&self) -> Option<crate::RecordingStorage> {
+        match &self.controller.recording {
+            crate::Recording::Live(observer) => Some(observer.storage()),
+            _ => None,
+        }
     }
 
     /// Reserve closure data off-clock when a headless client runs several portions
@@ -422,7 +430,7 @@ impl ScheduledFloppy {
             // travel, recording and recovery still belongs to the drive phase.
             self.synchronize(index);
             let drive = &mut self.controller.drives[index];
-            drive.apply_control(control);
+            self.activity[index] |= drive.apply_control(control);
             let output = &mut self.drives[index].output;
             let sense = drive.sense_output(index != 0);
             let index_high = drive.index_high();
@@ -516,6 +524,7 @@ impl ScheduledFloppy {
             &self.controller.connector.pins,
             &mut self.controller.recording,
             index,
+            &mut self.activity[index],
         );
         timing.last = now;
         self.predict(index, now);

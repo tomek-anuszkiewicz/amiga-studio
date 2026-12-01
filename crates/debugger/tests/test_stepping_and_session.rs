@@ -31,7 +31,7 @@ fn test_debugger_stepping_and_breakpoints() {
 fn test_debugger_session_full_lifecycle() {
     let mut session = DebuggerSession::new();
     assert_eq!(session.studio.instructions_executed, 0);
-    assert!(!session.execution.running);
+    assert!(!session.machine.running);
 
     // Load binary code: NOP, NOP, RTS
     let code: [u8; 6] = [0x4E, 0x71, 0x4E, 0x71, 0x4E, 0x75];
@@ -74,13 +74,13 @@ fn test_debugger_session_full_lifecycle() {
 
     // Free run slice
     session.toggle_run();
-    assert!(session.execution.running);
+    assert!(session.machine.running);
     let ran = session.control().run_slice(5);
     assert!(ran > 0);
 
     // Warm reset
     session.reset_warm();
-    assert!(!session.execution.running);
+    assert!(!session.machine.running);
     assert!(session
         .machine
         .physical_memory
@@ -154,10 +154,10 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
             .breakpoints
             .add_pc_breakpoint(STOP_ADDRESS);
         session.toggle_run();
-        assert!(session.execution.running);
+        assert!(session.machine.running);
         session.control().run_slice(RUN_BUDGET_CCK);
         assert!(
-            !session.execution.running,
+            !session.machine.running,
             "breakpoint missed for {input:04X?}"
         );
         assert_eq!(session.machine.cpu.state.instruction_pc(), STOP_ADDRESS);

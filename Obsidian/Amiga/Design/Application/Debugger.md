@@ -111,9 +111,10 @@ the field boundary. On Stop, existing entries remain available and the
 unrecorded interval remains absent from the record.
 
 Game and Studio choose separate bounded slice loops that advance the same
-machine Color Clock primitive. The owner accumulates retired instruction
-counts independently of recorded entries. Studio publishes the count
-with the stopped inspection. When
+machine Color Clock primitive. Studio borrows the live machine and uses its
+running flag, pending field pause, partial instruction and retired-instruction
+count. A headless session brings this tracking with it when adopted by the GUI.
+Studio publishes the machine count with the stopped inspection. When
 execution stops, the debugger synchronizes its clocks and memory comparison
 baselines with the current machine. When returning from Game, instrumentation
 stays disconnected until the pending pause completes.

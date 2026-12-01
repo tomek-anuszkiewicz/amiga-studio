@@ -149,7 +149,10 @@ fn select(owner: &mut MachineOwner, drive: usize, surface: usize) {
     for _ in 0..100 {
         let reply = request(owner, HostCommand::StepCck);
         reply.value.unwrap();
-        if reply.status.drives.map(|unit| unit.sustained_activity)
+        if captured_state(owner)
+            .floppy
+            .drives
+            .map(|unit| unit.selected)
             == std::array::from_fn(|unit| unit == drive)
         {
             return;
@@ -182,17 +185,13 @@ fn dma_program(length: u16) -> Vec<u8> {
 }
 
 fn start_write(owner: &mut MachineOwner, drive: usize, words: u16, index_cck: u64) -> usize {
-    let before = owner.status().drives[drive].activity_sequence;
     load_guest_program(owner, dma_program(0xc000 | words));
     for _ in 0..1000 {
         let reply = request(owner, HostCommand::StepCck);
         reply.value.unwrap();
-        if reply.status.drives[drive].activity_sequence != before {
-            // The first serialization activity reaches the selected drive's
-            // gate one CCK later. The fixture began exactly at INDEX.
-            execute(owner, HostCommand::StepCck);
-            let state = captured_state(owner);
-            assert!(!state.floppy.pins.write_enable_high);
+        let state = captured_state(owner);
+        if !state.floppy.pins.write_enable_high {
+            assert!(state.floppy.drives[drive].selected);
             return (state.cck - index_cck) as usize % TURN_CCK;
         }
     }
@@ -300,7 +299,13 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
 }
 
 #[test]
-fn game_publishes_a_short_gate_before_the_next_field_and_disk_replacement() {
+fn playback_writes_the_bound_file_mid_field_before_disk_replacement() {
+    for view in [gui::ViewMode::Developer, gui::ViewMode::ScreenOnly] {
+        short_write_before_replacement(view);
+    }
+}
+
+fn short_write_before_replacement(view: gui::ViewMode) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("original.adf");
     let other = directory.path().join("replacement.adf");
@@ -331,17 +336,18 @@ fn game_publishes_a_short_gate_before_the_next_field_and_disk_replacement() {
     let mut expected = original.clone();
     expected[TABLE_END..].copy_from_slice(&expected_track);
     assert_ne!(expected, original);
-    execute(
-        &mut owner,
-        HostCommand::SwitchView(gui::ViewMode::ScreenOnly),
-    );
+    execute(&mut owner, HostCommand::SwitchView(view));
     let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
     owner.publish(&video).unwrap();
-    let field = owner.status().field_number;
+    let before = owner.status();
     execute(&mut owner, HostCommand::Run);
     owner.advance(1.0, || 0.0);
     assert!(owner.status().running);
-    assert_eq!(owner.status().field_number, field);
+    assert_eq!(owner.status().field_number, before.field_number);
+    assert_eq!(
+        owner.status().drives[0].activity_sequence,
+        before.drives[0].activity_sequence
+    );
     assert_image(&fs::read(&path).unwrap(), &expected);
     execute(&mut owner, file_mount(0, "replacement", &other));
     assert_image(&fs::read(&path).unwrap(), &expected);

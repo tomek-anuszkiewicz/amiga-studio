@@ -19,10 +19,9 @@ const IDLE_LABELS: [&str; config::FLOPPY_DRIVE_COUNT] = [
 
 #[derive(Debug, Default)]
 pub struct DriveActivity {
-    generation: Option<(u64, u64)>,
+    generation: Option<u64>,
     sequence: u64,
     until: f64,
-    sustained: bool,
 }
 
 impl DriveActivity {
@@ -30,24 +29,22 @@ impl DriveActivity {
         &mut self,
         ui: &mut egui::Ui,
         drive: usize,
-        generation: (u64, u64),
+        generation: u64,
         status: crate::host_commands::DriveStatus,
         tokens: &ColorTokens,
     ) {
         let now = ui.input(|input| input.time);
         if self.generation != Some(generation) {
-            // A restored machine is a new baseline, not new disk activity.
             self.generation = Some(generation);
+            self.sequence = 0;
             self.until = now;
-        } else if self.sequence != status.activity_sequence
-            || (self.sustained && !status.sustained_activity)
-        {
+        }
+        if self.sequence != status.activity_sequence {
+            self.sequence = status.activity_sequence;
             self.until = now + ACTIVITY_SECONDS;
         }
-        self.sequence = status.activity_sequence;
-        self.sustained = status.sustained_activity;
-        let active = self.sustained || now < self.until;
-        if !self.sustained && now < self.until {
+        let active = now < self.until;
+        if active {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs_f64(self.until - now));
         }
@@ -65,7 +62,9 @@ impl DriveActivity {
                 },
             )
         });
-        response.on_hover_text("Disk activity: drive selection, motor control, head steps or controller transfers. A selected drive with its motor enabled stays active; deselected rotation alone does not.");
+        response.on_hover_text(
+            "Lights when the head moves, emits a read pulse or writes to the disk surface.",
+        );
         ui.painter().circle_filled(
             rect.center(),
             height * INDICATOR_RADIUS_RATIO,

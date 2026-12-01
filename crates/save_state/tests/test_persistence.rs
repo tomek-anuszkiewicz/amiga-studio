@@ -430,6 +430,16 @@ fn test_save_state_json_roundtrip() {
     let json_str = state.to_json().expect("JSON serialization failed");
     let document: Value = serde_json::from_str(&json_str).unwrap();
     assert!(document["header"].get("version").is_none());
+    assert!(document["state"]["paula"].get("disk_activity").is_none());
+    assert!(document["state"]["disk_activity_generation"].is_number());
+    for name in [
+        "running",
+        "pause_at_field",
+        "instruction_started",
+        "instructions",
+    ] {
+        assert!(document["state"].get(name).is_none());
+    }
     let restored = SaveState::from_json(&json_str).expect("JSON deserialization failed");
 
     assert_eq!(state.header, restored.header);
@@ -533,6 +543,16 @@ fn test_save_state_file_persistence() {
         let text = std::str::from_utf8(&bytes).unwrap();
         let document: Value = serde_json::from_slice(&bytes).unwrap();
         assert!(document["header"].get("version").is_none());
+        assert!(document["state"]["paula"].get("disk_activity").is_none());
+        assert!(document["state"]["disk_activity_generation"].is_number());
+        for name in [
+            "running",
+            "pause_at_field",
+            "instruction_started",
+            "instructions",
+        ] {
+            assert!(document["state"].get(name).is_none());
+        }
         assert_eq!(document["header"]["timestamp"], 1_700_001_234);
         assert_eq!(
             document["header"]["association"],

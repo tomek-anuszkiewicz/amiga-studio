@@ -289,9 +289,6 @@ impl Paula {
     #[inline]
     pub fn read_dskbytr(&mut self) -> u16 {
         let val = self.peek_dskbytr();
-        if val & BIT_DSKBYTR_DSKBYT != 0 {
-            self.disk_activity.record_transfer();
-        }
         self.dskbytr &= !BIT_DSKBYTR_DSKBYT;
         val
     }

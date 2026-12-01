@@ -345,25 +345,38 @@ fn a_write_pulse_before_angular_advance_is_preserved() {
     assert!(drive
         .drive_mut(0)
         .insert_disk(&vec![0; FORMATTED_DISK_BYTES]));
+    assert!(drive.recording_storage().is_none());
+    drive.set_connections([true, true, false, false]).unwrap();
+    assert!(drive
+        .drive_mut(1)
+        .insert_disk(&vec![0; FORMATTED_DISK_BYTES]));
+    drive.drive_mut(1).write_protected = true;
     let original = drive.tracks(0).as_ref().unwrap()[0].clone();
     capture(&mut drive, |inputs| inputs.control = 0x7f);
     drive.step_cck();
 
     // The first two ticks of spin-up cannot advance one nominal CCK of rotation.
     capture(&mut drive, |inputs| {
-        inputs.control = 0x77;
+        inputs.control = 0x67;
         inputs.write_enable_high = false;
         inputs.write_data_high = false;
     });
     drive.step_cck();
+    assert_eq!(drive.take_activity(), [true, false, false, false]);
+    assert!(drive.tracks(1).as_ref().unwrap()[0] == original);
     let recorded = drive.tracks(0).as_ref().unwrap()[0].clone();
     assert!(
         recorded != original,
         "the pulse must reach the track during spin-up"
     );
 
+    // A second pulse writes the same stationary position and still qualifies.
+    drive.step_cck();
+    assert!(drive.tracks(0).as_ref().unwrap()[0] == recorded);
+    assert_eq!(drive.take_activity(), [true, false, false, false]);
     capture(&mut drive, |inputs| inputs.write_data_high = true);
     drive.step_cck();
+    assert_eq!(drive.take_activity(), [false; 4]);
     assert!(
         drive.tracks(0).as_ref().unwrap()[0] == recorded,
         "the write head has swept no new position to erase"
@@ -384,6 +397,7 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
     for _ in 0..lap - 31 {
         original.step_cck();
     }
+    original.take_activity();
     let mut writable = original.clone();
     let mut protected = original.clone();
     protected.drive_mut(0).write_protected = true;
@@ -403,6 +417,18 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
             });
             drive.step_cck();
         }
+        let written = interval.contains(&tick);
+        assert_eq!(
+            writable.take_activity()[0],
+            written || !writable.pins.read_data_high,
+            "accepted sample at {tick}"
+        );
+        assert_eq!(
+            protected.take_activity()[0],
+            !protected.pins.read_data_high,
+            "protected surface at {tick}"
+        );
+        assert_eq!(empty.take_activity(), [false; 4]);
         if tick == 30 {
             assert!(!writable.pins.index_high);
         }

@@ -158,7 +158,7 @@ impl Paula {
             return None;
         }
         let word = self.disk.pop()?;
-        self.disk_activity.record_transfer();
+
         self.dskdat = word;
         self.count_disk_word();
         Some(word)
@@ -200,7 +200,7 @@ impl Paula {
                 return;
             };
             self.disk.write_shift = word;
-            self.disk_activity.record_transfer();
+
             self.disk.write_bits = WORD_BITS;
         }
         self.pins.disk_write_enable = true;

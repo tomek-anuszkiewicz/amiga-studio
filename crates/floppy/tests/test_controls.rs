@@ -158,23 +158,36 @@ fn stationary_outputs_follow_media_ownership_and_empty_seek_finishes_after_desel
         .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
+    pulse(&mut floppy, 0xf7); // Outward against the cylinder-zero stop.
+    assert!(!floppy.drive(0).is_disk_changed());
+    assert!(floppy.drive(0).is_track0());
+    assert_eq!(floppy.take_activity(), [false; 4]);
     floppy.drive_mut(0).eject_disk();
     floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
 
+    pulse(&mut floppy, 0xf7);
+    assert!(floppy.drive(0).is_disk_changed());
+    assert_eq!(floppy.take_activity(), [false; 4]);
     control(&mut floppy, 0xf5); // Select DF0 with MOTOR off and set inward direction.
     advance(&mut floppy, 10);
     floppy.publish_disk_signals(floppy::DiskSignalSource::ExternalConnector, false, false);
     control(&mut floppy, 0xf4);
     advance(&mut floppy, 10);
+    assert_eq!(floppy.take_activity(), [false; 4]);
     control(&mut floppy, 0xf5); // Release STEP to start travel.
+    assert_eq!(floppy.take_activity(), [true, false, false, false]);
+    control(&mut floppy, 0xf4);
+    control(&mut floppy, 0xf5); // The head is already moving.
+    assert_eq!(floppy.take_activity(), [false; 4]);
     control(&mut floppy, 0xfd); // Deselect during travel.
-    advance(&mut floppy, 10_641 - 3);
+    advance(&mut floppy, 10_641 - 5);
     assert_eq!(floppy.drive(0).cylinder, 0);
     floppy.step_cck();
     assert_eq!(floppy.drive(0).cylinder, 1);
     assert!(!floppy.drive(0).motor_on && !floppy.drive(0).selected);
+    assert_eq!(floppy.take_activity(), [false; 4]);
     assert!(!floppy.pins.read_data_high && !floppy.pins.index_high);
 }
 

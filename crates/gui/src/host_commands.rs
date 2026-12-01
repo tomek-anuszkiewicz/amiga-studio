@@ -302,5 +302,4 @@ pub struct DriveStatus {
     pub write_conflict: bool,
     pub write_failed: bool,
     pub activity_sequence: u64,
-    pub sustained_activity: bool,
 }

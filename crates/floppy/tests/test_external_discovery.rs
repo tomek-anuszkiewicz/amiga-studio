@@ -41,9 +41,12 @@ fn stationary_external_dd_identifies_without_ever_loading_media() {
 
     // The Technical Reference Manual defines 32 inverted READY bits,
     // one per select/read/deselect cycle, with the motor off.
+    assert_eq!(controller.take_activity(), [false; 4]);
     assert_eq!(read_external_id(&mut controller, 0x10), 0xffff_ffff);
+    assert_eq!(controller.take_activity(), [false; 4]);
     assert!(!controller.drive(1).disk_inserted);
     assert_eq!(read_external_id(&mut controller, 0x20), 0x0000_0000);
+    assert_eq!(controller.take_activity(), [false; 4]);
 }
 
 #[test]

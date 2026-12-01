@@ -9,7 +9,7 @@ use crate::playback::Playback;
 use config::FLOPPY_DRIVE_COUNT;
 use debugger::studio::Studio;
 use debugger::DebuggerSession;
-use machine_loop::{execution::Execution, paula::audio::StereoSample, A500Machine, A500State};
+use machine_loop::{paula::audio::StereoSample, A500Machine, A500State};
 use save_state::{launch, ManualProgress, MediaSources, SaveAssociation, SaveState, SavedDrive};
 
 mod disks;
@@ -57,7 +57,8 @@ enum FileLoad {
 #[derive(Debug)]
 pub struct MachineOwner {
     machine: Box<A500Machine>,
-    execution: Execution,
+    drive_sequences: [u64; FLOPPY_DRIVE_COUNT],
+    drive_reset_sequence: u64,
     sources: MediaSources,
     studio: Option<Box<Studio>>,
     view: ViewMode,
@@ -89,7 +90,8 @@ impl MachineOwner {
         let video_layout = (generation, machine.denise.frame_builder.layout);
         Self {
             machine,
-            execution: Execution::default(),
+            drive_sequences: [0; FLOPPY_DRIVE_COUNT],
+            drive_reset_sequence: 0,
             sources: MediaSources::default(),
             studio: None,
             view,
@@ -113,27 +115,26 @@ impl MachineOwner {
     /// Adopt a configured headless fixture or inspector session without restoring its state.
     pub fn from_debugger(session: DebuggerSession, view: ViewMode) -> Self {
         let mut owner = Self::new(Box::new(session.machine), view);
-        owner.execution = session.execution;
         owner.sources = session.sources;
         owner.studio = Some(Box::new(session.studio));
         if view == ViewMode::ScreenOnly {
             owner.studio_control().detach();
         }
-        owner.pending_image = !owner.execution.running;
+        owner.pending_image = !owner.machine.running;
         owner.present_image = owner.pending_image;
         owner
     }
 
     fn gameplay_enabled(&self) -> bool {
         self.continuous_run()
-            && !self.execution.pause_at_field
+            && !self.machine.pause_at_field
             && self.pending_view.is_none()
             && !self.shutdown
             && !self.machine.cpu.state.is_halted()
     }
 
     fn continuous_run(&self) -> bool {
-        self.execution.running
+        self.machine.running
             && (self.view == ViewMode::ScreenOnly
                 || !self.studio.as_deref().is_some_and(Studio::stepping))
     }
@@ -161,13 +162,29 @@ impl MachineOwner {
     }
 
     fn reset_tracking(&mut self, cold: bool) {
-        self.execution.reset_tracking(cold);
+        self.reset_drive_activity();
+        self.machine.reset_tracking(cold);
         if let Some(studio) = &mut self.studio {
-            studio
-                .control(&mut self.machine, &mut self.execution)
-                .reset_tracking(cold);
+            studio.control(&mut self.machine).reset_tracking(cold);
         }
         self.complete_view_switch();
+    }
+
+    fn reset_drive_activity(&mut self) {
+        self.drive_reset_sequence = self.drive_reset_sequence.wrapping_add(1);
+        self.drive_sequences.fill(0);
+    }
+
+    fn collect_drive_activity(&mut self) {
+        for (sequence, active) in self
+            .drive_sequences
+            .iter_mut()
+            .zip(self.machine.floppy.take_activity())
+        {
+            if active {
+                *sequence = sequence.wrapping_add(1);
+            }
+        }
     }
 
     pub fn status(&self) -> HostStatus {
@@ -185,9 +202,9 @@ impl MachineOwner {
                 / f64::from(crate::host_input::DELIVERIES_PER_FIELD),
             field_number: self.machine.denise.frame_builder.frame_number,
             publication: self.publication,
-            running: self.execution.running,
+            running: self.machine.running,
             continuous_run: self.continuous_run(),
-            pause_pending: self.execution.running && self.execution.pause_at_field,
+            pause_pending: self.machine.running && self.machine.pause_at_field,
             speed: self.playback.speed(),
             fps: self.playback.fps(),
             battery: self.machine.rtc.battery_data(),
@@ -196,7 +213,7 @@ impl MachineOwner {
             halted: self.machine.cpu.state.is_halted(),
             stopped: self.machine.cpu.state.is_stopped(),
             ports: launch::port_kinds(&self.machine.game_ports),
-            drive_reset_sequence: self.machine.disk_activity_generation,
+            drive_reset_sequence: self.drive_reset_sequence,
             drives: std::array::from_fn(|index| {
                 let drive = self.machine.floppy.drive(index);
                 crate::host_commands::DriveStatus {
@@ -206,8 +223,7 @@ impl MachineOwner {
                     write_access: self.disks.write_access(index),
                     write_conflict: self.disks.write_conflict(index),
                     write_failed: self.disks.error(index).is_some(),
-                    activity_sequence: self.machine.paula.disk_activity.sequences[index],
-                    sustained_activity: drive.connected && drive.selected && drive.motor_on,
+                    activity_sequence: self.drive_sequences[index],
                 }
             }),
             has_quicksave: self.manual_quicksave.is_some(),
@@ -215,6 +231,13 @@ impl MachineOwner {
     }
 
     pub fn execute(&mut self, request: HostRequest) -> HostReply {
+        let was_running = self.machine.running;
+        let cck = self.machine.cck;
+        let reset_generation = self.machine.disk_activity_generation;
+        let explicit_step = matches!(
+            request.command,
+            HostCommand::StepInstruction | HostCommand::StepCck
+        );
         let observing = matches!(&request.command, HostCommand::Observe(_));
         let value = if request.generation != self.generation {
             Err("Command belongs to an obsolete runtime generation".into())
@@ -240,9 +263,20 @@ impl MachineOwner {
             self.check_disk_barrier(&request.command)
                 .and_then(|()| self.apply(request.command))
         };
+        if explicit_step
+            && value.is_ok()
+            && self.machine.disk_activity_generation != reset_generation
+        {
+            self.reset_drive_activity();
+        }
+        if (was_running && !self.machine.running)
+            || (explicit_step && value.is_ok() && self.machine.cck != cck)
+        {
+            self.collect_drive_activity();
+        }
         self.collect_disk_writes();
         self.service_disk_writes();
-        if !observing && !self.execution.running {
+        if !observing && !self.machine.running {
             self.playback.reset_timing();
         }
         HostReply {
@@ -326,7 +360,7 @@ impl MachineOwner {
         self.release_gameplay();
         self.generation = self.generation.wrapping_add(1);
         self.pair = InterlacedPair::default();
-        self.pending_image = !self.execution.running;
+        self.pending_image = !self.machine.running;
         self.present_image = self.pending_image;
         self.playback.reset_timing();
     }
@@ -483,7 +517,7 @@ impl MachineOwner {
             HostCommand::SupplyUtc(utc) => self.machine.rtc.supply_host_utc(utc),
             HostCommand::LoadRtcBattery(battery) => self.machine.rtc.load_battery(battery),
             HostCommand::Shutdown => {
-                self.execution.stop();
+                self.machine.stop();
                 self.release_gameplay();
                 self.shutdown = true;
             }
@@ -586,7 +620,7 @@ impl MachineOwner {
                     .load_battery(self.machine.rtc.battery_data());
                 self.machine = replacement.machine;
                 self.sources = replacement.sources;
-                self.execution = Execution::default();
+                self.reset_drive_activity();
                 self.studio = None;
                 self.run();
                 self.association = association;
@@ -616,14 +650,14 @@ impl MachineOwner {
                 self.relocate_library_disks(&game_id, &disk_files)?;
             }
             HostCommand::ReconfigurePorts(ports) => {
-                if self.execution.running {
+                if self.machine.running {
                     return Err("Pause execution before changing the ports".into());
                 }
                 self.new_generation();
                 launch::reconcile_ports(&mut self.machine, ports);
             }
             paused => {
-                if self.execution.running {
+                if self.machine.running {
                     return Err("Pause execution before inspecting or editing the machine".into());
                 }
                 return self.apply_studio(paused);
@@ -635,31 +669,23 @@ impl MachineOwner {
     /// Runs due bounded work, preserving Playback's selected-image batch policy.
     pub fn advance(&mut self, now: f64, elapsed: impl Fn() -> f64) {
         self.service_disk_writes();
-        if self.execution.running
+        if self.machine.running
             && !self.pending_image
             && !self.shutdown
             && !self.disks.waiting_for_write()
         {
             let previous_field = self.machine.denise.frame_builder.frame_number;
             let slice = match self.view {
-                ViewMode::ScreenOnly => self.playback.advance(
-                    now,
-                    &mut self.machine,
-                    &mut self.execution,
-                    elapsed,
-                    Execution::run_slice,
-                ),
+                ViewMode::ScreenOnly => {
+                    self.playback
+                        .advance(now, &mut self.machine, elapsed, A500Machine::run_slice)
+                }
                 ViewMode::Developer => {
                     let studio = self.studio.get_or_insert_with(Box::default);
-                    self.playback.advance(
-                        now,
-                        &mut self.machine,
-                        &mut self.execution,
-                        elapsed,
-                        |execution, machine, budget| {
-                            studio.control(machine, execution).run_slice(budget)
-                        },
-                    )
+                    self.playback
+                        .advance(now, &mut self.machine, elapsed, |machine, budget| {
+                            studio.control(machine).run_playback_slice(budget)
+                        })
                 }
             };
             self.present_image |= slice;
@@ -676,19 +702,27 @@ impl MachineOwner {
                     };
                 }
             }
-            if !self.execution.running {
+            if !self.machine.running {
                 self.pending_image = true;
                 self.present_image = true;
+            }
+            if self.playback.reset_seen {
+                self.reset_drive_activity();
+            }
+            if self.machine.denise.frame_builder.frame_number != previous_field
+                || !self.machine.running
+            {
+                self.collect_drive_activity();
             }
             self.collect_disk_writes();
             self.service_disk_writes();
             if self.playback.reset_seen {
                 if self.pending_view.is_some() {
-                    self.execution.stop();
+                    self.machine.stop();
                 }
                 self.new_generation();
             }
-            if !self.execution.running {
+            if !self.machine.running {
                 self.release_gameplay();
                 self.complete_view_switch();
             }
@@ -749,7 +783,7 @@ impl MachineOwner {
         if self.pending_image || self.present_image {
             return Some(Duration::ZERO);
         }
-        if !self.execution.running || self.shutdown || self.disks.waiting_for_write() {
+        if !self.machine.running || self.shutdown || self.disks.waiting_for_write() {
             None
         } else {
             Some(

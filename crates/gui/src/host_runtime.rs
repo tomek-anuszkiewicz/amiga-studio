@@ -659,6 +659,11 @@ impl WorkerLoop {
                     .replies
                     .back()
                     .is_some_and(|reply| reply.status.revision > mailboxes.status.revision);
+                notify |=
+                    mailboxes.status.drive_reset_sequence != status.drive_reset_sequence
+                        || mailboxes.status.drives.iter().zip(status.drives).any(
+                            |(before, after)| before.activity_sequence != after.activity_sequence,
+                        );
                 mailboxes.status = status;
                 for (drive, slot) in mailboxes.disk_write_errors.iter_mut().enumerate() {
                     let error = owner.disk_write_error(drive);

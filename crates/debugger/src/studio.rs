@@ -3,10 +3,7 @@
 use crate::stepping::Debugger;
 use crate::temporal::{TemporalHistory, DEFAULT_TEMPORAL_CAPACITY, PAL_FRAME_CCK};
 use cpu::CpuState;
-use machine_loop::{
-    execution::{Execution, MAX_FRAME_SLICE_CCK},
-    A500Machine,
-};
+use machine_loop::{execution::MAX_FRAME_SLICE_CCK, A500Machine};
 
 pub const MEMORY_DIFF_BYTES: usize = 256;
 
@@ -48,15 +45,10 @@ impl Default for Studio {
 }
 
 impl Studio {
-    pub fn control<'a>(
-        &'a mut self,
-        machine: &'a mut A500Machine,
-        execution: &'a mut Execution,
-    ) -> StudioControl<'a> {
+    pub fn control<'a>(&'a mut self, machine: &'a mut A500Machine) -> StudioControl<'a> {
         StudioControl {
             studio: self,
             machine,
-            execution,
         }
     }
 
@@ -74,13 +66,12 @@ impl Studio {
 pub struct StudioControl<'a> {
     studio: &'a mut Studio,
     machine: &'a mut A500Machine,
-    execution: &'a mut Execution,
 }
 
 impl StudioControl<'_> {
     pub fn synchronize_inspection(&mut self) {
         self.studio.debugger.current_cck = self.machine.cck;
-        self.studio.instructions_executed = self.execution.instructions;
+        self.studio.instructions_executed = self.machine.instructions;
         self.capture_memory_snapshot(self.studio.prev_hex_base);
         self.studio.prev_cpu_state = Some(self.machine.cpu.state.clone());
     }
@@ -88,7 +79,7 @@ impl StudioControl<'_> {
     pub fn detach(&mut self) {
         self.jump_to_live_head();
         if self.studio.stepping() {
-            self.execution.stop();
+            self.machine.stop();
             self.studio.step = None;
         }
         self.studio.prev_cpu_state = None;
@@ -111,7 +102,7 @@ impl StudioControl<'_> {
 
     fn finish_run(&mut self) {
         let continuous = !self.studio.stepping();
-        self.execution.stop();
+        self.machine.stop();
         self.studio.step = None;
         if continuous {
             self.synchronize_inspection();
@@ -154,7 +145,7 @@ impl StudioControl<'_> {
     }
 
     pub fn invalidate_instruction_tracking(&mut self) {
-        self.execution.instruction_started = false;
+        self.machine.instruction_started = false;
         self.studio.invalidate_instruction_tracking();
     }
 
@@ -207,18 +198,33 @@ impl StudioControl<'_> {
     }
 
     fn observe_cck(&mut self, completed: bool) {
-        self.execution.instruction_started = !completed;
+        self.machine.instruction_started = !completed;
         self.studio.debugger.current_cck = self.machine.cck;
         if completed {
             self.studio.instruction_recorded = false;
-            self.execution.instructions = self.execution.instructions.saturating_add(1);
-            self.studio.instructions_executed = self.execution.instructions;
+            self.machine.instructions = self.machine.instructions.saturating_add(1);
+            self.studio.instructions_executed = self.machine.instructions;
         }
     }
 
     /// Run bounded Studio clocks, yielding at each completed video field.
     pub fn run_slice(&mut self, budget: usize) -> usize {
-        if !self.execution.running {
+        self.run_slice_with(budget, |machine, clocks| {
+            machine.floppy.reserve_recording_interval(clocks)
+        })
+    }
+
+    /// The playback owner collects completed recordings within the startup reservation.
+    pub fn run_playback_slice(&mut self, budget: usize) -> usize {
+        self.run_slice_with(budget, |_, _| {})
+    }
+
+    fn run_slice_with(
+        &mut self,
+        budget: usize,
+        mut prepare: impl FnMut(&mut A500Machine, usize),
+    ) -> usize {
+        if !self.machine.running {
             return 0;
         }
         let diagnostics = self.studio.stepping();
@@ -229,31 +235,31 @@ impl StudioControl<'_> {
             .pc_breakpoints
             .iter()
             .any(|bp| bp.enabled);
-        let pause_at_field = self.execution.pause_at_field;
+        let pause_at_field = self.machine.pause_at_field;
         let field = self.machine.denise.frame_builder.frame_number;
         let mut retired = 0;
         let budget = if budget != 0 && self.machine.cpu.state.is_halted() {
-            self.execution.stop();
+            self.machine.stop();
             0
         } else {
             budget
         };
         'slice: for start in (0..budget).step_by(MAX_FRAME_SLICE_CCK) {
             let clocks = (budget - start).min(MAX_FRAME_SLICE_CCK);
-            self.machine.floppy.reserve_recording_interval(clocks);
+            prepare(self.machine, clocks);
             for _ in 0..clocks {
                 // STOP waits for an interrupt while the rest of the machine advances.
-                let needs_debugger = (check_breakpoints && !self.execution.instruction_started)
+                let needs_debugger = (check_breakpoints && !self.machine.instruction_started)
                     || (diagnostics && !self.studio.instruction_recorded);
                 if needs_debugger && !self.machine.cpu.state.is_stopped() {
                     if check_breakpoints
-                        && !self.execution.instruction_started
+                        && !self.machine.instruction_started
                         && self.studio.debugger.breakpoints.check_pc_with_state(
                             self.machine.cpu.state.instruction_pc(),
                             &self.machine.cpu.state,
                         )
                     {
-                        self.execution.stop();
+                        self.machine.stop();
                         break 'slice;
                     }
                     if diagnostics && !self.studio.instruction_recorded {
@@ -264,7 +270,7 @@ impl StudioControl<'_> {
                     && self.machine.agnus.next_cck_rolls_line();
                 let previous = self.machine.cck;
                 let completed = self.machine.step_cck();
-                self.execution.instruction_started = !completed;
+                self.machine.instruction_started = !completed;
                 if completed {
                     self.studio.instruction_recorded = false;
                     retired += 1;
@@ -272,31 +278,31 @@ impl StudioControl<'_> {
                     if self.machine.cck.wrapping_sub(previous) != 1 {
                         self.invalidate_instruction_tracking();
                         if diagnostics {
-                            self.execution.stop();
+                            self.machine.stop();
                         }
                         break 'slice;
                     }
                     if self.machine.cpu.state.is_halted() {
-                        self.execution.stop();
+                        self.machine.stop();
                         break 'slice;
                     }
                 }
                 if line_finished {
-                    self.execution.stop();
+                    self.machine.stop();
                     break 'slice;
                 }
                 if self.machine.denise.frame_builder.frame_number != field {
                     if pause_at_field {
-                        self.execution.stop();
+                        self.machine.stop();
                     }
                     break 'slice;
                 }
             }
         }
-        self.execution.instructions = self.execution.instructions.saturating_add(retired as u64);
-        self.studio.instructions_executed = self.execution.instructions;
+        self.machine.instructions = self.machine.instructions.saturating_add(retired as u64);
+        self.studio.instructions_executed = self.machine.instructions;
         self.studio.debugger.current_cck = self.machine.cck;
-        if !self.execution.running {
+        if !self.machine.running {
             self.finish_run();
         }
         retired
@@ -373,7 +379,7 @@ impl StudioControl<'_> {
     pub fn run(&mut self) {
         self.jump_to_live_head();
         self.studio.step = None;
-        self.execution.run();
+        self.machine.run();
     }
 
     /// Request a field pause or interrupt an outstanding line step.
@@ -382,8 +388,8 @@ impl StudioControl<'_> {
             self.finish_run();
             return;
         }
-        self.execution.request_pause(self.machine);
-        if !self.execution.running {
+        self.machine.request_pause();
+        if !self.machine.running {
             self.finish_run();
         }
     }
@@ -398,8 +404,8 @@ impl StudioControl<'_> {
 
     fn start_step(&mut self, boundary: StepBoundary) {
         self.jump_to_live_head();
-        self.execution.run();
-        self.execution.pause_at_field = boundary == StepBoundary::Field;
+        self.machine.run();
+        self.machine.pause_at_field = boundary == StepBoundary::Field;
         self.studio.step = Some(boundary);
     }
 }

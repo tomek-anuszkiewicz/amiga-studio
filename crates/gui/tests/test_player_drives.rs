@@ -1244,7 +1244,7 @@ fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
 }
 
 #[test]
-fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
+fn mount_eject_and_byte_reads_leave_a_selected_drive_idle() {
     let mut session = DebuggerSession::new();
     for (address, value) in [
         (0xbfd100, 0xff),
@@ -1256,10 +1256,10 @@ fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
     }
     session.machine.step_cycles(2);
     assert!(session.machine.floppy.drive(0).motor_on);
-    let baseline = session.machine.paula.disk_activity.sequences;
+    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
-    assert_eq!(session.machine.paula.disk_activity.sequences, baseline);
+    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     save_state::launch::mount(
         &mut session.machine,
         &mut session.sources,
@@ -1267,20 +1267,14 @@ fn mounting_and_ejecting_while_selected_refreshes_only_transfer_eligibility() {
         Some(&vec![0; 901120]),
     )
     .unwrap();
-    assert_eq!(session.machine.paula.disk_activity.sequences, baseline);
+    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
-    assert_eq!(
-        session.machine.paula.disk_activity.sequences[0],
-        baseline[0] + 1
-    );
+    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     save_state::launch::mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
-    assert_eq!(
-        session.machine.paula.disk_activity.sequences[0],
-        baseline[0] + 1
-    );
+    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     assert!(session.machine.floppy.drive(0).selected);
     assert!(session.machine.floppy.drive(0).motor_on);
 }

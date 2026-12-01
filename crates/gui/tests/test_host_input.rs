@@ -78,9 +78,8 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
     }
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         1,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0);
     assert_eq!(session.machine.paula.pins.pot_input_high & 0x0500, 0);
@@ -91,9 +90,8 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
     assert_eq!(session.machine.game_ports.potgor() & 0x0500, 0);
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         1,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0x40);
     assert_eq!(
@@ -109,9 +107,8 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
     });
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         2,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x40,
@@ -146,7 +143,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     ));
                 }
                 let variant = (standard, interlace, lifecycle);
-                let (first_field_origin, first_odd) = {
+                let (first_field_origin, first_odd, first_budget) = {
                     // Watch Denise reach field assembly without the host scheduler.
                     let mut probe = source.machine.clone();
                     for _ in 0..probe.agnus.field_ccks() {
@@ -160,7 +157,11 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                         "{variant:?}: receiver did not start field assembly at {:?}",
                         probe.denise.sync
                     );
-                    (probe.cck, probe.denise.frame_builder.field_odd)
+                    (
+                        probe.cck,
+                        probe.denise.frame_builder.field_odd,
+                        u64::from(probe.agnus.field_ccks() / 3),
+                    )
                 };
                 let mut owner = MachineOwner::from_debugger(*source, gui::ViewMode::ScreenOnly);
                 let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
@@ -185,6 +186,10 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                 let mut previous_deliveries = initial.input_deliveries;
                 let mut previous_cck = initial.cck;
                 let mut previous_field = initial.field_number;
+                for (code, pressed) in [(0x20, true), (0x20, false), (0x21, true)] {
+                    owner.collect_input(HostInputEvent::Key { code, pressed });
+                }
+                let mut portion_start = initial.cck;
                 for tick in 0..1000 {
                     owner.collect_input(HostInputEvent::MouseMotion {
                         port: 0,
@@ -193,6 +198,31 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     });
                     owner.advance(tick as f64 / 10_000.0, || 0.0);
                     let status = owner.status();
+                    let elapsed = status.cck - portion_start;
+                    assert!(
+                        elapsed <= 95_683,
+                        "{variant:?}: clocks between recording collections {elapsed}"
+                    );
+                    if status.input_deliveries == 1 && previous_deliveries == 0 {
+                        // This portion aligns to the receiver, delivers the queued input and
+                        // spends the rest of the same host budget on machine clocks.
+                        assert!(
+                            portion_start <= status.last_input_cck
+                                && status.last_input_cck < status.cck
+                        );
+                        assert_eq!(elapsed, first_field_origin - initial.cck + first_budget);
+                        for (code, held) in [(0x20, false), (0x21, true)] {
+                            let reply = owner.execute(status.request(
+                                2,
+                                HostCommand::Observe(HostObservation::Input { key: Some(code) }),
+                            ));
+                            let HostValue::Input(input) = reply.value.unwrap() else {
+                                panic!("Missing keyboard state at the end of the first portion");
+                            };
+                            assert_eq!(input.key_held, Some(held), "{variant:?}: key {code}");
+                        }
+                    }
+                    portion_start = status.cck;
                     if status.input_deliveries != previous_deliveries {
                         assert_eq!(
                             status.input_deliveries,
@@ -406,9 +436,8 @@ fn admitted_key_releases_and_joystick_events_reach_device_pins() {
     });
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         6,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(
         session.machine.cck, 6,
@@ -422,9 +451,8 @@ fn admitted_key_releases_and_joystick_events_reach_device_pins() {
     input.pending.push(HostInputEvent::ReleaseAll);
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         1,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.game_ports.pins.direction_pins[1], 0x0f);
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x80, 0x80);
@@ -473,9 +501,8 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
     }
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         8,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.cck, boundary);
     assert!(session.machine.denise.frame_cursor.field_finished);
@@ -487,9 +514,8 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
     assert!(!input.pending.is_empty());
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         1,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.cck, boundary + 1);
     assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0x40);
@@ -559,9 +585,8 @@ fn full_release_survives_mouse_release_and_clears_held_controller_contacts() {
         });
         input.run_slice(
             &mut session.machine,
-            &mut session.execution,
             1,
-            machine_loop::execution::Execution::run_slice,
+            machine_loop::A500Machine::run_slice,
         );
         assert_eq!(
             session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x80,
@@ -582,9 +607,8 @@ fn full_release_survives_mouse_release_and_clears_held_controller_contacts() {
         assert_eq!(input.pending.first(), Some(HostInputEvent::ReleaseAll));
         input.run_slice(
             &mut session.machine,
-            &mut session.execution,
             1,
-            machine_loop::execution::Execution::run_slice,
+            machine_loop::A500Machine::run_slice,
         );
         assert_eq!(
             session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x80,
@@ -619,9 +643,8 @@ fn mouse_release_keeps_fresh_keys_and_controller_edges_after_a_full_release() {
     assert_eq!(input.pending.first(), Some(HostInputEvent::ReleaseAll));
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         4,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x80,
@@ -661,9 +684,8 @@ fn mouse_release_discards_stale_motion_and_buttons_but_keeps_joystick_edges() {
     input.pending.push(HostInputEvent::ReleaseMouse { port: 0 });
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         3,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0xc0,
@@ -705,9 +727,8 @@ fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasin
     });
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         3,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     let before = serde_json::to_value(session.machine.game_ports.state.port2).unwrap();
     assert_eq!(before["Mouse"]["pending_x"], 99);
@@ -722,9 +743,8 @@ fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasin
     input.pending.push(release);
     input.run_slice(
         &mut session.machine,
-        &mut session.execution,
         4,
-        machine_loop::execution::Execution::run_slice,
+        machine_loop::A500Machine::run_slice,
     );
     let after = serde_json::to_value(session.machine.game_ports.state.port2).unwrap();
     assert_eq!(after["Mouse"]["phase_x"], before["Mouse"]["phase_x"]);

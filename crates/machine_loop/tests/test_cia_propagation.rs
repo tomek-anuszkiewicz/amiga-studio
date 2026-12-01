@@ -112,7 +112,9 @@ fn restoration_does_not_consume_unrouted_cia_output() {
     common::cia::write_byte(&mut machine, cia_reg::cia_b::REGISTER_PRB, 0x7f);
     machine.step_cck();
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
+    assert_eq!(machine.cia_b.poll_prb_output(), Some(0x7f));
     assert!(machine.cia_b.set_prb(0x75));
+    assert_eq!(machine.cia_b.poll_prb_output(), None);
     machine.cia_b.step_cck();
     while machine.cia_b.eclock_phase != 2 {
         machine.cia_b.step_cck();
@@ -127,7 +129,11 @@ fn restoration_does_not_consume_unrouted_cia_output() {
         "serialized continuation differs"
     );
     assert!(!restored.floppy.drive(0).motor_on);
-    assert!(!restored.cia_b.prb_mutated);
+    for board in [&mut machine, &mut restored] {
+        assert_eq!(board.floppy.pins.control_input, 0x7f);
+        assert_eq!(board.cia_b.poll_prb_output(), Some(0x75));
+        assert_eq!(board.cia_b.poll_prb_output(), None);
+    }
     machine.step_cck();
     restored.step_cck();
     assert!(machine.save_state() == restored.save_state());
