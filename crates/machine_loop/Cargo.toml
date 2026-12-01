@@ -7,6 +7,14 @@ license.workspace = true
 [lib]
 path = "src/machine_loop.rs"
 
+[[example]]
+name = "mixed_scene"
+path = "../../tests/mixed_scene/benchmark/mixed_scene.rs"
+
+[[example]]
+name = "mixed_scene_wasm"
+path = "../../tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs"
+
 [dependencies]
 agnus = { workspace = true }
 cia = { workspace = true }

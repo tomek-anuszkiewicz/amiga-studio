@@ -239,8 +239,9 @@ origin and compare its hash with `program.bin`.
 Get-FileHash "$scene/program.bin", .agent/tmp/mixed-scene/program.bin
 ```
 
-`host.rs` supports both machine-loop benchmarks. The scene stores state and
-counters at `$8000`, Copper data at `$10000`, planes at `$20000..$33fff`, sprites at
-`$38000..$3bfff`, audio at `$3e000`, and CPU scratch data at `$50000`. The
-supervisor stack starts at `$7f000`. See `program.as` for exact register values
-and the header and data formats derived from HRM chapters 2-8.
+[`benchmark/host.rs`](benchmark/host.rs) supports both machine-loop benchmarks.
+The scene stores state and counters at `$8000`, Copper data at `$10000`, planes
+at `$20000..$33fff`, sprites at `$38000..$3bfff`, audio at `$3e000`, and CPU
+scratch data at `$50000`. The supervisor stack starts at `$7f000`. See
+`program.as` for exact register values and the header and data formats derived
+from HRM chapters 2-8.

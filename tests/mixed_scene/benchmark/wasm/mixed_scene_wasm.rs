@@ -1,7 +1,7 @@
 //! Browser-worker entry point for the uncapped Mixed Scene benchmark.
 
 #[cfg(target_arch = "wasm32")]
-#[path = "../../../tests/mixed_scene/host.rs"]
+#[path = "../host.rs"]
 mod host;
 
 #[cfg(target_arch = "wasm32")]

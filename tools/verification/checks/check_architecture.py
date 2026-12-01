@@ -576,6 +576,12 @@ class ArchitectureChecks(unittest.TestCase):
             for directory in ("src", "tests", "examples", "benches")
             for path in source_files(crate / directory)
         }
+        for path in (
+            self.root / "tests/mixed_scene/benchmark/mixed_scene.rs",
+            self.root / "tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs",
+        ):
+            if path.is_file():
+                files.add(path)
         if not files:
             return
         metadata = self.cargo_metadata()

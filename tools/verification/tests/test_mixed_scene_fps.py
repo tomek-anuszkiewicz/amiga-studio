@@ -232,7 +232,7 @@ class MixedSceneFpsTests(unittest.TestCase):
                     expected_env.update(TRUNK_CONFIG=str(config_path), TRUNK_BUILD_EXAMPLE="mixed_scene_wasm")
                     self.assertEqual(tomllib.loads(config_path.read_text(encoding="utf-8")), {
                         "build": {
-                            "target": (root / "crates/machine_loop/examples/mixed_scene.html").as_posix(),
+                            "target": (root / "tests/mixed_scene/benchmark/wasm/mixed_scene.html").as_posix(),
                             "filehash": False, "inject_scripts": False,
                         },
                     })

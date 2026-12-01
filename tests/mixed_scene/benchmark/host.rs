@@ -8,7 +8,7 @@ use machine_loop::{game_ports::PortDevice, A500Machine};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-pub const PROGRAM: &[u8] = include_bytes!("program.bin");
+pub const PROGRAM: &[u8] = include_bytes!("../program.bin");
 pub const ENTRY: u32 = 0x1000;
 pub const STATS: u32 = 0x8000;
 pub const WARMUP_FIELDS: u64 = 32;

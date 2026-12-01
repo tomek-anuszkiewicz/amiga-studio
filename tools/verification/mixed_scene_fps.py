@@ -165,7 +165,7 @@ def web_build(dist, *, machine_loop=False):
         env.pop(name, None)
     env.update(TRUNK_BUILD_DIST=str(dist), TRUNK_SKIP_VERSION_CHECK="true")
     if machine_loop:
-        target = REPO_ROOT / "crates/machine_loop/examples/mixed_scene.html"
+        target = REPO_ROOT / "tests/mixed_scene/benchmark/wasm/mixed_scene.html"
         config = dist.with_suffix(".toml")
         config.write_text(f"[build]\ntarget = {json.dumps(target.as_posix())}\n"
                           "filehash = false\ninject_scripts = false\n", encoding="utf-8")

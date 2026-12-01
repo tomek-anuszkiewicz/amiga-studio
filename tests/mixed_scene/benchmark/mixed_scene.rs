@@ -1,6 +1,6 @@
 //! Run the same standalone guest as the GUI, with deterministic host input.
 
-#[path = "../../../tests/mixed_scene/host.rs"]
+#[path = "host.rs"]
 mod host;
 
 use std::io::{BufWriter, Write};
