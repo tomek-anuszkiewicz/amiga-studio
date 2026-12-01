@@ -9,6 +9,8 @@ requirements. For the wider documentation, see the [reading guide](README.md).
 To export players with Docker, follow the
 [build and launch instructions](../README.md#run-the-emulator).
 
+### Desktop application
+
 The native emulator builds from a Rust workspace. You can build and launch it
 without external test collections, hardware manuals or a running knowledge
 database. Run the following command from the repository root.
@@ -19,9 +21,27 @@ cargo run --release -p gui
 
 The GUI provides the emulator display and Developer Studio. See the
 [debugger guide](debugger.md) for execution controls and inspection tools.
-A browser frontend uses WebAssembly and Trunk. Find its installation and
-launch commands in the
-[environment setup reference](../.agents/references/developer-setup.md#1-build-run).
+
+### WebAssembly in a browser
+
+With Python and Rustup on `PATH`, run these commands once from the repository
+root to install Trunk and the nightly Rust components for WebAssembly.
+
+```powershell
+cargo install --locked trunk
+rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
+```
+
+From the repository root, build and serve the optimized browser application.
+
+```powershell
+python tools/web.py serve
+```
+
+Open the local address printed by Trunk after the build completes. The launcher
+sets up the build and server for the emulator's shared WebAssembly memory.
+Press Ctrl+C in the terminal to stop the server. For build-only instructions,
+see the [environment setup reference](../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk).
 
 ### Reuse Windows compiler results
 
