@@ -270,7 +270,6 @@ restype
 resultclass
 retryable
 returncode
-revalidates
 rfc
 rfile
 rgb
