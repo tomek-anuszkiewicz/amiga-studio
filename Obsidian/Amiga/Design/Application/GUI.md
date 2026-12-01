@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-30
+updated: 2026-12-02
 related: ["[egui Guidelines.md](../egui%20Guidelines.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -725,9 +725,9 @@ animation-frame callbacks while idle and runs GUI logic only when a repaint
 is due.
 
 The GUI requests inspection data from the owner through the command queue.
-The owner reads a stopped machine to return a coherent view of CPU state,
-physical memory, trace, breakpoints and the timeline. The timeline data
-includes PCs and CCK positions. Historical CPU snapshots stay with the owner.
+The owner reads CPU state, physical memory, the clock and the retired-instruction
+total from the stopped machine. The same inspection includes trace, breakpoints
+and timeline PCs and CCK positions. Historical CPU snapshots stay with the owner.
 The GUI thread formats the returned data and prepares the visible rows.
 Before Run, the owner captures an inspection snapshot of the stopped machine.
 During continuous Run, the inspectors keep showing the prepared data. Game

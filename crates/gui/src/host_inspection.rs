@@ -85,7 +85,7 @@ impl HostInspection {
                 recording: history.is_recording(),
             },
             cck: machine.cck,
-            instructions_executed: studio.instructions_executed,
+            instructions_executed: machine.instructions,
             previous_cpu: studio.prev_cpu_state.clone(),
             previous_bytes: studio.prev_hex_bytes,
             previous_base: studio.prev_hex_base,

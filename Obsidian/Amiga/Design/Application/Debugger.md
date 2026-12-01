@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "debugger"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-29
+updated: 2026-12-02
 related: ["[General Architecture.md](../General%20Architecture.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[GUI.md](GUI.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)"]
 tracked_paths:
   - "crates/debugger"
@@ -114,10 +114,11 @@ Game and Studio choose separate bounded slice loops that advance the same
 machine Color Clock primitive. Studio borrows the live machine and uses its
 running flag, pending field pause, partial instruction and retired-instruction
 count. A headless session brings this tracking with it when adopted by the GUI.
-Studio publishes the machine count with the stopped inspection. When
-execution stops, the debugger synchronizes its clocks and memory comparison
-baselines with the current machine. When returning from Game, instrumentation
-stays disconnected until the pending pause completes.
+Studio reads the retired-instruction total from the machine for each stopped
+inspection, including the first inspection after adopting a paused headless
+session. When execution stops, the debugger synchronizes its clocks and memory
+comparison baselines with the current machine. When returning from Game,
+instrumentation stays disconnected until the pending pause completes.
 
 ## References
 

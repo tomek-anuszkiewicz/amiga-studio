@@ -247,6 +247,40 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
 }
 
 #[test]
+fn first_studio_inspection_of_paused_headless_session_reports_machine_total() {
+    let mut session = session();
+    session.control().step_instruction();
+    let studio_total = session.studio.instructions_executed;
+    assert_eq!(studio_total, 1);
+
+    session.machine.run();
+    let retired = session.machine.run_slice(64);
+    session.machine.stop();
+    let machine_total = session.machine.instructions;
+    let cck = session.machine.cck;
+    let cpu = session.machine.cpu.state.clone();
+    assert!(retired > 0);
+    assert_eq!(machine_total, studio_total + retired as u64);
+    assert_eq!(session.studio.instructions_executed, studio_total);
+
+    let mut host = HostRuntime::start(
+        MachineOwner::from_debugger(*session, gui::ViewMode::Developer),
+        egui::Context::default(),
+    )
+    .unwrap();
+    let reply = wait_reply(&mut host, HostCommand::Inspect);
+    assert_eq!(reply.status.view, gui::ViewMode::Developer);
+    assert!(!reply.status.running);
+    assert_eq!(reply.status.cck, cck);
+    let Ok(HostValue::Inspection(state)) = reply.value else {
+        panic!("Missing stopped Studio inspection");
+    };
+    assert_eq!(state.cck, cck);
+    assert_eq!(state.cpu, cpu);
+    assert_eq!(state.instructions_executed, machine_total);
+}
+
+#[test]
 fn owner_history_navigation_restores_cpu_and_clears_trace() {
     let mut session = session();
 
