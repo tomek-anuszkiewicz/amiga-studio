@@ -120,14 +120,19 @@ fn port_b_output_notifications_apply_direction_per_pin() {
     let mut cia = Cia::new();
     assert!(cia.set_ddrb(0x0f));
     assert!(cia.set_prb(0x5a));
-    assert_eq!(cia.poll_prb_output(), None);
+    assert!(!cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0xff);
     capture(&mut cia);
-    assert_eq!(cia.poll_prb_output(), Some(0xfa));
-    assert_eq!(cia.poll_prb_output(), None);
+    assert!(cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0xfa);
+    cia.prb_mutated = false;
     assert!(cia.set_prb(0));
     capture(&mut cia);
-    assert_eq!(cia.poll_prb_output(), Some(0xf0));
+    assert!(cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0xf0);
+    cia.prb_mutated = false;
     assert!(cia.set_ddrb(0));
     capture(&mut cia);
-    assert_eq!(cia.poll_prb_output(), Some(0xff));
+    assert!(cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0xff);
 }

@@ -121,7 +121,9 @@ fn cnt_one_shot_pulses_expire_between_eclock_edges() {
     assert!(cia.set_cra(0x2b));
     assert!(cia.set_crb(0x2b));
     capture(&mut cia);
-    assert_eq!(cia.poll_prb_output(), Some(0x3f));
+    assert!(cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0x3f);
+    cia.prb_mutated = false;
 
     // CNT starts both pulses at phase 3, so expiry is also outside an E edge.
     cia.receive_serial_pins(true, true);
@@ -130,23 +132,27 @@ fn cnt_one_shot_pulses_expire_between_eclock_edges() {
     assert_eq!(cia.cra() & 1, 0);
     assert_eq!(cia.crb() & 1, 0);
     assert_eq!(cia.icr(), 3);
-    assert_eq!(cia.poll_prb_output(), Some(0xff));
+    assert!(cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0xff);
+    cia.prb_mutated = false;
     let checkpoint = cia.clone();
     for phase in [4, 0, 1, 2] {
         cia.step_cck();
         assert_eq!(cia.eclock_phase, phase);
         assert_eq!(cia.port_b_output_pins(), 0xff);
-        assert_eq!(cia.poll_prb_output(), None);
+        assert!(!cia.prb_mutated);
     }
     cia.step_cck();
     assert_eq!(cia.eclock_phase, 3);
-    assert_eq!(cia.poll_prb_output(), Some(0x3f));
+    assert!(cia.prb_mutated);
+    assert_eq!(cia.port_b_output_pins(), 0x3f);
 
     let mut restored = checkpoint;
     for _ in 0..5 {
         restored.step_cck();
     }
-    assert_eq!(restored.poll_prb_output(), Some(0x3f));
+    assert!(restored.prb_mutated);
+    assert_eq!(restored.port_b_output_pins(), 0x3f);
     assert_eq!(restored, cia);
 }
 
@@ -161,12 +167,14 @@ fn enabling_timer_port_outputs_reveals_hidden_pulse_and_toggle_state() {
         assert!(cia.set_cra(control));
         assert!(cia.set_crb(control));
         capture(&mut cia);
-        assert_eq!(cia.poll_prb_output(), Some(0));
+        assert!(cia.prb_mutated);
+        assert_eq!(cia.port_b_output_pins(), 0);
+        cia.prb_mutated = false;
 
         cia.receive_serial_pins(true, true);
         cia.step_cck();
         assert_eq!(cia.icr(), 3);
-        assert_eq!(cia.poll_prb_output(), None);
+        assert!(!cia.prb_mutated);
         assert_eq!(cia.port_b_output_pins(), 0);
 
         // Keep the stopped one-shot state and expose its existing waveform.
@@ -174,10 +182,11 @@ fn enabling_timer_port_outputs_reveals_hidden_pulse_and_toggle_state() {
         assert!(cia.set_crb((control & !1) | 2));
         capture(&mut cia);
         assert_eq!(cia.port_b_output_pins(), expected);
-        assert_eq!(cia.poll_prb_output(), Some(expected));
+        assert!(cia.prb_mutated);
+        cia.prb_mutated = false;
         cia.step_cck();
         assert_eq!(cia.port_b_output_pins(), 0);
-        assert_eq!(cia.poll_prb_output(), (expected != 0).then_some(0));
+        assert_eq!(cia.prb_mutated, expected != 0);
     }
 }
 
@@ -191,9 +200,8 @@ fn timer_idle_steps_preserve_pending_port_write_notifications() {
     for _ in 0..10 {
         cia.step_cck();
         assert!(cia.prb_mutated);
+        assert_eq!(cia.port_b_output_pins(), 0xa5);
     }
-    assert_eq!(cia.poll_prb_output(), Some(0xa5));
-    assert_eq!(cia.poll_prb_output(), None);
 }
 
 #[test]

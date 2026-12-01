@@ -453,7 +453,7 @@ fn test_audio_restart_reloads_audpt_and_asserts_level4_ipl() {
 }
 
 #[test]
-fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
+fn test_floppy_ciab_prb_pin_delivery_and_dskbytr_paula_latching() {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     common::cia::configure_drive_control_outputs(&mut machine);
 
@@ -470,7 +470,9 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
         "no select edge has latched the motor"
     );
 
-    assert_eq!(machine.cia_b.poll_prb_output(), Some(0x7f));
+    assert!(machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.port_b_output_pins(), 0x7f);
+    machine.cia_b.prb_mutated = false;
     // CPU writes to CIA-B PRB ($BFD100) selecting DF0 with motor on: 0x75
     assert_eq!(
         common::cia::accept_write(&mut machine, 0xBFD100, 0x75),
@@ -478,15 +480,21 @@ fn test_floppy_ciab_prb_polling_and_dskbytr_paula_latching() {
     );
 
     // The accepted write is pending; pins and drive control have not changed.
-    assert_eq!(machine.cia_b.poll_prb_output(), None);
+    assert!(!machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.port_b_output_pins(), 0x7f);
+    assert_eq!(machine.floppy.pins.control_input, 0x7f);
     assert!(!machine.floppy.drive(0).motor_on);
     assert_eq!(machine.cia_b.mutations.len(), 1);
 
     // CIA capture changes the source latch first. The retained connector frame
     // is delivered at our next input phase, not during that register commitment.
     machine.step_cck();
-    assert_eq!(machine.cia_b.poll_prb_output(), Some(0x75));
-    assert_eq!(machine.cia_b.poll_prb_output(), None);
+    assert!(machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.port_b_output_pins(), 0x75);
+    assert_eq!(
+        machine.floppy.pins.incoming.map(|input| input.control),
+        Some(0x75)
+    );
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
     assert!(!machine.floppy.drive(0).motor_on);
     machine.step_cck();

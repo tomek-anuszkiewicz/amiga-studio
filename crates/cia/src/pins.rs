@@ -95,17 +95,6 @@ impl Cia {
             None
         }
     }
-
-    /// Polls a Port B latch/direction change and returns its effective pulled-up pin levels
-    #[inline]
-    pub fn poll_prb_output(&mut self) -> Option<u8> {
-        if self.prb_mutated {
-            self.prb_mutated = false;
-            Some(self.port_b_output_pins())
-        } else {
-            None
-        }
-    }
 }
 
 impl Cia {

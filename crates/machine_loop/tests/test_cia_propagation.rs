@@ -105,23 +105,30 @@ fn clone_and_json_resume_drive_status_at_the_saved_capture_and_delivery_phases()
 }
 
 #[test]
-fn restoration_does_not_consume_unrouted_cia_output() {
+fn restoration_preserves_cia_b_output_through_connector_delivery() {
     let mut machine = A500Machine::new(A500Config::default());
     machine.cpu.state.set_stopped(true);
     common::cia::configure_drive_control_outputs(&mut machine);
     common::cia::write_byte(&mut machine, cia_reg::cia_b::REGISTER_PRB, 0x7f);
     machine.step_cck();
     assert_eq!(machine.floppy.pins.control_input, 0x7f);
-    assert_eq!(machine.cia_b.poll_prb_output(), Some(0x7f));
+    assert!(machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.port_b_output_pins(), 0x7f);
+    machine.cia_b.prb_mutated = false;
     assert!(machine.cia_b.set_prb(0x75));
-    assert_eq!(machine.cia_b.poll_prb_output(), None);
+    assert!(!machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.port_b_output_pins(), 0x7f);
     machine.cia_b.step_cck();
     while machine.cia_b.eclock_phase != 2 {
         machine.cia_b.step_cck();
     }
     assert!(machine.cia_b.prb_mutated);
+    assert_eq!(machine.cia_b.port_b_output_pins(), 0x75);
+    assert_eq!(machine.floppy.pins.control_input, 0x7f);
     assert!(!machine.floppy.drive(0).motor_on);
     let mut restored = serialized_copy(&machine);
+    assert!(restored.cia_b.prb_mutated);
+    assert_eq!(restored.cia_b.port_b_output_pins(), 0x75);
     machine.step_cck();
     restored.step_cck();
     assert!(
@@ -129,14 +136,19 @@ fn restoration_does_not_consume_unrouted_cia_output() {
         "serialized continuation differs"
     );
     assert!(!restored.floppy.drive(0).motor_on);
-    for board in [&mut machine, &mut restored] {
+    for board in [&machine, &restored] {
         assert_eq!(board.floppy.pins.control_input, 0x7f);
-        assert_eq!(board.cia_b.poll_prb_output(), Some(0x75));
-        assert_eq!(board.cia_b.poll_prb_output(), None);
+        assert!(board.cia_b.prb_mutated);
+        assert_eq!(board.cia_b.port_b_output_pins(), 0x75);
+        assert_eq!(
+            board.floppy.pins.incoming.map(|input| input.control),
+            Some(0x75)
+        );
     }
     machine.step_cck();
     restored.step_cck();
     assert!(machine.save_state() == restored.save_state());
+    assert_eq!(restored.floppy.pins.control_input, 0x75);
     assert!(restored.floppy.drive(0).motor_on);
 }
 
