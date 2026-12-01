@@ -2,16 +2,16 @@
   "schema": 2,
   "calibration": {
     "source": {
-      "revision": "885494c5093f65ca2a9a684535754fea3b2da763",
-      "worktree_sha256": "2722af68f87c2b546465664827309043f29da37c3a084afa9e8a111b2eebadb6",
+      "revision": "addfe0efe13d4ba4529c49e7736f1f35ca826de9",
+      "worktree_sha256": "3051ed928985bef32fff385f235cf3786266fbf314dc361dda81436c37e8e0fd",
       "dirty": true
     },
-    "report_sha256": "a3d21c9cecece7d2e406b313aadb54a50c959c60ea0ca3bb47e86a277d4ca067",
+    "report_sha256": "d7c008db1abf149ca5f3c869d05b1a35d83dd8b413b3e4fd34de0b6b57ad95ea",
     "method": "Unrounded median of three release samples per case."
   },
   "cases": {
     "FPS-01": {
-      "reference_fps": 109.09350749990591,
+      "reference_fps": 116.26712760123479,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -48,32 +48,32 @@
       },
       "calibration": {
         "source": {
-          "revision": "c7512b67fc489a1d3fb2c53512545eb4e6a21765",
-          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "dirty": false
+          "revision": "addfe0efe13d4ba4529c49e7736f1f35ca826de9",
+          "worktree_sha256": "3051ed928985bef32fff385f235cf3786266fbf314dc361dda81436c37e8e0fd",
+          "dirty": true
         },
-        "report_sha256": "e4ee5f8a2c42c403a1b2f58cc5397e43f8b0f26bf1bf044dca180e5431d40976",
+        "report_sha256": "d7c008db1abf149ca5f3c869d05b1a35d83dd8b413b3e4fd34de0b6b57ad95ea",
         "samples": [
           {
             "count": 120,
-            "seconds": 1.073819,
-            "fps": 111.7506767900363
+            "seconds": 1.0356338999999999,
+            "fps": 115.87106215816227
           },
           {
             "count": 120,
-            "seconds": 1.1516221,
-            "fps": 104.20084852487635
+            "seconds": 1.0029553999999998,
+            "fps": 119.64639703819334
           },
           {
             "count": 120,
-            "seconds": 1.0999738,
-            "fps": 109.09350749990591
+            "seconds": 1.0321059999999997,
+            "fps": 116.26712760123479
           }
         ]
       }
     },
     "FPS-02": {
-      "reference_fps": 89.1249048398073,
+      "reference_fps": 88.56611460346141,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -123,33 +123,33 @@
       },
       "calibration": {
         "source": {
-          "revision": "c7512b67fc489a1d3fb2c53512545eb4e6a21765",
-          "worktree_sha256": "f66e879e4fefdb6c92606f4e5dc4c3fc2b4ee19e5ccb897745596da1b5c5e463",
+          "revision": "addfe0efe13d4ba4529c49e7736f1f35ca826de9",
+          "worktree_sha256": "3051ed928985bef32fff385f235cf3786266fbf314dc361dda81436c37e8e0fd",
           "dirty": true
         },
-        "report_sha256": "32ec21791e582724b74cbf6409565c3d7312c9b4895ec827a5443fb7f11f2944",
+        "report_sha256": "d7c008db1abf149ca5f3c869d05b1a35d83dd8b413b3e4fd34de0b6b57ad95ea",
         "samples": [
           {
             "count": 120,
-            "seconds": 1.346425000011921,
-            "fps": 89.1249048398073
+            "seconds": 1.3593050000071525,
+            "fps": 88.28040800215446
           },
           {
             "count": 120,
-            "seconds": 1.3506949999928477,
-            "fps": 88.8431511189687
+            "seconds": 1.329814999997616,
+            "fps": 90.23811582830328
           },
           {
             "count": 120,
-            "seconds": 1.342730000019074,
-            "fps": 89.37016376955557
+            "seconds": 1.3549200000166888,
+            "fps": 88.56611460346141
           }
         ],
-        "artifact_sha256": "3caf762559edf1a73c2aa743adb632e4af9a7b1e189503e807a65b0dad546845"
+        "artifact_sha256": "e3b86005ce810ff58b799ca54f68362250736e87527ea6a6a1c115090a5b7dbe"
       }
     },
     "FPS-03": {
-      "reference_fps": 105.49505228204796,
+      "reference_fps": 114.52167519068684,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -200,45 +200,45 @@
       },
       "calibration": {
         "source": {
-          "revision": "8e629311088d2d9af3509dd9be2ff16c38153bde",
-          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "dirty": false
+          "revision": "addfe0efe13d4ba4529c49e7736f1f35ca826de9",
+          "worktree_sha256": "3051ed928985bef32fff385f235cf3786266fbf314dc361dda81436c37e8e0fd",
+          "dirty": true
         },
-        "report_sha256": "09c1f55c59f21afaeb52237f65e1ea80470e41acd6ceeb0a359cb17ae1a31e07",
+        "report_sha256": "d7c008db1abf149ca5f3c869d05b1a35d83dd8b413b3e4fd34de0b6b57ad95ea",
         "samples": [
           {
-            "end_field": 1280,
-            "seconds": 10.0074586,
+            "end_field": 1401,
+            "seconds": 10.0019743,
             "speed": 4.0,
             "start_field": 250,
             "warmup_start_field": 218,
-            "count": 1030,
-            "fps": 102.92323367692973
+            "count": 1151,
+            "fps": 115.07728029255183
           },
           {
-            "end_field": 1324,
-            "seconds": 10.0002529,
+            "end_field": 1396,
+            "seconds": 10.0068393,
             "speed": 4.0,
             "start_field": 250,
             "warmup_start_field": 218,
-            "count": 1074,
-            "fps": 107.3972839226896
+            "count": 1146,
+            "fps": 114.52167519068684
           },
           {
-            "end_field": 1305,
-            "seconds": 10.000469,
+            "end_field": 1381,
+            "seconds": 10.0083755,
             "speed": 4.0,
             "start_field": 250,
             "warmup_start_field": 218,
-            "count": 1055,
-            "fps": 105.49505228204796
+            "count": 1131,
+            "fps": 113.00535236712491
           }
         ],
-        "artifact_sha256": "91a9ff520ca399280f53b906a9cd5c2c7f699ebc5b2994e8664bc0c10265119f"
+        "artifact_sha256": "58ebd09eaa1f191113247c13439f9cf2474ecaa64d9ec12a601622058e88bea3"
       }
     },
     "FPS-04": {
-      "reference_fps": 80.09823783901581,
+      "reference_fps": 88.89946660317918,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -302,41 +302,41 @@
       },
       "calibration": {
         "source": {
-          "revision": "8e629311088d2d9af3509dd9be2ff16c38153bde",
-          "worktree_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "dirty": false
+          "revision": "addfe0efe13d4ba4529c49e7736f1f35ca826de9",
+          "worktree_sha256": "3051ed928985bef32fff385f235cf3786266fbf314dc361dda81436c37e8e0fd",
+          "dirty": true
         },
-        "report_sha256": "09c1f55c59f21afaeb52237f65e1ea80470e41acd6ceeb0a359cb17ae1a31e07",
+        "report_sha256": "d7c008db1abf149ca5f3c869d05b1a35d83dd8b413b3e4fd34de0b6b57ad95ea",
         "samples": [
           {
-            "end_field": 1050,
-            "seconds": 10.000219999969005,
+            "end_field": 1138,
+            "seconds": 10.000060000002385,
             "speed": 4.0,
             "start_field": 249,
             "warmup_start_field": 217,
-            "count": 801,
-            "fps": 80.09823783901581
+            "count": 889,
+            "fps": 88.89946660317918
           },
           {
-            "end_field": 1058,
-            "seconds": 10.008784999966622,
+            "end_field": 1130,
+            "seconds": 10.008889999985694,
             "speed": 4.0,
-            "start_field": 249,
-            "warmup_start_field": 217,
-            "count": 809,
-            "fps": 80.82899173103408
-          },
-          {
-            "end_field": 1044,
-            "seconds": 10.000224999964239,
-            "speed": 4.0,
-            "start_field": 251,
+            "start_field": 250,
             "warmup_start_field": 218,
-            "count": 793,
-            "fps": 79.2982157904283
+            "count": 880,
+            "fps": 87.9218374866002
+          },
+          {
+            "end_field": 1140,
+            "seconds": 10.000110000014304,
+            "speed": 4.0,
+            "start_field": 249,
+            "warmup_start_field": 217,
+            "count": 891,
+            "fps": 89.09901991065354
           }
         ],
-        "artifact_sha256": "e25ce5452bd0cdb725e407bf6ecdec4a3e90eab4d654c9215a8f6963a460e869"
+        "artifact_sha256": "ac4afba8d07006428ab355b2cad732c2af8c480b8f19e30e370939fc2842a23c"
       }
     }
   }
