@@ -284,6 +284,16 @@ class ArchitectureChecks(unittest.TestCase):
     def production_files(self):
         return [path for path in source_files(self.root / "crates") if "src" in path.parts]
 
+    def mixed_scene_example_files(self):
+        paths = (
+            self.root / "tests/mixed_scene/benchmark/mixed_scene.rs",
+            self.root / "tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs",
+        )
+        return [path for path in paths if path.is_file()]
+
+    def rust_files_with_mixed_scene_examples(self):
+        return source_files(self.root / "crates") + self.mixed_scene_example_files()
+
     def crates(self):
         return sorted(path for path in (self.root / "crates").iterdir()
                       if path.is_dir() and (path / "Cargo.toml").exists())
@@ -374,7 +384,7 @@ class ArchitectureChecks(unittest.TestCase):
     def test_no_external_hardcoded_paths(self):
         violations = []
         patterns = ("C:\\Users\\", "C:/Users/", "/home/", "Google Drive")
-        for path in source_files(self.root / "crates"):
+        for path in self.rust_files_with_mixed_scene_examples():
             for number, line in enumerate(read_lines(path), 1):
                 for pattern in patterns:
                     if pattern in line:
@@ -383,7 +393,7 @@ class ArchitectureChecks(unittest.TestCase):
 
     def test_zero_user_defined_macros(self):
         violations = []
-        for path in source_files(self.root / "crates"):
+        for path in self.rust_files_with_mixed_scene_examples():
             for number, line in enumerate(read_lines(path), 1):
                 trimmed = line.strip()
                 if not trimmed.startswith("//") and "macro_rules!" in trimmed:
@@ -513,8 +523,9 @@ class ArchitectureChecks(unittest.TestCase):
         identifiers = ("reset_cold", "dispatch_custom_write", "dispatch_agnus_action", "dispatch_paula_action",
                        "dispatch_denise_action", "dispatch_cia_action", "propagate_agnus_write", "propagate_paula_write",
                        "propagate_denise_write", "propagate_cia_write", "inject_kickstart_rom", "save_state_self_contained")
+        crates_directory = self.root / "crates"
         violations = []
-        for path in source_files(self.root / "crates"):
+        for path in self.rust_files_with_mixed_scene_examples():
             lines = read_lines(path)
             for number, line in enumerate(lines, 1):
                 for phrase in phrases:
@@ -523,7 +534,7 @@ class ArchitectureChecks(unittest.TestCase):
                 for name in identifiers:
                     if name in line:
                         violations.append(f"{self.relative(path)}:{number} -> Contains forbidden stale/legacy identifier '{name}'")
-            if path.stem == path.parent.parent.name:
+            if crates_directory in path.parents and path.stem == path.parent.parent.name:
                 for index, line in enumerate(lines):
                     trimmed = line.strip()
                     if trimmed.startswith("pub mod ") and trimmed.endswith("{"):
@@ -576,12 +587,7 @@ class ArchitectureChecks(unittest.TestCase):
             for directory in ("src", "tests", "examples", "benches")
             for path in source_files(crate / directory)
         }
-        for path in (
-            self.root / "tests/mixed_scene/benchmark/mixed_scene.rs",
-            self.root / "tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs",
-        ):
-            if path.is_file():
-                files.add(path)
+        files.update(self.mixed_scene_example_files())
         if not files:
             return
         metadata = self.cargo_metadata()

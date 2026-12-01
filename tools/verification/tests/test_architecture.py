@@ -133,6 +133,29 @@ edition = "2021"
         self.write("crates/gui/tests/test_example.rs", "macro_rules! example {}\n")
         self.check(name, False, "test_example.rs:1")
 
+    def test_source_checks_cover_both_relocated_mixed_scene_examples(self):
+        targets = (
+            "tests/mixed_scene/benchmark/mixed_scene.rs",
+            "tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs",
+        )
+        host = "tests/mixed_scene/benchmark/host.rs"
+        source = 'const PATH: &str = "/home/example";\nmacro_rules! example {}\nfn reset_cold() {}\n'
+        self.write(host, source)
+        for path in targets:
+            self.write(path, source)
+
+        cases = (
+            ("test_no_external_hardcoded_paths", 1, "forbidden external path pattern"),
+            ("test_zero_user_defined_macros", 2, "macro_rules!"),
+            ("test_zero_backward_compatibility_shims_and_stale_aliases", 3, "forbidden stale/legacy identifier"),
+        )
+        for name, line, detail in cases:
+            with self.subTest(check=name):
+                output = self.check(name, False, detail)
+                for path in targets:
+                    self.assertIn(f"{path}:{line}", output)
+                self.assertNotIn(host, output)
+
     def test_const_handlers_scan_only_cpu_sources(self):
         name = "test_zero_const_generic_handlers"
         self.write("crates/gui/src/gui.rs", "fn example<const N: usize>() {}\n")
@@ -254,6 +277,25 @@ edition = "2021"
                              ("pub mod example {\npub use module::*;\n}\n", "wrapper module")):
             self.write(path, text)
             self.check(name, False, detail)
+
+    def test_dummy_wrapper_check_keeps_the_crate_root_scope(self):
+        name = "test_zero_backward_compatibility_shims_and_stale_aliases"
+        self.module_workspace("machine_loop")
+        manifest = self.root / "crates/machine_loop/Cargo.toml"
+        example = "tests/mixed_scene/benchmark/mixed_scene.rs"
+        self.write("crates/machine_loop/Cargo.toml", manifest.read_text(encoding="utf-8") + f"""
+[[example]]
+name = "mixed_scene"
+path = "../../{example}"
+""")
+        wrapper = "mod engine {}\npub mod example {\npub use crate::engine::*;\n}\n"
+        self.write(example, wrapper + "fn main() {}\n")
+        self.check(name, True)
+
+        crate_root = "crates/machine_loop/src/machine_loop.rs"
+        self.write(crate_root, wrapper)
+        output = self.check(name, False, f"{crate_root}:2 -> Dummy compatibility wrapper module")
+        self.assertNotIn(example, output)
 
     def test_existing_external_tests_need_executable_case(self):
         name = "test_existing_external_test_suites_are_executable"
