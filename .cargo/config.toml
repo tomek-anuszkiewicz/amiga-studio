@@ -1,5 +1,8 @@
 include = [{ path = "sccache.local.toml", optional = true }]
 
+[build]
+jobs = 8
+
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "link-arg=/STACK:8388608"]
 
