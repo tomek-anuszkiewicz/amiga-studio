@@ -676,7 +676,8 @@ without waiting and retain a rejected command for retry. The owner still
 services commands and continues emulation while the GUI holds an older image.
 Reset and successful loads advance a runtime generation. Before showing
 pixels, the GUI waits for the reset/load reply and validates the current
-generation. [host runtime](../../../../crates/gui/src/host_runtime.rs)
+generation. [Host runtime](../../../../crates/gui/src/host_runtime.rs) ·
+[Worker scheduling](../../../../crates/gui/src/host_runtime/worker.rs)
 
 Desktop and shared-memory browser playback use three fixed raw allocations.
 The owner draws into one and can replace an unread picture after claiming

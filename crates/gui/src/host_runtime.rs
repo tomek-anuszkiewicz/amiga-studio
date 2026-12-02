@@ -9,15 +9,13 @@ use crate::input_mapping::{GamepadRecorder, GamepadSample};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
+#[cfg(not(target_arch = "wasm32"))]
+use worker::{WorkerLoop, WorkerWait};
 
 #[cfg(all(not(target_arch = "wasm32"), panic = "abort"))]
 compile_error!("The native machine owner requires panic=unwind for fatal invariant reporting");
 
 pub(crate) const HOST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(1);
-#[cfg(target_arch = "wasm32")]
-const WEB_WAIT_FOR_EVENT: f64 = -1.0;
-#[cfg(target_arch = "wasm32")]
-const WEB_STOPPED: f64 = -2.0;
 
 #[derive(Debug)]
 struct Mailboxes {
@@ -40,6 +38,16 @@ struct Mailboxes {
 }
 
 impl Mailboxes {
+    fn publish_status(&mut self, status: HostStatus, owner: &MachineOwner) {
+        self.status = status;
+        for (drive, slot) in self.disk_write_errors.iter_mut().enumerate() {
+            let error = owner.disk_write_error(drive);
+            if slot.as_deref() != error {
+                *slot = error.map(Arc::from);
+            }
+        }
+    }
+
     fn gameplay_active(&self) -> bool {
         self.status.gameplay_enabled() && self.input_barrier.is_none()
     }
@@ -526,189 +534,6 @@ impl Drop for HostRuntime {
     }
 }
 
-struct WorkerLoop {
-    owner: MachineOwner,
-    shared: Arc<SharedHost>,
-    pending_reply: Option<HostReply>,
-    processed_control: Option<u64>,
-    #[cfg(target_arch = "wasm32")]
-    pending_request: Option<HostRequest>,
-}
-
-enum WorkerWait {
-    Event,
-    Delay(std::time::Duration),
-    Stop,
-}
-
-impl WorkerLoop {
-    fn tick(&mut self, now: f64, elapsed: impl Fn() -> f64) -> (bool, WorkerWait) {
-        if self.shared.stop.load(Ordering::Acquire) {
-            return (false, WorkerWait::Stop);
-        }
-        let previous = self.owner.status();
-        let Self {
-            owner,
-            shared,
-            pending_reply,
-            processed_control,
-            #[cfg(target_arch = "wasm32")]
-            pending_request,
-        } = self;
-        let mut notify = false;
-        let mut contended = false;
-        for _ in 0..HOST_QUEUE_CAPACITY {
-            if shared.stop.load(Ordering::Acquire) {
-                break;
-            }
-            let request = match shared.mailboxes.try_lock() {
-                Ok(mut mailboxes) => {
-                    if let Some(reply) = pending_reply.take() {
-                        if mailboxes.replies.len() == HOST_QUEUE_CAPACITY {
-                            *pending_reply = Some(reply);
-                            break;
-                        }
-                        mailboxes.replies.push_back(reply);
-                        notify = true;
-                    }
-                    if owner.status().shutdown {
-                        break;
-                    }
-                    if mailboxes.replies.len() == HOST_QUEUE_CAPACITY {
-                        break;
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let request = mailboxes.commands.pop_front();
-                    #[cfg(target_arch = "wasm32")]
-                    let request = pending_request
-                        .take()
-                        .or_else(|| mailboxes.commands.pop_front());
-                    request
-                }
-                Err(TryLockError::WouldBlock) => {
-                    contended = true;
-                    break;
-                }
-                Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
-            };
-            let Some(request) = request else {
-                break;
-            };
-            #[cfg(target_arch = "wasm32")]
-            if request.generation == owner.status().generation
-                && !owner.prepare_disk_command(&request.command)
-            {
-                *pending_request = Some(request);
-                break;
-            }
-            if matches!(&request.command, HostCommand::Pause)
-                || matches!(&request.command, HostCommand::SwitchView(view) if *view != owner.status().view)
-            {
-                *processed_control = Some(request.id);
-            }
-            *pending_reply = Some(owner.execute(request));
-            #[cfg(target_arch = "wasm32")]
-            owner.clear_disk_reads();
-        }
-        match shared.mailboxes.try_lock() {
-            Ok(mut mailboxes) => {
-                let status = owner.status();
-                if previous.generation != status.generation
-                    || mailboxes.input_generation != status.generation
-                    || mailboxes.input_barrier.is_some()
-                    || !status.gameplay_enabled()
-                {
-                    mailboxes.input.clear();
-                } else {
-                    while let Some(event) = mailboxes.input.pop() {
-                        owner.collect_input(event);
-                    }
-                }
-            }
-            Err(TryLockError::WouldBlock) => contended = true,
-            Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        owner.advance(now, &elapsed);
-        #[cfg(target_arch = "wasm32")]
-        if pending_request.is_none() {
-            owner.advance(now, &elapsed);
-        }
-        match shared.mailboxes.try_lock() {
-            Ok(mut mailboxes) => {
-                match owner.publish(&shared.video) {
-                    Ok(published) => notify |= published,
-                    Err(_) => return Self::fail(shared),
-                }
-                let status = owner.status();
-                if mailboxes.status.generation != status.generation {
-                    mailboxes.mapping.release();
-                    mailboxes.input.clear();
-                    mailboxes.input_generation = status.generation;
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        mailboxes.gamepads_started_at = std::time::SystemTime::now();
-                    }
-                }
-                if !status.switch_pending && mailboxes.input_barrier == *processed_control {
-                    mailboxes.input_barrier = None;
-                }
-                // Publication can be retried in a later tick after contention.
-                // Wake the GUI when any queued replies become visible.
-                notify |= mailboxes
-                    .replies
-                    .back()
-                    .is_some_and(|reply| reply.status.revision > mailboxes.status.revision);
-                notify |=
-                    mailboxes.status.drive_reset_sequence != status.drive_reset_sequence
-                        || mailboxes.status.drives.iter().zip(status.drives).any(
-                            |(before, after)| before.activity_sequence != after.activity_sequence,
-                        );
-                mailboxes.status = status;
-                for (drive, slot) in mailboxes.disk_write_errors.iter_mut().enumerate() {
-                    let error = owner.disk_write_error(drive);
-                    if slot.as_deref() != error {
-                        *slot = error.map(Arc::from);
-                    }
-                }
-            }
-            Err(TryLockError::WouldBlock) => contended = true,
-            Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
-        }
-        let status = owner.status();
-        notify |= previous.running != status.running
-            || previous.view_epoch != status.view_epoch
-            || previous.switch_pending != status.switch_pending;
-        notify |= previous
-            .drives
-            .iter()
-            .zip(status.drives)
-            .any(|(before, after)| before.write_failed != after.write_failed);
-        if owner.status().shutdown && pending_reply.is_none() {
-            return (notify, WorkerWait::Stop);
-        }
-        #[cfg(target_arch = "wasm32")]
-        if pending_request.is_some() && !contended {
-            return (notify, WorkerWait::Event);
-        }
-        let wait = if contended {
-            WorkerWait::Delay(HOST_RETRY_DELAY)
-        } else if pending_reply.is_some() {
-            WorkerWait::Event
-        } else if let Some(delay) = owner.next_delay(now + elapsed()) {
-            WorkerWait::Delay(delay)
-        } else {
-            WorkerWait::Event
-        };
-        (notify, wait)
-    }
-
-    fn fail(shared: &SharedHost) -> (bool, WorkerWait) {
-        shared.failure.mark_failed();
-        (true, WorkerWait::Stop)
-    }
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn run_native(
     owner: MachineOwner,
@@ -716,18 +541,13 @@ fn run_native(
     context: egui::Context,
 ) -> rtc::RtcBattery {
     let clock = std::time::Instant::now();
-    let mut worker = WorkerLoop {
-        owner,
-        shared,
-        pending_reply: None,
-        processed_control: None,
-    };
+    let mut worker = WorkerLoop::new(owner);
     // The battery belongs to the last healthy owner boundary. Never inspect or
     // publish the partially advanced machine after a fatal failure.
-    let battery = worker.owner.status().battery;
+    let battery = worker.battery();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loop {
         let started = std::time::Instant::now();
-        let (notify, wait) = worker.tick(clock.elapsed().as_secs_f64(), || {
+        let (notify, wait) = worker.tick(&shared, clock.elapsed().as_secs_f64(), || {
             started.elapsed().as_secs_f64()
         });
         if notify {
@@ -741,7 +561,7 @@ fn run_native(
                 std::thread::sleep(delay.min(MAX_NATIVE_SLEEP))
             }
             WorkerWait::Delay(_) => {}
-            WorkerWait::Stop => return worker.owner.status().battery,
+            WorkerWait::Stop => return worker.battery(),
         }
     }));
     let battery = match result {
@@ -754,11 +574,11 @@ fn run_native(
             } else {
                 "Machine owner panicked without a text diagnostic".to_owned()
             };
-            worker.shared.failure.record(message);
+            shared.failure.record(message);
             battery
         }
     };
-    worker.shared.stopped.store(true, Ordering::Release);
+    shared.stopped.store(true, Ordering::Release);
     context.request_repaint();
     battery
 }
@@ -773,6 +593,7 @@ pub(crate) use browser::{host_release_pending, host_window_active, take_pointer_
 use browser::{set_host_input_enabled, start_web};
 
 mod input;
+mod worker;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod gamepads;

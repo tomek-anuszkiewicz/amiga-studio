@@ -1,13 +1,21 @@
 //! Browser worker bootstrap and DOM input callbacks.
 
+use super::worker::{WorkerLoop, WorkerWait};
 use super::{
     HostInputEvent, HostInputSender, HostRuntimeError, MachineOwner, Ordering, SharedHost,
-    WorkerLoop, WorkerWait, WEB_STOPPED, WEB_WAIT_FOR_EVENT,
 };
 use std::sync::{Arc, Mutex};
 
+const WEB_WAIT_FOR_EVENT: f64 = -1.0;
+const WEB_STOPPED: f64 = -2.0;
+
+struct WebOwner {
+    worker: WorkerLoop,
+    shared: Arc<SharedHost>,
+}
+
 #[cfg(target_arch = "wasm32")]
-static WEB_OWNER: Mutex<Option<WorkerLoop>> = Mutex::new(None);
+static WEB_OWNER: Mutex<Option<WebOwner>> = Mutex::new(None);
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(module = "/host_bridge.js")]
@@ -110,12 +118,9 @@ pub(super) fn start_web(
             finished_shared.stopped.store(true, Ordering::Release);
             context.request_repaint();
         });
-    *slot = Some(WorkerLoop {
-        owner,
+    *slot = Some(WebOwner {
+        worker: WorkerLoop::new(owner),
         shared,
-        pending_reply: None,
-        processed_control: None,
-        pending_request: None,
     });
     drop(slot);
     // JavaScript owns the callbacks until it receives the worker's final message.
@@ -143,11 +148,11 @@ pub fn host_worker_tick() -> Result<f64, wasm_bindgen::JsValue> {
     let mut slot = WEB_OWNER
         .try_lock()
         .map_err(|_| wasm_bindgen::JsValue::from_str("Machine owner is busy"))?;
-    let worker = slot
+    let WebOwner { worker, shared } = slot
         .as_mut()
         .ok_or_else(|| wasm_bindgen::JsValue::from_str("Machine owner is missing"))?;
     let started = host_now();
-    let (notify, wait) = worker.tick(started, || host_now() - started);
+    let (notify, wait) = worker.tick(shared, started, || host_now() - started);
     if notify {
         notify_gui();
     }
