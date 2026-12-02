@@ -1,0 +1,83 @@
+# Configurations guide
+
+In **Configurations**, choose a named profile from the profile list or
+select **Create configuration** and enter a **Name**. A profile stores
+the hardware and controls you can reuse when you start a game.
+
+On desktop, choose a library directory first if the profile controls
+are unavailable. Each library keeps its own profiles. The browser
+keeps named settings in browser storage.
+
+## Choose the hardware
+
+Choose **Hardware** for the amount of Amiga memory and **Video** for the
+PAL or NTSC timing your software expects. The internal drive, **DF0**,
+is always connected. Check **DF1: connected** through **DF3: connected**
+for any external drives you plan to use.
+
+Choose **Save** to keep edits to all profiles you changed. Hardware, video,
+Kickstart and drive changes apply the next time you launch a machine.
+Control changes apply to the current machine if you edit its named profile
+in its own library or browser settings. Choose **Return to session** to
+reopen that machine and **Resume** in Game View to continue.
+
+**Cancel** discards your profile edits and returns to the previous screen.
+If you leave with unsaved edits, choose **Save**, **Discard** or **Keep
+editing**. If saving fails, the draft stays open for correction.
+
+## Kickstart
+
+Kickstart is the Amiga's startup firmware. Supply your own complete
+256 KiB Kickstart ROM file.
+
+1. Choose **Add Kickstart** and select the ROM file.
+2. Select the named profile that will use it. If a failed launch named a profile, select that one.
+3. Choose the added image in the **Kickstart** selector and select **Save**.
+4. Retry **Start game** from the desktop Library, or choose the profile and check the Kickstart choice in **Manual setup** before selecting **Start**.
+
+The selector identifies recognized releases and shows which boots the app
+has verified. Other complete 256 KiB images appear as custom firmware.
+On desktop, **Add Kickstart** makes a library copy. If the name is already
+in use, rename the source file and try again. In the browser, add the
+image again after reopening or refreshing the page.
+
+To remove an image, change any saved profiles and pending edits that use
+it, then open **Manage Kickstarts**. Choose **Delete Kickstart** for the
+entry and confirm. This removes the managed copy on desktop or the
+supplied image from the browser page. Keep the original file if a save
+still needs that exact firmware.
+
+## Choose a library directory on desktop
+
+Under **Application settings**, use **Choose library directory...** and
+select **Save** to open it. This setting applies to the desktop app.
+Finish or discard profile edits before switching directories. Choose
+**Keep current directory** to reverse a pending change.
+
+The next launch uses the profiles in the selected library. The current
+game keeps its original library, disks and saves. To transfer a library
+to another installation, copy the complete folder and select it there.
+
+To remove a profile, save pending edits and choose **Delete configuration**.
+If any games use it, choose a **Replacement configuration** and confirm.
+If an update fails, the old profile stays available. Reopen the deletion
+dialog to check which games still use it.
+
+## Set up input bindings
+
+Choose a device under **Amiga port 1** or **Amiga port 2**. For **Joystick**,
+select a keyboard preset or a connected controller. In **Reusable joystick
+mappings**, record the keys, buttons or axes to use. Select an available
+connection if your controller is no longer listed. Release held controls
+after reconnecting or returning focus before pressing them again.
+
+- To change a binding, select it and press the new key or move the requested control. **Cancel recording** keeps the current assignment.
+- Under **Emulator shortcuts**, assign **Pause / Resume**, quick actions or a mouse release key. The middle mouse button also releases capture. Choose a key other than `Escape` for the extra release binding. `F12` is reserved for switching views.
+- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut.
+- Open **Amiga keyboard remapping**, choose an **Amiga key**, then select **Add key override** and press an unused host key. Use **Remove override** to restore the usual mapping.
+
+If a keyboard joystick uses the arrows, change its bindings or select
+another port source to free the arrows for the Amiga keyboard. Choose
+**Keypad (** or **Keypad )** as a destination for either Amiga keypad
+parenthesis. You can use the host **Menu** key if your system delivers it.
+Choose **Save** to apply the bindings.

@@ -35,6 +35,7 @@ fn print_usage() {
            --width <PIXELS>        Viewport width in points/pixels (default: 1280)\n\
            --height <PIXELS>       Viewport height in points/pixels (default: 720)\n\
            --output <PATH>         Target PNG output file path (default: target/gui_captures/baseline.png)\n\
+           --help-panel            Open Help in the selected view before capture\n\
            --json-metadata <PATH>  Optional file path to dump widget AccessKit bounds JSON\n\
            --help                  Show this help message\n"
     );
@@ -74,6 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut height: f32 = 720.0;
     let mut output_path = PathBuf::from("target/gui_captures/baseline.png");
     let mut json_metadata_path: Option<PathBuf> = None;
+    let mut help_panel = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -108,6 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     json_metadata_path = Some(PathBuf::from(&args[i]));
                 }
             }
+            "--help-panel" => help_panel = true,
             "--help" | "-h" => {
                 print_usage();
                 return Ok(());
@@ -321,6 +324,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "game_mode" | "drive_activity" => {
             // Standalone ScreenOnly mode with retro CRT framing
             harness.state_mut().set_view_mode(gui::ViewMode::ScreenOnly);
+            let deadline = std::time::Instant::now() + OWNER_REPLY_TIMEOUT;
+            loop {
+                harness.step();
+                let host = &harness.state().host;
+                if host.status.view == gui::ViewMode::ScreenOnly && host.is_idle() {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err("Game view navigation did not settle".into());
+                }
+                std::thread::sleep(OWNER_POLL_INTERVAL);
+            }
             harness.step();
             if width < 850.0 {
                 // Capture the expanded controls without an intermediate animation frame.
@@ -393,6 +408,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::thread::sleep(OWNER_POLL_INTERVAL);
         }
         harness.run_steps(3);
+    }
+
+    if help_panel {
+        let help = harness
+            .query_by_label("Help")
+            .ok_or("The selected view has no Help control")?;
+        help.click_accesskit();
+        harness.run_steps(3);
+        if harness.query_by_label("Close").is_none() {
+            return Err("The Help panel did not open".into());
+        }
     }
 
     // Capture final offscreen image

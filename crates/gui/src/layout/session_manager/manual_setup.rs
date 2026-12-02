@@ -72,6 +72,7 @@ impl EmulatorApp {
         {
             self.start_manual();
         }
+        ui.label("For help choosing Kickstart, open Help in Configurations. For help playing, open Help in Game View.");
     }
 
     pub(super) fn render_drive_disk_choice(&mut self, ctx: &egui::Context) {

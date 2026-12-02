@@ -594,6 +594,69 @@ fn middle_mouse_cancels_motion_and_buttons_but_preserves_keyboard_and_joystick()
     );
 }
 
+#[test]
+fn released_mouse_reads_help_and_returns_to_gameplay_without_guest_input() {
+    use egui_kittest::{kittest::Queryable, Harness};
+
+    let (app, _) = running();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut h);
+    let screen = |h: &Harness<'_, EmulatorApp>| {
+        h.ctx
+            .read_response(egui::Id::unique("game-screen-input"))
+            .unwrap()
+            .interact_rect
+            .center()
+    };
+    assert!(h.state().player.captured);
+    let display = screen(&h);
+    h.input_mut().events.extend([
+        egui::Event::PointerMoved(display),
+        egui::Event::PointerButton {
+            pos: display,
+            button: egui::PointerButton::Middle,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+        egui::Event::PointerButton {
+            pos: display,
+            button: egui::PointerButton::Middle,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    common::settle_harness(&mut h);
+    assert!(!h.state().player.captured);
+    let before = common::observe_input(h.state_mut(), Some(0x20));
+    let generation = h.state().host.status.generation;
+    h.get_by_label("Help").click();
+    common::settle_harness(&mut h);
+    let title = common::help::assert_start(
+        &h,
+        "Game View player guide",
+        "Click the Amiga display to capture the mouse",
+    );
+    common::help::scroll_to_section(&mut h, title, "Capture a screenshot or cover");
+    h.get_by_label("Close").click();
+    common::settle_harness(&mut h);
+    assert!(!h.state().player.captured);
+    assert!(h.state().host.status.running);
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::observe_input(h.state_mut(), Some(0x20)), before);
+
+    let display = screen(&h);
+    h.input_mut().events.extend(editor_click(display));
+    common::settle_harness(&mut h);
+    assert!(h.state().player.captured);
+    let ctx = h.ctx.clone();
+    window_keys(h.state_mut(), &ctx, &[("KeyA", true, generation)]);
+    wait_guest_key(h.state_mut(), &ctx, 0x20, true);
+    window_keys(h.state_mut(), &ctx, &[("KeyA", false, generation)]);
+    wait_guest_key(h.state_mut(), &ctx, 0x20, false);
+}
+
 fn pad(sender: &gui::host_runtime::HostInputSender, generation: u64, pressed: bool) {
     // Standard controller south and up buttons.
     pad_buttons(sender, generation, if pressed { &[0, 12] } else { &[] });

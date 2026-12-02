@@ -27,6 +27,15 @@ with its owner under [document/instruction ownership](information-hierarchy.md).
 For selected reorganizations, read the complete target and its relevant source
 evidence, then compare before and after for retained knowledge and resolving links.
 
+## Public guides
+
+Identify who reads the guide and what they want to do. Start at the screen
+they see, name the available control and show the result they should see
+after using it. Use the actual labels and state which platforms offer each
+action. Keep implementation details with their technical owner. Walk through
+the instructions in the application and check the GitHub and offline
+presentation when both use the same source.
+
 ## Narrative articles
 
 Apply to the selected methodology article, essay, retrospective or case study,

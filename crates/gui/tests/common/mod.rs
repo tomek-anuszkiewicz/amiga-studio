@@ -150,6 +150,8 @@ pub fn settle(app: &mut EmulatorApp, context: &Context) -> FrameOutput {
     }
 }
 
+pub mod help;
+
 pub fn settle_harness(harness: &mut Harness<'_, EmulatorApp>) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut settled = false;

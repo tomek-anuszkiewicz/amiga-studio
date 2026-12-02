@@ -14,5 +14,8 @@
 !tools/blep_generator/src/*.rs
 !tools/web.py
 !tools/docker/package_windows.py
-!docs/player/README.md
+!docs/player.md
+!docs/game-library.md
+!docs/configurations.md
+!docs/debugger.md
 !tests/mixed_scene/program.bin

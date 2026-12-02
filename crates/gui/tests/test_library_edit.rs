@@ -982,18 +982,45 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     let before_cancel = std::fs::read(&manifest_path).unwrap();
     let before_media = common::snapshot(harness.state_mut());
     harness.get_by_label("Edit game").click_accesskit();
+    harness.set_size(egui::vec2(1280.0, 900.0));
     common::settle_harness(&mut harness);
     select_startup(&mut harness, "DF0", "Empty");
-    assert_eq!(
-        harness
-            .state()
-            .player
-            .library_editor
-            .as_ref()
-            .unwrap()
-            .startup_disk(0),
-        None
-    );
+    harness
+        .state_mut()
+        .player
+        .library_editor
+        .as_mut()
+        .unwrap()
+        .name = "Pending name".into();
+    let selected = harness.state().player.selected_game.clone();
+    const TITLE: &str = "Game Library guide";
+    const PASSAGE: &str = "Filter games";
+    assert!(harness.query_by_label(TITLE).is_none());
+    harness.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut harness);
+    common::help::assert_start(&harness, TITLE, PASSAGE);
+    harness.set_size(egui::vec2(600.0, 720.0));
+    common::settle_harness(&mut harness);
+    let title = common::help::assert_start(&harness, TITLE, PASSAGE);
+    harness.get_by_label("Cancel").scroll_to_me();
+    harness.run_steps(6);
+    let cancel = harness.get_by_label("Cancel").rect();
+    let close = harness.get_by_label("Close").rect();
+    assert!(harness.ctx.content_rect().contains_rect(cancel) && cancel.bottom() < close.top());
+    common::help::scroll_to_section(&mut harness, title, "Keep named start states");
+    let draft = harness.state().player.library_editor.as_ref().unwrap();
+    assert_eq!(draft.name, "Pending name");
+    assert_eq!(draft.startup_disk(0), None);
+    assert_eq!(harness.state().player.selected_game, selected);
+    harness.get_by_label("Close").click_accesskit();
+    common::settle_harness(&mut harness);
+    assert!(harness.query_by_label(TITLE).is_none());
+    let draft = harness.state().player.library_editor.as_ref().unwrap();
+    assert_eq!(draft.name, "Pending name");
+    assert_eq!(draft.startup_disk(0), None);
+    assert_eq!(harness.state().player.selected_game, selected);
+    harness.set_size(egui::vec2(1024.0, 800.0));
+    common::settle_harness(&mut harness);
     harness.get_by_label("Cancel").click_accesskit();
     common::settle_harness(&mut harness);
     assert_eq!(std::fs::read(manifest_path).unwrap(), before_cancel);

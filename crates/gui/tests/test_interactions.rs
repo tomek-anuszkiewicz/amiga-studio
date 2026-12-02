@@ -8,6 +8,90 @@ use gui::host_commands::{HistoryCommand, HostCommand};
 use gui::{AppTheme, DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
 #[test]
+fn studio_help_keeps_inspection_and_running_execution_available() {
+    use egui_kittest::{kittest::Queryable, Harness};
+
+    const TITLE: &str = "Developer Studio guide";
+    const PASSAGE: &str = "Inspect registers and memory";
+    let mut app = common::app_with_program(&[0x60, 0xfe]);
+    app.set_view_mode(ViewMode::Developer);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut h);
+    let mut breakpoints = common::inspect(h.state_mut()).debugger.breakpoints;
+    breakpoints.add_pc_breakpoint(0x2000);
+    common::command(h.state_mut(), HostCommand::SetBreakpoints(breakpoints));
+    h.state_mut().memory_selected_addr = Some(0x1000);
+    common::settle_harness(&mut h);
+
+    let generation = h.state().host.status.generation;
+    let stopped = common::snapshot(h.state_mut());
+    let assert_visible = |h: &Harness<'_, EmulatorApp>, labels: &[&str]| {
+        for &label in labels {
+            let rect = h.get_by_label(label).rect();
+            assert!(
+                h.ctx.content_rect().contains_rect(rect),
+                "{label}: {rect:?}"
+            );
+        }
+    };
+    let controls = ["CPU Registers", "Step Frame"];
+    assert!(h.query_by_label(TITLE).is_none());
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+    common::help::assert_start(&h, TITLE, PASSAGE);
+    assert_visible(&h, &controls);
+    assert_visible(&h, &["Memory Hex Editor"]);
+    h.set_size(egui::vec2(600.0, 720.0));
+    common::settle_harness(&mut h);
+    let title = common::help::assert_start(&h, TITLE, PASSAGE);
+    assert_visible(&h, &controls);
+    // The compact Studio layout already clips the right dock horizontally.
+    let open_memory_heading = h.get_by_label("Memory Hex Editor").rect().x_range();
+    common::help::scroll_to_section(&mut h, title, "Review earlier execution");
+    assert_eq!(h.state().memory_selected_addr, Some(0x1000));
+    assert!(!h.state().host.status.running);
+    assert_eq!(common::snapshot(h.state_mut()), stopped);
+    assert!(common::inspect(h.state_mut())
+        .debugger
+        .breakpoints
+        .has_pc_breakpoint(0x2000));
+
+    h.get_by_label("Close").click_accesskit();
+    common::settle_harness(&mut h);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert_visible(&h, &controls);
+    assert_eq!(
+        open_memory_heading,
+        h.get_by_label("Memory Hex Editor").rect().x_range(),
+        "Help moved the compact right dock horizontally"
+    );
+    h.get_by_label("▶ Run").click_accesskit();
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    let field = h.state().host.status.field_number;
+    h.get_by_label("Help").click_accesskit();
+    common::wait_harness(&mut h, |app| app.host.status.field_number > field);
+    common::help::assert_start(&h, TITLE, PASSAGE);
+    let field = h.state().host.status.field_number;
+    h.get_by_label("Close").click_accesskit();
+    common::wait_harness(&mut h, |app| app.host.status.field_number > field);
+    assert!(h.state().host.status.running);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert_eq!(h.state().host.status.generation, generation);
+    h.get_by_label("Help").click_accesskit();
+    h.step();
+    h.get_by_label("🎮 Game View").click_accesskit();
+    common::wait_harness(&mut h, |app| app.host.status.view == ViewMode::ScreenOnly);
+    common::settle_harness(&mut h);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert!(h.query_by_label("Game View player guide").is_none());
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+    h.get_by_label("Game View player guide");
+}
+
+#[test]
 fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry() {
     for (standard, lines, blanks, ccks) in [
         (config::VideoStandard::Pal, 313, 26, 227),

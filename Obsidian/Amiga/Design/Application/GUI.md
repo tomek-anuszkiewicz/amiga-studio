@@ -176,13 +176,12 @@ The player panel aligns the DF0 through DF3 labels, drive status and disk
 selectors. Connected drives share the available selector width. Hover over a
 selector to read its full filename. Disconnected drives show their status in
 the same column. The panel offers the session's **Pause** or **Resume** action,
-Reset, save/load, Instructions and desktop Library access. The execution
-action waits for pending owner operations. Drag the vertical divider to resize
-the side panel. The frontend remembers its width in host UI storage and bounds
-it to the available space. Narrow windows put the same controls in a collapsible
-panel below the display. The image keeps the aspect ratio of the complete
-framebuffer. The Instructions tab displays the bundled player guide offline.
-Opening it and returning to the controls preserves the current machine.
+Reset, save/load and desktop Library access. The execution action waits for
+pending owner operations. Drag the vertical divider to resize the side panel.
+The frontend remembers its width in host UI storage and bounds it to the
+available space. Narrow windows put the same controls in a collapsible panel
+below the display. The image keeps the aspect ratio of the complete
+framebuffer.
 
 After the machine owner confirms a library launch or restore, the main caption
 shows the full title recorded in the game's manifest. Saving a rename of that
@@ -772,6 +771,26 @@ its normal persistence lifecycle, under the independent `rtc_battery` storage
 key. The offset is stored outside machine snapshots. [RTC](../RTC.md)
 
 ## Contextual help
+
+Game View, Game Library, Configurations and Developer Studio each offer **Help**
+in their toolbar or navigation. Each view opens its own bundled guide from the
+same Markdown used in the repository. The guides are available offline. Manual
+setup points to the applicable guides. A browser product exposes help for the
+views it provides.
+
+If there is room for the view and its essential controls, Help opens a
+scrollable side panel beside the content. In a tighter layout it opens a
+shorter scrollable panel below the content. **Close** remains visible while the
+guide scrolls and restores the space it used. Help starts closed when the user
+enters a view, closes on a screen change and starts at the beginning whenever
+the user opens it again.
+
+Reading Help preserves execution, drafts, selections and normal keyboard and
+mouse behavior. Release a captured pointer as usual to use Help, then click
+the display to capture it again. The display keeps its existing scaling rules.
+Game Help offers **Open Configurations** where the setup route is available.
+That separate action opens Configurations and pauses the current machine
+under the normal navigation rules.
 
 Every inspectable or interactive element in a dock, panel or modal dialog
 provides hover help. The help explains the field or action where it appears.

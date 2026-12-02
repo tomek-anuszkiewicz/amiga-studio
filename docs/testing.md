@@ -1,9 +1,22 @@
 # How the Emulator Is Verified
 
-Use this guide to understand what each test checks, interpret a result or start
-investigating a failure. The verifier's command-line help and the verification
-reference describe the exact commands and how they select checks.
-[tools/verify/README.md](../tools/verify/README.md)
+Use this guide to ask for verification and understand what the results
+establish. For command syntax and how the verifier selects tests, see the
+[verification reference](../tools/verify/README.md).
+
+## Ask the test agent to verify a change
+
+Name the change, the behavior that should work and the current stage.
+For example, you could ask the following after a change to the player controls.
+
+> Verify my Game View changes. Check that the game keeps running while I
+> open and close Help and that I can still swap disks afterward. Run the
+> applicable tests and tell me what ran, what failed and what you could
+> not verify.
+
+The project instructions explain how to select implementation checks,
+final verification and milestone verification.
+[User-selected operations](../AGENTS.md#user-selected-operations)
 
 ## Different Tests Answer Different Questions
 
@@ -73,58 +86,22 @@ explains what the current measurements capture.
 <a id="completion-verification"></a>
 ## Run Verification and Read the Result
 
-After committing the changes on local master, use
-[TA-WF-Main-verify-master](../.agents/skills/TA-WF-Main-verify-master/SKILL.md)
-for final verification. That workflow starts independent source review as
-inputs become available and reconciles it with actual test and gate results.
-Run its default test profile from the repository root.
-
-```powershell
-python tools/verify/verify.py commit --no-coverage
-```
-
-The profile runs preflight quality checks, Clippy, the production WebAssembly
-build, ordinary workspace Rust tests and the standard harness. It then
-runs the Artifact report, Verification CLI and Workflow capture contracts before
-measuring the native engine and the engine in headless Chromium, both without a
-visible window. Before running either form of `commit`, supply an authorized
-Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` for the ordinary GUI
-tests. The profile uses the same commands regardless of Git status. Use
-`commit --no-coverage --plan` to preview the ordinary profile. Bare `commit`
-uses the same inventory and runs the same Rust population with coverage. The
-verifier reads the working files and leaves Git commit creation to a separate
-action.
-
-Use `test rust crate NAME` for a focused Rust run and `test python directory PATH`
-for a Python suite. A bare `test python` selects from all ten registered suites
-using working-tree changes. The milestone profile first scans the workspace for
-potentially unused public Rust functions. If the scan passes, the milestone runs
-the full SingleStep CPU tests, followed by the Bootstrap, Graphify, Conversion,
-HTML conversion, PDF conversion, Book review and RAG MCP contracts. On Windows,
-Workbench, X-Copy DOSCOPY with Verify, and Vigilante follow in that order. The
-Windows floppy test guide lists the required media and the approved Vigilante
-reference. [Windows floppy test guide](../tests/apps/README.md)
-The milestone then builds the browser application and runs the Chromium save
-exchange, disk write-back and worker runtime suites without a visible window.
-Its final phase measures Game in the desktop app and in the browser. Those two
-measurements require the verified Kickstart fixture and access to the desktop
-so the verifier can keep each Game window in the foreground during its run.
-Use `test runner silicon` to run the full CPU tests on their own. Run language
-scans separately. Selecting
-ordinary CPU tests also runs the CPU waiting tests. Use
-`python tools/verify/verify.py --help` to see the available profiles.
-For execution details, see
-[tools/verify/README.md](../tools/verify/README.md#completion-verification).
-
-During implementation, use `test coverage crate NAME` for a whole ordinary
-package or `test coverage workspace` for the ordinary workspace. Both include
-applicable integration tests. Each run records its test outcome and writes
-its coverage reports to a separate directory. Use those reports with the
-affected callers and expected results to identify missing test protection. A
-count shows that code ran. The assertions show which wrong result the test
-would detect. Verify Master uses ordinary results and independent assessment
-of test protection.
+During implementation, coverage shows which changed code and callers ran.
+Read the test assertions to see which wrong results the tests would detect.
+The verifier records test outcomes and coverage reports separately.
 [Coverage workflow](../tools/verify/README.md#coverage-guided-testing)
+
+Final verification on local master combines ordinary tests and required
+checks with independent review. The ordinary profile exercises the Rust
+workspace, selected tool contracts and the production browser build. It
+also checks engine performance without a visible window.
+[Verify Master](../.agents/skills/TA-WF-Main-verify-master/SKILL.md)
+
+Milestone verification adds full CPU vectors, wider tool checks, browser
+save exchange, disk write-back and worker tests, and visible performance
+measurements. On Windows it also runs selected programs that use floppy
+disks. Some runs require local test media or access to a graphical desktop.
+[Verification profiles and inputs](../tools/verify/README.md#completion-verification), [Windows floppy test guide](../tests/apps/README.md)
 
 When case reporting is enabled for a task, the launcher prints the path to the
 report in the primary checkout. Use it to find case attempts, durations when

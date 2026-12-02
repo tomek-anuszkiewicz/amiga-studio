@@ -93,7 +93,6 @@ pub struct PlayerState {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) active_library_root: Option<std::path::PathBuf>,
     pub captured: bool,
-    pub(crate) show_instructions: bool,
     pub initial_error: bool,
     pub busy: bool,
     pub gamepads: Vec<crate::input_mapping::GamepadInfo>,
@@ -416,7 +415,6 @@ impl EmulatorApp {
                     self.associate_library_game(game);
                 }
                 self.player.screen = PlayerScreen::Session;
-                self.player.show_instructions = false;
                 self.player.initial_error = false;
                 self.sync_session_title(ctx);
                 let game_view = ViewMode::ScreenOnly;

@@ -3,6 +3,7 @@
 use crate::app::EmulatorApp;
 use crate::host_commands::HostCommand;
 use crate::keyboard_input::KeyCommand;
+use crate::layout::help::Guide;
 use crate::ViewMode;
 use crate::{AppTheme, ScreenScale};
 
@@ -43,6 +44,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                 }
 
 
+                app.help.button(ui, Guide::Studio);
                 render_machine_status(app, ui);
                 if let Some(inspection) = app.inspection.as_deref() {
                     ui.label(&inspection.cck_label);

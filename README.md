@@ -10,6 +10,18 @@ engineering story follows how the human guided development without writing
 code and how the test harness evolved.
 [**How This Emulator Was Written**](docs/how_this_emulator_was_written.md)
 
+## Find the guide for your task
+
+- Play, change disks or save progress. [Game View](docs/player.md)
+- Add a desktop game or pick a start state. [Game Library](docs/game-library.md)
+- Set up Kickstart, hardware or controls. [Configurations](docs/configurations.md)
+- Inspect registers or set breakpoints. [Developer Studio](docs/debugger.md)
+- Build, change or test the emulator. [Developer orientation](docs/developers.md), [Verification overview](docs/testing.md)
+
+Open **Help** in any of the four views to read its guide while you work.
+See the [documentation index](docs/README.md) for architecture and project
+references.
+
 ---
 
 ## Hardware Configurations Supported
@@ -72,11 +84,8 @@ folder to a compatible Linux x64 desktop and run `./amiga-studio` from that
 folder. If the copy lost its executable permission, run
 `chmod +x amiga-studio` first. [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
 
-The desktop app opens the game library. Choose your library folder in
-**Configurations** to find and launch games. To boot a disk directly, open
-**Manual setup**, select your own supported Kickstart ROM and ADF disk image,
-and choose **Start**.
-[Game library and manual setup](docs/game-library.md)
+The desktop app opens the Game Library. Choose your library folder in
+**Configurations** to find and launch games.
 
 ### Web Browser
 
@@ -104,19 +113,20 @@ use `export AMIGA_WEB_DIR="$PWD/dist-2/web"`.
 For direct Cargo and Trunk builds, follow the
 [developer build instructions](docs/developers.md#build-and-run).
 
-## Developer Studio & M68000 Debugger
+### Boot a disk directly
 
-Start a session with a supported Kickstart and a bootable disk in DF0. For a
-display and audio demonstration, use the [mixed-scene disk](tests/mixed_scene/README.md).
-Press **F12** in the session to open Developer Studio.
+On desktop, open **Manual setup**. The browser opens there by default.
+To add the Amiga's startup firmware, follow the
+[Kickstart instructions](docs/configurations.md#kickstart).
 
-The debugger guide covers all controls and gives step-by-step instructions
-for shortcuts and debugging workflows.
-[**Developer Studio & Debugger Guide**](docs/debugger.md)
+In **Manual setup**, choose your configuration and an available Kickstart.
+Choose **Select disk...** beside **DF0:** and pick a bootable ADF or an
+unencrypted ZIP or 7z archive containing one. If the picker finds several
+usable images, select the one you want. Choose **Start** to boot into Game
+View. You can also start with empty drives.
 
-The developer guide provides an overview of the emulator, verification and
-ways to work with the project.
-[**Developer Guide & Technical Index**](docs/developers.md)
+For a display and audio test program, see the
+[mixed-scene disk](tests/mixed_scene/README.md).
 
 ## Check Development Dependencies
 

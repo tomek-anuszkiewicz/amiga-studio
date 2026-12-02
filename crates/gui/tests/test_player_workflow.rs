@@ -3093,10 +3093,20 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
         b"a-old.json"
     );
 
-    h.get_by_label("Instructions").click_accesskit();
+    h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("Open Configurations").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
+    common::settle_harness(&mut h);
+    assert_eq!(
+        h.state().player.screen,
+        gui::player::PlayerScreen::Configuration
+    );
+    assert!(h.query_by_label("Game View player guide").is_none());
+    assert!(h.query_by_label("Configurations guide").is_none());
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+    h.get_by_label("Configurations guide");
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     h.get_by_label("Return to session").click_accesskit();
@@ -3104,8 +3114,9 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(common::snapshot(h.state_mut()), before);
     assert!(h.state().file_error.is_none());
-    h.get_by_label("Controls").click_accesskit();
-    common::settle_harness(&mut h);
+    assert!(h.query_by_label("Game View player guide").is_none());
+    assert!(h.query_by_label("Configurations guide").is_none());
+    h.get_by_label("Quick save");
 
     press_frontend_shortcut(&h, "F6");
     common::wait_harness(&mut h, |app| app.player.saves.len() == 6);

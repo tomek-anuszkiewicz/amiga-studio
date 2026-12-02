@@ -52,6 +52,32 @@ fn cancel_discards_new_profile_shared_mapping_and_invalid_edits() {
         ..Default::default()
     });
     draft.configurations[0].name.clear();
+    let pending = draft.clone();
+    const TITLE: &str = "Configurations guide";
+    const PASSAGE: &str = "A profile stores the hardware and controls you can reuse";
+    h.set_size(egui::vec2(1280.0, 900.0));
+    common::settle_harness(&mut h);
+    let save_without_help = h.get_by_label("Save").rect();
+    assert!(h.query_by_label(TITLE).is_none());
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+    common::help::assert_start(&h, TITLE, PASSAGE);
+    h.set_size(egui::vec2(600.0, 720.0));
+    common::settle_harness(&mut h);
+    let title = common::help::assert_start(&h, TITLE, PASSAGE);
+    assert!(h
+        .ctx
+        .content_rect()
+        .contains_rect(h.get_by_label("Cancel").rect()));
+    common::help::scroll_to_section(&mut h, title, "Set up input bindings");
+    assert_eq!(h.state().player.editor.as_ref().unwrap().catalog, pending);
+    h.get_by_label("Close").click_accesskit();
+    common::settle_harness(&mut h);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert_eq!(h.state().player.editor.as_ref().unwrap().catalog, pending);
+    h.set_size(egui::vec2(1280.0, 900.0));
+    common::settle_harness(&mut h);
+    assert_eq!(h.get_by_label("Save").rect(), save_without_help);
     h.get_by_label("Cancel").click_accesskit();
     common::settle_harness(&mut h);
     assert_eq!(h.state().player.catalog, catalog);

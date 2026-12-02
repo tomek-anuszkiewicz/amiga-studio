@@ -6,7 +6,7 @@ COPY Cargo.toml Cargo.lock Trunk.toml ./
 COPY .cargo/config.toml .cargo/config.toml
 COPY crates/ crates/
 COPY tools/blep_generator/ tools/blep_generator/
-COPY docs/player/README.md docs/player/README.md
+COPY docs/player.md docs/game-library.md docs/configurations.md docs/debugger.md docs/
 COPY tests/mixed_scene/program.bin tests/mixed_scene/program.bin
 
 FROM source AS windows-build

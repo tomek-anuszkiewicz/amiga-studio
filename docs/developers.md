@@ -1,9 +1,9 @@
 # Getting Oriented as a Developer
 
-Start here to run the emulator, find its main components or investigate a change.
-Each section points to detailed setup procedures, command options or subsystem
-requirements. See the [tool guide](../tools/README.md) for developer commands
-and the [reading guide](README.md) for the wider documentation.
+Use this guide to build the emulator, find the component that owns a behavior
+or ask an agent to make a change. The tool guide lists the project's utilities,
+and the documentation index points to the player guides and architecture.
+[Tools](../tools/README.md), [Documentation](README.md)
 
 ## Build and Run
 
@@ -142,20 +142,15 @@ for investigation, but they are not prerequisites for running the emulator.
 
 ## Make and Evaluate a Change
 
-Start with a specific behavior. Reproduce it and identify the component that owns
-it. The testing overview explains the available evidence and its limits.
-[Testing overview](testing.md)
+Describe what you do, what the app does and what you expect to see. Include
+the platform and any settings needed to reproduce the behavior. For example,
+you could ask an agent the following.
 
-Run this command for the ordinary test profile used in Verify Master.
+> In a narrow desktop window, I have to scroll to reach the Game View disk
+> selector. Find where the controls are laid out and propose a change that
+> keeps the selector reachable. Include how you would check the new layout
+> before we implement it.
 
-```powershell
-python tools/verify/verify.py commit --no-coverage
-```
-
-The command checks the working tree and reports results. Bare `commit` includes
-coverage for the same Rust test population. Commit creation is a separate
-action. For the procedure and focused test commands, see
-[tools/verify/README.md](../tools/verify/README.md).
-
-If you work through an agent, see how to frame the task, review the result and
-request a commit. [Working with an AI Agent](ai_agents.md)
+The agent guide explains how to select implementation and review the result.
+The verification overview explains what the checks establish.
+[Working with an AI agent](ai_agents.md), [Verification overview](testing.md)
