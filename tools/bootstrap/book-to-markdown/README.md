@@ -142,7 +142,8 @@ can use it.
 
 ### Starting a new review
 
-Install the local review dependencies once.
+Install the local review dependencies once. Use Node.js 22.12.0 or later for
+the KaTeX packages.
 
 ```powershell
 python -m pip install -r tools/bootstrap/book-to-markdown/requirements.txt

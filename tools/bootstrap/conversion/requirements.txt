@@ -1,2 +1,2 @@
-openai-codex==0.160.1
-PyYAML==6.0.3
+openai-codex==0.172.0
+PyYAML==6.0.4

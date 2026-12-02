@@ -9,7 +9,7 @@ import time
 
 from .trace import trace
 
-SDK_VERSION = "0.160.1"
+SDK_VERSION = "0.172.0"
 # Empty overrides suppress inherited/default conversion instructions.
 BASE_INSTRUCTIONS = ""
 DEVELOPER_INSTRUCTIONS = ""

@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 import html
+from importlib.metadata import version
+import json
 from pathlib import Path
 import shutil
 import time
@@ -32,11 +34,19 @@ class Renderer:
         if not (KATEX / "katex.min.js").exists():
             raise FileNotFoundError("Install local math assets with npm install in book-to-markdown")
         self.style = (HERE / "document.css").read_text(encoding="utf-8")
-        self.settings = {"width": width, "channel": channel, "style": digest(self.style.encode()),
-                         "renderer": digest(Path(__file__).read_bytes()), "katex": "0.18.2",
-                         "line_breaks": digest((HERE / "markdown.py").read_bytes()),
-                         "element_markup": digest((HERE / "model.py").read_bytes()),
-                         "presentation": "html"}
+        self.settings = {
+            "width": width,
+            "channel": channel,
+            "style": digest(self.style.encode()),
+            "renderer": digest(Path(__file__).read_bytes()),
+            "katex": json.loads((KATEX.parent / "package.json").read_text(encoding="utf-8"))["version"],
+            "markdown-it-py": version("markdown-it-py"),
+            "mdit-py-plugins": version("mdit-py-plugins"),
+            "playwright": version("playwright"),
+            "line_breaks": digest((HERE / "markdown.py").read_bytes()),
+            "element_markup": digest((HERE / "model.py").read_bytes()),
+            "presentation": "html",
+        }
         self.md = MarkdownIt("commonmark", {"html": True}).enable("table").enable("strikethrough")
         self.md.use(dollarmath_plugin, allow_labels=False, renderer=math_node)
         self.md.use(callout_plugin)
