@@ -77,7 +77,8 @@ flowchart TD
     Tests -->|Coverage selected| Assess["Implementer assesses the named coverage run and assertions"]
     Tests -->|Ordinary selections or no applicable tests| Outcomes{"Required outcomes complete?"}
     Assess --> Outcomes
-    Outcomes -->|Passed with no required gaps| Result["Return unstaged changes and applicable evidence"]
+    Outcomes -->|Passed with no required gaps| FinalChecks["Implementer checks formatting, Clippy and English in up to three rounds"]
+    FinalChecks --> Result["Return unstaged changes, applicable evidence and remaining findings"]
     Outcomes -->|Required outcome unavailable| Report
     Outcomes -->|Failing case or test protection gap| Limit{"In scope and fewer than two corrective passes used?"}
     Limit -->|Yes| Repair["Correct the defect or tests. Format Rust edits and inspect the diff"]
@@ -88,7 +89,10 @@ flowchart TD
 Measure whole packages once for both test outcomes and coverage. Group test
 failures and coverage-guided repairs within two corrective passes. After a
 rerun, assess the final reports and assertions. Report a test pass separately
-from an export failure or missing measurement.
+from an export failure or missing measurement. Record any findings that remain
+after the [final implementation checks](TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks)
+for Verify Master. Required test and coverage evidence still governs whether
+the next authorized stage can proceed.
 
 ### Commit changes and integrate
 

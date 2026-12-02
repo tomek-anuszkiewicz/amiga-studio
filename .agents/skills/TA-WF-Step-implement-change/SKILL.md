@@ -100,8 +100,11 @@ authored text or other verification configuration keep their normal requirements
    For an assigned test or coverage-guided repair, make the scoped change,
    format Rust edits and inspect the diff. The runner repeats the failed and
    affected selection. Assess the assertions and any final report on those inputs.
-   Standalone build and quality gates, including `check web`, belong to
-   standalone work and master repairs.
+   When assigned the
+   [final implementation checks](../TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks),
+   run their rounds and return the results to the main session.
+   Other standalone gates, including `check web`, apply in standalone work
+   and master repairs.
    In standalone work and master repairs, use the assigned focused checks.
    Repeat checks for changed inputs, failures or unresolved concerns. Use
    `verify.py test python` for affected Python contracts and shared inputs.

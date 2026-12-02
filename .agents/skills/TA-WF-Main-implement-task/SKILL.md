@@ -1,6 +1,6 @@
 ---
 name: TA-WF-Main-implement-task
-description: Execute an approved plan, verify its archive registration and assess applicable tests and coverage with up to two corrective passes.
+description: Execute an approved plan, verify its archive registration, assess tests and coverage, and run final implementation checks.
 ---
 
 # Execute the selected plan
@@ -86,17 +86,45 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    failed and affected selection on the edited inputs, rebuilding required
    artifacts such as a browser distribution when those inputs change. The
    implementer inspects the final reports and assertions. Retain other results
-   while their inputs still apply. Finish when applicable tests pass and the
-   required assessments are complete. Return unresolved failures, unavailable
-   measurements or gaps at the limit, and work that requires a scope decision.
+   while their inputs still apply. Proceed to the final implementation checks
+   when applicable tests pass and the required assessments are complete.
+   Return unresolved failures, unavailable measurements or gaps at the limit,
+   and work that requires a scope decision.
 
-This stage uses the selected test commands and their same-run instrumentation.
-English checks, separate measurement, independent reviewer assignments,
-challenges, aggregate profiles and standalone gates belong to other operations.
+## Run final implementation checks
+
+1. Assign these checks to `TA-implementer` in the task checkout. In each round,
+   run all three commands from the repository root and collect each result.
+
+   ```powershell
+   python tools/verify/verify.py check formatting
+   python tools/verify/verify.py check clippy
+   python tools/verify/verify.py check english
+   ```
+
+2. Stop when all three checks pass. After a failed round, fix findings within
+   the approved scope and rerun the checks. Apply the formatting precautions in
+   [Implement Change](../TA-WF-Step-implement-change/SKILL.md#implement-the-approved-scope)
+   and use the English scan report to correct task text or make justified
+   [vocabulary additions](../../references/workflow-contract.md#vocabulary-only-maintenance).
+   Stop after three rounds total, counting the first run, or earlier if there
+   is no in-scope repair to check.
+3. If a repair affects required test or coverage evidence, have
+   `TA-test-runner` refresh the affected selection before returning the task.
+   Use the existing test procedure for any resulting failures. If later edits
+   affect the final check results, run another round within the same limit.
+   Report any result that no longer applies to the returned files.
+4. Record the commands, outcomes and remaining findings in the primary plan
+   and implementation result. Leave unresolved findings open for Verify Master.
+   Continue to the next authorized stage once the required test and coverage
+   evidence is complete. Verify Master runs its own checks on the integrated files.
+
+Aggregate profiles, other standalone gates, separate measurement and
+independent review belong to other operations.
 
 Return the changed paths, governing plan, checkout and branch, verified
-registration path, test and coverage outcomes, assertion assessment, repairs
-and remaining work.
+registration path, test and coverage outcomes, assertion assessment, final
+implementation check results, repairs and remaining work.
 Leave the changes unstaged. Implementation results describe the checks
 on the working files. Delivery and final verification require their own
 authorization.
