@@ -566,7 +566,7 @@ impl EmulatorApp {
     ) {
         self.file_error = None;
         if edits_active {
-            self.update_active_library_game(&game, ctx);
+            self.apply_active_library_game(&game, ctx);
             self.refresh_player_saves();
         }
         self.player

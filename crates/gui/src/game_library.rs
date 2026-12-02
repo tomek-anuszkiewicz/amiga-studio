@@ -1,5 +1,8 @@
 //! Manually prepared desktop games and durable progress, outside machine state.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod location;
+
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
@@ -170,20 +173,6 @@ impl LibraryGame {
     pub(crate) fn title_matches(&self, normalized_query: &str) -> bool {
         self.normalized_title.contains(normalized_query)
     }
-
-    pub(crate) fn same_entry(&self, other: &Self) -> bool {
-        self.matches_location(&other.directory, &other.manifest.id)
-    }
-
-    pub(crate) fn matches_location(&self, directory: &Path, game_id: &str) -> bool {
-        self.manifest.id == game_id
-            && (self.directory == directory
-                || self.directory.canonicalize().is_ok_and(|own_directory| {
-                    directory
-                        .canonicalize()
-                        .is_ok_and(|other| own_directory == other)
-                }))
-    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -240,7 +229,7 @@ pub(crate) fn discover_manifests(root: &Path) -> Result<(Vec<ManifestEntry>, Vec
                 .iter()
                 .any(|existing| existing.manifest.id == manifest.id)
             {
-                return Err(format!("Duplicate game ID: {}", manifest.id));
+                return Err(location::duplicate_id_error(&manifest.id));
             }
             Ok(manifest)
         });

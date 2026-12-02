@@ -1,321 +1,14 @@
-//! Native library notifications and background discovery, owned by the frontend.
+//! Coordinates native library scans and applies the current listing to the frontend.
 
-use crate::game_library::{self, GameLibrary, GameManifest, LibraryGame, SaveCatalog};
-use crate::library_catalog::{self, CatalogRead};
-use async_channel::{Receiver, Sender};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+mod discovery;
+pub mod watch;
+
+use crate::game_library::{self, GameLibrary, LibraryGame, SaveCatalog};
+use async_channel::Receiver;
+use discovery::{Discovery, SaveReadTarget, SelectedGameDetails};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
-pub const REFRESH_DELAY: Duration = Duration::from_millis(80);
-const WRITE_PROBE_PREFIX: &str = ".library-write-check-";
-
-/// The watcher sends hints to one selected root. Each kind occupies one slot.
-#[derive(Debug, Clone)]
-pub struct LibraryNotifications {
-    changed: Sender<()>,
-    rescan: Sender<()>,
-    error: Sender<String>,
-}
-
-impl LibraryNotifications {
-    /// Returns whether the caller needs to wake the frontend.
-    pub fn changed(&self) -> bool {
-        self.changed.try_send(()).is_ok()
-    }
-
-    /// A root replacement or missed events need a new watch and a full scan.
-    pub fn rescan(&self) -> bool {
-        self.rescan.try_send(()).is_ok()
-    }
-
-    pub fn failed(&self, error: String) -> bool {
-        let error_pending = self.error.try_send(error).is_ok();
-        self.rescan() || error_pending
-    }
-}
-
-#[derive(Debug)]
-pub struct LibraryRefreshSchedule {
-    sender: LibraryNotifications,
-    changed: Receiver<()>,
-    rescan: Receiver<()>,
-    error: Receiver<String>,
-    deadline: Option<Instant>,
-    needs_rescan: bool,
-}
-
-impl Default for LibraryRefreshSchedule {
-    fn default() -> Self {
-        let (changed_tx, changed) = async_channel::bounded(1);
-        let (rescan_tx, rescan) = async_channel::bounded(1);
-        let (error_tx, error) = async_channel::bounded(1);
-        Self {
-            sender: LibraryNotifications {
-                changed: changed_tx,
-                rescan: rescan_tx,
-                error: error_tx,
-            },
-            changed,
-            rescan,
-            error,
-            deadline: None,
-            needs_rescan: false,
-        }
-    }
-}
-
-impl LibraryRefreshSchedule {
-    pub fn notifications(&self) -> LibraryNotifications {
-        self.sender.clone()
-    }
-
-    /// Collects bounded hints. The first event sets the deadline even in a sustained burst.
-    pub fn receive(&mut self, now: Instant) {
-        let changed = self.changed.try_recv().is_ok();
-        let rescan = self.rescan.try_recv().is_ok();
-        if changed || rescan {
-            self.deadline.get_or_insert(now + REFRESH_DELAY);
-        }
-        self.needs_rescan |= rescan;
-    }
-
-    pub fn take_error(&self) -> Option<String> {
-        self.error.try_recv().ok()
-    }
-
-    pub fn deadline(&self) -> Option<Instant> {
-        self.deadline
-    }
-
-    pub fn needs_rescan(&self) -> bool {
-        self.needs_rescan
-    }
-
-    /// At the deadline, returns whether the next discovery also needs to rebind.
-    pub fn take_ready(&mut self, now: Instant) -> Option<bool> {
-        if self.deadline.is_some_and(|deadline| now >= deadline) {
-            self.deadline = None;
-            Some(std::mem::take(&mut self.needs_rescan))
-        } else {
-            None
-        }
-    }
-}
-
-#[derive(Debug)]
-struct Watch {
-    watcher: Option<RecommendedWatcher>,
-    warning: Option<String>,
-    write_error: Option<String>,
-}
-
-impl Watch {
-    fn attach(root: &Path, notifications: LibraryNotifications, ctx: egui::Context) -> Self {
-        use notify::event::{AccessKind, AccessMode, MetadataKind, ModifyKind};
-        use notify::EventKind;
-
-        let write_error = tempfile::Builder::new()
-            .prefix(WRITE_PROBE_PREFIX)
-            .tempfile_in(root)
-            .and_then(tempfile::NamedTempFile::close)
-            .err()
-            .map(|error| error.to_string());
-        if matches!(RecommendedWatcher::kind(), notify::WatcherKind::PollWatcher) {
-            return Self {
-                watcher: None,
-                warning: Some("This platform has no supported notification backend".into()),
-                write_error,
-            };
-        }
-        let watched = root.to_path_buf();
-        let callback = move |result: notify::Result<notify::Event>| {
-            let wake = match result {
-                Err(error) => notifications.failed(error.to_string()),
-                Ok(event) if event.need_rescan() => notifications.rescan(),
-                Ok(event) if matches!(event.kind, EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write)) => {
-                    false
-                }
-                Ok(event)
-                    if matches!(
-                        event.kind,
-                        EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime))
-                    ) =>
-                {
-                    false
-                }
-                Ok(event) => {
-                    let root_changed = event.paths.iter().any(|p| p == &watched)
-                        && matches!(
-                            event.kind,
-                            EventKind::Any
-                                | EventKind::Create(_)
-                                | EventKind::Remove(_)
-                                | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Metadata(_))
-                        );
-                    if root_changed {
-                        notifications.rescan()
-                    } else if event.paths.is_empty()
-                        || event.paths.iter().any(|p| {
-                            p.starts_with(&watched)
-                                && !p.strip_prefix(&watched).ok().is_some_and(|relative| {
-                                    relative.components().count() == 1
-                                        && relative
-                                            .as_os_str()
-                                            .to_string_lossy()
-                                            .starts_with(WRITE_PROBE_PREFIX)
-                                })
-                        })
-                    {
-                        notifications.changed()
-                    } else {
-                        false
-                    }
-                }
-            };
-            if wake {
-                ctx.request_repaint();
-            }
-        };
-        match notify::recommended_watcher(callback) {
-            Ok(mut watcher) => {
-                // A parent watch observes replacement even if the old root watch is lost.
-                let parent_error = root
-                    .parent()
-                    .and_then(|parent| watcher.watch(parent, RecursiveMode::NonRecursive).err());
-                let root_error = watcher.watch(root, RecursiveMode::Recursive).err();
-                Self {
-                    watcher: Some(watcher),
-                    warning: root_error.or(parent_error).map(|error| error.to_string()),
-                    write_error,
-                }
-            }
-            Err(error) => Self {
-                watcher: None,
-                warning: Some(error.to_string()),
-                write_error,
-            },
-        }
-    }
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        if let Some(watcher) = self.watcher.take() {
-            blocking::unblock(move || drop(watcher)).detach();
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct SaveReadTarget {
-    directory: PathBuf,
-    manifest: GameManifest,
-}
-
-impl From<&LibraryGame> for SaveReadTarget {
-    fn from(game: &LibraryGame) -> Self {
-        Self {
-            directory: game.directory.clone(),
-            manifest: game.manifest.clone(),
-        }
-    }
-}
-
-impl SaveReadTarget {
-    fn matches(&self, game: &LibraryGame) -> bool {
-        self.directory == game.directory && self.manifest == game.manifest
-    }
-}
-
-#[derive(Debug)]
-struct SelectedGameDetails {
-    saves: Result<SaveCatalog, String>,
-    unavailable_start_states: std::collections::HashMap<String, String>,
-}
-
-impl SelectedGameDetails {
-    fn read(game: &LibraryGame) -> Self {
-        Self {
-            saves: game_library::saves(game),
-            unavailable_start_states: crate::start_state_storage::unavailable(game),
-        }
-    }
-}
-
-#[derive(Debug)]
-struct Discovery {
-    library: GameLibrary,
-    catalog: CatalogRead,
-    kickstarts: Result<Vec<crate::kickstarts::Entry>, String>,
-    canonical_root: Option<PathBuf>,
-    selected: Option<(String, SelectedGameDetails)>,
-    active: Option<ActiveGameDetails>,
-}
-
-#[derive(Debug)]
-struct ActiveGameDetails {
-    target: SaveReadTarget,
-    game: Option<LibraryGame>,
-    saves: Result<SaveCatalog, String>,
-}
-
-impl Discovery {
-    fn read(
-        root: &Path,
-        selected_id: Option<String>,
-        active: Option<SaveReadTarget>,
-    ) -> Result<Self, String> {
-        let library = GameLibrary::discover(root)?;
-        let selected = selected_id.and_then(|id| {
-            library
-                .games
-                .iter()
-                .find(|game| game.manifest.id == id)
-                .map(|game| (id, SelectedGameDetails::read(game)))
-        });
-        let active = active.map(|target| {
-            let matching = |game: &&LibraryGame| game.manifest.id == target.manifest.id;
-            let current = library
-                .games
-                .iter()
-                .filter(matching)
-                .find(|game| game.directory == target.directory);
-            let game = current
-                .or_else(|| {
-                    let duplicate = format!("Duplicate game ID: {}", target.manifest.id);
-                    if target.directory.is_dir()
-                        || library
-                            .errors
-                            .iter()
-                            .any(|error| error.ends_with(&duplicate))
-                    {
-                        return None;
-                    }
-                    library.games.iter().find(matching)
-                })
-                .cloned();
-            let saves = if let Some(game) = &game {
-                game_library::saves(game)
-            } else {
-                game_library::saves_in(&target.directory, &target.manifest)
-            };
-            ActiveGameDetails {
-                target,
-                game,
-                saves,
-            }
-        });
-        Ok(Self {
-            library,
-            catalog: library_catalog::read(root, ""),
-            kickstarts: crate::kickstarts::native::entries(root),
-            canonical_root: root.canonicalize().ok(),
-            selected,
-            active,
-        })
-    }
-}
+use std::time::Instant;
+use watch::{LibraryRefreshSchedule, Watch};
 
 #[derive(Debug)]
 struct Scan {
@@ -359,7 +52,7 @@ impl NativeLibrary {
     pub(crate) fn warning(&self) -> Option<&str> {
         self.runtime_error
             .as_deref()
-            .or_else(|| self.watch.as_ref()?.warning.as_deref())
+            .or_else(|| self.watch.as_ref()?.warning())
     }
 
     pub(crate) fn reconciling(&self) -> bool {
@@ -371,11 +64,11 @@ impl NativeLibrary {
             && self
                 .watch
                 .as_ref()
-                .is_some_and(|watch| watch.write_error.is_none())
+                .is_some_and(|watch| watch.write_error().is_none())
     }
 
     pub(crate) fn write_error(&self) -> Option<&str> {
-        self.watch.as_ref()?.write_error.as_deref()
+        self.watch.as_ref()?.write_error()
     }
 
     pub(crate) fn owns_game(&self, game: &LibraryGame) -> bool {
@@ -414,8 +107,8 @@ impl NativeLibrary {
         let notifications = self.schedule.notifications();
         let old_watch = rebind.then(|| self.watch.take()).flatten();
         blocking::unblock(move || {
-            if let Some(mut watch) = old_watch {
-                drop(watch.watcher.take());
+            if let Some(watch) = old_watch {
+                watch.close();
             }
             if sender.is_closed() {
                 return;
@@ -614,7 +307,7 @@ impl crate::EmulatorApp {
                             return;
                         }
                         if let Some(game) = &details.game {
-                            self.update_active_library_game(game, ctx);
+                            self.apply_active_library_game(game, ctx);
                         }
                         self.player.set_session_saves(details.saves);
                     }

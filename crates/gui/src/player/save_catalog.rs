@@ -72,7 +72,7 @@ impl EmulatorApp {
         if self.player.busy {
             return;
         }
-        let result = self.current_library_game(&game).and_then(|current| {
+        let result = game.resolve_current().and_then(|current| {
             let path = game_library::current_quicksave(&current.directory)?;
             Ok((current, path))
         });
@@ -96,14 +96,14 @@ impl EmulatorApp {
         if self.player.busy || self.player.save_catalog.deadline(&game, &path).is_some() {
             return;
         }
-        let current = match self.current_library_game(&game) {
+        let current = match game.resolve_current() {
             Ok(current) => current,
             Err(error) => {
                 self.file_error = Some(error);
                 return;
             }
         };
-        let path = Self::current_game_save_path(&game, &current, &path);
+        let path = game.rebase_save_path(&current, &path);
         let game = current;
         if self.report_missing_catalog_save(&game, &path) {
             return;

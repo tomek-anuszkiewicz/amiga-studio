@@ -1,6 +1,6 @@
 //! Native library game launches and configuration reference repair.
 
-use super::{MissingConfiguration, PlayerEffect, PlayerState, SessionDisk};
+use super::{MissingConfiguration, PlayerEffect, PlayerState};
 use crate::app_host::HostEffect;
 use crate::game_library::{self, LibraryGame};
 use crate::host_commands::{GameStartup, HostCommand, RestoreMedia};
@@ -24,14 +24,6 @@ impl PlayerState {
 }
 
 impl LibraryGame {
-    pub(crate) fn session_disks(&self) -> Result<Vec<SessionDisk>, String> {
-        self.manifest
-            .disks
-            .iter()
-            .map(|disk| SessionDisk::from_library(disk, &self.directory))
-            .collect()
-    }
-
     pub(super) fn startup_disks(&self) -> Result<GameStartup, String> {
         let disks = self.session_disks()?;
         let selected = self.manifest.mounted.each_ref().map(|id| {
@@ -53,86 +45,6 @@ impl LibraryGame {
 }
 
 impl EmulatorApp {
-    pub(crate) fn current_library_game(&self, game: &LibraryGame) -> Result<LibraryGame, String> {
-        let directory = &game.directory;
-        let manifest_path = directory.join("game.json");
-        if manifest_path
-            .try_exists()
-            .map_err(|error| error.to_string())?
-            || directory.is_dir()
-        {
-            let current = game_library::load_game(directory)
-                .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-            return if current.manifest.id == game.manifest.id {
-                Ok(current)
-            } else {
-                Err("The game's entry changed on disk".into())
-            };
-        }
-        let root = directory
-            .parent()
-            .ok_or("The game has no library directory")?;
-        let (entries, errors) = game_library::discover_manifests(root)?;
-        let duplicate = format!("Duplicate game ID: {}", game.manifest.id);
-        if errors.iter().any(|error| error.ends_with(&duplicate)) {
-            return Err("The game's current library entry is ambiguous".into());
-        }
-        let entry = entries
-            .into_iter()
-            .find(|entry| entry.manifest.id == game.manifest.id)
-            .ok_or("The game's current library entry is unavailable")?;
-        game_library::load_game(&entry.directory)
-    }
-
-    pub(crate) fn current_game_save_path(
-        game: &LibraryGame,
-        current: &LibraryGame,
-        save: &Path,
-    ) -> std::path::PathBuf {
-        if game.directory != current.directory {
-            if let Ok(relative) = save.strip_prefix(&game.directory) {
-                return current.directory.join(relative);
-            }
-        }
-        save.to_owned()
-    }
-
-    pub(crate) fn update_active_library_game(&mut self, game: &LibraryGame, ctx: &egui::Context) {
-        let Some(active) = &self.player.active_game else {
-            return;
-        };
-        if active.directory == game.directory && active.manifest == game.manifest {
-            self.player.active_game = Some(game.clone());
-            return;
-        }
-        let disks = match game.session_disks() {
-            Ok(disks) => disks,
-            Err(error) => {
-                self.file_error = Some(error);
-                return;
-            }
-        };
-        let paths_changed =
-            active.directory != game.directory || active.manifest.disks != game.manifest.disks;
-        if paths_changed {
-            let disk_files = disks
-                .iter()
-                .filter_map(|disk| Some((disk.id.clone(), disk.file.clone()?)))
-                .collect();
-            self.host.queue(HostCommand::RelocateLibraryDisks {
-                game_id: game.manifest.id.clone(),
-                disk_files,
-            });
-        }
-        let renamed = active.manifest.title != game.manifest.title;
-        self.player.disks = disks;
-        self.player.active_library_root = game.directory.parent().map(Path::to_path_buf);
-        self.player.active_game = Some(game.clone());
-        if renamed {
-            self.sync_session_title(ctx);
-        }
-    }
-
     pub(crate) fn library_restore_media(
         &self,
         game: &LibraryGame,
@@ -175,7 +87,7 @@ impl EmulatorApp {
     ) {
         let explicit_save = save.is_some();
         let continuing = self.continuing_game(&game, explicit_save, normal_boot);
-        let current = match self.current_library_game(&game) {
+        let current = match game.resolve_current() {
             Ok(current) => current,
             Err(error) => {
                 self.file_error = Some(error);
@@ -184,7 +96,7 @@ impl EmulatorApp {
                 return;
             }
         };
-        let save = save.map(|path| Self::current_game_save_path(&game, &current, &path));
+        let save = save.map(|path| game.rebase_save_path(&current, &path));
         let game = current;
         let initial_state = !explicit_save && !normal_boot && game.manifest.initial_state.is_some();
         let continuing = continuing || self.continuing_game(&game, explicit_save, normal_boot);
@@ -400,8 +312,8 @@ impl EmulatorApp {
             && self.player.active_game.as_ref().is_some_and(|active| {
                 active.same_entry(game)
                     || (active.manifest.id == game.manifest.id
-                        && self
-                            .current_library_game(active)
+                        && active
+                            .resolve_current()
                             .is_ok_and(|current| current.same_entry(game)))
             })
             && self.player.active_configuration.is_some()

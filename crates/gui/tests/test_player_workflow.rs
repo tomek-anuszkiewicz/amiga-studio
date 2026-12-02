@@ -1,6 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 mod common;
+#[path = "common/disk_dma.rs"]
+mod disk_dma;
 #[path = "common/library_save.rs"]
 mod library_save;
 use egui_kittest::kittest::NodeT;
@@ -882,6 +884,272 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
         (true, Some(true)),
         "DF0 opened the current file when reinserting the disk"
     );
+}
+
+fn game_with_save_browsing_another_library() -> (
+    egui_kittest::Harness<'static, EmulatorApp>,
+    LibraryGame,
+    PathBuf,
+) {
+    use egui_kittest::kittest::Queryable;
+
+    let (root, mut first_library) = library();
+    let (other_root, _) = library();
+    let game = first_library.games.remove(0);
+    let mut app = game_app(&root);
+    app.start_library_game(game.clone(), None, false);
+    let mut h = session_harness(app);
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    h.get_by_label("Quick save").click_accesskit();
+    common::wait_harness(&mut h, |app| app.player.saves.len() == 1);
+    let path = h.state().player.saves[0].path.clone();
+
+    select_library_with_current_profiles(&mut h, &other_root);
+    common::wait_harness(&mut h, |app| {
+        app.player.library.games.iter().any(|entry| {
+            entry.manifest.id == game.manifest.id
+                && entry.directory.parent() == Some(other_root.as_path())
+        })
+    });
+    assert!(!h.state().host.status.running);
+    assert_eq!(
+        h.state().player.active_game.as_ref().unwrap().directory,
+        game.directory
+    );
+    assert_eq!(h.state().player.saves[0].path, path);
+    (h, game, path)
+}
+
+#[test]
+fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_original_library() {
+    use egui_kittest::kittest::Queryable;
+
+    let (mut h, original, save) = game_with_save_browsing_another_library();
+    let root = original.directory.parent().unwrap();
+    let external_save = root.join("External progress.json");
+    std::fs::copy(&save, &external_save).unwrap();
+    let moved = root.join("Moved game");
+    std::fs::rename(&original.directory, &moved).unwrap();
+    let mut current = original.clone();
+    current.directory.clone_from(&moved);
+    current.manifest.title = "Moved game".into();
+    let disk = moved.join("disks/Disk 1.adf");
+    let current_bytes = vec![0x42; ADF_BYTES];
+    std::fs::write(&disk, &current_bytes).unwrap();
+    write_game_manifest(&current);
+
+    // Eject and reselect the disk while Game still holds the old entry and
+    // the same game ID in the browsed library points to another directory.
+    open_player_drive(&mut h, "DF0:");
+    h.get_by_label("Eject / Empty").click();
+    common::wait_harness(&mut h, |app| app.player.mounted[0].is_none());
+    open_player_drive(&mut h, "DF0:");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.query_by_label("1 - Disk 1.adf").is_none() {
+        h.step();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Disk choice did not appear"
+        );
+    }
+    h.get_by_label("1 - Disk 1.adf").click();
+    common::wait_harness(&mut h, |app| {
+        app.player.mounted[0].as_deref() == Some("disk-one")
+    });
+    assert_eq!(
+        observe_drive(h.state_mut(), 0, Some(current_bytes.clone())),
+        (true, Some(true))
+    );
+    assert_eq!(
+        h.state().player.active_game.as_ref().unwrap().directory,
+        original.directory
+    );
+    assert_eq!(h.state().player.saves[0].path, save);
+    assert!(!save.exists());
+
+    let generation = h.state().host.status.generation;
+    h.get_by_label("Load state").click_accesskit();
+    assert_eq!(
+        collect_caption_commands(&mut h, |h| h.state().host.status.generation > generation),
+        ["Moved game"]
+    );
+    assert!(h.state().file_error.is_none());
+    assert_eq!(
+        h.state().player.active_game.as_ref().unwrap().directory,
+        moved
+    );
+    assert_eq!(
+        h.state().player.saves[0].path,
+        moved.join("saves").join(save.file_name().unwrap())
+    );
+    assert_eq!(
+        observe_drive(h.state_mut(), 0, Some(current_bytes.clone())),
+        (true, Some(true))
+    );
+    assert!(h.state().host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x42; 512]);
+
+    let generation = h.state().host.status.generation;
+    h.state_mut()
+        .start_library_game(original, Some(external_save.clone()), false);
+    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    assert!(h.state().file_error.is_none());
+    assert_eq!(
+        observe_drive(h.state_mut(), 0, Some(current_bytes)),
+        (true, Some(true))
+    );
+    assert_eq!(
+        std::fs::read(&external_save).unwrap(),
+        std::fs::read(&h.state().player.saves[0].path).unwrap()
+    );
+}
+
+#[test]
+fn external_game_save_import_follows_a_retained_entry_without_an_active_game() {
+    const SAVED_D7: u32 = 0x1234_5678;
+
+    let (root, library) = library();
+    let original = &library.games[0];
+    let mut app = game_app(&root);
+    assert!(app.player.active_game.is_none());
+    assert_eq!(app.player.library.games[0].directory, original.directory);
+    let save_path = root.join("External progress.json");
+    let save = library_save::prepared_save(&original.manifest.id, rom(), SAVED_D7);
+    let json = save.to_json().unwrap();
+    std::fs::write(&save_path, &json).unwrap();
+
+    let moved = root.join("Moved game");
+    std::fs::rename(&original.directory, &moved).unwrap();
+    let mut current = original.clone();
+    current.directory.clone_from(&moved);
+    current.manifest.title = "Moved game".into();
+    write_game_manifest(&current);
+
+    app.load_state_file(&save_path);
+    let mut h = session_harness(app);
+    common::wait_harness(&mut h, |app| {
+        app.player.active_game.is_some() || app.file_error.is_some()
+    });
+    assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
+    let active = h.state().player.active_game.as_ref().unwrap();
+    assert_eq!(active.directory, moved);
+    assert_eq!(active.manifest.id, original.manifest.id);
+    assert!(!h.state().host.status.running);
+    assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
+    assert_eq!(std::fs::read_to_string(save_path).unwrap(), json);
+}
+
+#[test]
+fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
+    use egui_kittest::kittest::Queryable;
+
+    let (root, library) = library();
+    let original = &library.games[0];
+    let mut app = game_app(&root);
+    app.player.library = GameLibrary::default();
+    let mut h = session_harness(app);
+    common::wait_harness(&mut h, |app| app.player.library.games.len() == 2);
+    h.state_mut().player.catalog.configurations[0].launch.rom = "kick.rom".into();
+    h.state_mut()
+        .start_library_game(original.clone(), None, true);
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    let before = h.state().host.status;
+    assert!(before.drives[0].inserted);
+    assert!(before.drives[0].read_only);
+
+    let moved = root.join("Moved game");
+    std::fs::rename(&original.directory, &moved).unwrap();
+    let mut current = original.clone();
+    current.directory.clone_from(&moved);
+    current.manifest.title = "Moved game".into();
+    write_game_manifest(&current);
+
+    assert_eq!(
+        collect_caption_commands(&mut h, |h| h
+            .state()
+            .player
+            .active_game
+            .as_ref()
+            .is_some_and(
+                |game| game.directory == moved && game.manifest.title == "Moved game"
+            )),
+        ["Moved game"]
+    );
+    assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
+    assert_eq!(h.state().host.status.generation, before.generation);
+    assert_eq!(h.state().host.status.cck, before.cck);
+    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
+    let disk = moved.join("disks/Disk 1.adf");
+    assert_eq!(h.state().player.disks[0].file, Some(DiskFile::Native(disk)));
+
+    // Enabling writes reopens the existing mounted binding, so a stale path fails.
+    common::command(
+        h.state_mut(),
+        HostCommand::SetDiskReadOnly {
+            drive: 0,
+            read_only: false,
+        },
+    )
+    .value
+    .unwrap();
+    assert!(!h.state().host.status.drives[0].read_only);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x11; 512]);
+}
+
+#[test]
+fn game_catalog_load_rejects_an_ambiguous_move_and_a_different_id_at_the_old_path() {
+    use egui_kittest::kittest::Queryable;
+
+    let (mut h, original, save) = game_with_save_browsing_another_library();
+    let before = common::snapshot(h.state_mut());
+    let generation = h.state().host.status.generation;
+    let root = original.directory.parent().unwrap();
+    let moved = root.join("Moved game");
+    std::fs::rename(&original.directory, &moved).unwrap();
+    let moved_save = moved.join("saves").join(save.file_name().unwrap());
+    let saved_bytes = std::fs::read(&moved_save).unwrap();
+    let disk = moved.join("disks/Disk 1.adf");
+    let disk_bytes = std::fs::read(&disk).unwrap();
+    let mut replacement = original.clone();
+    replacement.directory = root.join("Duplicate");
+    std::fs::create_dir(&replacement.directory).unwrap();
+    write_game_manifest(&replacement);
+
+    for reason in [
+        "The game's current library entry is ambiguous",
+        "The game's entry changed on disk",
+    ] {
+        h.get_by_label("Load state").click_accesskit();
+        assert!(collect_caption_commands(&mut h, |h| h.state().file_error.is_some()).is_empty());
+        assert_eq!(h.state().file_error.as_deref(), Some(reason));
+        assert_eq!(h.state().host.status.generation, generation);
+        assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
+        let active = h.state().player.active_game.as_ref().unwrap();
+        assert_eq!(active.directory, original.directory);
+        assert_eq!(active.manifest, original.manifest);
+        assert_eq!(common::snapshot(h.state_mut()), before);
+        assert_eq!(
+            observe_drive(h.state_mut(), 0, Some(disk_bytes.clone())),
+            (true, Some(true))
+        );
+        assert_eq!(std::fs::read(&disk).unwrap(), disk_bytes);
+        assert_eq!(std::fs::read(&moved_save).unwrap(), saved_bytes);
+
+        if replacement.manifest.id == original.manifest.id {
+            h.get_by_label("Close").click_accesskit();
+            common::settle_harness(&mut h);
+            std::fs::rename(&replacement.directory, &original.directory).unwrap();
+            replacement.directory.clone_from(&original.directory);
+            replacement.manifest.id = "different".into();
+            write_game_manifest(&replacement);
+        }
+    }
 }
 
 fn observe_drive(

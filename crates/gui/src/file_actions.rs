@@ -136,7 +136,7 @@ impl EmulatorApp {
         let (media, effect) = {
             let game = match (&self.player.active_game, &association.game_id) {
                 (Some(active), Some(id)) if active.manifest.id == *id => {
-                    Some(self.current_library_game(active)?)
+                    Some(active.resolve_current()?)
                 }
                 (Some(_), _) => return Err("Save belongs to another game".into()),
                 (None, Some(id)) => {
@@ -147,7 +147,7 @@ impl EmulatorApp {
                         .iter()
                         .find(|game| game.manifest.id == *id)
                         .ok_or("Open this save's game library in Configurations")?;
-                    Some(self.current_library_game(game)?)
+                    Some(game.resolve_current()?)
                 }
                 (None, None) => None,
             };

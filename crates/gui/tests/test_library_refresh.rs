@@ -7,9 +7,9 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use gui::game_library::{GameLibrary, GameManifest};
+use gui::game_library::{self, GameLibrary, GameManifest};
 use gui::host_commands::HostCommand;
-use gui::library_refresh::{LibraryRefreshSchedule, REFRESH_DELAY};
+use gui::library_refresh::watch::{LibraryRefreshSchedule, REFRESH_DELAY};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
 use std::fs;
@@ -64,7 +64,7 @@ fn old_root_callbacks_cannot_schedule_work_after_rebinding() {
     assert_eq!(current.take_ready(start + REFRESH_DELAY), Some(false));
 }
 
-fn write_game(directory: &Path, id: &str, title: &str) -> GameManifest {
+fn write_game(directory: &Path, id: &str, title: &str) {
     fs::create_dir_all(directory.join("assets")).unwrap();
     let manifest = GameManifest {
         id: id.into(),
@@ -82,7 +82,6 @@ fn write_game(directory: &Path, id: &str, title: &str) -> GameManifest {
         serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
-    manifest
 }
 
 fn harness(app: EmulatorApp) -> Harness<'static, EmulatorApp> {
@@ -100,6 +99,65 @@ fn browse(root: &Path) -> EmulatorApp {
 
 fn filter<'a>(h: &'a Harness<'_, EmulatorApp>) -> egui_kittest::Node<'a> {
     h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Filter games")
+}
+
+#[test]
+fn discovery_for_a_previous_selection_keeps_current_details_and_requests_a_fresh_read() {
+    use common::TestContext;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let alpha = root.join("alpha");
+    let beta = root.join("beta");
+    write_game(&alpha, "alpha", "Alpha Mission");
+    write_game(&beta, "beta", "Beta Patrol");
+    fs::create_dir(alpha.join("saves")).unwrap();
+    fs::create_dir(beta.join("saves")).unwrap();
+    let alpha_save = alpha.join("saves/alpha.json");
+    let beta_save = beta.join("saves/beta.json");
+    // Invalid saves still appear in the catalog and let each path identify its game.
+    fs::write(&alpha_save, "{").unwrap();
+    fs::write(&beta_save, "{").unwrap();
+    let library = GameLibrary::discover(root).unwrap();
+    let beta_game = library
+        .games
+        .iter()
+        .find(|game| game.manifest.id == "beta")
+        .unwrap();
+    let beta_details = game_library::saves(beta_game).unwrap().entries;
+    let new_beta_save = beta.join("saves/new-beta.json");
+    fs::write(&new_beta_save, "{").unwrap();
+
+    let mut app = browse(root);
+    let ctx = egui::Context::default();
+    app.player.selected_game = Some("alpha".into());
+    ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+    assert!(app.player.library.games.is_empty());
+
+    // The first poll has captured Alpha. Switch to Beta before any frame can
+    // receive that result, with Beta's previously read save rows on display.
+    app.player.selected_game = Some("beta".into());
+    app.player.selected_saves = beta_details;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.player.library.games.is_empty() {
+        ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+        assert!(
+            Instant::now() < deadline,
+            "Initial library scan did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(app.player.library.games.len(), 2);
+    assert_eq!(app.player.selected_game.as_deref(), Some("beta"));
+    assert_eq!(app.player.selected_saves.len(), 1);
+    assert_eq!(app.player.selected_saves[0].path, beta_save);
+
+    // All files were published before the watcher attachment, so the new
+    // selection itself must lead to the next read.
+    common::wait(&mut app, &ctx, |app| app.player.selected_saves.len() == 2);
+    assert_eq!(app.player.selected_game.as_deref(), Some("beta"));
+    let paths = app.player.selected_saves.iter().map(|save| &save.path);
+    assert_eq!(paths.collect::<Vec<_>>(), [&new_beta_save, &beta_save]);
 }
 
 #[test]

@@ -6,6 +6,8 @@ use crate::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfigura
 use crate::{EmulatorApp, ViewMode};
 
 #[cfg(not(target_arch = "wasm32"))]
+mod active_library;
+#[cfg(not(target_arch = "wasm32"))]
 mod library_launch;
 mod manual_setup;
 #[cfg(not(target_arch = "wasm32"))]
@@ -502,7 +504,7 @@ impl EmulatorApp {
             let Some(id) = &id else { return Ok(None) };
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(active) = &self.player.active_game {
-                let game = self.current_library_game(active)?;
+                let game = active.resolve_current()?;
                 let disk = game
                     .manifest
                     .disks
@@ -552,8 +554,8 @@ impl EmulatorApp {
     pub(crate) fn reset_player(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         let startup = if let Some(active) = &self.player.active_game {
-            match self
-                .current_library_game(active)
+            match active
+                .resolve_current()
                 .and_then(|game| game.startup_disks())
             {
                 Ok(startup) => Some(startup),
@@ -580,7 +582,7 @@ impl EmulatorApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(active) = &self.player.active_game {
-            let game = match self.current_library_game(active) {
+            let game = match active.resolve_current() {
                 Ok(game) => game,
                 Err(error) => {
                     self.file_error = Some(error);
