@@ -1174,54 +1174,108 @@ fn test_memory_hex_keyboard_navigation() {
 fn test_memory_hex_vertical_scrollbar_interaction() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
-    common::settle(&mut app, &egui::Context::default());
     app.hex_base_addr = 0x000000;
+    let track = studio_scrollbar_track(
+        &mut app,
+        &ctx,
+        egui::vec2(1280.0, 720.0),
+        10.0,
+        egui::Color32::from_rgb(30, 36, 48),
+    );
+    let above = track.lerp_inside(egui::vec2(0.5, 0.25));
+    let below = track.lerp_inside(egui::vec2(0.5, 0.75));
 
-    let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+    click_scrollbar(&mut app, &ctx, below);
+    assert_eq!(app.hex_base_addr, 0x000100);
 
-    // 1. Prime frame
+    app.hex_base_addr = 0x800000;
+    click_scrollbar(&mut app, &ctx, track.center());
+    assert_eq!(app.hex_base_addr, 0x800000);
+
+    app.hex_base_addr = 0x800000;
+    click_scrollbar(&mut app, &ctx, below);
+    assert_eq!(app.hex_base_addr, 0x800100);
+
+    app.hex_base_addr = 0x800000;
+    click_scrollbar(&mut app, &ctx, above);
+    assert_eq!(app.hex_base_addr, 0x7FFF00);
+
+    scrollbar_pointer_frame(
+        &mut app,
+        &ctx,
+        vec![Event::PointerMoved(above), scrollbar_button(above, true)],
+    );
+    let past_bottom = track.center_bottom() + egui::vec2(0.0, 32.0);
+    scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_bottom)]);
+    assert_eq!(app.hex_base_addr, 0xFFFFF0);
+
+    let past_top = track.center_top() - egui::vec2(0.0, 32.0);
+    scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_top)]);
+    assert_eq!(app.hex_base_addr, 0x000000);
+    scrollbar_pointer_frame(&mut app, &ctx, vec![scrollbar_button(past_top, false)]);
+}
+
+fn studio_scrollbar_track(
+    app: &mut EmulatorApp,
+    ctx: &egui::Context,
+    viewport_size: egui::Vec2,
+    width: f32,
+    fill: egui::Color32,
+) -> egui::Rect {
     let _ = ctx.run_test_ui(
         RawInput {
-            screen_rect: Some(screen_rect),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, viewport_size)),
             ..Default::default()
         },
-        |ui| {
-            common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
-            app.update_ui(ui)
-        },
+        |ui| app.update_ui(ui),
     );
-    common::settle(&mut app, &ctx);
+    common::settle(app, ctx);
+    let output = common::settle(app, ctx);
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            let egui::Shape::Rect(rect) = &shape.shape else {
+                return None;
+            };
+            let visible = rect.rect.intersect(shape.clip_rect);
+            (rect.fill == fill
+                && rect.rect.width() == width
+                && rect.rect.height() > width
+                && visible.is_positive())
+            .then_some(visible)
+        })
+        .expect("The Studio scrollbar track must be visible")
+}
 
-    // 2. Click near bottom of the vertical scrollbar track (~1279, 300)
-    let click_scrollbar_input = RawInput {
-        screen_rect: Some(screen_rect),
-        events: vec![
-            Event::PointerMoved(egui::pos2(1279.0, 300.0)),
-            Event::PointerButton {
-                pos: egui::pos2(1279.0, 300.0),
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers::NONE,
-            },
-            Event::PointerButton {
-                pos: egui::pos2(1279.0, 300.0),
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: Modifiers::NONE,
-            },
+fn scrollbar_button(pos: egui::Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn scrollbar_pointer_frame(app: &mut EmulatorApp, ctx: &egui::Context, events: Vec<Event>) {
+    let _ = ctx.run_test_ui(
+        RawInput {
+            events,
+            ..Default::default()
+        },
+        |ui| app.update_ui(ui),
+    );
+}
+
+fn click_scrollbar(app: &mut EmulatorApp, ctx: &egui::Context, pos: egui::Pos2) {
+    scrollbar_pointer_frame(
+        app,
+        ctx,
+        vec![
+            Event::PointerMoved(pos),
+            scrollbar_button(pos, true),
+            scrollbar_button(pos, false),
         ],
-        ..Default::default()
-    };
-    let _ = ctx.run_test_ui(click_scrollbar_input, |ui| {
-        common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
-        app.update_ui(ui)
-    });
-    common::settle(&mut app, &ctx);
-
-    // Address must advance forward from 0
-    assert!(
-        app.hex_base_addr > 0x000000,
-        "Clicking scrollbar track below thumb must advance base address"
     );
 }
 
@@ -2065,81 +2119,51 @@ fn test_fhd_vertical_splitter_drag_and_disassembly_resizing() {
 fn test_disassembly_vertical_scrollbar_interaction() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
-    common::settle(&mut app, &egui::Context::default());
+    let track = studio_scrollbar_track(
+        &mut app,
+        &ctx,
+        egui::vec2(1920.0, 1080.0),
+        8.0,
+        egui::Color32::from_rgba_unmultiplied(20, 24, 34, 180),
+    );
     assert_eq!(app.disassembly_view_addr, None);
+    let above = track.lerp_inside(egui::vec2(0.5, 0.25));
+    let below = track.lerp_inside(egui::vec2(0.5, 0.75));
 
-    let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
-
-    // 1. Prime frames so layout settles
-    for _ in 0..2 {
-        let _ = ctx.run_test_ui(
-            RawInput {
-                screen_rect: Some(screen_rect),
-                ..Default::default()
-            },
-            |ui| {
-                common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
-                app.update_ui(ui)
-            },
-        );
-        common::settle(&mut app, &ctx);
-    }
-
-    let output = common::settle(&mut app, &ctx);
-    let track = output
-        .shapes
-        .iter()
-        .find_map(|shape| {
-            let egui::Shape::Rect(rect) = &shape.shape else {
-                return None;
-            };
-            (rect.fill == egui::Color32::from_rgba_unmultiplied(20, 24, 34, 180)
-                && rect.rect.height() > rect.rect.width())
-            .then_some(rect.rect)
-        })
-        .expect("The Disassembly scrollbar track must be drawn");
-    let start = egui::pos2(track.center().x, track.top() + track.height() * 0.25);
-    let end = egui::pos2(track.center().x, track.top() + track.height() * 0.5);
-    // Drag down the Disassembly 24-bit vertical scrollbar.
-    let _ = ctx.run_test_ui(
-        RawInput {
-            screen_rect: Some(screen_rect),
-            events: vec![
-                Event::PointerMoved(start),
-                Event::PointerButton {
-                    pos: start,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: Modifiers::NONE,
-                },
-            ],
-            ..Default::default()
-        },
-        |ui| {
-            common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
-            app.update_ui(ui)
-        },
+    scrollbar_pointer_frame(
+        &mut app,
+        &ctx,
+        vec![Event::PointerMoved(above), scrollbar_button(above, true)],
     );
-    common::settle(&mut app, &ctx);
-
-    let _ = ctx.run_test_ui(
-        RawInput {
-            screen_rect: Some(screen_rect),
-            events: vec![Event::PointerMoved(end)],
-            ..Default::default()
-        },
-        |ui| {
-            common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
-            app.update_ui(ui)
-        },
-    );
-    common::settle(&mut app, &ctx);
-
-    // Dragging scrollbar must set disassembly_view_addr to an address
+    scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(track.center())]);
+    let address = app
+        .disassembly_view_addr
+        .expect("Dragging the disassembly scrollbar starts browsing an address");
     assert!(
-        app.disassembly_view_addr.is_some(),
-        "Dragging disassembly scrollbar must activate view_addr browsing"
+        (0x700000..0x900000).contains(&address),
+        "Dragging to the middle of the track must browse near the middle of memory"
     );
+
+    let past_bottom = track.center_bottom() + egui::vec2(0.0, 32.0);
+    scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_bottom)]);
+    assert_eq!(app.disassembly_view_addr, Some(0xFFFFFE));
+
+    let past_top = track.center_top() - egui::vec2(0.0, 32.0);
+    scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_top)]);
+    assert_eq!(app.disassembly_view_addr, Some(0x000000));
+    scrollbar_pointer_frame(&mut app, &ctx, vec![scrollbar_button(past_top, false)]);
+
+    app.disassembly_view_addr = Some(0x800000);
+    click_scrollbar(&mut app, &ctx, track.center());
+    assert_eq!(app.disassembly_view_addr, Some(0x800000));
+
+    app.disassembly_view_addr = Some(0x800000);
+    click_scrollbar(&mut app, &ctx, below);
+    assert_eq!(app.disassembly_view_addr, Some(0x800100));
+
+    app.disassembly_view_addr = Some(0x800000);
+    click_scrollbar(&mut app, &ctx, above);
+    assert_eq!(app.disassembly_view_addr, Some(0x7FFF00));
 }
 
 #[test]

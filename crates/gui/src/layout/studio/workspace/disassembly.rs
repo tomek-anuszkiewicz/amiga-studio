@@ -3,6 +3,7 @@
 //! M68000 instruction disassembly stream, execution cursor tracking, breakpoints,
 //! and in-place instruction editing with byte size invariance enforcement.
 
+use super::super::address_scrollbar::AddressScrollbar;
 use crate::host_commands::{HistoryCommand, HostCommand};
 use crate::host_inspection::HistoryInspection;
 use crate::theme::ColorTokens;
@@ -540,7 +541,6 @@ fn render_disasm_scrollbar(
     tokens: &ColorTokens,
     tooltip: &str,
 ) {
-    const MAX_ADDR: f32 = physical_memory::MASK_WORD_ADDRESS as f32;
     const SCROLLBAR_WIDTH: f32 = 8.0;
 
     let (track_rect, track_response) = ui.allocate_exact_size(
@@ -548,14 +548,11 @@ fn render_disasm_scrollbar(
         egui::Sense::click_and_drag(),
     );
 
-    let active_addr = view_addr.unwrap_or(current_addr);
-    let thumb_height = 24.0_f32.max(track_height * 0.08);
-    let fraction = (active_addr as f32 / MAX_ADDR).clamp(0.0, 1.0);
-    let travel = (track_rect.height() - thumb_height).max(1.0);
-    let thumb_top = track_rect.top() + fraction * travel;
-    let thumb_rect = egui::Rect::from_min_size(
-        egui::pos2(track_rect.left() + 1.0, thumb_top),
-        egui::vec2(track_rect.width() - 2.0, thumb_height),
+    let scrollbar = AddressScrollbar::new(
+        track_rect,
+        track_height,
+        view_addr.unwrap_or(current_addr),
+        physical_memory::MASK_WORD_ADDRESS,
     );
 
     // Track background
@@ -571,27 +568,8 @@ fn render_disasm_scrollbar(
         egui::StrokeKind::Inside,
     );
 
-    // Handle drag
-    if track_response.dragged() {
-        if let Some(ptr) = ui.input(|i| i.pointer.latest_pos()) {
-            let rel_y = (ptr.y - track_rect.top() - thumb_height / 2.0).clamp(0.0, travel);
-            let frac = rel_y / travel;
-            *view_addr = Some(((frac * MAX_ADDR) as u32) & physical_memory::MASK_WORD_ADDRESS);
-        }
-    } else if track_response.clicked() {
-        if let Some(click_pos) = track_response.interact_pointer_pos() {
-            if click_pos.y < thumb_rect.top() {
-                let curr = view_addr.unwrap_or(current_addr);
-                *view_addr = Some(
-                    curr.wrapping_sub(SCROLLBAR_PAGE_BYTES) & physical_memory::MASK_WORD_ADDRESS,
-                );
-            } else if click_pos.y > thumb_rect.bottom() {
-                let curr = view_addr.unwrap_or(current_addr);
-                *view_addr = Some(
-                    curr.wrapping_add(SCROLLBAR_PAGE_BYTES) & physical_memory::MASK_WORD_ADDRESS,
-                );
-            }
-        }
+    if let Some(address) = scrollbar.address_after_input(&track_response, SCROLLBAR_PAGE_BYTES) {
+        *view_addr = Some(address);
     }
 
     let thumb_color = if track_response.dragged() {
@@ -602,7 +580,8 @@ fn render_disasm_scrollbar(
         tokens.border_subtle
     };
 
-    ui.painter().rect_filled(thumb_rect, 2.0, thumb_color);
+    ui.painter()
+        .rect_filled(scrollbar.thumb_rect, 2.0, thumb_color);
 
     track_response.on_hover_text(tooltip);
 }

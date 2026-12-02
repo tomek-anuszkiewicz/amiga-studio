@@ -1,5 +1,6 @@
 //! Developer Studio session presentation and inspection layout.
 
+mod address_scrollbar;
 mod appearance;
 mod dialogs;
 pub(crate) mod left_dock;

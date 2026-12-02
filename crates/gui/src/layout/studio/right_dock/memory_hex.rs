@@ -4,6 +4,7 @@
 //! infinite mouse wheel scrolling, keyboard navigation, vertical interactive scrollbar,
 //! inline interactive editing, and step diff highlighting.
 
+use super::super::address_scrollbar::AddressScrollbar;
 use crate::theme::ColorTokens;
 use debugger::{BreakpointManager, WatchAccess};
 use egui::{Color32, RichText, Ui};
@@ -684,7 +685,6 @@ fn render_vertical_scrollbar(
     tokens: &ColorTokens,
     tooltip: &str,
 ) {
-    const MAX_ADDR: f32 = MASK_ROW_ADDRESS as f32;
     const SCROLLBAR_WIDTH: f32 = 10.0;
 
     let (track_rect, track_response) = ui.allocate_exact_size(
@@ -692,33 +692,13 @@ fn render_vertical_scrollbar(
         egui::Sense::click_and_drag(),
     );
 
-    let thumb_height = 24.0_f32.max(track_height * 0.08);
-    let fraction = (*base_addr as f32 / MAX_ADDR).clamp(0.0, 1.0);
-    let travel = (track_rect.height() - thumb_height).max(1.0);
-    let thumb_top = track_rect.top() + fraction * travel;
-    let thumb_rect = egui::Rect::from_min_size(
-        egui::pos2(track_rect.left() + 1.0, thumb_top),
-        egui::vec2(track_rect.width() - 2.0, thumb_height),
-    );
+    let scrollbar = AddressScrollbar::new(track_rect, track_height, *base_addr, MASK_ROW_ADDRESS);
 
     // Track background
     ui.painter().rect_filled(track_rect, 2.0, tokens.card_bg);
 
-    // Handle drag
-    if track_response.dragged() {
-        if let Some(ptr) = ui.input(|i| i.pointer.latest_pos()) {
-            let rel_y = (ptr.y - track_rect.top() - thumb_height / 2.0).clamp(0.0, travel);
-            let frac = rel_y / travel;
-            *base_addr = ((frac * MAX_ADDR) as u32) & MASK_ROW_ADDRESS;
-        }
-    } else if track_response.clicked() {
-        if let Some(click_pos) = track_response.interact_pointer_pos() {
-            if click_pos.y < thumb_rect.top() {
-                *base_addr = base_addr.wrapping_sub(PAGE_BYTES) & MASK_ROW_ADDRESS;
-            } else if click_pos.y > thumb_rect.bottom() {
-                *base_addr = base_addr.wrapping_add(PAGE_BYTES) & MASK_ROW_ADDRESS;
-            }
-        }
+    if let Some(address) = scrollbar.address_after_input(&track_response, PAGE_BYTES) {
+        *base_addr = address;
     }
 
     // Thumb styling
@@ -730,7 +710,8 @@ fn render_vertical_scrollbar(
         tokens.border_subtle
     };
 
-    ui.painter().rect_filled(thumb_rect, 2.0, thumb_color);
+    ui.painter()
+        .rect_filled(scrollbar.thumb_rect, 2.0, thumb_color);
 
     track_response.on_hover_text(tooltip);
 }
