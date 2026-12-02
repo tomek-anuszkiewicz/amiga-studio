@@ -25,6 +25,9 @@ use self::workspace::disassembly::render_disassembly;
 use self::workspace::temporal_bar::render_temporal_bar;
 use crate::app::{EmulatorApp, LayoutTier};
 use crate::host_commands::HostCommand;
+use crate::layout::help::{Guide, Placement};
+
+const SIDE_HELP_MIN_WINDOW_WIDTH: f32 = 1700.0;
 
 impl EmulatorApp {
     pub(crate) fn update_studio(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {
@@ -34,7 +37,14 @@ impl EmulatorApp {
         dialogs::render_undo(self, ui);
 
         self.inspection.get_or_insert_with(Box::default);
+        self.help.retain_for(Some(Guide::Studio));
         toolbar::render_toolbar(self, ui);
+        let placement = if ui.available_width() >= SIDE_HELP_MIN_WINDOW_WIDTH {
+            Placement::Side
+        } else {
+            Placement::Below
+        };
+        self.help.show(ui, placement, |_| {});
         if first_pass {
             self.handle_keyboard_input(&ctx);
         }
@@ -94,9 +104,7 @@ impl EmulatorApp {
         }
         let tokens = tokens(self.studio_appearance.theme);
 
-        let screen_rect = ctx.viewport_rect();
-        let total_w = screen_rect.width();
-        let layout_tier = LayoutTier::from_width(total_w);
+        let layout_tier = LayoutTier::from_width(ui.available_width());
 
         let left_default = match layout_tier {
             LayoutTier::FullHdWide => 360.0,

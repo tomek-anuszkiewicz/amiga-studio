@@ -58,8 +58,12 @@ CONTROL_POINTS = {
     "Studio Step Line": (540, 17),
     "Studio Game View": (808, 17),
     "Game Manual setup": (47, 17),
-    "Game Controls": (1102, 47),
-    "Game Instructions": (1184, 47),
+    "Game Help": (111, 17),
+    "Game Close Help": (793, 47),
+    "Configurations Help": (610, 12),
+    "Configurations Close Help": (1012, 37),
+    "Studio Help": (875, 17),
+    "Studio Close Help": (32, 599),
     "Configurations": (161, 12),
     "Configuration Name": (148, 149),
     "Configuration Cancel": (86, 788),
@@ -422,6 +426,66 @@ def check_remount(page, snapshot, rom, disk, replacement, generation, output):
             "replacement_drive_id": replacement_id, "remounted_drive_id": mounted_id}
 
 
+def check_offline_help(context, page, view, generation, output, panel):
+    """Check the Close control and scrollable body on the offline canvas."""
+    label = f"{view} Help"
+    close_label = f"{view} Close Help"
+    help_x, help_y = CONTROL_POINTS[label]
+    toggle = {"x": help_x - 8, "y": help_y - 8, "width": 16, "height": 16}
+    close_x, close_y = CONTROL_POINTS[close_label]
+    close = {"x": close_x - 20, "y": close_y - 8, "width": 40, "height": 16}
+    stem = f"{view.lower()}-help"
+    context.set_offline(True)
+    try:
+        page.mouse.move(0, 0)
+        closed = page.screenshot(clip=panel)
+        closed_header = page.screenshot(clip=close)
+        inactive_toggle = page.screenshot(clip=toggle)
+        click(page, label)
+        page.mouse.move(0, 0)
+        page.wait_for_timeout(400)
+        # Retain the heading and instructions for review against the Markdown.
+        page.screenshot(path=str(output / f"{stem}-offline.png"))
+        initial = page.screenshot(clip=panel)
+        open_header = page.screenshot(clip=close)
+        active_toggle = page.screenshot(clip=toggle)
+        assert initial != closed, f"{view} Help did not open offline"
+        assert open_header != closed_header, f"{view} Help has no Close control"
+        assert active_toggle != inactive_toggle, f"{view} Help is not marked open"
+        page.mouse.move(panel["x"] + 50, panel["y"] + 50)
+        page.mouse.wheel(0, 460)
+        page.wait_for_timeout(500)
+        page.mouse.move(0, 0)
+        assert page.screenshot(clip=panel) != initial, f"{view} Help did not scroll"
+        assert page.screenshot(clip=close) == open_header, f"{view} Close moved with the guide"
+        page.screenshot(path=str(output / f"{stem}-scrolled.png"))
+
+        def close_guide():
+            click(page, close_label)
+            page.mouse.move(0, 0)
+            page.wait_for_timeout(300)
+            assert page.screenshot(clip=toggle) == inactive_toggle, f"{view} Help is still marked open"
+            header_after_close = page.screenshot(clip=close)
+            assert header_after_close != open_header, f"{view} Close is still visible"
+            # Studio's bottom panel changes the dock heights and the rows they show.
+            if view != "Studio":
+                assert page.screenshot(clip=panel) == closed, f"{view} Help did not close"
+                assert header_after_close == closed_header, f"{view} content did not fill the Help header"
+
+        close_guide()
+        page.screenshot(path=str(output / f"{stem}-closed.png"))
+        click(page, label)
+        page.mouse.move(0, 0)
+        page.wait_for_timeout(300)
+        assert page.screenshot(clip=panel) == initial, f"{view} Help did not reopen at the beginning"
+        assert page.screenshot(clip=close) == open_header, f"{view} Help reopened without Close"
+        assert page.screenshot(clip=toggle) == active_toggle, f"{view} Help reopened without being marked open"
+        close_guide()
+        assert page.evaluate("observedGeneration") == generation
+    finally:
+        context.set_offline(False)
+
+
 def check_workflow(browser, url, rom, disk, output):
     context = player_context(browser)
     page = context.new_page()
@@ -489,7 +553,9 @@ def check_workflow(browser, url, rom, disk, output):
         application = wasm.value.body()
         assert b"Step Frame" in application
         assert b"Debug View" not in application
-        assert b"Amiga 500 player guide" in application
+        for title in (b"Game View player guide", b"Developer Studio guide", b"Configurations guide"):
+            assert title in application, f"Guide missing from the browser Wasm: {title!r}"
+        assert b"Game Library guide" not in application
         for retired in (
             b"Load Binary from File", b"Load Binary into Memory",
             b"Recent binaries", b"Load ROM from File",
@@ -545,23 +611,18 @@ def check_workflow(browser, url, rom, disk, output):
         assert page.evaluate("observedGeneration") == 3
         after_retired_inputs = save(output / "after-retired-inputs.json")
         assert after_retired_inputs["state"] == restored["state"], "Retired program inputs changed the machine"
-        stage = "offline instructions"
-        panel = {"x": VIEWPORT["width"] - 219, "y": 56, "width": 219, "height": 325}
-        controls = page.screenshot(clip=panel)
-        context.set_offline(True)
-        try:
-            press("Game Instructions")
-            page.wait_for_timeout(300)
-            assert page.screenshot(clip=panel) != controls, "Instructions did not change the player panel"
-            page.screenshot(path=str(output / "instructions-offline.png"))
-            assert page.evaluate("observedGeneration") == 3
-            press("Game Controls")
-            page.wait_for_timeout(300)
-            assert page.evaluate("observedGeneration") == 3
-        finally:
-            context.set_offline(False)
-        after_instructions = save(output / "after-instructions.json")
-        assert after_instructions["state"] == restored["state"], "Opening Instructions changed the paused machine"
+        stage = "offline Game help"
+        check_offline_help(context, page, "Game", 3, output,
+                           {"x": 768, "y": 70, "width": 280, "height": 475})
+        after_help = save(output / "after-help.json")
+        assert after_help["state"] == restored["state"], "Reading Help changed the paused machine"
+        stage = "offline Studio help"
+        wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
+        page.wait_for_timeout(300)
+        check_offline_help(context, page, "Studio", 3, output,
+                           {"x": 8, "y": 620, "width": 585, "height": 165})
+        wait_for_worker_output(page, lambda: press("Studio Game View"))
+        page.wait_for_timeout(300)
         stage = "configuration Cancel"
         stored_before_edit = page.evaluate("localStorage.getItem('player_configurations')")
         press("Game Manual setup")  # The existing machine remains paused.
@@ -569,6 +630,10 @@ def check_workflow(browser, url, rom, disk, output):
         press("Configurations")
         page.wait_for_timeout(300)
         page.screenshot(path=str(output / "configuration.png"))
+        stage = "offline Configurations help"
+        check_offline_help(context, page, "Configurations", 3, output,
+                           {"x": 988, "y": 59, "width": 275, "height": 390})
+        stage = "configuration Cancel"
         press("Configuration Name")
         page.keyboard.press("Control+a")
         page.keyboard.type("Cancelled edit")
@@ -687,7 +752,8 @@ def check_workflow(browser, url, rom, disk, output):
                 "recorded_keyboard_shortcut": True,
                 "shared_quicksave_buttons_and_shortcuts": True,
                 "disk_remount": remount,
-                "manual_setup_and_restore_title": APPLICATION_TITLE, "offline_instructions": True,
+                "manual_setup_and_restore_title": APPLICATION_TITLE,
+                "offline_help": ["Game", "Configurations", "Studio"],
                 "native_screenshot_action_excluded": True,
                 "native_cover_action_excluded": True,
                 "stored_kickstart_required_resupply": True, "errors": errors}

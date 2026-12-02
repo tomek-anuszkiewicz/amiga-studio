@@ -5,11 +5,14 @@ Amiga 500 emulator.
 
 | Question | Start here |
 | --- | --- |
+| How do I change disks or save progress while playing? | [Game View](player.md) |
+| How do I add a desktop game or choose a start state? | [Game Library](game-library.md) |
+| How do I set up Kickstart, hardware or controls? | [Configurations](configurations.md) |
+| How do I inspect the machine or set a breakpoint? | [Developer Studio](debugger.md) |
+| How do I launch the app or boot a disk directly? | [Run the emulator](../README.md#run-the-emulator) |
 | How does the emulator model an Amiga? | [Architecture](architecture.md) |
-| How do I configure input, start disks or prepare a game library? | [Game library and manual setup](game-library.md) |
-| How do I inspect or step through execution? | [Developer Studio and debugger](debugger.md) |
-| How do I run the project and find the relevant code? | [Developer orientation](developers.md) |
-| What do the tests establish? | [Verification overview](testing.md) |
+| How do I build the project or ask an agent to make a change? | [Developer orientation](developers.md) |
+| How do I ask for verification and interpret the results? | [Verification overview](testing.md) |
 | How do I collaborate with a coding agent here? | [Working with an AI agent](ai_agents.md) |
 | How was the project developed? | [Development story](how_this_emulator_was_written.md) |
 

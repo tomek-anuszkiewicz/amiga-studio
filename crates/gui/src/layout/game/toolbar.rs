@@ -3,6 +3,7 @@
 use crate::app::EmulatorApp;
 use crate::host_commands::HostCommand;
 use crate::keyboard_input::KeyCommand;
+use crate::layout::help::Guide;
 use crate::player::PlayerScreen;
 use crate::{AppTheme, ScreenScale};
 
@@ -28,6 +29,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                     app.navigate_player(PlayerScreen::Setup);
                 }
 
+                app.help.button(ui, Guide::Game);
                 render_machine_status(app, ui);
                 render_speed(app, ui);
                 let fps = if app.host.status.running { app.host.status.fps } else { 0.0 };

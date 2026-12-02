@@ -7,8 +7,11 @@ mod dialogs;
 mod library;
 mod manual_setup;
 
+use crate::layout::help::{Guide, Placement};
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
+
+const SIDE_HELP_MIN_WINDOW_WIDTH: f32 = 940.0;
 
 impl EmulatorApp {
     pub(crate) fn update_session_manager(&mut self, ui: &mut egui::Ui, first_pass: bool) {
@@ -73,11 +76,22 @@ impl EmulatorApp {
                     self.navigate_player(PlayerScreen::Session);
                 }
                 self.render_kickstart_actions(ui);
+                let guide = manager_guide(self.player.screen);
+                self.help.retain_for(guide);
+                if let Some(guide) = guide {
+                    self.help.button(ui, guide);
+                }
             });
         });
         if self.player.screen == PlayerScreen::Configuration {
             self.render_configuration_actions(ui);
         }
+        let placement = if ui.available_width() >= SIDE_HELP_MIN_WINDOW_WIDTH {
+            Placement::Side
+        } else {
+            Placement::Below
+        };
+        self.help.show(ui, placement, |_| {});
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.player.screen {
                 PlayerScreen::Configuration => {
@@ -98,5 +112,14 @@ impl EmulatorApp {
         });
         self.render_binding_recording(ui.ctx());
         self.render_kickstart_dialogs(ui.ctx());
+    }
+}
+
+fn manager_guide(screen: PlayerScreen) -> Option<Guide> {
+    match screen {
+        #[cfg(not(target_arch = "wasm32"))]
+        PlayerScreen::Library => Some(Guide::Library),
+        PlayerScreen::Configuration => Some(Guide::Configurations),
+        _ => None,
     }
 }

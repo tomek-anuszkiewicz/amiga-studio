@@ -517,7 +517,7 @@ fn setup_navigation_returns_to_the_same_paused_session() {
 }
 
 #[test]
-fn bundled_instructions_open_and_close_without_replacing_or_pausing_the_session() {
+fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
@@ -528,29 +528,74 @@ fn bundled_instructions_open_and_close_without_replacing_or_pausing_the_session(
     common::settle_harness(&mut h);
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
-    h.get_by_label("Instructions").click_accesskit();
+    const TITLE: &str = "Game View player guide";
+    const PASSAGE: &str = "Click the Amiga display to capture the mouse";
+    let screen = |h: &Harness<'_, EmulatorApp>| {
+        h.ctx
+            .read_response(egui::Id::unique("game-screen-input"))
+            .unwrap()
+            .interact_rect
+    };
+    common::wait_harness(&mut h, |app| app.host.presented.is_some());
+    let full_display = screen(&h);
+    assert!(h.query_by_label(TITLE).is_none());
+    h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
-    h.get_by_label("Amiga 500 player guide");
+    let title = common::help::assert_start(&h, TITLE, PASSAGE);
     h.get_by_label("Open Configurations");
-    h.get_by_label_contains("press F12 to switch between Game view and Developer Studio");
+    assert!(h
+        .ctx
+        .content_rect()
+        .contains_rect(h.get_by_label("Resume").rect()));
+    let constrained_display = screen(&h);
+    assert!(constrained_display.width() < full_display.width());
+    let info = h.state().host.presented.unwrap();
+    assert!(
+        (constrained_display.aspect_ratio() - info.width as f32 / info.height as f32).abs() < 0.01
+    );
+    common::help::scroll_to_section(&mut h, title, "Capture a screenshot or cover");
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(common::snapshot(h.state_mut()), before);
-    h.get_by_label("Controls").click_accesskit();
+    h.get_by_label("Close").click_accesskit();
     common::settle_harness(&mut h);
+    assert!(h.query_by_label(TITLE).is_none());
+    assert!(
+        h.ctx.interactive_rects_last_pass().contains(&full_display),
+        "The full Game display was not restored in the closed layout"
+    );
+    // Outside a frame, read_response can prefer the previous pass's widget rect.
+    h.step();
+    assert_eq!(screen(&h), full_display);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+    common::help::assert_start(&h, TITLE, PASSAGE);
 
     h.set_size(egui::vec2(600.0, 720.0));
     common::settle_harness(&mut h);
+    common::help::assert_start(&h, TITLE, PASSAGE);
     h.get_by_label("Game controls").click_accesskit();
     common::settle_harness(&mut h);
+    assert!(h
+        .ctx
+        .content_rect()
+        .contains_rect(h.get_by_label("Resume").rect()));
     h.get_by_label("Resume").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.running);
     let field = h.state().host.status.field_number;
-    h.get_by_label("Instructions").click_accesskit();
+    h.get_by_label("Close").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.field_number > field);
-    let title = h.get_by_label("Amiga 500 player guide");
-    assert!(h.ctx.content_rect().contains_rect(title.rect()));
-    h.get_by_label("Controls").click_accesskit();
+    h.get_by_label("Help").click_accesskit();
+    let field = h.state().host.status.field_number;
+    common::wait_harness(&mut h, |app| app.host.status.field_number > field);
+    common::help::assert_start(&h, TITLE, PASSAGE);
+    assert!(h
+        .ctx
+        .content_rect()
+        .contains_rect(h.get_by_label("Pause").rect()));
+    h.get_by_label("Close").click_accesskit();
     common::settle_harness(&mut h);
+    assert!(h.query_by_label(TITLE).is_none());
     h.get_by_label("Pause");
     assert!(h.state().host.status.running);
     assert_eq!(h.state().host.status.generation, generation);

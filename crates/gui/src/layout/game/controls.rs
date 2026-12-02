@@ -1,15 +1,15 @@
-//! Wide and compact Game controls, drive actions and offline instructions.
+//! Wide and compact Game controls, drive actions and session commands.
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::game_library::{LibraryGame, PlayerSave};
 use crate::host_commands::{DriveStatus, HostCommand};
 use crate::keyboard_input::KeyCommand;
 use crate::layout::disk_selector::{disk_dropdown, DRIVE_LABELS, READ_ONLY_LABEL};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
-const PLAYER_GUIDE: &str = include_str!("../../../../../docs/player/README.md");
-const SIDE_PANEL_MIN_WINDOW_WIDTH: f32 = 850.0;
+pub(super) const SIDE_PANEL_MIN_WINDOW_WIDTH: f32 = 850.0;
 const SIDE_PANEL_DEFAULT_WIDTH: f32 = 220.0;
 const SIDE_PANEL_MIN_WIDTH: f32 = 192.0;
 const SIDE_PANEL_MAX_WIDTH: f32 = 460.0;
@@ -28,7 +28,12 @@ impl EmulatorApp {
                     ui.set_min_width(bounds.width());
                     let mut controls = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
                     controls.shrink_clip_rect(bounds);
-                    self.render_player_tabs(&mut controls);
+                    controls.horizontal_wrapped(|ui| {
+                        ui.set_min_height(ui.spacing().interact_size.y);
+                        ui.strong("Game controls");
+                    });
+                    controls.separator();
+                    self.render_controls_scroll(&mut controls);
                 });
         } else {
             let max_content_height = ui.available_height() * 0.55;
@@ -37,52 +42,18 @@ impl EmulatorApp {
                     // A bottom panel initially has only its collapsed height. Give
                     // the scroll area room to measure its body and grow the panel.
                     ui.set_max_height(max_content_height);
-                    self.render_player_tabs(ui);
+                    self.render_controls_scroll(ui);
                 });
             });
         }
     }
 
-    fn render_player_tabs(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .selectable_label(!self.player.show_instructions, "Controls")
-                .on_hover_text("Show disk and session controls.")
-                .clicked()
-            {
-                self.player.show_instructions = false;
-            }
-            if ui
-                .selectable_label(self.player.show_instructions, "Instructions")
-                .on_hover_text("Read the built-in player guide while keeping this session open.")
-                .clicked()
-            {
-                self.player.show_instructions = true;
-            }
-        });
-        ui.separator();
-        let tab = if self.player.show_instructions {
-            "instructions"
-        } else {
-            "controls"
-        };
+    fn render_controls_scroll(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical()
-            .id_salt(tab)
+            .id_salt("controls")
             .max_height(ui.available_height())
             .auto_shrink([false, true])
-            .show(ui, |ui| {
-                if self.player.show_instructions {
-                    if ui.button("Open Configurations")
-                        .on_hover_text("Pause the session and open the editor for the actual keyboard and controller bindings.")
-                        .clicked()
-                    {
-                        self.navigate_player(PlayerScreen::Configuration);
-                    }
-                    render_player_guide(ui);
-                } else {
-                    self.player_controls(ui);
-                }
-            });
+            .show(ui, |ui| self.player_controls(ui));
     }
 
     fn player_controls(&mut self, ui: &mut egui::Ui) {
@@ -419,28 +390,5 @@ impl EmulatorApp {
             .max_height(height.max(60.0))
             .auto_shrink([false, true])
             .show(ui, |ui| self.render_save_catalog(ui, game, true));
-    }
-}
-
-fn render_player_guide(ui: &mut egui::Ui) {
-    ui.set_max_width(ui.available_width().min(540.0));
-    let mut paragraph = String::new();
-    for line in PLAYER_GUIDE.lines().chain([""]) {
-        if line.is_empty() || line.starts_with('#') {
-            if !paragraph.is_empty() {
-                ui.label(std::mem::take(&mut paragraph));
-                ui.add_space(4.0);
-            }
-            if let Some(title) = line.strip_prefix("# ") {
-                ui.heading(title);
-            } else if let Some(title) = line.strip_prefix("## ") {
-                ui.strong(title);
-            }
-        } else {
-            if !paragraph.is_empty() {
-                paragraph.push(' ');
-            }
-            paragraph.push_str(line);
-        }
     }
 }

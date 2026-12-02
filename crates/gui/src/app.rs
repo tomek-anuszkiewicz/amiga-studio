@@ -6,6 +6,7 @@
 use crate::app_host::AppHost;
 use crate::host_commands::{EditRegister, HostCommand, ViewMode};
 use crate::host_owner::MachineOwner;
+use crate::layout::help::Help;
 use crate::layout::studio::right_dock::breakpoints_panel::BreakpointFormState;
 use crate::layout::studio::right_dock::memory_search::MemorySearchState;
 use crate::layout::studio::workspace::disassembly::DisasmEditState;
@@ -101,6 +102,7 @@ pub struct EmulatorApp {
     pub game_appearance: ViewAppearance,
     pub studio_appearance: ViewAppearance,
     pub view_mode: ViewMode,
+    pub(crate) help: Help,
     applied_appearance: Option<AppliedAppearance>,
     startup_egui_theme: Option<egui::Theme>,
 
@@ -199,6 +201,7 @@ impl EmulatorApp {
             game_appearance: ViewAppearance::default(),
             studio_appearance: ViewAppearance::default(),
             view_mode,
+            help: Help::default(),
             applied_appearance: None,
             startup_egui_theme: None,
             active_reg_edit: None,
