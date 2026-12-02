@@ -3345,7 +3345,24 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     );
     assert!(!root.join("one").exists());
     assert!(saves.iter().all(|path| path.is_file()));
-    click(&mut h, "Undo");
+    h.get_by_label("Undo").click_accesskit();
+    // Simulate a refreshed description adding a widget above the saves before egui handles Undo.
+    let game_index = h
+        .state()
+        .player
+        .library
+        .games
+        .iter()
+        .position(|listed| listed.manifest.id == game.manifest.id)
+        .unwrap();
+    let description = &mut h.state_mut().player.library.games[game_index].description;
+    let original_description = description.clone();
+    description.push_str("\nAn extra paragraph from a library refresh");
+    h.step();
+    h.get_by_label("An extra paragraph from a library refresh");
+    h.state_mut().player.library.games[game_index].description = original_description;
+    common::settle_harness(&mut h);
+    assert!(h.query_by_label("Undo").is_none());
     click(&mut h, "Edit game");
     assert!(!h
         .get_by_role_and_label(Role::TextInput, "Game name")

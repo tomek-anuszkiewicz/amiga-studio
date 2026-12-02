@@ -41,7 +41,9 @@ impl EmulatorApp {
         let enabled = !self.player.busy && (active || self.player.library_available());
         let now = ui.input(|input| input.time);
         for save in saves {
-            ui.push_id(&save.path, |ui| {
+            // A library refresh can add widgets above the row between an accessibility click and its dispatch.
+            let row_id = ui.make_persistent_id(("save-row", &save.path));
+            ui.scope_builder(egui::UiBuilder::new().scope_id(row_id), |ui| {
                 if save.quicksave {
                     ui.strong("Quicksave");
                 }
