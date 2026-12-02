@@ -338,6 +338,55 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
         .is_some());
 }
 
+#[test]
+fn renaming_a_named_start_state_preserves_its_saved_machine_and_live_session() {
+    let (root, mut games) = fixture();
+    let game = &mut games[0];
+    let mut app = paused_game(root.path(), game);
+    let saved = snapshot_with_time(&mut app, 10, 0x1234).to_json().unwrap();
+    add_state(game, "0000000000000001", "Intro", Some(saved.as_bytes()));
+    let original = &game.manifest.start_states[0];
+    let path = state_file(game, original);
+    set_d7(&mut app, 0x4321);
+
+    let mut h = harness(app);
+    click(&mut h, "Library");
+    library_game(&mut h, &game.manifest.title);
+    let before = common::snapshot(h.state_mut());
+    let generation = h.state().host.status.generation;
+
+    click(&mut h, "Rename Intro");
+    assert_eq!(
+        h.get_by_role_and_label(Role::TextInput, "Start state name")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("Intro")
+    );
+    name_entry(&mut h, "Ready to play");
+    click(&mut h, "Save name");
+
+    assert_eq!(
+        read_manifest(game).start_states,
+        [GameStartState {
+            id: original.id.clone(),
+            name: "Ready to play".into(),
+        }]
+    );
+    assert_eq!(fs::read(path).unwrap(), saved.as_bytes());
+    assert!(h.query_by_label("Load Intro").is_none());
+    assert!(!h
+        .get_by_label("Load Ready to play")
+        .accesskit_node()
+        .is_disabled());
+
+    click(&mut h, "Return to session");
+    assert_eq!(h.state().player.screen, PlayerScreen::Session);
+    assert_eq!(h.state().host.status.generation, generation);
+    assert!(!h.state().host.status.running);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+}
+
 fn deletion_fixture() -> (
     tempfile::TempDir,
     LibraryGame,

@@ -1,7 +1,12 @@
 //! Native library navigation and selected game details.
 
-use super::preview;
+mod dialogs;
+mod editor;
+mod image_preview;
+mod start_states;
+
 use crate::EmulatorApp;
+use image_preview::preview;
 
 impl EmulatorApp {
     pub(super) fn render_library(&mut self, ui: &mut egui::Ui) {
@@ -56,7 +61,7 @@ impl EmulatorApp {
             {
                 self.open_library_editor(None);
             }
-            self.player.render_library_filter(ui);
+            self.render_library_filter(ui);
         });
         if available && self.player.catalog.configurations.is_empty() {
             ui.label("Create a profile in Configurations before adding games.");
@@ -183,6 +188,22 @@ impl EmulatorApp {
         ui.separator();
         ui.heading("Saved progress");
         self.render_save_catalog(ui, &game, false);
+    }
+
+    fn render_library_filter(&mut self, ui: &mut egui::Ui) {
+        let label = ui.label("Filter games");
+        let response = crate::keyboard_input::text_edit(
+            ui,
+            egui::TextEdit::singleline(&mut self.player.library_filter)
+                .id_salt("library-filter")
+                .desired_width(200.0)
+                .hint_text("Game name"),
+        )
+        .labelled_by(label.id)
+        .on_hover_text("Keep game names containing this text, ignoring letter case.");
+        if response.changed() {
+            self.player.update_library_filter();
+        }
     }
 }
 

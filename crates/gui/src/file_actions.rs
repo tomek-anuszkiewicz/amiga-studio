@@ -89,8 +89,8 @@ pub(crate) enum FileCompletion {
 
 #[derive(Debug)]
 pub(crate) struct DriveDiskChoice {
-    drive: usize,
-    selection: DiskSelection,
+    pub(crate) drive: usize,
+    pub(crate) selection: DiskSelection,
 }
 
 impl EmulatorApp {
@@ -111,38 +111,6 @@ impl EmulatorApp {
         }
         if !selection.issues.is_empty() {
             self.file_error = Some(selection.issues.join("\n"));
-        }
-    }
-
-    pub(crate) fn render_drive_disk_choice(&mut self, ctx: &egui::Context) {
-        let Some(choice) = &mut self.player.drive_disk_choice else {
-            return;
-        };
-        let mut selected = None;
-        let dialog = egui::Modal::new(egui::Id::unique("choose-drive-disk")).show(ctx, |ui| {
-            ui.set_max_width((ctx.viewport_rect().width() - 40.0).min(520.0));
-            ui.heading(format!("Choose a disk for DF{}", choice.drive));
-            egui::ScrollArea::vertical()
-                .max_height(280.0)
-                .show(ui, |ui| {
-                    for (index, image) in choice.selection.images.iter().enumerate() {
-                        if ui.button(image.description().as_ref()).clicked() {
-                            selected = Some(index);
-                        }
-                    }
-                    for issue in &choice.selection.issues {
-                        ui.colored_label(ui.visuals().error_fg_color, issue);
-                    }
-                });
-            ui.button("Cancel").clicked()
-        });
-        if let Some(index) = selected {
-            let image = choice.selection.images.swap_remove(index);
-            let drive = choice.drive;
-            self.player.drive_disk_choice = None;
-            self.select_setup_disk(drive, image);
-        } else if dialog.inner || dialog.should_close() {
-            self.player.drive_disk_choice = None;
         }
     }
 

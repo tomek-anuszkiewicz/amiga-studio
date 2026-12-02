@@ -245,6 +245,7 @@ questions, read only what you need to answer.
 
 | Work | Read at its trigger |
 | --- | --- |
+| GUI authoring | [egui best practices](.agents/references/egui-best-practices.md) |
 | Crates, exports or CPU module layout | [Workspace layout](Obsidian/Amiga/Design/General%20Architecture.md#workspace-layout) |
 | Chip, DMA, bus, interrupts or peripherals | [Hardware topology](Obsidian/Amiga/Design/General%20Architecture.md#11-physical-bus-topology--inter-chip-isolation-invariant) |
 | Reference conversion | [Nested bootstrap instructions](tools/bootstrap/AGENTS.md), then the applicable program README |

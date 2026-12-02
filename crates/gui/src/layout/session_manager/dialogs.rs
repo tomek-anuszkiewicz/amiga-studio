@@ -4,7 +4,7 @@ use crate::EmulatorApp;
 
 const ERROR_DIALOG: &str = "file-error-dialog";
 
-pub(crate) fn limit_dialog_focus(app: &EmulatorApp, ctx: &egui::Context) {
+pub(super) fn limit_dialog_focus(app: &EmulatorApp, ctx: &egui::Context) {
     if app.file_error.is_none() {
         return;
     }
@@ -22,7 +22,7 @@ pub(crate) fn limit_dialog_focus(app: &EmulatorApp, ctx: &egui::Context) {
     });
 }
 
-pub fn render(app: &mut EmulatorApp, ctx: &egui::Context) {
+pub(super) fn render(app: &mut EmulatorApp, ctx: &egui::Context) {
     if let Some(error) = app.file_error.clone() {
         let title = if app.host.error.is_some() {
             "Emulation stopped"

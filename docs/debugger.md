@@ -130,5 +130,5 @@ The live memory grid shows banks across Chip RAM, Slow RAM and Fast RAM.
 These references cover the full data structure definitions, temporal trace buffer
 schemas and integration details.
 - **Obsidian Design Spec:** [`Obsidian/Amiga/Design/Application/Debugger.md`](../Obsidian/Amiga/Design/Application/Debugger.md)
-- **Frontend Guidelines:** [`Obsidian/Amiga/Design/egui Guidelines.md`](../Obsidian/Amiga/Design/egui%20Guidelines.md)
+- [egui best practices](../.agents/references/egui-best-practices.md) explains how the frontend draws and updates the debugger views.
 - **Source Crates:** [`crates/debugger/`](../crates/debugger/) and [`crates/disassembler/`](../crates/disassembler/)

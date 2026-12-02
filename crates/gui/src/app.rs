@@ -4,12 +4,11 @@
 //! to the resident machine owner.
 
 use crate::app_host::AppHost;
-use crate::host_commands::{HostCommand, ViewMode};
+use crate::host_commands::{EditRegister, HostCommand, ViewMode};
 use crate::host_owner::MachineOwner;
-use crate::layout::left_dock::disassembly::DisasmEditState;
-use crate::layout::left_dock::registers::EditRegister;
-use crate::layout::right_dock::breakpoints_panel::BreakpointFormState;
-use crate::layout::right_dock::memory_search::MemorySearchState;
+use crate::layout::studio::right_dock::breakpoints_panel::BreakpointFormState;
+use crate::layout::studio::right_dock::memory_search::MemorySearchState;
+use crate::layout::studio::workspace::disassembly::DisasmEditState;
 use crate::layout::{game::GameTexture, studio::StudioTexture};
 use crate::video_frame::VideoFrame;
 use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;

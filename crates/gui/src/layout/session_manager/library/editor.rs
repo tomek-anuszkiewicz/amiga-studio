@@ -1,19 +1,12 @@
 //! Desktop Add game / Edit game form, separate from machine configuration.
 
+use super::image_preview::{draw_image_preview, preview};
 use crate::library_edit::{validate_game_name, GameDraft};
 use crate::EmulatorApp;
 use std::borrow::Cow;
 
 impl EmulatorApp {
-    pub(crate) fn open_library_editor(&mut self, game: Option<crate::game_library::LibraryGame>) {
-        self.file_error = None;
-        self.player.library_editor = Some(game.map_or_else(
-            || GameDraft::new(self.player.catalog.selected.clone()),
-            GameDraft::edit,
-        ));
-    }
-
-    pub(crate) fn render_library_editor(&mut self, ui: &mut egui::Ui, writable: bool) {
+    pub(super) fn render_library_editor(&mut self, ui: &mut egui::Ui, writable: bool) {
         let Some(mut draft) = self.player.library_editor.take() else {
             return;
         };
@@ -230,33 +223,6 @@ impl EmulatorApp {
         }
         self.player.library_editor = Some(draft);
     }
-
-    fn complete_library_edit(
-        &mut self,
-        game: crate::game_library::LibraryGame,
-        edits_active: bool,
-        ctx: &egui::Context,
-    ) {
-        self.file_error = None;
-        if edits_active {
-            self.update_active_library_game(&game, ctx);
-            self.refresh_player_saves();
-        }
-        self.player
-            .catalog
-            .selected
-            .clone_from(&game.manifest.configuration);
-        self.player.settings_dirty = true;
-        self.player.selected_game = Some(game.manifest.id.clone());
-        let games = &mut self.player.library.games;
-        games.retain(|entry| entry.manifest.id != game.manifest.id);
-        games.push(game);
-        games.sort_by(|a, b| a.manifest.title.cmp(&b.manifest.title));
-        self.player.refresh_selected_game_details();
-        if let Some(sync) = &mut self.player.library_sync {
-            sync.changed_locally();
-        }
-    }
 }
 
 fn render_artwork(ui: &mut egui::Ui, draft: &mut GameDraft, text_fields: [egui::Id; 2]) {
@@ -300,7 +266,7 @@ fn render_artwork(ui: &mut egui::Ui, draft: &mut GameDraft, text_fields: [egui::
     }
 
     let preview = if let Some(artwork) = &draft.artwork {
-        crate::player_view::draw_image_preview(ui, "draft_cover", artwork.revision, 160.0, || {
+        draw_image_preview(ui, "draft_cover", artwork.revision, 160.0, || {
             Some(Cow::Borrowed(&artwork.image))
         })
     } else {
@@ -308,7 +274,7 @@ fn render_artwork(ui: &mut egui::Ui, draft: &mut GameDraft, text_fields: [egui::
             .original
             .as_ref()
             .and_then(|game| game.artwork.as_deref())
-            .is_some_and(|bytes| crate::player_view::preview(ui, "draft_cover", bytes, 160.0))
+            .is_some_and(|bytes| preview(ui, "draft_cover", bytes, 160.0))
     };
     if !preview {
         ui.weak("No cover image");

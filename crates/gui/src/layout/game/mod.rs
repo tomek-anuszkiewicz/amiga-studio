@@ -1,7 +1,9 @@
 //! Game session presentation and player controls.
 
 mod appearance;
+mod controls;
 mod dialogs;
+pub(crate) mod drive_activity;
 mod screen;
 mod toolbar;
 

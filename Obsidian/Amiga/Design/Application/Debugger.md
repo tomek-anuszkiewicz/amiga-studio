@@ -32,8 +32,9 @@ Run advances execution continuously. An ordinary pause finishes the current
 video field, or stops immediately if the field is already complete. The
 debugger uses Denise's frame counter to detect the boundary, which can occur
 partway through a CPU instruction. Step Frame advances to the next completed
-field through the same bounded execution path as Run. Step Line advances to
-the next natural Agnus raster-line rollover and can stop within an
+field through the same bounded execution path as Run. In interlace, one step
+completes one field of a two-field picture. Step Line advances to the next
+natural Agnus raster-line rollover and can stop within an
 instruction. A guest write to the vertical position alone does not complete
 that step. An enabled breakpoint stops before the instruction at its
 address. A CPU halt also stops execution. Both stops take precedence over
@@ -73,6 +74,17 @@ history recording.
 The register view shows the current CPU state. In the memory viewer, a
 developer can jump to an address, read bytes in hex and ASCII, search memory,
 and edit bytes. Inspection reads have no guest bus side effects.
+
+Studio's hover help explains displayed CPU registers, status and condition
+codes, instruction addresses, microcode phases and staged values, memory
+regions, watchpoints and execution or history controls. Use the
+[CPU specification](../CPU%20Motorola%20M68000.md), the
+[micro-step specification](../CPU%20Micro-Step%20State%20Machine.md) and the
+[memory map](../Physical%20Memory.md#installed-storage-and-address-decoding)
+to interpret fields and addresses. The Microcode Inspector describes the
+emulator's transfer phases. Agnus schedules Chip RAM access and a blocked CPU
+transfer waits while the other chips continue.
+[MemoryBus](../MemoryBus.md#a-cpu-access-through-the-router)
 
 The disassembly listing decodes words at the selected address as M68000
 instructions and highlights the current instruction. The developer can browse

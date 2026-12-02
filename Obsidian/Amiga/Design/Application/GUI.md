@@ -7,7 +7,7 @@ subsystem: "gui"
 status: "active"
 created: 2026-09-05
 updated: 2026-12-02
-related: ["[egui Guidelines.md](../egui%20Guidelines.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
+related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
 ---
@@ -768,6 +768,15 @@ the epoch. The application loads and saves the RTC battery offset as part of
 its normal persistence lifecycle, under the independent `rtc_battery` storage
 key. The offset is stored outside machine snapshots. [RTC](../RTC.md)
 
+## Contextual help
+
+Every inspectable or interactive element in a dock, panel or modal dialog
+provides hover help. The help explains the field or action where it appears.
+Complex hardware fields group related bits or values so the developer can
+understand the displayed state in the application. The
+[Debugger specification](Debugger.md#inspecting-code-and-memory) identifies the
+sources for Studio's hardware and execution descriptions.
+
 ## Scaling and appearance
 
 The interface uses logical sizes so controls and text remain readable at different desktop DPI settings and browser zoom levels. Interface zoom is separate from the Amiga image scale.
@@ -788,13 +797,25 @@ presentation. The machine state and framebuffer samples stay as they were.
 Changing the filter during an unfinished field keeps the previously presented
 image.
 
-The GUI offers dark and light themes, plus a Workbench-inspired theme. A theme changes the host interface's appearance without changing emulation state. The same view and scaling principles apply in the native application and the browser.
+The GUI offers dark, light and Classic Amiga Workbench 1.3 palettes. Dark is
+the default palette. The interface honors the framework's host style at
+startup under the default setting, and an explicit palette choice takes
+precedence. Session manager uses Game's saved appearance settings through
+its own theme path. Palette changes take effect during use. The machine keeps
+its current emulation state. The same scaling and appearance rules apply on
+the desktop and in the browser.
+
+Studio highlights changed register and memory values and marks the active
+instruction with a distinct foreground and background. High-contrast condition
+code (CCR) badges show flag values and let the developer toggle flags while
+editing is available. Red dots in the disassembly margin mark breakpoints.
+The active palette supplies the colors for each cue.
 
 ## References
 
 - [General Architecture](../General%20Architecture.md): Machine ownership and the boundary between emulation and host presentation.
 - [Debugger](Debugger.md): Execution and inspection behavior behind the debugger view.
-- [egui Guidelines](../egui%20Guidelines.md): Frontend implementation and interaction guidance.
+- [egui best practices](../../../../.agents/references/egui-best-practices.md) describes frontend implementation and layout ownership.
 - [Host input](../../../../crates/gui/src/host_input.rs): Ordered admission and peripheral delivery.
 - [Host key mapping](../../../../crates/gui/src/host_keys.rs): Physical positions to Amiga codes.
 - [GUI source](../../../../crates/gui/src/gui.rs): Native and browser entry points, view state, and layout modules.

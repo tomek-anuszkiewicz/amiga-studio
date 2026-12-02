@@ -30,7 +30,7 @@ impl EmulatorApp {
             self.synchronize_appearance(ui, AppearanceTarget::Player, |theme, ctx| {
                 theme.apply(ctx)
             });
-            self.update_player_screen(ui, first_pass);
+            self.update_session_manager(ui, first_pass);
             false
         } else if self.host.status.view == crate::ViewMode::Developer {
             self.synchronize_appearance(ui, AppearanceTarget::Studio, studio::apply_theme);
@@ -40,26 +40,6 @@ impl EmulatorApp {
             self.update_game(ui, first_pass)
         };
         self.finish_ui_pass(ctx, first_pass, capture_requested);
-    }
-
-    fn update_player_screen(&mut self, ui: &mut egui::Ui, first_pass: bool) {
-        let ctx = ui.ctx().clone();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.render_start_state_undo(ui, "start-state-undo");
-        crate::layout::file_dialogs::limit_dialog_focus(self, &ctx);
-        if first_pass {
-            self.handle_keyboard_input(&ctx);
-        }
-        self.render_drive_disk_choice(&ctx);
-        self.render_player_screen(ui);
-        self.poll_window_actions(&ctx, first_pass);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.render_save_description(&ctx);
-            self.render_start_state_name(&ctx);
-            self.render_missing_configuration(&ctx);
-        }
-        crate::layout::file_dialogs::render(self, &ctx);
     }
 
     fn read_video(&mut self, ctx: &egui::Context) {
