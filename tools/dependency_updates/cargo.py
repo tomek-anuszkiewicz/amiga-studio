@@ -165,6 +165,49 @@ def linked_packages(declaration, packages):
     )]
 
 
+def check_cargo_config_file(probe, path, *, optional=False, ancestors=()):
+    """Check each file's registry settings and report whether it contributes settings."""
+    try:
+        conf = probe.toml(path)
+    except FileNotFoundError as error:
+        if optional:
+            return False
+        raise ProbeError(f"Cargo configuration file not found: {path}") from error
+    except (OSError, ValueError) as error:
+        reason = error.strerror if isinstance(error, OSError) else str(error)
+        raise ProbeError(f"could not read Cargo configuration {path}: {reason}") from error
+
+    normalized = Path(os.path.normpath(path))
+    if normalized in ancestors:
+        raise ProbeError(f"Cargo configuration include cycle at {normalized}")
+    ancestors = (*ancestors, normalized)
+
+    includes = conf.get("include", [])
+    if not isinstance(includes, list):
+        raise ProbeError(f"invalid Cargo include in {path}: expected an array of paths or tables")
+    has_settings = any(key != "include" for key in conf)
+    for index, entry in enumerate(includes, 1):
+        location = f"Cargo include {index} in {path}"
+        if isinstance(entry, str):
+            entry = {"path": entry}
+        if not isinstance(entry, dict):
+            raise ProbeError(f"invalid {location}: expected a path or table")
+        name = entry.get("path")
+        optional_file = entry.get("optional", False)
+        if not isinstance(name, str):
+            raise ProbeError(f"invalid {location}: path must be a string")
+        if not isinstance(optional_file, bool):
+            raise ProbeError(f"invalid {location}: optional must be a boolean")
+        if Path(name).suffix != ".toml":
+            raise ProbeError(f"invalid {location}: {name!r} must have a .toml extension")
+        if check_cargo_config_file(probe, path.parent / name, optional=optional_file, ancestors=ancestors):
+            has_settings = True
+
+    if conf.get("source") or conf.get("registries") or conf.get("patch") or conf.get("paths"):
+        raise ProbeError(f"Cargo source overrides are configured in {path}. Registry identity cannot be guaranteed")
+    return has_settings
+
+
 def cargo_configuration(probe):
     home = Path(os.environ["CARGO_HOME"]) if "CARGO_HOME" in os.environ else Path.home() / ".cargo"
     if not home.is_absolute():
@@ -175,13 +218,9 @@ def cargo_configuration(probe):
         for filename in ("config", "config.toml"):
             path = folder / filename
             if path.is_file():
-                conf = probe.toml(path)
-                if conf.get("include"):
-                    raise ProbeError("Cargo includes extra configuration files; registry identity cannot be guaranteed")
-                if conf.get("source") or conf.get("registries") or conf.get("patch") or conf.get("paths"):
-                    raise ProbeError("Cargo source overrides are configured; registry identity cannot be guaranteed")
+                has_settings = check_cargo_config_file(probe, path)
                 if folder == home and folder not in workspace_folders:
-                    home_config = bool(conf)
+                    home_config = has_settings
                 break
     if any(key.startswith(("CARGO_SOURCE_", "CARGO_REGISTRIES_", "CARGO_REGISTRY_"))
            and key != "CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE" for key in os.environ):

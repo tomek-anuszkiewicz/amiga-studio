@@ -135,6 +135,17 @@ class UpdateFixtures(unittest.TestCase):
         self.assertEqual(requests, [("/releases", "application/json"), ("/unavailable", "text/plain")])
 
     def test_cargo_reports_only_changes_tied_to_direct_declarations_by_locked_version(self):
+        self.write(".cargo/config.toml", """
+include = [
+    { path = "sccache.local.toml", optional = true },
+    "profiles/build.toml",
+    { path = "missing.toml", optional = true },
+]
+[build]
+jobs = 8
+""")
+        self.write(".cargo/sccache.local.toml", '[build]\nrustc-wrapper = "sccache"\n')
+        self.write(".cargo/profiles/build.toml", 'include = ["../sccache.local.toml"]\n')
         self.write("Cargo.toml", """
 [workspace]
 members = ["crates/*"]
@@ -197,9 +208,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                     "warning: aborting update due to dry run")
 
         area = Area("Cargo")
-        with patch.object(self.probe, "http", side_effect=http) as requests, \
-             patch.object(self.probe, "run", side_effect=resolver), \
-             patch.object(cargo, "cargo_configuration", return_value=False):
+        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True), \
+             patch.object(self.probe, "http", side_effect=http) as requests, \
+             patch.object(self.probe, "run", side_effect=resolver):
             cargo.check_crates(area, self.probe, self.tracked)
         requests.assert_called_once()
         self.assertEqual(lock.read_bytes(), before)
@@ -222,7 +233,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
     def test_cargo_home_publish_age_keeps_direct_release_comparison(self):
         home = self.root / "home"
-        config = self.write("home/config.toml", '[registry]\nglobal-min-publish-age = "7 days"\n')
+        self.write("home/config.toml", 'include = ["publish.toml"]\n')
+        config = self.write("home/publish.toml", '[registry]\nglobal-min-publish-age = "7 days"\n')
         self.write("Cargo.toml", """
 [package]
 name = "top"
@@ -255,6 +267,72 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         self.assertIn("Could not check\n    resolved updates (the isolated cache would omit Cargo home configuration)",
                       rendered(area))
         self.assertEqual(config.read_bytes(), original)
+
+    def test_cargo_home_missing_optional_include_keeps_resolver_available(self):
+        self.write("home/config.toml", 'include = [{ path = "publish.toml", optional = true }]\n')
+        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True):
+            self.assertFalse(cargo.cargo_configuration(self.probe))
+
+    def test_cargo_nested_source_override_blocks_registry_lookup(self):
+        self.write(".cargo/config.toml", 'include = ["profiles/build.toml"]\n')
+        self.write(".cargo/profiles/build.toml", 'include = [{ path = "override.toml", optional = true }]\n')
+        self.write("Cargo.toml", '[package]\nname = "top"\n[dependencies]\nlemma = "1.0"\n')
+        self.write("Cargo.lock", """
+[[package]]
+name = "top"
+version = "0.1.0"
+dependencies = ["lemma"]
+[[package]]
+name = "lemma"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+""")
+        for override in (
+            '[source.crates-io]\nreplace-with = "other"\n[source.other]\nregistry = "https://example.test/"\n',
+            '[registries.other]\nindex = "https://example.test/"\n',
+            '[patch.crates-io]\nlemma = { path = "local" }\n',
+            'paths = ["local"]\n',
+        ):
+            with self.subTest(override=override):
+                path = self.write(".cargo/profiles/override.toml", override)
+                area = Area("Cargo")
+                with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True), \
+                     patch.object(self.probe, "http") as http, patch.object(self.probe, "run") as run:
+                    with self.assertRaisesRegex(ProbeError, "source overrides") as caught:
+                        cargo.check_crates(area, self.probe, self.tracked)
+                self.assertIn(str(path), str(caught.exception))
+                http.assert_not_called()
+                run.assert_not_called()
+
+    def test_cargo_reports_the_file_and_reason_for_invalid_includes(self):
+        bad_config = self.write(".cargo/bad.toml", "[build\n")
+        directory = self.root / ".cargo" / "directory.toml"
+        directory.mkdir()
+        missing = self.root / ".cargo" / "missing.toml"
+        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True):
+            for value, reason, included in (
+                ("false", "expected an array", None),
+                ("[0]", "expected a path or table", None),
+                ('[{ path = "missing.toml", optional = "true" }]', "optional must be a boolean", None),
+                ('[{ optional = true }]', "path must be a string", None),
+                ('[{ path = "missing.txt", optional = true }]', r"missing\.txt.*\.toml", None),
+                ('["missing.toml"]', "not found", missing),
+                ('[{ path = "bad.toml", optional = true }]', "line 1", bad_config),
+                ('[{ path = "directory.toml", optional = true }]', "could not read", directory),
+            ):
+                with self.subTest(value=value):
+                    config = self.write(".cargo/config.toml", f"include = {value}\n")
+                    with self.assertRaisesRegex(ProbeError, reason) as caught:
+                        cargo.cargo_configuration(self.probe)
+                    self.assertIn(str(included or config), str(caught.exception))
+
+    def test_cargo_reports_cycle_through_parent_relative_include(self):
+        config = self.write(".cargo/config.toml", 'include = ["profiles/build.toml"]\n')
+        self.write(".cargo/profiles/build.toml", 'include = ["../config.toml"]\n')
+        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True):
+            with self.assertRaisesRegex(ProbeError, "include cycle") as caught:
+                cargo.cargo_configuration(self.probe)
+        self.assertIn(str(config), str(caught.exception))
 
     def test_failed_crates_index_keeps_each_direct_lock_version(self):
         self.write("Cargo.toml", '[workspace]\nmembers = ["apps/*"]\n')
