@@ -12,6 +12,8 @@ COPY pdf-to-markdown/requirements.txt tools/bootstrap/pdf-to-markdown/requiremen
 RUN python -m pip install --no-cache-dir pip==26.3 \
     && python -m pip install --no-cache-dir -r tools/bootstrap/book-to-markdown/requirements.txt \
         -r tools/bootstrap/pdf-to-markdown/requirements.txt \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
     && python -m playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 COPY book-to-markdown/book_review.py book-to-markdown/container-entrypoint.py tools/bootstrap/book-to-markdown/
