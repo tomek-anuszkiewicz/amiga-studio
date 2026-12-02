@@ -123,8 +123,10 @@ event queues. The ownership rules forbid shared mutable pointers (`Rc<RefCell<..
 
 ### Aspect-per-File Modularity
 Each module keeps related behavior together in one file. In the debugger,
-`assembler.rs` handles parsing. The `breakpoints.rs` module evaluates breakpoints
-and checks for hits. The `temporal.rs` module manages time-travel ring buffers,
+`assembler/operands.rs` parses raw hexadecimal input and assembly operands,
+and `assembler.rs` selects encodings by mnemonic and emits instruction words.
+The `breakpoints.rs` module evaluates breakpoints and checks for hits. The
+`temporal.rs` module manages time-travel ring buffers,
 and `stepping.rs` controls execution. [`crates/debugger/src/`](../crates/debugger/src/)
 
 > [!NOTE]

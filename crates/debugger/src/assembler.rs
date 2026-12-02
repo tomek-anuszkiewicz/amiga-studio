@@ -4,7 +4,15 @@
 //! or raw hexadecimal word sequences (e.g. "4E71", "3200", "33FC 0042 0007 0000")
 //! into machine code words (`Vec<u16>`).
 
-use cpu::micro::encoding::{condition, extended_mode, field, mode, opcode, operand_size};
+mod operands;
+
+use cpu::micro::encoding::{condition, field, opcode, operand_size};
+
+use self::operands::{
+    parse_an, parse_branch_target, parse_dn, parse_ea, parse_ea_sized, parse_imm, parse_size_bits,
+    parse_trap_vector, split_mnemonic_size, split_two_operands, try_parse_hex_words,
+};
+
 const QUICK_MIN: u32 = 1;
 const QUICK_MAX: u32 = 8;
 const EXT_WORD_OPMODE: u16 = 2;
@@ -51,60 +59,6 @@ pub fn assemble_instruction(input: &str, pc: u32) -> Result<Vec<u16>, String> {
     assemble_mnemonic(trimmed, pc)
 }
 
-/// Attempts to parse a string as space- or comma-separated hex words
-fn try_parse_hex_words(input: &str) -> Result<Vec<u16>, ()> {
-    let clean = input.replace('$', "");
-    let tokens: Vec<&str> = clean
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    if tokens.is_empty() {
-        return Err(());
-    }
-
-    let mut words = Vec::new();
-    let mut pending_byte: Option<u8> = None;
-
-    for token in tokens {
-        if token.len() == 4 {
-            if let Ok(w) = u16::from_str_radix(token, 16) {
-                words.push(w);
-                continue;
-            } else {
-                return Err(());
-            }
-        } else if token.len() == 2 {
-            if let Ok(b) = u8::from_str_radix(token, 16) {
-                if let Some(prev) = pending_byte.take() {
-                    words.push(((prev as u16) << condition::BIT_SHIFT) | (b as u16));
-                } else {
-                    pending_byte = Some(b);
-                }
-                continue;
-            } else {
-                return Err(());
-            }
-        } else if token.len() == 8 {
-            if let Ok(val) = u32::from_str_radix(token, 16) {
-                words.push((val >> 16) as u16);
-                words.push(val as u16);
-                continue;
-            } else {
-                return Err(());
-            }
-        } else {
-            return Err(());
-        }
-    }
-
-    if pending_byte.is_some() {
-        return Err(()); // Odd byte count cannot form complete 16-bit words
-    }
-
-    Ok(words)
-}
-
 /// Mini-assembler for standard M68000 mnemonics
 fn assemble_mnemonic(input: &str, pc: u32) -> Result<Vec<u16>, String> {
     let (mnem_part, op_part) = match input.split_once(|c: char| c.is_whitespace()) {
@@ -112,11 +66,7 @@ fn assemble_mnemonic(input: &str, pc: u32) -> Result<Vec<u16>, String> {
         None => (input.trim().to_ascii_uppercase(), ""),
     };
 
-    // Split mnemonic into base and size (e.g. "MOVE.W" -> ("MOVE", Some("W")))
-    let (base_mnem, size_opt) = match mnem_part.split_once('.') {
-        Some((b, s)) => (b, Some(s)),
-        None => (mnem_part.as_str(), None),
-    };
+    let (base_mnem, size_opt) = split_mnemonic_size(&mnem_part);
 
     // A. Inherent opcodes (no operands)
     match base_mnem {
@@ -132,10 +82,7 @@ fn assemble_mnemonic(input: &str, pc: u32) -> Result<Vec<u16>, String> {
 
     // B. TRAP #vector (0..15)
     if base_mnem == "TRAP" {
-        let clean = op_part.trim().trim_start_matches('#');
-        let vec_num = clean
-            .parse::<u16>()
-            .map_err(|_| format!("Invalid TRAP vector: '{}'", op_part))?;
+        let vec_num = parse_trap_vector(op_part)?;
         if vec_num > field::MASK_TRAP_NUMBER {
             return Err("TRAP vector must be between 0 and 15".to_string());
         }
@@ -417,9 +364,7 @@ fn assemble_mnemonic(input: &str, pc: u32) -> Result<Vec<u16>, String> {
         };
         let (dn_str, target_str) = split_two_operands(op_part)?;
         let dn = parse_dn(dn_str)?;
-        let target_clean = target_str.trim().trim_start_matches('$');
-        let target = u32::from_str_radix(target_clean, 16)
-            .map_err(|_| format!("Invalid branch target address: '{}'", target_str))?;
+        let target = parse_branch_target(target_str)?;
         let pc_base = pc.wrapping_add(2);
         let disp = (target as i32) - (pc_base as i32);
         let d16 = disp as i16 as u16;
@@ -487,9 +432,7 @@ fn parse_bcc_cond(mnem: &str) -> Option<u8> {
 }
 
 fn assemble_branch(cond: u8, op_part: &str, pc: u32) -> Result<Vec<u16>, String> {
-    let clean = op_part.trim().trim_start_matches('$');
-    let target = u32::from_str_radix(clean, 16)
-        .map_err(|_| format!("Invalid branch target address: '{}'", op_part))?;
+    let target = parse_branch_target(op_part)?;
 
     if target & 1 != 0 {
         return Err(format!(
@@ -597,171 +540,4 @@ fn assemble_alu(
         "{} requires at least one data register operand (e.g. 'D0, D1' or '#$10, D0')",
         base_mnem
     ))
-}
-
-fn parse_size_bits(size_opt: Option<&str>) -> Result<u16, String> {
-    match size_opt {
-        Some("B") => Ok(operand_size::BYTE as u16),
-        Some("W") | None => Ok(operand_size::WORD as u16),
-        Some("L") => Ok(operand_size::LONG as u16),
-        _ => Err("Invalid size specifier: expected .B, .W, or .L".to_string()),
-    }
-}
-
-fn split_two_operands(ops: &str) -> Result<(&str, &str), String> {
-    match ops.split_once(',') {
-        Some((a, b)) => Ok((a.trim(), b.trim())),
-        None => Err(format!(
-            "Expected 2 comma-separated operands, found: '{}'",
-            ops
-        )),
-    }
-}
-
-fn parse_dn(s: &str) -> Result<u8, String> {
-    let clean = s.trim().to_ascii_uppercase();
-    if clean.starts_with('D') && clean.len() == 2 {
-        let digit = clean.chars().nth(1).unwrap_or(' ');
-        if let Some(d) = digit.to_digit(cpu::state::REGISTER_COUNT as u32) {
-            return Ok(d as u8);
-        }
-    }
-    Err(format!("Expected data register D0-D7, found: '{}'", s))
-}
-
-fn parse_an(s: &str) -> Result<u8, String> {
-    let clean = s.trim().to_ascii_uppercase();
-    if clean == "SP" {
-        return Ok(cpu::state::REGISTER_STACK_POINTER as u8);
-    }
-    if clean.starts_with('A') && clean.len() == 2 {
-        let digit = clean.chars().nth(1).unwrap_or(' ');
-        if let Some(d) = digit.to_digit(cpu::state::REGISTER_COUNT as u32) {
-            return Ok(d as u8);
-        }
-    }
-    Err(format!("Expected address register A0-A7, found: '{}'", s))
-}
-
-fn parse_imm(s: &str) -> Result<u32, String> {
-    let clean = s.trim().trim_start_matches('#');
-    let (is_neg, rest) = if let Some(stripped) = clean.strip_prefix('-') {
-        (true, stripped)
-    } else {
-        (false, clean)
-    };
-
-    let val = if let Some(hex_str) = rest
-        .strip_prefix('$')
-        .or_else(|| rest.strip_prefix("0x"))
-        .or_else(|| rest.strip_prefix("0X"))
-    {
-        u32::from_str_radix(hex_str, 16)
-            .map_err(|_| format!("Invalid immediate hex value: '{}'", s))?
-    } else if let Ok(dec) = rest.parse::<u32>() {
-        dec
-    } else {
-        u32::from_str_radix(rest, 16).map_err(|_| format!("Invalid immediate value: '{}'", s))?
-    };
-
-    if is_neg {
-        Ok((-(val as i32)) as u32)
-    } else {
-        Ok(val)
-    }
-}
-
-fn parse_ea(s: &str) -> Result<(u8, u8, Vec<u16>), String> {
-    parse_ea_sized(s, true, false)
-}
-
-fn parse_ea_sized(s: &str, is_word: bool, is_long: bool) -> Result<(u8, u8, Vec<u16>), String> {
-    let clean = s.trim().to_ascii_uppercase();
-
-    // 1. Data Register Direct: Dn
-    if let Ok(reg) = parse_dn(&clean) {
-        return Ok((mode::DATA_REGISTER, reg, Vec::new()));
-    }
-
-    // 2. Address Register Direct: An
-    if let Ok(reg) = parse_an(&clean) {
-        return Ok((mode::ADDRESS_REGISTER, reg, Vec::new()));
-    }
-
-    // 3. Address Register Indirect Postincrement: (An)+
-    if clean.ends_with(")+") && clean.starts_with('(') {
-        let inner = &clean[1..clean.len() - 2];
-        let reg = parse_an(inner)?;
-        return Ok((mode::POSTINCREMENT, reg, Vec::new()));
-    }
-
-    // 4. Address Register Indirect Predecrement: -(An)
-    if clean.starts_with("-(") && clean.ends_with(')') {
-        let inner = &clean[2..clean.len() - 1];
-        let reg = parse_an(inner)?;
-        return Ok((mode::PREDECREMENT, reg, Vec::new()));
-    }
-
-    // 5. Address Register Indirect: (An)
-    if clean.starts_with('(') && clean.ends_with(')') {
-        let inner = &clean[1..clean.len() - 1];
-        if let Ok(reg) = parse_an(inner) {
-            return Ok((mode::INDIRECT, reg, Vec::new()));
-        }
-    }
-
-    // 6. Immediate Data: #$val or #val
-    if clean.starts_with('#') {
-        let val = parse_imm(&clean)?;
-        if is_long {
-            return Ok((
-                mode::EXTENDED,
-                extended_mode::IMMEDIATE,
-                vec![(val >> 16) as u16, val as u16],
-            ));
-        } else if is_word {
-            return Ok((mode::EXTENDED, extended_mode::IMMEDIATE, vec![val as u16]));
-        } else {
-            // Byte immediate occupies full 16-bit extension word (low byte)
-            return Ok((
-                mode::EXTENDED,
-                extended_mode::IMMEDIATE,
-                vec![val as u8 as u16],
-            ));
-        }
-    }
-
-    // 7. Absolute Long or Word: $123456, ($123456).L, ($1234).W
-    let is_explicit_long = clean.ends_with(".L");
-    let is_explicit_word = clean.ends_with(".W");
-    let mut inner = clean.as_str();
-    if is_explicit_long {
-        inner = &inner[..inner.len() - 2];
-    } else if is_explicit_word {
-        inner = &inner[..inner.len() - 2];
-    }
-    let inner = inner.trim();
-    let inner = if inner.starts_with('(') && inner.ends_with(')') {
-        inner[1..inner.len() - 1].trim()
-    } else {
-        inner
-    };
-    let hex_clean = inner.trim_start_matches('$');
-    if let Ok(addr) = u32::from_str_radix(hex_clean, 16) {
-        if addr > 0xFFFF || is_explicit_long || is_long {
-            return Ok((
-                mode::EXTENDED,
-                extended_mode::ABSOLUTE_LONG,
-                vec![(addr >> 16) as u16, addr as u16],
-            ));
-        } else {
-            return Ok((
-                mode::EXTENDED,
-                extended_mode::ABSOLUTE_WORD,
-                vec![addr as u16],
-            ));
-        }
-    }
-
-    Err(format!("Unrecognized effective address operand: '{}'", s))
 }

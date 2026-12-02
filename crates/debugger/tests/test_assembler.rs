@@ -32,6 +32,9 @@ fn test_assemble_raw_hex_strings() {
         vec![0x0007, 0x0000]
     );
 
+    // A word that also spells a mnemonic is parsed as raw hex first.
+    assert_eq!(assemble_instruction("DBCC", 0x1000).unwrap(), vec![0xDBCC]);
+
     // 4. Invalid hex formats
     assert!(assemble_instruction("", 0x1000).is_err());
     assert!(assemble_instruction("   ", 0x1000).is_err());
@@ -176,12 +179,27 @@ fn test_assemble_branches() {
     );
 
     // 16-bit word branch displacement (> 126 bytes)
-    let words = assemble_instruction("BRA $1200", 0x1000).unwrap();
-    assert_eq!(words[0], 0x6000);
-    assert_eq!(words[1], 0x01FE);
+    assert_eq!(
+        assemble_instruction("BRA $1200", 0x1000).unwrap(),
+        vec![0x6000, 0x01FE]
+    );
 
     // Target must be 16-bit aligned (even address)
-    assert!(assemble_instruction("BRA $1001", 0x1000).is_err());
+    assert_eq!(
+        assemble_instruction("BRA $1001", 0x1000).unwrap_err(),
+        "Branch target address must be 16-bit aligned (even): $001001"
+    );
+}
+
+#[test]
+fn test_assemble_rejects_malformed_branch_targets() {
+    for instruction in ["BRA $10G0", "DBRA D3, $10G0"] {
+        assert_eq!(
+            assemble_instruction(instruction, 0x1000).unwrap_err(),
+            "Invalid branch target address: '$10G0'",
+            "{instruction}"
+        );
+    }
 }
 
 #[test]
@@ -206,6 +224,10 @@ fn test_assemble_move_and_alu() {
         assemble_instruction("MOVE.L D2, (A0)", 0x1000).unwrap(),
         vec![0x2082]
     );
+    assert_eq!(
+        assemble_instruction("MOVE.L #$12345678, ($9ABCDE).L", 0x1000).unwrap(),
+        vec![0x23FC, 0x1234, 0x5678, 0x009A, 0xBCDE]
+    );
 
     assert_eq!(
         assemble_instruction("ADD.W D0, D1", 0x1000).unwrap(),
@@ -223,6 +245,23 @@ fn test_assemble_move_and_alu() {
         assemble_instruction("OR.W D1, D5", 0x1000).unwrap(),
         vec![0x8A41]
     );
+}
+
+#[test]
+fn test_assemble_move_encodes_sized_effective_addresses() {
+    let cases: &[(&str, &[u16])] = &[
+        ("MOVE.B #-1, (SP)", &[0x1EBC, 0x00FF]),
+        ("MOVE.W #$ABCD, ($1234).W", &[0x31FC, 0xABCD, 0x1234]),
+        ("MOVE.W A2, D0", &[0x300A]),
+    ];
+
+    for &(instruction, expected) in cases {
+        assert_eq!(
+            assemble_instruction(instruction, 0x1000).as_deref(),
+            Ok(expected),
+            "{instruction}"
+        );
+    }
 }
 
 #[test]
@@ -365,7 +404,34 @@ fn test_roundtrip_assemble_and_disassemble() {
 }
 
 #[test]
+fn test_assemble_reports_operand_and_size_errors() {
+    let cases = [
+        (
+            "MOVE.W D0 D1",
+            "Expected 2 comma-separated operands, found: 'D0 D1'",
+        ),
+        ("CLR.Q D0", "Invalid size specifier: expected .B, .W, or .L"),
+        ("MOVE.W #$XZ, D0", "Invalid immediate hex value: '#$XZ'"),
+        (
+            "MOVE.W D0, (Q8)",
+            "Unrecognized effective address operand: '(Q8)'",
+        ),
+    ];
+
+    for (instruction, expected) in cases {
+        assert_eq!(
+            assemble_instruction(instruction, 0x1000).unwrap_err(),
+            expected,
+            "{instruction}"
+        );
+    }
+}
+
+#[test]
 fn test_assemble_invalid_mnemonic_returns_err() {
-    assert!(assemble_instruction("INVALID.W D0, D1", 0x1000).is_err());
+    assert_eq!(
+        assemble_instruction("invalid.w D0, D1", 0x1000).unwrap_err(),
+        "Unsupported mnemonic 'INVALID.W'. Try entering hex opcode words (e.g. '4E71')."
+    );
     assert!(assemble_instruction("UNKNOWN (A0)", 0x1000).is_err());
 }
