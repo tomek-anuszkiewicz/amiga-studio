@@ -54,7 +54,7 @@ const KICKSTART_ROM_LAST: u32 = 0xFFFFFF;
 pub const MASK_ROW_ADDRESS: u32 = physical_memory::MASK_PHYSICAL_ADDRESS & !MASK_ROW_BYTE;
 
 #[derive(Debug, Default)]
-pub(crate) struct MemoryPresentation {
+pub struct MemoryPresentation {
     address: String,
     scrollbar_tooltip: String,
     rows: Vec<MemoryRow>,
@@ -152,7 +152,7 @@ impl MemoryPresentation {
     }
 }
 
-pub(crate) fn render_memory_hex(
+pub(in crate::layout::studio) fn render_memory_hex(
     ui: &mut Ui,
     data: &mut MemoryPresentation,
     refresh: bool,

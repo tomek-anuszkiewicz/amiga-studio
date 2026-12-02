@@ -41,7 +41,7 @@ struct OpenGuide {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Help {
+pub struct Help {
     open: Option<OpenGuide>,
 }
 

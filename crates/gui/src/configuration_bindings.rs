@@ -34,7 +34,7 @@ pub struct BindingRecording {
     pub(crate) error: Option<String>,
 }
 
-pub(crate) enum RecordedInput {
+pub enum RecordedInput {
     Keyboard(String),
     Controller(usize),
 }

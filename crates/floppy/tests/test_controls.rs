@@ -122,7 +122,9 @@ fn drive_sense_publishes_only_the_final_combined_levels() {
 #[test]
 fn releasing_step_acknowledges_change_then_track_zero_follows_head_arrival() {
     let mut floppy = ScheduledFloppy::default();
-    floppy.drive_mut(0).insert_disk(nominal_disk());
+    floppy
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     control(&mut floppy, 0xf5); // Select DF0 and establish inward direction.
     advance(&mut floppy, 10);
     control(&mut floppy, 0xf4);
@@ -152,7 +154,9 @@ fn stationary_outputs_follow_media_ownership_and_empty_seek_finishes_after_desel
     floppy.step_cck();
     assert!(!floppy.pins.read_data_high && !floppy.pins.index_high);
 
-    floppy.drive_mut(0).insert_disk(nominal_disk());
+    floppy
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
     pulse(&mut floppy, 0xf7); // Outward against the cylinder-zero stop.
@@ -196,7 +200,9 @@ fn stationary_external_media_claims_and_releases_outputs_on_unchanged_controls()
     assert!(!floppy.pins.read_data_high && !floppy.pins.index_high);
 
     floppy.drive_mut(3).connected = true;
-    floppy.drive_mut(3).insert_disk(nominal_disk());
+    floppy
+        .drive_mut(3)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     floppy.step_cck();
     assert!(floppy.pins.read_data_high && floppy.pins.index_high);
 
@@ -228,10 +234,14 @@ fn insertion_with_latched_motor_starts_from_rest_like_a_cold_mounted_disk() {
             assert_eq!(empty.sample_ciaa_port_a_inputs() & 0x20, 0x20);
             assert!(empty.pins.index_high && empty.pins.read_data_high);
         }
-        empty.drive_mut(0).insert_disk(nominal_disk());
+        empty
+            .drive_mut(0)
+            .insert_disk(nominal_disk().expect("assemble nominal test disk"));
         assert!(!empty.drive(0).is_ready());
 
-        mounted.drive_mut(0).insert_disk(nominal_disk());
+        mounted
+            .drive_mut(0)
+            .insert_disk(nominal_disk().expect("assemble nominal test disk"));
         control(&mut mounted, 0xf7); // Select the mounted disk with MOTOR off.
         for _ in 0..spin_up {
             mounted.step_cck();
@@ -264,7 +274,9 @@ fn insertion_with_latched_motor_starts_from_rest_like_a_cold_mounted_disk() {
 fn cold_ready_reselection_and_restart_use_the_same_moving_spindle() {
     for standard in [config::VideoStandard::Pal, config::VideoStandard::Ntsc] {
         let mut drive = ScheduledFloppy::new(standard);
-        drive.drive_mut(0).insert_disk(nominal_disk());
+        drive
+            .drive_mut(0)
+            .insert_disk(nominal_disk().expect("assemble nominal test disk"));
         control(&mut drive, 0x7f);
         control(&mut drive, 0x77);
         let start = standard.color_clock_hz().div_ceil(2);
@@ -308,7 +320,9 @@ fn cold_ready_reselection_and_restart_use_the_same_moving_spindle() {
         assert!(drive.pins.read_data_high && drive.pins.index_high);
         pulse(&mut drive, 0x77); // Empty at track zero.
         assert!(drive.drive(0).is_disk_changed());
-        drive.drive_mut(0).insert_disk(nominal_disk());
+        drive
+            .drive_mut(0)
+            .insert_disk(nominal_disk().expect("assemble nominal test disk"));
         assert!(drive.drive(0).is_ready());
         control(&mut drive, 0x76); // Outward against the track-zero stop.
         advance(&mut drive, 10);

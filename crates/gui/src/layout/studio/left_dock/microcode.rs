@@ -6,7 +6,7 @@ use cpu::CpuState;
 use egui::{Color32, RichText, Ui};
 
 #[derive(Debug, Default)]
-pub(crate) struct MicrocodePresentation {
+pub struct MicrocodePresentation {
     ir: String,
     step: String,
     fraction: f32,
@@ -55,7 +55,7 @@ impl MicrocodePresentation {
     }
 }
 
-pub(crate) fn render_microcode(ui: &mut Ui, data: &MicrocodePresentation) {
+pub(in crate::layout::studio) fn render_microcode(ui: &mut Ui, data: &MicrocodePresentation) {
     ui.group(|ui| {
         ui.set_width(ui.available_width());
 

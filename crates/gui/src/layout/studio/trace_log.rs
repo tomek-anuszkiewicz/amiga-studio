@@ -6,13 +6,13 @@ use crate::app::EmulatorApp;
 use egui::{Color32, RichText, Ui};
 
 #[derive(Debug, Default)]
-pub(crate) struct TracePresentation {
+pub struct TracePresentation {
     count: usize,
     label: String,
     rows: Vec<(usize, String, bool)>,
 }
 
-pub(crate) fn render_trace_log(
+pub(super) fn render_trace_log(
     app: &mut EmulatorApp,
     inspection: &mut crate::inspection::Inspection,
     ui: &mut Ui,

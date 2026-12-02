@@ -58,7 +58,9 @@ fn connected_empty_external_drives_identify_and_disconnected_drives_release_read
         .is_ok());
     for (drive, inserted) in [(1, false), (2, true), (3, false)] {
         if controller.drive(drive).connected {
-            controller.drive_mut(drive).insert_disk(nominal_disk());
+            controller
+                .drive_mut(drive)
+                .insert_disk(nominal_disk().expect("assemble nominal test disk"));
         }
         let select = 1 << (drive + 3);
         // Technical Reference Manual: establish motor, select, deselect;

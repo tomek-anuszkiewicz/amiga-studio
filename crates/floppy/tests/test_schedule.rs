@@ -92,7 +92,7 @@ fn scheduled_drives_match_individual_ticks_across_motor_changes_and_reselection(
         for index in 0..2 {
             scheduled
                 .drive_mut(index)
-                .insert_disk(disk_with_tracks([track.clone()]));
+                .insert_disk(disk_with_tracks([track.clone()]).expect("assemble test disk"));
         }
         run(&mut scheduled, 0x67, 3_911);
         run(&mut scheduled, 0x7f, video.color_clock_hz() / 3);
@@ -108,7 +108,9 @@ fn scheduled_drives_match_individual_ticks_across_motor_changes_and_reselection(
         // while the deselected external drive finishes coasting to rest.
         resumed.drive_mut(0).eject_disk();
         run(&mut resumed, 0x77, video.color_clock_hz() / 6);
-        resumed.drive_mut(0).insert_disk(disk_with_tracks([track]));
+        resumed
+            .drive_mut(0)
+            .insert_disk(disk_with_tracks([track]).expect("assemble test disk"));
         run(&mut resumed, 0x77, 2_019);
         run(&mut resumed, 0xff, 1);
         run(&mut resumed, 0xe7, 1);

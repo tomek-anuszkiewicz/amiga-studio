@@ -3,12 +3,12 @@
 mod address_scrollbar;
 mod appearance;
 mod dialogs;
-pub(crate) mod left_dock;
-pub(crate) mod right_dock;
+pub mod left_dock;
+pub mod right_dock;
 mod screen;
 mod toolbar;
-pub(crate) mod trace_log;
-pub(crate) mod workspace;
+pub mod trace_log;
+pub mod workspace;
 
 pub use appearance::{apply as apply_theme, tokens};
 pub use screen::StudioTexture;

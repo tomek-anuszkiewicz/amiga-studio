@@ -30,24 +30,20 @@ pub fn spin_to_index(controller: &mut ScheduledFloppy, standard: config::VideoSt
     assert!(found_index, "no INDEX crossing at full speed");
 }
 
-pub fn nominal_disk() -> FloppyDisk {
-    let tracks = [0, 1].map(|side| {
-        let bytes = if side == 0 {
-            include_bytes!("../fixtures/zero_sector_surface_0.bin")
-        } else {
-            include_bytes!("../fixtures/zero_sector_surface_1.bin")
-        };
-        Track::from_nominal_cells(bytes).unwrap()
-    });
+pub fn nominal_disk() -> Result<FloppyDisk, String> {
+    let tracks = [
+        Track::from_nominal_cells(include_bytes!("../fixtures/zero_sector_surface_0.bin"))?,
+        Track::from_nominal_cells(include_bytes!("../fixtures/zero_sector_surface_1.bin"))?,
+    ];
     let tracks = (0..160)
         .map(|surface| tracks[surface % 2].clone())
         .collect();
-    FloppyDisk::from_tracks(tracks).unwrap()
+    FloppyDisk::from_tracks(tracks)
 }
 
-pub fn disk_with_tracks(tracks: impl IntoIterator<Item = Track>) -> FloppyDisk {
+pub fn disk_with_tracks(tracks: impl IntoIterator<Item = Track>) -> Result<FloppyDisk, String> {
     let mut tracks: Vec<_> = tracks.into_iter().collect();
-    let silent = Track::from_nominal_cells(&[0; 12_500]).unwrap();
+    let silent = Track::from_nominal_cells(&[0; 12_500])?;
     tracks.resize(160, silent);
-    FloppyDisk::from_tracks(tracks).unwrap()
+    FloppyDisk::from_tracks(tracks)
 }

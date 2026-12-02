@@ -12,7 +12,7 @@ const PAL_CCK_PER_SECOND: f64 = 3_546_895.0;
 const MILLISECONDS_PER_SECOND: f64 = 1000.0;
 
 #[derive(Debug, Default)]
-pub(crate) struct TemporalPresentation {
+pub struct TemporalPresentation {
     recording: bool,
     count: usize,
     cursor: Option<usize>,
@@ -57,7 +57,7 @@ impl TemporalPresentation {
     }
 }
 
-pub(crate) fn render_temporal_bar(
+pub(in crate::layout::studio) fn render_temporal_bar(
     app: &mut EmulatorApp,
     inspection: &mut crate::inspection::Inspection,
     ui: &mut egui::Ui,

@@ -6,7 +6,7 @@ use crate::theme::ColorTokens;
 use egui::{Grid, RichText, Ui};
 
 #[derive(Debug, Default)]
-pub(crate) struct EnginePresentation {
+pub struct EnginePresentation {
     chip_ram_blocked: bool,
     cck: String,
     instructions: String,
@@ -28,7 +28,11 @@ impl EnginePresentation {
     }
 }
 
-pub(crate) fn render_engine_status(ui: &mut Ui, tokens: &ColorTokens, data: &EnginePresentation) {
+pub(in crate::layout::studio) fn render_engine_status(
+    ui: &mut Ui,
+    tokens: &ColorTokens,
+    data: &EnginePresentation,
+) {
     ui.group(|ui| {
         ui.set_width(ui.available_width());
         egui::CollapsingHeader::new(RichText::new("Emulation Engine Status").strong())

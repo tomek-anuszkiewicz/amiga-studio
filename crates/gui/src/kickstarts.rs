@@ -9,7 +9,7 @@ mod catalog;
 pub mod native;
 
 #[derive(Debug)]
-pub(crate) struct OfficialRelease {
+pub struct OfficialRelease {
     name: &'static str,
     pub(crate) part: &'static str,
     size: usize,

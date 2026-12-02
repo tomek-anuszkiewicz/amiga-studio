@@ -7,7 +7,9 @@ use floppy as drive;
 #[test]
 fn electronic_reset_retains_mounted_media_and_head_position() {
     let mut controller = ScheduledFloppy::new(config::VideoStandard::Pal);
-    controller.drive_mut(0).insert_disk(nominal_disk());
+    controller
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     controller.drive_mut(0).cylinder = 17;
     controller.drive_mut(0).write_protected = true;
     controller.reset();
@@ -22,7 +24,9 @@ fn exchanging_prepared_disks_moves_write_protection_without_moving_the_head() {
     controller
         .set_connections([true, true, false, false])
         .unwrap();
-    controller.drive_mut(0).insert_disk(nominal_disk());
+    controller
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     controller.drive_mut(0).write_protected = true;
     controller.drive_mut(0).cylinder = 17;
     controller.drive_mut(1).cylinder = 4;
@@ -39,7 +43,9 @@ fn exchanging_prepared_disks_moves_write_protection_without_moving_the_head() {
 #[test]
 fn deselection_and_side_changes_keep_spindle_phase_and_eject_releases_output() {
     let mut reference = ScheduledFloppy::new(config::VideoStandard::Pal);
-    reference.drive_mut(0).insert_disk(nominal_disk());
+    reference
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     spin_to_index(&mut reference, config::VideoStandard::Pal);
     for _ in 0..137 {
         reference.step_cck();
@@ -79,7 +85,9 @@ fn deselection_and_side_changes_keep_spindle_phase_and_eject_releases_output() {
         switched.step_cck();
         reference.step_cck();
     }
-    switched.drive_mut(0).insert_disk(nominal_disk());
+    switched
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     assert!(switched.drive(0).is_ready());
     assert!(
         switched.drive(0) == reference.drive(0),
@@ -90,10 +98,14 @@ fn deselection_and_side_changes_keep_spindle_phase_and_eject_releases_output() {
 #[test]
 fn a_write_pulse_before_angular_advance_is_preserved() {
     let mut drive = ScheduledFloppy::default();
-    drive.drive_mut(0).insert_disk(nominal_disk());
+    drive
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     assert!(drive.recording_storage().is_none());
     drive.set_connections([true, true, false, false]).unwrap();
-    drive.drive_mut(1).insert_disk(nominal_disk());
+    drive
+        .drive_mut(1)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     drive.drive_mut(1).write_protected = true;
     let original = drive.tracks(0).as_ref().unwrap()[0].clone();
     capture(&mut drive, |inputs| inputs.control = 0x7f);
@@ -134,7 +146,9 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
     let mut original = ScheduledFloppy::new(standard);
     assert!(original.set_connections([true, true, false, false]).is_ok());
     for index in 0..2 {
-        original.drive_mut(index).insert_disk(nominal_disk());
+        original
+            .drive_mut(index)
+            .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     }
     spin_to_index(&mut original, standard);
     for _ in 0..lap - 31 {
@@ -176,7 +190,9 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
             assert!(!writable.pins.index_high);
         }
     }
-    empty.drive_mut(0).insert_disk(nominal_disk());
+    empty
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     assert_eq!(empty.drive(0), original.drive(0));
     for (tick, baseline) in expected.into_iter().enumerate() {
         let tick = tick as u32;
@@ -210,7 +226,9 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
 fn each_step_travels_for_three_ms_and_the_last_head_settles_for_fifteen_ms() {
     let standard = config::VideoStandard::Pal;
     let mut start = ScheduledFloppy::new(standard);
-    start.drive_mut(0).insert_disk(nominal_disk());
+    start
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     spin_to_index(&mut start, standard);
     capture(&mut start, |inputs| inputs.control = 0x75); // Set inward direction separately.
     for _ in 0..10 {
@@ -260,7 +278,9 @@ fn each_step_travels_for_three_ms_and_the_last_head_settles_for_fifteen_ms() {
 fn index_and_fractional_spindle_phase_continue_through_a_seek() {
     let standard = config::VideoStandard::Pal;
     let mut reference = ScheduledFloppy::new(standard);
-    reference.drive_mut(0).insert_disk(nominal_disk());
+    reference
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     spin_to_index(&mut reference, standard);
     capture(&mut reference, |inputs| inputs.control = 0x75); // Inward direction, STEP released.
     let ticks_to_index = 5_000;
@@ -301,7 +321,9 @@ fn index_and_fractional_spindle_phase_continue_through_a_seek() {
 fn side_and_write_recovery_delay_only_the_read_signal() {
     let standard = config::VideoStandard::Pal;
     let mut drive = ScheduledFloppy::new(standard);
-    drive.drive_mut(0).insert_disk(nominal_disk());
+    drive
+        .drive_mut(0)
+        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
     spin_to_index(&mut drive, standard);
     capture(&mut drive, |inputs| inputs.control = 0x73);
     for _ in 1..355 {

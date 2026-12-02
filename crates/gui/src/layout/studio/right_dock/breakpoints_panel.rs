@@ -48,7 +48,7 @@ impl Default for BreakpointFormState {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct BreakpointsPresentation {
+pub struct BreakpointsPresentation {
     pc_count: String,
     watch_count: String,
     program_counters: Vec<(bool, String, Option<String>)>,
@@ -86,7 +86,7 @@ impl BreakpointsPresentation {
     }
 }
 
-pub(crate) fn render_breakpoints_panel(
+pub(in crate::layout::studio) fn render_breakpoints_panel(
     bpm: &mut debugger::BreakpointManager,
     data: &mut BreakpointsPresentation,
     refresh: bool,

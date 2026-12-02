@@ -27,7 +27,7 @@ pub struct DisasmEditState {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct DisassemblyPresentation {
+pub struct DisassemblyPresentation {
     current_pc: u32,
     default_start: u32,
     rows: Vec<InstructionRow>,
@@ -46,7 +46,7 @@ struct InstructionRow {
     history_tooltip: String,
 }
 
-pub(crate) fn render_disassembly(
+pub(in crate::layout::studio) fn render_disassembly(
     ui: &mut Ui,
     data: &mut DisassemblyPresentation,
     refresh: bool,

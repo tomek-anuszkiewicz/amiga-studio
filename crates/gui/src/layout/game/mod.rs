@@ -3,7 +3,7 @@
 mod appearance;
 mod controls;
 mod dialogs;
-pub(crate) mod drive_activity;
+pub mod drive_activity;
 mod screen;
 mod toolbar;
 

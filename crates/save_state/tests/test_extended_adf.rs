@@ -15,11 +15,14 @@ use save_state::{launch::mount_with_name, MediaSources};
 
 type Entry = (u8, u32, Vec<u8>);
 
-fn take_changes(controller: &mut ScheduledFloppy, source: &[u8]) -> Vec<FloppyRecording> {
-    let format = DiskImageFormat::from_bytes(source).unwrap();
-    controller
+fn take_changes(
+    controller: &mut ScheduledFloppy,
+    source: &[u8],
+) -> Result<Vec<FloppyRecording>, String> {
+    let format = DiskImageFormat::from_bytes(source)?;
+    Ok(controller
         .take_floppy_recordings()
-        .map(|gate| format.interpret(gate))
+        .map(|gate| format.interpret(gate)))
 }
 
 fn image(entries: &[Entry]) -> Vec<u8> {
@@ -111,7 +114,7 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
             (closed.gate_capacity, closed.sample_capacity),
             (startup.gate_capacity, startup.sample_capacity)
         );
-        let recordings = take_changes(&mut drive, &current);
+        let recordings = take_changes(&mut drive, &current).expect("identify recording source");
         assert_eq!(recordings.len(), 1);
         set_bit(&mut expected, 7, true);
         recordings[0].apply_to(&mut current).unwrap();
@@ -130,7 +133,7 @@ fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
         }
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
-        let recordings = take_changes(&mut drive, &current);
+        let recordings = take_changes(&mut drive, &current).expect("identify recording source");
         assert_eq!(recordings.len(), 1);
         recordings[0].apply_to(&mut current).unwrap();
         assert_eq!(current, image(&[(1, COUNT, vec![0; 20_000])]));
@@ -184,7 +187,7 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
         // The latest sampled values now erase the old pulses. Taking closed
         // gates on a copy must both recover those pulses and leave the erasures open.
         let mut in_progress = drives.clone();
-        let earlier = take_changes(&mut in_progress, &original);
+        let earlier = take_changes(&mut in_progress, &original).expect("identify recording source");
         assert_eq!(earlier.len(), 4);
         let mut restored = empty.clone();
         set_bit(&mut restored.2, COUNT as usize - 1, true);
@@ -196,7 +199,8 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
             assert_eq!(file, first);
         }
         in_progress.finish_floppy_recordings();
-        let erasures = take_changes(&mut in_progress, &original);
+        let erasures =
+            take_changes(&mut in_progress, &original).expect("identify recording source");
         assert_eq!(erasures.len(), 4);
         for (drive, record) in erasures.iter().enumerate() {
             assert_eq!(record.drive, drive);
@@ -226,7 +230,7 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
         drives
             .drive_mut(1)
             .insert_disk(prepare_adf(&image(&[(1, 16, vec![0xa4, 0x55])])).unwrap());
-        let recordings = take_changes(&mut drives, &original);
+        let recordings = take_changes(&mut drives, &original).expect("identify recording source");
         assert_eq!(recordings.len(), 12);
         let mut changed = empty.clone();
         set_bit(&mut changed.2, COUNT as usize - 1, true);
@@ -373,7 +377,7 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         }
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
-        let recordings = take_changes(&mut drive, &current);
+        let recordings = take_changes(&mut drive, &current).expect("identify recording source");
         assert_eq!(recordings.len(), 1);
         assert!(drive.take_floppy_recordings().is_empty());
         assert!(recordings[0].raw.is_some());
@@ -429,7 +433,7 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     drive.step_cck(); // angle 6, original bit zero still has its pulse at angle 8
     capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
-    let recordings = take_changes(&mut drive, &current);
+    let recordings = take_changes(&mut drive, &current).expect("identify recording source");
     assert_eq!(recordings.len(), 1);
     let mut preserved = current.clone();
     for _ in 0..2 {
@@ -475,7 +479,7 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     }
     capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
-    let changes = take_changes(&mut drive, &original);
+    let changes = take_changes(&mut drive, &original).expect("identify recording source");
     assert_eq!(changes.len(), 1);
     // Descriptor 165 is beyond the drive's two heads. It still participates
     // in validating the whole replacement and the whole publication target.
@@ -525,14 +529,15 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     }
 }
 
-fn four_recording_drives(standard: VideoStandard, files: &[Vec<u8>; 4]) -> ScheduledFloppy {
+fn four_recording_drives(
+    standard: VideoStandard,
+    files: &[Vec<u8>; 4],
+) -> Result<ScheduledFloppy, String> {
     let mut drives = ScheduledFloppy::new(standard);
     assert!(drives.set_connections([true; 4]).is_ok());
     drives.enable_floppy_recording_observer();
     for (index, file) in files.iter().enumerate() {
-        drives
-            .drive_mut(index)
-            .insert_disk(prepare_adf(file).unwrap());
+        drives.drive_mut(index).insert_disk(prepare_adf(file)?);
     }
     capture(&mut drives, |pins| pins.control = 0x7f);
     drives.step_cck();
@@ -541,7 +546,7 @@ fn four_recording_drives(standard: VideoStandard, files: &[Vec<u8>; 4]) -> Sched
         drives.step_cck();
     }
     next_index(&mut drives, standard);
-    drives
+    Ok(drives)
 }
 
 #[test]
@@ -552,7 +557,8 @@ fn four_carried_turns_and_a_full_playback_interval_fit_and_keep_their_contents_o
     let lap = standard.color_clock_hz() / 5;
     let mut files: [_; 4] =
         std::array::from_fn(|index| image(&[(1, BITS, vec![0x11 << index; 16])]));
-    let mut drives = four_recording_drives(standard, &files);
+    let mut drives =
+        four_recording_drives(standard, &files).expect("prepare four recording drives");
     let formats = files
         .each_ref()
         .map(|file| DiskImageFormat::from_bytes(file).unwrap());
@@ -668,8 +674,10 @@ fn the_same_magnetic_gap_erasure_publishes_only_to_the_extended_image() {
         capture(drive, |pins| pins.write_enable_high = true);
         drive.step_cck();
     }
-    let ordinary_changes = take_changes(&mut controllers[0], &ordinary);
-    let extended_changes = take_changes(&mut controllers[1], &extended);
+    let ordinary_changes =
+        take_changes(&mut controllers[0], &ordinary).expect("identify ordinary recording source");
+    let extended_changes =
+        take_changes(&mut controllers[1], &extended).expect("identify extended recording source");
     assert_eq!(ordinary_changes.len(), 1);
     assert!(ordinary_changes[0].is_empty());
     assert_eq!(extended_changes.len(), 1);

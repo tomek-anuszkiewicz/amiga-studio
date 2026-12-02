@@ -26,16 +26,13 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
         let moving_drive = 1 - reading_drive;
         let mut drives = ScheduledFloppy::new(standard);
         drives.set_connections([true, true, false, false]).unwrap();
-        drives
-            .drive_mut(reading_drive)
-            .insert_disk(disk_with_tracks([
-                blank.clone(),
-                blank.clone(),
-                pulse.clone(),
-            ]));
+        drives.drive_mut(reading_drive).insert_disk(
+            disk_with_tracks([blank.clone(), blank.clone(), pulse.clone()])
+                .expect("assemble test disk"),
+        );
         drives
             .drive_mut(moving_drive)
-            .insert_disk(disk_with_tracks(vec![blank.clone(); 3]));
+            .insert_disk(disk_with_tracks(vec![blank.clone(); 3]).expect("assemble test disk"));
         for index in 0..2 {
             drives.drive_mut(index).cylinder = 1;
         }
@@ -80,14 +77,17 @@ fn read_pulse_and_track_zero_arrive_together_in_either_drive_order() {
     }
 }
 
-fn four_recording_drives(standard: VideoStandard, track: &Track) -> ScheduledFloppy {
+fn four_recording_drives(
+    standard: VideoStandard,
+    track: &Track,
+) -> Result<ScheduledFloppy, String> {
     let mut drives = ScheduledFloppy::new(standard);
     assert!(drives.set_connections([true; 4]).is_ok());
     drives.enable_floppy_recording_observer();
     for index in 0..4 {
         drives
             .drive_mut(index)
-            .insert_disk(disk_with_tracks([track.clone()]));
+            .insert_disk(disk_with_tracks([track.clone()])?);
     }
     capture(&mut drives, |pins| pins.control = 0x7f);
     drives.step_cck();
@@ -96,7 +96,7 @@ fn four_recording_drives(standard: VideoStandard, track: &Track) -> ScheduledFlo
         drives.step_cck();
     }
     next_index(&mut drives, standard);
-    drives
+    Ok(drives)
 }
 
 #[test]
@@ -104,7 +104,8 @@ fn a_full_turn_that_exceeds_the_packed_byte_limit_leaves_both_queues_intact() {
     let standard = VideoStandard::Ntsc;
     let lap = standard.color_clock_hz() / 5;
     let track = Track::from_packed_revolution(128, vec![0; 16]).unwrap();
-    let mut drives = four_recording_drives(standard, &track);
+    let mut drives =
+        four_recording_drives(standard, &track).expect("assemble four recording drives");
     capture(&mut drives, |pins| pins.write_enable_high = false);
     for _ in 0..lap {
         drives.step_cck();
@@ -142,7 +143,7 @@ fn pulse_at_index_belongs_to_the_drive_that_emitted_it() {
             let track = Track::from_packed_revolution(16, vec![0, last_bit]).unwrap();
             drives
                 .drive_mut(drive)
-                .insert_disk(disk_with_tracks([track]));
+                .insert_disk(disk_with_tracks([track]).expect("assemble test disk"));
         }
         capture(&mut drives, |pins| pins.control = 0x7f);
         drives.step_cck();
@@ -183,7 +184,9 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
     packed[12_499] = 1; // The last nominal cell's transition is at INDEX.
     let track = Track::from_nominal_cells(&packed).unwrap();
     let mut observed = ScheduledFloppy::new(standard);
-    observed.drive_mut(0).insert_disk(disk_with_tracks([track]));
+    observed
+        .drive_mut(0)
+        .insert_disk(disk_with_tracks([track]).expect("assemble test disk"));
     common::spin_to_index(&mut observed, standard);
     let mut disabled = observed.clone();
     observed.enable_floppy_recording_observer();

@@ -21,7 +21,7 @@ const D_TOOLTIPS: [&str; 8] = [
 const A_LABELS: [&str; 8] = ["A0:", "A1:", "A2:", "A3:", "A4:", "A5:", "A6:", "A7:"];
 
 #[derive(Debug, Default)]
-pub(crate) struct RegisterValue {
+struct RegisterValue {
     value: u32,
     changed: bool,
     hex: String,
@@ -40,7 +40,7 @@ impl RegisterValue {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct RegisterPresentation {
+pub struct RegisterPresentation {
     d: [RegisterValue; cpu::state::REGISTER_COUNT],
     a: [RegisterValue; cpu::state::REGISTER_COUNT],
     pc: RegisterValue,
@@ -86,7 +86,7 @@ impl RegisterPresentation {
     }
 }
 
-pub(crate) fn render_registers(
+pub(in crate::layout::studio) fn render_registers(
     ui: &mut Ui,
     presentation: &mut RegisterPresentation,
     refresh: bool,
