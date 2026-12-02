@@ -573,6 +573,7 @@ regs
 reindexing
 rel
 rem
+renderers
 reparse
 repo
 req
@@ -612,6 +613,7 @@ sccache
 sched
 screenshot
 screenshots
+scrollable
 scrollbar
 scrollbars
 sdk
