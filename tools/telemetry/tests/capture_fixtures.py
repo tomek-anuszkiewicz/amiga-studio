@@ -18,11 +18,18 @@ sys.path.insert(0, str(VERIFICATION_TESTS))
 from git_fixtures import restore_repository
 
 sys.path.insert(0, str(CAPTURE))
-from compose_service import SERVICE_FILES, SERVICE_SOURCE_PATHS
-from registry import path_identity
+from common.registration import path_identity
+from snapshots import SERVICE_FILES
 
 
 ARCHIVE = TESTS / "fixtures/capture-repositories.zip"
+FLAT_SNAPSHOT = TESTS / "fixtures/flat-installed-snapshot.zip"
+PRE_REST_SNAPSHOT = TESTS / "fixtures/synthetic-pre-rest-snapshot.zip"
+PRE_REST_FILES = (
+    "compose.yaml", "collector.yaml", "receiver.py", "register.py", "compose_service.py",
+    "confirmation.py", "registry.py", "admission.py", "otlp.py", "record_sources.py",
+)
+FLAT_FILES = (*PRE_REST_FILES, "control.py")
 REBUILD = "python tools/telemetry/tests/fixtures/build_capture_repositories.py"
 SERVICE = "sessions/.agent/tools/workflow-capture"
 MARKER = "@fixture:"
@@ -36,6 +43,13 @@ NO_SERVICE_CASES = frozenset({
 def fixture_git_environment():
     environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     return {**environment, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+
+def fixture_python_environment(environment=None):
+    variables = os.environ if environment is None else environment
+    clean = {key: value for key, value in variables.items()
+             if not key.upper().startswith(("PYTHON", "CAPTURE_"))}
+    return {**clean, "PYTHONNOUSERSITE": "1"}
 
 
 def restore_capture(name, destination):
@@ -53,8 +67,22 @@ def normalized_bytes(path):
     return path.read_bytes().replace(b"\r\n", b"\n")
 
 
+def service_source_paths():
+    return {name: CAPTURE / name for name in SERVICE_FILES}
+
+
 def service_sources():
-    return {name: normalized_bytes(CAPTURE / SERVICE_SOURCE_PATHS.get(name, name)) for name in SERVICE_FILES}
+    return {name: normalized_bytes(path) for name, path in service_source_paths().items()}
+
+
+def frozen_snapshot(archive_path, names):
+    with ZipFile(archive_path) as archive:
+        settings = json.loads(archive.read("compose-settings.json"))
+        prefix = f"compose/{settings['config_id']}/"
+        saved = {name.removeprefix(prefix) for name in archive.namelist() if name.startswith(prefix)}
+        if saved != set(names):
+            raise ValueError(f"Unexpected saved files in {archive_path.name}.")
+        return settings, {name: archive.read(prefix + name) for name in names}
 
 
 def sha256(data):
@@ -62,7 +90,7 @@ def sha256(data):
 
 
 def check_sources(kind, expected):
-    paths = ({name: CAPTURE / SERVICE_SOURCE_PATHS.get(name, name) for name in SERVICE_FILES} if kind == "service"
+    paths = (service_source_paths() if kind == "service"
              else {".gitignore": REPOSITORY / ".gitignore"})
     actual = {name: sha256(normalized_bytes(path)) if path.is_file() else None for name, path in paths.items()}
     changed = sorted(actual.keys() ^ expected.keys() |
@@ -72,7 +100,8 @@ def check_sources(kind, expected):
 
 
 def revision_digest(settings, contents):
-    identity = hashlib.sha256(json.dumps(settings, sort_keys=True).encode())
+    inputs = {key: value for key, value in settings.items() if key not in {"config_id", "previous_layout_config_id"}}
+    identity = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
     for name, data in contents.items():
         identity.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
     return identity.hexdigest()
@@ -154,7 +183,7 @@ def restore_case(case_id, destination, archive_path=ARCHIVE):
             for name, revision in revisions.items():
                 settings = {key: bind_value(value, values) for key, value in revision["settings"].items()}
                 prefix = f"{SERVICE}/compose/{marker(revision['code'])}/"
-                contents = {filename: blob(case["files"][prefix + filename]) for filename in SERVICE_FILES}
+                contents = {filename: blob(case["files"][prefix + filename]) for filename in revision["files"]}
                 values[name] = revision_digest(settings, contents)
 
         def relocated(path):

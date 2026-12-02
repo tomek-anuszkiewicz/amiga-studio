@@ -120,15 +120,28 @@ restart the receiver to rebuild the index.
 The primary checkout's ignored, untracked `.agent/tools/workflow-capture/`
 stores private Compose settings, deployed service files, the host's Git
 validation, Receiver state in `receiver/` and Collector writes in `collector/spool/`.
-Provisioning reads Receiver and admission code from [receiver/](receiver/)
-and the Collector configuration from [collector/](collector/). Each saved
-Compose revision stores its deployed files in a single directory. The
-installed services continue using that revision until an explicit upgrade.
-The settings file stays on the host. The receiver mounts its code, the Git
-validation directory and the two required Codex session directories read-only,
-alongside the writable archive, Receiver state and Collector spool. Mounting the Git validation
-directory lets a running receiver pick up the host's atomic updates when a
-linked worktree is discovered. The Collector mounts its configuration
+
+The command scripts `register.py`, `upgrade.py`, `records.py` and
+`environment.py` run on the host. The new saved revision includes the Compose
+manifest, the Collector configuration, the Receiver package and the modules
+the host and Receiver share. It preserves those relative paths from the source
+tree. Compose starts the Receiver as a Python module from the saved directory.
+Host command code stays in the checkout, so edits limited to that code leave
+the published revision ID intact. [Receiver](receiver/) · [Shared modules](common/)
+· [Collector configuration](collector/collector.yaml)
+
+The host reads the directory selected by the private settings file and checks
+its file list and revision ID before using it. It also recognizes the two
+historical flat layouts. The eleven-file layout and new revisions use HTTP
+control. The ten-file layout requires the legacy flag when closing a
+registration. The installed services continue using their saved revision
+until an explicit upgrade.
+
+The Receiver mounts its code, the Git validation directory and the two
+required Codex session directories read-only, alongside the writable archive,
+Receiver state and Collector spool. Mounting the Git validation directory lets
+a running Receiver pick up the host's atomic updates when it discovers a linked
+worktree. The Collector mounts its configuration
 read-only and writes only to the dedicated `collector/spool/` directory.
 The receiver publishes complete Collector writes as individual JSONL files
 under the matching execution's `otel/` directory. It checks the output route,
@@ -237,9 +250,11 @@ operation. For an installed archive layout, the marker remains at
 
 #### Move service state out of task archives
 
-The installed snapshot determines the active runtime paths. Host commands keep
-using the previous `_receiver/` paths while that snapshot is installed. A new
-installation uses the service directories below immediately.
+The installed Compose manifest determines the active runtime paths. A saved
+flat code directory may already use the service directories below. When the
+manifest uses the previous `_receiver/` paths, host commands keep using them
+while that revision is installed. A new installation uses the service
+directories below immediately.
 
 ```text
 .agent/tools/workflow-capture/

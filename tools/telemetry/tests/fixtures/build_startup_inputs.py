@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from capture_fixtures import SERVICE, marker
-from compose_service import COLLECTOR_IMAGE, SERVICE_SOURCE_PATHS
+from compose_service import COLLECTOR_IMAGE
 from test_startup import AT, CHILD_THREAD, CONTINUATION, OTHER_THREAD, ROOT_THREAD, START, log_line
 
 
@@ -38,12 +38,14 @@ def service_project(tree):
         tree.directory(f"codex/{name}")
 
 
-def install(tree, contents, *, shared=False, legacy=False, revised=False):
+def install(tree, contents, *, shared=False, legacy=False, frozen_settings=None):
     settings = {
-        "project_id": marker("project"), "compose_project": "amiga" if shared else marker("compose"),
-        "port": 4318, "codex_home": tree.path("home", "codex"), "collector_image": COLLECTOR_IMAGE,
-        "token": "a1" * 32, "client_token": "b2" * 32, "user": marker("user"),
+        "port": 4318, "collector_image": COLLECTOR_IMAGE, "token": "a1" * 32, "client_token": "b2" * 32,
     }
+    if frozen_settings is not None:
+        settings.update({key: value for key, value in frozen_settings.items() if key != "config_id"})
+    settings.update(project_id=marker("project"), compose_project="amiga" if shared else marker("compose"),
+                    codex_home=tree.path("home", "codex"), user=marker("user"))
     tree.revision("current", settings, contents)
     saved = "current"
     if shared:
@@ -51,7 +53,7 @@ def install(tree, contents, *, shared=False, legacy=False, revised=False):
         tree.revision("first", first_settings, contents)
     if legacy:
         mount = b"      - type: bind\n"
-        first, *blocks = contents["compose.yaml"].split(mount)
+        first, *blocks = contents["compose.yaml"].replace(b"\r\n", b"\n").split(mount)
         manifest = first + b"".join(mount + block for block in blocks
                                     if b"/capture/receiver\n" not in block
                                     and b"/capture/collector-output\n" not in block)
@@ -61,8 +63,6 @@ def install(tree, contents, *, shared=False, legacy=False, revised=False):
         saved = "legacy"
     else:
         tree.directory(f"{SERVICE}/collector/spool")
-    if revised:
-        source(tree, "selected-source", contents, b"\n# revised\n")
     tree.record(SETTINGS, {**settings, "config_id": marker(saved)}, native_newlines=True)
     tree.record(AUTHORITY, {
         "project_id": marker("project"), "git_common_dir": tree.path("common", "sessions/.git"),
@@ -73,9 +73,9 @@ def install(tree, contents, *, shared=False, legacy=False, revised=False):
 
 
 def source(tree, directory, contents, suffix):
+    tree.sources = "service"
     for name, data in contents.items():
-        path = SERVICE_SOURCE_PATHS.get(name, name)
-        tree.file(f"sessions/{directory}/{path}", data + (suffix if name == "receiver.py" else b""))
+        tree.file(f"sessions/{directory}/{name}", data + (suffix if name == "receiver/receiver.py" else b""))
 
 
 def registration(tree, task, execution, **fields):
@@ -103,8 +103,9 @@ PROOF_CASES = (
     "archive_truncation", "native_only", "new_collector", "spool_recovery", "stale_or_ineligible", "trace_proof",
 )
 UNPROVISIONED = (
-    "legacy_configuration_or_credential", "missing_ignore_rule", "native_receiver_state",
-    "new_installation_derives", "session_bind_inside", "settings_code_and_authority",
+    "host_entry_points", "legacy_configuration_or_credential", "missing_ignore_rule", "native_receiver_state",
+    "new_installation_derives", "saved_receiver_runs", "saved_snapshot_rejects",
+    "session_bind_inside", "settings_code_and_authority",
 )
 LEGACY_CASES = (
     "existing_previous_layout", "expired_cutover", "failed_layout_switch", "interrupted_spool_copy",
@@ -121,9 +122,11 @@ CONTROL_ROLLOUTS = {
     "direct_control_cannot": (ROOT_THREAD,),
     "failed_admission_write": (ROOT_THREAD,),
     "failed_registration_write": (ROOT_THREAD,),
+    "flat_control": (ROOT_THREAD, CONTINUATION),
     "invalid_credentials_identity": (ROOT_THREAD,),
     "live_index_keeps": (ROOT_THREAD, CONTINUATION),
     "live_start_and_confirmation": (ROOT_THREAD,),
+    "pre_rest": (),
     "provision_reuses": (),
     "receiver_rejects_retired": (OTHER_THREAD, CONTINUATION),
     "receiver_respects_a_saved": (),
@@ -140,7 +143,7 @@ CONTROL_ROLLOUTS = {
 PUBLISHED_CASES = ("changed_source_closes", "direct_control_cannot", "start_restores_missing", "status_combines")
 
 
-def service(case, tree, contents):
+def service(case, tree, contents, frozen):
     service_project(tree)
     if case in UNPROVISIONED:
         if case == "native_receiver_state":
@@ -157,8 +160,15 @@ def service(case, tree, contents):
                     tree.directory(f"{home}/{name}".lstrip("/"))
         return
 
-    settings = install(tree, contents, shared=case in (*LEGACY_CASES, *REVISED_CASES),
-                       legacy=case in LEGACY_CASES, revised=case in REVISED_CASES)
+    if case in (*LEGACY_CASES, *REVISED_CASES):
+        fixed_settings, saved = frozen["flat"]
+    else:
+        fixed_settings, saved = None, contents
+        tree.sources = "service"
+    settings = install(tree, saved, shared=case in (*LEGACY_CASES, *REVISED_CASES),
+                       legacy=case in LEGACY_CASES, frozen_settings=fixed_settings)
+    if case in REVISED_CASES:
+        source(tree, "selected-source", contents, b"\n# revised\n")
     if case == "invalid_saved_revision":
         tree.record(SETTINGS, {**settings, "config_id": "../other-installation"}, native_newlines=True)
     if case in ("reloads_compose_name", "shared_project_disables", "short_name_requires", "saved_compose_name"):
@@ -199,9 +209,13 @@ def service(case, tree, contents):
         registration(tree, "task", "execution", end_utc=None if case == "upgrade_rejects_open" else START)
 
 
-def control(case, tree, contents):
+def control(case, tree, contents, frozen):
     service_project(tree)
-    if case not in ("live_start_and_confirmation", "verify_checks_the_saved"):
+    if case in ("flat_control", "pre_rest"):
+        fixed_settings, saved = frozen["flat" if case == "flat_control" else "pre_rest"]
+        install(tree, saved, shared=case == "pre_rest", frozen_settings=fixed_settings)
+    elif case not in ("live_start_and_confirmation", "verify_checks_the_saved"):
+        tree.sources = "service"
         install(tree, contents)
     if case in PUBLISHED_CASES:
         source(tree, "published", contents, b"\n# published revision\n")

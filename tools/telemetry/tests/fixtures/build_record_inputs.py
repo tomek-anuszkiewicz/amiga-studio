@@ -8,7 +8,7 @@ from capture_fixtures import json_bytes, sha256
 ENVIRONMENT_CASES = ("capture_round_trip", "compare_reports_required")
 PRESERVATION_CASES = (
     "actual_live_writers", "collisions_keep", "copy_never_reads", "failed_copy", "only_selected_files",
-    "redirected_execution_leaf", "selected_file_in_another_execution", "wrong_root_unignored",
+    "preserve_entry_point", "redirected_execution_leaf", "selected_file_in_another_execution", "wrong_root_unignored",
 )
 RECORDS_CASES = (
     "current_verifier_reports", "existing_revision_keeps", "primary_checkout_can_supply",
@@ -63,6 +63,8 @@ def preservation(case, tree):
     if case == "copy_never_reads":
         resident("registration.json", b"unreadable registration")
         select("session", "session.jsonl", b"finished session", "sessions/main.jsonl")
+    if case == "preserve_entry_point":
+        select("completed", "task/.agent/tmp/completed.txt", b"complete output\r\n\xff", "outputs/completed.txt")
     if case == "collisions_keep":
         resident("same.log", b"original")
         resident("same-2.log", b"occupied fallback")

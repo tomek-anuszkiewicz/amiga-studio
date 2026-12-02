@@ -12,21 +12,24 @@ import stat
 import sys
 import time
 
-from admission import Admission, RolloutLineage, SIGNALS
-from compose_service import CLIENT_HEADER, MOUNTED_HOME, UPSTREAM, MountedProject
-from confirmation import CHUNK, MAX_RECORD
-from control import ENDPOINT, IDENTITY, MAX_BODY, ControlBusy, authorization, control_key, mutation_claim, query
-from register import controlled_registration
-from otlp import DIAGNOSTIC_KEY, ROUTE_KEY, attributes, items
-from record_sources import safe_file
-from registry import CaptureError
+from common.archive import CHUNK, MAX_RECORD
+from common.control import (
+    ENDPOINT, IDENTITY, MAX_BODY, UPSTREAM, ControlBusy, authorization, control_key, mutation_claim, query,
+)
+from common.otlp import DIAGNOSTIC_KEY, ROUTE_KEY, SIGNALS, attributes, items
+from common.registration import CaptureError
+from common.rollouts import safe_file
+from receiver import project as mounted
+from receiver.admission import Admission
+from receiver.registration import controlled_registration
+from receiver.rollouts import RolloutLineage
 
 
+CLIENT_HEADER = "x-amiga-codex-capture"
 PORT = 4318
 MAX_REQUEST = 16 * 1024 * 1024
 OUTPUT_KEY = "capture.output"
 OUTPUT_WAIT_SECONDS = 2
-
 
 
 class CollectorOutput:
@@ -146,7 +149,7 @@ class Receiver(HTTPServer):
         self.project = project
         source = project.authority()["rollout_source"]
         with project.lock():
-            self.admission = Admission(project, RolloutLineage(project, MOUNTED_HOME, source_id=source))
+            self.admission = Admission(project, RolloutLineage(project, mounted.MOUNTED_HOME, source_id=source))
         self.token = os.environ["CAPTURE_COLLECTOR_TOKEN"]
         self.client_token = os.environ["CAPTURE_CLIENT_TOKEN"].encode("ascii")
         self.control_key = control_key(self.token, os.environ["CAPTURE_CLIENT_TOKEN"])
@@ -315,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     try:
-        project = MountedProject()
+        project = mounted.MountedProject()
         project.require_ignored(project.control / "registry.lock")
         with project.service_lock(), Receiver(project) as service:
             service.serve_forever()

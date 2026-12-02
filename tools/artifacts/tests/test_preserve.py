@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import errno
 import importlib.util
 from io import StringIO
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -42,6 +43,23 @@ class PreserveTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         return path
+
+    def test_entry_point_preserves_an_ignored_output_with_clean_imports(self):
+        path = ".agent/tmp/verify/result.log"
+        source = self.output(path, b"finished output\r\n\xfe")
+        environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("PYTHON")}
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), "--worktree", str(self.worktree),
+             "--destination", str(self.destination)],
+            cwd=self.worktree, env={**environment, "PYTHONNOUSERSITE": "1"}, capture_output=True,
+            encoding="utf-8", timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual((report["copied"], report["reused"]), (1, 0))
+        self.assertEqual([entry["source"] for entry in report["files"]], [path])
+        self.assertEqual((self.destination / path).read_bytes(), b"finished output\r\n\xfe")
+        self.assertEqual(source.read_bytes(), b"finished output\r\n\xfe")
 
     def test_defaults_keep_reports_and_skip_build_assets_and_tracked_files(self):
         paths = (".agent/tmp/verification/diagnostics/run/test-runtime-report.md",

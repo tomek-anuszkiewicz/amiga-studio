@@ -7,34 +7,17 @@ import os
 from pathlib import Path
 import sys
 
-from compose_service import CAPTURE_SERVICES, ComposeService, Deadline, MOUNTED_HOME, saved_settings, write_authority
-from confirmation import DEFAULT_WAIT_SECONDS, STARTUP_SECONDS, baseline, confirm
-from control import IDENTITY, control_key, registration_request, send_registration, status
-from record_sources import safe_file
-from registry import (
-    CaptureError, Project, add_thread, close_registration, read_json, rollout_header, rollout_paths,
-    thread_id, timestamp, utc, write_json,
-)
+from common.control import IDENTITY, control_key
+from common.deadline import Deadline
+from common.registration import CaptureError, read_json, register, thread_id, timestamp, utc
+from compose_service import CAPTURE_SERVICES, ComposeService, saved_settings, write_authority
+from confirmation import DEFAULT_WAIT_SECONDS, STARTUP_SECONDS, confirm
+from control import send_registration, status
+from registry import Project
 
 
 def default_codex_home():
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-
-
-def boundary(value: str | None) -> str:
-    now = datetime.now(UTC)
-    chosen = timestamp(value) if value else now
-    if chosen > now:
-        raise CaptureError("The selected capture boundary is in the future.")
-    return utc(chosen)
-
-
-def verify_mounted_rollout(project, codex_home, thread, resolve_common):
-    candidates = rollout_paths(codex_home, thread)
-    if len(candidates) != 1:
-        raise CaptureError("Session inputs: the receiver needs exactly one rollout for the selected thread.")
-    with safe_file(candidates.pop()).open("rb") as stream:
-        rollout_header(stream, thread, project.common, resolve_common=resolve_common)
 
 
 def verify_registration(project, path, task, execution, thread):
@@ -65,86 +48,6 @@ def verify_registration(project, path, task, execution, thread):
         "boundary_utc": start, "registration": path.relative_to(project.primary).as_posix(),
         "registration_path": str(path),
     }
-
-
-def register(project, args, thread, *, deadline=None, startup=None, registrations=None):
-    path = project.registration_path(args.task, args.execution)
-    stage = "Execution registration"
-    timeout = min(30, deadline.remaining(stage)) if deadline else 30
-    with project.lock(timeout):
-        project.require_ignored(path)
-        at = boundary(getattr(args, "at", None))
-        turn = getattr(args, "turn_id", None)
-        if args.action == "start":
-            if path.exists():
-                raise CaptureError("This execution ID already has a registration.")
-            data = {
-                "schema_version": 1,
-                "task_id": args.task,
-                "execution_id": args.execution,
-                "root_thread_id": thread,
-                "git_common_dir": str(project.common),
-                "start_utc": at,
-                "end_utc": None,
-                "otel": args.otel,
-                "threads": [],
-            }
-            if turn is not None:
-                data["start_turn_id"] = turn
-            if startup is not None:
-                data["startup"] = startup
-            add_thread(project, data, thread, at, turn)
-        else:
-            if not path.exists():
-                raise CaptureError("No registration exists for the requested execution.")
-            data = read_json(path)
-            if data["schema_version"] != 1 or data["task_id"] != args.task or data["execution_id"] != args.execution:
-                raise CaptureError("The requested IDs differ from the stored registration.")
-            if not project.matches_common(data["git_common_dir"]):
-                raise CaptureError("Capture registration belongs to a different Git repository.")
-            if data["end_utc"] is not None:
-                raise CaptureError("The requested execution has already ended.")
-            if args.action == "include":
-                if "pending_after_turn_id" in data:
-                    raise CaptureError("The saved registration never activated. Close it with stop.")
-                if timestamp(at) < timestamp(data["start_utc"]):
-                    raise CaptureError("The continuation precedes the start of the execution.")
-                add_thread(project, data, thread, at, turn)
-            else:
-                close_registration(data, thread, at, turn)
-        if deadline:
-            deadline.remaining(stage)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json(path, data)
-        if registrations is not None:
-            registrations.replace(path, data)
-    report = {
-        "task_id": data["task_id"], "execution_id": data["execution_id"],
-        "thread_id": thread, "boundary_utc": at, "turn_id": turn,
-        "action": args.action, "registration": path.relative_to(project.primary).as_posix(),
-    }
-    if startup is not None:
-        report["deadline_ns"] = startup["deadline_ns"]
-    return report
-
-
-def controlled_registration(project, request, registrations):
-    request = registration_request(request)
-    args = argparse.Namespace(
-        action=request["action"], task=request["task"], execution=request["execution"], otel=request["otel"],
-        at=request["at"], turn_id=request["turn_id"],
-    )
-    thread = request["thread"]
-    deadline = Deadline(request["deadline_ns"])
-    deadline.remaining("Execution registration")
-    path = project.registration_path(args.task, args.execution)
-    resolve_common = project.checkouts()
-    if (args.action == "start" and args.otel) or (args.action == "include" and read_json(path)["otel"]):
-        verify_mounted_rollout(project, MOUNTED_HOME, thread, resolve_common)
-    startup = None
-    if args.action == "start" and args.otel and args.at is None:
-        startup = {"deadline_ns": deadline.expires_ns, "baseline": baseline(project, path)}
-    return register(project, args, thread, deadline=deadline, startup=startup, registrations=registrations)
 
 
 def port(value):

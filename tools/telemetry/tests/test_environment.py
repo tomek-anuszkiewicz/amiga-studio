@@ -14,7 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import environment
 
-from capture_fixtures import case_directory
+from capture_fixtures import case_directory, fixture_python_environment
 
 
 class EnvironmentInventoryTests(unittest.TestCase):
@@ -86,6 +86,12 @@ class EnvironmentInventoryTests(unittest.TestCase):
         self.write("git.exe", b"updated tool")
         fresh = snapshot("fresh.json", rollout("updated-model", "high"), "2.49.0")
         changes = environment.compare(saved, fresh)
+        compared = subprocess.run(
+            [sys.executable, "-B", str(Path(environment.__file__)), "compare", "saved.json", "fresh.json"],
+            cwd=self.root, env=fixture_python_environment(), capture_output=True, encoding="utf-8", timeout=10,
+        )
+        self.assertEqual(compared.returncode, 0, compared.stderr)
+        self.assertEqual(json.loads(compared.stdout), changes)
         self.assertEqual(changes["missing"], [])
         differences = {entry["item"]: (entry["saved"], entry["fresh"]) for entry in changes["changed"]}
         self.assertEqual(differences, {

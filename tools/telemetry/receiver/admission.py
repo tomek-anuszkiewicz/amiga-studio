@@ -1,36 +1,17 @@
 """Admit OTLP records using verified rollout ancestry and execution time bounds."""
 
 from collections import Counter
-from functools import lru_cache
-from pathlib import Path
 
-from otlp import DIAGNOSTIC_KEY, ROUTE_KEY, SIGNALS, attributed_records, items, record_interval, within_bounds
-from record_sources import OtlpTurnCoverage, common_dir, otlp_turn_coverage, rollout_headers, selected_rollouts
-from registry import (
-    CaptureError, RegistrationIndex, epoch_ns, path_identity, read_json, rollout_header, rollout_paths,
-    thread_id, write_json,
-)
+from common.otlp import DIAGNOSTIC_KEY, ROUTE_KEY, SIGNALS, attributed_records, items, record_interval, within_bounds
+from common.registration import epoch_ns, write_json
+from common.rollouts import OtlpTurnCoverage
+from receiver.project import RegistrationIndex
+from receiver.rollouts import RolloutLineage, native_turns, rollout_paths
 
 
 MAX_PARENT_DEPTH = 32
 OPEN_END = "9999-12-31T23:59:59Z"
 NO_TURN_COVERAGE = OtlpTurnCoverage()
-
-
-@lru_cache(maxsize=32)
-def native_turns(common, codex_home, root, bounds, sources, resolve_common):
-    # Cache covered IDs and excluded intervals rather than retaining native records.
-    headers = rollout_headers(codex_home, paths=[path for path, *_ in sources])
-    selection = dict(bounds)
-    registration = {"root_thread_id": root, "threads": [selection]}
-    selected_rollouts(codex_home, registration, common, headers=headers, resolve_common=resolve_common)
-    # A checked descendant can have only excluded turns and be absent from the
-    # selected lineage. Its known intervals still apply before forwarding.
-    return {
-        thread: otlp_turn_coverage(rollout, selection["end_utc"])
-        for thread, candidates in headers.items()
-        for rollout in candidates if rollout.turns
-    }
 
 
 def with_route(resource: dict, route: str, diagnostic: bool) -> dict:
@@ -41,42 +22,6 @@ def with_route(resource: dict, route: str, diagnostic: bool) -> dict:
     return {**resource, "attributes": attributes}
 
 
-class RolloutLineage:
-    def __init__(self, project, codex_home: Path, source_id=None):
-        self.project = project
-        self.codex_home = codex_home.resolve()
-        self.source_id = source_id or path_identity(self.codex_home)
-        self.path = project.plain_path(project.control / f"lineage-{self.source_id}.json")
-        self.verified = read_json(self.path) if self.path.exists() else {}
-        self.unsaved = set()
-
-    def parent(self, child: str, resolve_common) -> tuple[str, int] | None:
-        if child in self.verified:
-            return tuple(self.verified[child])
-        candidates = rollout_paths(self.codex_home, child)
-        if len(candidates) != 1:
-            return None
-        try:
-            with candidates.pop().open("rb") as stream:
-                info = rollout_header(stream, child, self.project.common, resolve_common=resolve_common)
-            parent = thread_id(info["source"]["subagent"]["thread_spawn"]["parent_thread_id"])
-            evidence = (parent, epoch_ns(info["timestamp"]))
-        except (KeyError, OSError, TypeError, ValueError):
-            return None
-        self.verified[child] = evidence
-        self.unsaved.add(child)
-        return evidence
-
-    def save(self, proved: set[str]):
-        # The persistent cache contains only descendants of a selected thread.
-        if proved & self.unsaved:
-            durable = {key: value for key, value in self.verified.items() if key not in self.unsaved}
-            durable.update({child: self.verified[child] for child in proved})
-            self.project.require_ignored(self.path)
-            write_json(self.path, durable)
-            self.unsaved.difference_update(proved)
-
-
 class Admission:
     def __init__(self, project, lineage: RolloutLineage):
         self.project = project
@@ -84,7 +29,7 @@ class Admission:
         self.registrations = RegistrationIndex(project)
         self.stats = Counter()
 
-    def filter(self, endpoint: str, message: dict, *, resolve_common=common_dir, diagnostic=False) -> dict:
+    def filter(self, endpoint: str, message: dict, *, resolve_common, diagnostic=False) -> dict:
         resource_key, scope_key, leaf = SIGNALS[endpoint]
         selections = self.registrations.selections
 

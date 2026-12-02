@@ -11,7 +11,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from capture_fixtures import case_directory
+from capture_fixtures import case_directory, fixture_python_environment
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import records
@@ -46,6 +46,18 @@ class WholeFilePreservationTests(unittest.TestCase):
         with redirect_stdout(output):
             self.assertEqual(records.preserve(args), 0)
         return output.getvalue()
+
+    def test_preserve_entry_point_copies_completed_file_and_keeps_source(self):
+        source = self.task / ".agent/tmp/completed.txt"
+        result = subprocess.run(
+            [sys.executable, "-B", str(Path(records.__file__)), "preserve", "--primary", str(self.primary),
+             "--task-id", "trial", "--execution-id", "execution", "--input", str(self.selection)],
+            cwd=self.task, env=fixture_python_environment(), capture_output=True, encoding="utf-8", timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[COPIED] completed", result.stdout)
+        self.assertEqual((self.archive / "outputs/completed.txt").read_bytes(), b"complete output\r\n\xff")
+        self.assertEqual(source.read_bytes(), b"complete output\r\n\xff")
 
     def test_only_selected_files_are_opened_and_archive_residents_are_reused(self):
         main = self.folder / "main.jsonl"
