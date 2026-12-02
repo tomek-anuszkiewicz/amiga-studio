@@ -271,4 +271,5 @@ intact. Data already transferred to guest memory remains in the saved state.
 - [CPU State Snapshot Implementation Source](../../../../crates/cpu/src/state.rs): Living Rust `CpuState` data structures implementing Serde serialization and deserialization.
 
 - [Pure state](../../../../crates/machine_loop/src/state.rs): Defines the core snapshot schema.
+- [Headless session persistence](../../../../crates/debugger/src/session/state.rs)
 - [Save format](../../../../crates/save_state/src/save_state.rs): Implements the file envelope, JSON and PNG persistence.

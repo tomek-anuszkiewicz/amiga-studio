@@ -255,14 +255,37 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         Some("Backup/SuperFrog 2.adf"),
     )
     .unwrap();
-    session.machine.step_cycles(40);
-    session.machine.running = true;
+    session
+        .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
+        .unwrap();
+    session.control().step_instruction();
+    session.control().run();
+    session.control().run_slice(1);
+    session.control().request_pause();
+    assert!(session.machine.instruction_started && session.pause_pending());
+
     let previous = session.save_state();
     let previous_sources = session.sources.clone();
+    let previous_instructions = session.machine.instructions;
+    let previous_studio_clock = session.studio.debugger.current_cck;
+    let previous_studio_instructions = session.studio.instructions_executed;
+    let assert_unchanged = |session: &DebuggerSession| {
+        assert!(session.save_state() == previous);
+        assert_eq!(&session.sources, &previous_sources);
+        assert!(session.machine.running);
+        assert!(session.machine.instruction_started && session.pause_pending());
+        assert_eq!(session.machine.instructions, previous_instructions);
+        assert_eq!(session.studio.debugger.current_cck, previous_studio_clock);
+        assert_eq!(
+            session.studio.instructions_executed,
+            previous_studio_instructions
+        );
+    };
 
     let error = session.load_state_from_json(&json).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
         if message == "ADF for DF1 (Games/SuperFrog 2.adf) source is unavailable"));
+    assert_unchanged(&session);
 
     let mut malformed = previous_sources.clone();
     malformed.disks[1] = Some(SourceImage {
@@ -274,6 +297,7 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         .unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
         if message == "ADF for DF1 (Games/SuperFrog 2.adf): Unsupported ADF length: 901119 bytes"));
+    assert_unchanged(&session);
 
     let mut legacy: serde_json::Value = serde_json::from_str(&json).unwrap();
     legacy["state"]["floppy"]["drives"][1]["track_data"] = serde_json::json!({
@@ -287,9 +311,7 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         matches!(error, SaveStateError::DeserializationFailed(message)
         if message.contains("unknown field `name`"))
     );
-    assert!(session.save_state() == previous);
-    assert_eq!(&session.sources, &previous_sources);
-    assert!(session.machine.running);
+    assert_unchanged(&session);
 }
 
 #[test]
@@ -398,15 +420,28 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     let error = reopened.load_state_from_json(&json).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert_eq!(reopened.machine.save_state(), before);
+
+    // Advance the receiving machine without updating Studio's inspection.
+    reopened.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
+    reopened.machine.run();
+    reopened.machine.run_slice(100);
+    let receiving_instructions = reopened.machine.instructions;
+    assert!(receiving_instructions > reopened.studio.instructions_executed);
     reopened
         .load_state_from_json_with_sources(&json, session.sources.clone())
         .unwrap();
     assert_eq!(reopened.machine.save_state(), original);
+    assert_eq!(reopened.machine.instructions, receiving_instructions);
+    assert_eq!(
+        reopened.studio.instructions_executed,
+        receiving_instructions
+    );
 
+    let patched_address = config::address_map::KICKSTART_BASE + 0x200;
     session
         .machine
         .physical_memory
-        .write_byte_debug(config::address_map::KICKSTART_BASE + 0x200, 0x63);
+        .write_byte_debug(patched_address, 0x63);
     rom[0x200] = 0x63;
     let patched = session.machine.save_state();
     let manual = save_state::ManualProgress::capture(&session.machine, &session.sources).unwrap();
@@ -423,6 +458,7 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
         Err(SaveStateError::MediaUnavailable(_))
     ));
     session.quick_save();
+    let quicksave_sources = session.sources.clone();
     let error = session.save_state_to_json().unwrap_err();
     assert!(error
         .to_string()
@@ -442,16 +478,20 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     assert!(error.to_string().contains("content does not match"));
     assert_eq!(reopened.machine.save_state(), previous);
     reopened
-        .load_state_from_json_with_sources(&json, sources)
+        .load_state_from_json_with_sources(&json, sources.clone())
         .unwrap();
     assert_eq!(reopened.machine.save_state(), patched);
     session.machine.step_cycles(13);
     session
         .machine
         .physical_memory
-        .write_byte_debug(config::address_map::KICKSTART_BASE + 0x200, 0xaa);
+        .write_byte_debug(patched_address, 0xaa);
+    session.sources = sources;
+    assert_ne!(session.sources, quicksave_sources);
     session.quick_load().unwrap();
     assert_eq!(session.machine.save_state(), patched);
+    assert_eq!(session.bus().read_byte_debug(patched_address), 0x63);
+    assert_eq!(session.sources, quicksave_sources);
 }
 
 #[test]
