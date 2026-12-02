@@ -1,212 +1,21 @@
-//! Library, manual setup and compact gameplay controls.
+//! Wide and compact Game controls, drive actions and offline instructions.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::game_library::{LibraryGame, PlayerSave};
 use crate::host_commands::{DriveStatus, HostCommand};
 use crate::keyboard_input::KeyCommand;
-use crate::player::{PlayerScreen, SessionDisk};
+use crate::layout::disk_selector::{disk_dropdown, DRIVE_LABELS, READ_ONLY_LABEL};
+use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
-#[cfg(not(target_arch = "wasm32"))]
-mod library;
-#[cfg(not(target_arch = "wasm32"))]
-mod save_catalog;
-
-const PLAYER_GUIDE: &str = include_str!("../../../docs/player/README.md");
+const PLAYER_GUIDE: &str = include_str!("../../../../../docs/player/README.md");
 const SIDE_PANEL_MIN_WINDOW_WIDTH: f32 = 850.0;
 const SIDE_PANEL_DEFAULT_WIDTH: f32 = 220.0;
 const SIDE_PANEL_MIN_WIDTH: f32 = 192.0;
 const SIDE_PANEL_MAX_WIDTH: f32 = 460.0;
-const DRIVE_LABELS: [&str; config::FLOPPY_DRIVE_COUNT] = ["DF0:", "DF1:", "DF2:", "DF3:"];
-const READ_ONLY_LABEL: &str = "Read only";
 
 impl EmulatorApp {
-    pub(crate) fn render_player_screen(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("player_navigation").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                #[cfg(not(target_arch = "wasm32"))]
-                if ui
-                    .selectable_label(self.player.screen == PlayerScreen::Library, "Library")
-                    .on_hover_text("Browse the desktop game library.")
-                    .clicked()
-                {
-                    self.navigate_player(PlayerScreen::Library);
-                }
-                if ui
-                    .selectable_label(self.player.screen == PlayerScreen::Setup, "Manual setup")
-                    .on_hover_text(
-                        "Choose a configuration, Kickstart and disks for a manual launch.",
-                    )
-                    .clicked()
-                {
-                    self.navigate_player(PlayerScreen::Setup);
-                }
-                if ui
-                    .selectable_label(
-                        self.player.screen == PlayerScreen::Configuration,
-                        "Configurations",
-                    )
-                    .on_hover_text("Manage Kickstarts and edit hardware and input settings.")
-                    .clicked()
-                {
-                    self.navigate_player(PlayerScreen::Configuration);
-                }
-                ui.separator();
-                if ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("Return to session").strong())
-                            .selected(true),
-                    )
-                    .on_hover_text("Open the current machine with its disks and progress.")
-                    .clicked()
-                {
-                    self.navigate_player(PlayerScreen::Session);
-                }
-                self.render_kickstart_actions(ui);
-            });
-        });
-        if self.player.screen == PlayerScreen::Configuration {
-            self.render_configuration_actions(ui);
-        }
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.player.screen {
-                PlayerScreen::Configuration => {
-                    let saving = self
-                        .player
-                        .editor
-                        .as_ref()
-                        .is_some_and(|editor| editor.saving);
-                    ui.add_enabled_ui(!saving, |ui| self.render_configuration_editor(ui));
-                }
-                PlayerScreen::Setup => self.render_manual_setup(ui),
-                PlayerScreen::Library => {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    self.render_library(ui);
-                }
-                PlayerScreen::Session => {}
-            });
-        });
-        self.render_binding_recording(ui.ctx());
-        self.render_kickstart_dialogs(ui.ctx());
-    }
-
-    pub(crate) fn configuration_selector(&mut self, ui: &mut egui::Ui) {
-        let before = self.player.catalog.selected.clone();
-        configuration_selector(ui, &mut self.player.catalog);
-        self.player.settings_dirty |= before != self.player.catalog.selected;
-    }
-
-    fn render_manual_setup(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Manual machine setup");
-        ui.label("Choose a configuration, Kickstart and optional disks. A ROM with empty drives is valid.");
-        let previous = self.player.catalog.selected.clone();
-        self.configuration_selector(ui);
-        if previous != self.player.catalog.selected {
-            self.player.manual_kickstart = None;
-        }
-        let Some(configuration) = self.player.catalog.selected().cloned() else {
-            #[cfg(not(target_arch = "wasm32"))]
-            ui.label("Choose a library or create a configuration in Configurations.");
-            return;
-        };
-        let mut reference = self.player.manual_kickstart(&configuration).to_owned();
-        crate::kickstarts::view::selector(ui, &mut reference, &self.player.kickstarts);
-        self.player.manual_kickstart = (reference != configuration.launch.rom).then_some(reference);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(error) = &self.player.kickstart_error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
-        for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
-            ui.horizontal_wrapped(|ui| {
-                let drive_label = ui.label(label);
-                if configuration.launch.drives[drive] {
-                    ui.scope(|ui| {
-                        let width = 110.0;
-                        ui.set_max_width(width);
-                        disk_dropdown(
-                            ui,
-                            ("setup_drive", drive),
-                            &mut self.player.setup_mounted[drive],
-                            &self.player.setup_disks,
-                            width,
-                            "Empty",
-                        );
-                    });
-                    if ui.button("Select disk...").clicked() {
-                        self.open_setup_disk(drive);
-                    }
-                } else {
-                    ui.label("Disconnected");
-                }
-                let mut read_only = true;
-                ui.add_enabled(false, egui::Checkbox::new(&mut read_only, READ_ONLY_LABEL))
-                    .labelled_by(drive_label.id)
-                    .on_disabled_hover_text("Every new session starts with write protection.");
-            });
-        }
-        if let Err(error) = self.player.catalog.validate(&configuration) {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
-        if ui
-            .add_enabled(
-                !self.player.busy && self.manual_ready(),
-                egui::Button::new("Start"),
-            )
-            .clicked()
-        {
-            self.start_manual();
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn render_missing_configuration(&mut self, ctx: &egui::Context) {
-        let Some(repair) = &mut self.player.missing_configuration else {
-            return;
-        };
-        let mut save = false;
-        let mut cancel = false;
-        let mut configure = false;
-        let dialog =
-            egui::Modal::new(egui::Id::unique("missing-game-configuration")).show(ctx, |ui| {
-                ui.set_max_width((ctx.viewport_rect().width() - 40.0).min(430.0));
-                ui.heading("Configuration missing");
-                ui.label(format!(
-                    "{} needs an existing configuration from this library.",
-                    repair.game.manifest.title
-                ));
-                if self.player.catalog.configurations.is_empty() {
-                    ui.label("Create a configuration for this library before starting the game.");
-                    configure = ui.button("Open Configurations").clicked();
-                } else {
-                    choose_configuration(
-                        ui,
-                        "Game configuration",
-                        &mut repair.replacement,
-                        self.player.catalog.configurations.iter(),
-                    );
-                }
-                if let Some(error) = &repair.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    save = ui
-                        .add_enabled(
-                            !repair.replacement.is_empty(),
-                            egui::Button::new("Save reference and continue"),
-                        )
-                        .clicked();
-                    cancel = ui.button("Cancel").clicked();
-                });
-            });
-        if configure {
-            self.player.missing_configuration = None;
-            self.navigate_player(PlayerScreen::Configuration);
-        } else if cancel || dialog.should_close() {
-            self.player.missing_configuration = None;
-        } else if save {
-            self.repair_game_configuration();
-        }
-    }
-
-    pub(crate) fn render_player_controls(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn render_player_controls(&mut self, ui: &mut egui::Ui) {
         let available_width = ui.available_width();
         if available_width >= SIDE_PANEL_MIN_WINDOW_WIDTH {
             // eframe persists this Panel's size in egui memory, alongside other UI preferences.
@@ -585,48 +394,32 @@ impl EmulatorApp {
             },
         );
     }
-}
 
-fn disk_dropdown(
-    ui: &mut egui::Ui,
-    id: impl egui::AsIdSalt,
-    mounted: &mut Option<String>,
-    disks: &[SessionDisk],
-    width: f32,
-    empty_label: &'static str,
-) -> egui::Response {
-    let label = mounted
-        .as_ref()
-        .and_then(|id| disks.iter().find(|disk| &disk.id == id))
-        .map_or_else(
-            || {
-                if mounted.is_some() {
-                    "Snapshot media"
-                } else {
-                    empty_label
-                }
-            },
-            |disk| disk.label.as_str(),
-        );
-    egui::ComboBox::from_id_salt(id)
-        .width(width)
-        .truncate()
-        .selected_text(label)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(mounted, None, "Eject / Empty");
-            for (index, disk) in disks.iter().enumerate() {
-                ui.selectable_value(
-                    mounted,
-                    Some(disk.id.clone()),
-                    format!("{} - {}", index + 1, disk.label),
-                );
-            }
-        })
-        .response
-        .on_hover_ui(|ui| {
-            ui.label(label);
-            ui.label("Choose a disk to insert or eject.");
-        })
+    #[cfg(not(target_arch = "wasm32"))]
+    fn render_session_saves(&mut self, ui: &mut egui::Ui, game: &LibraryGame) {
+        ui.separator();
+        ui.heading("Saved progress");
+        if let Some(latest) = self
+            .player
+            .saves
+            .iter()
+            .filter_map(PlayerSave::timestamp)
+            .max()
+        {
+            ui.label(format!(
+                "Latest save: {}",
+                self.player.save_catalog.times.label(latest)
+            ));
+        }
+        let height = ui
+            .available_height()
+            .min(ui.viewport_rect().height() * 0.35);
+        egui::ScrollArea::vertical()
+            .id_salt("session-saves")
+            .max_height(height.max(60.0))
+            .auto_shrink([false, true])
+            .show(ui, |ui| self.render_save_catalog(ui, game, true));
+    }
 }
 
 fn render_player_guide(ui: &mut egui::Ui) {
@@ -650,99 +443,4 @@ fn render_player_guide(ui: &mut egui::Ui) {
             paragraph.push_str(line);
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn preview(ui: &mut egui::Ui, id: impl egui::AsIdSalt, bytes: &[u8], width: f32) -> bool {
-    draw_image_preview(ui, id, egui::util::hash(bytes), width, || {
-        crate::library_edit::decode_artwork(bytes)
-            .ok()
-            .map(std::borrow::Cow::Owned)
-    })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn draw_image_preview<'a>(
-    ui: &mut egui::Ui,
-    id: impl egui::AsIdSalt,
-    revision: u64,
-    width: f32,
-    image: impl FnOnce() -> Option<std::borrow::Cow<'a, image::RgbaImage>>,
-) -> bool {
-    type Preview = (u64, Option<egui::TextureHandle>);
-    let id = ui.scope_id().with(id);
-    let cached = ui.data(|data| data.get_temp::<Preview>(id));
-    let texture = if let Some((_, texture)) = cached.filter(|(current, _)| *current == revision) {
-        texture
-    } else {
-        let texture = image().map(|image| {
-            let max_edge =
-                u32::try_from(ui.input(|input| input.max_texture_side)).unwrap_or(u32::MAX);
-            let image = if image.width().max(image.height()) > max_edge {
-                std::borrow::Cow::Owned(
-                    image::DynamicImage::ImageRgba8(image.into_owned())
-                        .thumbnail(max_edge, max_edge)
-                        .into_rgba8(),
-                )
-            } else {
-                image
-            };
-            let size = [image.width() as usize, image.height() as usize];
-            ui.ctx().load_texture(
-                format!("{id:?}"),
-                egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-                egui::TextureOptions::LINEAR,
-            )
-        });
-        ui.data_mut(|data| data.insert_temp(id, (revision, texture.clone())));
-        texture
-    };
-    let Some(texture) = texture else {
-        return false;
-    };
-    ui.add(egui::Image::new(&texture).max_size(egui::vec2(ui.available_width().min(width), width)));
-    true
-}
-
-pub fn configuration_selector(
-    ui: &mut egui::Ui,
-    catalog: &mut crate::player_config::ConfigurationCatalog,
-) {
-    let selected = catalog
-        .selected()
-        .map_or("Missing configuration", |c| c.name.as_str());
-    egui::ComboBox::from_id_salt("named_configuration")
-        .selected_text(selected)
-        .show_ui(ui, |ui| {
-            for configuration in &catalog.configurations {
-                ui.selectable_value(
-                    &mut catalog.selected,
-                    configuration.id.clone(),
-                    &configuration.name,
-                );
-            }
-        });
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn choose_configuration<'a>(
-    ui: &mut egui::Ui,
-    label: &'static str,
-    selected: &mut String,
-    choices: impl Iterator<Item = &'a crate::player_config::NamedConfiguration> + Clone,
-) {
-    let name = choices
-        .clone()
-        .find(|configuration| configuration.id == *selected)
-        .map_or("Choose a configuration", |configuration| {
-            configuration.name.as_str()
-        });
-    egui::ComboBox::new(label, label)
-        .selected_text(name)
-        .truncate()
-        .show_ui(ui, |ui| {
-            for configuration in choices {
-                ui.selectable_value(selected, configuration.id.clone(), &configuration.name);
-            }
-        });
 }

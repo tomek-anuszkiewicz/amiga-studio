@@ -134,7 +134,7 @@ fn find_next(bus: &PhysicalMemory, base_addr: &mut u32, state: &mut MemorySearch
         }
 
         if matched {
-            *base_addr = candidate_addr & crate::layout::right_dock::memory_hex::MASK_ROW_ADDRESS;
+            *base_addr = candidate_addr & super::memory_hex::MASK_ROW_ADDRESS;
             state.status_message = Some((format!("Match found at ${:06X}", candidate_addr), false));
             return;
         }

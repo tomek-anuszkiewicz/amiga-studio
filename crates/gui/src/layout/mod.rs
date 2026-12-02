@@ -1,8 +1,10 @@
-//! Layout Submodules strictly mapping 1:1 to visible UI screen panels
+//! Visible views and widgets shared by their renderers.
 
-pub mod file_dialogs;
+mod disk_selector;
 pub(crate) mod game;
-pub mod left_dock;
-pub mod main_viewport;
-pub mod right_dock;
+#[cfg(not(target_arch = "wasm32"))]
+mod save_catalog;
+mod session_manager;
+#[cfg(not(target_arch = "wasm32"))]
+mod start_state_undo;
 pub(crate) mod studio;

@@ -58,7 +58,7 @@ pub(crate) fn render_trace_log(
 
                 let row_height = 18.0;
                 let mut clicked_idx = None;
-                let tokens = crate::layout::studio::tokens(app.studio_appearance.theme);
+                let tokens = super::tokens(app.studio_appearance.theme);
 
                 egui::ScrollArea::both()
                     .id_salt("trace_log_scroll")

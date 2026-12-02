@@ -63,7 +63,7 @@ pub(crate) fn render_temporal_bar(
     ui: &mut egui::Ui,
     history: &crate::host_inspection::HistoryInspection,
 ) {
-    let tokens = crate::layout::studio::tokens(app.studio_appearance.theme);
+    let tokens = super::super::tokens(app.studio_appearance.theme);
     if !inspection.frozen {
         inspection.temporal.refresh(history);
     }

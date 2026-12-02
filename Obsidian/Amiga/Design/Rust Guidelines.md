@@ -7,7 +7,7 @@ subsystem: "general"
 status: "active"
 created: 2026-09-10
 updated: 2026-11-17
-related: ["[General Architecture.md](General%20Architecture.md)", "[egui Guidelines.md](egui%20Guidelines.md)", "[PowerShell tooling skill](../../../.agents/skills/TA-write-powershell/SKILL.md)"]
+related: ["[General Architecture.md](General%20Architecture.md)", "[egui best practices](../../../.agents/references/egui-best-practices.md)", "[PowerShell tooling skill](../../../.agents/skills/TA-write-powershell/SKILL.md)"]
 ---
 
 # Rust Engineering Rationale
@@ -70,5 +70,5 @@ document.
 - The architecture checker enforces mechanical limits. The owning policies and
   behavioral tests still apply after the checker passes.
   [Architecture checker](../../../tools/verify/check/check_architecture.py)
-- The frontend guidelines describe host presentation and interaction constraints.
-  [egui Guidelines](egui%20Guidelines.md)
+- For host presentation and interaction, see the
+  [egui best practices](../../../.agents/references/egui-best-practices.md).

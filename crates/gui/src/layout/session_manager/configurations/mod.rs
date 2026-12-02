@@ -1,5 +1,10 @@
-//! Separate configuration and reusable mapping editor.
+//! Configuration editor for launch hardware and input mapping.
 
+mod actions;
+pub(super) mod kickstarts;
+mod recording;
+
+use super::configuration_selector::configuration_selector;
 use crate::configuration_bindings::{BindingRecording, BindingTarget};
 use crate::configuration_edit::ConfigurationEdit;
 use crate::host_keys::{
@@ -15,7 +20,7 @@ use crate::EmulatorApp;
 use save_state::launch::DeviceKind;
 
 impl EmulatorApp {
-    pub(crate) fn render_configuration_editor(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn render_configuration_editor(&mut self, ui: &mut egui::Ui) {
         ui.heading("Configurations");
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -73,7 +78,7 @@ impl EmulatorApp {
                     == 1
             })
             .collect();
-        crate::player_view::configuration_selector(ui, catalog);
+        configuration_selector(ui, catalog);
         if ui.button("Create configuration").clicked() {
             let timestamp = crate::host_clock::utc_now();
             let mut serial = catalog.configurations.len();
@@ -115,11 +120,7 @@ impl EmulatorApp {
         ui.text_edit_singleline(&mut configuration.name);
         hardware_settings(ui, &mut configuration.launch);
         ui.label("Kickstart (256 KiB)");
-        crate::kickstarts::view::selector(
-            ui,
-            &mut configuration.launch.rom,
-            &self.player.kickstarts,
-        );
+        kickstarts::selector(ui, &mut configuration.launch.rom, &self.player.kickstarts);
         ui.horizontal_wrapped(|ui| {
             for drive in 0..4 {
                 ui.add_enabled(

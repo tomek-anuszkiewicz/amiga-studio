@@ -4,17 +4,17 @@ use physical_memory::KICKSTART_ROM_SIZE;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
+mod catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
-pub mod view;
 
 #[derive(Debug)]
-struct OfficialRelease {
+pub(crate) struct OfficialRelease {
     name: &'static str,
-    part: &'static str,
+    pub(crate) part: &'static str,
     size: usize,
-    sha1: &'static str,
-    crc32: &'static str,
+    pub(crate) sha1: &'static str,
+    pub(crate) crc32: &'static str,
 }
 
 // WinUAE rommgr.cpp, ee784914c8d61bb503d137e358b22fcc4758a294, ROM ID 6.
@@ -32,8 +32,8 @@ const VERIFIED_PAL_BOOT: &str = "ee05862d8102a08436ac4056da7d549db31625c7d47b24d
 #[derive(Debug)]
 pub struct Entry {
     pub(crate) reference: String,
-    filename: String,
-    release: Option<&'static OfficialRelease>,
+    pub(crate) filename: String,
+    pub(crate) release: Option<&'static OfficialRelease>,
     verified_pal_boot: bool,
     #[cfg(target_arch = "wasm32")]
     pub(crate) bytes: Vec<u8>,
@@ -69,7 +69,7 @@ impl Entry {
         }
     }
 
-    fn status(&self) -> &'static str {
+    pub(crate) fn status(&self) -> &'static str {
         if self.release.is_some() {
             "Recognized official release"
         } else {
@@ -77,7 +77,7 @@ impl Entry {
         }
     }
 
-    fn support(&self) -> &'static str {
+    pub(crate) fn support(&self) -> &'static str {
         if self.verified_pal_boot {
             "Supported (PAL A500 boot)"
         } else {

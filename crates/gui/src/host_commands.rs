@@ -1,6 +1,5 @@
 //! Owned commands and coherent results crossing the host machine-owner boundary.
 
-use crate::layout::left_dock::registers::EditRegister;
 use cpu::CpuState;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +12,17 @@ pub enum ViewMode {
     #[default]
     Developer,
     ScreenOnly,
+}
+
+/// CPU register selected by a host edit command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditRegister {
+    D(usize),
+    A(usize),
+    PC,
+    SR,
+    USP,
+    SSP,
 }
 
 #[derive(Debug)]

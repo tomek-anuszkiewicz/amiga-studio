@@ -11,7 +11,6 @@ mod configuration_bindings;
 #[cfg(not(target_arch = "wasm32"))]
 mod configuration_delete;
 pub mod configuration_edit;
-mod configuration_view;
 mod disk_import;
 pub mod file_actions;
 #[cfg(feature = "game-fps-benchmark")]
@@ -33,20 +32,16 @@ pub mod input_mapping;
 mod inspection;
 pub mod keyboard_input;
 mod kickstarts;
-pub mod layout;
+mod layout;
 #[cfg(not(target_arch = "wasm32"))]
 mod library_catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod library_edit;
 #[cfg(not(target_arch = "wasm32"))]
-mod library_editor;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod library_refresh;
 pub mod playback;
 pub mod player;
 pub mod player_config;
-mod player_drive;
-mod player_view;
 mod shortcuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod start_state_storage;
@@ -57,9 +52,8 @@ pub mod window_keyboard;
 pub mod window_pointer;
 
 pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
-pub use host_commands::ViewMode;
-pub use layout::left_dock::disassembly::DisasmEditState;
-pub use layout::left_dock::registers::EditRegister;
+pub use host_commands::{EditRegister, ViewMode};
+pub use layout::studio::workspace::disassembly::DisasmEditState;
 pub use theme::AppTheme;
 pub use video_frame::ScreenScale;
 

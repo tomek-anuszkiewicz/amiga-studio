@@ -9,9 +9,9 @@ use std::path::Path;
 
 #[derive(Debug)]
 pub struct ConfigurationDeletion {
-    target: String,
-    affected: Vec<ManifestEntry>,
-    replacement: String,
+    pub(crate) target: String,
+    pub(crate) affected: Vec<ManifestEntry>,
+    pub(crate) replacement: String,
 }
 
 impl EmulatorApp {
@@ -39,70 +39,7 @@ impl EmulatorApp {
         }
     }
 
-    pub(crate) fn render_configuration_deletion(&mut self, ctx: &egui::Context) {
-        let Some(editor) = &mut self.player.editor else {
-            return;
-        };
-        let Some(deletion) = &mut editor.deletion else {
-            return;
-        };
-        let Some(target) = editor
-            .catalog
-            .configurations
-            .iter()
-            .find(|cfg| cfg.id == deletion.target)
-        else {
-            editor.deletion = None;
-            return;
-        };
-        let mut confirm = false;
-        let mut cancel = false;
-        let dialog =
-            egui::Modal::new(egui::Id::unique("delete-library-configuration")).show(ctx, |ui| {
-                ui.set_max_width((ctx.viewport_rect().width() - 40.0).min(470.0));
-                ui.heading(format!("Delete {}?", target.name));
-                let has_references = !deletion.affected.is_empty();
-                if has_references {
-                    ui.label("Choose the configuration these games will use for future launches.");
-                    egui::ScrollArea::vertical()
-                        .max_height(ctx.viewport_rect().height() * 0.35)
-                        .show(ui, |ui| {
-                            for game in &deletion.affected {
-                                ui.label(&game.manifest.title);
-                            }
-                        });
-                    let catalog = &editor.catalog.configurations;
-                    if catalog.iter().all(|cfg| cfg.id == target.id) {
-                        ui.label("Create another configuration before deleting this one.");
-                    } else {
-                        super::player_view::choose_configuration(
-                            ui,
-                            "Replacement configuration",
-                            &mut deletion.replacement,
-                            catalog.iter().filter(|cfg| cfg.id != target.id),
-                        );
-                    }
-                } else {
-                    ui.label("No games in this library use this configuration.");
-                }
-                ui.horizontal_wrapped(|ui| {
-                    confirm = ui
-                        .add_enabled(
-                            !has_references || !deletion.replacement.is_empty(),
-                            egui::Button::new("Confirm deletion"),
-                        )
-                        .clicked();
-                    cancel = ui.button("Cancel deletion").clicked();
-                });
-            });
-        if dialog.should_close() || cancel {
-            editor.deletion = None;
-        } else if confirm {
-            self.delete_configuration();
-        }
-    }
-
-    fn delete_configuration(&mut self) {
+    pub(crate) fn delete_configuration(&mut self) {
         let allowed = self.configuration_deletion_allowed();
         let Some(editor) = &mut self.player.editor else {
             return;

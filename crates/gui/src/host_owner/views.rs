@@ -2,11 +2,10 @@
 
 use super::MachineOwner;
 use crate::host_commands::{
-    HistoryCommand, HostCommand, HostValue, ViewMode, MAX_INSPECTION_BYTES,
+    EditRegister, HistoryCommand, HostCommand, HostValue, ViewMode, MAX_INSPECTION_BYTES,
 };
 use crate::host_inspection::HostInspection;
 use crate::host_video::InterlacedPair;
-use crate::layout::left_dock::registers::EditRegister;
 use debugger::studio::StudioControl;
 
 impl MachineOwner {

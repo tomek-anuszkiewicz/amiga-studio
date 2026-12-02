@@ -1,9 +1,9 @@
+//! Native save catalog rows shared by Library and Game.
+
 use crate::game_library::{LibraryGame, PlayerSave};
 use crate::player::save_catalog::DescriptionDraft;
 use crate::EmulatorApp;
 use std::path::PathBuf;
-
-const SAVE_DESCRIPTION_DIALOG: &str = "save-description";
 
 enum RowAction {
     Load(PathBuf),
@@ -14,31 +14,6 @@ enum RowAction {
 }
 
 impl EmulatorApp {
-    pub(super) fn render_session_saves(&mut self, ui: &mut egui::Ui, game: &LibraryGame) {
-        ui.separator();
-        ui.heading("Saved progress");
-        if let Some(latest) = self
-            .player
-            .saves
-            .iter()
-            .filter_map(PlayerSave::timestamp)
-            .max()
-        {
-            ui.label(format!(
-                "Latest save: {}",
-                self.player.save_catalog.times.label(latest)
-            ));
-        }
-        let height = ui
-            .available_height()
-            .min(ui.viewport_rect().height() * 0.35);
-        egui::ScrollArea::vertical()
-            .id_salt("session-saves")
-            .max_height(height.max(60.0))
-            .auto_shrink([false, true])
-            .show(ui, |ui| self.render_save_catalog(ui, game, true));
-    }
-
     pub(super) fn render_save_catalog(
         &mut self,
         ui: &mut egui::Ui,
@@ -183,36 +158,6 @@ impl EmulatorApp {
                 ui.ctx().request_repaint();
             }
             None => {}
-        }
-    }
-
-    pub(crate) fn render_save_description(&mut self, ctx: &egui::Context) {
-        let Some(draft) = &mut self.player.save_catalog.description else {
-            return;
-        };
-        let dialog = egui::Modal::new(egui::Id::unique(SAVE_DESCRIPTION_DIALOG)).show(ctx, |ui| {
-            ui.heading("Edit save description");
-            let label = ui.label("Description");
-            let editor = crate::keyboard_input::text_edit(
-                ui,
-                egui::TextEdit::singleline(&mut draft.text).desired_width(270.0),
-            )
-            .labelled_by(label.id);
-            if std::mem::take(&mut draft.focus_text) {
-                editor.request_focus();
-            }
-            ui.horizontal(|ui| {
-                let save = ui.button("Save description").clicked();
-                let cancel = ui.button("Cancel").clicked();
-                (save, cancel)
-            })
-            .inner
-        });
-        let (save, cancel) = dialog.inner;
-        if save {
-            self.commit_save_description();
-        } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
-            self.player.save_catalog.description = None;
         }
     }
 }

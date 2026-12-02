@@ -2,21 +2,10 @@
 //!
 //! Live D0-D7, A0-A7, PC, SR, CCR condition code LED toggles, interactive editing, and diff highlighting.
 
-use crate::host_commands::HostCommand;
+use crate::host_commands::{EditRegister, HostCommand};
 use crate::theme::ColorTokens;
 use cpu::CpuState;
 use egui::{Color32, RichText, Ui};
-
-/// Register identifier for interactive inline editing
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditRegister {
-    D(usize),
-    A(usize),
-    PC,
-    SR,
-    USP,
-    SSP,
-}
 
 const D_LABELS: [&str; 8] = ["D0:", "D1:", "D2:", "D3:", "D4:", "D5:", "D6:", "D7:"];
 const D_TOOLTIPS: [&str; 8] = [

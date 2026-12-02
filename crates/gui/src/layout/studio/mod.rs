@@ -2,24 +2,28 @@
 
 mod appearance;
 mod dialogs;
+pub(crate) mod left_dock;
+pub(crate) mod right_dock;
 mod screen;
 mod toolbar;
+pub(crate) mod trace_log;
+pub(crate) mod workspace;
 
 pub use appearance::{apply as apply_theme, tokens};
 pub use screen::StudioTexture;
 
+use self::left_dock::engine_status::render_engine_status;
+use self::left_dock::microcode::render_microcode;
+use self::left_dock::registers::render_registers;
+use self::right_dock::breakpoints_panel::render_breakpoints_panel;
+use self::right_dock::memory_hex::render_memory_hex;
+use self::right_dock::memory_search::render_memory_search;
 use self::screen::render_screen;
+use self::trace_log::render_trace_log;
+use self::workspace::disassembly::render_disassembly;
+use self::workspace::temporal_bar::render_temporal_bar;
 use crate::app::{EmulatorApp, LayoutTier};
 use crate::host_commands::HostCommand;
-use crate::layout::left_dock::disassembly::render_disassembly;
-use crate::layout::left_dock::engine_status::render_engine_status;
-use crate::layout::left_dock::microcode::render_microcode;
-use crate::layout::left_dock::registers::render_registers;
-use crate::layout::main_viewport::temporal_bar::render_temporal_bar;
-use crate::layout::right_dock::breakpoints_panel::render_breakpoints_panel;
-use crate::layout::right_dock::memory_hex::render_memory_hex;
-use crate::layout::right_dock::memory_search::render_memory_search;
-use crate::layout::right_dock::trace_log::render_trace_log;
 
 impl EmulatorApp {
     pub(crate) fn update_studio(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {

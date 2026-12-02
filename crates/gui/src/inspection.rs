@@ -1,13 +1,15 @@
 //! Prepared inspector contents, owned by the GUI and retained during continuous Run.
 
-use crate::layout::left_dock::{
-    disassembly::DisassemblyPresentation, engine_status::EnginePresentation,
-    microcode::MicrocodePresentation, registers::RegisterPresentation,
+use crate::layout::studio::left_dock::{
+    engine_status::EnginePresentation, microcode::MicrocodePresentation,
+    registers::RegisterPresentation,
 };
-use crate::layout::main_viewport::temporal_bar::TemporalPresentation;
-use crate::layout::right_dock::{
+use crate::layout::studio::right_dock::{
     breakpoints_panel::BreakpointsPresentation, memory_hex::MemoryPresentation,
-    trace_log::TracePresentation,
+};
+use crate::layout::studio::trace_log::TracePresentation;
+use crate::layout::studio::workspace::{
+    disassembly::DisassemblyPresentation, temporal_bar::TemporalPresentation,
 };
 
 #[derive(Debug, Default)]

@@ -55,6 +55,19 @@ Apply the [internal migration contract](internal-migrations.md).
 Prefer simpler local mechanisms; unnecessary abstractions or duplicate ownership
 need a concrete requirement, not a speculative future consumer.
 
+## GUI layout ownership
+
+Start at [`layout/`](../../crates/gui/src/layout/) and find the composition for
+each affected view. Follow its visible tabs, panels and dialogs to the
+renderers beneath that view. If the route leaves the view's directory, check
+whether the destination draws a widget genuinely shared by its current callers
+or performs a non-rendering operation for its behavioral owner.
+
+Check any common widget against its actual callers and the presentation and
+interaction they share. Game and Developer Studio each own their screen,
+texture, toolbar and palette. Their independent presentation remains appropriate
+when their outputs look alike. [egui practices](egui-best-practices.md#visible-view-ownership)
+
 ## Visibility, reachability and accessors
 
 Treat text scanner results as leads. Before calling code dead, check which

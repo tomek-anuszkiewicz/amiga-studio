@@ -65,7 +65,8 @@ impl SessionDisk {
 
 #[derive(Debug, Default)]
 pub struct PlayerState {
-    pub(crate) drive_activity: [crate::player_drive::DriveActivity; config::FLOPPY_DRIVE_COUNT],
+    pub(crate) drive_activity:
+        [crate::layout::game::drive_activity::DriveActivity; config::FLOPPY_DRIVE_COUNT],
     pub screen: PlayerScreen,
     pub catalog: ConfigurationCatalog,
     pub editor: Option<crate::configuration_edit::ConfigurationEdit>,
@@ -119,7 +120,7 @@ pub struct PlayerState {
     #[cfg(not(target_arch = "wasm32"))]
     pub selected_game: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
-    library_filter: String,
+    pub(crate) library_filter: String,
     #[cfg(not(target_arch = "wasm32"))]
     normalized_library_filter: String,
     #[cfg(not(target_arch = "wasm32"))]
@@ -178,20 +179,8 @@ pub(crate) struct MissingConfiguration {
 
 impl PlayerState {
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn render_library_filter(&mut self, ui: &mut egui::Ui) {
-        let label = ui.label("Filter games");
-        let response = crate::keyboard_input::text_edit(
-            ui,
-            egui::TextEdit::singleline(&mut self.library_filter)
-                .id_salt("library-filter")
-                .desired_width(200.0)
-                .hint_text("Game name"),
-        )
-        .labelled_by(label.id)
-        .on_hover_text("Keep game names containing this text, ignoring letter case.");
-        if response.changed() {
-            self.normalized_library_filter = self.library_filter.to_lowercase();
-        }
+    pub(crate) fn update_library_filter(&mut self) {
+        self.normalized_library_filter = self.library_filter.to_lowercase();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
