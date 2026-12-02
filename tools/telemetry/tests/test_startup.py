@@ -583,6 +583,8 @@ class ServicePathsTests(ServiceFixture, unittest.TestCase):
         original = installed.spool / "logs-pending.jsonl"
         args = SimpleNamespace(project=self.primary, rollback=True)
         selected = ComposeService(self.project, args, Deadline.start(10), revision="upgrade")
+        # The upgrade saves the selected snapshot before stopping the installed services.
+        selected.persist_code()
         destination = selected.spool / original.name
         engine = UpgradeEngine(self, installed)
         with patch("compose_service.docker", engine.docker):
@@ -655,7 +657,7 @@ copy_runtime_file(project, source, destination)
 
         args = SimpleNamespace(project=self.primary, rollback=False)
         with patch("compose_service.docker", docker), patch("upgrade.status", engine.status), \
-                patch("compose_service.time.time_ns", side_effect=lambda: now):
+                patch("time.time_ns", side_effect=lambda: now):
             with self.assertRaisesRegex(CaptureError, "deadline expired.*installed revision was restored"):
                 upgrade(args, self.primary)
         self.assertEqual([action for action, _ in engine.actions], ["config", "stop", "up", "config", "stop", "up"])
