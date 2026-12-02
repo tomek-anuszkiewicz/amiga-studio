@@ -245,9 +245,32 @@ def cargo_dry_run(probe, tracked):
     return output
 
 
+def replacement_for_removal(requirements, remaining, additions):
+    plausible = {}
+    for candidate in remaining:
+        version = stable_crate_version(candidate)
+        if version is None:
+            plausible[candidate] = False
+            continue
+        matches = [cargo_allows(requirement, version) for requirement in requirements]
+        if any(matches):
+            plausible[candidate] = all(matches)
+    if not plausible:
+        return "removed"
+    if len(plausible) == 1:
+        candidate, matches_all = next(iter(plausible.items()))
+        if matches_all and candidate in additions:
+            return candidate
+    versions = ", ".join(sorted(plausible))
+    raise ProbeError(f"Cargo removed this locked version. Could not establish a replacement among {versions}")
+
+
 def resolved_updates(area, packages, direct, output):
     source = "cargo +stable update --dry-run"
-    locked_versions = {(p["name"], p["version"]) for p in packages if p.get("source") in REGISTRY_SOURCES}
+    locked_versions = defaultdict(set)
+    for package in packages:
+        if package.get("source") in REGISTRY_SOURCES:
+            locked_versions[package["name"]].add(package["version"])
     requirements = defaultdict(set)
     for declaration, locked in direct:
         for package in locked:
@@ -259,25 +282,50 @@ def resolved_updates(area, packages, direct, output):
         raise ProbeError("Cargo did not report a recognizable resolver summary")
     for line in output.splitlines():
         match = re.fullmatch(r"\s*(Updating|Downgrading|Removing|Adding) ([\w-]+) v(\S+)"
-                             r"(?: -> v(\S+))?(?: .*)?", line)
+                             r"(?: -> v(\S+))?(?: (.*))?", line)
         if match:
-            operation, name, old, candidate = match.groups()
-            if operation in {"Updating", "Downgrading"} and not candidate:
+            operation, name, version, candidate, note = match.groups()
+            if (operation in {"Updating", "Downgrading"}) != bool(candidate):
                 raise ProbeError("Cargo returned an unrecognized package change")
-            if operation != "Adding" and (name, old) not in locked_versions:
+            if operation != "Adding" and (version not in locked_versions[name] or (operation == "Removing" and note)):
                 raise ProbeError("Cargo reported a package change without a matching registry lock entry")
-            changes.append((operation, name, old, candidate))
+            changes.append((operation, name, version, candidate, note))
         elif re.match(r"\s*(?:Updating|Downgrading|Removing|Adding) \S+ v", line):
             raise ProbeError("Cargo returned an unrecognized package change")
     if sum(operation != "Removing" for operation, *_ in changes) != int(summary[1]):
         raise ProbeError("Cargo's resolver summary and package changes did not match")
-    for operation, name, old, candidate in changes:
+    # Cargo can list several changes to a crate as separate removals and additions.
+    # The versions that stay in the resolve also matter when matching an addition.
+    departures = defaultdict(set)
+    arrivals = defaultdict(set)
+    additions = defaultdict(set)
+    for operation, name, version, candidate, note in changes:
+        if operation == "Adding":
+            arrivals[name].add(version)
+            # Cargo may append a version note or display a different package source.
+            if not note or note.startswith(("(available:", "(requires Rust ", "(published ")):
+                additions[name].add(version)
+        else:
+            departures[name].add(version)
+            if candidate:
+                arrivals[name].add(candidate)
+
+    for operation, name, old, candidate, _ in changes:
         key = name, old
         if operation == "Adding" or key not in requirements:
             continue
         resolved.add(key)
-        area.record("update", name, observed=old, declared=", ".join(sorted(requirements[key])),
-                    candidate=candidate or "removed", source=source, within_requirements=True)
+        required = requirements[key]
+        declared = ", ".join(sorted(required))
+        if operation == "Removing":
+            remaining = (locked_versions[name] - departures[name]) | arrivals[name]
+            try:
+                candidate = replacement_for_removal(required, remaining, additions[name])
+            except ProbeError as error:
+                area.incomplete(name, source, error, observed=old, declared=declared)
+                continue
+        area.record("update", name, observed=old, declared=declared, candidate=candidate, source=source,
+                    within_requirements=True)
     for name, version in requirements.keys() - resolved:
         area.record("current", f"{name} {version}")
 

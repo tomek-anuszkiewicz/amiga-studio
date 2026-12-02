@@ -231,6 +231,115 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         self.assertNotIn("transitive", result)
         self.assertNotIn("resolver addition", result)
 
+    def test_cargo_pairs_split_changes_for_the_declared_objc2_version(self):
+        self.write("Cargo.toml", """
+[package]
+name = "gui"
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+""")
+        lock = self.write("Cargo.lock", """
+version = 4
+[[package]]
+name = "gui"
+version = "0.1.0"
+dependencies = ["objc2 0.6.4"]
+[[package]]
+name = "objc2"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+[[package]]
+name = "objc2"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+""")
+        before = lock.read_bytes()
+        output = ("     Locking 3 packages to latest Rust compatible versions\n"
+                  "    Removing objc2 v0.5.2\n"
+                  "    Removing objc2 v0.6.4\n"
+                  "      Adding objc2 v0.5.3 (available: v0.6.5)\n"
+                  "      Adding objc2 v0.6.5\n"
+                  "      Adding unrelated v1.0.0\n"
+                  "warning: not updating lockfile due to dry run")
+        area = Area("Cargo")
+        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True), \
+             patch.object(cargo, "registry_release", return_value=(0, 6, 5)), \
+             patch.object(self.probe, "run", return_value=output):
+            cargo.check_crates(area, self.probe, self.tracked)
+
+        self.assertEqual(lock.read_bytes(), before)
+        self.assertEqual(area.findings, [
+            Finding("update", "objc2", observed="0.6.4", declared="0.6", candidate="0.6.5",
+                    source="cargo +stable update --dry-run", within_requirements=True),
+        ])
+        self.assertIn("Updates within current requirements\n    objc2 0.6.4 -> 0.6.5", rendered(area))
+
+    def test_cargo_keeps_a_real_removal_and_an_explicit_downgrade(self):
+        lemma = {"name": "lemma", "version": "0.5.2", "source": cargo.CRATES_IO}
+        widget = {"name": "widget", "version": "1.3.2", "source": cargo.CRATES_IO}
+        direct = [
+            (cargo.Declaration("Cargo.toml", "gui", "lemma", "=0.5.2", cargo.CRATES_IO), [lemma]),
+            (cargo.Declaration("Cargo.toml", "gui", "widget", "1.2", cargo.CRATES_IO), [widget]),
+        ]
+        area = Area("Cargo")
+        cargo.resolved_updates(area, [lemma, widget], direct, """
+     Locking 2 packages to latest compatible versions
+    Removing lemma v0.5.2
+      Adding lemma v0.6.1
+ Downgrading widget v1.3.2 -> v1.2.9 (available: v1.3.2)
+""")
+        result = rendered(area)
+        self.assertIn("lemma 0.5.2 -> removed", result)
+        self.assertIn("widget 1.3.2 -> 1.2.9", result)
+        self.assertEqual(area.counts, {"update": 2})
+
+    def test_cargo_keeps_removal_evidence_when_no_unique_new_version_is_established(self):
+        old = {"name": "lemma", "version": "0.5.2", "source": cargo.CRATES_IO}
+        other = {"name": "lemma", "version": "0.7.1", "source": cargo.CRATES_IO}
+        requirement = ">=0.5, <0.9"
+        cases = [
+            ("two compatible additions", [], [requirement],
+             ["Adding lemma v0.6.5", "Adding lemma v0.7.1"], "0.6.5, 0.7.1"),
+            ("unchanged compatible version", [other], [requirement],
+             ["Adding lemma v0.6.5"], "0.6.5, 0.7.1"),
+            ("only the unchanged compatible version", [other], [requirement], [], "0.7.1"),
+            ("competing explicit update target", [other], [requirement],
+             ["Adding lemma v0.6.5", "Updating lemma v0.7.1 -> v0.7.2"], "0.6.5, 0.7.2"),
+            ("source annotation", [], [requirement],
+             ["Adding lemma v0.6.5 (registry `alternative`)"], "0.6.5"),
+            ("prerelease", [], [requirement], ["Adding lemma v0.6.5-beta.1"], "0.6.5-beta.1"),
+            ("addition matches only one declaration", [], [requirement, "=0.5.2"],
+             ["Adding lemma v0.6.5"], "0.6.5"),
+        ]
+        for scenario, extra_locked, requirements, changes, remaining in cases:
+            with self.subTest(scenario=scenario):
+                direct = [(cargo.Declaration("Cargo.toml", f"member-{index}", "lemma", value, cargo.CRATES_IO), [old])
+                          for index, value in enumerate(requirements)]
+                output = "\n".join([f"Locking {len(changes)} packages", "Removing lemma v0.5.2", *changes])
+                area = Area("Cargo")
+                cargo.resolved_updates(area, [old, *extra_locked], direct, output)
+
+                self.assertEqual(area.counts, {"inconclusive": 1})
+                finding, = area.findings
+                self.assertEqual((finding.item, finding.observed, finding.declared, finding.candidate),
+                                 ("lemma", "0.5.2", ", ".join(sorted(requirements)), None))
+                result = rendered(area)
+                self.assertIn("Could not check\n    lemma 0.5.2 (Cargo removed this locked version.", result)
+                self.assertIn(f"Could not establish a replacement among {remaining})", result)
+                self.assertNotIn("->", result)
+
+    def test_cargo_rejects_split_changes_when_resolver_summary_does_not_match(self):
+        old = {"name": "lemma", "version": "0.5.2", "source": cargo.CRATES_IO}
+        direct = [(cargo.Declaration("Cargo.toml", "gui", "lemma", "0.5", cargo.CRATES_IO), [old])]
+        area = Area("Cargo")
+        with self.assertRaisesRegex(ProbeError, "resolver summary and package changes did not match"):
+            cargo.resolved_updates(area, [old], direct, """
+     Locking 2 packages to latest compatible versions
+    Removing lemma v0.5.2
+      Adding lemma v0.5.3
+""")
+        self.assertEqual(area.findings, [])
+
     def test_cargo_home_publish_age_keeps_direct_release_comparison(self):
         home = self.root / "home"
         self.write("home/config.toml", 'include = ["publish.toml"]\n')
