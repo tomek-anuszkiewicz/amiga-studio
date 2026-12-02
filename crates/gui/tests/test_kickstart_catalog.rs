@@ -247,7 +247,7 @@ fn assert_session(harness: &mut Harness<'_, EmulatorApp>, title: &str, disk: &st
     let state = common::snapshot(app);
     assert!(state.floppy.drives[0].disk_inserted);
     assert_eq!(
-        state.floppy.drives[0].tracks_match_adf(&vec![marker; 901_120]),
+        save_state::disk_image::tracks_match_adf(&state.floppy.drives[0], &vec![marker; 901_120]),
         Some(true),
         "DF0 did not contain the selected library disk"
     );

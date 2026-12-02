@@ -250,10 +250,11 @@ An inserted drive stores a reference object in `track_data` with a single
 `locator` property. The locator is null for anonymous media supplied by drive.
 An empty or disconnected drive stores null in `track_data`. Capture checks
 source availability, the ADF layout and the mounted drive's track count.
-The frontend resolves the current source before preparing tracks. The floppy
-component recognizes an Extended ADF signature before checking the ordinary
-901,120-byte ADF size and rejects malformed or unsupported images. ADF
-content plays no part in selecting a source.
+The frontend resolves the current source before requesting prepared tracks
+from the disk-image adapter. The adapter recognizes an Extended ADF
+signature before checking the ordinary 901,120-byte ADF size. It rejects
+malformed or unsupported images before the frontend installs the prepared
+medium. Source selection uses the locator.
 [Floppy](../Floppy.md)
 
 The frontend validates the selected state, required images and committed

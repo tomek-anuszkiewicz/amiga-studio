@@ -263,6 +263,10 @@ The machine facade exposes peer subsystems side by side to frontends.
 Collaboration alone does not justify peer-to-peer re-exports. The shared
 `config` crate provides a foundation for the workspace.
 
+The `save_state` crate owns disk-image conversion for launch and restore. It
+prepares and reads magnetic tracks through the floppy API exposed by
+`machine_loop`. The GUI and debugger use the same adapter.
+
 Put each contained engine in a module of its owner. Agnus owns Copper,
 Blitter and DMA. Denise owns sprites. Paula owns audio and interrupts.
 Game Ports owns mouse and joystick. Use flat source files with subsystem
@@ -290,7 +294,11 @@ the design. Its `tracked_paths` point to files and tests in the owning crate.
 
 ## 3. External Interfaces & Data Flow
 
-- **ROM & Disk Injection** supplies Kickstart ROM images and disk buffers from outside the emulator as raw byte slices (&[u8]).
+- **ROM and disk insertion** supplies Kickstart ROM images as raw bytes. The
+  disk-image adapter converts raw image bytes to prepared magnetic tracks
+  before supplying the medium to the emulated drive. The drive reports
+  magnetic write observations. The adapter converts those observations to
+  image bytes and the host writes the bound file.
 - **Decoupled Host I/O**
   - The video renderer writes to a dedicated frame buffer.
   - Audio output goes to separate sample ring buffers.

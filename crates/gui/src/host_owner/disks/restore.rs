@@ -1,7 +1,5 @@
 //! Select and open the disk sources referenced by saved player progress.
 
-#[cfg(target_arch = "wasm32")]
-use super::super::PlayerProgress;
 use super::{source_locator, BoundAdf, DiskFile, DriveArray, MachineOwner};
 use crate::host_commands::RestoreMedia;
 use config::FLOPPY_DRIVE_COUNT;
@@ -18,7 +16,7 @@ pub struct DiskChoice<'a> {
     drive: Option<usize>,
     id: Option<&'a str>,
     image: Option<&'a SourceImage>,
-    file: Option<&'a DiskFile>,
+    pub(in crate::host_owner) file: Option<&'a DiskFile>,
 }
 
 impl<'a> DiskChoice<'a> {
@@ -45,29 +43,7 @@ impl<'a> DiskChoice<'a> {
 }
 
 impl MachineOwner {
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn player_restore_files(
-        &self,
-        saved: PlayerProgress<'_>,
-        media: &RestoreMedia,
-    ) -> Vec<DiskFile> {
-        let (drives, association) = saved.disk_references();
-        let Ok(choices) = self.player_disk_choices(
-            drives,
-            association,
-            media,
-            matches!(&saved, PlayerProgress::Manual(_)),
-        ) else {
-            return Vec::new();
-        };
-        choices
-            .into_iter()
-            .flatten()
-            .filter_map(|disk| disk.file.cloned())
-            .collect()
-    }
-
-    fn player_disk_choices<'a>(
+    pub(in crate::host_owner) fn player_disk_choices<'a>(
         &'a self,
         drives: DriveArray<SavedDrive<'a>>,
         association: &'a SaveAssociation,

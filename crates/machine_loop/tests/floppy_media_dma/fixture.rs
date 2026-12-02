@@ -1,8 +1,10 @@
+#![allow(dead_code)]
+
 use super::common::{self, MachineHarness};
 use config::{custom_reg, A500Preset, VideoStandard};
-use machine_loop::{floppy, A500Machine};
+use machine_loop::{floppy::FloppyDisk, A500Machine};
 
-pub fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Machine {
+pub fn mounted(standard: VideoStandard, side: u8, disk: FloppyDisk) -> A500Machine {
     let mut harness = MachineHarness::new_with_preset(A500Preset::Standard1Mb);
     if standard == VideoStandard::Ntsc {
         harness.machine = A500Machine::new(config::A500Config::standard_1mb(standard));
@@ -11,12 +13,12 @@ pub fn mounted(standard: VideoStandard, side: u8, adf: &[u8]) -> A500Machine {
     // CPU contends for Chip RAM while incrementing D0.
     harness.load_cpu_code(0x10000, &[0x7000, 0x5280, 0x60fc]);
     let m = &mut harness.machine;
-    assert!(m.floppy.drive_mut(0).insert_disk(adf));
+    m.floppy.drive_mut(0).insert_disk(disk);
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
     common::cia::write_byte(m, 0xbfd100, if side == 0 { 0x77 } else { 0x73 });
     m.step_cycles(2);
-    // Prepare a steady drive aligned to sector zero before timing the RAM transfer.
+    // Prepare a steady drive aligned to INDEX before timing the RAM transfer.
     advance_drive_clock(m, standard.color_clock_hz().div_ceil(2));
     assert!(m.floppy.drive(0).is_ready());
     align_to_index(m, standard);
@@ -63,14 +65,6 @@ pub fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
     assert_ne!(m.paula.peek_dskbytr() & 0x4000, 0);
 }
 
-pub fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
-    let mut machine = mounted(standard, side, &vec![0; floppy::FORMATTED_DISK_BYTES]);
-    // Keep an earlier word queued at the end of the header and wrap reads.
-    machine.agnus.hpos = 120;
-    start_dma(&mut machine, 0x2000, 0x8000 | words, 0x4489);
-    machine
-}
-
 pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
     let mut transfers = Vec::new();
     let mut pointer = machine.agnus.dskpt;
@@ -89,20 +83,6 @@ pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
         }
     }
     panic!("autonomous DMA timed out");
-}
-
-// Give the sector a nonzero label and independently repair its header checksum.
-pub fn labeled_sector(number: u8, data: &[u8; 512]) -> Vec<u8> {
-    let mut raw = floppy::encode_amiga_sector(0, number, data);
-    raw[19] ^= 1;
-    raw[55] ^= 1;
-    let mut previous = raw[7];
-    for byte in &mut raw[8..] {
-        let data = *byte & 0x55;
-        *byte = data | (!(data << 1 | data >> 1 | previous << 7) & 0xaa);
-        previous = *byte;
-    }
-    raw
 }
 
 pub fn write_sector(m: &mut A500Machine, raw: &[u8]) {

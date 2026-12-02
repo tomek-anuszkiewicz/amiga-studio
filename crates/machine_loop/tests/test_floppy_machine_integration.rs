@@ -13,22 +13,11 @@
 use config::custom_reg;
 mod common;
 use common::MachineHarness;
-use floppy::{FORMATTED_DISK_BYTES, SECTORS_PER_TRACK, SECTOR_DATA_BYTES};
 
 #[test]
 fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     let mut harness = MachineHarness::new();
     common::cia::configure_drive_control_outputs(&mut harness.machine);
-
-    // 1. Prepare ADF disk image with recognizable data
-    let mut adf_image = vec![0u8; FORMATTED_DISK_BYTES];
-    for track in 0..160 {
-        for sector in 0..SECTORS_PER_TRACK {
-            let offset = (track * SECTORS_PER_TRACK + sector) * SECTOR_DATA_BYTES;
-            adf_image[offset] = (track + 1) as u8;
-            adf_image[offset + 1] = (sector + 1) as u8;
-        }
-    }
 
     // This fixture supplies connector pulses itself. Leave the media endpoint empty.
 
@@ -107,10 +96,9 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     harness.machine.step_cck();
     assert!(harness.machine.paula.dma_active);
 
-    // 9. Present the existing sector encoder's output at the drive-data boundary.
-    // The fixture supplies flux; all register, FIFO, DMAL and RAM work is production.
-    let sector_data: &[u8; SECTOR_DATA_BYTES] = adf_image[..SECTOR_DATA_BYTES].try_into().unwrap();
-    let raw = floppy::mfm::encode_amiga_sector(0, 0, sector_data);
+    // 9. Present the fixed sector stream at the drive-data boundary. The
+    // register, FIFO, DMAL and Chip RAM paths use normal machine scheduling.
+    let raw = include_bytes!("floppy_media_dma/connector_sector.bin");
     let mut steps = 0;
     while harness.machine.paula.dma_active && steps < 100_000 {
         let bit = (steps / 7) % (raw.len() * 8);

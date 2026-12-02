@@ -1,4 +1,4 @@
-//! Autonomous ADF transitions through Paula, DMAL, Agnus and Chip RAM.
+//! Prepared magnetic transitions through Paula, DMAL, Agnus and Chip RAM.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -12,11 +12,7 @@ use machine_loop::{A500Machine, A500State};
 
 #[test]
 fn repeated_headless_slices_stop_before_appending_a_gate_beyond_capacity() {
-    let mut machine = mounted(
-        VideoStandard::Pal,
-        0,
-        &vec![0; floppy::FORMATTED_DISK_BYTES],
-    );
+    let mut machine = mounted(VideoStandard::Pal, 0, common::nominal_disk());
     machine.floppy.enable_floppy_recording_observer();
     machine.run();
     let initial = machine.floppy.recording_storage().unwrap();
@@ -50,11 +46,7 @@ fn repeated_headless_slices_stop_before_appending_a_gate_beyond_capacity() {
 
 #[test]
 fn final_header_word_depends_on_pending_disk_words() {
-    let ready = mounted(
-        VideoStandard::Pal,
-        1,
-        &vec![0; floppy::FORMATTED_DISK_BYTES],
-    );
+    let ready = mounted(VideoStandard::Pal, 1, common::nominal_disk());
     for (phase, pending, expected_pointer) in [(0, 1, 0x2008), (140, 0, 0x2006)] {
         let mut m = ready.clone();
         m.agnus.hpos = phase;
@@ -103,220 +95,11 @@ fn final_header_word_depends_on_pending_disk_words() {
 }
 
 #[test]
-fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labeled_sector_once() {
-    let adf = vec![0; floppy::FORMATTED_DISK_BYTES];
-    let mut data = [0xa5; 512];
-    data[510..].copy_from_slice(&[0x16, 0xf3]);
-    let raw = labeled_sector(0, &data);
-    let mut m = mounted(VideoStandard::Pal, 0, &adf);
-    m.floppy.enable_floppy_recording_observer();
-    let mut protected = m.clone();
-    protected.floppy.drive_mut(0).write_protected = true;
-    let drive = protected.floppy.drive(0);
-    assert!(drive.selected && drive.is_ready());
-    write_sector(&mut protected, &raw);
-    assert_eq!(protected.cia_a.pins.port_a_input & 8, 0);
-    finish_sector(&mut protected);
-    assert_eq!(protected.agnus.dskpt, 0x2000 + raw.len() as u32);
-    assert_ne!(protected.paula.intreqr() & 2, 0);
-    assert!(protected.floppy.take_floppy_recordings().is_empty());
-    assert_eq!(protected.floppy.tracks(0), m.floppy.tracks(0));
-
-    write_sector(&mut m, &raw);
-    assert_eq!(m.cia_a.pins.port_a_input & 8, 8);
-    m.step_cycles(28_000);
-    assert!(m.paula.dma_active && !m.floppy.pins.write_enable_high);
-    let mut resumed = A500Machine::new(config::A500Config::default());
-    resumed.floppy.enable_floppy_recording_observer();
-    let receiving_storage = resumed.floppy.recording_storage().unwrap();
-    resumed.load_owned_state(m.save_state());
-    assert_eq!(resumed.floppy.recording_storage(), Some(receiving_storage));
-    resumed
-        .floppy
-        .restore_floppy_recording_progress(m.floppy.floppy_recording_progress());
-    assert!(resumed.floppy.take_floppy_recordings().is_empty());
-    finish_sector(&mut m);
-    finish_sector(&mut resumed);
-    let after_write = m.save_state();
-    assert_eq!(after_write, resumed.save_state());
-    // The receiving observer already has a completed write waiting for collection.
-    let mut stale = resumed.clone();
-    stale.load_state(&after_write);
-    assert_eq!(stale.floppy.recording_storage(), Some(receiving_storage));
-    assert!(stale.floppy.take_floppy_recordings().is_empty());
-    let expected = [floppy::RecordedSector {
-        track: 0,
-        sector: 0,
-        data,
-    }];
-    for machine in [&mut m, &mut resumed] {
-        let results = machine.floppy.take_floppy_recordings();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].drive, 0);
-        assert_eq!(results[0].sectors, expected);
-        assert!(machine.floppy.take_floppy_recordings().is_empty());
-    }
-    resumed.load_owned_state(after_write);
-    resumed.step_cycles(30);
-    assert!(
-        resumed.floppy.take_floppy_recordings().is_empty(),
-        "restoring does not replay a completed write"
-    );
-}
-
-#[test]
-fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
-    let standard = VideoStandard::Ntsc;
-    let mut start = mounted(standard, 0, &vec![0; floppy::FORMATTED_DISK_BYTES]);
-    start.floppy.enable_floppy_recording_observer();
-    // Write through INDEX from the gap into sector zero.
-    advance_drive_clock(&mut start, standard.color_clock_hz() / 5 - 800);
-    for (number, payload, corrupt, valid) in [
-        (0, 0x59, false, true),
-        (0, 0, false, true),
-        (0, 0x73, true, false),
-        (1, 0x84, false, false),
-    ] {
-        let mut m = start.clone();
-        let mut raw = labeled_sector(number, &[payload; 512]);
-        if corrupt {
-            raw[63] ^= 1;
-        }
-        write_sector(&mut m, &raw);
-        finish_sector(&mut m);
-        let records = m.floppy.take_floppy_recordings();
-        assert_eq!(records.len(), 1);
-        let record = &records[0];
-        if valid && payload != 0 {
-            assert_eq!(
-                record.sectors,
-                [floppy::RecordedSector {
-                    track: 0,
-                    sector: 0,
-                    data: [payload; 512]
-                }]
-            );
-        } else {
-            assert!(
-                record.sectors.is_empty(),
-                "label-only, corrupt or duplicate recording must retain the ADF"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_quick_slot_inside_the_trailing_gap_keeps_only_sectors_from_the_still_open_gate() {
-    let mut m = mounted(
-        VideoStandard::Pal,
-        0,
-        &vec![0; floppy::FORMATTED_DISK_BYTES],
-    );
-    m.floppy.enable_floppy_recording_observer();
-    // Move logical sector zero away from INDEX and destroy three other headers.
-    let mut raw = vec![0x92; 3 * 1088];
-    raw.extend(labeled_sector(0, &[0x93; 512]));
-    // The remaining write after the quick slot contains no sector header.
-    raw.extend_from_slice(&[0x92; 512]);
-    write_sector(&mut m, &raw);
-    // Sixteen words into the tail, even the three-word FIFO has emitted the sector.
-    while m.agnus.dskpt < 0x2000 + 4 * 1088 + 32 {
-        m.step_cck();
-        assert!(m.paula.dma_active);
-    }
-    assert!(!m.floppy.pins.write_enable_high);
-    let quick = m.save_state();
-    let progress = m.floppy.floppy_recording_progress();
-    finish_sector(&mut m);
-    let written = m.floppy.take_floppy_recordings();
-    assert_eq!(written.len(), 1);
-    assert_eq!(
-        written[0].sectors,
-        [floppy::RecordedSector {
-            track: 0,
-            sector: 0,
-            data: [0x93; 512]
-        }]
-    );
-    let completed = m.save_state();
-
-    m.load_owned_state(quick);
-    m.floppy.restore_floppy_recording_progress(progress);
-    assert!(m.floppy.take_floppy_recordings().is_empty());
-    finish_sector(&mut m);
-    assert_eq!(m.save_state(), completed);
-    assert_eq!(m.floppy.take_floppy_recordings(), written);
-}
-
-#[test]
-fn image_alone_supplies_exact_words_on_both_surfaces_and_video_clocks() {
-    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
-        for side in [0, 1] {
-            let mut m = reading(standard, side, 13);
-            let transfers = complete(&mut m);
-            let actual: Vec<_> = transfers.iter().map(|(_, word)| *word).collect();
-            // FF track 00 0B, split odd/even; clocks carried from sync 4489.
-            let even_track = if side == 0 { 0xaaa9 } else { 0x2aa9 };
-            let expected = [
-                0x4489,
-                0x552a,
-                0xaaa5,
-                if side == 0 { 0x552a } else { 0x5529 },
-                even_track,
-                0x2aaa,
-                0xaaaa,
-                0xaaaa,
-                0xaaaa,
-                0xaaaa,
-                0xaaaa,
-                0xaaaa,
-                0xaaaa,
-            ];
-            assert_eq!(actual, expected);
-            assert_eq!(m.floppy.drive(0).side, side);
-            assert_eq!(m.agnus.dskpt, 0x201a);
-            assert_eq!(m.floppy.take_activity(), [true, false, false, false]);
-            assert_eq!(m.physical_memory.read_chip_word_debug(0x201a), 0);
-            assert_eq!(m.paula.dsklen & 0x3fff, 0);
-            assert_eq!(m.paula.interrupts.intreq & 0x1002, 0x1002);
-            assert!(m.cpu.state.d_long(0) > 0);
-            assert_ne!(m.paula.peek_dskbytr() & 0x8000, 0);
-            m.paula.read_dskbytr();
-            assert_eq!(m.paula.peek_dskbytr() & 0x8000, 0);
-            let pointer = m.agnus.dskpt;
-            m.step_cycles(1000);
-            assert_eq!(m.agnus.dskpt, pointer, "completion cannot replay a word");
-        }
-    }
-}
-
-#[test]
-fn serialized_mid_transfer_resumes_media_and_exact_completion_cck() {
-    let mut m = reading(VideoStandard::Pal, 0, 24);
-    while m.agnus.dskpt < 0x2006 {
-        m.step_cck();
-    }
-    m.step_cycles(19); // Partial cell/word and pending connector state.
-    let encoded = serde_json::to_string(&m.save_state()).unwrap();
-    let state: A500State = serde_json::from_str(&encoded).unwrap();
-    let mut restored = A500Machine::new(config::A500Config::default());
-    restored.load_state(&state);
-    let original_words = complete(&mut m);
-    assert_eq!(complete(&mut restored), original_words);
-    assert_eq!(m.save_state(), restored.save_state());
-    assert!(restored.floppy.drive(0).disk_inserted);
-}
-
-#[test]
 fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_spacing() {
     let words = [
         0xaaaa, 0x5224, 0x9254, 0xaa49, 0x24a9, 0x2a52, 0x492a, 0x9292,
     ];
-    let mut machine = mounted(
-        VideoStandard::Pal,
-        0,
-        &vec![0; floppy::FORMATTED_DISK_BYTES],
-    );
+    let mut machine = mounted(VideoStandard::Pal, 0, common::nominal_disk());
     for (i, word) in words.into_iter().enumerate() {
         machine
             .physical_memory
@@ -372,33 +155,10 @@ fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_s
 }
 
 #[test]
-fn raw_dma_crosses_track_gap_and_wrap_without_restarting_the_spindle() {
-    let mut m = reading(VideoStandard::Pal, 0, 6263);
-    while m.agnus.dskpt < 0x2004 {
-        m.step_cck();
-    }
-    // Keep the acquired alignment, then retain subsequent sync words as raw data.
-    assert!(m.paula.set_adkcon(0x0400));
-    complete(&mut m);
-    assert_eq!(m.physical_memory.read_chip_word_debug(0x2000), 0x4489);
-    let word = |i: u32| m.physical_memory.read_chip_word_debug(0x2002 + i * 2);
-    assert_eq!(
-        (word(0), word(1), word(2), word(3)),
-        (0x552a, 0xaaa5, 0x552a, 0xaaa9)
-    );
-    for i in 5980..6248 {
-        assert_eq!(word(i), 0xaaaa);
-    }
-    assert_eq!((word(6248), word(6249)), (0x4489, 0x4489));
-    for i in 0..12 {
-        assert_eq!(word(6250 + i), word(i));
-    }
-    assert_eq!(m.agnus.dskpt, 0x2000 + 6263 * 2);
-}
-
-#[test]
 fn reset_cancels_active_dma_but_preserves_media_without_false_completion() {
-    let mut m = reading(VideoStandard::Pal, 0, 24);
+    let mut m = mounted(VideoStandard::Pal, 0, common::nominal_disk());
+    m.agnus.hpos = 120;
+    start_dma(&mut m, 0x2000, 0x8000 | 24, 0x4489);
     while m.agnus.dskpt < 0x2006 {
         m.step_cck();
     }
@@ -425,74 +185,25 @@ fn reset_cancels_active_dma_but_preserves_media_without_false_completion() {
 }
 
 #[test]
-fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() {
-    let standard = VideoStandard::Pal;
-    let mut adf = vec![0; floppy::FORMATTED_DISK_BYTES];
-    for (i, track) in adf.chunks_exact_mut(11 * 512).enumerate() {
-        track[..512].fill(i as u8);
-    }
-    let mut m = mounted(standard, 0, &adf);
-    common::cia::write_byte(&mut m, 0xbfd100, 0x75);
-    for cylinder in 1..=4 {
-        m.step_cycles(10);
-        common::cia::write_byte(&mut m, 0xbfd100, 0x74);
-        m.step_cycles(10);
-        common::cia::write_byte(&mut m, 0xbfd100, 0x75);
-        m.step_cycles(10_643);
-        assert_eq!(m.floppy.drive(0).cylinder, cylinder);
-        assert!(m.floppy.drive(0).is_ready());
-    }
-    m.step_cycles(53_204);
-    common::cia::write_byte(&mut m, 0xbfd100, 0x77);
-    m.step_cycles(10);
-    common::cia::write_byte(&mut m, 0xbfd100, 0x76);
-    m.step_cycles(10);
-    common::cia::write_byte(&mut m, 0xbfd100, 0x77);
-    m.step_cycles(63_847); // 3 ms travel and 15 ms settling.
-    assert_eq!(m.floppy.drive(0).cylinder, 3);
-    for track in [6, 6, 7] {
-        if track == 7 {
-            common::cia::write_byte(&mut m, 0xbfd100, 0x73);
-            m.step_cycles(356);
-        }
-        align_to_index(&mut m, standard);
-        // The sector decoder needs the final word of each selected surface.
-        m.agnus.hpos = 120;
-        start_dma(&mut m, 0x2000, 0x8000 | 541, 0x4489);
-        let mut sector = vec![0xaa, 0xaa, 0xaa, 0xaa, 0x44, 0x89];
-        for (_, word) in complete(&mut m) {
-            sector.extend(word.to_be_bytes());
-        }
-        assert_eq!(sector.len(), 1088);
-        assert_eq!(
-            floppy::decode_amiga_sector(&sector),
-            Ok((track, 0, [track; 512]))
-        );
-    }
-}
-
-#[test]
 fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
     const TRACK_BITS: u64 = 100_000;
-    const TRACK_BYTES: u32 = TRACK_BITS as u32 / 8;
+    const TRACK_BYTES: usize = TRACK_BITS as usize / 8;
     const HEAD_ARRIVAL: u64 = 10_641;
     const READ_ELIGIBLE: u64 = HEAD_ARRIVAL + 53_204;
     const CLEAR_SYNC: u64 = 16 * 8 + 1;
     const SYNC_REQUEST: u16 = 0x1000;
     const CIAB_PRB: u32 = config::cia_reg::cia_b::REGISTER_PRB;
 
-    // Three raw track descriptors. The unselected side of cylinder 0 is empty.
-    let mut adf = b"UAE-1ADF\0\0\0\x03".to_vec();
-    for bytes in [TRACK_BYTES, 0, TRACK_BYTES] {
-        adf.extend([0, 0, 0, 1]);
-        adf.extend(bytes.to_be_bytes());
-        adf.extend((8 * bytes).to_be_bytes());
+    // The unselected side of cylinder 0 and later surfaces are silent.
+    let blank = floppy::Track::from_nominal_cells(&[0; TRACK_BYTES]).unwrap();
+    let mut tracks = vec![blank; 160];
+    for (surface, byte) in [(0, 0xff), (2, 0x88)] {
+        tracks[surface] =
+            floppy::Track::from_packed_revolution(100_000, vec![byte; TRACK_BYTES]).unwrap();
     }
-    adf.resize(adf.len() + TRACK_BYTES as usize, 0xff);
-    adf.resize(adf.len() + TRACK_BYTES as usize, 0x88);
-
+    let disk = floppy::FloppyDisk::from_tracks(tracks).unwrap();
     let standard = VideoStandard::Pal;
-    let mut m = mounted(standard, 0, &adf);
+    let mut m = mounted(standard, 0, disk);
     assert!(!m.floppy.pins.index_high);
     let index_cck = m.cck;
     let turn_cck = u64::from(standard.color_clock_hz() / 5);
@@ -593,7 +304,7 @@ fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
 #[test]
 fn drive_index_latches_only_one_ciab_flag_request_per_revolution() {
     let standard = VideoStandard::Pal;
-    let mut m = mounted(standard, 0, &vec![0; floppy::FORMATTED_DISK_BYTES]);
+    let mut m = mounted(standard, 0, common::nominal_disk());
     assert!(!m.floppy.pins.index_high);
     m.step_cycles(3);
     assert_eq!(m.cia_b.icr() & 0x10, 0x10);
@@ -630,7 +341,7 @@ fn compare_snapshot(m: &mut A500Machine, ticks: u32) {
 #[test]
 fn snapshots_preserve_transient_motion_head_activity_and_the_asserted_index() {
     let standard = VideoStandard::Pal;
-    let mut m = mounted(standard, 0, &vec![0; floppy::FORMATTED_DISK_BYTES]);
+    let mut m = mounted(standard, 0, common::nominal_disk());
     compare_snapshot(&mut m, 14_200); // Resume inside the INDEX aperture.
     common::cia::write_byte(&mut m, 0xbfd100, 0xff);
     common::cia::write_byte(&mut m, 0xbfd100, 0xf7);
@@ -655,10 +366,10 @@ fn snapshots_preserve_transient_motion_head_activity_and_the_asserted_index() {
 fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_angle() {
     let mut reference = common::continuation::rom_machine(&[0x4e70, 0x60fe]);
     reference.cpu.state.set_stopped(true);
-    assert!(reference
+    reference
         .floppy
         .drive_mut(0)
-        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+        .insert_disk(common::nominal_disk());
     reference.floppy.drive_mut(0).cylinder = 23;
     common::cia::configure_drive_control_outputs(&mut reference);
     common::cia::write_byte(&mut reference, 0xbfd100, 0x7f);
@@ -762,9 +473,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
 #[test]
 fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_pending_work() {
     let mut controller = floppy::ScheduledFloppy::default();
-    assert!(controller
-        .drive_mut(0)
-        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    controller.drive_mut(0).insert_disk(common::nominal_disk());
     controller.capture_inputs(floppy::FloppyInputs {
         control: 0x7f,
         write_data_high: true,
@@ -828,4 +537,96 @@ fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_p
     assert_eq!(after["settle_cck"], 0);
     assert_eq!(after["read_recovery_cck"], 0);
     assert_eq!(controller.pins, floppy::FloppyPins::default());
+}
+
+#[test]
+fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma() {
+    let standard = VideoStandard::Pal;
+    let hz = standard.color_clock_hz();
+    let bytes = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
+    for tag in ["Encoded", "Recorded", "ExtendedNominal", "ExtendedRaw"] {
+        let track = match tag {
+            "ExtendedNominal" => floppy::Track::from_packed_revolution(100_000, bytes.to_vec()),
+            "ExtendedRaw" => {
+                let mut packed = bytes.to_vec();
+                packed.push(0xb3); // Six data bits and two low padding bits.
+                floppy::Track::from_packed_revolution(100_006, packed)
+            }
+            _ => floppy::Track::from_nominal_cells(bytes),
+        }
+        .unwrap();
+        let silent = floppy::Track::from_nominal_cells(&[0; 12_500]).unwrap();
+        let mut tracks = vec![silent; 160];
+        tracks[0] = track;
+        let mut original = mounted(
+            standard,
+            0,
+            floppy::FloppyDisk::from_tracks(tracks).unwrap(),
+        );
+        if matches!(tag, "Recorded" | "ExtendedRaw") {
+            assert!(!original.floppy.pins.index_high);
+            assert!(!original.floppy.tracks(0).as_ref().unwrap()[0].pulse_at(2, hz));
+            // Advance from INDEX with the motherboard parked. Deliver the
+            // connector capture before stepping each drive clock.
+            original.floppy.step_cck();
+            for gate_open in [true, false] {
+                original.floppy.capture_inputs(floppy::FloppyInputs {
+                    control: 0x77,
+                    write_enable_high: !gate_open,
+                    write_data_high: !gate_open,
+                });
+                original.floppy.step_cck();
+                assert_eq!(original.floppy.pins.write_enable_high, !gate_open);
+            }
+            original.floppy.rebase_cck(original.cck);
+            // The new transition is at tick 2, before the first nominal cell boundary.
+            assert!(original.floppy.tracks(0).as_ref().unwrap()[0].pulse_at(2, hz));
+            align_to_index(&mut original, standard);
+        }
+
+        let wire = serde_json::to_value(&original.floppy.tracks(0).as_ref().unwrap()[0]).unwrap();
+        let contents = &wire[tag];
+        match tag {
+            "ExtendedRaw" => {
+                assert_eq!(contents["bits"], 100_006);
+                assert_eq!(contents["data"][0], 0xaa);
+                assert_eq!(contents["data"][12_500], 0xb3);
+                assert_eq!(contents["overrides"][0], 32);
+            }
+            "Recorded" => assert_eq!(contents[0]["Recorded"][0][0], 1 | (1 << 2)),
+            _ => assert_eq!(contents[0]["Encoded"][0], 0xaa),
+        }
+
+        original.agnus.hpos = 120;
+        start_dma(&mut original, 0x2000, 0x8000 | 13, 0x4489);
+        for _ in 0..1_200 {
+            original.step_cck();
+            if original.agnus.dskpt == 0x2006 {
+                break;
+            }
+        }
+        assert_eq!(original.agnus.dskpt, 0x2006, "{tag}");
+        assert!(original.paula.dma_active);
+        let mut receiving = A500Machine::new(config::A500Config::default());
+        let serialized = serde_json::to_vec(&original.save_state()).unwrap();
+        receiving.load_owned_state(serde_json::from_slice(&serialized).unwrap());
+        assert_eq!(original.save_state(), receiving.save_state());
+
+        let transfers = complete(&mut original);
+        assert_eq!(transfers.len(), 10);
+        assert_eq!(transfers, complete(&mut receiving));
+        assert_eq!(original.save_state(), receiving.save_state());
+        let mut seen_index = false;
+        for _ in 0..=hz / 5 {
+            let released = original.floppy.pins.index_high;
+            original.floppy.step_cck();
+            receiving.floppy.step_cck();
+            assert_eq!(original.floppy.pins, receiving.floppy.pins);
+            if released && !original.floppy.pins.index_high {
+                seen_index = true;
+                break;
+            }
+        }
+        assert!(seen_index, "{tag}");
+    }
 }

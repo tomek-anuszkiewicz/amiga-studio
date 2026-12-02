@@ -1,11 +1,10 @@
 //! Host observations of the magnetic medium before and after a write gate.
 
 use crate::media::{cell_at_tick, nominal_turn_cck};
-use crate::{FloppyController, FloppyDrive, Track, HEADS_PER_DISK, SECTOR_DATA_BYTES};
+use crate::{FloppyController, FloppyDrive, Track, HEADS_PER_DISK};
 use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
 
-#[path = "recording_interpretation.rs"]
-mod interpretation;
+use std::collections::BTreeMap;
 
 const BITS_PER_SAMPLE: u32 = 2;
 const SAMPLES_PER_BYTE: u32 = u8::BITS / BITS_PER_SAMPLE;
@@ -32,37 +31,6 @@ const RESERVED_CCKS: usize = 96_000;
 // new sample. Even one-sample gates occupy a whole packed byte each.
 const GATE_CAPACITY: usize = FLOPPY_DRIVE_COUNT * (1 + RESERVED_CCKS);
 const PACKED_BYTE_CAPACITY: usize = FLOPPY_DRIVE_COUNT * (SAMPLE_BYTES + RESERVED_CCKS);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecordedSector {
-    pub track: u8,
-    pub sector: u8,
-    pub data: [u8; SECTOR_DATA_BYTES],
-}
-
-/// A single drive's completed recording, in order of gate closure.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FloppyRecording {
-    pub drive: usize,
-    pub sectors: Vec<RecordedSector>,
-    pub raw: Option<RawTrackRecording>,
-}
-
-impl FloppyRecording {
-    pub fn is_empty(&self) -> bool {
-        self.sectors.is_empty() && self.raw.is_none()
-    }
-}
-
-/// Which bits of a particular Extended ADF track the recording may replace.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RawTrackRecording {
-    pub(super) surface: u8,
-    pub(super) bits: u32,
-    pub(super) mask: Vec<u8>,
-    pub(super) values: Vec<u8>,
-    pub(super) conflicting_bit: Option<u32>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OpenRecording<Samples = Box<[u8]>> {
@@ -165,10 +133,119 @@ struct ClosedGate {
     clock_hz: u32,
 }
 
-struct ClosedRecording<'a> {
+/// The magnetic surface and the samples written while one gate was open.
+#[derive(Debug)]
+pub struct MagneticRecording<'a> {
     drive: usize,
     clock_hz: u32,
-    open: OpenRecording<&'a [u8]>,
+    interval: OpenRecording<&'a [u8]>,
+    work_track: &'a mut Track,
+    at_closure: bool,
+}
+
+impl MagneticRecording<'_> {
+    pub fn drive(&self) -> usize {
+        self.drive
+    }
+
+    pub fn surface(&self) -> usize {
+        self.interval.surface
+    }
+
+    pub fn clock_hz(&self) -> u32 {
+        self.clock_hz
+    }
+
+    pub fn first_tick(&self) -> u32 {
+        self.interval.first_tick
+    }
+
+    pub fn count(&self) -> u32 {
+        self.interval.count
+    }
+
+    /// Original and final pulse at a visited offset from the first tick.
+    pub fn sample(&self, offset: u32) -> (bool, bool) {
+        self.interval.sample(offset)
+    }
+
+    /// The entire surface when the gate closed, including neighboring pulses.
+    pub fn track(&mut self) -> &Track {
+        if !self.at_closure {
+            let lap = nominal_turn_cck(self.clock_hz);
+            for offset in 0..self.interval.count {
+                let tick = (self.interval.first_tick + offset) % lap;
+                let (cell, phase) = cell_at_tick(tick, self.clock_hz);
+                self.work_track
+                    .record(cell, phase, self.interval.sample(offset).1);
+            }
+            self.at_closure = true;
+        }
+        self.work_track
+    }
+
+    /// Rewind the same work track to the start of this gate.
+    pub fn track_before(&mut self) -> &Track {
+        if self.at_closure {
+            self.interval.rewind(self.work_track, self.clock_hz);
+            self.at_closure = false;
+        }
+        self.work_track
+    }
+}
+
+/// Occupied observations detached from media before the host may edit it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MagneticRecordings(Vec<DetachedBatch>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DetachedBatch {
+    closed: Vec<DetachedGate>,
+    samples: Vec<u8>,
+    tracks: Vec<Track>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DetachedGate {
+    gate: ClosedGate,
+    track_index: usize,
+}
+
+impl MagneticRecordings {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Visit gates newest first within each batch to undo overlapping writes.
+    /// Return the caller's results in the order the gates closed.
+    pub fn map<T>(self, mut inspect: impl FnMut(&mut MagneticRecording<'_>) -> T) -> Vec<T> {
+        let mut results = Vec::new();
+        for mut batch in self.0 {
+            let start = results.len();
+            let mut end = batch.samples.len();
+            for DetachedGate { gate, track_index } in batch.closed.into_iter().rev() {
+                let length = packed_bytes(gate.count);
+                let samples = &batch.samples[end - length..end];
+                end -= length;
+                let mut recording = MagneticRecording {
+                    drive: usize::from(gate.drive),
+                    clock_hz: gate.clock_hz,
+                    interval: OpenRecording {
+                        surface: usize::from(gate.surface),
+                        first_tick: gate.first_tick,
+                        count: gate.count,
+                        samples,
+                    },
+                    work_track: &mut batch.tracks[track_index],
+                    at_closure: true,
+                };
+                results.push(inspect(&mut recording));
+                recording.track_before();
+            }
+            results[start..].reverse();
+        }
+        results
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -194,7 +271,7 @@ pub struct RecordingObserver {
     closed: Vec<ClosedGate>,
     samples: Vec<u8>,
     // Completed observations whose medium was about to become mutable at a host boundary.
-    detached: Vec<FloppyRecording>,
+    detached: MagneticRecordings,
 }
 
 /// Occupied entries and allocated capacity of the two queues used on drive clocks.
@@ -283,19 +360,19 @@ impl FloppyController {
         }
     }
 
-    pub(super) fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
+    pub(super) fn take_floppy_recordings(&mut self) -> MagneticRecordings {
         if let Some(observer) = self.recording.observer() {
-            observer.decode(&self.drives);
+            observer.detach(&self.drives);
             core::mem::take(&mut observer.detached)
         } else {
-            Vec::new()
+            MagneticRecordings::default()
         }
     }
 
     /// Keep observations tied to the old medium before giving the host mutable access.
     pub(super) fn detach_closed_recordings(&mut self) {
         if let Some(observer) = self.recording.observer() {
-            observer.decode(&self.drives);
+            observer.detach(&self.drives);
         }
     }
 
@@ -320,49 +397,41 @@ impl RecordingObserver {
             active: core::array::from_fn(|_| OpenRecording::new()),
             closed: Vec::with_capacity(GATE_CAPACITY),
             samples: Vec::with_capacity(PACKED_BYTE_CAPACITY),
-            detached: Vec::new(),
+            detached: MagneticRecordings::default(),
         }
     }
 
-    fn decode(&mut self, drives: &[FloppyDrive; FLOPPY_DRIVE_COUNT]) {
+    fn detach(&mut self, drives: &[FloppyDrive; FLOPPY_DRIVE_COUNT]) {
         if self.closed.is_empty() {
             return;
         }
-        let start = self.detached.len();
-        let mut tracks = std::collections::BTreeMap::new();
-        let mut end = self.samples.len();
-        // Undo later writes on private copies to recover the surface at each closure.
-        for gate in self.closed.iter().rev() {
-            let drive = usize::from(gate.drive);
-            let surface = usize::from(gate.surface);
-            let length = packed_bytes(gate.count);
-            let open = OpenRecording {
-                surface,
-                first_tick: gate.first_tick,
-                count: gate.count,
-                samples: &self.samples[end - length..end],
-            };
-            end -= length;
-            let track = tracks.entry((drive, surface)).or_insert_with(|| {
-                // A closure is enqueued only for a mounted track. Host edits
-                // detach this queue before they can replace or eject that track.
-                let mut track =
-                    drives[drive].tracks().as_deref().unwrap_or_default()[surface].clone();
-                let active = &self.active[drive];
-                if active.surface == surface {
-                    active.rewind(&mut track, gate.clock_hz);
-                }
-                track
-            });
-            let recording = ClosedRecording {
-                drive,
-                clock_hz: gate.clock_hz,
-                open,
-            };
-            self.detached.push(recording.decode(track));
-            recording.open.rewind(track, gate.clock_hz);
+        let mut track_indices = BTreeMap::new();
+        let mut tracks = Vec::new();
+        let mut closed = Vec::with_capacity(self.closed.len());
+        for &gate in &self.closed {
+            let track_index = *track_indices
+                .entry((gate.drive, gate.surface))
+                .or_insert_with(|| {
+                    let drive = usize::from(gate.drive);
+                    let surface = usize::from(gate.surface);
+                    // Host edits detach the batch while the original surface is still installed.
+                    let mut track =
+                        drives[drive].tracks().as_deref().unwrap_or_default()[surface].clone();
+                    let active = &self.active[drive];
+                    if active.surface == surface {
+                        active.rewind(&mut track, gate.clock_hz);
+                    }
+                    let index = tracks.len();
+                    tracks.push(track);
+                    index
+                });
+            closed.push(DetachedGate { gate, track_index });
         }
-        self.detached[start..].reverse();
+        self.detached.0.push(DetachedBatch {
+            closed,
+            samples: self.samples.clone(),
+            tracks,
+        });
         self.closed.clear();
         self.samples.clear();
     }
@@ -374,7 +443,7 @@ impl RecordingObserver {
     }
 
     fn restore(&mut self, progress: FloppyRecordingProgress) {
-        self.detached.clear();
+        self.detached.0.clear();
         self.closed.clear();
         self.samples.clear();
         for (open, saved) in self.active.iter_mut().zip(progress.active) {

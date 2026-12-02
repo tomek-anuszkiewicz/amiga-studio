@@ -1,37 +1,35 @@
-//! Player protection policy, authorized media, and pending file updates.
+//! Manage mounted player media, source access, and write protection.
 
+#[cfg(target_arch = "wasm32")]
+use super::restore::FileLoad;
 use super::MachineOwner;
 #[cfg(target_arch = "wasm32")]
-use super::{FileLoad, PlayerProgress};
-use crate::host_commands::{DiskFile, GameStartup, HostCommand};
+use crate::host_commands::HostCommand;
+use crate::host_commands::{DiskFile, GameStartup};
 use crate::host_media::{BoundAdf, DiskReads};
 use config::FLOPPY_DRIVE_COUNT;
-use machine_loop::floppy::FloppyRecording;
 use machine_loop::A500Machine;
+use save_state::disk_image::{validate_adf, DiskImageFormats};
 use save_state::launch;
 use save_state::{SaveAssociation, SourceImage};
-use std::collections::VecDeque;
-use std::task::Poll;
 
 mod restore;
+mod writes;
 pub use restore::{select_manual_disks, DiskChoice};
+use writes::PendingWrite;
 
 type DriveArray<T> = [T; FLOPPY_DRIVE_COUNT];
 
 #[derive(Debug)]
 pub(super) struct PlayerDisks {
-    pub read_only: DriveArray<bool>,
-    pub managed: DriveArray<bool>,
-    pub mounted: DriveArray<Option<BoundAdf>>,
+    pub(super) read_only: DriveArray<bool>,
+    pub(super) managed: DriveArray<bool>,
+    mounted: DriveArray<Option<BoundAdf>>,
+    // Keep the grid used to prepare the mounted tracks when a file is reopened.
+    mounted_formats: DiskImageFormats,
     authorized: Vec<(String, BoundAdf)>,
     reads: DiskReads,
     pending: DriveArray<Option<PendingWrite>>,
-}
-
-#[derive(Debug)]
-struct PendingWrite {
-    recordings: VecDeque<FloppyRecording>,
-    error: Option<String>,
 }
 
 type OpenDisk = (Option<SourceImage>, Option<BoundAdf>);
@@ -59,7 +57,7 @@ fn source_locator(
 }
 
 impl PlayerDisks {
-    pub fn new(machine: &A500Machine) -> Self {
+    pub(super) fn new(machine: &A500Machine) -> Self {
         Self {
             read_only: machine
                 .floppy
@@ -67,6 +65,7 @@ impl PlayerDisks {
                 .map(|drive| !drive.disk_inserted || drive.write_protected),
             managed: [false; FLOPPY_DRIVE_COUNT],
             mounted: Default::default(),
+            mounted_formats: Default::default(),
             authorized: Vec::new(),
             reads: DiskReads::default(),
             pending: Default::default(),
@@ -107,28 +106,17 @@ impl PlayerDisks {
             })
     }
 
-    pub fn write_access(&self, drive: usize) -> bool {
+    pub(super) fn write_access(&self, drive: usize) -> bool {
         self.mounted[drive]
             .as_ref()
             .is_some_and(|file| file.writable)
     }
 
-    pub fn write_conflict(&self, drive: usize) -> bool {
+    pub(super) fn write_conflict(&self, drive: usize) -> bool {
         !self.read_only[drive]
             && self.mounted[drive]
                 .as_ref()
                 .is_some_and(|file| file.writable && self.duplicate(drive, file).is_some())
-    }
-
-    pub fn error(&self, drive: usize) -> Option<&str> {
-        self.pending[drive].as_ref()?.error.as_deref()
-    }
-
-    pub fn waiting_for_write(&self) -> bool {
-        self.pending
-            .iter()
-            .flatten()
-            .any(|write| write.error.is_none())
     }
 
     fn resolve(
@@ -163,7 +151,7 @@ impl MachineOwner {
         }
     }
 
-    pub(super) fn check_disk_drive(&self, drive: usize) -> Result<(), String> {
+    fn check_disk_drive(&self, drive: usize) -> Result<(), String> {
         if drive < FLOPPY_DRIVE_COUNT {
             Ok(())
         } else {
@@ -171,136 +159,8 @@ impl MachineOwner {
         }
     }
 
-    pub(crate) fn disk_write_error(&self, drive: usize) -> Option<&str> {
-        self.disks.error(drive)
-    }
-
-    pub(super) fn collect_disk_writes(&mut self) {
-        for recording in self.machine.floppy.take_floppy_recordings() {
-            let drive = recording.drive;
-            if !recording.is_empty()
-                && !self.disks.read_only[drive]
-                && self.disks.write_access(drive)
-                && !self.disks.write_conflict(drive)
-            {
-                let write = self.disks.pending[drive].get_or_insert_with(|| PendingWrite {
-                    recordings: VecDeque::new(),
-                    error: None,
-                });
-                write.recordings.push_back(recording);
-            }
-        }
-    }
-
-    pub(super) fn service_disk_writes(&mut self) {
-        for drive in 0..FLOPPY_DRIVE_COUNT {
-            while let (Some(write), Some(binding)) = (
-                &mut self.disks.pending[drive],
-                &mut self.disks.mounted[drive],
-            ) {
-                if write.error.is_some() {
-                    break;
-                }
-                let Some(recording) = write.recordings.front() else {
-                    break;
-                };
-                match crate::host_media::commit(binding, recording) {
-                    Poll::Pending => break,
-                    Poll::Ready(Ok(bytes)) => {
-                        write.recordings.pop_front();
-                        let finished = write.recordings.is_empty();
-                        if let Some(source) = &mut self.sources.disks[drive] {
-                            source.bytes = bytes;
-                        }
-                        let binding = binding.clone();
-                        self.disks
-                            .authorize(self.association.mounted[drive].as_deref(), Some(&binding));
-                        if finished {
-                            self.disks.pending[drive] = None;
-                        }
-                        self.refresh_disk_protection();
-                        self.revision = self.revision.wrapping_add(1);
-                    }
-                    Poll::Ready(Err(error)) => {
-                        let name = self.sources.disks[drive]
-                            .as_ref()
-                            .and_then(|source| source.name.as_deref())
-                            .map_or_else(|| binding.name(), str::to_owned);
-                        write.error = Some(format!("Could not update DF{drive} ({name}): {error}"));
-                        self.refresh_disk_protection();
-                        self.revision = self.revision.wrapping_add(1);
-                    }
-                }
-            }
-        }
-    }
-
-    fn finish_disk_writes(&mut self, drive: Option<usize>) {
-        if let Some(drive) = drive {
-            if drive < FLOPPY_DRIVE_COUNT {
-                self.machine.floppy.finish_floppy_recording(drive);
-            }
-        } else {
-            self.machine.floppy.finish_floppy_recordings();
-        }
-        self.collect_disk_writes();
-        self.service_disk_writes();
-    }
-
-    fn disk_barrier(command: &HostCommand) -> Option<Option<usize>> {
-        match command {
-            HostCommand::MountDisk { drive, .. } | HostCommand::SetDiskReadOnly { drive, .. } => {
-                Some(Some(*drive))
-            }
-            HostCommand::Reset
-            | HostCommand::ResetWarm
-            | HostCommand::ResetPlayer(_)
-            | HostCommand::Launch { .. }
-            | HostCommand::RestorePlayer { .. }
-            | HostCommand::LoadPlayerQuick { .. }
-            | HostCommand::QuickLoad { .. }
-            | HostCommand::Shutdown => Some(None),
-            _ => None,
-        }
-    }
-
-    pub(super) fn check_disk_barrier(&mut self, command: &HostCommand) -> Result<(), String> {
-        let Some(drive) = Self::disk_barrier(command) else {
-            return Ok(());
-        };
-        self.finish_disk_writes(drive);
-        self.disk_barrier_result(drive)
-    }
-
-    fn disk_barrier_result(&self, drive: Option<usize>) -> Result<(), String> {
-        if let Some(drive) = drive {
-            self.check_disk_drive(drive)?;
-        }
-        for index in 0..FLOPPY_DRIVE_COUNT {
-            if drive.is_some_and(|drive| drive != index) {
-                continue;
-            }
-            if let Some(write) = &self.disks.pending[index] {
-                return Err(write.error.as_ref().map_or_else(
-                    || format!("An ADF update for DF{index} is still in progress"),
-                    |error| format!("{error}. Retry or discard the pending update."),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn prepare_disk_command(&mut self, command: &HostCommand) -> bool {
-        if let Some(drive) = Self::disk_barrier(command) {
-            self.finish_disk_writes(drive);
-            if self.disks.waiting_for_write() {
-                return false;
-            }
-            if self.disk_barrier_result(drive).is_err() {
-                return true;
-            }
-        }
+    fn prepare_disk_reads(&mut self, command: &HostCommand) -> bool {
         let mut files = Vec::new();
         match command {
             HostCommand::Launch { disk_files, .. } => {
@@ -327,11 +187,8 @@ impl MachineOwner {
                 game_id,
                 ..
             } => {
-                if let Ok(saved) =
-                    self.file_save_for_restore(json, game_id.as_deref(), FileLoad::Explicit)
-                {
-                    files = self.player_restore_files(PlayerProgress::File(saved), media);
-                }
+                files =
+                    self.file_restore_files(json, game_id.as_deref(), FileLoad::Explicit, media);
             }
             HostCommand::LoadPlayerQuick {
                 json,
@@ -339,15 +196,10 @@ impl MachineOwner {
                 game_id,
                 ..
             } => {
-                if let Ok(saved) = self.file_save_for_restore(json, Some(game_id), FileLoad::Quick)
-                {
-                    files = self.player_restore_files(PlayerProgress::File(saved), media);
-                }
+                files = self.file_restore_files(json, Some(game_id), FileLoad::Quick, media);
             }
             HostCommand::QuickLoad { media, .. } => {
-                if let Ok(saved) = self.manual_save_for_restore() {
-                    files = self.player_restore_files(PlayerProgress::Manual(saved), media);
-                }
+                files = self.manual_restore_files(media);
             }
             HostCommand::ResetPlayer(Some(startup)) => {
                 files.extend(
@@ -378,16 +230,25 @@ impl MachineOwner {
         self.disks.reads.clear();
     }
 
-    pub(super) fn start_disk_bindings(&mut self, bindings: DriveArray<Option<BoundAdf>>) {
+    pub(super) fn start_disk_bindings(
+        &mut self,
+        bindings: DriveArray<Option<BoundAdf>>,
+        formats: DiskImageFormats,
+    ) {
         self.disks.authorized.clear();
-        self.install_disk_bindings(bindings);
+        self.install_disk_bindings(bindings, formats);
     }
 
-    pub(super) fn install_disk_bindings(&mut self, bindings: DriveArray<Option<BoundAdf>>) {
+    pub(super) fn install_disk_bindings(
+        &mut self,
+        bindings: DriveArray<Option<BoundAdf>>,
+        formats: DiskImageFormats,
+    ) {
         for (id, binding) in self.association.mounted.iter().zip(&bindings) {
             self.disks.authorize(id.as_deref(), binding.as_ref());
         }
         self.disks.mounted = bindings;
+        self.disks.mounted_formats = formats;
         self.refresh_disk_protection();
     }
 
@@ -480,7 +341,8 @@ impl MachineOwner {
             .map(launch::prepare_disk)
             .transpose()
             .map_err(|error| format!("Could not open DF{drive}: {error}"))?;
-        launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
+        self.disks.mounted_formats[drive] =
+            launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
         self.disks.authorize(disk_id.as_deref(), binding.as_ref());
         self.disks.mounted[drive] = binding;
         self.disks.managed[drive] = true;
@@ -508,7 +370,7 @@ impl MachineOwner {
             let reopened = self.disks.reads.open(&binding.file).map_err(|error| {
                 format!("Could not open DF{drive} ({}): {error}", binding.name())
             })?;
-            machine_loop::floppy::validate_adf(&reopened.bytes).map_err(|error| {
+            validate_adf(&reopened.bytes).map_err(|error| {
                 format!("Could not open DF{drive} ({}): {error}", binding.name())
             })?;
             if !binding.same_file(&reopened.binding) {
@@ -534,29 +396,6 @@ impl MachineOwner {
         if was_write_protected && !physical.write_protected {
             physical.signal_disk_change();
         }
-        Ok(())
-    }
-
-    pub(super) fn retry_disk_write(&mut self, drive: usize) -> Result<(), String> {
-        self.check_disk_drive(drive)?;
-        let pending = self.disks.pending[drive]
-            .as_mut()
-            .ok_or_else(|| format!("DF{drive} has no pending ADF update"))?;
-        pending.error = None;
-        self.service_disk_writes();
-        if let Some(error) = self.disks.error(drive) {
-            return Err(error.to_string());
-        }
-        Ok(())
-    }
-
-    pub(super) fn discard_disk_write(&mut self, drive: usize) -> Result<(), String> {
-        self.check_disk_drive(drive)?;
-        if self.disks.error(drive).is_none() {
-            return Err(format!("DF{drive} has no failed ADF update"));
-        }
-        self.disks.pending[drive] = None;
-        self.refresh_disk_protection();
         Ok(())
     }
 
@@ -591,7 +430,7 @@ impl MachineOwner {
             }
             match self.disks.reads.open(file) {
                 Ok(opened) if opened.binding.same_file(binding) => {
-                    if let Err(error) = machine_loop::floppy::validate_adf(&opened.bytes) {
+                    if let Err(error) = validate_adf(&opened.bytes) {
                         errors.push(format!(
                             "Could not open the moved ADF {}: {error}",
                             binding.name()
@@ -683,11 +522,12 @@ impl MachineOwner {
                 }
             }
         }
-        for (drive, (source, binding)) in prepared.into_iter().enumerate() {
+        for (drive, (disk, binding)) in prepared.into_iter().enumerate() {
             if unchanged[drive] {
                 continue;
             }
-            launch::mount_prepared(&mut self.machine, &mut self.sources, drive, source)?;
+            self.disks.mounted_formats[drive] =
+                launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
             self.disks.authorize(ids[drive], binding.as_ref());
             self.disks.mounted[drive] = binding;
             self.disks.managed[drive] = true;

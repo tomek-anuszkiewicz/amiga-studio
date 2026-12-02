@@ -3,16 +3,28 @@
 
 #[path = "../../machine_loop/tests/common/mod.rs"]
 mod common;
+#[path = "disk_image/dma_fixture.rs"]
+mod dma_fixture;
 #[path = "../../machine_loop/tests/floppy_media_dma/fixture.rs"]
 mod fixture;
 
 use config::{custom_reg, VideoStandard};
-use fixture::*;
-use machine_loop::{
-    floppy::{self, FloppyDisk},
-    A500Machine,
+use dma_fixture::{labeled_sector, mounted, reading};
+use fixture::{align_to_index, complete, finish_sector, start_dma, write_sector};
+use machine_loop::A500Machine;
+use save_state::disk_image::{
+    prepare_adf, tracks_match_adf, DiskImageFormat, FloppyRecording, RecordedSector,
+    FORMATTED_DISK_BYTES,
 };
 use save_state::{ManualProgress, MediaSources, SourceImage};
+
+fn take_changes(machine: &mut A500Machine) -> Vec<FloppyRecording> {
+    let format = DiskImageFormat::from_bytes(&vec![0; FORMATTED_DISK_BYTES]).unwrap();
+    machine
+        .floppy
+        .take_floppy_recordings()
+        .map(|gate| format.interpret(gate))
+}
 
 fn sources(adfs: [Option<&[u8]>; 4]) -> MediaSources {
     MediaSources {
@@ -112,11 +124,8 @@ fn resume_tail(
     reference: &A500Machine,
     paused: bool,
 ) {
-    let current_adf = vec![0x65; floppy::FORMATTED_DISK_BYTES];
-    let track = FloppyDisk::from_adf(&current_adf)
-        .unwrap()
-        .into_tracks()
-        .remove(0);
+    let current_adf = vec![0x65; FORMATTED_DISK_BYTES];
+    let track = prepare_adf(&current_adf).unwrap().into_tracks().remove(0);
     for replay in 0..2 {
         let mut original = reference.clone();
         load(live, saved, [Some(&current_adf), None, None, None]);
@@ -131,9 +140,7 @@ fn resume_tail(
         }
         finish_with_reference(live, &mut original);
         assert_ne!(live.floppy.tracks(0).as_ref().unwrap()[0], track);
-        assert!(live
-            .floppy
-            .take_floppy_recordings()
+        assert!(take_changes(live)
             .iter()
             .all(|recording| recording.sectors.is_empty()));
         assert!(live.floppy.take_floppy_recordings().is_empty());
@@ -142,11 +149,7 @@ fn resume_tail(
 
 #[test]
 fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks() {
-    let mut m = mounted(
-        VideoStandard::Pal,
-        0,
-        &vec![0; floppy::FORMATTED_DISK_BYTES],
-    );
+    let mut m = mounted(VideoStandard::Pal, 0, &vec![0; FORMATTED_DISK_BYTES]);
     m.floppy.enable_floppy_recording_observer();
     write_sector(&mut m, &[0xff; 40]);
     advance_until(&mut m, |m| m.paula.pins.disk_write_enable);
@@ -175,22 +178,16 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
         m.floppy.pins.write_enable_high && !disk_write_in_flight(m)
     });
     assert!(!m.floppy.take_floppy_recordings().is_empty());
-    assert!(m
-        .floppy
+    m.floppy
         .drive_mut(0)
-        .insert_disk(&vec![0x2b; floppy::FORMATTED_DISK_BYTES]));
+        .insert_disk(prepare_adf(&vec![0x2b; FORMATTED_DISK_BYTES]).unwrap());
 
     for (saved, channel_paused) in [(queued, false), (paused, true), (draining, false)] {
         resume_tail(
             &mut m,
             &capture(
                 &saved,
-                [
-                    Some(&vec![0; floppy::FORMATTED_DISK_BYTES]),
-                    None,
-                    None,
-                    None,
-                ],
+                [Some(&vec![0; FORMATTED_DISK_BYTES]), None, None, None],
             ),
             &saved,
             channel_paused,
@@ -199,13 +196,13 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
     align_to_index(&mut m, VideoStandard::Pal);
     let data = [0x61; 512];
     write_sector(&mut m, &labeled_sector(0, &data));
-    fixture::finish_sector(&mut m);
-    let updates = m.floppy.take_floppy_recordings();
+    finish_sector(&mut m);
+    let updates = take_changes(&mut m);
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0].drive, 0);
     assert_eq!(
         updates[0].sectors,
-        [floppy::RecordedSector {
+        [RecordedSector {
             track: 0,
             sector: 0,
             data
@@ -217,7 +214,7 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
 #[test]
 fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sector_current() {
     let standard = VideoStandard::Pal;
-    let original = vec![0; floppy::FORMATTED_DISK_BYTES];
+    let original = vec![0; FORMATTED_DISK_BYTES];
     let payload = std::array::from_fn(|i| (i as u8).wrapping_mul(53).wrapping_add(29));
     let raw = labeled_sector(0, &payload);
     let mut machine = mounted(standard, 0, &original);
@@ -226,14 +223,14 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     machine.step_cycles(28_000);
     assert!(machine.paula.dma_active && !machine.floppy.pins.write_enable_high);
     assert_eq!(
-        machine.floppy.drive(0).tracks_match_adf(&original),
+        tracks_match_adf(&machine.floppy.drive(0), &original),
         Some(false)
     );
     let saved_cck = machine.cck;
     let saved = capture(&machine, [Some(&original), None, None, None]);
     let mut reference = machine.clone();
-    fixture::finish_sector(&mut machine);
-    let first = machine.floppy.take_floppy_recordings();
+    finish_sector(&mut machine);
+    let first = take_changes(&mut machine);
     assert_eq!(first.len(), 1);
     let mut current = original;
     first[0].apply_to(&mut current).unwrap();
@@ -249,12 +246,12 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     unobserved.step_cycles(machine.cck - saved_cck);
     assert_eq!(unobserved.save_state(), machine.save_state());
     assert!(unobserved.floppy.take_floppy_recordings().is_empty());
-    let changes = machine.floppy.take_floppy_recordings();
+    let changes = take_changes(&mut machine);
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].drive, 0);
     assert_eq!(
         changes[0].sectors,
-        [floppy::RecordedSector {
+        [RecordedSector {
             track: 0,
             sector: 0,
             data: payload
@@ -268,8 +265,8 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     // DMA locks to the first sync word. The second sync and all sector data follow it.
     align_to_index(&mut machine, standard);
     let words = (raw.len() - 6) / 2;
-    fixture::start_dma(&mut machine, 0x4000, 0x8000 | words as u16, 0x4489);
-    let read = fixture::complete(&mut machine);
+    start_dma(&mut machine, 0x4000, 0x8000 | words as u16, 0x4489);
+    let read = complete(&mut machine);
     let actual: Vec<u8> = read
         .into_iter()
         .flat_map(|(_, word)| word.to_be_bytes())
@@ -279,11 +276,7 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
 
 #[test]
 fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
-    let mut original = mounted(
-        VideoStandard::Ntsc,
-        0,
-        &vec![0x11; floppy::FORMATTED_DISK_BYTES],
-    );
+    let mut original = mounted(VideoStandard::Ntsc, 0, &vec![0x11; FORMATTED_DISK_BYTES]);
     original.step_cycles(3);
     original.cia_b.icr();
     common::cia::write_byte(&mut original, 0xbfd100, 0x74);
@@ -298,13 +291,16 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
         .floppy
         .set_connections([true, true, false, true])
         .unwrap();
-    let external = vec![0x37; floppy::FORMATTED_DISK_BYTES];
-    assert!(original.floppy.drive_mut(3).insert_disk(&external));
+    let external = vec![0x37; FORMATTED_DISK_BYTES];
+    original
+        .floppy
+        .drive_mut(3)
+        .insert_disk(prepare_adf(&external).unwrap());
     let saved = original.capture_progress(original.floppy.with_track_storage(|_| ()));
     let progress = capture(
         &original,
         [
-            Some(&vec![0x11; floppy::FORMATTED_DISK_BYTES]),
+            Some(&vec![0x11; FORMATTED_DISK_BYTES]),
             None,
             None,
             Some(&external),
@@ -315,13 +311,12 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
         .set_connections([true, true, true, false])
         .unwrap();
     for (drive, value) in [(0, 0x22), (1, 0x33), (2, 0x44)] {
-        assert!(live
-            .floppy
+        live.floppy
             .drive_mut(drive)
-            .insert_disk(&vec![value; floppy::FORMATTED_DISK_BYTES]));
+            .insert_disk(prepare_adf(&vec![value; FORMATTED_DISK_BYTES]).unwrap());
     }
     live.floppy.drive_mut(0).write_protected = true;
-    let updated = vec![0xa7; floppy::FORMATTED_DISK_BYTES];
+    let updated = vec![0xa7; FORMATTED_DISK_BYTES];
     for _ in 0..2 {
         load(
             &mut live,
@@ -333,8 +328,14 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
         assert_eq!(live.physical_memory.read_chip_word_debug(0x4800), 0xb17e);
         assert_eq!(live.config.video_standard(), VideoStandard::Ntsc);
         assert_eq!(live.floppy.with_track_storage(|_| ()), saved.floppy);
-        assert_eq!(live.floppy.drive(0).tracks_match_adf(&updated), Some(true));
-        assert_eq!(live.floppy.drive(3).tracks_match_adf(&external), Some(true));
+        assert_eq!(
+            tracks_match_adf(&live.floppy.drive(0), &updated),
+            Some(true)
+        );
+        assert_eq!(
+            tracks_match_adf(&live.floppy.drive(3), &external),
+            Some(true)
+        );
         assert!(live.floppy.tracks(1).is_none() && live.floppy.tracks(2).is_none());
         assert_eq!(live.cia_a.pins, saved.cia_a.pins);
         assert_eq!(live.cia_b.pins, saved.cia_b.pins);
@@ -363,7 +364,7 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
 #[test]
 fn restoring_a_spinning_empty_drive_keeps_it_empty_without_an_index_interrupt() {
     let standard = VideoStandard::Pal;
-    let adf = vec![0x75; floppy::FORMATTED_DISK_BYTES];
+    let adf = vec![0x75; FORMATTED_DISK_BYTES];
     let mut machine = mounted(standard, 0, &adf);
     machine.step_cycles(3);
     assert_eq!(machine.cia_b.icr() & 0x10, 0x10);
@@ -372,7 +373,10 @@ fn restoring_a_spinning_empty_drive_keeps_it_empty_without_an_index_interrupt() 
     assert!(machine.floppy.pins.index_high && machine.cia_b.pins.flag_high);
     let empty = capture(&machine, [None; 4]);
 
-    assert!(machine.floppy.drive_mut(0).insert_disk(&adf));
+    machine
+        .floppy
+        .drive_mut(0)
+        .insert_disk(prepare_adf(&adf).unwrap());
     load(&mut machine, &empty, [None; 4]);
     assert!(!machine.floppy.drive(0).disk_inserted);
     machine.step_cycles(u64::from(standard.color_clock_hz() / 5) + 4);
@@ -383,7 +387,7 @@ fn restoring_a_spinning_empty_drive_keeps_it_empty_without_an_index_interrupt() 
 #[test]
 fn restored_spinning_media_reaches_the_next_index_at_the_saved_phase() {
     let standard = VideoStandard::Pal;
-    let adf = vec![0x29; floppy::FORMATTED_DISK_BYTES];
+    let adf = vec![0x29; FORMATTED_DISK_BYTES];
     let mut original = mounted(standard, 0, &adf);
     // The fixture ends on the leading INDEX edge. Capture just past the aperture.
     let elapsed = 20_000;
@@ -410,28 +414,23 @@ fn restored_spinning_media_reaches_the_next_index_at_the_saved_phase() {
 
 #[test]
 fn manual_restore_delivers_buffered_read_words_before_reading_the_rebuilt_track() {
-    let mut original = fixture::reading(VideoStandard::Pal, 0, 140);
+    let mut original = reading(VideoStandard::Pal, 0, 140);
     advance_until(&mut original, |m| {
         m.agnus.dskpt >= 0x2060 && m.paula.disk.buffered_words() > 0
     });
     let pending = original.paula.disk.buffered_words();
     let mut live = A500Machine::new(original.config.clone());
-    let updated = vec![0xff; floppy::FORMATTED_DISK_BYTES];
+    let updated = vec![0xff; FORMATTED_DISK_BYTES];
     load(
         &mut live,
         &capture(
             &original,
-            [
-                Some(&vec![0; floppy::FORMATTED_DISK_BYTES]),
-                None,
-                None,
-                None,
-            ],
+            [Some(&vec![0; FORMATTED_DISK_BYTES]), None, None, None],
         ),
         [Some(&updated), None, None, None],
     );
-    let uninterrupted = fixture::complete(&mut original);
-    let resumed = fixture::complete(&mut live);
+    let uninterrupted = complete(&mut original);
+    let resumed = complete(&mut live);
     assert_eq!(resumed.len(), uninterrupted.len());
     // These payload words were already in Paula's FIFO when the player saved.
     assert_eq!(resumed[..pending], uninterrupted[..pending]);

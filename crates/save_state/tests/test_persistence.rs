@@ -3,7 +3,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use config::{A500Config, A500Preset, VideoStandard};
 use machine_loop::denise::frame_builder::{allocate_exchange_buffer, OPAQUE_BLACK};
-use machine_loop::floppy::{DiskSignalSource, FloppyDisk, FloppyInputs};
+use machine_loop::floppy::{DiskSignalSource, FloppyInputs};
 use machine_loop::{A500Machine, A500State};
 use save_state::{MediaSources, SaveAssociation, SaveState, SaveStateError, SourceImage};
 use serde_json::{json, Value};
@@ -22,6 +22,8 @@ fn roundtrip_synthetic(machine: &A500Machine) -> Box<A500State> {
 }
 
 const ROM_BYTES: usize = 262_144;
+use save_state::disk_image::{mfm::decode_amiga_sector, prepare_adf, tracks_match_adf};
+
 const ADF_BYTES: usize = 901_120;
 
 fn send_disk_word(machine: &mut A500Machine, word: u16) {
@@ -257,7 +259,10 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
         .physical_memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
-    assert!(machine.floppy.drive_mut(0).insert_disk(&disk.bytes));
+    machine
+        .floppy
+        .drive_mut(0)
+        .insert_disk(prepare_adf(&disk.bytes).unwrap());
     let mut sources = MediaSources {
         rom: Some(rom),
         disks: [Some(disk), None, None, None],
@@ -318,7 +323,7 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
     let current_bytes = patterned_bytes(ADF_BYTES, 83);
     sources.disks[0] = Some(image("fixture.adf", current_bytes.clone()));
     let mut expected = before.clone();
-    let current_tracks = FloppyDisk::from_adf(&current_bytes).unwrap().into_tracks();
+    let current_tracks = prepare_adf(&current_bytes).unwrap().into_tracks();
     assert!(before.floppy.drives[0].tracks().as_ref() != Some(&current_tracks));
     expected.floppy.drives[0] = expected.floppy.drives[0].with_tracks(Some(current_tracks));
     for decoded in [saved.clone(), SaveState::from_json(&bytes).unwrap()] {
@@ -340,7 +345,7 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
     sources.disks[0] = Some(image("fixture.adf", extended.clone()));
     let rebuilt = saved.clone().restore(&sources).unwrap();
     assert_eq!(
-        rebuilt.floppy.drives[0].tracks_match_adf(&extended),
+        tracks_match_adf(&rebuilt.floppy.drives[0], &extended),
         Some(true)
     );
     let mut raw_machine = A500Machine::new(machine.config.clone());
@@ -356,11 +361,11 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
     sources.disks[0] = Some(image("fixture.adf", changed.clone()));
     let rebuilt = raw_save.restore(&sources).unwrap();
     assert_eq!(
-        rebuilt.floppy.drives[0].tracks_match_adf(&extended),
+        tracks_match_adf(&rebuilt.floppy.drives[0], &extended),
         Some(false)
     );
     assert_eq!(
-        rebuilt.floppy.drives[0].tracks_match_adf(&changed),
+        tracks_match_adf(&rebuilt.floppy.drives[0], &changed),
         Some(true)
     );
 
@@ -494,9 +499,18 @@ fn test_save_state_file_persistence() {
         .floppy
         .set_connections([true, true, true, false])
         .unwrap();
-    assert!(machine.floppy.drive_mut(0).insert_disk(&first_disk.bytes));
-    assert!(machine.floppy.drive_mut(0).insert_disk(&second_disk.bytes));
-    assert!(machine.floppy.drive_mut(1).insert_disk(&first_disk.bytes));
+    machine
+        .floppy
+        .drive_mut(0)
+        .insert_disk(prepare_adf(&first_disk.bytes).unwrap());
+    machine
+        .floppy
+        .drive_mut(0)
+        .insert_disk(prepare_adf(&second_disk.bytes).unwrap());
+    machine
+        .floppy
+        .drive_mut(1)
+        .insert_disk(prepare_adf(&first_disk.bytes).unwrap());
     let mut sources = MediaSources {
         rom: Some(rom),
         disks: [Some(second_disk), Some(first_disk), None, None],
@@ -765,7 +779,10 @@ fn invalid_current_fields_fail_both_file_readers() {
         name: None,
         bytes: patterned_bytes(ADF_BYTES, 49),
     };
-    assert!(machine.floppy.drive_mut(1).insert_disk(&disk.bytes));
+    machine
+        .floppy
+        .drive_mut(1)
+        .insert_disk(prepare_adf(&disk.bytes).unwrap());
     let sources = MediaSources {
         disks: [None, Some(disk), None, None],
         ..MediaSources::default()
@@ -1317,7 +1334,7 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     };
 
     let floppy = &mut machine.floppy;
-    assert!(floppy.drive_mut(0).insert_disk(&adf));
+    floppy.drive_mut(0).insert_disk(prepare_adf(&adf).unwrap());
     assert!(floppy.drive(0).disk_change_flip_flop);
     let clean_tracks = floppy.tracks(0).clone();
     // Select DF0 with the motor on. An outward step clears the latch at track zero.
@@ -1446,8 +1463,7 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
             }
         }
     }
-    let (track, sector_number, payload) =
-        machine_loop::floppy::mfm::decode_amiga_sector(&sector).unwrap();
+    let (track, sector_number, payload) = decode_amiga_sector(&sector).unwrap();
     assert_eq!((track, sector_number), (0, 0));
     assert_eq!(payload.as_slice(), &adf[..512]);
     assert_eq!(sources.disks[0].as_ref().unwrap().bytes, adf);

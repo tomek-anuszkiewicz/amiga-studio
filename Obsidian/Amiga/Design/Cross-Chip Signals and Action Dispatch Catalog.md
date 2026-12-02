@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "draft"
 created: 2026-09-14
-updated: 2026-11-16
+updated: 2026-12-02
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[CIA.md](CIA.md)", "[Floppy.md](Floppy.md)", "[DMA.md](DMA.md)", "[Interrupts.md](Interrupts.md)", "[Game Ports.md](Game%20Ports.md)", "[Keyboard.md](Keyboard.md)"]
 ---
 
@@ -318,7 +318,8 @@ Original-board edges, Gary delays, capacitor thresholds, reset pulse width,
 and details of the audio pairs remain unmeasured. Use evidence independent of
 the early Rust device engines to establish expected behavior.
 
-The floppy drive owns autonomous ADF media generation.
+The floppy drive generates connector pulses from prepared magnetic tracks.
+The disk-image adapter prepares those tracks when the host loads the image.
 [Floppy drive](Floppy.md#autonomous-adf-reads-and-continuation)
 
 Selected native test cases check interactions visible to guest software.

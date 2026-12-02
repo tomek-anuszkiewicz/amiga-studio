@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "agnus"
 status: "draft"
 created: 2026-09-19
-updated: 2026-11-28
+updated: 2026-12-02
 related: ["[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)"]
 tracked_paths:
   - "crates/agnus/src/dma.rs"
@@ -270,8 +270,8 @@ and sprite tests and deterministic disk exchange tests cover the corresponding
 paths and continuation from snapshots. The working bitplane and Copper paths
 use their existing queues.
 
-The floppy drive model supplies timed ADF transitions through the same
-connector. [Floppy](Floppy.md#autonomous-adf-reads-and-continuation)
+The floppy drive reads timed transitions from its prepared magnetic tracks and
+supplies them through the same connector. [Floppy](Floppy.md#autonomous-adf-reads-and-continuation)
 The native verification plan calls for booting original disk programs, observing
 the exchanges they initiate and comparing their output with reference results.
 [Native disk verification](../../../ROADMAP.md#native-disk-verification)

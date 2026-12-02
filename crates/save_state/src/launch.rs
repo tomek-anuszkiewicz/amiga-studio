@@ -1,5 +1,6 @@
 //! Atomic host launch preparation, outside CCK execution.
 
+use crate::disk_image::{prepare_with_format, DiskImageFormat, DiskImageFormats};
 use crate::{MediaSources, SourceImage};
 use machine_loop::config::{A500Config, FLOPPY_DRIVE_COUNT};
 use machine_loop::floppy::FloppyDisk;
@@ -27,6 +28,7 @@ pub struct MachineSetup {
 pub struct PreparedMachine {
     pub machine: Box<A500Machine>,
     pub sources: MediaSources,
+    pub disk_formats: DiskImageFormats,
 }
 
 impl MachineSetup {
@@ -53,6 +55,7 @@ impl MachineSetup {
         .map_err(|error| error.to_string())?;
         reconcile_ports(&mut machine, self.ports);
         machine.floppy.set_connections(self.drives)?;
+        let mut disk_formats = DiskImageFormats::default();
         for (drive, bytes) in self.disks.into_iter().enumerate() {
             let disk = bytes
                 .map(|bytes| prepare_disk(SourceImage { name: None, bytes }))
@@ -63,9 +66,13 @@ impl MachineSetup {
                     }
                     None => error,
                 })?;
-            mount_prepared(&mut machine, &mut sources, drive, disk)?;
+            disk_formats[drive] = mount_prepared(&mut machine, &mut sources, drive, disk)?;
         }
-        Ok(PreparedMachine { machine, sources })
+        Ok(PreparedMachine {
+            machine,
+            sources,
+            disk_formats,
+        })
     }
 }
 
@@ -90,11 +97,16 @@ pub fn reconcile_ports(machine: &mut A500Machine, kinds: [DeviceKind; 2]) {
 pub struct PreparedDisk {
     medium: FloppyDisk,
     source: SourceImage,
+    format: DiskImageFormat,
 }
 
 pub fn prepare_disk(source: SourceImage) -> Result<PreparedDisk, String> {
-    let medium = FloppyDisk::from_adf(&source.bytes)?;
-    Ok(PreparedDisk { medium, source })
+    let (medium, format) = prepare_with_format(&source.bytes)?;
+    Ok(PreparedDisk {
+        medium,
+        source,
+        format,
+    })
 }
 
 pub fn mount(
@@ -122,7 +134,7 @@ pub fn mount_with_name(
             })
         })
         .transpose()?;
-    mount_prepared(machine, sources, index, disk)
+    mount_prepared(machine, sources, index, disk).map(|_| ())
 }
 
 /// Install a validated medium after preparation of the whole startup assignment.
@@ -131,7 +143,7 @@ pub fn mount_prepared(
     sources: &mut MediaSources,
     index: usize,
     disk: Option<PreparedDisk>,
-) -> Result<(), String> {
+) -> Result<Option<DiskImageFormat>, String> {
     if index >= FLOPPY_DRIVE_COUNT {
         return Err("Invalid drive number".into());
     }
@@ -139,19 +151,20 @@ pub fn mount_prepared(
         return if disk.is_some() {
             Err("Drive is disconnected; edit the configuration".into())
         } else {
-            Ok(())
+            Ok(None)
         };
     }
     machine.floppy.finish_floppy_recording(index);
-    let (medium, source) = disk.map(|disk| (disk.medium, disk.source)).unzip();
-    {
-        let mut drive = machine.floppy.drive_mut(index);
-        let write_protected = drive.write_protected;
-        drive.replace_disk(medium);
-        drive.write_protected = write_protected;
+    let mut drive = machine.floppy.drive_mut(index);
+    if let Some(disk) = disk {
+        drive.insert_disk(disk.medium);
+        sources.disks[index] = Some(disk.source);
+        Ok(Some(disk.format))
+    } else {
+        drive.eject_disk();
+        sources.disks[index] = None;
+        Ok(None)
     }
-    sources.disks[index] = source;
-    Ok(())
 }
 
 #[derive(Debug)]

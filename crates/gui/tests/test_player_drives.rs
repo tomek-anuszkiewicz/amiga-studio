@@ -14,6 +14,7 @@ use gui::host_owner::{select_manual_disks, DiskChoice, MachineOwner};
 use gui::host_video::VideoExchange;
 use gui::EditRegister;
 use physical_memory::{AddressBus, BusResult};
+use save_state::disk_image::tracks_match_adf;
 use save_state::launch::{DeviceKind, MachineSetup, StartupDisk};
 use save_state::{SaveAssociation, SavedDrive, SourceImage};
 use std::{fs, path::Path};
@@ -636,7 +637,7 @@ fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assig
     assert_eq!(raw_tracks(&reset, 0), raw_tracks(&written, 0));
     assert!(!reset.floppy.drives[1].disk_inserted);
     assert_eq!(
-        reset.floppy.drives[2].tracks_match_adf(&fs::read(&paths[1]).unwrap()),
+        tracks_match_adf(&reset.floppy.drives[2], &fs::read(&paths[1]).unwrap()),
         Some(true)
     );
     assert!(!reset.floppy.drives[3].connected);
@@ -657,7 +658,7 @@ fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assig
     assert_eq!(loaded.cpu, written.cpu);
     assert_eq!(loaded.physical_memory, written.physical_memory);
     assert_eq!(
-        loaded.floppy.drives[0].tracks_match_adf(&fs::read(&paths[0]).unwrap()),
+        tracks_match_adf(&loaded.floppy.drives[0], &fs::read(&paths[0]).unwrap()),
         Some(true)
     );
     assert_eq!(
@@ -1341,7 +1342,7 @@ mod named_start_state {
         assert_eq!(guest_read_marker(&mut owner, 0), WRITE_WORDS[2..]);
         let saved = saved_machine(&mut owner);
         assert_eq!(
-            saved.state.floppy.drives[0].tracks_match_adf(&original_adf),
+            tracks_match_adf(&saved.state.floppy.drives[0], &original_adf),
             Some(false)
         );
         let json = saved.document.to_json().unwrap();
@@ -1406,7 +1407,7 @@ mod named_start_state {
         crate::common::wait_harness(&mut h, |app| !app.host.status.running);
         let restored = crate::common::snapshot(h.state_mut());
         assert_eq!(
-            restored.floppy.drives[0].tracks_match_adf(&current),
+            tracks_match_adf(&restored.floppy.drives[0], &current),
             Some(true)
         );
         let mut probe = Box::new(DebuggerSession::new());

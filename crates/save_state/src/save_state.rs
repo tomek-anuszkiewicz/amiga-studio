@@ -1,9 +1,11 @@
 //! Save file format, JSON persistence and PNG preview encoding.
 
+pub mod disk_image;
 mod encoding;
 pub mod launch;
 mod media;
 
+use disk_image::DiskImageFormats;
 use encoding::{Bytes, Optional, Pixels, Required};
 use machine_loop::config::{A500Config, FastRamSize, SlowRamSize, FLOPPY_DRIVE_COUNT};
 use machine_loop::denise::{
@@ -176,22 +178,33 @@ impl SaveState {
     /// Validates the ROM and rebuilds disks from the sources resolved for each drive.
     /// Restores drive state without generating insertion edges.
     pub fn restore(self, sources: &MediaSources) -> Result<Box<A500State>, SaveStateError> {
+        self.restore_with_disk_formats(sources)
+            .map(|(state, _)| state)
+    }
+
+    pub fn restore_with_disk_formats(
+        self,
+        sources: &MediaSources,
+    ) -> Result<(Box<A500State>, DiskImageFormats), SaveStateError> {
         self.validate()?;
         let (_, _, _, Required(rom)) = self.state.physical_memory.storage();
         let rom = rom.restore(sources.rom.as_ref())?;
-        let floppy = restore_floppy(&self.state.floppy, sources)?;
-        Ok(Box::new(self.state.map_storage(
-            |memory| {
-                memory.map_storage(
-                    |chip| chip.0,
-                    |bank| bank.0.map(|bytes| bytes.0),
-                    |bank| bank.0.map(|bytes| bytes.0),
-                    |_| rom,
-                )
-            },
-            |denise| denise.map_frame(|frame| frame.map_storage(|pixels| pixels.0.into())),
-            |_| floppy,
-        )))
+        let (floppy, formats) = restore_floppy(&self.state.floppy, sources)?;
+        Ok((
+            Box::new(self.state.map_storage(
+                |memory| {
+                    memory.map_storage(
+                        |chip| chip.0,
+                        |bank| bank.0.map(|bytes| bytes.0),
+                        |bank| bank.0.map(|bytes| bytes.0),
+                        |_| rom,
+                    )
+                },
+                |denise| denise.map_frame(|frame| frame.map_storage(|pixels| pixels.0.into())),
+                |_| floppy,
+            )),
+            formats,
+        ))
     }
 
     pub fn synthetic_rom(&self) -> bool {
@@ -306,13 +319,24 @@ impl ManualProgress {
     }
 
     pub fn restore(&self, sources: &MediaSources) -> Result<Box<A500State>, SaveStateError> {
-        let mut floppy = restore_floppy(&self.state.floppy, sources)?;
+        self.restore_with_disk_formats(sources)
+            .map(|(state, _)| state)
+    }
+
+    pub fn restore_with_disk_formats(
+        &self,
+        sources: &MediaSources,
+    ) -> Result<(Box<A500State>, DiskImageFormats), SaveStateError> {
+        let (mut floppy, formats) = restore_floppy(&self.state.floppy, sources)?;
         floppy.restore_manual_recording_progress(self.recording.clone());
-        Ok(Box::new((*self.state).clone().map_storage(
-            |memory| memory,
-            |display| display,
-            |_| floppy,
-        )))
+        Ok((
+            Box::new((*self.state).clone().map_storage(
+                |memory| memory,
+                |display| display,
+                |_| floppy,
+            )),
+            formats,
+        ))
     }
 }
 
@@ -345,14 +369,20 @@ fn capture_floppy(
 fn restore_floppy(
     floppy: &SavedFloppy,
     sources: &MediaSources,
-) -> Result<FloppyController, SaveStateError> {
+) -> Result<(FloppyController, DiskImageFormats), SaveStateError> {
+    let mut formats = DiskImageFormats::default();
     let mut disks: [_; FLOPPY_DRIVE_COUNT] = std::array::from_fn(|_| None);
     for (index, (drive, source)) in floppy.drives.iter().zip(&sources.disks).enumerate() {
         if let Some(reference) = &drive.tracks().0 {
-            disks[index] = Some(reference.restore(index, source.as_ref())?);
+            let (tracks, format) = reference.restore(index, source.as_ref())?;
+            disks[index] = Some(tracks);
+            formats[index] = Some(format);
         }
     }
-    Ok(floppy.with_track_storage(|index| disks[index].take()))
+    Ok((
+        floppy.with_track_storage(|index| disks[index].take()),
+        formats,
+    ))
 }
 
 fn deserialization_error(error: serde_json::Error) -> SaveStateError {

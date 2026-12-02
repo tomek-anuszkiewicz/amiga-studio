@@ -63,7 +63,7 @@ impl EmulatorApp {
                             && self.player.setup_disks.iter().any(|disk| {
                                 &disk.id == id
                                     && disk.bytes.as_ref().is_some_and(|bytes| {
-                                        machine_loop::floppy::validate_adf(bytes).is_ok()
+                                        save_state::disk_image::validate_adf(bytes).is_ok()
                                     })
                             })
                     })

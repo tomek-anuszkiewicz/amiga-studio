@@ -4,20 +4,16 @@
 //! Chinon F-354E), track geometry, and multi-chip hardware coordination
 //! across CIA-A sensing ($BFE001), CIA-B mechanics ($BFD100), and Paula MFM DMA ($DFF020..$DFF024).
 
-pub mod mfm;
-pub use mfm::*;
 mod media;
 mod motion;
 mod schedule;
-pub use media::Track;
+pub use media::{nominal_turn_cck, Track, RAW_CELL_HZ, TRACK_BITS};
 pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;
 pub use recording::{
-    FloppyRecording, FloppyRecordingProgress, RawTrackRecording, RecordedSector, RecordingStorage,
+    FloppyRecordingProgress, MagneticRecording, MagneticRecordings, RecordingStorage,
 };
-mod image;
-pub use image::{validate_adf, MAX_ADF_BYTES};
 
 use config::FLOPPY_DRIVE_COUNT;
 use serde::{Deserialize, Serialize};
@@ -47,10 +43,6 @@ const SIDE_READ_RECOVERY_US: u32 = 100;
 const CYLINDERS_PER_DISK: u8 = 80;
 const HEADS_PER_DISK: u8 = 2;
 pub const TRACKS_PER_DISK: usize = (CYLINDERS_PER_DISK as usize) * (HEADS_PER_DISK as usize);
-pub const SECTORS_PER_TRACK: usize = 11;
-pub const SECTOR_DATA_BYTES: usize = 512;
-pub const FORMATTED_DISK_BYTES: usize = TRACKS_PER_DISK * SECTORS_PER_TRACK * SECTOR_DATA_BYTES; // 901,120 bytes (880 KB)
-
 /// Writable tracks of a disk, independent of the drive that holds it.
 #[derive(Debug)]
 pub struct FloppyDisk {
@@ -59,6 +51,20 @@ pub struct FloppyDisk {
 }
 
 impl FloppyDisk {
+    /// Assemble the two prepared surfaces of each of the 80 cylinders.
+    pub fn from_tracks(tracks: Vec<Track>) -> Result<Self, String> {
+        if tracks.len() != TRACKS_PER_DISK {
+            return Err(format!(
+                "Expected {TRACKS_PER_DISK} floppy surfaces, got {}",
+                tracks.len()
+            ));
+        }
+        Ok(Self {
+            tracks,
+            write_protected: false,
+        })
+    }
+
     pub fn into_tracks(self) -> Vec<Track> {
         self.tracks
     }
@@ -171,15 +177,6 @@ impl<Tracks> FloppyDrive<Tracks> {
     }
 }
 
-impl<Tracks: std::borrow::Borrow<Option<Vec<Track>>>> FloppyDrive<Tracks> {
-    /// Compares every stored track with the encoded ADF, including raw writes.
-    /// Returns `None` when the supplied bytes do not form a supported ADF.
-    pub fn tracks_match_adf(&self, data: &[u8]) -> Option<bool> {
-        let expected = FloppyDisk::from_adf(data).ok()?;
-        Some(self.track_data.borrow().as_ref() == Some(&expected.tracks))
-    }
-}
-
 impl Default for FloppyDrive {
     fn default() -> Self {
         Self {
@@ -251,14 +248,10 @@ impl FloppyDrive {
             || self.motion.writing
     }
 
-    /// Inserts a floppy disk image into the drive
-    pub fn insert_disk(&mut self, data: &[u8]) -> bool {
-        let Ok(mut disk) = FloppyDisk::from_adf(data) else {
-            return false;
-        };
+    /// Insert prepared surfaces with the drive's current protection setting.
+    pub fn insert_disk(&mut self, mut disk: FloppyDisk) {
         disk.write_protected = self.write_protected;
         self.replace_disk(Some(disk));
-        true
     }
 
     /// Ejects the disk from the drive

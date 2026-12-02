@@ -1,5 +1,6 @@
 mod common;
-use common::capture;
+use common::{capture, nominal_disk};
+use floppy as drive;
 
 use floppy::ScheduledFloppy;
 
@@ -57,9 +58,7 @@ fn connected_empty_external_drives_identify_and_disconnected_drives_release_read
         .is_ok());
     for (drive, inserted) in [(1, false), (2, true), (3, false)] {
         if controller.drive(drive).connected {
-            assert!(controller
-                .drive_mut(drive)
-                .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+            controller.drive_mut(drive).insert_disk(nominal_disk());
         }
         let select = 1 << (drive + 3);
         // Technical Reference Manual: establish motor, select, deselect;

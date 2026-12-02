@@ -1,7 +1,7 @@
 //! An owned machine and Studio controls for headless diagnostic sessions.
 
 use config::A500Config;
-use machine_loop::{floppy::FloppyRecording, A500Machine, A500State};
+use machine_loop::{floppy::MagneticRecordings, A500Machine, A500State};
 use physical_memory::PhysicalMemory;
 use save_state::{MediaSources, SaveState, SaveStateError, SourceImage};
 
@@ -58,7 +58,7 @@ impl DebuggerSession {
         self.control().reset_tracking(false);
     }
 
-    pub fn take_floppy_recordings(&mut self) -> Vec<FloppyRecording> {
+    pub fn take_floppy_recordings(&mut self) -> MagneticRecordings {
         self.machine.floppy.take_floppy_recordings()
     }
 

@@ -42,10 +42,7 @@ fn live_and_debug_reads_preserve_physical_drive_activity() {
 fn cpu_byte_consumption_acknowledges_the_byte_without_a_drive_event() {
     let mut harness = MachineHarness::new();
     let m = &mut harness.machine;
-    assert!(m
-        .floppy
-        .drive_mut(0)
-        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+    m.floppy.drive_mut(0).insert_disk(common::nominal_disk());
     common::cia::configure_drive_control_outputs(m);
     common::cia::write_byte(m, 0xbfd100, 0x7f);
     common::cia::write_byte(m, 0xbfd100, 0x77);
@@ -159,11 +156,11 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     let mut harness = MachineHarness::new();
     assert!(harness.machine.floppy.set_connections([true; 4]).is_ok());
     for index in 0..2 {
-        assert!(harness
+        harness
             .machine
             .floppy
             .drive_mut(index)
-            .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+            .insert_disk(common::nominal_disk());
     }
     common::cia::configure_drive_control_outputs(&mut harness.machine);
     common::cia::write_byte(&mut harness.machine, 0xbfd100, 0x7f);

@@ -10,6 +10,7 @@ use gui::game_library::{GameLibrary, GameManifest};
 use gui::host_commands::DiskFile;
 use gui::library_edit::{validate_game_name, GameDraft, StartupDisk};
 use gui::player_config::ConfigurationCatalog;
+use save_state::disk_image::prepare_adf;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -103,12 +104,12 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
     let mut expected = debugger::DebuggerSession::new();
     expected.machine.floppy.set_connections([true; 4]).unwrap();
     let expected = &mut expected.machine.floppy;
-    assert!(expected
+    expected
         .drive_mut(2)
-        .insert_disk(&std::fs::read(third).unwrap()));
-    assert!(expected
+        .insert_disk(prepare_adf(&std::fs::read(third).unwrap()).unwrap());
+    expected
         .drive_mut(3)
-        .insert_disk(&std::fs::read(second).unwrap()));
+        .insert_disk(prepare_adf(&std::fs::read(second).unwrap()).unwrap());
     for (actual, expected) in state.floppy.drives.iter().zip(expected.drives()) {
         assert_eq!(actual.connected, expected.connected);
         assert_eq!(actual.disk_inserted, expected.disk_inserted);
@@ -1072,11 +1073,11 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     let state = common::snapshot(harness.state_mut());
     assert!(!state.floppy.drives[0].disk_inserted);
     let mut expected = debugger::DebuggerSession::new();
-    assert!(expected
+    expected
         .machine
         .floppy
         .drive_mut(1)
-        .insert_disk(&vec![0x55; 901120]));
+        .insert_disk(prepare_adf(&vec![0x55; 901120]).unwrap());
     assert_eq!(
         serde_json::to_value(&state.floppy.drives[1]).unwrap()["track_data"],
         serde_json::to_value(&expected.machine.floppy.drive(1)).unwrap()["track_data"]

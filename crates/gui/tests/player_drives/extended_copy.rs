@@ -2,6 +2,7 @@
 
 use super::*;
 use config::custom_reg::{agnus, paula};
+use save_state::disk_image::{prepare_adf, DiskImageFormat};
 
 const TRACKS: usize = 160;
 const BITS: usize = 101_312;
@@ -101,7 +102,7 @@ fn ready_session(connections: [bool; 4], cylinder: u8) -> Box<DebuggerSession> {
     for (drive, connected) in connections.into_iter().enumerate() {
         if connected {
             let mut unit = floppy.drive_mut(drive);
-            assert!(unit.insert_disk(&empty));
+            unit.insert_disk(prepare_adf(&empty).unwrap());
             unit.cylinder = cylinder;
         }
     }
@@ -227,6 +228,82 @@ fn assert_image(actual: &[u8], expected: &[u8]) {
 }
 
 #[test]
+fn permission_refresh_keeps_the_mounted_image_format_for_writes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("target.adf");
+    let mut ordinary = vec![0x11; ADF_BYTES];
+    fs::write(&path, &ordinary).unwrap();
+    let mut owner = owner_with_latched_motors();
+    execute(&mut owner, file_mount(0, "target", &path));
+
+    // Rewrite the same file without remounting its magnetic tracks.
+    let extended = extended_adf(&[(0, vec![0x5a; BYTES])]);
+    fs::write(&path, &extended).unwrap();
+    execute(&mut owner, read_only(0, false));
+    assert!(!owner.status().drives[0].read_only);
+    let payload = [0x93; 512];
+    write_at_index(&mut owner, &payload);
+    assert!(owner.status().drives[0].write_failed);
+    let retry = || HostCommand::RetryDiskWrite { drive: 0 };
+    let error = request(&mut owner, retry()).value.unwrap_err();
+    assert!(error.contains("The bound disk image format changed during recording"));
+    assert_image(&fs::read(&path).unwrap(), &extended);
+
+    ordinary[512..1024].fill(0x33);
+    fs::write(&path, &ordinary).unwrap();
+    execute(&mut owner, retry());
+    assert!(!owner.status().drives[0].write_failed);
+    ordinary[..512].copy_from_slice(&payload);
+    assert_image(&fs::read(&path).unwrap(), &ordinary);
+}
+
+#[test]
+fn retry_preserves_the_mounted_grid_after_a_raw_track_length_change() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("target.adf");
+    let mut original = extended_adf(&[(0, vec![0x5a; BYTES])]);
+    fs::write(&path, &original).unwrap();
+    let session = ready_session([true, false, false, false], 0);
+    let index_cck = session.machine.cck;
+    let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::Developer);
+    execute(&mut owner, file_mount(0, "target", &path));
+
+    let mut changed_grid = original.clone();
+    changed_grid[20..24].copy_from_slice(&((BITS - 8) as u32).to_be_bytes());
+    fs::write(&path, &changed_grid).unwrap();
+    execute(&mut owner, read_only(0, false));
+    select(&mut owner, 0, 0);
+    let payload = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
+    execute(
+        &mut owner,
+        HostCommand::WriteMemory {
+            address: u32::from(BUFFER),
+            bytes: payload.to_vec(),
+            restart_instruction: false,
+        },
+    );
+    let origin = start_write(&mut owner, 0, 4, index_cck);
+
+    changed_grid[20..24].copy_from_slice(&((BITS - 16) as u32).to_be_bytes());
+    fs::write(&path, &changed_grid).unwrap();
+    finish_transfer(&mut owner, 1, Some(4));
+    assert!(owner.status().drives[0].write_failed);
+    let retry = || HostCommand::RetryDiskWrite { drive: 0 };
+    let error = request(&mut owner, retry()).value.unwrap_err();
+    assert!(error.contains("The current UAE-1ADF raw track length changed during recording"));
+    assert_image(&fs::read(&path).unwrap(), &changed_grid);
+
+    original[TABLE_END + BYTES / 2] ^= 0x81;
+    fs::write(&path, &original).unwrap();
+    let expected_track = expected_recording(&original[TABLE_END..], &payload, origin);
+    assert_ne!(&original[TABLE_END..], expected_track.as_slice());
+    original[TABLE_END..].copy_from_slice(&expected_track);
+    execute(&mut owner, retry());
+    assert!(!owner.status().drives[0].write_failed);
+    assert_image(&fs::read(&path).unwrap(), &original);
+}
+
+#[test]
 fn manual_quick_load_finishes_a_short_extended_adf_write() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("target.adf");
@@ -260,7 +337,7 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
     assert!(!partial.floppy.pins.write_enable_high && partial.paula.dma_active);
     assert!((u32::from(BUFFER) + 4..u32::from(BUFFER) + 512).contains(&partial.agnus.dskpt));
     assert_eq!(
-        partial.floppy.drives[0].tracks_match_adf(&original),
+        tracks_match_adf(&partial.floppy.drives[0], &original),
         Some(false)
     );
     execute(&mut owner, HostCommand::QuickSave);
@@ -407,8 +484,15 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
         let fill = [0x55, 0x66, 0x99, 0xaa][drive];
         extended_adf(&[(0, vec![fill; BYTES])])
     });
+    let formats = images
+        .each_ref()
+        .map(|image| DiskImageFormat::from_bytes(image).unwrap());
     for (drive, image) in images.iter().enumerate() {
-        assert!(session.machine.floppy.drive_mut(drive).insert_disk(image));
+        session
+            .machine
+            .floppy
+            .drive_mut(drive)
+            .insert_disk(prepare_adf(image).unwrap());
     }
     session.machine.floppy.enable_floppy_recording_observer();
     for drive in 0..4 {
@@ -504,7 +588,10 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
                 );
             }
         }
-        let [recording]: [_; 1] = session.take_floppy_recordings().try_into().unwrap();
+        let recordings = session
+            .take_floppy_recordings()
+            .map(|recording| formats[recording.drive()].interpret(recording));
+        let [recording]: [_; 1] = recordings.try_into().unwrap();
         assert!(session.take_floppy_recordings().is_empty());
         assert_eq!(recording.drive, drive);
         let expected_track = expected_recording(&images[drive][TABLE_END..], &payload, origin);

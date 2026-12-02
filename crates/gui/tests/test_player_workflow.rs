@@ -8,6 +8,7 @@ use gui::game_library::{GameDisk, GameLibrary, GameManifest, LibraryGame};
 use gui::host_commands::{DiskFile, HostCommand};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
+use save_state::disk_image::tracks_match_adf;
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -313,11 +314,11 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     );
     assert!(restored.floppy.drives[0].disk_inserted);
     assert_eq!(
-        restored.floppy.drives[0].tracks_match_adf(&disk),
+        tracks_match_adf(&restored.floppy.drives[0], &disk),
         Some(true)
     );
     assert_eq!(
-        restored.floppy.drives[0].tracks_match_adf(&old_disk),
+        tracks_match_adf(&restored.floppy.drives[0], &old_disk),
         Some(false)
     );
     assert_eq!(std::fs::read(&old_copy).unwrap(), old_disk);
@@ -695,7 +696,7 @@ fn assert_player_disk_layout(
         assert_eq!(drive.disk_inserted, expected.is_some());
         if let Some((id, _, fill)) = expected {
             assert_eq!(
-                drive.tracks_match_adf(&vec![fill; ADF_BYTES]),
+                tracks_match_adf(drive, &vec![fill; ADF_BYTES]),
                 Some(true),
                 "Full tracks for {id}"
             );
@@ -779,6 +780,7 @@ fn unassigned_imports_stay_empty_on_boot_and_reset_and_remain_available() {
 #[test]
 fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     use egui_kittest::{kittest::Queryable, Harness};
+    use gui::host_commands::HostObservation;
 
     let (root, mut library) = library();
     let game = &mut library.games[0];
@@ -820,6 +822,14 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
         (true, Some(false)),
         "DF0 matched an ADF with a different byte on the final track"
     );
+    let reply = common::idle_command(
+        h.state_mut(),
+        HostCommand::Observe(HostObservation::Drive {
+            drive: 0,
+            expected_adf: Some(second_adf[..ADF_BYTES - 1].to_vec()),
+        }),
+    );
+    assert_eq!(reply.value.unwrap_err(), "Invalid ADF size");
     common::settle_harness(&mut h);
     open_player_drive(&mut h, "DF0:");
     h.get_by_label("Eject / Empty").click();

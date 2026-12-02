@@ -1,17 +1,22 @@
 //! Structure and update rules for ordinary DD ADF and single-revolution UAE-1ADF.
-use crate::media::{encode_disk, encode_sector_bytes, Track, TRACK_BITS};
-use crate::{
-    FloppyDisk, FloppyRecording, RawTrackRecording, FORMATTED_DISK_BYTES, SECTORS_PER_TRACK,
-    SECTOR_DATA_BYTES, TRACKS_PER_DISK,
-};
+pub mod mfm;
+mod recording;
+pub use recording::{FloppyRecording, RawTrackRecording, RecordedSector};
+
+use machine_loop::floppy::{FloppyDisk, FloppyDrive, Track, TRACKS_PER_DISK, TRACK_BITS};
+use std::borrow::Borrow;
 use std::ops::Range;
+
+pub const SECTORS_PER_TRACK: usize = 11;
+pub const SECTOR_DATA_BYTES: usize = 512;
+pub const FORMATTED_DISK_BYTES: usize = TRACKS_PER_DISK * SECTORS_PER_TRACK * SECTOR_DATA_BYTES; // 901,120 bytes (880 KB)
 
 pub const MAX_ADF_BYTES: usize = 32 * 1024 * 1024;
 const HEADER_BYTES: usize = 12;
 const DESCRIPTOR_BYTES: usize = 12;
 const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 // WinUAE treats tracks over 20,000 bytes as high density.
-pub const MAX_DD_BYTES: usize = 20_000;
+const MAX_DD_BYTES: usize = 20_000;
 const MAX_DD_BITS: u32 = (MAX_DD_BYTES * 8) as u32;
 
 struct Entry {
@@ -121,25 +126,102 @@ impl Entry {
     }
 }
 
-impl FloppyDisk {
-    pub fn from_adf(bytes: &[u8]) -> Result<Self, String> {
-        let tracks = match Image::parse(bytes)? {
-            Image::Ordinary => encode_disk(bytes),
-            Image::Extended(entries) => (0..TRACKS_PER_DISK)
+/// Projection grid of the mounted source, retained even if its file changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskImageFormat(Format);
+
+pub type DiskImageFormats = [Option<DiskImageFormat>; machine_loop::config::FLOPPY_DRIVE_COUNT];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Format {
+    Ordinary,
+    Extended(Box<[u32]>),
+}
+
+impl DiskImageFormat {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        Ok(Image::parse(bytes)?.format())
+    }
+}
+
+impl Image {
+    fn format(&self) -> DiskImageFormat {
+        DiskImageFormat(match self {
+            Self::Ordinary => Format::Ordinary,
+            Self::Extended(entries) => Format::Extended(
+                entries
+                    .iter()
+                    .take(TRACKS_PER_DISK)
+                    .map(|entry| {
+                        if entry.normal || entry.bits == 0 {
+                            TRACK_BITS
+                        } else {
+                            entry.bits
+                        }
+                    })
+                    .collect(),
+            ),
+        })
+    }
+
+    fn prepare(&self, bytes: &[u8]) -> Result<FloppyDisk, String> {
+        let tracks = match self {
+            Self::Ordinary => bytes
+                .chunks_exact(SECTOR_TRACK_BYTES)
+                .enumerate()
+                .map(|(track, source)| {
+                    Track::from_nominal_cells(&encode_sector_bytes(track as u8, source))
+                })
+                .collect::<Result<_, _>>()?,
+            Self::Extended(entries) => (0..TRACKS_PER_DISK)
                 .map(|index| {
                     let (bits, raw) = entries.get(index).map_or_else(
                         || (TRACK_BITS, vec![0; (TRACK_BITS / 8) as usize]),
                         |entry| entry.grid(index, bytes),
                     );
-                    Track::extended(bits, raw)
+                    Track::from_packed_revolution(bits, raw)
                 })
-                .collect(),
+                .collect::<Result<_, _>>()?,
         };
-        Ok(Self {
-            tracks,
-            write_protected: false,
-        })
+        FloppyDisk::from_tracks(tracks)
     }
+}
+
+/// Validate the complete source before preparing any surface for the drive.
+pub fn prepare_adf(bytes: &[u8]) -> Result<FloppyDisk, String> {
+    Image::parse(bytes)?.prepare(bytes)
+}
+
+pub(crate) fn prepare_with_format(bytes: &[u8]) -> Result<(FloppyDisk, DiskImageFormat), String> {
+    let image = Image::parse(bytes)?;
+    Ok((image.prepare(bytes)?, image.format()))
+}
+
+/// Compare a live or saved drive, including its written tracks, with a source image.
+pub fn tracks_match_adf<Tracks: Borrow<Option<Vec<Track>>>>(
+    drive: &FloppyDrive<Tracks>,
+    bytes: &[u8],
+) -> Option<bool> {
+    Some(drive.tracks().borrow().as_ref() == Some(&prepare_adf(bytes).ok()?.into_tracks()))
+}
+
+fn encode_sector_bytes(track: u8, source: &[u8]) -> Vec<u8> {
+    let mut destination = vec![mfm::MFM_GAP_BYTE; (TRACK_BITS / 8) as usize];
+    for (sector, payload) in source.chunks_exact(SECTOR_DATA_BYTES).enumerate() {
+        let mut bytes = [0; SECTOR_DATA_BYTES];
+        bytes.copy_from_slice(payload);
+        let encoded = mfm::encode_amiga_sector(track, sector as u8, &bytes);
+        let offset = sector * encoded.len();
+        destination[offset..offset + encoded.len()].copy_from_slice(&encoded);
+        // Correct the first clock of the following preamble/gap at the join.
+        if encoded[encoded.len() - 1] & mfm::BIT_MFM_DATA_LSB != 0 {
+            destination[offset + encoded.len()] &= !0x80;
+        }
+        if offset != 0 && destination[offset - 1] & mfm::BIT_MFM_DATA_LSB != 0 {
+            destination[offset] &= !0x80;
+        }
+    }
+    destination
 }
 
 impl FloppyRecording {

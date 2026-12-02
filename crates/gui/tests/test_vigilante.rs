@@ -11,6 +11,7 @@ use config::{
     A500Config, VideoStandard,
 };
 use debugger::DebuggerSession;
+use save_state::disk_image::tracks_match_adf;
 use save_state::launch::{DeviceKind, MachineSetup};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -362,7 +363,10 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     let slow = slow.as_deref().unwrap();
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     assert!(chip.iter().chain(slow).all(|&byte| byte == 0));
-    assert_eq!(machine.floppy.drive(0).tracks_match_adf(&disk), Some(true));
+    assert_eq!(
+        tracks_match_adf(&machine.floppy.drive(0), &disk),
+        Some(true)
+    );
     let digests = capture(&mut session, &dir, title_fields_after_read);
     fs::write(
         dir.join("digests.json"),
@@ -371,7 +375,7 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     .unwrap();
     let drive = &session.machine.floppy.drive(0);
     assert!(drive.write_protected);
-    assert_eq!(drive.tracks_match_adf(&disk), Some(true));
+    assert_eq!(tracks_match_adf(drive, &disk), Some(true));
     for (path, expected) in [
         (dir.join("mounted.adf"), &disk),
         (input_root.join(DISK), &disk),

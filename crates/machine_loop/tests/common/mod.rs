@@ -8,6 +8,31 @@ use machine_loop::A500Machine;
 pub mod cia;
 pub mod continuation;
 
+#[allow(dead_code)]
+pub fn nominal_disk() -> machine_loop::floppy::FloppyDisk {
+    use machine_loop::floppy::{FloppyDisk, Track};
+
+    // Packed surface data kept from the zero-filled DD ADF used by these cases.
+    let lower = Track::from_nominal_cells(include_bytes!(
+        "../../../floppy/tests/fixtures/zero_sector_surface_0.bin"
+    ))
+    .unwrap();
+    let upper = Track::from_nominal_cells(include_bytes!(
+        "../../../floppy/tests/fixtures/zero_sector_surface_1.bin"
+    ))
+    .unwrap();
+    let tracks = (0..160)
+        .map(|surface| {
+            if surface % 2 == 0 {
+                lower.clone()
+            } else {
+                upper.clone()
+            }
+        })
+        .collect();
+    FloppyDisk::from_tracks(tracks).unwrap()
+}
+
 /// Fluent test harness wrapping an initialized `A500Machine` in low-memory Chip RAM mode
 #[allow(dead_code)]
 pub struct MachineHarness {

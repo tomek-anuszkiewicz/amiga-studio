@@ -1,13 +1,12 @@
-//! Magnetic surfaces, DD sector preparation, spindle motion and magnetic transitions.
+//! Magnetic surfaces, spindle motion and magnetic transitions.
 
-use crate::{FloppyDrive, SECTORS_PER_TRACK, SECTOR_DATA_BYTES};
+use crate::FloppyDrive;
 use serde::{Deserialize, Serialize};
 
 /// 500,000 raw MFM cells/s at 300 RPM: 100,000 cells per revolution.
 pub const RAW_CELL_HZ: u32 = 500_000;
 const TRACK_BYTES: usize = 12_500;
 pub const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
-const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 const BIT_BYTE_MSB: u8 = 0x80;
 const BLOCK_BYTES: usize = 16;
 const WRITE_READ_RECOVERY_US: u32 = 1_200;
@@ -70,8 +69,10 @@ pub struct Track(TrackEncoding);
 enum TrackEncoding {
     Encoded(Vec<TrackBlock>),
     Recorded(Vec<TrackBlock>),
-    ExtendedNominal(Vec<TrackBlock>),
-    ExtendedRaw {
+    #[serde(rename = "ExtendedNominal")]
+    DeclaredNominal(Vec<TrackBlock>),
+    #[serde(rename = "ExtendedRaw")]
+    VariableGrid {
         bits: u32,
         data: Vec<u8>,
         // Two bits per magnetic sample: zero uses the original raw bitstream.
@@ -80,42 +81,55 @@ enum TrackEncoding {
 }
 
 impl Track {
-    /// Angular positions with a magnetic transition in this nominal cell.
-    pub(super) fn samples(&self, cell: usize) -> u8 {
+    /// Pulse slots in a nominal cell. Variable grids are read by angular tick.
+    pub fn nominal_cell_samples(&self, cell: usize) -> Option<u8> {
+        if cell >= TRACK_BITS as usize {
+            return None;
+        }
         let blocks = match &self.0 {
             TrackEncoding::Encoded(blocks)
             | TrackEncoding::Recorded(blocks)
-            | TrackEncoding::ExtendedNominal(blocks) => blocks,
-            TrackEncoding::ExtendedRaw { .. } => return 0,
+            | TrackEncoding::DeclaredNominal(blocks) => blocks,
+            TrackEncoding::VariableGrid { .. } => return None,
         };
         let byte = cell / 8;
         match blocks.get(byte / BLOCK_BYTES) {
-            Some(TrackBlock::Encoded(bytes)) => {
-                u8::from(bytes[byte % BLOCK_BYTES] & (BIT_BYTE_MSB >> (cell % 8)) != 0)
-            }
-            Some(TrackBlock::Recorded(samples)) => samples[byte % BLOCK_BYTES][cell % 8],
-            None => 0,
+            Some(TrackBlock::Encoded(bytes)) => Some(u8::from(
+                bytes[byte % BLOCK_BYTES] & (BIT_BYTE_MSB >> (cell % 8)) != 0,
+            )),
+            Some(TrackBlock::Recorded(samples)) => Some(samples[byte % BLOCK_BYTES][cell % 8]),
+            None => None,
         }
     }
 
-    pub(super) fn extended(bits: u32, data: Vec<u8>) -> Self {
+    /// Pack a fixed grid of 100,000 magnetic cells, most significant bit first.
+    pub fn from_nominal_cells(data: &[u8]) -> Result<Self, String> {
+        if data.len() != TRACK_BYTES {
+            return Err(format!("Expected {TRACK_BYTES} bytes of nominal cells"));
+        }
+        Ok(Self(TrackEncoding::Encoded(encoded_blocks(data))))
+    }
+
+    /// Prepare one packed revolution on its declared angular grid.
+    pub fn from_packed_revolution(bits: u32, data: Vec<u8>) -> Result<Self, String> {
+        if bits == 0 || data.len() != bits.div_ceil(8) as usize {
+            return Err("Packed revolution length does not match the declared cell count".into());
+        }
         if bits == TRACK_BITS {
-            Self(TrackEncoding::ExtendedNominal(encoded_blocks(&data)))
+            Ok(Self(TrackEncoding::DeclaredNominal(encoded_blocks(&data))))
         } else {
-            Self(TrackEncoding::ExtendedRaw {
+            Ok(Self(TrackEncoding::VariableGrid {
                 bits,
                 data,
                 overrides: vec![0; TRACK_BITS as usize],
-            })
+            }))
         }
     }
 
-    pub(super) fn extended_bit_count(&self) -> Option<u32> {
-        match self.0 {
-            TrackEncoding::ExtendedNominal(_) => Some(TRACK_BITS),
-            TrackEncoding::ExtendedRaw { bits, .. } => Some(bits),
-            _ => None,
-        }
+    /// Read one angular sample at the drive clock, counting from INDEX.
+    pub fn pulse_at(&self, tick: u32, clock_hz: u32) -> bool {
+        let (cell, phase) = cell_at_tick(tick, clock_hz);
+        self.transition(cell, phase, clock_hz)
     }
 
     pub(super) fn transition(&self, rotation_bit: u32, cell_phase: u32, clock_hz: u32) -> bool {
@@ -123,8 +137,8 @@ impl Track {
             TrackEncoding::Encoded(_) if cell_phase >= RAW_CELL_HZ => return false,
             TrackEncoding::Encoded(blocks)
             | TrackEncoding::Recorded(blocks)
-            | TrackEncoding::ExtendedNominal(blocks) => blocks,
-            TrackEncoding::ExtendedRaw {
+            | TrackEncoding::DeclaredNominal(blocks) => blocks,
+            TrackEncoding::VariableGrid {
                 bits,
                 data,
                 overrides,
@@ -163,8 +177,8 @@ impl Track {
         let blocks = match &mut self.0 {
             TrackEncoding::Encoded(blocks)
             | TrackEncoding::Recorded(blocks)
-            | TrackEncoding::ExtendedNominal(blocks) => blocks,
-            TrackEncoding::ExtendedRaw { overrides, .. } => {
+            | TrackEncoding::DeclaredNominal(blocks) => blocks,
+            TrackEncoding::VariableGrid { overrides, .. } => {
                 let cell = magnetic_cell(rotation_bit, cell_phase);
                 let shift = 2 * (cell_phase / RAW_CELL_HZ);
                 let sample = if pulse { 2 } else { 1 };
@@ -216,37 +230,6 @@ fn magnetic_cell(rotation_bit: u32, cell_phase: u32) -> usize {
     cell as usize
 }
 
-/// Prepare all surfaces at insertion, so selecting/seeking never allocates.
-pub fn encode_disk(data: &[u8]) -> Vec<Track> {
-    data.chunks_exact(SECTOR_TRACK_BYTES)
-        .enumerate()
-        .map(|(track, source)| {
-            Track(TrackEncoding::Encoded(encoded_blocks(
-                &encode_sector_bytes(track as u8, source),
-            )))
-        })
-        .collect()
-}
-
-pub fn encode_sector_bytes(track: u8, source: &[u8]) -> Vec<u8> {
-    let mut destination = vec![crate::mfm::MFM_GAP_BYTE; TRACK_BYTES];
-    for (sector, payload) in source.chunks_exact(SECTOR_DATA_BYTES).enumerate() {
-        let mut bytes = [0; SECTOR_DATA_BYTES];
-        bytes.copy_from_slice(payload);
-        let encoded = crate::mfm::encode_amiga_sector(track, sector as u8, &bytes);
-        let offset = sector * encoded.len();
-        destination[offset..offset + encoded.len()].copy_from_slice(&encoded);
-        // Correct the first clock of the following preamble/gap at the join.
-        if encoded[encoded.len() - 1] & crate::mfm::BIT_MFM_DATA_LSB != 0 {
-            destination[offset + encoded.len()] &= !BIT_BYTE_MSB;
-        }
-        if offset != 0 && destination[offset - 1] & crate::mfm::BIT_MFM_DATA_LSB != 0 {
-            destination[offset] &= !BIT_BYTE_MSB;
-        }
-    }
-    destination
-}
-
 fn boundary_samples(byte: u8) -> [u8; 8] {
     core::array::from_fn(|bit| u8::from(byte & (BIT_BYTE_MSB >> bit) != 0))
 }
@@ -273,9 +256,9 @@ impl FloppyDrive {
         let cell = self.motion.rotation_bit as usize;
         let blocks = match &track.0 {
             TrackEncoding::Encoded(blocks)
-            | TrackEncoding::ExtendedNominal(blocks)
+            | TrackEncoding::DeclaredNominal(blocks)
             | TrackEncoding::Recorded(blocks) => blocks,
-            TrackEncoding::ExtendedRaw {
+            TrackEncoding::VariableGrid {
                 bits,
                 data,
                 overrides,

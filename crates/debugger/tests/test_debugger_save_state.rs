@@ -4,8 +4,7 @@
 
 use config::{A500Config, A500Preset, VideoStandard};
 use debugger::DebuggerSession;
-use machine_loop::floppy::FloppyDisk;
-use machine_loop::floppy::FORMATTED_DISK_BYTES;
+use save_state::disk_image::{prepare_adf, FORMATTED_DISK_BYTES};
 use save_state::launch::{mount, mount_with_name};
 use save_state::{MediaSources, SaveStateError, SourceImage};
 
@@ -194,9 +193,8 @@ fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
         ..MediaSources::default()
     };
     let mut expected = saved;
-    expected.floppy.drives[0] = expected.floppy.drives[0].with_tracks(Some(
-        FloppyDisk::from_adf(&updated_first).unwrap().into_tracks(),
-    ));
+    expected.floppy.drives[0] = expected.floppy.drives[0]
+        .with_tracks(Some(prepare_adf(&updated_first).unwrap().into_tracks()));
 
     session.load_state_from_json(&json).unwrap();
     assert!(session.save_state() == expected);
@@ -341,8 +339,8 @@ fn debugger_json_restore_uses_anonymous_bytes_only_from_the_saved_drive() {
         .load_state_from_json_with_sources(&json, current_sources)
         .unwrap();
     let mut expected = saved;
-    expected.floppy.drives[0] = expected.floppy.drives[0]
-        .with_tracks(Some(FloppyDisk::from_adf(&current).unwrap().into_tracks()));
+    expected.floppy.drives[0] =
+        expected.floppy.drives[0].with_tracks(Some(prepare_adf(&current).unwrap().into_tracks()));
     assert!(session.save_state() == expected);
     assert_eq!(session.sources.disks[0].as_ref().unwrap().bytes, current);
     assert!(session.sources.disks[1].is_none());

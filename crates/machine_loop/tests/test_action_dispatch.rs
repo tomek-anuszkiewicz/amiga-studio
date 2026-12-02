@@ -233,11 +233,11 @@ fn test_end_to_end_floppy_bus_control_and_sensor_readback() {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     common::cia::configure_drive_control_outputs(&mut machine);
 
-    // Insert formatted disk into DF0
-    assert!(machine
+    // Insert the prepared medium into DF0
+    machine
         .floppy
         .drive_mut(0)
-        .insert_disk(&vec![0; floppy::FORMATTED_DISK_BYTES]));
+        .insert_disk(common::nominal_disk());
 
     // Initially, DF0 head is at cylinder 0, disk inserted
     assert_eq!(machine.floppy.drive(0).cylinder, 0);

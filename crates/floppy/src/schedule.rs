@@ -279,7 +279,7 @@ impl ScheduledFloppy {
         }
     }
 
-    pub fn take_floppy_recordings(&mut self) -> Vec<crate::FloppyRecording> {
+    pub fn take_floppy_recordings(&mut self) -> crate::MagneticRecordings {
         self.controller.take_floppy_recordings()
     }
 

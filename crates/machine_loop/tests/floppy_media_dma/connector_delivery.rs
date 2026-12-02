@@ -9,16 +9,17 @@ fn capture_deselection_and_write_gate() -> A500Machine {
     let standard = VideoStandard::Pal;
     let mut m = A500Machine::new(config::A500Config::standard_1mb(standard));
     m.cpu.state.set_stopped(true);
-    let mut image = b"UAE-1ADF\0\0\0\x01".to_vec();
-    image.extend([0, 0, 0, 1]);
-    image.extend(12_500u32.to_be_bytes());
-    image.extend(100_000u32.to_be_bytes());
-    image.resize(image.len() + 12_500, 0xff);
+    let raw = floppy::Track::from_packed_revolution(100_000, vec![0xff; 12_500]).unwrap();
+    let silent = floppy::Track::from_packed_revolution(100_000, vec![0; 12_500]).unwrap();
+    let mut tracks = vec![silent; 160];
+    tracks[0] = raw;
     m.floppy
         .set_connections([true, true, false, false])
         .unwrap();
     for index in 0..2 {
-        assert!(m.floppy.drive_mut(index).insert_disk(&image));
+        m.floppy
+            .drive_mut(index)
+            .insert_disk(floppy::FloppyDisk::from_tracks(tracks.clone()).unwrap());
     }
     m.floppy.enable_floppy_recording_observer();
     common::cia::configure_drive_control_outputs(&mut m);
@@ -141,11 +142,11 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
     assert_eq!(observe_delivery(&mut duplicate, false), edges);
     assert_eq!(observe_delivery(&mut repeated, true), edges);
     assert_eq!(observe_delivery(&mut restored, false), edges);
-    let records = original.floppy.take_floppy_recordings();
+    let records = observed_gate(&mut original);
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].drive, 0);
+    assert_eq!(records[0].0, 0);
     for m in [&mut duplicate, &mut repeated, &mut restored] {
-        assert_eq!(m.floppy.take_floppy_recordings(), records);
+        assert_eq!(observed_gate(m), records);
         assert!(m.floppy == original.floppy);
     }
     assert_eq!(original.floppy.tracks(1), &original_df1);
@@ -173,4 +174,13 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
             }
         );
     }
+}
+
+fn observed_gate(m: &mut A500Machine) -> Vec<(usize, usize, u32, Vec<(bool, bool)>)> {
+    m.floppy.take_floppy_recordings().map(|gate| {
+        let changes = (0..gate.count())
+            .map(|offset| gate.sample(offset))
+            .collect();
+        (gate.drive(), gate.surface(), gate.first_tick(), changes)
+    })
 }

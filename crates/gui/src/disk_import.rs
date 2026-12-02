@@ -1,6 +1,6 @@
 //! Bounded host-side loading of plain ADFs and regular ADF members of archives.
 
-use machine_loop::floppy::{validate_adf, MAX_ADF_BYTES};
+use save_state::disk_image::{validate_adf, MAX_ADF_BYTES};
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 

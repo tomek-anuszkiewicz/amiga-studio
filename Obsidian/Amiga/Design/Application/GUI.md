@@ -115,9 +115,10 @@ Cancel keeps that directory. If it is unavailable, the picker uses an existing
 parent or the system default.
 
 The host reads regular ADF members of archives and preserves their basenames.
-The floppy codec checks each image for the UAE-1ADF signature and validates its
-single-revolution DD track table or the standard 880 KiB sector layout. The host reports
-unusable inputs while keeping valid disks in the draft. Identical image bytes
+The disk-image adapter checks each image for the UAE-1ADF signature and
+validates its single-revolution DD track table or the standard 880 KiB sector
+layout. The host reports unusable inputs while keeping valid disks in the
+draft. Identical image bytes
 are already added when a pending or stored disk in the same game has them.
 Different images with a conflicting destination filename require the player
 to choose which file to keep. Save copies each accepted ADF to
@@ -160,8 +161,9 @@ In manual setup, the user can select a supported ROM and zero to four disks.
 The desktop and browser accept an ADF directly or read ADF members from a ZIP
 or 7z file. When the selection yields several supported images, the player
 chooses one for the requested drive. Browser file pickers allow multiple source
-files and follow the browser's rules for local directory access. Archive
-decoding stays on the host and supplies validated ADF bytes to the machine.
+files and follow the browser's rules for local directory access. The host
+extracts ADF bytes from archives. The disk-image adapter validates those bytes
+and prepares the magnetic tracks that the machine mounts.
 Each **Start**, **Start game** or **Boot normally without initial state** action
 validates the required assets and launches the requested machine. The app
 publishes the new game, title and media after the machine owner reports success.

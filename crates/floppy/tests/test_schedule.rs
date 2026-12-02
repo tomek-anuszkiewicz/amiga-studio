@@ -1,8 +1,9 @@
 mod common;
-use common::capture;
+use common::{capture, disk_with_tracks};
+use floppy as drive;
 
 use config::VideoStandard;
-use floppy::{FloppyController, FloppyDrive, FloppyPins, ScheduledFloppy, FORMATTED_DISK_BYTES};
+use floppy::{FloppyController, FloppyDrive, FloppyPins, ScheduledFloppy, Track};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -84,9 +85,14 @@ fn scheduled_drives_match_individual_ticks_across_motor_changes_and_reselection(
         run(&mut scheduled, 0x7f, 101);
         run(&mut scheduled, 0x67, 3_991);
         // Both motors were selected while empty. Mounting starts their ramps.
-        let adf = vec![0x35; FORMATTED_DISK_BYTES];
+        // Both drives stay on cylinder 0, side 0. Mount the packed surface
+        // prepared from the original ADF filled with $35 at c4b56858.
+        let track =
+            Track::from_nominal_cells(include_bytes!("fixtures/schedule_surface_0.bin")).unwrap();
         for index in 0..2 {
-            assert!(scheduled.drive_mut(index).insert_disk(&adf));
+            scheduled
+                .drive_mut(index)
+                .insert_disk(disk_with_tracks([track.clone()]));
         }
         run(&mut scheduled, 0x67, 3_911);
         run(&mut scheduled, 0x7f, video.color_clock_hz() / 3);
@@ -102,7 +108,7 @@ fn scheduled_drives_match_individual_ticks_across_motor_changes_and_reselection(
         // while the deselected external drive finishes coasting to rest.
         resumed.drive_mut(0).eject_disk();
         run(&mut resumed, 0x77, video.color_clock_hz() / 6);
-        assert!(resumed.drive_mut(0).insert_disk(&adf));
+        resumed.drive_mut(0).insert_disk(disk_with_tracks([track]));
         run(&mut resumed, 0x77, 2_019);
         run(&mut resumed, 0xff, 1);
         run(&mut resumed, 0xe7, 1);

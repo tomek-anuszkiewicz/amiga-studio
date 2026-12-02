@@ -10,6 +10,8 @@ updated: 2026-12-02
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
+  - "crates/save_state/src/disk_image.rs"
+  - "crates/save_state/src/disk_image"
 ---
 
 # Amiga 500 Floppy Subsystem
@@ -124,13 +126,16 @@ Attachments persist in snapshots and through reset.
 
 ## Autonomous ADF reads and continuation
 
-Insertion checks the image signature and validates the complete disk before
-replacing the mounted medium. An ordinary DD ADF supplies 901,120 sector bytes.
+A disk-image adapter outside the emulated drive checks the signature and
+validates the complete image before preparing tracks for insertion. An ordinary
+DD ADF supplies 901,120 sector bytes.
 A UAE-1ADF Extended ADF can mix normal sector tracks and single-revolution raw
 tracks. The data follows the entire descriptor table. Each allocation includes
 its padding. Raw bits run most significant bit first, up to the declared count.
-An empty raw entry represents an unformatted surface. The drive prepares its
-accessible surfaces before execution. Its head reaches surfaces 0 through 159.
+An empty raw entry represents an unformatted surface. The drive receives
+prepared magnetic tracks for surfaces 0 through 159. Each track represents
+transition positions relative to INDEX, with the timing needed for the drive
+to reproduce them.
 The older UAE--ADF signature and unsupported track representations produce an
 error. [Extended ADF format](https://github.com/dirkwhoffmann/vAmiga/issues/440)
 
@@ -230,19 +235,22 @@ samples fit in a byte, but even a one-sample gate occupies a whole byte.
 The buffers therefore hold one descriptor and one packed full turn per
 drive, plus one descriptor and one byte per drive per clock in the interval.
 
-Collection returns closed gates in order, clears both buffers for reuse
-and leaves open gates active. When playback adopts an observing session, it
-decodes already completed gates before running the first frame. Those results
-remain first in collection order and the full buffer capacity is available
-for new gates. Longer runs can continue while space remains.
+Collection returns closed gates in order with the old and new values at each
+visited position, including erasures and unchanged values, and the track as it
+stood at closure. It clears both buffers
+for reuse and leaves open gates active. When playback adopts an observing
+session, it detaches already completed gates before running the first frame.
+Those observations remain first in collection order and the full buffer
+capacity is available for new gates. Longer runs can continue while space
+remains.
 If the next gate cannot fit, the observer panics before appending either its
 descriptor or its samples. The receiving session reuses its buffers across
 loads. A session with observation disabled allocates neither buffer.
 
-For a writable ordinary ADF, the host decodes the affected sectors from the
-circular track. It checks the track and sector numbers and both sector
-checksums before changing the corresponding payloads in the current ADF.
-Unrelated sectors keep their file contents. The host uses the validated sector
+For a writable ordinary ADF, the disk-image adapter decodes the affected
+sectors from the circular track. It checks the track and sector numbers and
+both sector checksums before changing the payloads in the current ADF.
+Unrelated sectors keep their file contents. The adapter uses the validated sector
 number to locate each payload in the ADF. It ignores changes to sector labels
 and physical layout without a message. Invalid or ambiguous sectors cannot
 replace the file's data. A recording with no eligible sector payload changes
@@ -250,16 +258,17 @@ leaves the ADF intact. The drive retains its mounted raw tracks, including
 labels and recording phases, until ejection. Reinsertion prepares
 tracks from the current ADF. [Player disk controls](Application/GUI.md)
 
-For an Extended ADF the host projects the recorded transitions onto the
-selected track's bit grid. Each pulse maps to the nearest trailing bit boundary,
-with an exact tie assigned to the later boundary. Two pulses in the same bit,
+For an Extended ADF the disk-image adapter projects the recorded transitions
+onto the selected track's bit grid. Each pulse maps to the nearest trailing bit
+boundary, with an exact tie assigned to the later boundary. Two pulses in the same bit,
 including a pulse just outside the gate, cannot both fit. The host reports
 the track and bit and keeps the current file available for retry or discard.
 A populated raw entry keeps its length. A changed
 normal or unformatted entry uses the nominal 100,000-bit grid. Publication
 updates the recorded interval in the current file, extending the entry's
 allocation when necessary. Other entries keep their descriptors, contents and
-padding. A write with no representable change requires no publication.
+padding. The host writes the updated image bytes to the bound file. A write
+with no representable change requires no publication.
 
 A full internal machine snapshot holds the raw tracks, including recorded
 pulse phases and gaps. A player load, including Manual Quick load, opens the
@@ -280,9 +289,10 @@ scheduled signal reaches the drive normally under current write protection.
 [Paula](Paula.md#reconstructed-disk-engine-contract) owns data separation,
 the FIFO, synchronization and write serialization.
 
-The [autonomous DMA tests](../../../crates/machine_loop/tests/test_floppy_media_dma.rs)
-check exact successive raw words, track wrap, CPU contention, reset and
-continuation from serialized state mid-transfer.
+The ADF integration tests check successive DMA words, wrap at INDEX and the
+completion clock after a mid-transfer restore. The machine tests check RAM
+contention and reset with prepared tracks. [ADF integration](../../../crates/save_state/tests/test_adf_dma.rs)
+and [machine DMA](../../../crates/machine_loop/tests/test_floppy_media_dma.rs).
 The plan for native verification calls for booting the original disk programs
 through Kickstart and comparing guest output with reference results.
 [Native disk verification](../../../ROADMAP.md#native-disk-verification)
@@ -298,5 +308,6 @@ through Kickstart and comparing guest output with reference results.
 - [Agnus.md](Agnus.md): Disk DMA address generation and arbitration.
 - [MemoryBus.md](MemoryBus.md) and [Machine Loop.md](Machine%20Loop.md): Register access and signal routing.
 - [Amiga Hardware Reference Manual, Chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md): Describes drive controls, raw MFM, synchronization, bidirectional disk DMA, and completion.
+- [Disk-image adapter](../../../crates/save_state/src/disk_image.rs) prepares magnetic tracks and merges completed recordings into current image bytes.
 - [Floppy implementation](../../../crates/floppy/src/floppy.rs): Drive state and integration behavior.
 - [`floppy/pins.rs`](../../../crates/floppy/src/pins.rs): Serializable motherboard-facing signal state and its input boundary.
