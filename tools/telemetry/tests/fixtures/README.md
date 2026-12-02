@@ -23,3 +23,18 @@ fixture, identify the last filesystem state before the observed behavior and
 update the recipe for that unittest method. Preserve binary files as bytes.
 Declare the path values that need to follow the test directory, and update any
 dependent digests only after those paths are known.
+
+[flat-installed-snapshot.zip](flat-installed-snapshot.zip) holds the eleven
+saved files and synthetic settings archived from commit `1b6ae3c`. Keep its
+original bytes and file order. Tests also restore those bytes into a disposable
+installation, rebinding the settings to the test's paths and computing the
+expected revision with the original order.
+
+[synthetic-pre-rest-snapshot.zip](synthetic-pre-rest-snapshot.zip) freezes the
+ten original filenames by omitting `control.py` from that flat snapshot and
+using separate synthetic settings. The flat reader from `1b6ae3c` supplied its
+fixed revision ID. The test stops at the Docker transport and inspects the
+command and request for a verified Receiver. The archive-based data layout
+scenarios instead use the eleven-file HTTP snapshot with runtime bind mounts
+removed from its Compose manifest. Keep both frozen inputs independent of
+current published sources.

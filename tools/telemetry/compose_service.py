@@ -1,123 +1,34 @@
 """Own the durable Compose project and translate its host-side Git identity."""
 
 import ctypes
-from dataclasses import dataclass
 from datetime import UTC, datetime
-import hashlib
 import json
-import ntpath
 import os
 from pathlib import Path
-import posixpath
 import re
 import secrets
 import socket
 import subprocess
 import sys
-import time
 from urllib.error import HTTPError, URLError
 
-from registry import ARCHIVE, SERVICE_ROOT, CaptureError, Project, git, git_path, path_identity, read_json, write_json
-from record_sources import safe_file
+from common.control import UPSTREAM
+from common.registration import ARCHIVE, CaptureError, path_identity, read_json, write_json
+from common.rollouts import safe_file
+from registry import SERVICE_ROOT, git, git_path
+from snapshots import SERVICE_FILES, capture_data_paths, persist_snapshot, read_saved_snapshot, service_config_id
 
 
-MOUNTED_PROJECT = Path("/capture/project")
-MOUNTED_HOME = Path("/capture/codex")
-MOUNTED_AUTHORITY = Path("/capture/authority")
-MOUNTED_RECEIVER_STATE = Path("/capture/receiver")
-MOUNTED_COLLECTOR_OUTPUT = Path("/capture/collector-output")
-UPSTREAM = "http://collector:4318"
 COLLECTOR_IMAGE = (
     "otel/opentelemetry-collector-contrib@"
     "sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
 )
 SOURCE = Path(__file__).resolve().parent
-LEGACY_SERVICE_FILES = (
-    "compose.yaml", "collector.yaml", "receiver.py", "register.py", "compose_service.py",
-    "confirmation.py", "registry.py", "admission.py", "otlp.py", "record_sources.py",
-)
-SERVICE_FILES = (*LEGACY_SERVICE_FILES, "control.py")
-SERVICE_SOURCE_PATHS = {
-    "receiver.py": "receiver/receiver.py",
-    "admission.py": "receiver/admission.py",
-    "collector.yaml": "collector/collector.yaml",
-}
 SHARED_COMPOSE_PROJECT = "amiga"
 CAPTURE_SERVICES = ("receiver", "collector")
 LABEL = "com.docker.compose"
 PROJECT_LABEL = "amiga.capture.project"
 CONFIG_LABEL = "amiga.capture.config"
-CLIENT_HEADER = "x-amiga-codex-capture"
-PREVIOUS_LAYOUT_CONFIG = "previous_layout_config_id"
-
-
-@dataclass(frozen=True)
-class Deadline:
-    expires_ns: int
-
-    @classmethod
-    def start(cls, seconds):
-        return cls(time.time_ns() + seconds * 1_000_000_000)
-
-    def remaining(self, stage):
-        seconds = (self.expires_ns - time.time_ns()) / 1_000_000_000
-        if seconds <= 0:
-            raise CaptureError(f"{stage}: the original startup deadline expired.")
-        return seconds
-
-    def pause(self, stage, delay):
-        time.sleep(min(delay, self.remaining(stage)))
-
-
-@dataclass(frozen=True)
-class HostCheckouts:
-    common: str
-    windows: bool
-    paths: frozenset
-
-    def __call__(self, cwd):
-        rules = ntpath if self.windows else posixpath
-        text = str(cwd)
-        if not rules.isabs(text) or ".." in rules.normcase(text).replace("\\", "/").split("/"):
-            return None
-        return self.common if rules.normcase(rules.normpath(text)) in self.paths else None
-
-
-class MountedProject(Project):
-    """Use only the host-validated archive root and same-repository checkout paths."""
-
-    def __init__(self):
-        self.primary = MOUNTED_PROJECT
-        self.archive = self.primary / ARCHIVE
-        self.control = MOUNTED_RECEIVER_STATE
-        self.spool = MOUNTED_COLLECTOR_OUTPUT
-        self.identity = os.environ["CAPTURE_PROJECT_ID"]
-        self.common = self.authority()["git_common_dir"]
-
-    def authority(self):
-        state = read_json(self.plain_path(MOUNTED_AUTHORITY / "compose-authority.json"))
-        if state["project_id"] != self.identity or state["archive_ignored"] is not True:
-            raise CaptureError("The mounted archive has no matching host Git validation.")
-        return state
-
-    def checkouts(self):
-        state = self.authority()
-        return HostCheckouts(self.common, state["windows"], frozenset(state["worktree_paths"]))
-
-    def matches_common(self, value):
-        rules = ntpath if self.authority()["windows"] else posixpath
-        return rules.normcase(rules.normpath(value)) == rules.normcase(rules.normpath(self.common))
-
-    def require_ignored(self, path):
-        state = self.authority()
-        path = self.plain_path(path)
-        if path.is_relative_to(self.archive) and path != self.archive:
-            return
-        if state.get("service_ignored") is True and any(
-            path.is_relative_to(root) and path != root for root in (self.control, self.spool)
-        ):
-            return
-        raise CaptureError("The selected path is outside the ignored archive and service data mounts.")
 
 
 def verify_archive(project):
@@ -295,36 +206,16 @@ class ComposeService:
                    for root in (project.archive, self.root)):
                 raise CaptureError("Session inputs: session directories must be separate from the capture paths.")
         if revision == "saved":
-            saved_id = self.settings["config_id"]
-            if not isinstance(saved_id, str) or not re.fullmatch(r"[0-9a-f]{64}", saved_id):
-                raise CaptureError("Compose identity: the saved service revision is invalid.")
-            snapshot = project.plain_path(self.root / "compose" / saved_id)
-            names = {path.name for path in snapshot.iterdir()} if snapshot.is_dir() else set()
-            files = SERVICE_FILES if "control.py" in names else LEGACY_SERVICE_FILES
-            if names != set(files):
-                raise CaptureError("Compose configuration: the saved service snapshot is incomplete or unexpected.")
-            self.contents = {name: project.plain_path(snapshot / name).read_bytes() for name in files}
+            self.contents = read_saved_snapshot(project, self.root, self.settings)
+            self.config_id = self.settings["config_id"]
         else:
-            self.contents = {name: (SOURCE / SERVICE_SOURCE_PATHS.get(name, name)).read_bytes().replace(b"\r\n", b"\n")
-                             for name in SERVICE_FILES}
-        identity = hashlib.sha256()
-        service_settings = {key: value for key, value in self.settings.items()
-                            if key not in {"config_id", PREVIOUS_LAYOUT_CONFIG}}
-        identity.update(json.dumps(service_settings, sort_keys=True).encode())
-        for name, data in self.contents.items():
-            identity.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
-        self.config_id = identity.hexdigest()
-        if not self.new and revision != "upgrade" and self.settings["config_id"] != self.config_id:
-            if revision == "saved":
-                raise CaptureError("Compose configuration: the saved service snapshot differs from its revision.")
-            raise CaptureError("Compose identity: the saved project uses a different capture service revision.")
+            self.contents = {name: (SOURCE / name).read_bytes().replace(b"\r\n", b"\n") for name in SERVICE_FILES}
+            self.config_id = service_config_id(self.settings, self.contents)
+            if not self.new and revision != "upgrade" and self.settings["config_id"] != self.config_id:
+                raise CaptureError("Compose identity: the saved project uses a different capture service revision.")
         self.code = self.root / "compose" / self.config_id
         self.authority = self.root / "authority"
-        self.control = self.root / "receiver"
-        self.spool = self.root / "collector" / "spool"
-        if b"${CAPTURE_RECEIVER_STATE:?}" not in self.contents["compose.yaml"]:
-            self.control = project.archive / "_receiver"
-            self.spool = self.control / "collector-output"
+        self.control, self.spool = capture_data_paths(self.root, project.archive, self.contents["compose.yaml"])
         self.env = {
             **os.environ,
             "COMPOSE_REMOVE_ORPHANS": "false",
@@ -396,16 +287,7 @@ class ComposeService:
         return containers
 
     def persist_code(self):
-        for name, data in self.contents.items():
-            path = self.code / name
-            self.project.require_ignored(path)
-            if path.exists():
-                if path.read_bytes() != data:
-                    raise CaptureError("Compose configuration: a saved service file differs from the selected revision.")
-            else:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with path.open("xb") as stream:
-                    stream.write(data)
+        persist_snapshot(self.project, self.code, self.contents)
 
     def persist(self, cwd):
         verify_archive(self.project)
@@ -483,7 +365,7 @@ class ComposeService:
 
     @property
     def has_control(self):
-        return "control.py" in self.contents
+        return "control.py" in self.contents or "common/control.py" in self.contents
 
     def legacy_stop(self, receiver_id, request):
         if self.has_control or request["arguments"]["action"] != "stop":

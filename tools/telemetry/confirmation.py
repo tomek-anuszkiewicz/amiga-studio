@@ -2,54 +2,18 @@
 
 from hashlib import sha256
 import json
-import re
 import time
 
-from otlp import DIAGNOSTIC_KEY, ROUTE_KEY, SIGNALS, attributed_records, attributes, items, record_interval
-from record_sources import safe_file
-from registry import CaptureError, epoch_ns, read_json
+from common.archive import MAX_RECORD, SIGNAL_FILES, archive_path, chunk_paths
+from common.otlp import DIAGNOSTIC_KEY, ROUTE_KEY, SIGNALS, attributed_records, attributes, items, record_interval
+from common.registration import CaptureError, epoch_ns, read_json
+from common.rollouts import safe_file
 
 
 STARTUP_SECONDS = 180
 POLL_SECONDS = 0.25
 DEFAULT_WAIT_SECONDS = 5
 STAGE = "Collector archive proof"
-SIGNAL_FILES = {"/v1/logs": "logs.jsonl", "/v1/traces": "traces.jsonl"}
-CHUNK = re.compile(r"(logs|traces)-([0-9a-f]{32})-([0-9a-f]{64})\.jsonl")
-MAX_RECORD = 32 * 1024 * 1024
-
-
-def archive_path(project, registration_path, name):
-    path = registration_path.parent / "otel" / name
-    project.require_ignored(path)
-    return path
-
-
-def chunk_paths(directory):
-    if directory.exists():
-        for path in sorted(directory.iterdir()):
-            match = CHUNK.fullmatch(path.name)
-            if match:
-                yield path, f"/v1/{match[1]}"
-
-
-def baseline(project, registration_path):
-    logs = archive_path(project, registration_path, "logs.jsonl")
-    positions = {"chunks": [path.name for path, _ in chunk_paths(logs.parent)]}
-    for name in SIGNAL_FILES.values():
-        path = logs if name == logs.name else archive_path(project, registration_path, name)
-        try:
-            with safe_file(path, single_link=True).open("rb") as stream:
-                end = stream.seek(0, 2)
-                if end:
-                    stream.seek(-1, 2)
-                positions[name] = {"offset": end, "partial": end > 0 and stream.read(1) != b"\n"}
-        except ValueError:
-            if path.exists():
-                raise
-        except FileNotFoundError:
-            pass
-    return positions
 
 
 def qualifying_record(raw, endpoint, route, thread, registered_ns, observed_ns):

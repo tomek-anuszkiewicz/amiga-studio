@@ -8,13 +8,17 @@ from pathlib import Path
 import re
 import sys
 
+from common.control import mutation_claim
+from common.deadline import Deadline
+from common.registration import CaptureError, read_json, write_json
 from compose_service import (
-    CAPTURE_SERVICES, PREVIOUS_LAYOUT_CONFIG, ComposeService, Deadline, copy_runtime_file,
+    CAPTURE_SERVICES, ComposeService, copy_runtime_file,
     rename_without_overwrite, verify_archive,
 )
 from confirmation import STARTUP_SECONDS
-from control import mutation_claim, status
-from registry import CaptureError, Project, read_json, write_json
+from control import status
+from registry import Project
+from snapshots import PREVIOUS_LAYOUT_CONFIG
 
 
 def replace_services(service, stage):

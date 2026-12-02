@@ -2,8 +2,10 @@
 
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime
 from email.message import Message
 from functools import cached_property
+from hashlib import sha256
 from http.client import HTTPConnection
 import io
 import json
@@ -12,26 +14,35 @@ from pathlib import Path
 import subprocess
 import sys
 from threading import Thread
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import UUID
 
-from capture_fixtures import NO_SERVICE_CASES, case_directory, revision_digest
+from capture_fixtures import (
+    FLAT_FILES, FLAT_SNAPSHOT, NO_SERVICE_CASES, PRE_REST_FILES, PRE_REST_SNAPSHOT, case_directory,
+    fixture_python_environment, frozen_snapshot, revision_digest,
+)
 
 CAPTURE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CAPTURE))
-sys.path.insert(0, str(CAPTURE / "receiver"))
-from admission import Admission
+from common.control import ENDPOINT, IDENTITY, authorization, control_key
+from common.deadline import Deadline
+from common.registration import CaptureError, epoch_ns, path_identity, read_json, write_json
 from compose_service import (
-    CONFIG_LABEL, LABEL, PREVIOUS_LAYOUT_CONFIG, PROJECT_LABEL, ComposeService, Deadline, HostCheckouts,
-    MountedProject, copy_runtime_file, rename_without_overwrite, saved_settings,
+    CONFIG_LABEL, LABEL, PROJECT_LABEL, ComposeService,
+    copy_runtime_file, rename_without_overwrite, saved_settings,
 )
-from confirmation import baseline, confirm
-from control import ENDPOINT, IDENTITY, authorization, control_key, status
+from confirmation import confirm
+from control import send_registration, status
+from receiver.admission import Admission
+from receiver.project import HostCheckouts, MountedProject
+from receiver.receiver import CollectorOutput, Receiver
+from receiver.registration import baseline
 from register import arguments, host_request, main
-from receiver import CollectorOutput, Receiver
-from registry import CaptureError, Project, epoch_ns, path_identity, read_json, write_json
+from registry import Project
+from snapshots import PREVIOUS_LAYOUT_CONFIG, service_config_id
 from upgrade import upgrade
 
 
@@ -43,6 +54,13 @@ UNRELATED = str(UUID(int=5))
 START = "2026-11-18T10:00:00Z"
 AT = epoch_ns(START)
 ROUTE = "fixture/execution"
+SAVED_RECEIVER_DRIVER = Path(__file__).with_name("fixtures") / "run_saved_receiver.py"
+NEW_SNAPSHOT = (
+    "collector/collector.yaml", "common/__init__.py", "common/archive.py", "common/control.py",
+    "common/deadline.py", "common/otlp.py", "common/registration.py", "common/rollouts.py", "compose.yaml",
+    "receiver/__init__.py", "receiver/admission.py", "receiver/project.py", "receiver/receiver.py",
+    "receiver/registration.py", "receiver/rollouts.py",
+)
 
 
 def attribute(key, value):
@@ -112,6 +130,7 @@ class ArchiveProofTests(unittest.TestCase):
         self.assertEqual(proof["record"]["event_ns"], AT + 15)
         self.assertEqual(proof["record"]["byte_start"], len(prefix + invalid))
         self.assertEqual(proof["record"]["byte_end"], len(prefix + invalid + valid))
+        self.assertEqual(proof["record"]["line_sha256"], sha256(valid).hexdigest())
 
     def collector_output(self):
         return CollectorOutput(self.project, b"fixture-private-key")
@@ -141,6 +160,7 @@ class ArchiveProofTests(unittest.TestCase):
         self.assertTrue(proof["path"].endswith("/otel/" + name))
         self.assertEqual((proof["event_ns"], proof["byte_start"], proof["byte_end"]),
                          (AT + 11, 0, len(raw)))
+        self.assertEqual(proof["line_sha256"], sha256(raw).hexdigest())
 
     def test_spool_recovery_is_idempotent_and_rejects_changed_admission(self):
         output = self.collector_output()
@@ -237,6 +257,32 @@ class ServiceFixture:
         write_json(self.project.service_root / "compose-settings.json", settings)
         return settings["config_id"]
 
+    def saved_receiver(self, service, module):
+        variables = {name: value for name, value in service.env.items() if name.startswith("CAPTURE_")}
+        ready = self.root / "receiver.port"
+        driver = SAVED_RECEIVER_DRIVER.read_text(encoding="utf-8")
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-c", driver, module, str(self.primary), str(ready)],
+            cwd=service.code, env={**fixture_python_environment(), **variables},
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, encoding="utf-8",
+        )
+
+        def stop_process():
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
+        self.addCleanup(stop_process)
+        deadline = time.monotonic() + 10
+        while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if not ready.exists():
+            if process.poll() is None:
+                process.kill()
+            _, errors = process.communicate(timeout=5)
+            self.fail(f"Saved Receiver failed to bind loopback: {errors}")
+        return int(ready.read_text(encoding="utf-8"))
+
 
 class ServicePathsTests(ServiceFixture, unittest.TestCase):
     def test_new_installation_derives_a_name_and_reloads_it(self):
@@ -247,18 +293,107 @@ class ServicePathsTests(ServiceFixture, unittest.TestCase):
         self.assertFalse(loaded.new)
         self.assertEqual(loaded.name, expected)
         self.assertEqual(loaded.config_id, service.config_id)
-        deployed = (
-            "compose.yaml", "collector.yaml", "receiver.py", "register.py", "compose_service.py",
-            "confirmation.py", "registry.py", "admission.py", "otlp.py", "record_sources.py", "control.py",
-        )
-        self.assertEqual(tuple(loaded.contents), deployed)
-        self.assertEqual({path.name for path in loaded.code.iterdir()}, set(deployed))
-        for filename, source in {"collector.yaml": "collector/collector.yaml",
-                                 "receiver.py": "receiver/receiver.py",
-                                 "admission.py": "receiver/admission.py"}.items():
+        self.assertEqual(tuple(loaded.contents), NEW_SNAPSHOT)
+        saved = {path.relative_to(loaded.code).as_posix(): path for path in loaded.code.rglob("*")}
+        self.assertEqual({name for name, path in saved.items() if path.is_dir()}, {"collector", "common", "receiver"})
+        self.assertEqual({name for name, path in saved.items() if path.is_file()}, set(NEW_SNAPSHOT))
+        for filename in NEW_SNAPSHOT:
             with self.subTest(filename=filename):
-                self.assertEqual((loaded.code / filename).read_bytes(),
-                                 (CAPTURE / source).read_bytes().replace(b"\r\n", b"\n"))
+                self.assertEqual(saved[filename].read_bytes(),
+                                 (CAPTURE / filename).read_bytes().replace(b"\r\n", b"\n"))
+
+    def test_saved_receiver_runs_from_its_snapshot_without_checkout_imports(self):
+        service = self.provision()
+        manifest = (service.code / "compose.yaml").read_text(encoding="utf-8")
+        self.assertIn("working_dir: /capture/code", manifest)
+        self.assertIn("command: [python, -B, -m, receiver.receiver]", manifest)
+        self.assertIn("${CAPTURE_CODE:?}/collector/collector.yaml", manifest)
+        failed = subprocess.run(
+            [sys.executable, "-B", "-m", "receiver.receiver"], cwd=service.code,
+            env=fixture_python_environment(), capture_output=True, encoding="utf-8", timeout=10,
+        )
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("Cannot run the capture receiver. 'CAPTURE_PROJECT_ID'", failed.stderr)
+        port = self.saved_receiver(service, "receiver.receiver")
+        report = status(port, timeout=3)
+        self.assertTrue(report["ready"])
+        self.assertEqual(report["control_version"], 1)
+        self.assertEqual(report["project_id"], self.project.identity)
+        self.assertEqual(report["config_id"], service.config_id)
+        self.assertEqual(report["rollout_source"], path_identity(service.codex_home))
+
+        source = self.root / "published-source"
+        for name, data in service.contents.items():
+            destination = source / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+        host_file = source / "register.py"
+        host_file.write_bytes((CAPTURE / "register.py").read_bytes())
+        with patch("compose_service.SOURCE", source):
+            for name, changes_id in (("receiver/receiver.py", True), ("common/archive.py", True), ("register.py", False)):
+                with self.subTest(name=name):
+                    path = source / name
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"\n# fixture edit\n")
+                    published = ComposeService(self.project, self.args, Deadline.start(10), revision="upgrade")
+                    self.assertEqual(published.config_id != service.config_id, changes_id)
+                    path.write_bytes(original)
+        self.assertEqual(saved_settings(self.project)["config_id"], service.config_id)
+
+    def test_saved_snapshot_rejects_missing_extra_mixed_and_changed_entries(self):
+        service = self.provision()
+        module = service.code / "receiver/receiver.py"
+        original = module.read_bytes()
+        module.unlink()
+        with self.assertRaisesRegex(CaptureError, "saved service snapshot is incomplete or unexpected"):
+            self.load_installation()
+        module.write_bytes(original)
+        for name in ("common/extra.py", "control.py"):
+            with self.subTest(name=name):
+                extra = service.code / name
+                extra.touch()
+                with self.assertRaisesRegex(CaptureError, "saved service snapshot is incomplete or unexpected"):
+                    self.load_installation()
+                extra.unlink()
+        module.write_bytes(original + b"\n# changed saved bytes\n")
+        with self.assertRaisesRegex(CaptureError, "saved service snapshot differs"):
+            self.load_installation()
+
+    def test_host_entry_points_find_imports_and_register_native_ranges(self):
+        variables = fixture_python_environment()
+        for script, option in (("register.py", "provision"), ("upgrade.py", "--rollback"),
+                               ("records.py", "preserve"), ("environment.py", "compare")):
+            with self.subTest(script=script):
+                result = subprocess.run(
+                    [sys.executable, "-B", str(CAPTURE / script), "--help"], cwd=self.primary,
+                    env=variables, capture_output=True, encoding="utf-8", timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(option, result.stdout)
+        for action, thread, boundary in (("start", ROOT_THREAD, START),
+                                         ("include", CONTINUATION, "2026-11-18T10:00:00.000005Z"),
+                                         ("stop", ROOT_THREAD, "2026-11-18T10:00:00.000010Z")):
+            with self.subTest(action=action):
+                result = subprocess.run(
+                    [sys.executable, "-B", str(CAPTURE / "register.py"), action, "--project", str(self.primary),
+                     "--task", "fixture", "--execution", "native", "--at", boundary],
+                    cwd=self.primary, env={**variables, "CODEX_THREAD_ID": thread},
+                    capture_output=True, encoding="utf-8", timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                receipt = json.loads(result.stdout)
+                self.assertEqual((receipt["action"], receipt["thread_id"], receipt["execution_id"]),
+                                 (action, thread, "native"))
+                self.assertEqual(receipt["registration"], ".agent/task-archives/fixture/native/registration.json")
+        registration = read_json(self.project.registration_path("fixture", "native"))
+        start, end = "2026-11-18T10:00:00.000000Z", "2026-11-18T10:00:00.000010Z"
+        self.assertEqual((registration["root_thread_id"], registration["start_utc"], registration["end_utc"],
+                          registration["otel"]), (ROOT_THREAD, start, end, False))
+        self.assertEqual(registration["threads"], [
+            {"id": ROOT_THREAD, "start_utc": start, "end_utc": end},
+            {"id": CONTINUATION, "start_utc": "2026-11-18T10:00:00.000005Z", "end_utc": end},
+        ])
+        self.assertIsNone(saved_settings(self.project))
 
     def test_reloads_compose_name_from_the_saved_revision(self):
         config_id = self.select_settings_input()
@@ -320,10 +455,10 @@ class ServicePathsTests(ServiceFixture, unittest.TestCase):
 
     def test_mounted_receiver_accepts_only_archive_and_separate_runtime_data_paths(self):
         service = self.load_installation()
-        with patch("compose_service.MOUNTED_PROJECT", self.primary), \
-                patch("compose_service.MOUNTED_AUTHORITY", service.authority), \
-                patch("compose_service.MOUNTED_RECEIVER_STATE", self.project.control), \
-                patch("compose_service.MOUNTED_COLLECTOR_OUTPUT", self.project.spool), \
+        with patch("receiver.project.MOUNTED_PROJECT", self.primary), \
+                patch("receiver.project.MOUNTED_AUTHORITY", service.authority), \
+                patch("receiver.project.MOUNTED_RECEIVER_STATE", self.project.control), \
+                patch("receiver.project.MOUNTED_COLLECTOR_OUTPUT", self.project.spool), \
                 patch.dict(os.environ, {"CAPTURE_PROJECT_ID": self.project.identity}):
             mounted = MountedProject()
         self.assertEqual(mounted.control, self.project.control)
@@ -332,7 +467,7 @@ class ServicePathsTests(ServiceFixture, unittest.TestCase):
         for path in (mounted.archive / "task/execution/otel/logs.jsonl",
                      mounted.control / "lineage-source.json", mounted.spool / "logs-ticket.jsonl"):
             mounted.require_ignored(path)
-        for path in (service.root / "compose-settings.json", service.code / "receiver.py",
+        for path in (service.root / "compose-settings.json", service.code / "receiver/receiver.py",
                      service.authority / "compose-authority.json", mounted.archive, mounted.control, mounted.spool):
             with self.subTest(path=path), self.assertRaisesRegex(CaptureError, "outside the ignored"):
                 mounted.require_ignored(path)
@@ -389,6 +524,8 @@ class ServicePathsTests(ServiceFixture, unittest.TestCase):
 
     def archive_layout_installation(self):
         installed = self.load_installation()
+        self.assertEqual(tuple(installed.contents), FLAT_FILES)
+        self.assertTrue(installed.has_control)
         self.assertEqual(self.project.control, self.project.archive / "_receiver")
         self.assertEqual(self.project.spool, self.project.control / "collector-output")
         return installed
@@ -718,9 +855,8 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
             self.project.common, os.name == "nt", frozenset(self.project.authority()["worktree_paths"]),
         )
         self.enterContext(patch.dict(os.environ, self.service.env, clear=False))
-        for module in ("receiver", "register"):
-            self.enterContext(patch(f"{module}.MOUNTED_HOME", self.service.codex_home))
-        self.enterContext(patch("receiver.query", self.collector))
+        self.enterContext(patch("receiver.project.MOUNTED_HOME", self.service.codex_home))
+        self.enterContext(patch("receiver.receiver.query", self.collector))
         receiver = self.enterContext(LoopbackReceiver(self.project))
         self.port = receiver.server_port
         worker = Thread(target=receiver.serve_forever, kwargs={"poll_interval": 0.02})
@@ -739,8 +875,6 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
         self.active_receiver = receiver
 
     def host_transport(self, _port, key, request, deadline):
-        from control import send_registration
-
         self.assertIsNone(request["after_turn"])
         return send_registration(self.port, key, request, deadline)
 
@@ -817,13 +951,124 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
     def modified_source(self):
         return self.primary / "published"
 
+    def test_flat_control_uses_saved_receiver_for_status_registration_and_recovery(self):
+        service = self.load_installation()
+        _, frozen = frozen_snapshot(FLAT_SNAPSHOT, FLAT_FILES)
+        self.assertEqual(tuple(service.contents), FLAT_FILES)
+        self.assertEqual({path.name for path in service.code.iterdir()}, set(FLAT_FILES))
+        self.assertEqual({name: (service.code / name).read_bytes() for name in FLAT_FILES}, frozen)
+        self.assertEqual(service.config_id, revision_digest(service.settings, frozen))
+        original_settings = (service.root / "compose-settings.json").read_bytes()
+        self.port = self.saved_receiver(service, "receiver")
+        running = {name: {"Id": name, "State": {"Running": True}} for name in ("receiver", "collector")}
+        with (patch("register.status", lambda _port, timeout: status(self.port, timeout=timeout)),
+              patch("register.send_registration", self.host_transport),
+              patch.object(ComposeService, "wait_engine"),
+              patch.object(ComposeService, "containers", return_value=running) as containers,
+              patch.object(ComposeService, "check_logs"),
+              patch.object(ComposeService, "legacy_stop") as legacy,
+              patch.object(ComposeService, "call") as docker):
+            report = self.cli("status", thread=None)
+            self.assertTrue(report["ready"])
+            self.assertEqual(report["control"], "http")
+            self.assertEqual(report["saved_config_id"], service.config_id)
+            self.assertNotEqual(report["published_config_id"], service.config_id)
+            docker.assert_not_called()
+            with self.assertRaisesRegex(CaptureError, "different capture service revision"):
+                self.cli("provision", thread=None)
+            docker.assert_not_called()
+
+            containers.side_effect = [{"receiver": running["receiver"]}, running]
+            started = self.cli("start", at=START)
+            docker.assert_called_once_with(
+                "Compose recovery", "compose", "--project-name", service.name, "--file",
+                str(service.code / "compose.yaml"), "up", "--detach", "--no-recreate", "receiver", "collector",
+            )
+            self.assertEqual(started["status"], "registered")
+            self.assertEqual(started["receiver"]["config_id"], service.config_id)
+            self.assertEqual(started["registration_path"], str(self.registration()))
+            containers.side_effect = None
+
+            self.cli("include", thread=CONTINUATION, at="2026-11-18T10:00:00.000005Z")
+            before_stop = self.registration().read_bytes()
+            with self.assertRaisesRegex(CaptureError, "supports HTTP control"):
+                self.cli("stop", legacy_installed=True)
+            self.assertEqual(self.registration().read_bytes(), before_stop)
+            end = "2026-11-18T10:00:00.000010Z"
+            self.cli("stop", at=end)
+            legacy.assert_not_called()
+        registration = read_json(self.registration())
+        self.assertEqual(registration["end_utc"], end)
+        self.assertEqual([entry["id"] for entry in registration["threads"]], [ROOT_THREAD, CONTINUATION])
+        self.assertEqual((service.root / "compose-settings.json").read_bytes(), original_settings)
+
+    def test_pre_rest_snapshot_reports_legacy_and_limits_exec_to_the_owned_stop(self):
+        self.args.port = None
+        service = self.load_installation()
+        _, frozen = frozen_snapshot(PRE_REST_SNAPSHOT, PRE_REST_FILES)
+        self.assertEqual(service.contents, frozen)
+        self.assertEqual(tuple(service.contents), PRE_REST_FILES)
+        self.assertEqual(service.config_id, revision_digest(service.settings, frozen))
+        self.assertFalse(service.has_control)
+        engine = UpgradeEngine(self, service)
+        invocations = []
+        commands = []
+        foreign = False
+
+        def docker(deadline, stage, args, *, env=None, **options):
+            commands.append(args[0])
+            if args[0] == "exec":
+                invocations.append((deadline.expires_ns, args, json.loads(options["input"])))
+                self.assertEqual(env["CAPTURE_CONFIG_ID"], service.config_id)
+                return SimpleNamespace(returncode=0, stdout='{"action":"stop"}', stderr="")
+            result = engine.docker(deadline, stage, args, env=env, **options)
+            if foreign and args[0] == "inspect":
+                items = json.loads(result.stdout)
+                items[0]["Config"]["Labels"][PROJECT_LABEL] = "foreign-project"
+                result.stdout = json.dumps(items)
+            return result
+
+        deadline = Deadline.start(10)
+        at = "2026-11-18T10:00:00.000010Z"
+        turn = str(UUID(int=40))
+        with (patch("compose_service.docker", docker), patch("register.status", engine.status),
+              patch("register.Deadline.start", return_value=deadline),
+              patch("register.send_registration") as http):
+            report = self.cli("status", thread=None)
+            self.assertEqual(report["saved_config_id"], service.config_id)
+            self.assertNotEqual(report["published_config_id"], service.config_id)
+            self.assertEqual(report["control"], "legacy")
+            self.assertEqual(commands, ["info", "ps", "inspect"])
+            with self.assertRaisesRegex(CaptureError, "predates REST control"):
+                self.cli("stop", at=at, turn_id=turn)
+            self.assertEqual(invocations, [])
+            foreign = True
+            with self.assertRaisesRegex(CaptureError, "different capture ownership"):
+                self.cli("stop", at=at, turn_id=turn, legacy_installed=True)
+            self.assertEqual(invocations, [])
+            foreign = False
+            self.assertEqual(self.cli("stop", at=at, turn_id=turn, legacy_installed=True), {"action": "stop"})
+            http.assert_not_called()
+
+        [(transport_deadline, command, packet)] = invocations
+        self.assertEqual(command, ("exec", "-i", "receiver", "python", "-B",
+                                   "/capture/code/register.py", "--mounted-request"))
+        self.assertEqual(transport_deadline, deadline.expires_ns)
+        self.assertEqual(packet["arguments"], {
+            "task": "fixture", "execution": "a", "action": "stop", "at": at, "turn_id": turn,
+        })
+        self.assertEqual(packet["thread"], ROOT_THREAD)
+        self.assertEqual(packet["deadline_ns"], deadline.expires_ns)
+        self.assertFalse(packet["verify_rollout"])
+        self.assertIsNone(packet["startup"])
+
     def test_startup_index_routes_closed_ranges_without_reading_registration_files(self):
         registration = self.registration()
         with patch.object(self.project, "registrations", wraps=self.project.registrations) as scans:
             self.receiver()
         scans.assert_called_once_with()
         with patch.object(self.project, "registrations", side_effect=AssertionError("Archive scanned again")), \
-                patch("registry.read_json", side_effect=AssertionError("Registration read again")):
+                patch("common.registration.read_json", side_effect=AssertionError("Registration read again")):
             self.otlp([log_record(ROOT_THREAD, AT + 7000, "first-delayed")])
             self.otlp([log_record(ROOT_THREAD, AT + 8000, "second-delayed"),
                        log_record(ROOT_THREAD, AT + 11000, "outside")])
@@ -884,7 +1129,7 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
         self.receiver()
         self.cli("start", at=START)
         original = self.registration().read_bytes()
-        with patch("register.write_json", side_effect=OSError("Archive unavailable")):
+        with patch("common.registration.write_json", side_effect=OSError("Archive unavailable")):
             self.assertEqual(self.direct("stop", signer=self.key,
                                          at="2026-11-18T10:00:00.000010Z")[0], 503)
         self.assertEqual(self.registration().read_bytes(), original)
@@ -896,7 +1141,7 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
         self.cli("start", at=START)
         original = self.registration().read_bytes()
         packet = json.dumps(envelope([log_record(ROOT_THREAD, AT + 9000, "retried")])).encode()
-        with patch("admission.write_json", side_effect=OSError("Archive unavailable")):
+        with patch("receiver.admission.write_json", side_effect=OSError("Archive unavailable")):
             self.assertEqual(self.post("/v1/logs", packet, {})[0], 503)
         self.assertEqual(self.registration().read_bytes(), original)
         self.assertEqual(self.archive_labels("a"), set())
@@ -973,7 +1218,7 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
 
     def test_status_reports_unavailable_collector_even_when_both_containers_run(self):
         self.receiver()
-        with patch("receiver.query", side_effect=OSError("Collector unavailable")):
+        with patch("receiver.receiver.query", side_effect=OSError("Collector unavailable")):
             report = self.cli("status", thread=None)
         self.assertFalse(report["ready"])
         self.assertEqual(report["services"], {"receiver": "running", "collector": "running"})
@@ -1149,10 +1394,13 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
         self.provision()
         self.receiver()
         now = AT + 5000
-        with patch("time.time_ns", return_value=now), patch("register.datetime") as clock:
-            from datetime import UTC, datetime
 
-            clock.now.return_value = datetime(2026, 11, 18, 10, 0, 0, 5, UTC)
+        class CaptureClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 11, 18, 10, 0, 0, 5, UTC).astimezone(tz)
+
+        with patch("time.time_ns", return_value=now), patch("common.registration.datetime", CaptureClock):
             receipt = self.cli("start")
         self.assertFalse((self.registration().parent / "otel").exists())
         self.assertEqual(receipt.get("status"), "registered")
@@ -1316,6 +1564,16 @@ class UpgradeEngine:
 
 
 class ComposeContractTests(unittest.TestCase):
+    def test_frozen_flat_snapshot_ids_use_the_original_settings_and_file_order(self):
+        for archive, names, expected in (
+            (FLAT_SNAPSHOT, FLAT_FILES, "f9cb75f4f5d75de550507ae2aa7e0a324ee46968324be0d1d21b2d586bbdee0d"),
+            (PRE_REST_SNAPSHOT, PRE_REST_FILES, "9d4a1af1bebbfc856d0656231ee1a93801ce4ceca6f8d8136dcd83a316a64383"),
+        ):
+            with self.subTest(archive=archive.name):
+                settings, contents = frozen_snapshot(archive, names)
+                self.assertEqual(settings["config_id"], expected)
+                self.assertEqual(service_config_id(settings, contents), expected)
+
     def test_only_an_unambiguous_client_credential_can_supply_startup_evidence(self):
         receiver = object.__new__(Receiver)
         receiver.client_token = b"fixture-client"
@@ -1434,8 +1692,8 @@ class RoutingTests(unittest.TestCase):
         admission = Admission(project, lineage)
         records = [log_record(thread, AT + 9) for thread in
                    (ROOT_THREAD, OTHER_THREAD, UNRELATED, CHILD_THREAD, CONTINUATION)]
-        with patch.object(admission, "turn_coverage", return_value={}), patch("admission.write_json"):
-            routed = admission.filter("/v1/logs", envelope(records), diagnostic=True)
+        with patch.object(admission, "turn_coverage", return_value={}), patch("receiver.admission.write_json"):
+            routed = admission.filter("/v1/logs", envelope(records), resolve_common=lambda _cwd: None, diagnostic=True)
         actual = {
             group["resource"]["attributes"][0]["value"]["stringValue"]:
             {entry["body"]["stringValue"] for entry in group["scopeLogs"][0]["logRecords"]}

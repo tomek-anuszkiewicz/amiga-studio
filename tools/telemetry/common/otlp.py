@@ -2,14 +2,13 @@
 
 import re
 
-from registry import CaptureError, epoch_ns, thread_id
+from common.registration import CaptureError, epoch_ns, thread_id
 
 
 SIGNALS = {
     "/v1/logs": ("resourceLogs", "scopeLogs", "logRecords"),
     "/v1/traces": ("resourceSpans", "scopeSpans", "spans"),
 }
-OTLP_SIGNALS = {resource: (scope, leaf) for resource, scope, leaf in SIGNALS.values()}
 ROUTE_KEY = "capture.route"
 DIAGNOSTIC_KEY = "capture.diagnostic"
 ID_KEYS = ("conversation.id", "thread.id", "turn.id")

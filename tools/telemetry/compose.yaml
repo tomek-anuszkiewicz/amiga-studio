@@ -5,7 +5,8 @@ services:
     user: "${CAPTURE_USER:?}"
     read_only: true
     cap_drop: [ALL]
-    command: [python, -B, /capture/code/receiver.py]
+    working_dir: /capture/code
+    command: [python, -B, -m, receiver.receiver]
     labels:
       amiga.capture.project: "${CAPTURE_PROJECT_ID:?}"
       amiga.capture.config: "${CAPTURE_CONFIG_ID:?}"
@@ -64,7 +65,7 @@ services:
       CAPTURE_COLLECTOR_TOKEN: "${CAPTURE_COLLECTOR_TOKEN:?}"
     volumes:
       - type: bind
-        source: "${CAPTURE_CODE:?}/collector.yaml"
+        source: "${CAPTURE_CODE:?}/collector/collector.yaml"
         target: /capture/collector.yaml
         read_only: true
         bind: {create_host_path: false}

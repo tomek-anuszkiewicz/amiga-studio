@@ -12,12 +12,10 @@ import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from record_sources import (
-    archived_turns, cli_turn, common_dir, identifier, json_lines, linked, otlp_items,
-    otlp_selection, safe_file,
-    Rollout, snapshot, utc,
-)
-from registry import CaptureError, git, git_paths
+from common.registration import CaptureError
+from common.rollouts import Rollout, identifier, json_lines, linked, safe_file, snapshot, utc
+from record_sources import archived_turns, cli_turn, common_dir, otlp_items, otlp_selection
+from registry import git, git_paths
 
 
 FORMAT = 1

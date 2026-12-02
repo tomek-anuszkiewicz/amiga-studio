@@ -9,7 +9,7 @@ import subprocess
 import sys
 import unittest
 
-from capture_fixtures import case_directory, fixture_git_environment
+from capture_fixtures import case_directory, fixture_git_environment, fixture_python_environment
 
 
 CAPTURE = Path(__file__).resolve().parents[1]
@@ -40,8 +40,9 @@ class PreservationTests(unittest.TestCase):
         return self.write(path, json.dumps(value).encode("utf-8"))
 
     def run_capture(self, script, *args, status=0, env=None):
-        result = subprocess.run([sys.executable, str(CAPTURE / script), *map(str, args)],
-                                cwd=self.source, env=env, capture_output=True, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-B", str(CAPTURE / script), *map(str, args)],
+                                cwd=self.source, env=fixture_python_environment(env), capture_output=True,
+                                encoding="utf-8")
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         if status in (0, 1):
             self.assertTrue(result.stdout, result.stderr)

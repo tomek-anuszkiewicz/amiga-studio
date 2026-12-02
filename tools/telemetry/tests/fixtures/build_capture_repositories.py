@@ -11,8 +11,9 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from capture_fixtures import (
-    ARCHIVE, NO_SERVICE_CASES, REPOSITORY, SERVICE, TESTS, VERIFICATION_TESTS,
-    fixture_git_environment, json_bytes, marker, normalized_bytes, service_sources, sha256,
+    ARCHIVE, FLAT_FILES, FLAT_SNAPSHOT, NO_SERVICE_CASES, PRE_REST_FILES, PRE_REST_SNAPSHOT,
+    REPOSITORY, SERVICE, TESTS, VERIFICATION_TESTS, fixture_git_environment, frozen_snapshot, json_bytes, marker,
+    normalized_bytes, service_sources, sha256,
 )
 from build_record_inputs import ENVIRONMENT_CASES, PRESERVATION_CASES, RECORDS_CASES, environment, preservation, records
 from build_startup_inputs import CONTROL_ROLLOUTS, IGNORE, PROOF_CASES, SERVICE_CASES, control, proof, service
@@ -85,7 +86,7 @@ class CaseTree:
 
     def revision(self, name, settings, contents, *, materialize=True):
         code = name if materialize else "current"
-        self.revisions[name] = {"settings": settings, "code": code}
+        self.revisions[name] = {"settings": settings, "code": code, "files": list(contents)}
         if materialize:
             for path, data in contents.items():
                 self.file(f"{SERVICE}/compose/{marker(name)}/{path}", data)
@@ -159,7 +160,7 @@ def input_cases():
         raise ValueError(f"Missing capture tests for input recipes: {sorted(missing)}")
 
 
-def prepared_tree(class_name, case, templates, bases, contents):
+def prepared_tree(class_name, case, templates, bases, contents, frozen):
     if class_name == "EnvironmentInventoryTests":
         tree = CaseTree()
         environment(case, tree)
@@ -172,9 +173,7 @@ def prepared_tree(class_name, case, templates, bases, contents):
         tree = CaseTree({f"sessions/{path}": data for path, data in templates["service"].items()})
         for directory in ("sessions/.git/objects", "sessions/.git/refs"):
             tree.directory(directory)
-        (service if class_name == "ServicePathsTests" else control)(case, tree, contents)
-        if tree.revisions:
-            tree.sources = "service"
+        (service if class_name == "ServicePathsTests" else control)(case, tree, contents, frozen)
     elif class_name == "WholeFilePreservationTests":
         tree = CaseTree(templates["preservation"], linked=True)
         preservation(case, tree)
@@ -189,6 +188,10 @@ def build(output):
     with patch.dict(os.environ, {**fixture_git_environment(), **ENVIRONMENT}, clear=True), ZipFile(output, "w") as archive:
         ignore = normalized_bytes(REPOSITORY / ".gitignore")
         contents = service_sources()
+        frozen = {
+            "flat": frozen_snapshot(FLAT_SNAPSHOT, FLAT_FILES),
+            "pre_rest": frozen_snapshot(PRE_REST_SNAPSHOT, PRE_REST_FILES),
+        }
         records_files, records_base = linked(ignore.decode(), "task", "Starting commit")
         preservation_files, _ = linked(".agent/\n", "trial", "Create a disposable preservation trial")
         templates = {"proof": unborn(".agent/task-archives/\n"), "service": unborn(IGNORE),
@@ -202,7 +205,7 @@ def build(output):
         cases = {}
         for index, (case_id, class_name, case) in enumerate(sorted(input_cases())):
             key = f"{index:02d}"
-            tree = prepared_tree(class_name, case, templates, {"records": records_base}, contents)
+            tree = prepared_tree(class_name, case, templates, {"records": records_base}, contents, frozen)
             tree.save(archive, key, blobs)
             cases[case_id] = key
         write_entry(archive, "cases.json", json_bytes({

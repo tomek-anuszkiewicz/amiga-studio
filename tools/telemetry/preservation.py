@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 from tempfile import NamedTemporaryFile
 
-from record_sources import identifier, linked, safe_file
+from common.rollouts import identifier, linked, safe_file
 from registry import git
 
 
