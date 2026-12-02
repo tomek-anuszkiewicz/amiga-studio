@@ -14,19 +14,19 @@ once.
 
 ```powershell
 ./tools/bootstrap/bootstrap.ps1 -Assembler
-python -m pip install -r tools/verification/requirements.txt
+python -m pip install -r tools/verify/requirements.txt
 ```
 
 Use the first command to measure the complete catalog or the second to measure
 one case.
 
 ```powershell
-python tools/verification/verify.py runner bench
-python tools/verification/verify.py runner bench case add/add_w_d1_postincrement
+python tools/verify/verify.py runner bench
+python tools/verify/verify.py runner bench case add/add_w_d1_postincrement
 ```
 
 For selectors, shortened runs, analysis, and snapshot refresh commands, see the
-[verification reference](../../tools/verification/README.md#cpu-benchmark-entry-point).
+[verification reference](../../tools/verify/README.md#cpu-benchmark-entry-point).
 
 ## Interpret results
 

@@ -65,4 +65,4 @@ functions with existing uses as candidates for removal. The scan gives the
 implementer a list to investigate. When assigned to remove unused functions,
 the implementer checks callers, re-exports, conditional builds and external
 API obligations before deciding which candidates are unused.
-[Public function scan](../../tools/verification/README.md#unused-rust-dependencies-and-public-functions).
+[Public function scan](../../tools/verify/README.md#unused-rust-dependencies-and-public-functions).

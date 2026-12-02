@@ -143,7 +143,7 @@ The default `commit --no-coverage` profile runs ordinary workspace tests, the
 standard harness and the Artifact report, Verification CLI and Workflow capture
 contracts, alongside the required gates and engine FPS cases.
 Select the milestone profile here only when requested. It runs seven other
-Python suites after the full SingleStepTests. [Profile contents](../../tools/verification/README.md#completion-verification)
+Python suites after the full SingleStepTests. [Profile contents](../../tools/verify/README.md#completion-verification)
 
 ### Close task
 
@@ -270,13 +270,13 @@ Agents send a written account and JSON to the main session. The engineer
 receives a plain-language summary of the outcome, relevant checks and
 unfinished work, with an optional link to an existing saved result.
 [Result contract](../references/workflow-contract.md#inputs-and-outputs) ·
-[Handoff schema](../../tools/workflow/result.schema.json)
+[Handoff schema](../../.agents/references/result.schema.json)
 
-Use [verification commands](../../tools/verification/README.md) for actual tests,
+Use [verification commands](../../tools/verify/README.md) for actual tests,
 quality checks and coverage; full milestone tests are also available without
 closing a roadmap item. The verifier reports executed checks and does not publish
 Git changes or reuse a previous passing verdict. See the
-[capture guide](../../tools/workflow/capture/README.md) for telemetry and execution
+[capture guide](../../tools/telemetry/README.md) for telemetry and execution
 archives and the [artifact guide](../../tools/artifacts/README.md) for preserving
 local outputs before cleanup. Native test reports normally already live in the
 primary checkout's ignored `.agent/task-archives/` directory.

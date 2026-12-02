@@ -59,7 +59,7 @@ a model turn. It then checks that the server connects and exposes the required
 retrieval and status tools.
 
 ```powershell
-python tools/verification/verify.py test python directory tools/amiga-rag-mcp-server/tests file test_codex_mcp_launch.py
+python tools/verify/verify.py test python directory tools/amiga-rag-mcp-server/tests file test_codex_mcp_launch.py
 ```
 
 This check requires the Codex CLI on `PATH`, a trusted project, and the server
@@ -70,7 +70,7 @@ source-filtered `rag_search` in the refreshed Codex session.
 Run all adapter and launch checks from the repository root.
 
 ```powershell
-python tools/verification/verify.py test python directory tools/amiga-rag-mcp-server/tests --log-level full
+python tools/verify/verify.py test python directory tools/amiga-rag-mcp-server/tests --log-level full
 ```
 
 Read-only MCP tools query the service using its configuration. You need a local

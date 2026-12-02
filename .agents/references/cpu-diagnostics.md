@@ -4,10 +4,10 @@ Read the [CPU verification specification](../../Obsidian/Amiga/Design/Verificati
 and the requirements for the affected behavior. Reuse an isolated failing vector
 if it provides enough evidence. Otherwise, use the command below to reproduce
 only the selected group or sample.
-[Verification frontend](../../tools/verification/README.md)
+[Verification frontend](../../tools/verify/README.md)
 
 ```text
-python tools/verification/verify.py test runner singlestep case <filter> sample <count>
+python tools/verify/verify.py test runner singlestep case <filter> sample <count>
 ```
 
 Use `full` only when the assignment explicitly covers an entire group or

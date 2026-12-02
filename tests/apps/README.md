@@ -56,7 +56,7 @@ cargo test --release --locked -p gui --features desktop-app-tests --test test_vi
 
 The Windows milestone runs the three commands in the order above after the
 workspace public function scan and full SingleStepTests.
-[Milestone verification](../../tools/verification/README.md#completion-verification)
+[Milestone verification](../../tools/verify/README.md#completion-verification)
 
 ## Inspect the evidence
 

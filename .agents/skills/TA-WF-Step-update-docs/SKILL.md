@@ -69,7 +69,7 @@ if the document target is missing or ambiguous.
    caveats, formulas, timing tables, diagrams and useful links, including content
    deliberately moved to an authoritative reference. Review the diff and relevant
    local links; after roadmap edits run
-   `python tools/verification/checks/check_roadmap.py`.
+   `python tools/skills/check_roadmap.py`.
    Report the documents you changed, addressed IDs, actual checks, conflicts
    and missing evidence. If evidence from the required final full vault checks
    is missing, report the checks as outstanding prerequisites.

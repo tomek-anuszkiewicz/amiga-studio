@@ -36,12 +36,12 @@ throughput timing.
 ## CPU Measurements and Correctness
 
 Use the maintained [benchmark catalog](../../../../benchmarks/m68k/README.md) and
-[verification command reference](../../../../tools/verification/README.md#cpu-benchmark-entry-point).
+[verification command reference](../../../../tools/verify/README.md#cpu-benchmark-entry-point).
 From the repository root, a focused example is:
 
 ```powershell
-python tools/verification/verify.py runner bench mnemonic ABCD
-python tools/verification/verify.py test runner singlestep case test_abcd sample 50
+python tools/verify/verify.py runner bench mnemonic ABCD
+python tools/verify/verify.py test runner singlestep case test_abcd sample 50
 ```
 
 Select the actual affected instructions and appropriate correctness coverage.

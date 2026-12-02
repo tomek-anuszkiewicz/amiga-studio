@@ -17,7 +17,7 @@ from .python_packages import PYPI, packaging_api, pip_index
 GITHUB_RELEASES = "https://api.github.com/repos"
 DEVELOPER_SETUP = ".agents/references/developer-setup.md"
 RUSTUP_RELEASE = "https://static.rust-lang.org/rustup/release-stable.toml"
-NATIVE_RUST_SETUP = "tools/verification/README.md"
+NATIVE_RUST_SETUP = "tools/verify/README.md"
 BROWSER_RUST_SETUP = "tools/web.py and developer setup"
 NEXTEST_BASELINE = (0, 9, 152)
 NEXTEST_BASELINE_SOURCE = "tools/verification/README.md at 0fa1472 (historical pin)"
@@ -212,9 +212,9 @@ def check_rust(area, probe, _tracked):
     check_rustup(area, probe)
     check_tool_release(area, probe, "Trunk", ["trunk", "--version"], "trunk-rs/trunk", "tools/web.py")
     check_tool_release(area, probe, "cargo-llvm-cov", ["cargo", "llvm-cov", "--version"],
-                       "taiki-e/cargo-llvm-cov", "tools/verification/commands.py")
+                       "taiki-e/cargo-llvm-cov", "tools/verify/commands.py")
     nextest = check_tool_release(area, probe, "cargo-nextest", ["cargo", "nextest", "--version"],
-                                 "nextest-rs/nextest", "tools/verification/commands.py")
+                                 "nextest-rs/nextest", "tools/verify/commands.py")
     baseline = version_text(NEXTEST_BASELINE)
     if nextest is None:
         area.incomplete("cargo-nextest historical baseline", NEXTEST_BASELINE_SOURCE,

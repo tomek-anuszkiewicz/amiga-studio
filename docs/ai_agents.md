@@ -15,10 +15,10 @@ scope, authorization, preservation and reporting.
 | How does a task move from initialization to closure? Which skills does each main operation use? | [Task workflow and skills](../.agents/skills/README.md) |
 | How do reviews and corrective passes work on master? | [Review and correction flow](../.agents/skills/README.md#verify-master) |
 | What should an operation report? | [Skill result contract](../.agents/references/workflow-contract.md) |
-| How do I run tests, quality checks or coverage? | [Verification commands](../tools/verification/README.md) |
+| How do I run tests, quality checks or coverage? | [Verification commands](../tools/verify/README.md) |
 | How do I investigate CPU verification failures? | [CPU diagnostic guidance](../.agents/references/cpu-diagnostics.md) |
 | How do graph navigation, RAG, hardware sources and screenshots help? | [Knowledge tools guide](../.agents/references/knowledge-tools.md) |
-| Where are telemetry and execution archives documented? | [Capture guide](../tools/workflow/capture/README.md) |
+| Where are telemetry and execution archives documented? | [Capture guide](../tools/telemetry/README.md) |
 
 Use the workflow guide to choose an operation and find its skill procedures.
 The role guide explains who does each assignment and how the main session
@@ -31,4 +31,4 @@ what remains. It can link a saved result for the round when useful. The
 schema defines the format for agent handoffs and saved results. The agent
 backs its claims with evidence.
 [Result contract](../.agents/references/workflow-contract.md#inputs-and-outputs) ·
-[Result schema](../tools/workflow/result.schema.json)
+[Result schema](../.agents/references/result.schema.json)

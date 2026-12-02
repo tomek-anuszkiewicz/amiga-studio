@@ -32,7 +32,7 @@ list and skip downloads. [NGSL project](https://www.newgeneralservicelist.com/ne
 formats and ordinary project terms, including `amiga`, `git`, `workflow` and
 `milestone`. The project used its initial word-frequency analysis to select
 terms from the repository's programming, hardware, software and name
-vocabularies under `tools/verification/checks/english_words/`. Later spelling-dictionary changes
+vocabularies under `tools/verify/check/english_words/`. Later spelling-dictionary changes
 affect this report's filter only when the report's list is updated.
 
 To decide whether a word belongs in the project vocabulary, read its uses

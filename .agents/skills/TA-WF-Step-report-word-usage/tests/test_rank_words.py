@@ -555,6 +555,22 @@ class WordUsageCommandTests(unittest.TestCase):
         ])
         self.assertEqual(report["discovery_issues"], [])
 
+    def test_cli_counts_each_current_tool_guide(self):
+        paths = ["tools/README.md", "tools/telemetry/README.md", "tools/verify/README.md"]
+        subprocess.run(['git', 'init', '--quiet'], cwd=self.root, env=self.environment,
+                       check=True, capture_output=True)
+        for name in paths:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"Cadence\n")
+
+        result = self.run_report()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((self.root / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["scanned_paths"], paths)
+        self.assertEqual(report["document_count"], 3)
+        self.assertEqual(report["ranking"][0]["document_count"], 3)
+
     def test_cli_reports_missing_tracked_source_and_keeps_readable_ranking(self):
         (self.root / "docs").mkdir()
         available = "docs/available.md"

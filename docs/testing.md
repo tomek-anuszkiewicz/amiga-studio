@@ -3,7 +3,7 @@
 Use this guide to understand what each test checks, interpret a result or start
 investigating a failure. The verifier's command-line help and the verification
 reference describe the exact commands and how they select checks.
-[tools/verification/README.md](../tools/verification/README.md)
+[tools/verify/README.md](../tools/verify/README.md)
 
 ## Different Tests Answer Different Questions
 
@@ -52,7 +52,7 @@ integration tests. The memory-placement and DMA-schedule permutation tests have
 been removed.
 
 For source and procedure details, start with [test_runner](../crates/test_runner/)
-and the [verification command reference](../tools/verification/README.md).
+and the [verification command reference](../tools/verify/README.md).
 
 ## Whole-Machine Behavior and Performance
 
@@ -80,7 +80,7 @@ inputs become available and reconciles it with actual test and gate results.
 Run its default test profile from the repository root.
 
 ```powershell
-python tools/verification/verify.py commit --no-coverage
+python tools/verify/verify.py commit --no-coverage
 ```
 
 The profile runs preflight quality checks, Clippy, the production WebAssembly
@@ -112,9 +112,9 @@ so the verifier can keep each Game window in the foreground during its run.
 Use `test runner silicon` to run the full CPU tests on their own. Run language
 scans separately. Selecting
 ordinary CPU tests also runs the CPU waiting tests. Use
-`python tools/verification/verify.py --help` to see the available profiles.
+`python tools/verify/verify.py --help` to see the available profiles.
 For execution details, see
-[tools/verification/README.md](../tools/verification/README.md#completion-verification).
+[tools/verify/README.md](../tools/verify/README.md#completion-verification).
 
 During implementation, use `test coverage crate NAME` for a whole ordinary
 package or `test coverage workspace` for the ordinary workspace. Both include
@@ -124,12 +124,12 @@ affected callers and expected results to identify missing test protection. A
 count shows that code ran. The assertions show which wrong result the test
 would detect. Verify Master uses ordinary results and independent assessment
 of test protection.
-[Coverage workflow](../tools/verification/README.md#coverage-guided-testing)
+[Coverage workflow](../tools/verify/README.md#coverage-guided-testing)
 
 When case reporting is enabled for a task, the launcher prints the path to the
 report in the primary checkout. Use it to find case attempts, durations when
 available, and links to native diagnostics for that invocation.
-[Case-report reference and launchers](../tools/verification/README.md#case-reports)
+[Case-report reference and launchers](../tools/verify/README.md#case-reports)
 
 To assess the result, check which suites ran, whether they used full or sampled
 inputs, and whether a failure or missing asset limited the run. A pass covers

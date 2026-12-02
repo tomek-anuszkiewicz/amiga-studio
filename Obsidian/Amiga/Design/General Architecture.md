@@ -126,7 +126,7 @@ Each contained engine is a Rust module within the crate that owns it.
 An engine can have its own design chapter without a separate Cargo package.
 
 Direct dependencies between workspace crates must follow the rules in
-[`APPROVED_CRATE_DEPENDENCIES`](../../../tools/verification/checks/check_architecture.py).
+[`APPROVED_CRATE_DEPENDENCIES`](../../../tools/verify/check/check_architecture.py).
 The permissions distinguish production, test and build dependencies. The
 architecture test checks Cargo metadata for each target platform, including
 aliases and optional dependencies. Verification requires an explicit rule

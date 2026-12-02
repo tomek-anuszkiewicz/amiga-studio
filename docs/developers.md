@@ -2,7 +2,8 @@
 
 Start here to run the emulator, find its main components or investigate a change.
 Each section points to detailed setup procedures, command options or subsystem
-requirements. For the wider documentation, see the [reading guide](README.md).
+requirements. See the [tool guide](../tools/README.md) for developer commands
+and the [reading guide](README.md) for the wider documentation.
 
 ## Build and Run
 
@@ -148,13 +149,13 @@ it. The testing overview explains the available evidence and its limits.
 Run this command for the ordinary test profile used in Verify Master.
 
 ```powershell
-python tools/verification/verify.py commit --no-coverage
+python tools/verify/verify.py commit --no-coverage
 ```
 
 The command checks the working tree and reports results. Bare `commit` includes
 coverage for the same Rust test population. Commit creation is a separate
 action. For the procedure and focused test commands, see
-[tools/verification/README.md](../tools/verification/README.md).
+[tools/verify/README.md](../tools/verify/README.md).
 
 If you work through an agent, see how to frame the task, review the result and
 request a commit. [Working with an AI Agent](ai_agents.md)

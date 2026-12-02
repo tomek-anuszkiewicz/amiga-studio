@@ -69,6 +69,6 @@ document.
   [General Architecture](General%20Architecture.md)
 - The architecture checker enforces mechanical limits. The owning policies and
   behavioral tests still apply after the checker passes.
-  [Architecture checker](../../../tools/verification/checks/check_architecture.py)
+  [Architecture checker](../../../tools/verify/check/check_architecture.py)
 - The frontend guidelines describe host presentation and interaction constraints.
   [egui Guidelines](egui%20Guidelines.md)

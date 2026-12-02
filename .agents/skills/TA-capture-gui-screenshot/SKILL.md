@@ -11,7 +11,7 @@ and output path, with width and height if requested. Use only scenarios the
 current inspector supports. The default is `baseline`.
 
 1. Run the existing tool with the supplied capture inputs:
-   `python tools/verification/verify.py runner gui -- --scenario <scenario> --output <path>`.
+   `python tools/verify/verify.py runner gui -- --scenario <scenario> --output <path>`.
    Forward optional `--width`, `--height` and assigned `--json-metadata` paths.
 2. Check the command's exit status and confirm that it produced the requested
    image. Return the image, its repository-relative path, the command evidence

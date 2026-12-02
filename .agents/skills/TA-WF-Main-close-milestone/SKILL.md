@@ -15,9 +15,9 @@ milestone or remove an unfinished requirement implicitly.
    preserve any distinct unfinished work. Ask the user to resolve an ambiguous
    item or unclear completion scope.
 2. Confirm the required local tools/fixtures and avoid concurrent writers to
-   shared outputs. Run `python tools/verification/verify.py milestone`, adding
+   shared outputs. Run `python tools/verify/verify.py milestone`, adding
    `--results-dir <path>` when selected, under the existing
-   [verification command contract](../../../tools/verification/README.md#completion-verification).
+   [verification command contract](../../../tools/verify/README.md#completion-verification).
    Verify first scans every Cargo workspace package for candidate unused public
    functions. After the scan passes, it runs full SingleStepTests and the seven
    milestone Python suites. On Windows, the Workbench copy, X-Copy DOSCOPY with
@@ -33,7 +33,7 @@ milestone or remove an unfinished requirement implicitly.
    milestone profile after repairs before continuing with closure.
 3. After all required checks pass, remove the selected completed section under the
    criteria below, update affected numbering and references, and run
-   `python tools/verification/checks/check_roadmap.py`.
+   `python tools/skills/check_roadmap.py`.
 4. Once verification succeeds and the selected scope is complete, consolidate
    the milestone's settled history using
    [TA-WF-Step-compact-diary](../TA-WF-Step-compact-diary/SKILL.md). Selecting

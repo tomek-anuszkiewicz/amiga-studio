@@ -18,6 +18,7 @@ ROOT_FILES = {
     "AGENTS.md": "agent_instructions",
     "README.md": "project_docs",
     "ROADMAP.md": "project_docs",
+    "tools/README.md": "tool_docs",
     "DIARY.md": "diary",
 }
 DIRECTORIES = {
@@ -31,8 +32,8 @@ DIRECTORIES = {
     "tools/blep_generator": "tool_docs",
     "tools/bootstrap": "tool_docs",
     "tools/graphify": "tool_docs",
-    "tools/verification": "tool_docs",
-    "tools/workflow": "tool_docs",
+    "tools/verify": "tool_docs",
+    "tools/telemetry": "tool_docs",
     "crates/machine_loop/tests": "test_docs",
     "crates/test_runner/tests/overrides/singlestep": "test_docs",
     "benchmarks/m68k": "m68k_docs",

@@ -80,8 +80,8 @@ Do not install the upstream skill over the maintained repository procedure.
 Focused checks:
 
 ```powershell
-python tools/verification/verify.py test python directory tools/graphify/tests
-python tools/verification/verify.py test python
+python tools/verify/verify.py test python directory tools/graphify/tests
+python tools/verify/verify.py test python
 ```
 
 Earlier work on refresh performance added memoization. This tool now keeps

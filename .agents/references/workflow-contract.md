@@ -10,7 +10,7 @@ merge, push or delete.
 ## Inputs and outputs
 
 Agents hand off their results to the main session using a concise account
-and an English JSON object following [the result schema](../../tools/workflow/result.schema.json).
+and an English JSON object following [the result schema](result.schema.json).
 Keep the structured result available to tool consumers. When the engineer
 requests a saved result, write it in English to the agreed path.
 
@@ -118,8 +118,9 @@ when selected. A selected compound skill includes its stated internal steps and
 component operations. It does not invoke the next task stage automatically. A broader
 assignment may explicitly include several stages. State actual checks and
 outstanding work at the end; do not impose an automatic transition.
-Telemetry registration and execution archives use the separate
-[capture tools](../../tools/workflow/capture/README.md) when selected.
+Run selected checks with [Verify](../../tools/verify/README.md).
+The [capture tools](../../tools/telemetry/README.md) support telemetry and
+preservation of selected files in task archives.
 
 ### Workflow English checks
 

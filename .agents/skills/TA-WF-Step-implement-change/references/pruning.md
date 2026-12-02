@@ -14,7 +14,7 @@ Migrate any remaining callers. Retain legitimate behavior even when only tests
 exercise it. Follow the ordinary approval rules for protected architecture
 changes or weaker verification.
 
-Run `python tools/verification/verify.py check build` for affected production
+Run `python tools/verify/verify.py check build` for affected production
 callers and the selected external tests that may need public API. Production build
 success alone leaves test validity open. Report the evidence from the checks
 you ran. Full completion verification belongs to a separately selected operation.

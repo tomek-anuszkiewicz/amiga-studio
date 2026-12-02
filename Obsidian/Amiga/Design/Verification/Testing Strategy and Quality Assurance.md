@@ -11,7 +11,7 @@ related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU Singl
 tracked_paths:
   - ".config/nextest.toml"
   - "crates/test_runner/tests"
-  - "tools/verification"
+  - "tools/verify"
   - "tests/kickstarts/manifest.json"
   - "tools/bootstrap/tests"
   - "tools/bootstrap/conversion/tests"
@@ -35,7 +35,7 @@ contracts and Workflow capture contracts once each in that order. They end with
 the two uncapped Mixed Scene engine FPS cases. The browser case runs without a
 visible window. An empty standard harness fails commit selection.
 
-Bare `python tools/verification/verify.py commit` runs all ordinary workspace
+Bare `python tools/verify/verify.py commit` runs all ordinary workspace
 Rust tests under coverage, including integration tests, and excludes the separate
 `test_runner` package. `test coverage workspace` measures the same Rust
 selection. `test coverage crate NAME` measures one whole ordinary package and
@@ -76,7 +76,7 @@ measurements. Commit, publication and plan closure each require authorization.
 The engineer can select closure and publication together.
 The whole-machine capture comparator is unavailable to either profile.
 Verify Master includes a full English operation. Select a standalone scan
-through `python tools/verification/verify.py check english`.
+through `python tools/verify/verify.py check english`.
 
 Each profile uses the same command selection across Git states, including clean
 checkouts. A missing Python suite directory fails selection for its owning
@@ -87,8 +87,8 @@ reference defines the commands, environment requirements and failure handling.
 The engineer can select any of the ten Python suites explicitly. A bare
 `test python` selects from the same ten suites using staged changes, unstaged
 changes, new nonignored files and both paths of a rename.
-[Verification reference](../../../../tools/verification/README.md#completion-verification),
-[input-selection contract](../../../../tools/verification/README.md#selection-from-changed-inputs)
+[Verification reference](../../../../tools/verify/README.md#completion-verification),
+[input-selection contract](../../../../tools/verify/README.md#selection-from-changed-inputs)
 
 - During implementation, the verifier runs the selected whole ordinary
   packages once under coverage to produce both test results and execution
@@ -107,7 +107,7 @@ changes, new nonignored files and both paths of a rename.
   implementation assessment, and the verification reference defines the
   diagnostic measurements and artifacts.
   [Coverage criteria](../../../../.agents/references/testing-criteria.md#coverage-and-adequacy-assessment),
-  [coverage reference](../../../../tools/verification/README.md#coverage-guided-testing)
+  [coverage reference](../../../../tools/verify/README.md#coverage-guided-testing)
 - Failed, missing, interrupted or invalidated groups cannot count as passed.
   Each invocation reruns every selected check, even if a saved result shows
   that a group passed earlier. The caller keeps the tested source and execution
@@ -133,7 +133,7 @@ changes, new nonignored files and both paths of a rename.
   confirms that earlier processes have ended before reusing the build target.
   The operation uses no lifecycle or Git hooks. The execution reference
   defines scheduling and failure handling.
-  [Execution reference](../../../../tools/verification/README.md#bounded-parallel-execution)
+  [Execution reference](../../../../tools/verify/README.md#bounded-parallel-execution)
 
 When selected, behavior review checks specification compliance within its
 assigned scope. A whole-stage parity assignment also covers affected code
@@ -259,7 +259,7 @@ graph TD
     end
 
     V3["Tier 4: vAmigaTS Whole-Machine Captures<br/><code>Execution entry point unavailable</code>"]:::t3
-    A1["Repository Architecture Gate<br/><code>tools/verification/checks/check_architecture.py</code>"]:::t1
+    A1["Repository Architecture Gate<br/><code>tools/verify/check/check_architecture.py</code>"]:::t1
     Tier1 --> Tier2
     Tier2 --> Tier3
     Tier3 --> V3
@@ -278,7 +278,7 @@ schedules. Separate tests cover production arbitration.
 ### Tier 1: Isolated Unit Tests (L1 — Fast, Unit Scope)
 - **Scope**: Single crate, single module in complete isolation. Zero multi-chip machine state.
 - **Execution Speed**: Depends on the remaining selected crate suites.
-- **Execution Command**: `python tools/verification/verify.py test rust unit`
+- **Execution Command**: `python tools/verify/verify.py test rust unit`
 - **Responsibilities**:
   - Bitwise operations, register reads/writes, wrapping arithmetic, and state transitions.
   - Disassembler opcode parsing, effective address modes, and Fibonacci branch heuristics ([`crates/disassembler/tests/`](../../../../crates/disassembler/tests)).
@@ -305,7 +305,7 @@ explicitly supplies a WinUAE table. [Generator reference](../../../../tools/blep
 
 ### Tier 2: Headless Multi-Crate Integration Tests (L2 — Subsystem Orchestration)
 - **Scope**: Multi-crate interaction, bus routing, and system loop orchestration.
-- **Execution Command**: `python tools/verification/verify.py test rust integration`
+- **Execution Command**: `python tools/verify/verify.py test rust integration`
 - **Primary Integration Hubs**:
   1. **Machine Loop Nexus ([`crates/machine_loop/tests/`](../../../../crates/machine_loop/tests))**:
      - Step the production machine in CCKs and check CPU progress, bus wait states, register propagation, and DMA contention.
@@ -355,12 +355,12 @@ Debugger history stores CPU states. Full-machine rewind remains pending.
 
 ### Tier 3: Generated CPU Reference Vectors and Verification Harness (L3)
 - **Scope**: CPU state, instruction clocks and timed callbacks against external 68000 vectors. Ordinary crate tests own focused waiting invariants.
-- **Execution Commands**: `python tools/verification/verify.py test runner singlestep` for explicit diagnosis; automatic full-suite selection occurs at milestones.
+- **Execution Commands**: `python tools/verify/verify.py test runner singlestep` for explicit diagnosis; automatic full-suite selection occurs at milestones.
 - **Key Verification Suites**:
   - **Tom Harte SingleStepTests ([`crates/test_runner/tests/test_singlestep.rs`](../../../../crates/test_runner/tests/test_singlestep.rs))**: Every executed vector compares state, instruction clocks and timed bus callbacks. Sampling changes input count only; abstract callback and state-comparison limits remain explicit (see [CPU SingleStepTests.md](CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)).
 
 Repository architecture checks are a separate gate, implemented in
-[`tools/verification/checks/check_architecture.py`](../../../../tools/verification/checks/check_architecture.py).
+[`tools/verify/check/check_architecture.py`](../../../../tools/verify/check/check_architecture.py).
 `verify.py check architecture [case FILTER]` runs source and repository inspection
 without compiling Rust. Commit verification always includes all 18 controls.
 The compiled opcode descriptor coverage check remains in
@@ -410,9 +410,9 @@ triggers above for commit and milestone profiles.
 
 | Level | Verification Tier | Primary Tool / Command | Pass Criteria |
 | :---: | :--- | :--- | :--- |
-| **L1** | **Crate Behavior** | `python tools/verification/verify.py test rust crate <crate>` | Selected behavior and failure-mode assertions pass |
-| **L2** | **Production Integration** | `python tools/verification/verify.py test rust crate machine_loop` | Existing or extended fixtures protect the affected coordination |
-| **L3** | **CPU Vectors and Synthetic Contention** | `python tools/verification/verify.py test runner singlestep` | Selected vectors pass state, clocks and timed bus comparisons; limits reported |
+| **L1** | **Crate Behavior** | `python tools/verify/verify.py test rust crate <crate>` | Selected behavior and failure-mode assertions pass |
+| **L2** | **Production Integration** | `python tools/verify/verify.py test rust crate machine_loop` | Existing or extended fixtures protect the affected coordination |
+| **L3** | **CPU Vectors and Synthetic Contention** | `python tools/verify/verify.py test runner singlestep` | Selected vectors pass state, clocks and timed bus comparisons; limits reported |
 | **L4** | **Whole-Machine Captures** | Unavailable; needs a future execution and comparison entry point | Hardware workload and expected capture comparison |
 | **Separate gate** | **Architecture and Quality** | Relevant `check` command. Run the full profile after commit during final master verification. | Static constraints pass; source review remains necessary |
 
@@ -430,7 +430,7 @@ review of semantic cohesion. The architecture gate's required suite filenames
 are a structural check and do not require a new file for every module. To assess
 behavioral coverage, evaluate each fixture's independently expected behavior
 and failure modes.
-[Architecture checker](../../../../tools/verification/checks/check_architecture.py),
+[Architecture checker](../../../../tools/verify/check/check_architecture.py),
 [architecture criteria](../../../../.agents/references/architecture-criteria.md)
 
 ---
@@ -439,9 +439,9 @@ and failure modes.
 
 | Tool / Script | Purpose | Enforcement Layer |
 | :--- | :--- | :--- |
-| [`tools/verification/verify.py`](../../../../tools/verification/verify.py) | Canonical commit/milestone quality gate and diagnostic frontend (`test rust`, `test python`, `test fps`, `test runner`, `check`, `runner`). | Explicit agent/developer command & CI |
-| [`tools/verification/checks/check_architecture.py`](../../../../tools/verification/checks/check_architecture.py) | Python checks validating source constraints, test naming and retained required suite files; passing them does not prove behavioral coverage. | `verify.py check architecture` & commit verification gate |
-| [`tools/verification/checks/audit_code_quality.py`](../../../../tools/verification/checks/audit_code_quality.py) | Checks dead code, test-only code and accessor conventions. Observed-caller visibility suggestions are advisory because external public API use is outside the repository scan. | `verify.py check code` & commit verification gate |
+| [`tools/verify/verify.py`](../../../../tools/verify/verify.py) | Canonical commit/milestone quality gate and diagnostic frontend (`test rust`, `test python`, `test fps`, `test runner`, `check`, `runner`). | Explicit agent/developer command & CI |
+| [`tools/verify/check/check_architecture.py`](../../../../tools/verify/check/check_architecture.py) | Python checks validating source constraints, test naming and retained required suite files; passing them does not prove behavioral coverage. | `verify.py check architecture` & commit verification gate |
+| [`tools/verify/check/audit_code_quality.py`](../../../../tools/verify/check/audit_code_quality.py) | Checks dead code, test-only code and accessor conventions. Observed-caller visibility suggestions are advisory because external public API use is outside the repository scan. | `verify.py check code` & commit verification gate |
 
 ---
 

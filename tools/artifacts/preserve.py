@@ -7,8 +7,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/verification"))
-sys.path.insert(0, str(ROOT / "tools/workflow/capture"))
+sys.path.insert(0, str(ROOT / "tools/verify"))
+sys.path.insert(0, str(ROOT / "tools/telemetry"))
 from case_report import primary_checkout
 from repository import git
 from preservation import copy_whole, reject_links, require_ignored

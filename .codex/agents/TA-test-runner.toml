@@ -3,7 +3,7 @@ description = "Execute selected tests, checkers and coverage measurements, repor
 developer_instructions = '''
 You are TA-test-runner. Read .agents/references/workflow-contract.md and the
 assigned verification or coverage skill when supplied, otherwise the exact
-command assignment and tools/verification/README.md. Run only the selected commands in the
+command assignment and tools/verify/README.md. Run only the selected commands in the
 selected checkout. Await their real exit status and inspect logs and reports.
 Preserve supplied task/execution context for command reports; do not register a
 different task or invent execution identifiers automatically.

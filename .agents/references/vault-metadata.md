@@ -51,7 +51,7 @@ links exist. [Design audit](../skills/TA-WF-Step-review-docs/scripts/audit_vault
 The canonical frontmatter check scans every local Amiga Markdown file, including
 ignored books. It looks for opening and closing delimiters, text after `title:`,
 and a `tags` property, and applies additional rules to reference book notes.
-[Canonical frontmatter check](../../tools/verification/checks/check_obsidian_frontmatter.py)
+[Canonical frontmatter check](../../tools/verify/check/check_obsidian_frontmatter.py)
 
 During review, check YAML syntax and assess the meaning of metadata and links,
 including blank tag entries and link fragments. Record each check's scope and

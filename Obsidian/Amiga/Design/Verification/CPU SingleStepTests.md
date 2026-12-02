@@ -11,7 +11,7 @@ related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro
 tracked_paths:
   - "crates/test_runner/tests"
   - "crates/test_runner/Cargo.toml"
-  - "tools/verification/run_singlestep.py"
+  - "tools/verify/run_singlestep.py"
 ---
 
 # M68000 SingleStep Verification
@@ -113,14 +113,14 @@ loads the JSON vectors and runs them against the CPU and its isolated bus.
 The aggregate test groups instruction families and finalizes the results
 once the selected groups finish. The verification frontend defines the command
 options, execution profiles, parallelism and how to isolate result directories.
-[Verification frontend](../../../../tools/verification/README.md#saved-singlestep-reports)
+[Verification frontend](../../../../tools/verify/README.md#saved-singlestep-reports)
 
 ```powershell
 # Focused diagnostic sample for one instruction group
-python tools/verification/verify.py test runner singlestep case test_add_b sample 50
+python tools/verify/verify.py test runner singlestep case test_add_b sample 50
 
 # All vectors in the selected SingleStep suites
-python tools/verification/verify.py test runner singlestep full
+python tools/verify/verify.py test runner singlestep full
 ```
 
 Milestone verification runs the full SingleStep suite. Engineers can also run
@@ -157,7 +157,7 @@ milestone runs default to `.agent/tmp/singlestep/` when `SINGLESTEP_RESULTS_DIR`
 is unset. Pass `--results-dir PATH` to the verifier to save SingleStep reports
 in `PATH/singlestep/`. The verification reference explains where to find archived
 evidence.
-[Verification reference](../../../../tools/verification/README.md#saved-singlestep-reports)
+[Verification reference](../../../../tools/verify/README.md#saved-singlestep-reports)
 
 The selected directory contains these artifacts.
 
@@ -172,7 +172,7 @@ Check the current run's metadata and selection before treating the aggregate
 totals as fresh results. An interrupted run cannot finalize its reports. The
 verification reference explains how to interpret the reports and lists
 diagnostic commands.
-[Verification reference](../../../../tools/verification/README.md#saved-singlestep-reports)
+[Verification reference](../../../../tools/verify/README.md#saved-singlestep-reports)
 
 A saved report fails to load if it lacks a required field such as `selection`.
 A report with an explicitly empty selection can parse, but is unusable as a
@@ -210,7 +210,7 @@ with ordinary CPU crate tests. They complement SingleStep without replaying its
 vectors or enumerating production DMA schedules.
 
 ```powershell
-python tools/verification/verify.py test rust crate cpu
+python tools/verify/verify.py test rust crate cpu
 ```
 
 ## Reference Documentation and Test Entrypoints
@@ -221,5 +221,5 @@ python tools/verification/verify.py test rust crate cpu
 - [CPU micro-step model](../CPU%20Micro-Step%20State%20Machine.md): CCK phases and bus timing represented by the callbacks.
 - [SingleStep integration target](../../../../crates/test_runner/tests/test_singlestep.rs): Living test entry point and instruction-group selection.
 - [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md): Reviewed record corrections and their evidence.
-- [Verification frontend](../../../../tools/verification/README.md): Commands, profiles, reports, and completion policy.
+- [Verification frontend](../../../../tools/verify/README.md): Commands, profiles, reports, and completion policy.
 - [CPU instruction benchmarking](../Performance/CPU%20Instruction%20Benchmarking.md): Separate host-performance measurement model.

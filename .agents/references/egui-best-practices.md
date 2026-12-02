@@ -13,7 +13,7 @@ Apply to the selected GUI implementation or review. Read the affected behavior i
   [Coherent Owner Data and Retained Inspection](../../Obsidian/Amiga/Design/egui%20Guidelines.md#2-coherent-owner-data-and-retained-inspection).
 - Core chips have no UI callbacks, observers, channels, async runtimes or shared
   threading handles. Host synchronization obeys the approved
-  [Clippy permissions](../../tools/verification/checks/clippy_permissions.json);
+  [Clippy permissions](../../tools/verify/check/clippy_permissions.json);
   shared-image access never waits for a lock or new image.
 - Execute bounded emulation slices on the host owner on a schedule independent
   of repaints. This keeps native and Wasm controls responsive. Preserve the full

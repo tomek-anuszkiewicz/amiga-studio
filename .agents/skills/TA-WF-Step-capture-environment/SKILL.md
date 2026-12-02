@@ -7,7 +7,7 @@ description: Capture a portable environment inventory and save it with the task'
 
 Apply the [result contract](../../references/workflow-contract.md).
 Executor: main session. Use the
-[capture guide](../../../tools/workflow/capture/README.md) for commands and formats.
+[capture guide](../../../tools/telemetry/README.md) for commands and formats.
 
 Run the capture command from the selected task checkout. Save its JSON inventory
 in the primary checkout under

@@ -7,11 +7,11 @@ description: Register the selected thread and verify its saved registration in t
 
 Apply the [result contract](../../references/workflow-contract.md).
 The main session performs registration. Use the
-[capture guide](../../../tools/workflow/capture/README.md) for commands and formats.
+[capture guide](../../../tools/telemetry/README.md) for commands and formats.
 
 For implementation startup, resume or standalone registration, use the selected
 task and execution IDs and observe the actual initiating thread ID. Follow
-[Register or resume an execution](../../../tools/workflow/capture/README.md#register-or-resume-an-execution)
+[Register or resume an execution](../../../tools/telemetry/README.md#register-or-resume-an-execution)
 against the primary checkout. Return the receipt, verified `registration.json`
 path and any service state observed by the registration command. Implement Task
 continues to checkout preparation or implementation as soon as the archive

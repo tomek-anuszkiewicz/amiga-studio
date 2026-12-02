@@ -28,7 +28,7 @@ uncertain entries are retained or deferred.
    objects you propose to remove. Run the read-only check on the entire batch.
 
    ```text
-   python tools/verification/verify.py check english removals <proposal.json>
+   python tools/verify/verify.py check english removals <proposal.json>
    ```
 
    Require a complete repository report with `validation.accepted` set to

@@ -103,11 +103,11 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Actionable Scope:**
     - Add a `StepTracer` trait (or feature-gated callback) to `MachineLoop`. At each `step_cck()`, serialize `CpuState` and all chip register banks into a compact binary or JSON snapshot. All state structs already implement `serde::Serialize`, so the JSON snapshot is essentially `serde_json::to_string(&machine.snapshot())`.
     - Use vAmiga's existing headless state-dump mode (`ref_src/vAmiga`) to produce equivalent snapshots at the same CCK boundaries.
-    - Have the harness (`tools/verification/lockstep_diff.py`) load both snapshot streams and compare them one CCK at a time. At the first CCK with a differing field, stop and report `CCK #N | field | expected (vAmiga) | actual (ours)`.
+    - Have the harness (`tools/verify/lockstep_diff.py`) load both snapshot streams and compare them one CCK at a time. At the first CCK with a differing field, stop and report `CCK #N | field | expected (vAmiga) | actual (ours)`.
     - Enable the tracer only with the feature flag (`--features tracer`) so it adds zero overhead in production builds.
   - **Verification Gate:**
     - Tracer successfully identifies the CCK and field of a known injected regression (synthetic test).
-    - `python tools/verification/verify.py test rust crate test_runner suite test_lockstep_tracer` (smoke test against a trivial ROM loop).
+    - `python tools/verify/verify.py test rust crate test_runner suite test_lockstep_tracer` (smoke test against a trivial ROM loop).
 
 ---
 
@@ -127,7 +127,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - **Power LED indicator:** Display the emulated power LED in the GUI using the machine's LED state. Keep the indicator current during running, stepping, reset and save-state restoration.
     - Verify existing file-based state operations and in-memory quick slots, including F6/F9, in both views. The persistent visual catalog is owned by 7.3.
   - **Verification Gate:**
-    - `python tools/verification/verify.py test rust crate gui suite test_interactions` (all headless egui interaction tests passing).
+    - `python tools/verify/verify.py test rust crate gui suite test_interactions` (all headless egui interaction tests passing).
 
 <a id="task-3-2"></a>
 
@@ -451,7 +451,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 <a id="task-8-2"></a>
 
 - **8.2: End-to-End Bootable ADF Integration Testing**
-  - **Objective:** Boot and execute genuine Amiga benchmarks and diagnostic suites directly from floppy disk images (`python tools/verification/verify.py test rust crate test_runner suite test_boot_adf`).
+  - **Objective:** Boot and execute genuine Amiga benchmarks and diagnostic suites directly from floppy disk images (`python tools/verify/verify.py test rust crate test_runner suite test_boot_adf`).
   - **Input diagnostic trigger:** Run the interactive hardware-diagnostic checks below as soon as Workbench boots and basic host input from 6.2 is available. These checks can run before the rest of Step 8 and before advanced input mappings are ready.
   - **Actionable Scope:**
     - Load and execute `AmigaTestKit.adf`, `SysInfo.adf`, and Dhrystone on the authentic Kickstart / Amiga chipset stack.
@@ -459,7 +459,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - Use address guards, breakpoint traps, and instruction bounds as parameters for when execution stops.
     - Assert functional correctness and deterministic numerical results. Measure baseline throughput (MIPS, host CPU cycle cost per emulated CCK).
   - **Verification Gate:**
-    - `python tools/verification/verify.py test rust crate test_runner suite test_boot_adf` passing cleanly.
+    - `python tools/verify/verify.py test rust crate test_runner suite test_boot_adf` passing cleanly.
     - Record the diagnostic program and version, ROM and image, machine configuration, host platform, physical devices, selected mappings, exercised controls, and results observed by the guest. Exercise delivery on native and WASM and report unrun cases explicitly. Use physical controls to verify interactive delivery from the host to the guest. A successful Workbench boot shows that Workbench starts, and synthetic events exercise only the part of the input path after injection.
 
 <a id="task-8-3"></a>
@@ -497,7 +497,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - Ensure every optimized handler retains 100% cycle-exact Color Clock fidelity.
     - Pass the full exhaustive SingleStepTests suite ($env:SINGLESTEP_FULL = "1") and full workspace unit/integration test suites.
   - **Verification Gate:**
-    - `python tools/verification/verify.py test runner singlestep full`
+    - `python tools/verify/verify.py test runner singlestep full`
     - `cargo test --workspace`
 
 ---

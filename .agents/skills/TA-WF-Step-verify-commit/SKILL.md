@@ -9,15 +9,15 @@ The main session runs the profile, or `TA-test-runner` runs it when assigned
 independent execution.
 
 Apply the [result contract](../../references/workflow-contract.md) and
-[command reference](../../../tools/verification/README.md#completion-verification).
+[command reference](../../../tools/verify/README.md#completion-verification).
 Use the selected checkout and requested verification scope, with an output
 directory if requested.
 
 1. Confirm that the required local tools and fixtures are available. Avoid
    concurrent writes to shared build and coverage outputs.
-2. Run `python tools/verification/verify.py commit --no-coverage` for a full
+2. Run `python tools/verify/verify.py commit --no-coverage` for a full
    Verify Master round. For a standalone coverage-enabled profile, run
-   `python tools/verification/verify.py commit`. Add `--results-dir <path>` when
+   `python tools/verify/verify.py commit`. Add `--results-dir <path>` when
    requested. Both forms select the same checks and test population. The
    Verify Master form executes the Rust tests in the ordinary build and
    performs no delivery coverage measurement.

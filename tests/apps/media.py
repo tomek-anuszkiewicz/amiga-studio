@@ -16,7 +16,7 @@ from app_disk_fixture import read_fixed
 
 APPS = Path(__file__).resolve().parent
 ROOT = APPS.parent.parent
-sys.path.insert(0, str(ROOT / "tools/verification"))
+sys.path.insert(0, str(ROOT / "tools/verify"))
 from kickstart_fixture import KICKSTART_PATH, read_kickstart
 
 CASES = ("workbench", "xcopy-ndos")

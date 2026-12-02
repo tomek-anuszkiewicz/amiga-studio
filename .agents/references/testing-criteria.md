@@ -15,7 +15,7 @@ Design tests to run in parallel. Isolate writable files and state so execution
 order and overlap cannot affect another case. Read-only inputs may be shared.
 If full isolation is impossible or disproportionately complex or costly, mark
 the case for serial execution and record why it needs exclusive execution.
-The [runner contract](../../tools/verification/README.md#bounded-parallel-execution)
+The [runner contract](../../tools/verify/README.md#bounded-parallel-execution)
 owns process isolation, bounded scheduling and exclusive serial execution.
 
 ## Scenario design

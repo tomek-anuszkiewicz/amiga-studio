@@ -110,7 +110,7 @@ authored text or other verification configuration keep their normal requirements
    with the main session so verification evidence applies after the round's
    English operation and scoped commits.
    Explicit directory selection serves diagnostics. For GUI, workspace-manifest
-   or browser-pipeline changes, include `python tools/verification/verify.py check web`.
+   or browser-pipeline changes, include `python tools/verify/verify.py check web`.
    Coordinate with any designated runner to keep the candidate stable, avoid
    duplicate runs on the same inputs and isolate concurrent writable targets.
 4. Return changes, actual checks, findings and remaining work to the main

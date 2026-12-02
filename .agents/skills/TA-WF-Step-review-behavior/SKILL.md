@@ -40,7 +40,7 @@ grouping of changes.
    interactions, including unchanged code. If stage scope is missing, report
    the missing input and leave the choice of chip open.
    Run the existing workspace-wide static comparison without narrowing it:
-   `python tools/verification/checks/audit_semantic_sync.py --semantic-sync`.
+   `python tools/skills/audit_semantic_sync.py --semantic-sync`.
    Retain supplied evidence when it matches the current candidate. Also assess
    behavior, timing, ownership and interactions across the stage against the
    approved specifications. This assessment is needed even if the script

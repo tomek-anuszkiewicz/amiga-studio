@@ -58,7 +58,7 @@ That range scopes review. Run full checks where required.
    their isolated coverage fixtures. Master readiness uses ordinary test
    outcomes, gates and source assessment. Keep implementation coverage reports
    with the implementation results. Master reviews use the ordinary evidence.
-   [Verifier profiles](../../../tools/verification/README.md#completion-verification) ·
+   [Verifier profiles](../../../tools/verify/README.md#completion-verification) ·
    [Working-tree decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
 4. For each round, collect the attributable results of the due checks after
    the English operation and scoped commits. Coordinate with the implementer

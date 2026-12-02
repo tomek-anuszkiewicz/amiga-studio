@@ -37,14 +37,14 @@ firmware, run the headless GUI inspector. It seeds a local session with the
 raw program and captures the image after 64 fields.
 
 ```powershell
-python tools/verification/verify.py runner gui -- --scenario mixed_scene --output .agent/tmp/mixed-scene/gui.png
+python tools/verify/verify.py runner gui -- --scenario mixed_scene --output .agent/tmp/mixed-scene/gui.png
 ```
 
 ## Measure or Inspect Activity
 
 ```powershell
 cargo run --release -p machine_loop --example mixed_scene -- audit --output .agent/tmp/mixed-scene/audit
-python tools/verification/run_mixed_scene.py --output .agent/tmp/mixed-scene/bench
+python tools/run_mixed_scene.py --output .agent/tmp/mixed-scene/bench
 ```
 
 Use `--ntsc` for NTSC. Set the measurement interval with `--warmup N`, `--fields N`,
@@ -86,9 +86,9 @@ two foreground Game cases. To run either pair by itself, select `engine`
 or `game`.
 
 ```powershell
-python tools/verification/verify.py test fps
-python tools/verification/verify.py test fps engine
-python tools/verification/verify.py test fps game
+python tools/verify/verify.py test fps
+python tools/verify/verify.py test fps engine
+python tools/verify/verify.py test fps game
 ```
 
 For `test fps` and `test fps game`, place your own 256 KiB (262144-byte)
@@ -118,7 +118,7 @@ and timing. If the desktop Game window opens in the background, bring it to
 the foreground before the launch times out. Use a host and software
 configuration compatible with the approved reference. For Game, the renderer,
 viewport and scale must also match. The
-[`run_mixed_scene.py` diagnostic](../../tools/verification/run_mixed_scene.py) still
+[`run_mixed_scene.py` diagnostic](../../tools/run_mixed_scene.py) still
 measures the native machine loop by itself.
 
 | Case | What the command counts |

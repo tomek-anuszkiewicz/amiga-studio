@@ -3,7 +3,7 @@
 Run the test from the repository root.
 
 ```powershell
-python tools/verification/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum -- --nocapture
+python tools/verify/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum -- --nocapture
 ```
 
 The [integration test](../test_audio_spectrum.rs) writes signed eight-bit periodic
@@ -86,7 +86,7 @@ The command above also runs the [attachment tests](attachment.rs). Use the
 following command to run only those two scenarios.
 
 ```powershell
-python tools/verification/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum attachment:: -- --nocapture
+python tools/verify/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum attachment:: -- --nocapture
 ```
 
 Channel 0 uses DMA to read a looping block of big-endian control words from Chip

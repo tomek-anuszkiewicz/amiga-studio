@@ -431,5 +431,5 @@ Shared authentication and cache behavior are in the
 ## Tests
 
 ```powershell
-python tools/verification/verify.py test python directory tools/bootstrap/book-to-markdown/tests
+python tools/verify/verify.py test python directory tools/bootstrap/book-to-markdown/tests
 ```

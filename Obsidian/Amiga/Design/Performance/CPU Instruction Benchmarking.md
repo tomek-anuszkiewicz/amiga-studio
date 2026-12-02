@@ -12,7 +12,7 @@ tracked_paths:
   - "crates/test_runner/Cargo.toml"
   - "crates/test_runner/benches"
   - "benchmarks/m68k"
-  - "tools/verification/cpu_performance_tests.py"
+  - "tools/verify/cpu_performance_tests.py"
 ---
 
 # M68000 Instruction Benchmarking
@@ -52,7 +52,7 @@ per target as the result. For focused development, the caller can supply
 positive duration and series overrides. Timing begins with the first
 whole-program execution and includes no pilot, NOP control, warm-up, or
 separate guest inspection pass. A failed timed execution fails the case.
-[Command layer](../../../../tools/verification/cpu_performance_tests.py)
+[Command layer](../../../../tools/verify/cpu_performance_tests.py)
 
 While each series runs, the host monitor measures busy time from outside the
 benchmark process. It samples the CPU core to which the runner is pinned or
@@ -136,5 +136,5 @@ the assembly case catalog.
 ## References
 
 - Case format and whole-program execution. [Assembly case catalog](../../../../benchmarks/m68k/README.md)
-- Measurement and analysis entry points. [Verification commands](../../../../tools/verification/README.md)
+- Measurement and analysis entry points. [Verification commands](../../../../tools/verify/README.md)
 - Hardware timing context, separate from host wall time. [Motorola 68000 timing tables](../../Reference/68000%20User%27s%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md)

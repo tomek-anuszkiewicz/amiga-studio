@@ -12,7 +12,7 @@ execution conditions.
 
 1. Confirm the selected scope and the availability of required tools and
    fixtures. Read the coverage command contract in the
-   [verifier reference](../../../tools/verification/README.md).
+   [verifier reference](../../../tools/verify/README.md).
    The ordinary coverage population excludes `test_runner`. Implement Task
    uses a whole-package or workspace coverage command for both test outcomes
    and measurement. Verify Master uses ordinary test commands.
@@ -21,7 +21,7 @@ execution conditions.
    earlier measurement or there is a diagnostic reason for one. Keep the
    candidate and execution conditions stable.
 2. Execute the supplied selection using
-   `python tools/verification/verify.py test coverage crate <name>` or the
+   `python tools/verify/verify.py test coverage crate <name>` or the
    already selected `test coverage workspace` scope. Both choices use the same
    measurement operation. Audit and repair require separate selection.
 3. Return the run evidence below.

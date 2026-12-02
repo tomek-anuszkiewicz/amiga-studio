@@ -5,7 +5,7 @@ import sys
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(REPO_ROOT / "tools/verification"))
+sys.path.insert(0, str(REPO_ROOT / "tools/verify"))
 from browser_session import browser_suite, close_browser
 from case_report import ReportArgumentParser, run_reported
 from run_unittest import ReportingResult, ReportingRunner

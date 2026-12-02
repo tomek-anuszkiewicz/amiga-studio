@@ -25,7 +25,7 @@ For English checks outside that aggregate command, run the existing scanner
 in the selected checkout.
 
 ```text
-python tools/verification/verify.py check english
+python tools/verify/verify.py check english
 ```
 
 The scanner reads the current contents of eligible tracked and nonignored
@@ -35,7 +35,7 @@ Open the JSON report named by the current invocation's `English scan report`
 line, including on exit zero. Read unknown occurrences, removal candidates,
 deferred owners, completeness and errors. Attribute observations to that
 invocation. A missing or invalid report or scanner error leaves the language
-assessment incomplete. [English scan report contract](../../../tools/verification/README.md#english-vocabulary)
+assessment incomplete. [English scan report contract](../../../tools/verify/README.md#english-vocabulary)
 
 ## Assess findings in context
 
@@ -58,7 +58,7 @@ outside the authorized edit scope.
   merely to satisfy the dictionary. A local spelling correction to an internal
   identifier may update its callers only when behavior remains unchanged.
 - Add verified reusable terms to the appropriate configured list under
-  `tools/verification/checks/english_words/`: programming, hardware, software or
+  `tools/verify/check/english_words/`: programming, hardware, software or
   names. Include any required inflections explicitly. Keep valid technical wording
   instead of replacing it with an unnatural dictionary-friendly phrase.
 - Use the scanner configuration's exact-file `file_words` entry for a necessary

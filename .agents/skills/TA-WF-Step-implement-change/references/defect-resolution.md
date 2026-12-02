@@ -32,7 +32,7 @@ evidence-based exception for provisional register mutation parameters.
 CPU vector divergences additionally use the
 [CPU verification specification](../../../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md).
 Focused commands and saved reports belong to the
-[verification reference](../../../../tools/verification/README.md).
+[verification reference](../../../../tools/verify/README.md).
 Ordinary repairs stop before language scans, broad coverage, graph refresh,
 batch preparation or milestone work. The assessor reports the need for a repair.
 Only a separately assigned writer makes it.

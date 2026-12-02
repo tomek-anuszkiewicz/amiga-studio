@@ -8,7 +8,7 @@ import sys
 from app_disk_fixture import read_fixed
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/verification"))
+sys.path.insert(0, str(ROOT / "tools/verify"))
 from kickstart_fixture import read_kickstart
 
 DISK = Path("tests/apps/vigilante.adf")

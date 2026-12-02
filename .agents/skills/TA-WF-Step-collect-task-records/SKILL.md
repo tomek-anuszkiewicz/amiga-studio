@@ -16,7 +16,7 @@ Use task and execution names to locate the archive. Copying works independently
 of telemetry registration and time windows.
 
 For selected whole files outside the checkout, such as completed session logs,
-use the [capture guide](../../../tools/workflow/capture/README.md#preserve-selected-files-at-task-closure).
+use the [capture guide](../../../tools/telemetry/README.md#preserve-selected-files-at-task-closure).
 Keep source files and earlier copies if a copy fails. On retry, use any archive
 paths already reported. Return the actual destinations and any blocked paths.
 Stop after copying.

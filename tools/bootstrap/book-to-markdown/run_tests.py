@@ -10,7 +10,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]
-sys.path.insert(0, str(REPO_ROOT / "tools/verification"))
+sys.path.insert(0, str(REPO_ROOT / "tools/verify"))
 from case_report import ReportArgumentParser, run_reported
 
 

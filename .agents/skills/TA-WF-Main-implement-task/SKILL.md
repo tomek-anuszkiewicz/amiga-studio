@@ -24,7 +24,7 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
 2. Use [TA-WF-Step-register-execution](../TA-WF-Step-register-execution/SKILL.md)
    against the primary checkout, including when implementation will run
    elsewhere. Keep the plan's task ID and identify the actual initiating VS Code
-   thread. Use the [capture guide](../../../tools/workflow/capture/README.md#register-or-resume-an-execution)
+   thread. Use the [capture guide](../../../tools/telemetry/README.md#register-or-resume-an-execution)
    to start an execution or verify the saved registration for the same open
    execution and thread. Retain the receipt with the verified archive path.
    Proceed to checkout preparation or implementation as soon as the registration
@@ -58,7 +58,7 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    `python tools/web.py build` in the assignment if the runner needs to build it.
    Run the interaction test to establish the browser outcome. For a whole
    ordinary Rust package with measurable changed behavior or a planned workspace
-   run, use `python tools/verification/verify.py test coverage crate <name>` or
+   run, use `python tools/verify/verify.py test coverage crate <name>` or
    `test coverage workspace` as applicable. Include dependent ordinary packages
    whose tests exercise affected callers. Use the normal entry point for a
    selected harness, Python suite or expressly filtered test. Explain when no

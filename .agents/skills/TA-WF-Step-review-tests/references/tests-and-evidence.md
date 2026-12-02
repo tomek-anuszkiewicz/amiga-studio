@@ -2,7 +2,7 @@
 
 Apply the shared [testing criteria](../../../references/testing-criteria.md),
 [verification change authorization](../../../references/protected-verification.md#protected-verification)
-and [command reference](../../../../tools/verification/README.md).
+and [command reference](../../../../tools/verify/README.md).
 
 - Map selected behavior and interactions to independently expected assertions.
   Executed lines and percentages alone do not establish meaningful protection.
