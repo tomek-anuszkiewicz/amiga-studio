@@ -31,7 +31,7 @@ from common.control import ENDPOINT, IDENTITY, authorization, control_key
 from common.deadline import Deadline
 from common.registration import CaptureError, epoch_ns, path_identity, read_json, write_json
 from compose_service import (
-    CONFIG_LABEL, LABEL, PROJECT_LABEL, ComposeService,
+    COLLECTOR_IMAGE, CONFIG_LABEL, LABEL, PROJECT_LABEL, ComposeService,
     copy_runtime_file, rename_without_overwrite, saved_settings,
 )
 from confirmation import confirm
@@ -42,7 +42,7 @@ from receiver.receiver import CollectorOutput, Receiver
 from receiver.registration import baseline
 from register import arguments, host_request, main
 from registry import Project
-from snapshots import PREVIOUS_LAYOUT_CONFIG, service_config_id
+from snapshots import PREVIOUS_LAYOUT_CONFIG, capture_data_paths, service_config_id
 from upgrade import upgrade
 
 
@@ -539,6 +539,15 @@ class ServicePathsTests(ServiceFixture, unittest.TestCase):
         registered = registration.read_bytes()
         engine = UpgradeEngine(self, installed)
         args = SimpleNamespace(project=self.primary, rollback=False)
+        write_json(registration, {**read_json(registration), "end_utc": None})
+        open_registration = registration.read_bytes()
+        with patch("compose_service.docker") as docker:
+            with self.assertRaisesRegex(CaptureError, "Close all capture registrations"):
+                upgrade(args, self.primary)
+        docker.assert_not_called()
+        self.assertEqual(registration.read_bytes(), open_registration)
+        self.assertEqual(saved_settings(self.project), installed.settings)
+        registration.write_bytes(registered)
         with patch("compose_service.docker", engine.docker), patch("upgrade.status", engine.status):
             report = upgrade(args, self.primary)
         backup = self.primary / report["previous_layout"]
@@ -793,7 +802,9 @@ copy_runtime_file(project, source, destination)
 
     def test_upgrade_preserves_the_host_settings_and_reuses_the_matching_revision(self):
         installed, source, args = self.revised_installation()
+        self.assertNotEqual(installed.settings["collector_image"], COLLECTOR_IMAGE)
         registration = self.project.registration_path("task", "execution")
+        write_json(registration, {**read_json(registration), "end_utc": None})
         spool = self.project.spool / "fixture.jsonl"
         old_files = [*installed.code.iterdir(), spool, registration,
                      installed.authority / "compose-authority.json"]
@@ -812,10 +823,36 @@ copy_runtime_file(project, source, destination)
             self.assertEqual(upgrade(args, self.primary)["status"], "already_current")
         self.assertEqual(engine.actions, [("config", report["config_id"]), ("up", report["config_id"])])
         self.assertEqual({path: path.read_bytes() for path in old_files}, old_bytes)
+        self.assertIsNone(read_json(registration)["end_utc"])
+
+        installed = self.load_installation()
+        engine = UpgradeEngine(self, installed, selected_collector_image=COLLECTOR_IMAGE)
+
+        def ready(port, *, timeout):
+            self.assertEqual(saved_settings(self.project), installed.settings)
+            return engine.status(port, timeout=timeout)
+
+        with patch("compose_service.SOURCE", source), patch("compose_service.docker", engine.docker):
+            with patch("upgrade.status", ready):
+                report = upgrade(SimpleNamespace(**vars(args), update_collector=True), self.primary)
+            self.assertEqual(report["status"], "upgraded")
+            self.assertEqual(report["previous_config_id"], installed.config_id)
+            self.assertNotEqual(report["config_id"], installed.config_id)
+            self.assertEqual(saved_settings(self.project), {
+                **installed.settings, "config_id": report["config_id"], "collector_image": COLLECTOR_IMAGE,
+            })
+            self.assertEqual(self.provision().config_id, report["config_id"])
+            with patch("upgrade.status", engine.status):
+                self.assertEqual(upgrade(args, self.primary)["status"], "already_current")
+        self.assertEqual(engine.actions, [("config", report["config_id"]), ("up", report["config_id"])])
+        self.assertEqual(set(engine.revisions.values()), {report["config_id"]})
+        self.assertEqual({path: path.read_bytes() for path in old_files}, old_bytes)
 
     def test_partial_upgrade_recovers_both_installed_services_with_the_saved_settings(self):
         installed, source, args = self.revised_installation()
-        engine = UpgradeEngine(self, installed, fail_after_receiver=True)
+        args.update_collector = True
+        self.assertNotEqual(installed.settings["collector_image"], COLLECTOR_IMAGE)
+        engine = UpgradeEngine(self, installed, fail_after_receiver=True, selected_collector_image=COLLECTOR_IMAGE)
         settings = installed.root / "compose-settings.json"
         original = settings.read_bytes()
         with patch("compose_service.SOURCE", source), patch("compose_service.docker", engine.docker), \
@@ -825,16 +862,54 @@ copy_runtime_file(project, source, destination)
         self.assertEqual([action for action, _ in engine.actions], ["config", "up", "config", "up"])
         self.assertEqual(engine.actions[-2:], [("config", installed.config_id), ("up", installed.config_id)])
         self.assertEqual(set(engine.revisions.values()), {installed.config_id})
+        self.assertTrue(all(engine.running.values()))
+        self.assertEqual(settings.read_bytes(), original)
+
+        def interrupt(*args, **kwargs):
+            result = engine.docker(*args, **kwargs)
+            if result.returncode:
+                raise SystemExit(83)
+            return result
+
+        engine.fail_after_receiver = True
+        with patch("compose_service.SOURCE", source), patch("compose_service.docker", interrupt):
+            with patch("upgrade.status", engine.status), self.assertRaisesRegex(SystemExit, "83"):
+                upgrade(args, self.primary)
+        self.assertEqual(engine.revisions["collector"], installed.config_id)
+        self.assertNotEqual(engine.revisions["receiver"], installed.config_id)
+        self.assertEqual(settings.read_bytes(), original)
+
+        args.rollback = True
+        with patch("compose_service.SOURCE", source), patch("compose_service.docker", engine.docker), \
+                patch("upgrade.status", engine.status):
+            self.assertEqual(upgrade(args, self.primary)["status"], "restored")
+        self.assertEqual(engine.actions[-2:], [("config", installed.config_id), ("up", installed.config_id)])
+        self.assertEqual(set(engine.revisions.values()), {installed.config_id})
+        self.assertTrue(all(engine.running.values()))
         self.assertEqual(settings.read_bytes(), original)
 
     def test_upgrade_rejects_open_capture_and_a_changed_installed_snapshot(self):
         installed, source, args = self.revised_installation()
         registration = self.project.registration_path("task", "execution")
-        record = read_json(registration)
+        original = registration.read_bytes()
+        selected_manifest = (source / "compose.yaml").read_bytes().replace(b"\r\n", b"\n")
+        selected_spool = installed.root / "collector/other-spool"
+
+        def paths(root, archive, manifest):
+            if manifest == selected_manifest:
+                return installed.control, selected_spool
+            return capture_data_paths(root, archive, manifest)
+
         with patch("compose_service.SOURCE", source), patch("compose_service.docker") as docker:
-            with self.assertRaisesRegex(CaptureError, "Close all capture registrations"):
-                upgrade(args, self.primary)
-            write_json(registration, {**record, "end_utc": START})
+            with patch("compose_service.capture_data_paths", paths):
+                with self.assertRaisesRegex(CaptureError, "Close all capture registrations"):
+                    upgrade(args, self.primary)
+                self.assertEqual(registration.read_bytes(), original)
+                write_json(registration, {**read_json(registration), "end_utc": START})
+                with self.assertRaisesRegex(CaptureError, "Unexpected capture runtime layout"):
+                    upgrade(args, self.primary)
+            self.assertFalse(selected_spool.exists())
+            self.assertEqual(saved_settings(self.project), installed.settings)
             (installed.code / "receiver.py").write_bytes(b"changed installed snapshot")
             with self.assertRaisesRegex(CaptureError, "saved service snapshot differs"):
                 upgrade(args, self.primary)
@@ -1368,15 +1443,19 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
         self.receiver()
         self.cli("start", at=START)
         args = SimpleNamespace(project=self.primary, rollback=False)
-        with self.assertRaisesRegex(CaptureError, "Close all capture registrations"):
-            upgrade(args, self.primary)
-        self.cli("stop", at="2026-11-18T10:00:00.000020Z")
+        registration = self.registration()
+        original = registration.read_bytes()
 
         def replace(service, stage):
-            code, response = self.direct("start", signer=self.key, execution="b")
-            self.assertEqual(code, 409)
-            self.assertIn("Capture control is busy", response["error"])
+            for action, changes in (
+                ("start", {"execution": "b"}),
+                ("stop", {"at": "2026-11-18T10:00:00.000020Z"}),
+            ):
+                code, response = self.direct(action, signer=self.key, **changes)
+                self.assertEqual(code, 409)
+                self.assertIn("Capture control is busy", response["error"])
             self.assertFalse(self.registration("b").exists())
+            self.assertEqual(registration.read_bytes(), original)
             self.assertTrue(status(self.port)["ready"])
             return {"ready": True, "config_id": service.config_id}
 
@@ -1385,6 +1464,10 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
                 patch.object(ComposeService, "compose") as compose, patch("upgrade.replace_services", replace):
             report = upgrade(args, self.primary)
         self.assertEqual(report["status"], "upgraded")
+        self.assertNotEqual(report["config_id"], self.service.config_id)
+        self.assertEqual(registration.read_bytes(), original)
+        self.assertIsNone(read_json(registration)["end_utc"])
+        self.assertFalse((self.project.control / "control-mutation").exists())
         compose.assert_called_once_with("Capture upgrade configuration", "config", "--quiet")
 
     def test_live_start_and_confirmation_preserve_deadline_and_native_needs_no_docker(self):
@@ -1483,13 +1566,14 @@ class RegistrationControlTests(ServiceFixture, unittest.TestCase):
 
 
 class UpgradeEngine:
-    def __init__(self, test, installed, *, fail_after_receiver=False):
+    def __init__(self, test, installed, *, fail_after_receiver=False, selected_collector_image=None):
         self.test = test
         self.installed = installed
         self.revisions = dict.fromkeys(("receiver", "collector"), installed.config_id)
         self.running = dict.fromkeys(("receiver", "collector"), True)
         self.actions = []
         self.fail_after_receiver = fail_after_receiver
+        self.selected_collector_image = selected_collector_image or installed.settings["collector_image"]
 
     def docker(self, _deadline, stage, args, *, env=None, **_options):
         result = SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -1515,12 +1599,14 @@ class UpgradeEngine:
                                              str(installed.code.parent / revision / "compose.yaml")))
             self.test.assertEqual(env["COMPOSE_REMOVE_ORPHANS"], "false")
             runtime_keys = {"CAPTURE_RECEIVER_STATE", "CAPTURE_COLLECTOR_OUTPUT"}
+            dynamic_keys = {"CAPTURE_CODE", "CAPTURE_CONFIG_ID", "CAPTURE_COLLECTOR_IMAGE", *runtime_keys}
             self.test.assertEqual({key: value for key, value in env.items()
-                                   if key.startswith("CAPTURE_")
-                                   and key not in {"CAPTURE_CODE", "CAPTURE_CONFIG_ID", *runtime_keys}},
+                                   if key.startswith("CAPTURE_") and key not in dynamic_keys},
                                   {key: value for key, value in installed.env.items()
-                                   if key.startswith("CAPTURE_")
-                                   and key not in {"CAPTURE_CODE", "CAPTURE_CONFIG_ID", *runtime_keys}})
+                                   if key.startswith("CAPTURE_") and key not in dynamic_keys})
+            selected_image = (installed.settings["collector_image"] if revision == installed.config_id
+                              else self.selected_collector_image)
+            self.test.assertEqual(env["CAPTURE_COLLECTOR_IMAGE"], selected_image)
             manifest = Path(args[4]).read_bytes()
             if b"${CAPTURE_RECEIVER_STATE:?}" in manifest:
                 receiver_state = installed.root / "receiver"

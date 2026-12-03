@@ -21,7 +21,7 @@ from snapshots import SERVICE_FILES, capture_data_paths, persist_snapshot, read_
 
 COLLECTOR_IMAGE = (
     "otel/opentelemetry-collector-contrib@"
-    "sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea"
+    "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
 )
 SOURCE = Path(__file__).resolve().parent
 SHARED_COMPOSE_PROJECT = "amiga"
@@ -171,7 +171,7 @@ def docker(deadline, stage, args, *, env=None, attempt_seconds=None, input=None)
 
 
 class ComposeService:
-    def __init__(self, project, args, deadline, *, revision=None):
+    def __init__(self, project, args, deadline, *, revision=None, update_collector=False):
         self.project = project
         self.deadline = deadline
         self.settings = saved_settings(project)
@@ -198,6 +198,8 @@ class ComposeService:
             raise CaptureError("Compose identity: the saved Compose project name is invalid.")
         self.port = self.settings["port"]
         self.codex_home = Path(self.settings["codex_home"])
+        self.collector_image = (COLLECTOR_IMAGE if revision == "upgrade" and update_collector
+                                else self.settings["collector_image"])
         self.root = verify_service_root(project)
         for directory in (self.codex_home / "sessions", self.codex_home / "archived_sessions"):
             if not directory.is_dir() or directory.resolve() != directory:
@@ -210,7 +212,7 @@ class ComposeService:
             self.config_id = self.settings["config_id"]
         else:
             self.contents = {name: (SOURCE / name).read_bytes().replace(b"\r\n", b"\n") for name in SERVICE_FILES}
-            self.config_id = service_config_id(self.settings, self.contents)
+            self.config_id = service_config_id({**self.settings, "collector_image": self.collector_image}, self.contents)
             if not self.new and revision != "upgrade" and self.settings["config_id"] != self.config_id:
                 raise CaptureError("Compose identity: the saved project uses a different capture service revision.")
         self.code = self.root / "compose" / self.config_id
@@ -230,7 +232,7 @@ class ComposeService:
             "CAPTURE_SESSIONS": str(self.codex_home / "sessions"),
             "CAPTURE_ARCHIVED_SESSIONS": str(self.codex_home / "archived_sessions"),
             "CAPTURE_PORT": str(self.port),
-            "CAPTURE_COLLECTOR_IMAGE": self.settings["collector_image"],
+            "CAPTURE_COLLECTOR_IMAGE": self.collector_image,
             "CAPTURE_COLLECTOR_TOKEN": self.settings["token"],
             "CAPTURE_CLIENT_TOKEN": self.settings["client_token"],
             "CAPTURE_USER": self.settings["user"],

@@ -12,6 +12,20 @@ unavailable, use the selected task archive there. Closure authorizes the
 selected preservation, cleanup and project graph refresh. A request for
 closure with publication also authorizes the scoped remote update.
 
+## End capture for the selected tasks
+
+Once the selected tasks' producers finish, inspect their execution archives for
+`registration.json` files. For each open registration, run the [capture stop
+command](../../../tools/telemetry/README.md#continue-and-close-an-interval) from
+its registered root or continuation thread. Use the observed end of the task's
+activity and retain the stop result. Confirm that the saved `end_utc` has a value.
+Keep the Receiver and Collector running so they can archive eligible late events.
+
+If the registered thread is unavailable or the stop command fails, record the
+task ID, execution ID and reason. Capture closure remains pending for that
+execution. Continue preservation and other work whose prerequisites are met.
+Record the capture outcome in the task plan before archiving the plan.
+
 ## Select the commit and preserve the records
 
 1. In the primary plan for each task, record the selected tasks, the verified
@@ -80,14 +94,14 @@ closure with publication also authorizes the scoped remote update.
 
 On retry, start with the surviving plans and archive paths. Reuse completed
 copies and confirmed publication. Retry an unresolved publication against
-fresh remote state using the same authorized P. Recheck eligibility and
-retry only outstanding cleanup or graph work. Leave removed resources
+fresh remote state using the same authorized P. Recheck eligibility for
+outstanding capture closure, cleanup and graph work. Leave removed resources
 removed, retain leftovers after failure and keep shared services running.
 A later cleanup or graph failure leaves confirmed publication in place.
 
 Report P, publication when selected, archived plan and evidence locations,
-branch, plan and separate worktree outcomes, any housekeeping commit, and
-graph source and result. Identify the exact part still pending. This
+capture closure, branch, plan and worktree outcomes, any housekeeping commit,
+and graph source and result. Identify the exact part still pending. This
 operation uses existing evidence and ends after the selected closure work.
 Integration, tests, reviewer assignments, source repair, diary compaction
 and milestone closure require their own selection.

@@ -98,14 +98,21 @@ def upgrade(args, cwd):
         installed_locks.enter_context(project.launcher_lock())
         deadline = Deadline.start(STARTUP_SECONDS)
         installed = ComposeService(project, args, deadline, revision="saved")
-        selected = ComposeService(project, args, deadline, revision="upgrade")
-        if installed.control != project.control:
+        selected = ComposeService(
+            project, args, deadline, revision="upgrade", update_collector=getattr(args, "update_collector", False),
+        )
+        if (installed.control, installed.spool) != (project.control, project.spool):
             raise CaptureError("The capture runtime layout changed while acquiring the launcher lock. Retry the upgrade.")
         if installed.settings != selected.settings:
             raise CaptureError("Compose identity: the saved settings changed while validating the revisions.")
         installed_locks.enter_context(mutation_claim(project))
-        if any(record["end_utc"] is None for _, record in project.registrations()):
-            raise CaptureError("Close all capture registrations before changing the installed revision.")
+        relocating = installed.control != selected.control
+        changing_spool = installed.spool != selected.spool
+        for _, record in project.registrations():
+            if record["end_utc"] is None and (relocating or changing_spool):
+                raise CaptureError("Close all capture registrations before changing the capture runtime directories.")
+        if relocating != changing_spool:
+            raise CaptureError("Unexpected capture runtime layout. Keep both runtime directories.")
 
         settings_path = installed.root / "compose-settings.json"
         project.require_ignored(settings_path)
@@ -128,7 +135,6 @@ def upgrade(args, cwd):
 
         require_running(installed)
         selected.persist(cwd)
-        relocating = installed.control != selected.control
         if relocating:
             if installed.control != legacy:
                 raise CaptureError("Unexpected previous runtime layout. Keep the source directory.")
@@ -138,7 +144,7 @@ def upgrade(args, cwd):
             selected_claims.enter_context(mutation_claim(project, control=selected.control))
         selected.compose("Capture upgrade configuration", "config", "--quiet")
         require_running(installed)
-        updated = {**installed.settings, "config_id": selected.config_id}
+        updated = {**installed.settings, "config_id": selected.config_id, "collector_image": selected.collector_image}
         if relocating:
             updated[PREVIOUS_LAYOUT_CONFIG] = installed.config_id
         if read_json(settings_path) != installed.settings:
@@ -178,6 +184,8 @@ def upgrade(args, cwd):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path, help="Primary checkout root.")
+    parser.add_argument("--update-collector", action="store_true",
+                        help="Select the checkout's pinned Collector image for this cutover or its rollback.")
     parser.add_argument("--rollback", action="store_true",
                         help="Restore the saved revision after an interrupted cutover from this source.")
     try:

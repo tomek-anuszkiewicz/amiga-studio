@@ -212,6 +212,19 @@ python tools/telemetry/register.py status --project .
 The upgrade verifies the installed revision and recreates only `receiver` and
 `collector`. It retains their Compose project name, port, credentials, spool,
 registry and archives. Other services in the Compose project keep running.
+By default the upgrade reuses the saved Collector image. To use the Collector
+image pinned in the checkout for new installations, run the upgrade with
+`--update-collector`. The command saves the new image pin after both services
+are ready.
+
+```powershell
+python tools/telemetry/upgrade.py --project . --update-collector
+```
+
+Open registrations can continue across an upgrade that reuses the same archive,
+Receiver state directory and Collector spool. The Receiver loads the saved
+intervals when it starts. A move of the capture state or spool requires all
+registrations to be closed before service replacement.
 Before accepting the new revision, the command checks readiness. If the switch
 fails, it attempts to restore the previous capture revision and checks that
 it is ready. Docker commands and readiness checks in recovery share a new
@@ -235,6 +248,10 @@ the two known revisions of this deployment.
 ```powershell
 python tools/telemetry/upgrade.py --project . --rollback
 ```
+
+Include `--update-collector` alongside `--rollback` if the interrupted upgrade
+used that option. It identifies the revision being replaced so the command can
+verify that any partially replaced containers belong to this cutover.
 
 Record the rollback outcome. [Confirm a fresh event](#confirm-telemetry-for-maintenance-or-diagnostics)
 from the restored revision and close the proof interval. For a restored
@@ -270,7 +287,7 @@ registrations are closed. Pause other capture controllers until it finishes.
 The upgrade claims both old and new control directories, stops only the two
 capture services, copies the lineage cache and pending Collector writes, and
 recreates the services with their new mounts. It retains the Compose project,
-port, credentials, image and existing task archives. The archive directories for
+port, credentials and existing task archives. The archive directories for
 individual tasks and executions keep their existing paths.
 
 The upgrade writes each runtime copy to an ignored temporary file on the same
@@ -407,9 +424,11 @@ python tools/telemetry/register.py status --project <primary>
 ```
 
 A stop closes only the selected registration. Both services continue to handle
-other open registrations and eligible delayed events. Close active
-registrations and let the client flush before any separately selected service
-maintenance.
+other open registrations and eligible delayed events. The [task closure
+procedure](../../.agents/skills/TA-WF-Main-close-task/SKILL.md#end-capture-for-the-selected-tasks)
+uses this operation for each selected execution that still has an open interval.
+For maintenance, follow the [upgrade procedure](#update-a-host-side-capture-installation)
+for the installed runtime paths.
 
 ### Historical and dedicated CLI capture
 
