@@ -183,9 +183,11 @@ def _rebuild_code(*args, **kwargs):
     return True
 ''', encoding="utf-8")
             (package / "detect.py").write_text("", encoding="utf-8")
-            metadata = root / "graphifyy-0.9.74.dist-info"
+            metadata = root / f"graphifyy-{refresh.GRAPHIFY_VERSION}.dist-info"
             metadata.mkdir()
-            (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: graphifyy\nVersion: 0.9.74\n", encoding="utf-8")
+            (metadata / "METADATA").write_text(
+                f"Metadata-Version: 2.1\nName: graphifyy\nVersion: {refresh.GRAPHIFY_VERSION}\n",
+                encoding="utf-8")
             environment = dict(os.environ, PYTHONPATH=str(root), PYTHONIOENCODING="ascii")
             environment.pop("PYTHONHASHSEED", None)
             observed = []

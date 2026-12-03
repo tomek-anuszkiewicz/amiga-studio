@@ -29,7 +29,8 @@ class ReadOnlyTests(unittest.TestCase):
                 out.mkdir(parents=True)
                 (out / "graph.json").write_text(json.dumps(graph), encoding="utf-8")
             log = root / "explicit-query.log"
-            environment = dict(os.environ, GRAPHIFY_QUERY_LOG=str(log), GRAPHIFY_QUERY_LOG_ENABLE="1")
+            environment = dict(os.environ, GRAPHIFY_QUERY_LOG=str(log), GRAPHIFY_QUERY_LOG_ENABLE="1",
+                               GRAPHIFY_NO_AUTO_REFRESH="1")
             environment.pop("GRAPHIFY_QUERY_LOG_DISABLE", None)
             raw = subprocess.run([str(interpreter), "-m", "graphify", "query", "Caller", "--graph",
                                   str(outputs[0] / "graph.json")], env=environment,

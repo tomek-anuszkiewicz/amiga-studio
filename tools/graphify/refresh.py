@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 
-GRAPHIFY_VERSION = "0.9.74"
+GRAPHIFY_VERSION = "0.9.105"
 
 
 def refresh(watch, root=Path("."), *, acquire_lock=True) -> bool:

@@ -16,7 +16,7 @@ class SemanticTests(unittest.TestCase):
             interpreter = refresh.installed_python()
         except (RuntimeError, OSError, subprocess.CalledProcessError):
             self.skipTest("Optional Graphify tool is not installed")
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as profile:
             root = Path(directory)
             repository = Path(refresh.__file__).resolve().parents[2]
             shutil.copyfile(repository / ".graphifyignore", root / ".graphifyignore")
@@ -25,7 +25,17 @@ class SemanticTests(unittest.TestCase):
             prompt.write_text("Fixture extraction contract.")
             doc = root / "design.md"
             doc.write_text("# Design\nA host extracted concept.\n")
-            environment = dict(os.environ, GRAPHIFY_MAX_WORKERS="1")
+            profile_root = Path(profile)
+            upstream_skill = profile_root / ".codex/skills/graphify"
+            upstream_skill.mkdir(parents=True)
+            skill_file = upstream_skill / "SKILL.md"
+            skill_file.write_text("Existing user skill.\n", encoding="utf-8")
+            stamp = upstream_skill / ".graphify_version"
+            stamp.write_text("0.9.74\n", encoding="utf-8")
+            environment = dict(os.environ, GRAPHIFY_MAX_WORKERS="1", GRAPHIFY_NO_AUTO_REFRESH="0")
+            environment["USERPROFILE" if os.name == "nt" else "HOME"] = profile
+            if os.name == "nt":
+                environment["LOCALAPPDATA"] = str(profile_root / "AppData/Local")
             def run(*args, expected=0):
                 result = subprocess.run([str(interpreter), str(Path(semantic.__file__).resolve()), *args,
                                          "--graph", "project", "--root", str(root)], env=environment,
@@ -51,6 +61,9 @@ class SemanticTests(unittest.TestCase):
             self.assertIn("changed", run("apply", "--run", str(batch), expected=1).stderr)
             doc.write_text(original)
             run("apply", "--run", str(batch))
+            self.assertEqual(stamp.read_text(encoding="utf-8"), "0.9.74\n")
+            self.assertEqual(skill_file.read_text(encoding="utf-8"), "Existing user skill.\n")
+            self.assertEqual(set(upstream_skill.iterdir()), {skill_file, stamp})
             graph = json.loads((root / "graphify-out/graph.json").read_text())
             self.assertIn("design_concept", {n["id"] for n in graph["nodes"]})
             self.assertTrue(all(isinstance(n.get("community"), int) for n in graph["nodes"]))

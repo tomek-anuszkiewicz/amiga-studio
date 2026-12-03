@@ -48,9 +48,8 @@ def main():
                                    *sys.argv[1:]]).returncode
         if refresh.metadata.version("graphifyy") != refresh.GRAPHIFY_VERSION:
             raise RuntimeError(f"Graphify {refresh.GRAPHIFY_VERSION} is required.")
-        # 0.9.74 otherwise unconditionally writes cache/last_query_stamp, even
-        # with query logging disabled. Suppress only this incidental writer in
-        # this process; the installed package and native traversal are unchanged.
+        # Native traversal writes cache/last_query_stamp even when query logging
+        # is disabled. Suppress the stamp in this process.
         original_stamp = cli._touch_query_stamp
         original_args = sys.argv
         cli._touch_query_stamp = lambda _path: None

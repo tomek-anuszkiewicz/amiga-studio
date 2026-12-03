@@ -86,8 +86,10 @@ def apply(root, run):
             raise RuntimeError("Semantic graph publication failed.")
         # AST refresh short-circuits unchanged topology; explicitly regenerate
         # communities and all derived outputs for the merged semantic graph.
+        # CLI startup can refresh installed skills and OpenCode plugins.
         subprocess.run([sys.executable, "-m", "graphify", "cluster-only", "--graph",
-                        str(out / "graph.json"), "--no-label"], cwd=root, check=True)
+                        str(out / "graph.json"), "--no-label"], cwd=root, check=True,
+                       env=dict(os.environ, GRAPHIFY_NO_AUTO_REFRESH="1"))
         save_semantic_cache(new["nodes"], new["edges"], new["hyperedges"], root=root,
                             allowed_source_files=state["uncached"], prompt_file=prompt)
         save_manifest({kind: detected["files"][kind] for kind in ("document", "paper", "image")},

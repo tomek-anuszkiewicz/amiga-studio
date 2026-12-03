@@ -22,7 +22,7 @@ Examples:
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $GraphifyCmd = Get-Command graphify -ErrorAction SilentlyContinue
 if (-not $GraphifyCmd) {
-    Write-Error "Graphify is missing. Install with: uv tool install graphifyy==0.9.74. Preserve the repository-owned TA graph skills."
+    Write-Error "Graphify is missing. Install with: uv tool install graphifyy==0.9.105. Preserve the repository-owned TA graph skills."
     exit 1
 }
 Write-Host "[OK] Graphify is available."
