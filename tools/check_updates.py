@@ -42,10 +42,10 @@ def report(probe, out):
         ("Rust toolchains and Cargo tools", check_rust),
         ("Cargo packages", check_crates),
         ("Python and pip", check_python),
-        ("Book Review browsers", check_browsers),
+        ("Microsoft Edge", check_browsers),
         ("Node.js and npm", check_node_packages),
         ("Other project tools", check_setup),
-        ("Docker and Qdrant", check_docker),
+        ("Docker services", check_docker),
     ):
         output.start_area(name)
         area = Area(name, progress=output.write)

@@ -17,7 +17,7 @@ from threading import Event, Thread
 from time import monotonic
 from types import SimpleNamespace
 import unittest
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import check_updates
@@ -148,6 +148,41 @@ class UpdateFixtures(unittest.TestCase):
             with self.assertRaisesRegex(ProbeError, "^source returned HTTP 503$"):
                 self.probe.http(f"{url}/unavailable", "text/plain")
         self.assertEqual(requests, [("/releases", "application/json"), ("/unavailable", "text/plain")])
+
+    def test_http_probe_reads_a_head_redirect_without_following_it(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                requests.append((self.command, self.path))
+                if self.path == "/latest":
+                    self.send_response(302)
+                    self.send_header("Location", "/release")
+                elif self.path == "/ambiguous":
+                    self.send_response(302)
+                    self.send_header("Location", "/release")
+                    self.send_header("Location", "/another-release")
+                elif self.path == "/unavailable":
+                    self.send_response(403)
+                else:
+                    self.send_response(200)
+                self.end_headers()
+
+            do_GET = do_HEAD
+
+            def log_message(self, *_args):
+                pass
+
+        with serve_http(Handler) as url:
+            self.assertEqual(self.probe.http_redirect(f"{url}/latest"), "/release")
+            with self.assertRaisesRegex(ProbeError, "^source did not return a release redirect$"):
+                self.probe.http_redirect(f"{url}/release")
+            with self.assertRaisesRegex(ProbeError, "^source did not return a release redirect$"):
+                self.probe.http_redirect(f"{url}/ambiguous")
+            with self.assertRaisesRegex(ProbeError, "^source returned HTTP 403$"):
+                self.probe.http_redirect(f"{url}/unavailable")
+        self.assertEqual(requests, [("HEAD", "/latest"), ("HEAD", "/release"),
+                                    ("HEAD", "/ambiguous"), ("HEAD", "/unavailable")])
 
     def test_cargo_reports_only_changes_tied_to_direct_declarations_by_locked_version(self):
         self.write(".cargo/config.toml", """
@@ -530,6 +565,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                                  [("lemma", "top", "1.2.3-rc.1", reason)])
                 self.assertIn(f"lemma 1.2.3-rc.1 ({reason})", rendered(area))
 
+    def test_python_and_pip_report_no_updates_after_successful_comparisons(self):
+        version = ".".join(map(str, sys.version_info[:3]))
+        releases = [{"name": f"Python {version}", "pre_release": False, "is_published": True}]
+        area = Area("Python and pip")
+        with (patch.object(self.probe, "http", return_value=releases) as http,
+              patch.object(self.probe, "run", side_effect=["pip 25.0 from installed pip", '{"versions": ["25.0"]}'])
+              as run):
+            check_updates.check_python(area, self.probe, self.tracked)
+        http.assert_called_once_with(python_packages.PYTHON_RELEASES)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(area.counts, {"current": 2})
+        self.assertTrue(rendered(area).endswith("  No updates found.\n"))
+
     def test_nested_python_requirements_keep_pins_and_query_once_across_files(self):
         self.write("first/requirements.txt", "-r nested/include.txt\n")
         self.write("first/nested/include.txt", "-r ../packages.txt\n")
@@ -604,6 +652,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         self.assertIn("Requires changing project requirements\n    Graphify 0.9.74 -> 0.9.75 (project pin)", result)
         self.assertIn("Installation or lockfile differences\n    Graphify 0.9.76", result)
         self.assertEqual(area.counts, {"pin review": 1, "drift": 1})
+
+    def test_graphify_reports_missing_only_after_checking_the_uv_environment(self):
+        self.write("tools/graphify/refresh.py", 'GRAPHIFY_VERSION = "0.9.74"\n')
+        _, _, Version = python_packages.packaging_api()
+        for directory in (ProbeError("uv is unavailable"), str(self.root / "uv-tools")):
+            with self.subTest(directory=directory):
+                area = Area("Setup")
+                with (patch.object(setup_tools.metadata, "version", side_effect=setup_tools.metadata.PackageNotFoundError),
+                      patch.object(self.probe, "run", side_effect=[directory]) as run,
+                      patch.object(setup_tools, "pip_index", return_value=[Version("0.9.75")]) as index):
+                    setup_tools.check_graphify(area, self.probe)
+                run.assert_called_once_with(["uv", "tool", "dir"])
+                index.assert_called_once_with(self.probe, "graphifyy", Version)
+                result = rendered(area)
+                missing = "Graphify not installed in either environment"
+                if isinstance(directory, ProbeError):
+                    self.assertIn("Could not check\n    Graphify environment (uv is unavailable)", result)
+                    self.assertNotIn(missing, result)
+                    self.assertEqual(area.counts, {"inconclusive": 1, "pin review": 1})
+                else:
+                    self.assertIn(f"Missing optional tools or packages\n    {missing}", result)
+                    self.assertEqual(area.counts, {"optional missing": 1, "pin review": 1})
+                self.assertIn("Graphify 0.9.74 -> 0.9.75 (project pin)", result)
 
     def test_pip_keeps_only_the_public_index_when_falling_back_to_text(self):
         _, _, Version = python_packages.packaging_api()
@@ -712,9 +783,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
     def write_book_npm_inputs(self):
         directory = "tools/bootstrap/book-to-markdown"
-        for name in ("package.json", "package-lock.json"):
-            path = f"{directory}/{name}"
-            self.write(path, (check_updates.ROOT / path).read_text(encoding="utf-8"))
+        version = "0.18.2"
+        dependencies = {"katex": version}
+        self.write_json(f"{directory}/package.json", {"dependencies": dependencies})
+        self.write_json(f"{directory}/package-lock.json", {"lockfileVersion": 3, "packages": {
+            "": {"dependencies": dependencies},
+            "node_modules/commander": {"version": "8.3.0",
+                                       "resolved": "https://registry.npmjs.org/commander/-/commander-8.3.0.tgz"},
+            "node_modules/katex": {"version": version, "dependencies": {"commander": "^8.3.0"},
+                                   "resolved": f"https://registry.npmjs.org/katex/-/katex-{version}.tgz"},
+        }})
         return directory
 
     def test_npm_does_not_query_public_package_when_config_replaces_the_lock_registry(self):
@@ -914,7 +992,7 @@ exports.registry = {{
                 {"Platform": "Windows", "Architecture": "x64", "ProductVersion": "150.0.1.2"},
             ]},
         ]
-        area = Area("Book Review browsers")
+        area = Area("Microsoft Edge Stable for Book Review")
         with (patch.dict(os.environ, {"PLAYWRIGHT_NODEJS_PATH": node}),
               patch.object(browsers.metadata, "distribution", return_value=playwright),
               patch.object(browsers, "edge_installed_version", return_value=((150, 0, 1, 2), "windows", "x64"))
@@ -924,7 +1002,7 @@ exports.registry = {{
         read_version.assert_called_once_with(self.probe, edge)
         requests.assert_called_once_with(browsers.EDGE_RELEASES)
         self.assertEqual(area.counts, {"current": 1})
-        self.assertEqual(rendered(area), "  No findings.\n")
+        self.assertEqual(rendered(area), "  No updates found.\n")
 
     def test_windows_edge_version_reads_the_given_path_with_pwsh(self):
         edge = self.root / "Edge [Stable]/msedge.exe"
@@ -952,19 +1030,20 @@ exports.registry = {{
                 {"Platform": "Windows", "Architecture": "arm64", "ProductVersion": "150.0.1.5"},
             ]},
         ]
-        area = Area("Book Review browsers")
+        area = Area("Microsoft Edge Stable for Book Review")
         with (patch.object(browsers, "edge_installed_version", return_value=((150, 0, 1, 1), "windows", "x64")),
               patch.object(self.probe, "http", return_value=releases) as requests):
             browsers.check_edge(area, self.probe, edge)
         requests.assert_called_once_with("https://edgeupdates.microsoft.com/api/products")
         self.assertEqual(area.counts, {"update": 1})
         self.assertIn("Microsoft Edge Stable 150.0.1.1 -> 150.0.1.3", rendered(area))
+        self.assertNotIn("is up to date", rendered(area))
 
     def test_missing_edge_is_reported_as_the_default_book_review_browser(self):
         playwright = SimpleNamespace(locate_file=lambda path: self.root / path)
         for executable in (None, str(self.root / "Edge/msedge.exe")):
             with self.subTest(executable=executable):
-                area = Area("Book Review browsers")
+                area = Area("Microsoft Edge Stable for Book Review")
                 with (patch.object(browsers.metadata, "distribution", return_value=playwright),
                       patch.object(self.probe, "run", return_value=json.dumps(executable)),
                       patch.object(self.probe, "http") as requests):
@@ -973,15 +1052,17 @@ exports.registry = {{
                 self.assertEqual(area.counts, {"missing": 1})
                 self.assertIn("Missing\n    Microsoft Edge Stable not found (default Book Review browser)",
                               rendered(area))
+                self.assertNotIn("is up to date", rendered(area))
 
     def test_failed_edge_release_lookup_keeps_the_observed_version(self):
         edge = self.write("Edge/msedge.exe", "")
-        area = Area("Book Review browsers")
+        area = Area("Microsoft Edge Stable for Book Review")
         with (patch.object(browsers, "edge_installed_version", return_value=((158, 0, 4370, 33), "windows", "x64")),
               patch.object(self.probe, "http", side_effect=ProbeError("fixture release feed unavailable"))):
             browsers.check_edge(area, self.probe, edge)
         self.assertIn("Could not check\n    Microsoft Edge Stable 158.0.4370.33 (fixture release feed unavailable)",
                       rendered(area))
+        self.assertNotIn("is up to date", rendered(area))
 
     def test_rust_channels_compare_stable_versions_and_nightly_dates(self):
         area = Area("Rust")
@@ -1197,7 +1278,11 @@ exports.registry = {{
 
     def test_nextest_compares_the_installation_with_historical_and_upstream_versions_independently(self):
         nextest_command = ["cargo", "nextest", "--version"]
-        nextest_url = "https://api.github.com/repos/nextest-rs/nextest/releases/latest"
+        release_tags = {
+            "https://github.com/trunk-rs/trunk/releases/latest": "v1.0.0",
+            "https://github.com/taiki-e/cargo-llvm-cov/releases/latest": "v1.0.0",
+            "https://github.com/nextest-rs/nextest/releases/latest": "cargo-nextest-0.9.170",
+        }
         for installed, status, candidate in (("0.9.152", "update", "0.9.170"),
                                              ("0.9.170", "baseline difference", None)):
             with self.subTest(installed=installed):
@@ -1209,17 +1294,17 @@ exports.registry = {{
                     self.assertEqual(command, nextest_command)
                     return f"cargo-nextest {installed}"
 
-                def http(url):
-                    tag = "cargo-nextest-0.9.170" if url == nextest_url else "v1.0.0"
-                    return {"tag_name": tag, "draft": False, "prerelease": False}
+                def release_redirect(url):
+                    return f"{url.removesuffix('latest')}tag/{release_tags[url]}"
 
                 with (patch.object(self.probe, "run", side_effect=run) as commands,
-                      patch.object(self.probe, "http", side_effect=http) as requests,
+                      patch.object(self.probe, "http_redirect", side_effect=release_redirect) as requests,
                       patch.object(setup_tools, "rust_selection", return_value=None),
                       patch.object(setup_tools, "check_rustup")):
                     setup_tools.check_rust(area, self.probe, self.tracked)
                 self.assertEqual([call.args[0] for call in commands.call_args_list].count(nextest_command), 1)
-                self.assertEqual([call.args[0] for call in requests.call_args_list].count(nextest_url), 1)
+                self.assertCountEqual([call.args[0] for call in requests.call_args_list], release_tags)
+                self.assertEqual(area.counts["inconclusive"], 0)
                 rows = [row for row in area.findings if row.item.startswith("cargo-nextest")]
                 self.assertEqual([(row.status, row.observed, row.candidate) for row in rows],
                                  [(status, installed, candidate)])
@@ -1231,19 +1316,28 @@ exports.registry = {{
 
     def test_windows_checks_availability_and_compares_separate_pwsh_release(self):
         area = Area("Setup")
-        release = {"draft": False, "prerelease": False, "tag_name": "v7.6.0"}
+        release = "https://github.com/PowerShell/PowerShell/releases/tag/v7.6.0"
         legacy = self.root / "Windows PowerShell/powershell.exe"
         with (patch.object(sys, "platform", "win32"),
               patch.object(setup_tools.shutil, "which", return_value=str(legacy)) as find,
               patch.object(self.probe, "run", return_value="PowerShell 7.5.0") as run,
-              patch.object(self.probe, "http", return_value=release) as http):
+              patch.object(self.probe, "http_redirect", return_value=release) as redirect):
             setup_tools.check_powershell(area, self.probe)
         find.assert_called_once_with("powershell")
         run.assert_called_once_with(["pwsh", "-NoProfile", "-NonInteractive", "--version"])
-        http.assert_called_once_with("https://api.github.com/repos/PowerShell/PowerShell/releases/latest")
+        redirect.assert_called_once_with("https://github.com/PowerShell/PowerShell/releases/latest")
         self.assertEqual(area.counts, {"current": 1, "update": 1})
         self.assertIn("PowerShell (pwsh) 7.5.0 -> 7.6.0", rendered(area))
         self.assertNotIn("Windows PowerShell", rendered(area))
+
+    def test_github_release_accepts_uv_and_assembler_tags(self):
+        for repository, tag, version in (("astral-sh/uv", "0.13.12", (0, 13, 12)),
+                                         ("Attackwave/m68k", "v2.11.0", (2, 11, 0))):
+            with self.subTest(repository=repository):
+                releases = f"https://github.com/{repository}/releases"
+                with patch.object(self.probe, "http_redirect", return_value=f"{releases}/tag/{tag}") as redirect:
+                    self.assertEqual(setup_tools.github_release(self.probe, repository), (version, f"{releases}/latest"))
+                redirect.assert_called_once_with(f"{releases}/latest")
 
     def test_assembler_checks_the_fixed_path_hash_before_reading_version(self):
         manifest_path = "tools/bootstrap/assembler-manifest.json"
@@ -1285,18 +1379,46 @@ exports.registry = {{
                     self.assertEqual((installation_finding.observed, installation_finding.declared),
                                      (observed, "v2.11.0"))
 
+    def test_github_release_reports_unavailable_or_unexpected_results_as_inconclusive(self):
+        releases = "https://github.com/trunk-rs/trunk/releases"
+        unusable_locations = (
+            releases.replace("https://", "http://") + "/tag/v1.2.3",
+            releases.replace("github.com", "github.com.example") + "/tag/v1.2.3",
+            releases.replace("trunk-rs/trunk", "trunk-rs/other") + "/tag/v1.2.3",
+            releases + "/download/v1.2.3",
+            releases + "/tag/v1.2.3-rc.1",
+            releases + "/tag/v1.2.3?label=unexpected",
+            "v1.2.3",
+        )
+        for response in (*unusable_locations, ProbeError("source returned HTTP 403")):
+            with self.subTest(response=response):
+                area = Area("Rust tools")
+                with (patch.object(self.probe, "run", return_value="trunk 1.0.0"),
+                      patch.object(self.probe, "http_redirect", side_effect=[response]) as redirect):
+                    setup_tools.check_tool_release(area, self.probe, "Trunk", ["trunk", "--version"],
+                                                   "trunk-rs/trunk", "tools/web.py")
+                redirect.assert_called_once_with(f"{releases}/latest")
+                self.assertEqual(area.counts, {"inconclusive": 1})
+                finding, = area.findings
+                self.assertEqual((finding.observed, finding.candidate, finding.source),
+                                 ("1.0.0", None, f"{releases}/latest"))
+                expected_detail = (str(response) if isinstance(response, ProbeError) else
+                                   "GitHub did not identify a stable release for this repository")
+                self.assertEqual(finding.detail, expected_detail)
+                self.assertIn("Could not check\n    Trunk 1.0.0", rendered(area))
+
     def test_windows_powershell_probe_reports_missing_pwsh_separately(self):
         legacy = self.root / "Windows PowerShell/powershell.exe"
         for legacy_path in (str(legacy), None):
             with (self.subTest(legacy_path=legacy_path), patch.object(sys, "platform", "win32"),
                   patch.object(setup_tools.shutil, "which", return_value=legacy_path) as find,
                   patch.object(self.probe, "run", side_effect=ProbeError("pwsh is unavailable")) as run,
-                  patch.object(self.probe, "http") as http):
+                  patch.object(self.probe, "http_redirect") as redirect):
                 area = Area("Other project tools")
                 setup_tools.check_powershell(area, self.probe)
                 find.assert_called_once_with("powershell")
                 run.assert_called_once_with(["pwsh", "-NoProfile", "-NonInteractive", "--version"])
-                http.assert_not_called()
+                redirect.assert_not_called()
                 out = StringIO()
                 report = Report(out)
                 report.write_area(area)
@@ -1349,6 +1471,39 @@ exports.registry = {{
         self.assertEqual(sum(call.args[0][1:3] == ["manifest", "inspect"]
                              for call in invocations.call_args_list), 2)
 
+    def test_qdrant_reports_one_rate_limited_check_when_running_image_matches_tag(self):
+        image_id = "sha256:" + "a" * 64
+        container_id = "b" * 12
+        commands = {
+            ("ps", "--format", "{{json .}}"): {"ID": container_id, "Image": "qdrant/qdrant:latest"},
+            ("container", "inspect", "--format", "{{.Image}}", container_id): image_id,
+            ("image", "ls", "--format", "{{json .}}", "qdrant/qdrant"): {"Repository": "qdrant/qdrant", "Tag": "latest"},
+            ("image", "inspect", "--format", "{{.Id}}", "qdrant/qdrant:latest"): image_id,
+            ("image", "inspect", "--format", "{{json .}}", image_id): {
+                "Id": image_id, "Os": "linux", "Architecture": "amd64",
+            },
+            ("manifest", "inspect", "qdrant/qdrant:latest"): CommandFailed(
+                1, "toomanyrequests: You have reached your unauthenticated pull rate limit. private-token",
+            ),
+        }
+
+        def run(command, **_options):
+            self.assertEqual(command[0], "docker")
+            response = commands[tuple(command[1:])]
+            if isinstance(response, CommandFailed):
+                raise response
+            return response if isinstance(response, str) else json.dumps(response)
+
+        area = Area("Qdrant")
+        with patch.object(self.probe, "run", side_effect=run) as invocations:
+            docker_tools.check_qdrant(area, self.probe)
+        invocations.assert_any_call(["docker", "manifest", "inspect", "qdrant/qdrant:latest"], timeout=16)
+        self.assertEqual(area.counts, {"inconclusive": 1})
+        result = rendered(area)
+        self.assertIn("Qdrant:latest (running container and local tag) aaaaaaaaaaaa (Docker Hub rate limit reached)",
+                      result)
+        self.assertNotIn("private-token", result)
+
     def test_report_continues_after_failed_crates_source_without_claiming_complete(self):
         self.write("Cargo.toml", """
 [package]
@@ -1392,7 +1547,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             if command == [sys.executable, "-B", "-m", "pip", "--version"]:
                 return "pip 25.0 from installed pip"
             if command[:4] == [sys.executable, "-B", "-m", "pip"]:
-                self.assertIn("Checking Python package releases on PyPI...", summary.flushed)
+                self.assertNotIn("Checking Python package releases on PyPI...", summary.flushed)
                 return '{"versions": ["25.0"]}'
             raise ProbeError("fixture command unavailable")
 
@@ -1404,6 +1559,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         self.assertIn("Could not check\n    lemma (top) 1.0.0 (fixture source returned HTTP 503)", report)
         self.assertIn("Updates within current requirements\n    lemma 1.0.0 -> 1.0.1", report)
         self.assertIn(f" -> {python_candidate} (selected release series)", report)
+        self.assertNotIn("Selected Python environment", report)
         self.assertIn("Partial report", report)
         self.assertNotIn("Report complete", report)
         self.assertNotIn("Coverage", report)
@@ -1547,13 +1703,13 @@ sys.exit(check_updates.main([]))
         self.assertEqual(result.count("playwright 1.63.0 -> 1.65.2"), 1)
         self.assertIn("Missing\n    unavailable-package not installed", result)
         self.assertIn("Could not check\n    unknown-package (registry timed out)", result)
+        self.assertIn("Checking Microsoft Edge...\n  No updates found.\n", result)
         self.assertIn("Partial report", result)
         for hidden in ("fixture-user", "fixture-password", "playwright==", "https://", "Coverage"):
             self.assertNotIn(hidden, result)
 
     def test_terminal_color_and_redirected_output_keep_the_same_readable_headings(self):
         area = Area("Python and pip")
-        area.notes.append("Selected Python environment: base environment.")
         area.record("update", "pip", observed="25.0", candidate="25.1")
         plain, terminal, disabled = StringIO(), TerminalOutput(), TerminalOutput()
 
@@ -1572,7 +1728,6 @@ sys.exit(check_updates.main([]))
         self.assertIn("\x1b[32mUpdates available\x1b[0m", terminal.getvalue())
         self.assertEqual(disabled.getvalue(), plain.getvalue())
         self.assertNotIn("\x1b[", plain.getvalue())
-        self.assertIn("Selected Python environment: base environment.", plain.getvalue())
         self.assertEqual(plain.getvalue().count("pip 25.0"), 1)
         self.assertIn("Report complete.", plain.getvalue())
 
@@ -1589,19 +1744,301 @@ sys.exit(check_updates.main([]))
             msvcrt.get_osfhandle.assert_called_once_with(1)
         self.assertIn("\x1b[1;36mChecking Rust toolchains and Cargo tools\x1b[0m", terminal.getvalue())
 
-    def test_failed_docker_desktop_release_lookup_keeps_the_observed_version(self):
-        area = Area("Docker and Qdrant")
-        server = {"Version": "29.0.0", "Platform": {"Name": "Docker Desktop 4.60.0"}}
-        with (patch.object(docker_tools.shutil, "which", return_value="docker"),
-              patch.object(docker_tools.platform, "machine", return_value="AMD64"),
-              patch.object(sys, "platform", "win32"),
-              patch.object(self.probe, "run", side_effect=["Docker version 29.0.0", json.dumps({"Server": server}),
-                                                           "npipe://fixture-daemon"]),
-              patch.object(self.probe, "http", side_effect=ProbeError("fixture release notes unavailable")),
-              patch.object(docker_tools, "check_qdrant")):
+    def test_docker_rejects_a_remote_endpoint_before_inspecting_services(self):
+        area = Area("Docker services")
+        with (patch.dict(os.environ, {"DOCKER_HOST": "ssh://example.invalid"}, clear=True),
+              patch.object(docker_tools.shutil, "which", return_value="docker"),
+              patch.object(self.probe, "run") as run,
+              patch.object(self.probe, "http") as http):
             docker_tools.check_docker(area, self.probe, self.tracked)
-        self.assertIn("Could not check\n    Docker distribution 4.60.0 (fixture release notes unavailable)",
+        run.assert_not_called()
+        http.assert_not_called()
+        self.assertIn("Docker daemon (the selected Docker context does not identify a local daemon)", rendered(area))
+
+    def test_docker_reports_only_no_updates_when_all_checks_succeed(self):
+        def check_service(area, _probe, _tracked, service, _rows):
+            name = docker_tools.SERVICE_NAMES[service]
+            area.record("current", name)
+            area.notes.append(f"{name} matches the checkout.")
+
+        out = StringIO()
+        rows = {service: [] for service in docker_tools.SERVICE_NAMES}
+        with (patch.dict(os.environ, {"DOCKER_HOST": "unix:///var/run/docker.sock"}, clear=True),
+              patch.object(docker_tools.shutil, "which", return_value="docker"),
+              patch.object(docker_tools, "selected_services", return_value=rows),
+              patch.object(docker_tools, "check_selected_service", side_effect=check_service),
+              patch.object(docker_tools, "check_qdrant", side_effect=lambda area, _: area.record("current", "Qdrant")),
+              patch.multiple(check_updates, check_rust=Mock(), check_crates=Mock(), check_python=Mock(),
+                             check_browsers=Mock(), check_node_packages=Mock(), check_setup=Mock()),
+              patch.object(self.probe, "tracked_files", return_value=set())):
+            check_updates.report(self.probe, out)
+
+        self.assertEqual(out.getvalue().split("Checking Docker services...\n", 1)[1],
+                         "  No updates found.\n\nNo updates found.\n")
+
+    def test_docker_reports_absent_and_stopped_optional_services(self):
+        compose = self.write(docker_tools.BOOK_COMPOSE, "services: {}\n")
+        rows = {service: [] for service in docker_tools.SERVICE_NAMES}
+        rows["book-review"] = [("a" * 12, "exited", "amiga-book-review", "amiga", "",
+                                str(compose.parent), str(compose))]
+        area = Area("Docker services")
+        with (patch.dict(os.environ, {"DOCKER_HOST": "unix:///var/run/docker.sock"}, clear=True),
+              patch.object(docker_tools.shutil, "which", return_value="docker"),
+              patch.object(docker_tools, "selected_services", return_value=rows),
+              patch.object(self.probe, "run", return_value="")):
+            docker_tools.check_docker(area, self.probe, self.tracked)
+
+        self.assertEqual(area.counts, {"optional missing": 5})
+        self.assertEqual(rendered(area),
+                         "  Optional services unavailable\n"
+                         "    Receiver (no installed Compose service)\n"
+                         "    Collector (no installed Compose service)\n"
+                         "    Book Review (service is stopped)\n"
+                         "    RAG Qdrant (no installed Compose service)\n"
+                         "    Qdrant (no running container using an official Qdrant image)\n")
+
+    def test_selected_docker_services_compare_the_running_images_without_mutation(self):
+        digest = lambda letter: "sha256:" + letter * 64
+        receiver, collector, book, rag = (digest(letter) for letter in "abcd")
+        receiver_pin, collector_pin, collector_default, python_pin = (digest(letter) for letter in "ef90")
+        base_layer, extra_layer = digest("1"), digest("2")
+        installed_revision, published_revision = "3" * 64, "7" * 64
+        self.write(docker_tools.CAPTURE_COMPOSE,
+                   f"services:\n  receiver:\n    image: docker.io/library/python@{receiver_pin}\n")
+        self.write(docker_tools.CAPTURE_PROVISION, f'COLLECTOR_IMAGE = ("otel/opentelemetry-collector-contrib@"\n'
+                   f'                   "{collector_default}")\n')
+        register_script = self.write(docker_tools.CAPTURE_REGISTER, "# trusted status script\n")
+        self.write_json(docker_tools.CAPTURE_SETTINGS, {
+            "compose_project": "amiga", "project_id": "capture-owner", "token": "private-token",
+            "collector_image": f"otel/opentelemetry-collector-contrib@{collector_pin}", "config_id": installed_revision,
+        })
+        book_compose = self.write(docker_tools.BOOK_COMPOSE, "services: {}\n")
+        self.write(docker_tools.BOOK_DOCKERFILE, f"FROM node:22 AS math\nFROM python:3.13@{python_pin}\n")
+        rag_root = self.root / "shared"
+        rag_compose = self.write(f"shared/{docker_tools.RAG_COMPOSE}", "services: {}\n")
+        self.write(f"shared/{docker_tools.RAG_DOCKERFILE}", "FROM python:3.13-slim\n")
+        commands = {}
+
+        def row(letter, image, service, project, owner="", compose=None):
+            return [letter * 12, "running", image, service, project, "False", owner,
+                    str(compose.parent) if compose else "", str(compose) if compose else ""]
+
+        rows = [
+            row("a", "python", "receiver", "amiga", "capture-owner"),
+            row("b", "otel/opentelemetry-collector-contrib", "collector", "amiga", "capture-owner"),
+            row("c", book, "book-review", "amiga", compose=book_compose),
+            row("d", "qdrant-rag", "rag", "qdrant", compose=rag_compose),
+            row("e", "nginx:latest", "web", "unrelated"),
+            row("f", "foreign-book-review", "book-review", "foreign", compose=Path("elsewhere/compose.yaml")),
+            row("0", "python", "receiver", "amiga", "another-installation"),
+        ]
+        rows[2][-1] += f",{self.root / '.agent/tmp/book-review/8765/amiga/override.json'}"
+        commands["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"] = "unix:///var/run/docker.sock"
+        commands["docker", "ps", "--all", "--format", docker_tools.SERVICE_FORMAT] = "\n".join(map(json.dumps, rows))
+        commands["docker", "ps", "--format", "{{json .}}"] = ""
+        commands["docker", "image", "ls", "--format", "{{json .}}", "qdrant/qdrant"] = ""
+        inspect = ("docker", "container", "inspect", "--format", '[{{json .Image}},{{json .Config.Image}}]')
+        configured = ("python:3.13", f"private.example/otel/opentelemetry-collector-contrib@{collector_pin}",
+                      "amiga-book-review", "qdrant-rag")
+        for letter, image, reference in zip("abcd", (receiver, collector, book, rag), configured):
+            commands[*inspect, letter * 12] = [image, reference]
+            commands["docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT, image] = [
+                image, "linux", "amd64", None, [base_layer, extra_layer],
+            ]
+        capture_status = {
+            "ready": True, "compose_project": "amiga", "project_id": "capture-owner",
+            "config_id": installed_revision, "saved_config_id": installed_revision,
+            "published_config_id": published_revision, "services": {"receiver": "running"},
+        }
+        commands[sys.executable, str(register_script), "status", "--project", str(self.root)] = capture_status
+        book_base = ("docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT,
+                     f"docker.io/library/python@{python_pin}")
+        commands[book_base] = [digest("8"), "linux", "amd64", None, [base_layer]]
+        commands["docker", "manifest", "inspect", f"docker.io/library/python@{receiver_pin}"] = {
+            "config": {"digest": digest("4")},
+        }
+        commands["docker", "manifest", "inspect", f"docker.io/otel/opentelemetry-collector-contrib@{collector_pin}"] = {
+            "config": {"digest": collector},
+        }
+        buildx = ("docker", "buildx", "imagetools", "inspect", "--format", "{{json .Image}}")
+        commands[*buildx, "docker.io/library/python:3.13-slim"] = {
+            "linux/amd64": {"os": "linux", "architecture": "amd64", "rootfs": {"diff_ids": [digest("5")]}},
+            "linux/arm64": {"os": "linux", "architecture": "arm64", "rootfs": {"diff_ids": [digest("6")]}},
+        }
+        rag_files = {docker_tools.RAG_COMPOSE, docker_tools.RAG_DOCKERFILE, "rag-qdrant/rag_qdrant/__init__.py"}
+        commands["git", "-c", "core.fsmonitor=false", "ls-files", "-z"] = "\0".join(sorted(rag_files))
+
+        def run(command, **options):
+            if command[0] == "git":
+                self.assertEqual(options["cwd"], rag_root)
+            self.assertIn(tuple(command), commands)
+            response = commands[tuple(command)]
+            if isinstance(response, CommandFailed):
+                raise response
+            return response if isinstance(response, str) else json.dumps(response)
+
+        paths = {"docker": "docker", "rag_qdrant": str(rag_root / "rag-qdrant/bin/rag_qdrant")}
+
+        def check_report(book_status="current", rag_error=None):
+            area = Area("Docker services")
+
+            def application(target, probe, container, service, root, tracked):
+                if service == "book-review":
+                    self.assertEqual((container, root, tracked), ("c" * 12, self.root, self.tracked))
+                    if book_status == "missing":
+                        target.record("missing", "Book Review Python package fixture", declared="fixture==1.0")
+                    else:
+                        target.record(book_status, "Book Review copied files",
+                                      detail="copied application files differ from checkout")
+                else:
+                    self.assertEqual((service, container, root, tracked), ("rag", "d" * 12, rag_root, rag_files))
+                    if rag_error:
+                        raise ProbeError(rag_error)
+                    target.record("current", "RAG Qdrant copied files")
+
+            with (patch.dict(os.environ, {}, clear=True),
+                  patch.object(docker_tools.shutil, "which", side_effect=paths.get),
+                  patch.object(docker_tools, "check_application_contents", side_effect=application) as contents,
+                  patch.object(self.probe, "run", side_effect=run), patch.object(self.probe, "http") as http):
+                docker_tools.check_docker(area, self.probe, self.tracked)
+            http.assert_not_called()
+            self.assertEqual(contents.call_count, 2)
+            return area
+
+        area = check_report(rag_error="the running application could not be inspected")
+        self.assertEqual(area.counts,
+                         {"current": 3, "update": 1, "drift": 3, "inconclusive": 1, "optional missing": 1})
+        findings = {finding.item: finding for finding in area.findings}
+        self.assertEqual((findings["Receiver"].observed, findings["Receiver"].candidate), (receiver, digest("4")))
+        revision = findings["Receiver code and configuration"]
+        self.assertEqual((revision.observed, revision.candidate),
+                         (f"sha256:{installed_revision}", f"sha256:{published_revision}"))
+        self.assertEqual((findings["Collector provisioning default"].observed,
+                          findings["Collector provisioning default"].candidate), (collector_pin, collector_default))
+        self.assertEqual(findings["RAG Qdrant Python base"].declared, "docker.io/library/python:3.13-slim")
+        self.assertEqual(findings["RAG Qdrant application contents"].detail,
+                         "the running application could not be inspected")
+        result = rendered(area)
+        self.assertEqual(result,
+                         "  Update required\n"
+                         "    Receiver\n"
+                         "    Collector\n"
+                         "    RAG Qdrant\n"
+                         "  Could not check\n"
+                         "    RAG Qdrant (the running application could not be inspected)\n"
+                         "  Optional services unavailable\n"
+                         "    Qdrant (no running container using an official Qdrant image)\n")
+        self.assertNotIn("Book Review", result)
+        self.assertNotIn("RAG Qdrant local tag", result)
+        self.assertNotIn("Requires changing project requirements", result)
+        self.assertNotIn("Collector container is configured with", result)
+        self.assertNotIn("private-token", result)
+        self.assertNotIn("private.example", result)
+        self.assertNotIn("nginx", result)
+        self.assertNotIn("Docker Desktop", result)
+
+        # Docker's listing still has unpinned labels. Container inspection supplies the configured pins.
+        commands[*inspect, "a" * 12] = [receiver, f"python:3.13@{python_pin}"]
+        commands[*inspect, "b" * 12] = [collector, f"otel/opentelemetry-collector-contrib@{collector_pin}"]
+        del commands["docker", "manifest", "inspect", f"docker.io/library/python@{receiver_pin}"]
+        del commands["docker", "manifest", "inspect", f"docker.io/otel/opentelemetry-collector-contrib@{collector_pin}"]
+        del commands["docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT, receiver]
+        del commands["docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT, collector]
+        capture_status["published_config_id"] = installed_revision
+        commands[book_base] = CommandFailed(1, "No such image")
+        commands[*buildx, f"docker.io/library/python@{python_pin}"] = CommandFailed(
+            1, "unexpected status from HEAD request to registry-1.docker.io: 429 Too Many Requests private-token",
+        )
+        commands[*buildx, "docker.io/library/python:3.13-slim"] = CommandFailed(1, "unknown failure private-token")
+
+        area = check_report(book_status="drift")
+        self.assertEqual(area.counts, {"current": 3, "drift": 3, "inconclusive": 2, "optional missing": 1})
+        findings = {finding.item: finding for finding in area.findings}
+        self.assertEqual((findings["Receiver configured image"].observed, findings["Receiver configured image"].candidate),
+                         (python_pin, receiver_pin))
+        self.assertNotIn("Receiver code and configuration", findings)
+        self.assertEqual(findings["Book Review copied files"].detail, "copied application files differ from checkout")
+        self.assertEqual(findings["Receiver configured image"].detail,
+                         "the running container was configured with a different image pin than the checkout")
+        self.assertIn("Collector container is configured with the saved installation image pin.", area.notes)
+        self.assertEqual(findings["Book Review Python base"].detail, "Docker Hub rate limit reached")
+        self.assertEqual(findings["RAG Qdrant Python base"].detail, "could not read registry image metadata")
+        output = StringIO()
+        report = Report(output)
+        report.write_area(area)
+        report.finish()
+        self.assertEqual(output.getvalue(),
+                         "  Update required\n"
+                         "    Receiver\n"
+                         "    Collector\n"
+                         "    Book Review\n"
+                         "  Could not check\n"
+                         "    Book Review (Docker Hub rate limit reached)\n"
+                         "    RAG Qdrant (could not read registry image metadata)\n"
+                         "  Optional services unavailable\n"
+                         "    Qdrant (no running container using an official Qdrant image)\n"
+                         "\nPartial report. See the checks that could not finish above.\n")
+        self.assertNotIn("private-token", output.getvalue())
+
+        area = check_report(book_status="missing")
+        self.assertEqual(area.counts["missing"], 1)
+        self.assertIn("  Update required\n    Receiver\n    Collector\n    Book Review\n  Could not check\n",
                       rendered(area))
+
+    def test_pinned_python_base_uses_registry_if_local_platform_differs(self):
+        digest = lambda letter: "sha256:" + letter * 64
+        reference = f"docker.io/library/python@{digest('1')}"
+        local = [digest("2"), "linux", "arm64", "v8", [digest("3")]]
+        remote = {"os": "linux", "architecture": "amd64", "rootfs": {"diff_ids": [digest("4")]}}
+        with patch.object(self.probe, "run", side_effect=map(json.dumps, [local, remote])) as run:
+            layers = docker_tools.base_layers(self.probe, reference, {"Os": "linux", "Architecture": "amd64"})
+        self.assertEqual(layers, [digest("4")])
+        self.assertEqual(run.call_args_list, [
+            call(["docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT, reference]),
+            call(["docker", "buildx", "imagetools", "inspect", "--format", "{{json .Image}}", reference], timeout=16),
+        ])
+
+    def test_receiver_revision_rejects_malformed_hashes_and_different_installation(self):
+        script = self.write(docker_tools.CAPTURE_REGISTER, "# trusted status script\n")
+        revision = "a" * 64
+        settings = {"compose_project": "amiga", "project_id": "capture-owner", "config_id": revision}
+        report = {
+            "ready": True, "compose_project": "amiga", "project_id": "capture-owner", "config_id": revision,
+            "saved_config_id": revision, "published_config_id": "b" * 64, "services": {"receiver": "running"},
+        }
+        for field, invalid in (("saved_config_id", True), ("published_config_id", "private-token"),
+                               ("project_id", "another-project"), ("config_id", "c" * 64)):
+            with self.subTest(field=field):
+                area = Area("Docker services")
+                with patch.object(self.probe, "run", return_value=json.dumps({**report, field: invalid})) as run:
+                    docker_tools.check_receiver_revision(area, self.probe, self.tracked, settings)
+                run.assert_called_once_with([sys.executable, str(script), "status", "--project", str(self.root)])
+                self.assertEqual(area.counts, {"inconclusive": 1})
+                self.assertNotIn("private-token", rendered(area))
+
+    def test_collector_rejects_untrusted_configured_image_before_registry_lookup(self):
+        docker = docker_tools
+        self.write_json(docker.CAPTURE_SETTINGS, {
+            "compose_project": "amiga", "project_id": "owner",
+            "collector_image": "private.example/otel/opentelemetry-collector-contrib:latest",
+        })
+        area = Area("Docker services")
+        rows = [("a" * 12, "running", "collector", "amiga", "owner", "", "")]
+        with (patch.object(docker, "container_image", return_value=("sha256:" + "b" * 64, "collector")),
+              patch.object(self.probe, "run") as run):
+            docker.check_selected_service(area, self.probe, self.tracked, "collector", rows)
+        run.assert_not_called()
+        self.assertIn("Collector (the deployment does not declare a supported official image reference)", rendered(area))
+        self.assertNotIn("private.example", rendered(area))
+
+    def test_windows_git_version_check_is_skipped(self):
+        area = Area("Other project tools")
+        with (patch.object(sys, "platform", "win32"),
+              patch.object(self.probe, "run") as run, patch.object(self.probe, "http") as http):
+            setup_tools.check_git(area, self.probe)
+        run.assert_not_called()
+        http.assert_not_called()
+        self.assertEqual(area.findings, [])
 
     def test_current_rust_channel_versions_are_hidden_with_or_without_an_update(self):
         stable = "stable-x86_64-pc-windows-msvc"
@@ -1630,8 +2067,8 @@ sys.exit(check_updates.main([]))
                 self.assertNotIn("Coverage", result)
                 if remote_nightly == local_nightly:
                     self.assertNotIn("Rust Nightly", result)
-                    self.assertIn("No findings.", result)
-                    self.assertIn("Report complete. No updates or installation differences found.", result)
+                    self.assertIn("\n  No updates found.\n", result)
+                    self.assertTrue(result.endswith("\nNo updates found.\n"))
                 else:
                     self.assertIn("Rust Nightly 1.102.0-nightly (2026-11-13) -> "
                                   "1.102.0-nightly (2026-11-15)", result)

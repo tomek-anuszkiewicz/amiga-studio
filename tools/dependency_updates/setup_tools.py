@@ -14,7 +14,7 @@ from .common import CommandFailed, DATA_ERRORS, ProbeError, triplet, version_tex
 from .python_packages import PYPI, packaging_api, pip_index
 
 
-GITHUB_RELEASES = "https://api.github.com/repos"
+GITHUB_RELEASES = "https://github.com"
 DEVELOPER_SETUP = ".agents/references/developer-setup.md"
 RUSTUP_RELEASE = "https://static.rust-lang.org/rustup/release-stable.toml"
 NATIVE_RUST_SETUP = "tools/verify/README.md"
@@ -24,11 +24,14 @@ NEXTEST_BASELINE_SOURCE = "tools/verification/README.md at 0fa1472 (historical p
 
 
 def github_release(probe, repository):
-    source = f"{GITHUB_RELEASES}/{repository}/releases/latest"
-    data = probe.http(source)
-    if data["draft"] or data["prerelease"]:
-        raise ProbeError("upstream returned a prerelease or draft")
-    return triplet(data["tag_name"]), source
+    releases = f"{GITHUB_RELEASES}/{repository}/releases"
+    source = f"{releases}/latest"
+    location = probe.http_redirect(source)
+    tag_prefix = "cargo-nextest-" if repository == "nextest-rs/nextest" else ""
+    match = re.fullmatch(rf"{re.escape(releases)}/tag/{tag_prefix}(v?[0-9]+\.[0-9]+\.[0-9]+)", location)
+    if not match:
+        raise ProbeError("GitHub did not identify a stable release for this repository")
+    return triplet(match[1]), source
 
 
 def check_tool_release(area, probe, item, command, repository, setup, *, optional=False):
@@ -227,28 +230,14 @@ def check_rust(area, probe, _tracked):
         area.record("current", "cargo-nextest historical baseline")
 
 
-def git_version(value):
-    match = re.search(r"(\d+)\.(\d+)\.(\d+)[.-]windows[.-](\d+)", value)
-    if not match:
-        raise ProbeError("Git for Windows did not report a comparable version")
-    return tuple(map(int, match.groups()))
-
-
 def check_git(area, probe):
+    if sys.platform == "win32":
+        return
     observed = None
     try:
         raw = probe.run(["git", "--version"])
         observed = raw.removeprefix("git version ")
-        if re.search(r"\.windows\.\d+", observed):
-            source = f"{GITHUB_RELEASES}/git-for-windows/git/releases/latest"
-            installed = git_version(observed)
-            candidate = git_version(probe.http(source)["tag_name"])
-            if candidate > installed:
-                area.record("update", "Git for Windows", observed=observed, source=source,
-                            candidate=f"{candidate[0]}.{candidate[1]}.{candidate[2]}.windows.{candidate[3]}")
-            else:
-                area.record("current", "Git for Windows")
-        elif re.fullmatch(r"git version \d+\.\d+\.\d+", raw):
+        if re.fullmatch(r"git version \d+\.\d+\.\d+", raw):
             source = "https://www.kernel.org/pub/software/scm/git/"
             page = probe.http(source, "text/plain")
             versions = [triplet(version) for version in re.findall(r'href="git-(\d+\.\d+\.\d+)\.tar\.xz"', page)]
@@ -304,16 +293,17 @@ def check_graphify(area, probe):
                 if interpreter.is_file():
                     observed = probe.run([str(interpreter), "-B", "-c",
                                           "from importlib.metadata import version; print(version('graphifyy'))"])
+                else:
+                    area.record("optional missing", "Graphify", observed="not installed in either environment",
+                                declared=pin, source=source)
             except ProbeError as error:
                 area.incomplete("Graphify environment", source, error, declared=pin)
-        if observed is None:
-            area.record("optional missing", "Graphify", observed="not installed in either environment",
-                        declared=pin, source=source)
-        elif Version(observed) != Version(pin):
-            area.record("drift", "Graphify", observed=observed, declared=pin, source=source,
-                        detail=environment)
-        else:
-            area.record("current", "Graphify installed pin")
+        if observed is not None:
+            if Version(observed) != Version(pin):
+                area.record("drift", "Graphify", observed=observed, declared=pin, source=source,
+                            detail=environment)
+            else:
+                area.record("current", "Graphify installed pin")
         candidate = pip_index(probe, "graphifyy", Version)[0]
         if candidate > Version(pin):
             use_pin = observed is None or Version(observed) != Version(pin)

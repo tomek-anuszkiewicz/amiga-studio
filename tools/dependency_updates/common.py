@@ -123,20 +123,26 @@ class Probes:
     def http(self, url, accept="application/json", *, batch=None):
         if batch is None:
             return self._cached_http(url, accept)
-        return self._http(url, accept, batch)
+        return self._http(url, accept, batch=batch)
+
+    def http_redirect(self, url):
+        """Return the Location from a HEAD request without visiting its destination."""
+        return self._cached_http(url, "text/html", head_redirect=True)
 
     @staticmethod
-    def _http(url, accept, batch=None):
+    def _http(url, accept, head_redirect=False, *, batch=None):
         if batch is None:
             batch = HttpBatch()
         try:
             # Stop the entire fetch, including redirects and a body that keeps sending bytes.
-            response = batch.fetch(json.dumps([url, accept]).encode("utf-8"))
+            response = batch.fetch(json.dumps([url, accept, head_redirect]).encode("utf-8"))
             status, _, data = response.partition(b"\n")
             if status == b"ok":
                 return json.loads(data) if accept.endswith("json") else data.decode("utf-8")
             if status == b"oversize":
                 raise ProbeError("source response exceeded the size limit")
+            if status == b"no redirect":
+                raise ProbeError("source did not return a release redirect")
             if re.fullmatch(rb"HTTP [0-9]{3}", status):
                 raise ProbeError(f"source returned {status.decode('ascii')}")
             raise ValueError("unreadable HTTP response")
@@ -180,6 +186,7 @@ class Area:
     counts: Counter = field(default_factory=Counter)
     findings: list[Finding] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    summarize: Callable[[list[Finding], Callable[[str, str], str]], list[str]] | None = None
 
     def announce(self, message):
         if self.progress is not None:
@@ -261,6 +268,9 @@ class Report:
     def write_area(self, area):
         self.partial |= bool(area.counts["inconclusive"])
         self.has_findings |= bool(area.findings)
+        if area.summarize is not None:
+            self.write("\n".join(area.summarize(area.findings, self.style)))
+            return
         findings = defaultdict(set)
         for finding in area.findings:
             findings[replace(finding, context=None)].add(finding.context)
@@ -293,7 +303,7 @@ class Report:
                     description += f" ({report_text(finding.detail)})"
                 lines.append(f"    {description}")
         if not findings:
-            lines.append("  No findings.")
+            lines.append("  No updates found.")
         self.write("\n".join(lines))
 
     def finish(self):
@@ -302,5 +312,5 @@ class Report:
         elif self.has_findings:
             message = self.style("Report complete.", "32")
         else:
-            message = self.style("Report complete. No updates or installation differences found.", "32")
+            message = self.style("No updates found.", "32")
         self.write(f"\n{message}")

@@ -7,7 +7,7 @@ from functools import lru_cache
 from importlib import metadata
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 import re
 import shlex
 import sys
@@ -38,12 +38,6 @@ def check_python_runtime(area, probe):
     info = sys.version_info
     current = info[:3]
     version = sys.version.split()[0]
-    if sys.prefix != sys.base_prefix:
-        prefix = Path(sys.prefix)
-        name = prefix.parent.name if prefix.name in {".venv", "venv"} else prefix.name
-        area.notes.append(f"Selected Python environment: virtual environment {name}.")
-    else:
-        area.notes.append("Selected Python environment: base environment.")
     try:
         if info.releaselevel != "final":
             raise ProbeError("the selected interpreter is a prerelease")
@@ -239,7 +233,6 @@ def check_python_packages(area, probe, tracked):
             return error if isinstance(error, ProbeError) else ProbeError("invalid PyPI version response")
 
     names = sorted({row[0] for row in observations})
-    area.announce("  Checking Python package releases on PyPI...")
     with ThreadPoolExecutor(max_workers=6) as workers:
         releases = dict(zip(names, workers.map(lookup, names)))
     for name, context, installed, specs, declared in observations:
