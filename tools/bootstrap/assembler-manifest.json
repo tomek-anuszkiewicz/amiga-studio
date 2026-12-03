@@ -1,23 +1,26 @@
 {
-  "release": "v2.4.6",
+  "release": "v2.11.0",
   "platforms": {
     "x86_64-pc-windows-msvc": {
+      "archive_stem": "m68k-2.11.0-windows-x86_64",
       "archive_extension": ".zip",
       "executable_name": "m68k-asm.exe",
-      "archive_sha256": "73d21972965c2d0a74f5ec21653a0690ba9181bdad02657b1e47544ed3eaaa0f",
-      "executable_sha256": "c8af2cc573b6f4901f410b6aae4aa49fa7b76400d5bd7c58aad707bc08699495"
+      "archive_sha256": "1815bc8f394082c83e8489a92daf78469dfe0f89a5ed2f57ecfa8e48326abdbc",
+      "executable_sha256": "30ce9b1cee0eabb9cd6c74d5149d31407f309ea8eb6f1cba886c9720a874265d"
     },
     "x86_64-unknown-linux-gnu": {
+      "archive_stem": "m68k-2.11.0-linux-x86_64",
       "archive_extension": ".tar.gz",
       "executable_name": "m68k-asm",
-      "archive_sha256": "1862b311f4ed3c0cc20127ee7f3f436a1f478d120838bedd61ff2a113e81ef88",
-      "executable_sha256": "23f8a9806dbc37c44c70f0c456f8e098cb9f6af340f088edd889effc36cfea67"
+      "archive_sha256": "9691ecf930eb55c97c1484a57727dba14eae5b0d0604d0e65c1c88d624b6706c",
+      "executable_sha256": "669f0111acddb904eaca969b15a9d52b8ecafb96ec1471f7823913781059e73d"
     },
     "x86_64-apple-darwin": {
+      "archive_stem": "m68k-2.11.0-macos-x86_64",
       "archive_extension": ".tar.gz",
       "executable_name": "m68k-asm",
-      "archive_sha256": "77459f382334df91871e1c99c97c4fa603f85886ca1e059d2355fd6ce5663dec",
-      "executable_sha256": "ecf1459365266475bfa32661b667872b7cd86d9e60949802ad237d603feb2db9"
+      "archive_sha256": "95d5db6dc2fe585c57a24edbc49302c020bbee6c0803f6733f3de3fe44210cc2",
+      "executable_sha256": "540461971a3d81c4d84599cbdc45994c6d8626a76c0ad42d50ef6498fa04a12d"
     }
   }
 }

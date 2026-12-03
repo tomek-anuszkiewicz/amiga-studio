@@ -3,6 +3,7 @@
 from collections import Counter
 from contextlib import contextmanager, redirect_stdout
 import ctypes
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
 import json
@@ -1243,6 +1244,46 @@ exports.registry = {{
         self.assertEqual(area.counts, {"current": 1, "update": 1})
         self.assertIn("PowerShell (pwsh) 7.5.0 -> 7.6.0", rendered(area))
         self.assertNotIn("Windows PowerShell", rendered(area))
+
+    def test_assembler_checks_the_fixed_path_hash_before_reading_version(self):
+        manifest_path = "tools/bootstrap/assembler-manifest.json"
+        target = "x86_64-pc-windows-msvc"
+        pinned_binary = b"pinned executable"
+        self.write_json(manifest_path, {
+            "release": "v2.11.0",
+            "platforms": {target: {
+                "executable_name": "archive-tool.exe",
+                "executable_sha256": sha256(pinned_binary).hexdigest(),
+            }},
+        })
+        executable = self.root / "tools/m68k-asm" / target / "m68k-asm.exe"
+        executable.parent.mkdir(parents=True)
+        for binary, output, installation_status, observed, pin_observed in (
+            (pinned_binary, "m68k-asm 2.11.0", "current", None, "2.11.0"),
+            (b"different executable", None, "drift", "installed executable hash differs", "2.11.0 (project pin)"),
+            (pinned_binary, "m68k-asm 2.12.0", "drift", "2.12.0", "2.11.0 (project pin)"),
+            (pinned_binary, "m68k-asm 2.11.0-rc.1", "inconclusive", None, "2.11.0 (project pin)"),
+        ):
+            with (self.subTest(installation_status=installation_status, output=output),
+                  patch.object(sys, "platform", "win32"),
+                  patch.object(setup_tools.platform, "machine", return_value="AMD64"),
+                  patch.object(self.probe, "run", return_value=output) as run,
+                  patch.object(setup_tools, "github_release", return_value=((2, 13, 0), "fixture release"))):
+                executable.write_bytes(binary)
+                area = Area("Setup")
+                setup_tools.check_assembler(area, self.probe)
+                if output is None:
+                    run.assert_not_called()
+                else:
+                    run.assert_called_once_with([str(executable), "--version"])
+                self.assertEqual(area.counts, {installation_status: 1, "pin review": 1})
+                pin_finding = area.findings[-1]
+                self.assertEqual((pin_finding.observed, pin_finding.declared, pin_finding.candidate),
+                                 (pin_observed, "v2.11.0", "2.13.0"))
+                if installation_status != "current":
+                    installation_finding = area.findings[0]
+                    self.assertEqual((installation_finding.observed, installation_finding.declared),
+                                     (observed, "v2.11.0"))
 
     def test_windows_powershell_probe_reports_missing_pwsh_separately(self):
         legacy = self.root / "Windows PowerShell/powershell.exe"

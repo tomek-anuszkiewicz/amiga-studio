@@ -350,7 +350,17 @@ finalization; the launcher prints build/reuse time separately.
 
 The active CPU measurement catalog is [benchmarks/m68k](../../benchmarks/m68k/README.md).
 The command `./tools/bootstrap/bootstrap.ps1 -Assembler`
-installs the pinned assembler.
+installs the pinned x86-64 assembler at a fixed path for the host.
+
+| Host | Executable path |
+| --- | --- |
+| Windows | `tools/m68k-asm/x86_64-pc-windows-msvc/m68k-asm.exe` |
+| Linux | `tools/m68k-asm/x86_64-unknown-linux-gnu/m68k-asm` |
+| macOS | `tools/m68k-asm/x86_64-apple-darwin/m68k-asm` |
+
+The runner checks the installed executable's SHA-256 against the manifest
+before reading its version and records both values in the benchmark report.
+
 Install the monitor dependency with `python -m pip install -r tools/verify/requirements.txt`.
 The decoder inventory remains available for the separate coverage audit.
 

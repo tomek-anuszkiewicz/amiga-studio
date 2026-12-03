@@ -125,7 +125,6 @@ struct AssemblerManifest {
 
 #[derive(Deserialize)]
 struct AssemblerPlatform {
-    executable_name: String,
     executable_sha256: String,
 }
 
@@ -262,10 +261,10 @@ fn case_directory(root: &Path, case_id: &str) -> Result<PathBuf, String> {
 }
 
 fn assembler(root: &Path) -> Result<Assembler, String> {
-    let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => "x86_64-pc-windows-msvc",
-        ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
-        ("macos", "x86_64") => "x86_64-apple-darwin",
+    let (platform, executable) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => ("x86_64-pc-windows-msvc", "m68k-asm.exe"),
+        ("linux", "x86_64") => ("x86_64-unknown-linux-gnu", "m68k-asm"),
+        ("macos", "x86_64") => ("x86_64-apple-darwin", "m68k-asm"),
         (os, arch) => return Err(format!("no pinned assembler for {os}/{arch}")),
     };
     let manifest_path = root.join(ASSEMBLER_MANIFEST);
@@ -276,17 +275,19 @@ fn assembler(root: &Path) -> Result<Assembler, String> {
         .platforms
         .get(platform)
         .ok_or_else(|| format!("assembler manifest has no entry for {platform}"))?;
-    if manifest.release.is_empty()
-        || platform_manifest.executable_name.is_empty()
+    let expected_version = manifest
+        .release
+        .strip_prefix('v')
+        .ok_or("assembler manifest requires a stable release tag")?;
+    let mut version_parts = expected_version.split('.');
+    if version_parts.clone().count() != 3
+        || !version_parts
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
         || platform_manifest.executable_sha256.len() != 64
     {
         return Err(format!("invalid assembler manifest entry for {platform}"));
     }
-    let path = root
-        .join("tools/m68k-asm")
-        .join(&manifest.release)
-        .join(platform)
-        .join(&platform_manifest.executable_name);
+    let path = root.join("tools/m68k-asm").join(platform).join(executable);
     if !path.is_file() {
         return Err(format!(
             "assembler missing at {}; run ./tools/bootstrap/bootstrap.ps1 -Assembler",
@@ -300,9 +301,36 @@ fn assembler(root: &Path) -> Result<Assembler, String> {
             path.display()
         ));
     }
+    let output = Command::new(&path)
+        .arg("--version")
+        .output()
+        .map_err(|error| {
+            format!(
+                "could not read assembler version at {}: {error}",
+                path.display()
+            )
+        })?;
+    if !output.status.success() {
+        return Err(format!(
+            "assembler --version failed at {}: {}",
+            path.display(),
+            output.status
+        ));
+    }
+    let version = std::str::from_utf8(&output.stdout)
+        .map_err(|error| format!("invalid assembler version output: {error}"))?
+        .trim()
+        .strip_prefix("m68k-asm ")
+        .ok_or("assembler did not report its version")?;
+    if version != expected_version {
+        return Err(format!(
+            "assembler version mismatch at {}: expected {expected_version}, got {version}",
+            path.display()
+        ));
+    }
     Ok(Assembler {
         path,
-        release: manifest.release,
+        release: format!("v{version}"),
         sha256: actual_hash,
     })
 }

@@ -205,13 +205,13 @@ through `reference_fps × (1 + tolerance)`, including both endpoints.
 
 ## Rebuild the ADF
 
-Use the assembler provisioned by `tools/bootstrap/assembler-manifest.json`.
-From the repository root, build a temporary ADF and compare it with the
-checked-in image. These commands use the pinned Windows release.
+Run `./tools/bootstrap/bootstrap.ps1 -Assembler` from the repository root
+to provision the pinned assembler. On Windows, use the commands below to
+build a temporary ADF and compare it with the checked-in image.
 
 ```powershell
 $scene = 'tests/mixed_scene'
-$assembler = 'tools/m68k-asm/v2.4.6/x86_64-pc-windows-msvc/m68k-asm.exe'
+$assembler = 'tools/m68k-asm/x86_64-pc-windows-msvc/m68k-asm.exe'
 New-Item -ItemType Directory -Force .agent/tmp/mixed-scene | Out-Null
 python "$scene/build_adf.py" --assembler $assembler --output .agent/tmp/mixed-scene/mixed_scene.adf
 Get-FileHash "$scene/mixed_scene.adf", .agent/tmp/mixed-scene/mixed_scene.adf

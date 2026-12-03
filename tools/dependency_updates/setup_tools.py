@@ -333,26 +333,40 @@ def check_assembler(area, probe):
     try:
         manifest = probe.json(source)
         pin = manifest["release"]
+        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", pin):
+            raise ProbeError("the assembler manifest did not declare a stable release tag")
+        expected_version = pin.removeprefix("v")
         target = {"win32": "x86_64-pc-windows-msvc", "linux": "x86_64-unknown-linux-gnu",
                   "darwin": "x86_64-apple-darwin"}.get(sys.platform)
         if platform.machine().lower() not in {"amd64", "x86_64"} or target not in manifest["platforms"]:
             area.incomplete("m68k-asm installation", source, "no supported assembler for this host", declared=pin)
         else:
             platform_info = manifest["platforms"][target]
-            directory = probe.root / "tools/m68k-asm" / pin / target
-            executable = directory / platform_info["executable_name"]
+            executable_name = "m68k-asm.exe" if sys.platform == "win32" else "m68k-asm"
+            executable = probe.root / "tools/m68k-asm" / target / executable_name
             if not executable.is_file():
-                area.record("optional missing", "m68k-asm", observed="not present at the pinned path",
+                area.record("optional missing", "m68k-asm", observed="not present at the installation path",
                             declared=pin, source=source, detail="CPU performance tests")
             elif sha256(executable.read_bytes()).hexdigest() != platform_info["executable_sha256"].lower():
                 area.record("drift", "m68k-asm", observed="installed executable hash differs",
                             declared=pin, source=source)
             else:
-                installed = pin
-                area.record("current", "m68k-asm pinned installation")
+                try:
+                    output = probe.run([str(executable), "--version"])
+                    version = re.fullmatch(r"m68k-asm ([0-9]+\.[0-9]+\.[0-9]+)", output)
+                    if not version:
+                        raise ProbeError("the installed assembler did not report a stable version")
+                    if version[1] == expected_version:
+                        installed = version[1]
+                        area.record("current", "m68k-asm pinned installation")
+                    else:
+                        area.record("drift", "m68k-asm", observed=version[1], declared=pin, source=source,
+                                    detail=f"expected installed version {expected_version}")
+                except ProbeError as error:
+                    area.incomplete("m68k-asm installation", source, error, declared=pin)
         candidate, upstream = github_release(probe, "Attackwave/m68k")
         area.compare("m68k-asm", triplet(pin), candidate, upstream, declared=pin, category="pin review",
-                     observed_text=installed or f"{version_text(triplet(pin))} (project pin)")
+                     observed_text=installed or f"{expected_version} (project pin)")
     except DATA_ERRORS as error:
         area.incomplete("m68k-asm", source, error if isinstance(error, ProbeError) else "invalid assembler data",
                         observed=installed, declared=pin)
