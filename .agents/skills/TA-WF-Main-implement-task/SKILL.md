@@ -93,20 +93,22 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
 
 ## Run final implementation checks
 
-1. Assign these checks to `TA-implementer` in the task checkout. In each round,
-   run all three commands from the repository root and collect each result.
+1. In each round, run the full [Correct English](../TA-WF-Step-correct-english/SKILL.md)
+   operation in the task checkout. The main session uses the scan report even
+   when the scanner passes. Assess the findings, correct authorized text and
+   handle vocabulary additions and removal candidates under that procedure.
+   Then assign `TA-implementer` to run both checks below from the repository
+   root on the resulting files. Collect the outcome of each operation.
 
    ```powershell
    python tools/verify/verify.py check formatting
    python tools/verify/verify.py check clippy
-   python tools/verify/verify.py check english
    ```
 
-2. Stop when all three checks pass. After a failed round, fix findings within
-   the approved scope and rerun the checks. Apply the formatting precautions in
-   [Implement Change](../TA-WF-Step-implement-change/SKILL.md#implement-the-approved-scope)
-   and use the English scan report to correct task text or make justified
-   [vocabulary additions](../../references/workflow-contract.md#vocabulary-only-maintenance).
+2. Stop when the English operation is complete with no unresolved findings
+   and both checks pass. After a failed round, fix findings within the approved
+   scope and repeat the round. Apply the formatting precautions in
+   [Implement Change](../TA-WF-Step-implement-change/SKILL.md#implement-the-approved-scope).
    Stop after three rounds total, counting the first run, or earlier if there
    is no in-scope repair to check.
 3. If a repair affects required test or coverage evidence, have

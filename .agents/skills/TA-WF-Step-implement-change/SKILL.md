@@ -102,7 +102,8 @@ authored text or other verification configuration keep their normal requirements
    affected selection. Assess the assertions and any final report on those inputs.
    When assigned the
    [final implementation checks](../TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks),
-   run their rounds and return the results to the main session.
+   run formatting and Clippy in the selected round and return both results.
+   The main session coordinates the English operation in the same checkout.
    Other standalone gates, including `check web`, apply in standalone work
    and master repairs.
    In standalone work and master repairs, use the assigned focused checks.

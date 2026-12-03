@@ -77,7 +77,7 @@ flowchart TD
     Tests -->|Coverage selected| Assess["Implementer assesses the named coverage run and assertions"]
     Tests -->|Ordinary selections or no applicable tests| Outcomes{"Required outcomes complete?"}
     Assess --> Outcomes
-    Outcomes -->|Passed with no required gaps| FinalChecks["Implementer checks formatting, Clippy and English in up to three rounds"]
+    Outcomes -->|Passed with no required gaps| FinalChecks["Run Correct English, formatting and Clippy in up to three rounds"]
     FinalChecks --> Result["Return unstaged changes, applicable evidence and remaining findings"]
     Outcomes -->|Required outcome unavailable| Report
     Outcomes -->|Failing case or test protection gap| Limit{"In scope and fewer than two corrective passes used?"}
