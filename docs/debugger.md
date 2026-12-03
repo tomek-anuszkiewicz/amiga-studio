@@ -9,7 +9,7 @@ app or the standard browser app, press `F12` to open Studio.
 
 - In **CPU Registers** on the left, check **PC**, the program counter. It gives the address of the current instruction. **Current PC** in **Disassembly** takes you to that instruction.
 - In the **Memory Hex Editor** on the right, enter a hexadecimal **Address** and click outside the field. Read the bytes in the grid and the character view beside it.
-- Hover over a register, flag or memory address to see what it represents.
+- Hover over a register name or flag to see what it represents.
 
 While the machine runs, the inspectors show the last stopped values.
 **Pause** finishes the current video field and refreshes the inspectors.
@@ -30,13 +30,13 @@ and **Step Frame** still advance the video and the rest of the machine.
 
 ## Stop at a breakpoint
 
-1. In **Disassembly**, find an instruction your program will reach. If you know its address, enter it in **Goto** and choose **Jump**.
-2. Click the circle beside the instruction to set a breakpoint. Check that the address appears under **PC Breakpoints**.
+1. Under **PC Breakpoints**, open **Add New PC Breakpoint**. Enter the hexadecimal address of an instruction your program will reach in **PC ($)**. For a register condition, check **Attach Condition (Register)** and set the comparison. Choose **Add PC Breakpoint**.
+2. Check that the address appears under **PC Breakpoints** with its checkbox selected.
 3. Choose **Run**. When the enabled breakpoint matches, Studio pauses before that instruction. Check the highlighted instruction and its address in **PC**, then inspect registers or memory.
 
-To add a breakpoint with a register condition, open **Add New PC
-Breakpoint** under **PC Breakpoints**, enter the address, check **Attach
-Condition (Register)** and set the comparison. Choose **Add PC Breakpoint**.
+If the instruction is already visible in **Disassembly**, you can set a
+breakpoint by clicking the empty circle beside it. **Jump** changes the
+program counter and the next instruction the CPU will execute.
 Clear the checkbox next to a breakpoint to disable it, or use **×** to
 remove it. Memory watchpoints highlight configured address ranges.
 Stopping execution on a watchpoint is still pending.

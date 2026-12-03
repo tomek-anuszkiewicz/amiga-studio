@@ -1,7 +1,9 @@
 //! Offline guide panels shared by the views that offer Help.
 
-use egui::text::{LayoutJob, TextFormat};
-use egui::{Panel, ScrollArea, TextStyle, Ui};
+use std::ops::Range;
+
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{Panel, ScrollArea, TextStyle, TextWrapMode, Ui, WidgetText};
 
 const SIDE_WIDTH: f32 = 300.0;
 const SCROLL_ID: &str = "guide_scroll";
@@ -36,6 +38,7 @@ pub(super) enum Placement {
 #[derive(Debug)]
 struct OpenGuide {
     guide: Guide,
+    document: GuideDocument,
     placement: Option<Placement>,
     scroll: f32,
 }
@@ -58,8 +61,9 @@ impl Help {
             .on_hover_text("Read the guide for this view.")
             .clicked()
         {
-            self.open = self.open.is_none().then_some(OpenGuide {
+            self.open = self.open.is_none().then(|| OpenGuide {
                 guide,
+                document: GuideDocument::parse(guide.markdown()),
                 placement: None,
                 scroll: 0.0,
             });
@@ -109,7 +113,7 @@ impl Help {
                     scroll = scroll.vertical_scroll_offset(open.scroll);
                     open.placement = Some(placement);
                 }
-                let output = scroll.show(ui, |ui| render_markdown(ui, open.guide.markdown()));
+                let output = scroll.show(ui, |ui| open.document.show(ui));
                 open.scroll = output.state.clamped_offset().y;
                 close
             })
@@ -120,41 +124,96 @@ impl Help {
     }
 }
 
-fn render_markdown(ui: &mut Ui, markdown: &str) {
-    ui.set_max_width(ui.available_width().min(620.0));
-    let mut lines = markdown.lines().peekable();
-    while let Some(line) = lines.next().map(str::trim) {
-        if line.is_empty() {
-            ui.add_space(5.0);
-        } else if let Some(title) = line.strip_prefix("# ") {
-            ui.heading(title);
-        } else if let Some(title) = line.strip_prefix("## ") {
-            ui.strong(title);
-        } else {
-            let item = list_item(line);
-            let mut text = String::from(item.map_or(line, |(_, text)| text));
-            while let Some(next) = lines.peek().copied() {
-                let next_text = next.trim();
-                if next_text.is_empty()
-                    || next_text.starts_with('#')
-                    || list_item(next_text).is_some()
-                    || (item.is_some() && next == next_text)
-                {
-                    break;
-                }
-                text.push(' ');
-                text.push_str(next_text);
-                lines.next();
-            }
-            if let Some((marker, _)) = item {
-                ui.horizontal_top(|ui| {
-                    ui.label(marker);
-                    ui.add(egui::Label::new(inline_text(ui, &text)).wrap());
-                });
+#[derive(Debug)]
+enum Block {
+    Space,
+    Title(&'static str),
+    Heading(&'static str),
+    Paragraph(InlineText),
+    Item(&'static str, InlineText),
+}
+
+#[derive(Debug, Default)]
+struct GuideDocument {
+    blocks: Vec<Block>,
+    font_cache_probe: Option<WidgetText>,
+    formats: Option<[TextFormat; 3]>,
+}
+
+impl GuideDocument {
+    fn parse(markdown: &'static str) -> Self {
+        let mut blocks = Vec::new();
+        let mut lines = markdown.lines().peekable();
+        while let Some(line) = lines.next().map(str::trim) {
+            let block = if line.is_empty() {
+                Block::Space
+            } else if let Some(title) = line.strip_prefix("# ") {
+                Block::Title(title)
+            } else if let Some(title) = line.strip_prefix("## ") {
+                Block::Heading(title)
             } else {
-                ui.label(inline_text(ui, &text));
+                let item = list_item(line);
+                let mut text = String::from(item.map_or(line, |(_, text)| text));
+                while let Some(next) = lines.peek().copied() {
+                    let next_text = next.trim();
+                    if next_text.is_empty()
+                        || next_text.starts_with('#')
+                        || list_item(next_text).is_some()
+                        || (item.is_some() && next == next_text)
+                    {
+                        break;
+                    }
+                    text.push(' ');
+                    text.push_str(next_text);
+                    lines.next();
+                }
+                let text = InlineText::parse(&text);
+                match item {
+                    Some((marker, _)) => Block::Item(marker, text),
+                    None => Block::Paragraph(text),
+                }
+            };
+            blocks.push(block);
+        }
+        Self {
+            blocks,
+            ..Self::default()
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
+        ui.set_max_width(ui.available_width().min(620.0));
+        let paragraph_wrap = ui.wrap_mode();
+        let formats = inline_formats(ui);
+        // egui evicts this layout along with its other layouts when it replaces
+        // the font atlas. It also uses different layouts at different pixel scales.
+        let probe = ui.fonts_mut(|fonts| fonts.layout_job(LayoutJob::default()));
+        let reuse_layouts = self.formats.as_ref() == Some(&formats)
+            && matches!(&self.font_cache_probe, Some(WidgetText::Galley(previous))
+                if std::ptr::eq(previous.as_ref(), probe.as_ref()));
+
+        for block in &mut self.blocks {
+            match block {
+                Block::Space => ui.add_space(5.0),
+                Block::Title(title) => {
+                    ui.heading(*title);
+                }
+                Block::Heading(title) => {
+                    ui.strong(*title);
+                }
+                Block::Paragraph(text) => {
+                    text.show(ui, paragraph_wrap, &formats, reuse_layouts);
+                }
+                Block::Item(marker, text) => {
+                    ui.horizontal_top(|ui| {
+                        ui.label(*marker);
+                        text.show(ui, TextWrapMode::Wrap, &formats, reuse_layouts);
+                    });
+                }
             }
         }
+        self.formats = Some(formats);
+        self.font_cache_probe = Some(probe.into());
     }
 }
 
@@ -169,7 +228,7 @@ fn list_item(line: &str) -> Option<(&str, &str)> {
     Some((&line[..=number.len()], text))
 }
 
-fn inline_text(ui: &Ui, mut text: &str) -> LayoutJob {
+fn inline_formats(ui: &Ui) -> [TextFormat; 3] {
     let visuals = ui.visuals();
     let body = TextFormat::simple(TextStyle::Body.resolve(ui.style()), visuals.text_color());
     let strong = TextFormat::simple(body.font_id.clone(), visuals.strong_text_color());
@@ -178,27 +237,88 @@ fn inline_text(ui: &Ui, mut text: &str) -> LayoutJob {
         background: visuals.code_bg_color,
         ..body.clone()
     };
-    let mut job = LayoutJob::default();
-    while let Some(start) = text.find(['*', '`']) {
-        let (prefix, rest) = text.split_at(start);
-        job.append(prefix, 0.0, body.clone());
-        let marked = rest
-            .strip_prefix("**")
-            .and_then(|rest| rest.split_once("**"))
-            .map(|(value, rest)| (value, rest, &strong))
-            .or_else(|| {
-                rest.strip_prefix('`')
-                    .and_then(|rest| rest.split_once('`'))
-                    .map(|(value, rest)| (value, rest, &code))
-            });
-        if let Some((value, rest, format)) = marked {
-            job.append(value, 0.0, format.clone());
-            text = rest;
-        } else {
-            job.append(&rest[..1], 0.0, body.clone());
-            text = &rest[1..];
+    [body, strong, code]
+}
+
+#[derive(Clone, Copy, Debug)]
+enum InlineStyle {
+    Body,
+    Strong,
+    Code,
+}
+
+#[derive(Debug, Default)]
+struct InlineText {
+    text: String,
+    sections: Vec<(Range<usize>, InlineStyle)>,
+    layout: Option<WidgetText>,
+}
+
+impl InlineText {
+    fn parse(mut text: &str) -> Self {
+        let mut inline = Self::default();
+        while let Some(start) = text.find(['*', '`']) {
+            let (prefix, rest) = text.split_at(start);
+            inline.append(prefix, InlineStyle::Body);
+            let marked = rest
+                .strip_prefix("**")
+                .and_then(|rest| rest.split_once("**"))
+                .map(|(value, rest)| (value, rest, InlineStyle::Strong))
+                .or_else(|| {
+                    rest.strip_prefix('`')
+                        .and_then(|rest| rest.split_once('`'))
+                        .map(|(value, rest)| (value, rest, InlineStyle::Code))
+                });
+            if let Some((value, rest, style)) = marked {
+                inline.append(value, style);
+                text = rest;
+            } else {
+                inline.append(&rest[..1], InlineStyle::Body);
+                text = &rest[1..];
+            }
+        }
+        inline.append(text, InlineStyle::Body);
+        inline
+    }
+
+    fn append(&mut self, text: &str, style: InlineStyle) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        self.sections.push((start..self.text.len(), style));
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        wrap_mode: TextWrapMode,
+        formats: &[TextFormat; 3],
+        reuse_layouts: bool,
+    ) {
+        // Use the rounded width that egui stores in a completed text layout.
+        let wrap = TextWrapping::from_wrap_mode_and_width(wrap_mode, ui.available_width().round());
+        let halign = ui.layout().horizontal_placement();
+        let justify = ui.layout().horizontal_justify();
+        if !reuse_layouts
+            || !matches!(&self.layout, Some(WidgetText::Galley(galley))
+                if galley.job.wrap == wrap && galley.job.halign == halign && galley.job.justify == justify)
+        {
+            let mut job = LayoutJob {
+                wrap,
+                halign,
+                justify,
+                ..LayoutJob::default()
+            };
+            for (range, style) in &self.sections {
+                job.append(
+                    &self.text[range.clone()],
+                    0.0,
+                    formats[*style as usize].clone(),
+                );
+            }
+            self.layout = Some(ui.fonts_mut(|fonts| fonts.layout_job(job)).into());
+        }
+        if let Some(text) = &self.layout {
+            ui.label(text.clone());
         }
     }
-    job.append(text, 0.0, body);
-    job
 }

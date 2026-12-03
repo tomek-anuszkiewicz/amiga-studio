@@ -602,6 +602,70 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
 }
 
 #[test]
+fn open_game_help_uses_the_selected_theme_and_interface_zoom() {
+    const TITLE: &str = "Game View player guide";
+    const PASSAGE: &str = "On desktop, Escape goes to the Amiga";
+    let mut app = common::app_with_program(&[0x60, 0xfe]);
+    app.set_view_mode(ViewMode::ScreenOnly);
+    app.game_appearance.theme_selected = true;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut h);
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+
+    let passage_style = |h: &Harness<'_, EmulatorApp>| {
+        common::help::assert_start(h, TITLE, PASSAGE);
+        h.output()
+            .shapes
+            .iter()
+            .find_map(|clipped| {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    return None;
+                };
+                if !text.galley.text().starts_with(PASSAGE) {
+                    return None;
+                }
+                let sections = &text.galley.job.sections;
+                let code = sections
+                    .iter()
+                    .find(|section| section.format.font_id.family == egui::FontFamily::Monospace)
+                    .expect("the Escape key is an inline code span");
+                Some((
+                    sections[0].format.color,
+                    code.format.background,
+                    text.galley.pixels_per_point,
+                ))
+            })
+            .expect("the opening instructions are painted in Help")
+    };
+    let choose = |h: &mut Harness<'_, EmulatorApp>, combo, option| {
+        h.query_all(by().role(egui::accesskit::Role::ComboBox))
+            .nth(combo)
+            .unwrap()
+            .click_accesskit();
+        common::settle_harness(h);
+        h.get_by_label(option).click_accesskit();
+        common::settle_harness(h);
+    };
+
+    let (dark_text, dark_code, scale) = passage_style(&h);
+    choose(&mut h, 0, "Light");
+    let (light_text, light_code, light_scale) = passage_style(&h);
+    let style = h.ctx.global_style();
+    assert_eq!(light_text, style.visuals.text_color());
+    assert_eq!(light_code, style.visuals.code_bg_color);
+    assert_ne!(dark_text, light_text);
+    assert_ne!(dark_code, light_code);
+    assert_eq!(light_scale, scale);
+
+    choose(&mut h, 1, "125%");
+    assert_eq!(h.ctx.zoom_factor(), 1.25);
+    assert_eq!(passage_style(&h), (light_text, light_code, scale * 1.25));
+}
+
+#[test]
 fn game_shortcuts_cannot_start_debugger_work() {
     let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
