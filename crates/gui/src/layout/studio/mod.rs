@@ -38,7 +38,7 @@ impl EmulatorApp {
 
         self.inspection.get_or_insert_with(Box::default);
         self.help.retain_for(Some(Guide::Studio));
-        toolbar::render_toolbar(self, ui);
+        let finish_register_edit = toolbar::render_toolbar(self, ui);
         let placement = if ui.available_width() >= SIDE_HELP_MIN_WINDOW_WIDTH {
             Placement::Side
         } else {
@@ -48,7 +48,13 @@ impl EmulatorApp {
         if first_pass {
             self.handle_keyboard_input(&ctx);
         }
-        let capture_requested = self.present_studio(ui) && self.host.studio_active(self.view_mode);
+        let capture_requested = self.present_studio(ui);
+        if finish_register_edit {
+            // The Game View click commits the register edit before the owner leaves Studio.
+            self.host.flush();
+            self.set_view_mode(crate::ViewMode::ScreenOnly);
+        }
+        let capture_requested = capture_requested && self.host.studio_active(self.view_mode);
         self.poll_window_actions(&ctx, first_pass);
         #[cfg(not(target_arch = "wasm32"))]
         dialogs::render_native_dialogs(self, &ctx);

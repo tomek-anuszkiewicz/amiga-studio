@@ -2061,6 +2061,155 @@ fn library_quick_load_restores_the_designated_save_and_resumes_play() {
     assert_eq!(common::read_cpu(h.state_mut()).d_long(7), SAVED_D7);
 }
 
+#[test]
+fn library_quicksave_restores_register_edit_committed_by_game_view_click() {
+    quicksave_restores_studio_edits(true, gui::EditRegister::D(7), |cpu| cpu.d_long(7));
+}
+
+#[test]
+fn manual_quicksave_restores_register_edit_committed_by_game_view_click() {
+    quicksave_restores_studio_edits(false, gui::EditRegister::A(6), |cpu| cpu.a_long(6));
+}
+
+fn quicksave_restores_studio_edits(
+    library: bool,
+    register: gui::EditRegister,
+    read_register: impl Fn(&cpu::CpuState) -> u32,
+) {
+    use egui_kittest::kittest::Queryable;
+
+    const INITIAL_REGISTER: u32 = 0x1234_5678;
+    const SAVED_REGISTER: u32 = 0x89ab_cdef;
+    const LATER_REGISTER: u32 = 0x7654_3210;
+    const RAM: u32 = 0xc00000;
+    const SAVED_BYTE: u8 = 0xbe;
+    const LATER_BYTE: u8 = 0x42;
+    let root = tempfile::tempdir().unwrap();
+    // BRA.S to itself leaves the edited register and RAM alone when Quick load resumes.
+    std::fs::write(root.path().join("kick.rom"), rom()).unwrap();
+    let game = library.then(|| game_without_disk(root.path(), "Register persistence"));
+    let mut app = game_app(root.path());
+    if let Some(game) = &game {
+        app.start_library_game(game.clone(), None, false);
+    } else {
+        app.start_manual();
+    }
+    let mut h = session_harness(app);
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    let tap_f12 = |h: &mut egui_kittest::Harness<'_, EmulatorApp>| {
+        let generation = h.state().host.status.generation;
+        for pressed in [true, false] {
+            assert!(gui::keyboard_input::receive_key(
+                &h.ctx,
+                common::keyboard::key("F12", pressed),
+                Some(generation)
+            ));
+        }
+        common::settle_harness(h);
+    };
+    tap_f12(&mut h);
+    assert_eq!(h.state().host.status.view, ViewMode::Developer);
+
+    common::edit_fixture(
+        h.state_mut(),
+        HostCommand::WriteMemory {
+            address: RAM,
+            bytes: vec![SAVED_BYTE],
+            restart_instruction: false,
+        },
+    );
+    assert_eq!(common::read_memory(h.state_mut(), RAM, 1), [SAVED_BYTE]);
+
+    common::edit_fixture(
+        h.state_mut(),
+        HostCommand::SetRegister {
+            register,
+            value: INITIAL_REGISTER,
+        },
+    );
+    common::settle_harness(&mut h);
+    h.get_by_label_contains("12345678").click();
+    common::settle_harness(&mut h);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("89ABCDEF".into()));
+    common::settle_harness(&mut h);
+    assert_eq!(
+        h.state().active_reg_edit,
+        Some((register, "89ABCDEF".into()))
+    );
+    assert_eq!(
+        read_register(&common::read_cpu(h.state_mut())),
+        INITIAL_REGISTER
+    );
+
+    h.get_by_label_contains("Game View").click();
+    common::settle_harness(&mut h);
+    assert_eq!(h.state().host.status.view, ViewMode::ScreenOnly);
+    assert!(!h.state().host.status.running);
+    assert_eq!(
+        read_register(&common::read_cpu(h.state_mut())),
+        SAVED_REGISTER,
+        "The click must apply the draft before switching away from Studio"
+    );
+    assert!(h.state().active_reg_edit.is_none());
+
+    h.get_by_label("Quick save").click_accesskit();
+    common::wait_harness(&mut h, |app| {
+        !app.player.busy
+            && (app.host.status.has_quicksave
+                || app.player.saves.iter().any(|entry| entry.quicksave))
+    });
+    if let Some(game) = &game {
+        let catalog = gui::game_library::saves(game).unwrap();
+        let quicksave = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.quicksave)
+            .unwrap();
+        let save =
+            save_state::SaveState::from_json(&std::fs::read_to_string(&quicksave.path).unwrap())
+                .unwrap();
+        assert_eq!(read_register(save.cpu()), SAVED_REGISTER);
+    }
+
+    common::edit_fixture(
+        h.state_mut(),
+        HostCommand::SetRegister {
+            register,
+            value: LATER_REGISTER,
+        },
+    );
+    common::edit_fixture(
+        h.state_mut(),
+        HostCommand::WriteMemory {
+            address: RAM,
+            bytes: vec![LATER_BYTE],
+            restart_instruction: false,
+        },
+    );
+    assert_eq!(
+        read_register(&common::read_cpu(h.state_mut())),
+        LATER_REGISTER
+    );
+    assert_eq!(common::read_memory(h.state_mut(), RAM, 1), [LATER_BYTE]);
+
+    let generation = h.state().host.status.generation;
+    h.get_by_label("Quick load").click_accesskit();
+    common::wait_harness(&mut h, |app| {
+        app.host.status.generation > generation && app.host.status.running
+    });
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    assert_eq!(
+        read_register(&common::read_cpu(h.state_mut())),
+        SAVED_REGISTER
+    );
+    assert_eq!(common::read_memory(h.state_mut(), RAM, 1), [SAVED_BYTE]);
+    assert!(h.state().file_error.is_none());
+}
+
 fn screenshot_directory(game: &LibraryGame) -> PathBuf {
     game.directory.join("Screenshots")
 }

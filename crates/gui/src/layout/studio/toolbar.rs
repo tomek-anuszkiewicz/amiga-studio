@@ -9,7 +9,7 @@ use crate::{AppTheme, ScreenScale};
 
 const ZOOM_SELECTION_TOLERANCE: f32 = 0.01;
 
-pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
+pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) -> bool {
     let ctx = ui.ctx().clone();
     let theme = (
         app.studio_appearance.theme,
@@ -24,6 +24,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
         }
     }
 
+    let mut finish_register_edit = false;
     egui::Panel::top("studio_toolbar")
         .frame(egui::Frame::menu(ui.style()))
         .show(ui, |ui| {
@@ -39,7 +40,14 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                         KeyCommand::ToggleView,
                         "Pause this machine, release held gameplay controls and open Game view.",
                     ).clicked() {
-                        app.set_view_mode(ViewMode::ScreenOnly);
+                        if !app.host.status.running
+                            && app.host.can_edit()
+                            && app.active_reg_edit.is_some()
+                        {
+                            finish_register_edit = true;
+                        } else {
+                            app.set_view_mode(ViewMode::ScreenOnly);
+                        }
                     }
                 }
 
@@ -80,6 +88,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
     {
         ui.set_style(ctx.global_style());
     }
+    finish_register_edit
 }
 
 fn render_snapshot_files(app: &mut EmulatorApp, ui: &mut egui::Ui) {
