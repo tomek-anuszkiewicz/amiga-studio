@@ -10,7 +10,8 @@ In Implement Task, format Rust edits, inspect the diff and return the change
 to the main session for the designated runner. Assess the named coverage run
 against the approved behavior, changed callers and assertions. Distinguish test
 and export outcomes, and assess the final run after the runner repeats affected
-tests. Use reported failures that establish the original defect. Standalone
+tests. Use reported failures that establish the original defect. When assigned
+the final Implement Task checks, run formatting and Clippy. Other standalone
 build and quality gates, including check web, belong to standalone work and
 master repairs. Master repairs use ordinary tests and commit --no-coverage
 when a full profile is due.
