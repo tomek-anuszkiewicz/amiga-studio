@@ -1,6 +1,7 @@
 //! Shared runner for M68000 CPU performance tests.
 
 mod platform_bus;
+mod workload_source;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -26,7 +27,6 @@ const CASE_ROOT: &str = "benchmarks/m68k";
 const CONFIG_PATH: &str = "benchmarks/m68k/config.json";
 const ASSEMBLER_MANIFEST: &str = "tools/bootstrap/assembler-manifest.json";
 const FAST_RAM_BASE: u32 = 0x200000;
-const COUNT_PLACEHOLDER: &str = "{{instruction_count}}";
 const END_MARKER: &[u8] = b"M68K_END_MARKER!";
 const RANDOM_WORD_SEED: u32 = 0x1234_5678;
 
@@ -479,11 +479,8 @@ fn prepare(
     let case_dir = case_directory(root, case_id)?;
     let source = case_dir.join("program.s");
     let source_text = fs::read_to_string(&source).map_err(|error| error.to_string())?;
-    if source_text.matches(COUNT_PLACEHOLDER).count() != 1 {
-        return Err("assembly source must contain one instruction_count marker".to_owned());
-    }
     let repetitions = benchmark.instruction_count / case.instructions_per_loop;
-    let mut assembly_source = source_text.replace(COUNT_PLACEHOLDER, &repetitions.to_string());
+    let mut assembly_source = workload_source::render(&source_text, repetitions)?;
     let mut labels = HashSet::new();
     let mut regions = Vec::with_capacity(case.memory_regions.len());
     for region in &case.memory_regions {
