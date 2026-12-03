@@ -203,7 +203,6 @@ dev
 devnull
 df
 diff
-diffing
 difflib
 diffs
 dirs
@@ -379,7 +378,6 @@ jsons
 kbd
 kclk
 kdat
-keybindings
 keycode
 khtml
 lastexitcode
@@ -397,7 +395,6 @@ localappdata
 lookahead
 lookup
 lookups
-lor
 lossy
 lowercased
 lowpass
@@ -545,7 +542,6 @@ px
 pythonioencoding
 pythonunbuffered
 qa
-qt
 quantizes
 queryable
 quicksave
@@ -646,7 +642,6 @@ sprpt
 sqr
 sqrt
 stat
-stateful
 stdio
 stnd
 strequ
@@ -763,7 +758,6 @@ vhposr
 vhposw
 viewport
 viewports
-virtualize
 vis
 vline
 vol
@@ -812,7 +806,6 @@ yoe
 yr
 yyyy
 zflg
-unrouted
 frontmost
 dft
 rms

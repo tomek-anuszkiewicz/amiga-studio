@@ -92,11 +92,9 @@ eprintln
 eq
 etree
 expanduser
-extrasaction
 fdopen
 ffi
 figcaption
-fieldnames
 filechooser
 filename
 filenames
@@ -375,9 +373,7 @@ windll
 winfunctype
 winreg
 woff
-writeheader
 writeln
-writerows
 xlink
 xml
 xmlns
@@ -473,7 +469,6 @@ exclamationmark
 epaint
 recv
 inbox
-virtualized
 fileobj
 fromisoformat
 fsdecode

@@ -77,6 +77,9 @@
     "english_words/names.txt"
   ],
   "file_words": {
+    "crates/gui/src/layout/help.rs": ["halign"],
+    "crates/gui/src/layout/studio/mod.rs": ["rangef"],
+    "crates/gui/src/layout/studio/workspace/mod.rs": ["rangef"],
     ".cargo/config.toml": ["wl"],
     ".gitattributes": ["eol"],
     "README.md": ["pwd"],
@@ -87,7 +90,6 @@
       "powrprof", "propsys", "rpcrt", "secur", "seh", "setupapi", "shlwapi",
       "ucrtbase", "uiautomationcore", "userenv", "uxtheme", "winmm", "ws", "xinput"
     ],
-    "crates/floppy/tests/test_extended_adf.rs": ["multirevolution"],
     "crates/gui/host_bridge.js": ["readwrite"],
     "crates/gui/src/file_actions/browser_files.js": ["readwrite"],
     "crates/gui/tests/browser_player_workflow.py": ["aaaa", "bb", "cdp", "dragover", "hhi", "hhih", "hhii", "readwrite", "xaa"],
@@ -163,7 +165,7 @@
     "tools/telemetry/tests/test_preservation.py": ["xff"],
     "tools/telemetry/receiver/receiver.py": ["fstat", "nofollow", "nonblock", "nonregular", "xb"],
     "tools/telemetry/control.py": ["getresponse"],
-    "tools/telemetry/compose_service.py": ["aq", "cls", "exclusiveaddruse", "fdcwd", "getgid", "getuid", "isabs", "noreplace", "ntpath", "posixpath", "renameat", "renamex", "setsockopt", "xb"],
+    "tools/telemetry/compose_service.py": ["aq", "exclusiveaddruse", "fdcwd", "getgid", "getuid", "noreplace", "renameat", "renamex", "setsockopt", "xb"],
     "tools/telemetry/README.md": ["uncredentialed"],
     "tools/verify/tests/test_parallel_runner.py": ["addaudithook", "runpy", "uncatchable", "winerror"],
     "tools/verify/tests/test_english.py": ["bearertokenauth"],
@@ -343,8 +345,6 @@
     "tools/telemetry/tests/test_records.py": [],
     "tools/telemetry/environment.py": ["containerenv", "dockerenv", "lld", "shrinkwrap", "vv"],
     "tools/telemetry/collector/collector.yaml": ["bearertokenauth"],
-    "tools/telemetry/record_sources.py": ["za"],
-    "tools/telemetry/registry.py": ["za", "isreserved", "ntpath"],
     ".agents/references/result.schema.json": [],
     "tools/workflow/skill-matrix.json": [],
     "docs/workflow-skill-matrix.md": [],
