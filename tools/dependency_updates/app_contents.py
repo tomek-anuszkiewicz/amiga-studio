@@ -25,7 +25,6 @@ BOOK_REQUIREMENTS = f"{BOOK}/requirements.txt"
 PDF_REQUIREMENTS = f"{PDF}/requirements.txt"
 CONVERSION_REQUIREMENTS = f"{CONVERSION}/requirements.txt"
 KATEX_MANIFEST = f"/app/{BOOK}/node_modules/katex/package.json"
-EXCLUDED = (".env*", "auth.json", "__pycache__", "*.pyc", "*.pyo", ".git")
 VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,127}")
 NPM_PIN = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
@@ -39,6 +38,7 @@ class Build:
     requirement_files: tuple[str, ...]
     scripts: tuple[str, ...]
     trees: tuple[tuple[str, str, bool], ...]
+    excluded_names: tuple[str, ...]
     container_root: str
     checkout_prefix: str
     copy_lines: tuple[str, ...]
@@ -51,6 +51,8 @@ class Build:
         return self.checkout_prefix + destination.removeprefix(f"{self.container_root}/")
 
 
+# A Docker ignore exception for a directory applies to its descendants. The
+# COPY patterns and any later ignore rules set the remaining restrictions.
 BUILDS = {
     "book-review": Build(
         name="Book Review",
@@ -60,7 +62,8 @@ BUILDS = {
         requirement_files=(BOOK_REQUIREMENTS, PDF_REQUIREMENTS, CONVERSION_REQUIREMENTS),
         scripts=(f"{BOOK}/book_review.py", f"{BOOK}/container-entrypoint.py"),
         trees=((f"{BOOK}/review", "*", True), (f"{BOOK}/prompts", "*", True),
-               (CONVERSION, "*.py", False), (f"{PDF}/common", "*.py", False)),
+               (CONVERSION, "*.py", False), (f"{PDF}/common", "*", True)),
+        excluded_names=("__pycache__", ".env*", "auth.json"),
         container_root="/app",
         checkout_prefix="",
         copy_lines=(
@@ -110,7 +113,8 @@ BUILDS = {
         install_roots=(f"{RAG}/requirements.txt",),
         requirement_files=(f"{RAG}/requirements.txt",),
         scripts=(),
-        trees=((f"{RAG}/rag_qdrant", "*.py", True),),
+        trees=((f"{RAG}/rag_qdrant", "*", True),),
+        excluded_names=(),
         container_root="/opt/rag",
         checkout_prefix=f"{RAG}/",
         copy_lines=("WORKDIR /opt/rag", "COPY rag-qdrant/requirements.txt .",
@@ -143,7 +147,7 @@ import sysconfig
 query = json.load(sys.stdin)
 
 def excluded(name):
-    return any(fnmatchcase(name, pattern) for pattern in query["exclude"])
+    return any(fnmatchcase(name, pattern) for pattern in query["excluded_names"])
 
 def regular(path):
     if any(parent.is_symlink() for parent in path.parents):
@@ -251,15 +255,15 @@ def ignore_rules(source):
     return [line.strip() for line in source.splitlines() if line.strip() and not line.startswith("#")]
 
 
-def excluded(name):
-    return any(fnmatchcase(name, pattern) for pattern in EXCLUDED)
+def excluded(name, patterns):
+    return any(fnmatchcase(name, pattern) for pattern in patterns)
 
 
-def copied_path(path, folder, pattern, recursive):
+def copied_path(path, folder, pattern, recursive, excluded_names):
     relative = path.removeprefix(folder + "/")
     parts = PurePosixPath(relative).parts
     return (relative != path and parts and (recursive or len(parts) == 1) and fnmatchcase(parts[-1], pattern)
-            and not any(excluded(part) for part in parts))
+            and not any(excluded(part, excluded_names) for part in parts))
 
 
 def checkout_tree_files(build, root):
@@ -282,11 +286,11 @@ def checkout_tree_files(build, root):
             if visited > 1024:
                 raise ProbeError("the checkout exceeds the copied directory limit")
             location = Path(location)
-            dirs[:] = [name for name in dirs if recursive and not excluded(name)]
+            dirs[:] = [name for name in dirs if recursive and not excluded(name, build.excluded_names)]
             if any(path.resolve() != path for path in (location / name for name in dirs)):
                 raise ProbeError("a copied build directory uses an unsupported filesystem link")
             for name in names:
-                if fnmatchcase(name, include) and not excluded(name):
+                if fnmatchcase(name, include) and not excluded(name, build.excluded_names):
                     path = location / name
                     if not stat.S_ISREG(path.lstat().st_mode):
                         raise ProbeError("a copied build input is not a regular file")
@@ -385,7 +389,7 @@ def compare_sources(area, build, expected, actual):
         checkout_path = build.checkout_path(path)
         is_copy = (path == build.destination(checkout_path) and
                    (checkout_path in build.scripts + build.requirement_files or
-                    any(copied_path(checkout_path, *tree) for tree in build.trees)))
+                    any(copied_path(checkout_path, *tree, build.excluded_names) for tree in build.trees)))
         if (not is_copy or ".." in PurePosixPath(path).parts
                 or (path in expected and not re.fullmatch(r"[a-f0-9]{64}", digest or ""))
                 or (path not in expected and digest is not None)):
@@ -457,7 +461,7 @@ def check_application_contents(area, probe, container, service, root, tracked):
     build = BUILDS[service]
     if not isinstance(container, str) or not re.fullmatch(r"[a-f0-9]{12,64}", container):
         raise ProbeError("Docker returned an invalid container identifier")
-    query = {"exclude": EXCLUDED, "files": None, "python": None, "katex": None}
+    query = {"excluded_names": build.excluded_names, "files": None, "python": None, "katex": None}
     comparisons = {}
 
     def attempt(item, operation):

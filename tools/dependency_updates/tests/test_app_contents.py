@@ -159,6 +159,60 @@ class ApplicationContentsTests(unittest.TestCase):
                 self.assertEqual(rebuilt.findings, [])
                 self.assertEqual(rebuilt.counts, {"current": current_count})
 
+    def test_complete_directory_copies_report_data_and_bytecode_drift(self):
+        cases = (
+            ("book-review", self.use_book_review, "/app/", {
+                f"{BOOK_PATH}/review/assets/compiled.pyc": b"review bytecode",
+                f"{BOOK_PATH}/prompts/compiled.pyo": b"prompt bytecode",
+                f"{PDF_PATH}/common/data/nested/schema.json": b"PDF schema",
+            }, 5),
+            ("rag", self.use_rag, "/opt/rag/", {
+                f"{RAG_PATH}/rag_qdrant/plugins/data/provider.json": b"RAG provider data",
+                f"{RAG_PATH}/rag_qdrant/__pycache__/service.pyc": b"RAG bytecode",
+            }, 3),
+        )
+        for service, fixture, container_root, copied, current_count in cases:
+            with self.subTest(service=service):
+                deployed = fixture()
+                for path, content in copied.items():
+                    self.write(path, content, tracked=False)
+                destinations = {f"{container_root}{path.removeprefix(RAG_PATH + '/')}": content
+                                for path, content in copied.items()}
+
+                stale, query = self.check(service, deployed)
+                self.assertTrue(destinations.keys() <= set(query["files"]["expected"]))
+                self.assertEqual({(finding.status, finding.detail) for finding in stale.findings},
+                                 {("drift", f"missing in the container: {path}") for path in copied})
+
+                deployed["files"].update({path: digest(content) for path, content in destinations.items()})
+                current, _ = self.check(service, deployed)
+                self.assertEqual(current.findings, [])
+                self.assertEqual(current.counts, {"current": current_count})
+
+                for path in copied:
+                    (self.root / path).unlink()
+                deployed["files"].update(dict.fromkeys(destinations))
+                stale, _ = self.check(service, deployed)
+                self.assertEqual({(finding.status, finding.detail) for finding in stale.findings},
+                                 {("drift", f"only in the container: {path}") for path in copied})
+
+    def test_book_layout_honors_ignored_paths_and_conversion_pattern(self):
+        deployed = self.use_book_review()
+        for path in (
+            f"{BOOK_PATH}/prompts/.env.development",
+            f"{BOOK_PATH}/prompts/nested/auth.json/ignored.md",
+            f"{PDF_PATH}/common/nested/__pycache__/ignored.pyc",
+            f"{PDF_PATH}/common/nested/.env-private/ignored.json",
+            f"{CONVERSION_PATH}/nested/ignored.py",
+            f"{CONVERSION_PATH}/data.json",
+        ):
+            self.write(path, b"ignored fixture", tracked=False)
+
+        area, query = self.check("book-review", deployed)
+        self.assertEqual(query["files"]["expected"], sorted(deployed["files"]))
+        self.assertEqual(area.findings, [])
+        self.assertEqual(area.counts, {"current": 5})
+
     def test_rag_accepts_satisfying_versions_and_reports_wrong_or_missing_ones(self):
         response = self.use_rag()
         area, query = self.check("rag", response)
@@ -236,21 +290,31 @@ class ApplicationContentsTests(unittest.TestCase):
         self.assertFalse(probe.calls)
 
     def test_isolated_inventory_probes_read_known_files_and_ignore_runtime_inputs(self):
+        _, book_query = self.check("book-review", self.use_book_review())
+        _, rag_query = self.check("rag", self.use_rag())
         expected = self.root / "review/known.html"
         desired = self.write("review/known.html", b"<body>Known text</body>\r\n")
         self.write("review/gone.html", b"old container file")
         self.write("review/auth.json", b"credential outside the inventory")
         self.write("review/.env.development", b"environment outside the inventory")
         self.write("review/__pycache__/review.pyc", b"bytecode outside the inventory")
-        query = {"exclude": [".env*", "auth.json", "__pycache__", "*.pyc"],
-                 "files": {"literals": [], "expected": [expected.as_posix()],
-                           "trees": [[expected.parent.as_posix(), "*", True]]},
-                 "python": None, "katex": None}
-        completed = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", CONTAINER_PROBE],
-            input=json.dumps(query), capture_output=True, encoding="utf-8", check=True, timeout=8,
-        )
-        self.assertEqual(json.loads(completed.stdout), {"files": {
-            expected.as_posix(): digest(desired), (expected.parent / "gone.html").as_posix(): None,
-        }})
-        self.assertEqual(completed.stderr, "")
+        compiled = self.write("review/assets/review.pyc", b"copied bytecode")
+        review_root = expected.parent.as_posix()
+        files = {f"{review_root}/known.html": digest(desired), f"{review_root}/gone.html": None,
+                 f"{review_root}/assets/review.pyc": digest(compiled)}
+        for service, layout, extra_files in (
+            ("book-review", book_query, {}),
+            ("rag", rag_query, {f"{review_root}/auth.json": None, f"{review_root}/.env.development": None,
+                                f"{review_root}/__pycache__/review.pyc": None}),
+        ):
+            with self.subTest(service=service):
+                _, include, recursive = layout["files"]["trees"][0]
+                query = {"excluded_names": layout["excluded_names"], "python": None, "katex": None,
+                         "files": {"literals": [], "expected": [expected.as_posix(), f"{review_root}/assets/review.pyc"],
+                                   "trees": [[review_root, include, recursive]]}}
+                completed = subprocess.run(
+                    [sys.executable, "-I", "-S", "-B", "-c", CONTAINER_PROBE],
+                    input=json.dumps(query), capture_output=True, encoding="utf-8", check=True, timeout=8,
+                )
+                self.assertEqual(json.loads(completed.stdout), {"files": files | extra_files})
+                self.assertEqual(completed.stderr, "")
