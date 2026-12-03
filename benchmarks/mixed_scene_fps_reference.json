@@ -73,7 +73,7 @@
       }
     },
     "FPS-02": {
-      "reference_fps": 88.56611460346141,
+      "reference_fps": 93.00703365520165,
       "tolerance": 0.05,
       "compatibility": {
         "workload": {
@@ -97,8 +97,8 @@
         },
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (5f4effd57 2026-11-13)\nbinary: rustc\ncommit-hash: 5f4effd579500175af844241eb179e756190f1e7\ncommit-date: 2026-11-13\nhost: x86_64-pc-windows-msvc\nrelease: 1.102.0-nightly\nLLVM version: 23.1.5",
-          "cargo": "cargo 1.102.0-nightly (ede6cefea 2026-11-11)",
+          "compiler": "rustc 1.102.0-nightly (75a3786af 2026-11-30)\nbinary: rustc\ncommit-hash: 75a3786afbc93bbddf2c0259033b63957b45ace1\ncommit-date: 2026-11-30\nhost: x86_64-pc-windows-msvc\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
           "release_overrides": {},
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
@@ -112,7 +112,7 @@
         "browser": {
           "engine": "Chromium",
           "version": "158.0.8127.37",
-          "playwright": "1.63.0",
+          "playwright": "1.65.3",
           "headless": true,
           "window_size": [
             1600,
@@ -123,29 +123,29 @@
       },
       "calibration": {
         "source": {
-          "revision": "addfe0efe13d4ba4529c49e7736f1f35ca826de9",
-          "worktree_sha256": "3051ed928985bef32fff385f235cf3786266fbf314dc361dda81436c37e8e0fd",
+          "revision": "9e2047499297d5c7637e8fe6de1e94c1dd73a858",
+          "worktree_sha256": "007b311a9d2b8cdac4df9da1f6cb7101602e436dce8a25b546f1ad840a935fde",
           "dirty": true
         },
-        "report_sha256": "d7c008db1abf149ca5f3c869d05b1a35d83dd8b413b3e4fd34de0b6b57ad95ea",
+        "report_sha256": "82911f2457f4ea6e5043d50e33d15418a62e5c0d5c7ba3a5173809d4f8fd49f6",
         "samples": [
           {
             "count": 120,
-            "seconds": 1.3593050000071525,
-            "fps": 88.28040800215446
+            "seconds": 1.2902250000238418,
+            "fps": 93.00703365520165
           },
           {
             "count": 120,
-            "seconds": 1.329814999997616,
-            "fps": 90.23811582830328
+            "seconds": 1.295185000061989,
+            "fps": 92.65085682296866
           },
           {
             "count": 120,
-            "seconds": 1.3549200000166888,
-            "fps": 88.56611460346141
+            "seconds": 1.2867050000429154,
+            "fps": 93.2614701862491
           }
         ],
-        "artifact_sha256": "e3b86005ce810ff58b799ca54f68362250736e87527ea6a6a1c115090a5b7dbe"
+        "artifact_sha256": "b74158fcf0cecc79254cec4a11f895f1e8847d181ec68a7870ccfbb566279f9f"
       }
     },
     "FPS-03": {
