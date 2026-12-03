@@ -43,11 +43,12 @@ class ApplicationContentsTests(unittest.TestCase):
         self.root = Path(directory.name).resolve()
         self.tracked = set()
 
-    def write(self, name, content):
+    def write(self, name, content, *, tracked=True):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-        self.tracked.add(name)
+        if tracked:
+            self.tracked.add(name)
         return content
 
     def build(self, service, install):
@@ -130,6 +131,34 @@ class ApplicationContentsTests(unittest.TestCase):
             f"only in the container: {BOOK_PATH}/review/removed.css",
         })
 
+    def test_untracked_docker_inputs_mark_old_contents_stale_and_matching_contents_current(self):
+        cases = (
+            ("book-review", self.use_book_review, f"{BOOK_PATH}/review/assets/viewer.css",
+             f"/app/{BOOK_PATH}/review/assets/viewer.css", b"body { margin: 0; }\n", 5),
+            ("rag", self.use_rag, f"{RAG_PATH}/rag_qdrant/plugins/provider.py",
+             "/opt/rag/rag_qdrant/plugins/provider.py", b"# new provider\n", 3),
+        )
+        for service, fixture, checkout, destination, content, current_count in cases:
+            with self.subTest(service=service):
+                deployed = fixture()
+                self.write(checkout, content, tracked=False)
+                self.assertNotIn(checkout, self.tracked)
+
+                stale, query = self.check(service, deployed)
+                self.assertIn(destination, query["files"]["expected"])
+                self.assertEqual([(finding.status, finding.detail) for finding in stale.findings],
+                                 [("drift", f"missing in the container: {checkout}")])
+
+                deployed["files"][destination] = digest(b"wrong contents")
+                changed, _ = self.check(service, deployed)
+                self.assertEqual([(finding.status, finding.detail) for finding in changed.findings],
+                                 [("drift", f"different bytes: {checkout}")])
+
+                deployed["files"][destination] = digest(content)
+                rebuilt, _ = self.check(service, deployed)
+                self.assertEqual(rebuilt.findings, [])
+                self.assertEqual(rebuilt.counts, {"current": current_count})
+
     def test_rag_accepts_satisfying_versions_and_reports_wrong_or_missing_ones(self):
         response = self.use_rag()
         area, query = self.check("rag", response)
@@ -167,6 +196,14 @@ class ApplicationContentsTests(unittest.TestCase):
         area, query = self.check("rag", response)
         self.assertIsNone(query["files"])
         self.assertEqual(area.counts, {"current": 2, "inconclusive": 1})
+
+        response = self.use_rag()
+        self.write(f"{RAG_PATH}/Dockerfile.dockerignore", b"**\n", tracked=False)
+        area, query = self.check("rag", response)
+        self.assertIsNone(query["files"])
+        self.assertEqual(area.counts, {"current": 2, "inconclusive": 1})
+        self.assertIn("ignore file overrides the supported copy layout", area.findings[0].detail)
+        (self.root / f"{RAG_PATH}/Dockerfile.dockerignore").unlink()
 
         response = self.use_rag()
         response["files"] = None

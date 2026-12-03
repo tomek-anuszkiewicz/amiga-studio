@@ -1,6 +1,5 @@
 """Compare selected service images using local Docker and official registry metadata."""
 
-import ast
 from collections import defaultdict
 from dataclasses import replace
 import json
@@ -22,7 +21,6 @@ CONTAINER_ID = re.compile(r"[a-f0-9]{12,64}")
 COMPOSE_PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]*")
 CAPTURE_SETTINGS = ".agent/tools/workflow-capture/compose-settings.json"
 CAPTURE_COMPOSE = "tools/telemetry/compose.yaml"
-CAPTURE_PROVISION = "tools/telemetry/compose_service.py"
 CAPTURE_REGISTER = "tools/telemetry/register.py"
 BOOK_COMPOSE = "tools/bootstrap/book-to-markdown/compose.yaml"
 RAG_COMPOSE = "docker-compose.yml"
@@ -233,20 +231,6 @@ def source_pin(area, probe, service, track, image, configured, settings):
     else:
         check_registry_image(area, probe, item, image, desired, source, detail)
 
-    if service == "collector":
-        source = CAPTURE_PROVISION
-        tree = ast.parse(trusted_text(probe.root, track, source))
-        value = next((node.value for node in tree.body if isinstance(node, ast.Assign)
-                      and any(isinstance(target, ast.Name) and target.id == "COLLECTOR_IMAGE"
-                              for target in node.targets)), None)
-        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
-            raise ProbeError("the capture provisioner does not declare a Collector image")
-        default = image_reference(value.value, COLLECTOR_IMAGE)
-        if default != desired:
-            area.record("drift", "Collector provisioning default", observed=desired.split("@")[-1],
-                        candidate=default.split("@")[-1], source=source,
-                        detail="the current installation retains its saved pin. The checkout default applies to new installations")
-
 
 def check_registry_image(area, probe, item, image, reference, source, detail):
     try:
@@ -407,7 +391,7 @@ def check_selected_service(area, probe, tracked, service, rows):
                 area.incomplete(f"{item} application contents", dockerfile,
                                 error if isinstance(error, ProbeError) else "invalid application metadata")
             check_python_base(area, probe, item, image_id, root, tracked, dockerfile)
-    except (*DATA_ERRORS, SyntaxError) as error:
+    except DATA_ERRORS as error:
         area.incomplete(item, source, error if isinstance(error, ProbeError)
                         else "invalid or unavailable Docker deployment metadata")
 

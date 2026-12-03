@@ -5,9 +5,11 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from hashlib import sha256
 import json
-from pathlib import PurePosixPath
+import os
+from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import stat
 
 from .common import DATA_ERRORS, ProbeError
 from .python_packages import packaging_api
@@ -249,11 +251,46 @@ def ignore_rules(source):
     return [line.strip() for line in source.splitlines() if line.strip() and not line.startswith("#")]
 
 
+def excluded(name):
+    return any(fnmatchcase(name, pattern) for pattern in EXCLUDED)
+
+
 def copied_path(path, folder, pattern, recursive):
     relative = path.removeprefix(folder + "/")
     parts = PurePosixPath(relative).parts
     return (relative != path and parts and (recursive or len(parts) == 1) and fnmatchcase(parts[-1], pattern)
-            and not any(fnmatchcase(part, exclusion) for part in parts for exclusion in EXCLUDED))
+            and not any(excluded(part) for part in parts))
+
+
+def checkout_tree_files(build, root):
+    def fail_walk(error):
+        raise error
+
+    visited = 0
+    for folder, include, recursive in build.trees:
+        directory = root / folder
+        if directory.resolve() != directory:
+            raise ProbeError("a copied build directory uses an unsupported filesystem link")
+        try:
+            mode = directory.stat().st_mode
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(mode):
+            raise ProbeError("a copied build directory is not a directory")
+        for location, dirs, names in os.walk(directory, onerror=fail_walk):
+            visited += 1
+            if visited > 1024:
+                raise ProbeError("the checkout exceeds the copied directory limit")
+            location = Path(location)
+            dirs[:] = [name for name in dirs if recursive and not excluded(name)]
+            if any(path.resolve() != path for path in (location / name for name in dirs)):
+                raise ProbeError("a copied build directory uses an unsupported filesystem link")
+            for name in names:
+                if fnmatchcase(name, include) and not excluded(name):
+                    path = location / name
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        raise ProbeError("a copied build input is not a regular file")
+                    yield path
 
 
 def source_inputs(build, root, tracked, dockerfile):
@@ -264,14 +301,22 @@ def source_inputs(build, root, tracked, dockerfile):
     if (root / f"{build.dockerfile}.dockerignore").exists() and build.ignore != f"{build.dockerfile}.dockerignore":
         raise ProbeError("a Dockerfile-specific ignore file overrides the supported copy layout")
     literals = build.scripts + build.requirement_files
-    expected = {build.destination(path): sha256(read_tracked(root, tracked, path)).hexdigest() for path in literals}
-    for path in tracked:
-        if any(copied_path(path, *tree) for tree in build.trees):
-            try:
-                expected[build.destination(path)] = sha256(read_tracked(root, tracked, path)).hexdigest()
-            except FileNotFoundError:
-                # Git still lists a file deleted from the working tree.
-                continue
+    expected = {}
+    size = 0
+
+    def add(path, content):
+        nonlocal size
+        size += len(content)
+        if len(expected) >= 1024 or len(content) > 4 * 1024 * 1024 or size > 32 * 1024 * 1024:
+            raise ProbeError("the checkout exceeds the copied file inventory limits")
+        expected[build.destination(path)] = sha256(content).hexdigest()
+
+    for path in literals:
+        add(path, read_tracked(root, tracked, path))
+    for source in checkout_tree_files(build, root):
+        with source.open("rb") as file:
+            content = file.read(min(4 * 1024 * 1024, 32 * 1024 * 1024 - size) + 1)
+        add(source.relative_to(root).as_posix(), content)
     query = {
         "expected": sorted(expected),
         "literals": [build.destination(path) for path in literals],

@@ -1800,13 +1800,11 @@ sys.exit(check_updates.main([]))
     def test_selected_docker_services_compare_the_running_images_without_mutation(self):
         digest = lambda letter: "sha256:" + letter * 64
         receiver, collector, book, rag = (digest(letter) for letter in "abcd")
-        receiver_pin, collector_pin, collector_default, python_pin = (digest(letter) for letter in "ef90")
+        receiver_pin, collector_pin, python_pin = (digest(letter) for letter in "ef0")
         base_layer, extra_layer = digest("1"), digest("2")
         installed_revision, published_revision = "3" * 64, "7" * 64
         self.write(docker_tools.CAPTURE_COMPOSE,
                    f"services:\n  receiver:\n    image: docker.io/library/python@{receiver_pin}\n")
-        self.write(docker_tools.CAPTURE_PROVISION, f'COLLECTOR_IMAGE = ("otel/opentelemetry-collector-contrib@"\n'
-                   f'                   "{collector_default}")\n')
         register_script = self.write(docker_tools.CAPTURE_REGISTER, "# trusted status script\n")
         self.write_json(docker_tools.CAPTURE_SETTINGS, {
             "compose_project": "amiga", "project_id": "capture-owner", "token": "private-token",
@@ -1907,14 +1905,12 @@ sys.exit(check_updates.main([]))
 
         area = check_report(rag_error="the running application could not be inspected")
         self.assertEqual(area.counts,
-                         {"current": 3, "update": 1, "drift": 3, "inconclusive": 1, "optional missing": 1})
+                         {"current": 3, "update": 1, "drift": 2, "inconclusive": 1, "optional missing": 1})
         findings = {finding.item: finding for finding in area.findings}
         self.assertEqual((findings["Receiver"].observed, findings["Receiver"].candidate), (receiver, digest("4")))
         revision = findings["Receiver code and configuration"]
         self.assertEqual((revision.observed, revision.candidate),
                          (f"sha256:{installed_revision}", f"sha256:{published_revision}"))
-        self.assertEqual((findings["Collector provisioning default"].observed,
-                          findings["Collector provisioning default"].candidate), (collector_pin, collector_default))
         self.assertEqual(findings["RAG Qdrant Python base"].declared, "docker.io/library/python:3.13-slim")
         self.assertEqual(findings["RAG Qdrant application contents"].detail,
                          "the running application could not be inspected")
@@ -1922,7 +1918,6 @@ sys.exit(check_updates.main([]))
         self.assertEqual(result,
                          "  Update required\n"
                          "    Receiver\n"
-                         "    Collector\n"
                          "    RAG Qdrant\n"
                          "  Could not check\n"
                          "    RAG Qdrant (the running application could not be inspected)\n"
@@ -1952,7 +1947,7 @@ sys.exit(check_updates.main([]))
         commands[*buildx, "docker.io/library/python:3.13-slim"] = CommandFailed(1, "unknown failure private-token")
 
         area = check_report(book_status="drift")
-        self.assertEqual(area.counts, {"current": 3, "drift": 3, "inconclusive": 2, "optional missing": 1})
+        self.assertEqual(area.counts, {"current": 3, "drift": 2, "inconclusive": 2, "optional missing": 1})
         findings = {finding.item: finding for finding in area.findings}
         self.assertEqual((findings["Receiver configured image"].observed, findings["Receiver configured image"].candidate),
                          (python_pin, receiver_pin))
@@ -1970,7 +1965,6 @@ sys.exit(check_updates.main([]))
         self.assertEqual(output.getvalue(),
                          "  Update required\n"
                          "    Receiver\n"
-                         "    Collector\n"
                          "    Book Review\n"
                          "  Could not check\n"
                          "    Book Review (Docker Hub rate limit reached)\n"
@@ -1982,8 +1976,39 @@ sys.exit(check_updates.main([]))
 
         area = check_report(book_status="missing")
         self.assertEqual(area.counts["missing"], 1)
-        self.assertIn("  Update required\n    Receiver\n    Collector\n    Book Review\n  Could not check\n",
+        self.assertIn("  Update required\n    Receiver\n    Book Review\n  Could not check\n",
                       rendered(area))
+
+    def test_collector_compares_the_running_pin_with_the_saved_pin(self):
+        docker = docker_tools
+        installation_pin = "sha256:" + "a" * 64
+        provisioning_pin = "sha256:" + "b" * 64
+        image_id = "sha256:" + "c" * 64
+        repository = "otel/opentelemetry-collector-contrib"
+        self.write("tools/telemetry/compose_service.py", f'COLLECTOR_IMAGE = "{repository}@{provisioning_pin}"\n')
+        self.write_json(docker.CAPTURE_SETTINGS, {
+            "compose_project": "amiga", "project_id": "owner",
+            "collector_image": f"{repository}@{installation_pin}",
+        })
+        rows = [("a" * 12, "running", "collector", "amiga", "owner", "", "")]
+
+        def check(running_pin):
+            area = Area("Docker services", summarize=docker.summarize_docker)
+            with patch.object(docker, "container_image", return_value=(image_id, f"{repository}@{running_pin}")):
+                docker.check_docker_service(area, "Collector", docker.check_selected_service, self.probe,
+                                            self.tracked, "collector", rows)
+            return area
+
+        current = check(installation_pin)
+        self.assertEqual(current.counts, {"current": 1})
+        self.assertEqual(rendered(current), "  No updates found.\n")
+
+        drift = check(provisioning_pin)
+        self.assertEqual(drift.counts, {"drift": 1})
+        self.assertEqual(rendered(drift), "  Update required\n    Collector\n")
+        finding, = drift.findings
+        self.assertEqual((finding.item, finding.observed, finding.candidate),
+                         ("Collector configured image", provisioning_pin, installation_pin))
 
     def test_pinned_python_base_uses_registry_if_local_platform_differs(self):
         digest = lambda letter: "sha256:" + letter * 64
