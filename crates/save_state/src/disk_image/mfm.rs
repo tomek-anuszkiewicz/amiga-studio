@@ -9,6 +9,7 @@ const CHECKSUM_MFM_BYTES: usize = 8;
 const MASK_MFM_DATA_BITS: u32 = 0x5555_5555;
 const MASK_MFM_CLOCK_BITS: u32 = 0xAAAA_AAAA;
 pub(super) const BIT_MFM_DATA_LSB: u8 = 1;
+pub(super) const BIT_MFM_FIRST_CLOCK: u8 = 0x80;
 const MFM_NEIGHBOR_SHIFT: u32 = 1;
 const BIT_MFM_BYTE_CARRY_SHIFT: u32 = u8::BITS - 1;
 const SECTOR_FORMAT: u8 = 0xFF;

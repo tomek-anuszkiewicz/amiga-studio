@@ -215,10 +215,10 @@ fn encode_sector_bytes(track: u8, source: &[u8]) -> Vec<u8> {
         destination[offset..offset + encoded.len()].copy_from_slice(&encoded);
         // Correct the first clock of the following preamble/gap at the join.
         if encoded[encoded.len() - 1] & mfm::BIT_MFM_DATA_LSB != 0 {
-            destination[offset + encoded.len()] &= !0x80;
+            destination[offset + encoded.len()] &= !mfm::BIT_MFM_FIRST_CLOCK;
         }
         if offset != 0 && destination[offset - 1] & mfm::BIT_MFM_DATA_LSB != 0 {
-            destination[offset] &= !0x80;
+            destination[offset] &= !mfm::BIT_MFM_FIRST_CLOCK;
         }
     }
     destination
