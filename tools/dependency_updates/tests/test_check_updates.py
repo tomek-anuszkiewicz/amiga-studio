@@ -59,9 +59,17 @@ class TerminalOutput(StringIO):
         return 1
 
 
+class CargoFixturePath(type(Path())):
+    @property
+    def parents(self):
+        # Cargo can inspect the fixture's parent without reading host settings.
+        return super().parents[:1]
+
+
 class UpdateFixtures(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(TemporaryDirectory())) / "workspace"
+        self.root.mkdir()
         self.probe = Probes(self.root)
         self.tracked = set()
 
@@ -74,6 +82,12 @@ class UpdateFixtures(unittest.TestCase):
 
     def write_json(self, name, data):
         return self.write(name, json.dumps(data))
+
+    @contextmanager
+    def cargo_environment(self, home="home"):
+        with patch.object(self.probe, "root", CargoFixturePath(self.root)), \
+             patch.dict(os.environ, {"CARGO_HOME": str(home)}, clear=True):
+            yield
 
     def test_http_probe_limits_total_time_when_body_keeps_arriving(self):
         sent = Event()
@@ -208,7 +222,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                     "warning: aborting update due to dry run")
 
         area = Area("Cargo")
-        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True), \
+        with self.cargo_environment(), \
              patch.object(self.probe, "http", side_effect=http) as requests, \
              patch.object(self.probe, "run", side_effect=resolver):
             cargo.check_crates(area, self.probe, self.tracked)
@@ -262,7 +276,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                   "      Adding unrelated v1.0.0\n"
                   "warning: not updating lockfile due to dry run")
         area = Area("Cargo")
-        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True), \
+        with self.cargo_environment(), \
              patch.object(cargo, "registry_release", return_value=(0, 6, 5)), \
              patch.object(self.probe, "run", return_value=output):
             cargo.check_crates(area, self.probe, self.tracked)
@@ -362,9 +376,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 """)
         original = config.read_bytes()
         area = Area("Cargo")
-        environment = {key: value for key, value in os.environ.items() if not key.startswith("CARGO_")}
-        environment["CARGO_HOME"] = str(home)
-        with patch.dict(os.environ, environment, clear=True), \
+        with self.cargo_environment(home), \
              patch.object(self.probe, "http", return_value='{"name":"lemma","vers":"2.0.0","yanked":false}') as http, \
              patch.object(self.probe, "run", return_value="Locking 0 packages") as run:
             cargo.check_crates(area, self.probe, self.tracked)
@@ -379,8 +391,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
     def test_cargo_home_missing_optional_include_keeps_resolver_available(self):
         self.write("home/config.toml", 'include = [{ path = "publish.toml", optional = true }]\n')
-        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True):
+        with self.cargo_environment():
             self.assertFalse(cargo.cargo_configuration(self.probe))
+
+    def test_cargo_detects_source_override_above_workspace(self):
+        config = self.root.parent / ".cargo" / "config.toml"
+        config.parent.mkdir()
+        config.write_text('paths = ["local"]\n', encoding="utf-8")
+        with self.cargo_environment():
+            with self.assertRaisesRegex(ProbeError, "source overrides") as caught:
+                cargo.cargo_configuration(self.probe)
+        self.assertIn(str(config), str(caught.exception))
 
     def test_cargo_nested_source_override_blocks_registry_lookup(self):
         self.write(".cargo/config.toml", 'include = ["profiles/build.toml"]\n')
@@ -405,7 +426,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             with self.subTest(override=override):
                 path = self.write(".cargo/profiles/override.toml", override)
                 area = Area("Cargo")
-                with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True), \
+                with self.cargo_environment(), \
                      patch.object(self.probe, "http") as http, patch.object(self.probe, "run") as run:
                     with self.assertRaisesRegex(ProbeError, "source overrides") as caught:
                         cargo.check_crates(area, self.probe, self.tracked)
@@ -418,7 +439,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         directory = self.root / ".cargo" / "directory.toml"
         directory.mkdir()
         missing = self.root / ".cargo" / "missing.toml"
-        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True):
+        with self.cargo_environment():
             for value, reason, included in (
                 ("false", "expected an array", None),
                 ("[0]", "expected a path or table", None),
@@ -438,7 +459,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
     def test_cargo_reports_cycle_through_parent_relative_include(self):
         config = self.write(".cargo/config.toml", 'include = ["profiles/build.toml"]\n')
         self.write(".cargo/profiles/build.toml", 'include = ["../config.toml"]\n')
-        with patch.dict(os.environ, {"CARGO_HOME": "home"}, clear=True):
+        with self.cargo_environment():
             with self.assertRaisesRegex(ProbeError, "include cycle") as caught:
                 cargo.cargo_configuration(self.probe)
         self.assertIn(str(config), str(caught.exception))
