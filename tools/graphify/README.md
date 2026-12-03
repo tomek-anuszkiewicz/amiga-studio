@@ -69,8 +69,9 @@ extraction never processes documents.
 
 For native traversal without query-stamp, query-log or bytecode writes, use
 `python tools/graphify/read.py query "<question>" --graph graphify-out/graph.json`.
-When a name matches nodes in several files, Graphify lists the paths and node
-IDs. Use the ID for the intended node or narrow the search to a directory.
+To inspect a node and its connections using its full ID, run
+`python tools/graphify/read.py explain "<node ID>" --graph graphify-out/graph.json`.
+The query operation uses the ID as search text and can start from other nodes.
 The pinned raw CLI writes a query stamp. The adapter suppresses that write
 only in its own process and leaves the installed package unchanged.
 The query helper accepts an explicit `--graph` and an optional directory
