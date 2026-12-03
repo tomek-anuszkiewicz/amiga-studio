@@ -179,18 +179,18 @@ Receiver state directory and Collector spool. The Receiver loads the saved
 intervals when it starts. If the upgrade moves any of these directories, plan
 time for every open interval to finish before service replacement.
 
-For a move, have each registered owner close their interval at its actual last
-included time. Supply the observed turn ID when available. A task in one session
-needs one bounded interval. Include a continuation only when explicitly
-selected. If the report shows "control: http", use the
-[normal stop command](#continue-and-close-an-interval) from the selected thread.
+Whenever you close an interval, have its registered owner stop it at its actual
+last included time from the selected root or continuation thread. Supply the
+observed turn ID when available. A task in one session needs one bounded interval.
+Include a continuation only when explicitly selected. Choose the stop command
+from the `control` field in the status report.
+
+If `control` is `http`, use the [normal stop command](#continue-and-close-an-interval).
 Registration uses authenticated loopback HTTP at the installed revision even
 when the checkout has changed. The exporter credential alone grants no
 registration authority.
 
-When moving a legacy installation for the first time, a report of
-"control: legacy" selects the pre-REST procedure. Run the following command
-from the selected root or continuation thread after both old services are
+If `control` is `legacy`, use the following command after both old services are
 ready. It validates the private saved code and installed container ownership
 before running that saved controller in the exact Receiver container.
 
