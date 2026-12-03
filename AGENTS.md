@@ -79,37 +79,29 @@ goals and workflow. Explain relevant code, scripts and internal names so they
 can understand and maintain the project without opening source files or
 reconstructing prior discussions.
 
-Lead with the requested operation's outcome. Describe any failure the user
-would observe. Say what you ran and what remains unverified, then report which
-component tests passed and what they establish.
+Lead with the outcome. Explain what you did and why. Say what the relevant
+checks establish and what remains unverified.
 
 When asked what remains, reconcile the task's plan with current evidence and
 decisions before answering. Recheck questioned conclusions, state what still
 holds, correct errors and identify what remains unknown.
 
-Say what you did and why. Use familiar, concrete words and precise technical
-terms, explaining them on first use. Check for an existing term before coining
-one. Use official names for skills, agent roles, programs, services and components.
-When first relevant, explain what each is, what it does, its inputs and its result.
+Use familiar words, established technical terms and official names. Explain
+unfamiliar terms the first time they matter.
 
-To explain behavior, trace a typical user action through the components it
-involves. Say who starts it, what each component does and passes on, and what
-result the user receives. Include what state a component reads or writes when
-that helps explain the result. When describing a defect, point out the step
-that differs from what should happen and say what the user can observe as a
-result. Put the explanation before function names, source locations and other
-technical evidence.
+When explaining behavior, start with a typical user action. Explain what each
+component receives, what it does and what it passes on. Mention the state it
+reads or writes when that helps explain the result. For a defect, show where
+the behavior goes wrong and what the user sees. Put the explanation before
+function names, source locations and other technical evidence.
 
 Explain what a delegated result means for the user before presenting the
 technical report. Say what the evidence establishes, what you infer and what
 conditions any probe introduced. Describe proposed behavior as future work.
 Put identifiers and links after the explanation they support.
 
-Before sending or saving text, simplify sentences that rely on unexplained
-concepts. Check that the text itself explains the terms the reader needs, who
-acts, why they act and what follows. Match the detail to the question and keep
-simple replies short. Choose a format that fits the answer. Introduce the
-workflow when the reader needs it to understand the update.
+Keep simple replies short. Explain the workflow when the reader needs it to
+understand the update.
 
 After rewriting, check claims about behavior and evidence. Say what a setting
 specifies, what someone actually did and what they observed. Before attributing
@@ -155,13 +147,13 @@ Running `verify.py check all` includes its English operation.
 
 Start an approved plan with Implement Task. When the user selects implementation,
 local delivery and final verification together, run Implement Task, Commit Changes
-and Verify Master in order. A single stage ends at its result. Required failures
-and missing evidence stop dependent work.
+and Verify Master in order. Run only the stages the user requested and keep each
+within its selected scope. If a required step fails or its evidence is missing,
+stop the work that depends on it.
 
 Use `TA-WF-Step-implement-change` in repair mode for errors in an active task.
 Explanation and assessment requests authorize inspection. Match other requests
-to skill descriptions and resolve missing scope before dependent work. Findings
-and recommendations are results. Commit, publish and clean up only as authorized.
+to skill descriptions and resolve missing scope before dependent work.
 
 If the user redirects work beyond its approved scope, behavior or acceptance
 criteria, identify which requirement changed and update any active plan to
@@ -238,10 +230,8 @@ skill configuration may become discoverable only in a new session.
 
 ## Task-Specific Rules and Navigation
 
-Read only the technical requirements relevant to the work. If the user asks
-for a review, read the criteria assigned to it. When authoring changes, limit
-checklist reading to what is relevant to the assignment. For read-only
-questions, read only what you need to answer.
+Read only the requirements and checklist sections that apply to the requested
+work. For a review, read its assigned criteria.
 
 | Work | Read at its trigger |
 | --- | --- |
@@ -265,13 +255,12 @@ and which update indexes or refresh graphs.
 
 ## Verification and Completion
 
-Report which checks ran, what inputs they used and what results they returned.
-Identify evidence from checks run for this work, evidence retained from an
-earlier run and conclusions from an assessment. Readiness requires valid
-results from the required checks. A failed check, missing evidence, evidence
-that no longer applies or an assessment alone leaves readiness unverified.
+After fixing a defect found by a test, rerun only the tests that exposed it
+and any tests affected by the fix, unless the selected verification step
+requires a broader run.
 
-Prepare changes, review, commit, publish and clean up only within the scope the
-user selected for each action. Choosing a workflow leaves that scope as given.
-Before reporting completion, compare the diff with the request and state
-which checks ran and what limits apply.
+Before reporting completion, compare the diff with the request. Report what
+you checked, which inputs you used and what you found. Say which results come
+from earlier runs and which conclusions come from inspection. Confirm readiness
+only when the required checks pass and their results apply to the work being
+delivered.
