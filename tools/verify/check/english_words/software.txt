@@ -829,6 +829,12 @@ backlink
 backtrace
 cutover
 dockerfile
+dockerignore
+fsmonitor
+imagetools
+pyc
+rootfs
+workdir
 junit
 logfile
 tmpfs
