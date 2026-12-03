@@ -174,22 +174,25 @@ to be ready before closing existing registrations or upgrading.
 python tools/telemetry/register.py status --project .
 ```
 
-Have each registered owner close the selected interval at its actual last
-included time. Supply the observed turn ID when available. A task in one
-session needs one bounded interval. Include a continuation only when explicitly
-selected. Keep both services available while the exporters send any remaining
-records and the services process delayed writes.
+Open registrations can continue across an upgrade that reuses the same archive,
+Receiver state directory and Collector spool. The Receiver loads the saved
+intervals when it starts. If the upgrade moves any of these directories, plan
+time for every open interval to finish before service replacement.
 
-If the report shows "control: http", use the [normal stop command](#continue-and-close-an-interval)
-from the selected thread. Registration uses authenticated loopback HTTP at
-the installed revision even when the checkout has changed. The exporter
-credential alone grants no registration authority.
+For a move, have each registered owner close their interval at its actual last
+included time. Supply the observed turn ID when available. A task in one session
+needs one bounded interval. Include a continuation only when explicitly
+selected. If the report shows "control: http", use the
+[normal stop command](#continue-and-close-an-interval) from the selected thread.
+Registration uses authenticated loopback HTTP at the installed revision even
+when the checkout has changed. The exporter credential alone grants no
+registration authority.
 
-For the first cutover only, a report of "control: legacy" selects the
-pre-REST procedure. Run the following command from the selected root or
-continuation thread after both old services are ready. It validates the private
-saved code and installed container ownership before running that saved
-controller in the exact receiver container.
+When moving a legacy installation for the first time, a report of
+"control: legacy" selects the pre-REST procedure. Run the following command
+from the selected root or continuation thread after both old services are
+ready. It validates the private saved code and installed container ownership
+before running that saved controller in the exact Receiver container.
 
 ```powershell
 python tools/telemetry/register.py stop --legacy-installed --project . --task <task> --execution <execution> --at <covered-utc> --turn-id <covered-turn-id>
@@ -199,9 +202,10 @@ Stop on authentication or ownership errors. After an uncertain HTTP reply,
 inspect the selected registration before retrying. Use the legacy flag only
 for a verified snapshot that predates the HTTP API.
 
-Once all owners have closed their intervals, check the status report again.
-Let the exporters flush and verify both old services are ready before applying
-the published revision.
+For a move, rerun status to confirm every interval has an end time. Before
+applying the published revision, keep both old services available while the
+exporters flush and the services process delayed writes. Verify both old
+services are ready for the upgrade.
 
 ```powershell
 python tools/telemetry/register.py status --project .
@@ -221,10 +225,6 @@ are ready.
 python tools/telemetry/upgrade.py --project . --update-collector
 ```
 
-Open registrations can continue across an upgrade that reuses the same archive,
-Receiver state directory and Collector spool. The Receiver loads the saved
-intervals when it starts. A move of the capture state or spool requires all
-registrations to be closed before service replacement.
 Before accepting the new revision, the command checks readiness. If the switch
 fails, it attempts to restore the previous capture revision and checks that
 it is ready. Docker commands and readiness checks in recovery share a new

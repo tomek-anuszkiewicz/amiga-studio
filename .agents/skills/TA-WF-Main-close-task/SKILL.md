@@ -12,10 +12,23 @@ unavailable, use the selected task archive there. Closure authorizes the
 selected preservation, cleanup and project graph refresh. A request for
 closure with publication also authorizes the scoped remote update.
 
+## Confirm closure eligibility
+
+In the primary plan for each task, record the selected tasks, the verified
+master commit P by full SHA, and the evidence that covers the selected
+work after all corrections. Confirm that P is reachable from local master
+and contains each task's integrated commits and required fixes. Required
+evidence that is missing, failed or stale stops closure before ending capture
+or preserving records. Identify the selected worktrees, branch refs and
+completed plan copies, with their ownership and current state. Preserve
+later commits and unrelated files, plans and index entries.
+[Verified cutoff](../TA-WF-Main-verify-master/SKILL.md#record-the-verified-cutoff)
+
 ## End capture for the selected tasks
 
-Once the selected tasks' producers finish, inspect their execution archives for
-`registration.json` files. For each open registration, run the [capture stop
+After confirming closure eligibility and waiting for the selected tasks'
+producers to finish, inspect their execution archives for `registration.json`
+files. For each open registration, run the [capture stop
 command](../../../tools/telemetry/README.md#continue-and-close-an-interval) from
 its registered root or continuation thread. Use the observed end of the task's
 activity and retain the stop result. Confirm that the saved `end_utc` has a value.
@@ -26,17 +39,9 @@ task ID, execution ID and reason. Capture closure remains pending for that
 execution. Continue preservation and other work whose prerequisites are met.
 Record the capture outcome in the task plan before archiving the plan.
 
-## Select the commit and preserve the records
+## Preserve the records
 
-1. In the primary plan for each task, record the selected tasks, the verified
-   master commit P by full SHA, and the evidence that covers the selected
-   work after all corrections. Confirm that P is reachable from local master
-   and contains each task's integrated commits and required fixes. Required
-   evidence that is missing, failed or stale stops closure. Identify the
-   selected worktrees, branch refs and completed plan copies, with their
-   ownership and current state. Preserve later commits and unrelated files,
-   plans and index entries. [Verified cutoff](../TA-WF-Main-verify-master/SKILL.md#record-the-verified-cutoff)
-2. Once producers finish, use
+1. Once the capture outcome is recorded, use
    [TA-WF-Step-collect-task-records](../TA-WF-Step-collect-task-records/SKILL.md)
    to preserve the selected outputs, test and review evidence, and context
    needed after cleanup. Use explicit paths for reports from the shared
@@ -45,7 +50,7 @@ Record the capture outcome in the task plan before archiving the plan.
    if any copy fails. An existing ignored, untracked archive can be used
    without configuring capture for file preservation.
    [Archive decision RD-003](../../references/review-decisions.md#rd-003-prepared-and-unchanged-workflow-environment)
-3. For closure with publication, record the intended destination and previous
+2. For closure with publication, record the intended destination and previous
    verified and confirmed published cutoff. Use the
    [publication procedure](references/local-integration.md#publish-the-selected-verified-commit)
    for the fixed P. Keep the plans and defer cleanup until publication is
