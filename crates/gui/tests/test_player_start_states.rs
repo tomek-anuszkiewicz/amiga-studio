@@ -474,6 +474,51 @@ fn named_deletion_survives_tab_navigation_and_only_removes_the_file_after_expiry
 }
 
 #[test]
+fn named_deletion_can_be_undone_from_an_active_game_session() {
+    let (root, game, mut h, clock) = deletion_fixture();
+    fs::write(root.path().join("kick.rom"), test_rom()).unwrap();
+    let path = state_file(&game, &game.manifest.start_states[0]);
+    let original = fs::read(&path).unwrap();
+
+    click(&mut h, "Start game");
+    assert_eq!(h.state().player.screen, PlayerScreen::Session);
+    assert!(h.state().host.status.running);
+    let generation = h.state().host.status.generation;
+
+    click(&mut h, "Library");
+    assert_eq!(h.state().player.screen, PlayerScreen::Library);
+    click(&mut h, "Delete Intro");
+    h.get_by_label("Deleting Start state game / Intro in 10 s");
+
+    clock.try_send(Duration::from_secs(4)).unwrap();
+    h.input_mut().time = Some(104.0);
+    click(&mut h, "Return to session");
+    assert_eq!(h.state().player.screen, PlayerScreen::Session);
+    assert_eq!(h.state().host.status.view, ViewMode::ScreenOnly);
+    assert_eq!(h.state().host.status.generation, generation);
+    let countdown = "Deleting Start state game / Intro in 6 s";
+    h.get_by_label(countdown);
+    let undo = h.get_by_role_and_label(Role::Button, "Undo");
+    assert!(!undo.accesskit_node().is_disabled());
+    undo.click_accesskit();
+    common::settle_harness(&mut h);
+    assert!(h.query_by_label(countdown).is_none());
+    assert!(h.query_by_label("Undo").is_none());
+
+    clock.try_send(Duration::from_secs(12)).unwrap();
+    h.input_mut().time = Some(112.0);
+    h.step();
+    assert_eq!(
+        read_manifest(&game).start_states,
+        game.manifest.start_states
+    );
+    assert_eq!(fs::read(path).unwrap(), original);
+
+    click(&mut h, "Library");
+    assert!(!h.get_by_label("Load Intro").accesskit_node().is_disabled());
+}
+
+#[test]
 fn closing_before_named_deletion_expires_keeps_the_file_and_entry() {
     let (_root, game, mut h, clock) = deletion_fixture();
     let path = state_file(&game, &game.manifest.start_states[0]);
