@@ -96,6 +96,7 @@ pub(in crate::layout::studio) fn render_registers(
     commands: &mut Vec<HostCommand>,
     prev_state: Option<&CpuState>,
     active_reg_edit: &mut Option<(EditRegister, String)>,
+    finish_edit: bool,
 ) {
     if refresh {
         presentation.refresh(state, prev_state);
@@ -169,7 +170,8 @@ pub(in crate::layout::studio) fn render_registers(
                                         resp.surrender_focus();
                                         *active_reg_edit = None;
                                     } else if interactive
-                                        && (enter_pressed
+                                        && (finish_edit
+                                            || enter_pressed
                                             || resp.lost_focus()
                                             || resp.clicked_elsewhere())
                                     {
@@ -274,7 +276,8 @@ pub(in crate::layout::studio) fn render_registers(
                                         resp.surrender_focus();
                                         *active_reg_edit = None;
                                     } else if interactive
-                                        && (enter_pressed
+                                        && (finish_edit
+                                            || enter_pressed
                                             || resp.lost_focus()
                                             || resp.clicked_elsewhere())
                                     {
@@ -373,7 +376,10 @@ pub(in crate::layout::studio) fn render_registers(
                                 resp.surrender_focus();
                                 *active_reg_edit = None;
                             } else if interactive
-                                && (enter_pressed || resp.lost_focus() || resp.clicked_elsewhere())
+                                && (finish_edit
+                                    || enter_pressed
+                                    || resp.lost_focus()
+                                    || resp.clicked_elsewhere())
                             {
                                 resp.surrender_focus();
                                 let clean = buf.trim().trim_start_matches('$');
@@ -450,7 +456,8 @@ pub(in crate::layout::studio) fn render_registers(
                             if interactive && esc_pressed {
                                 resp.surrender_focus();
                                 *active_reg_edit = None;
-                            } else if interactive && (enter_pressed
+                            } else if interactive && (finish_edit
+                                || enter_pressed
                                 || resp.lost_focus()
                                 || resp.clicked_elsewhere())
                             {
@@ -512,7 +519,8 @@ pub(in crate::layout::studio) fn render_registers(
                             if interactive && esc_pressed {
                                 resp.surrender_focus();
                                 *active_reg_edit = None;
-                            } else if interactive && (enter_pressed
+                            } else if interactive && (finish_edit
+                                || enter_pressed
                                 || resp.lost_focus()
                                 || resp.clicked_elsewhere())
                             {

@@ -2063,18 +2063,39 @@ fn library_quick_load_restores_the_designated_save_and_resumes_play() {
 
 #[test]
 fn library_quicksave_restores_register_edit_committed_by_game_view_click() {
-    quicksave_restores_studio_edits(true, gui::EditRegister::D(7), |cpu| cpu.d_long(7));
+    quicksave_restores_studio_edits(
+        true,
+        gui::EditRegister::D(7),
+        |cpu| cpu.d_long(7),
+        |button| button.click(),
+    );
 }
 
 #[test]
 fn manual_quicksave_restores_register_edit_committed_by_game_view_click() {
-    quicksave_restores_studio_edits(false, gui::EditRegister::A(6), |cpu| cpu.a_long(6));
+    quicksave_restores_studio_edits(
+        false,
+        gui::EditRegister::A(6),
+        |cpu| cpu.a_long(6),
+        |button| button.click(),
+    );
+}
+
+#[test]
+fn manual_quicksave_restores_register_edit_committed_by_game_view_accesskit() {
+    quicksave_restores_studio_edits(
+        false,
+        gui::EditRegister::A(6),
+        |cpu| cpu.a_long(6),
+        |button| button.click_accesskit(),
+    );
 }
 
 fn quicksave_restores_studio_edits(
     library: bool,
     register: gui::EditRegister,
     read_register: impl Fn(&cpu::CpuState) -> u32,
+    activate_game_view: impl FnOnce(&egui_kittest::Node<'_>),
 ) {
     use egui_kittest::kittest::Queryable;
 
@@ -2132,6 +2153,7 @@ fn quicksave_restores_studio_edits(
     common::settle_harness(&mut h);
     h.get_by_label_contains("12345678").click();
     common::settle_harness(&mut h);
+    let editor = h.ctx.memory(|memory| memory.focused()).unwrap();
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     h.event(egui::Event::Text("89ABCDEF".into()));
     common::settle_harness(&mut h);
@@ -2144,7 +2166,8 @@ fn quicksave_restores_studio_edits(
         INITIAL_REGISTER
     );
 
-    h.get_by_label_contains("Game View").click();
+    assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(editor));
+    activate_game_view(&h.get_by_label("🎮 Game View"));
     common::settle_harness(&mut h);
     assert_eq!(h.state().host.status.view, ViewMode::ScreenOnly);
     assert!(!h.state().host.status.running);

@@ -74,7 +74,7 @@ impl EmulatorApp {
         if first_pass {
             self.handle_keyboard_input(&ctx);
         }
-        let capture_requested = self.present_studio(ui);
+        let capture_requested = self.present_studio(ui, finish_register_edit);
         if finish_register_edit {
             // The Game View click commits the register edit before the owner leaves Studio.
             self.host.flush();
@@ -88,7 +88,7 @@ impl EmulatorApp {
         capture_requested
     }
 
-    fn present_studio(&mut self, ui: &mut egui::Ui) -> bool {
+    fn present_studio(&mut self, ui: &mut egui::Ui, finish_register_edit: bool) -> bool {
         let ctx = ui.ctx().clone();
         self.studio_texture
             .set_scale(self.studio_appearance.screen_scale);
@@ -100,11 +100,13 @@ impl EmulatorApp {
             self.studio_texture.present(&ctx, frame);
             self.host.presented = Some(frame.info);
         }
-        ui.push_id("studio_workspace", |ui| self.render_studio_docks(ui))
-            .inner
+        ui.push_id("studio_workspace", |ui| {
+            self.render_studio_docks(ui, finish_register_edit)
+        })
+        .inner
     }
 
-    fn render_studio_docks(&mut self, ui: &mut egui::Ui) -> bool {
+    fn render_studio_docks(&mut self, ui: &mut egui::Ui, finish_register_edit: bool) -> bool {
         let Some(mut inspection) = self.inspection.take() else {
             return false;
         };
@@ -205,6 +207,7 @@ impl EmulatorApp {
                             &mut self.host.commands,
                             data.previous_cpu.as_ref(),
                             &mut self.active_reg_edit,
+                            finish_register_edit,
                         );
                         ui.add_space(3.0);
                         render_engine_status(ui, &tokens, &inspection.engine);
@@ -233,9 +236,12 @@ impl EmulatorApp {
                 if controls_blocked {
                     ui.disable();
                 }
-                let tools_top = (bounds.bottom()
-                    - self.right_dock_bottom_height.clamp(50.0, 420.0))
-                .max(bounds.top());
+                // The tools can scroll, so limit their height to leave room for the memory editor.
+                let tools_height = self
+                    .right_dock_bottom_height
+                    .clamp(50.0, 420.0)
+                    .min(bounds.height() * 0.5);
+                let tools_top = bounds.bottom() - tools_height;
                 let mut tools_bounds = bounds;
                 tools_bounds.min.y = tools_top;
                 let mut tools = pane_ui(ui, tools_bounds, Align::Min);

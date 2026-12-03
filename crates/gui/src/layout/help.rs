@@ -45,7 +45,7 @@ struct OpenGuide {
 
 #[derive(Debug, Default)]
 pub struct Help {
-    open: Option<OpenGuide>,
+    open: Option<Box<OpenGuide>>,
 }
 
 impl Help {
@@ -61,11 +61,13 @@ impl Help {
             .on_hover_text("Read the guide for this view.")
             .clicked()
         {
-            self.open = self.open.is_none().then(|| OpenGuide {
-                guide,
-                document: GuideDocument::parse(guide.markdown()),
-                placement: None,
-                scroll: 0.0,
+            self.open = self.open.is_none().then(|| {
+                Box::new(OpenGuide {
+                    guide,
+                    document: GuideDocument::parse(guide.markdown()),
+                    placement: None,
+                    scroll: 0.0,
+                })
             });
         }
     }

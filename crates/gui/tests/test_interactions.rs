@@ -375,6 +375,63 @@ fn studio_three_column_trace_stays_with_right_dock_tools() {
 }
 
 #[test]
+fn studio_minimum_size_keeps_address_and_memory_bytes_usable() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let mut app = common::app_with_program(&[0x4e, 0x71, 0x60, 0xfc]);
+    app.set_view_mode(ViewMode::Developer);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1024.0, 600.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut harness);
+    harness.get_by_label("⏭ Step Inst").click_accesskit();
+    common::settle_harness(&mut harness);
+    harness.get_by_label("Low RAM $001000").click();
+    common::settle_harness(&mut harness);
+
+    let right_dock = studio_dock_splitter(&harness, true).x;
+    let visible_text = |label: &str| {
+        harness.output().shapes.iter().find_map(|clipped| {
+            let egui::Shape::Text(text) = &clipped.shape else {
+                return None;
+            };
+            let bounds = text.visual_bounding_rect();
+            (bounds.left() > right_dock
+                && text.galley.text() == label
+                && clipped.clip_rect.contains_rect(bounds))
+            .then_some(bounds)
+        })
+    };
+    assert!(
+        visible_text("Address:").is_some(),
+        "Address label is clipped"
+    );
+    let byte = visible_text("4E").expect("first program byte must be visible");
+    assert!(visible_text("001000:").is_some(), "memory row is clipped");
+    let is_address = |node: &egui_kittest::Node<'_>| {
+        node.rect().left() > right_dock && node.value().as_deref() == Some("001000")
+    };
+    let text_input = egui::accesskit::Role::TextInput;
+    harness
+        .get_all_by_role(text_input)
+        .find(is_address)
+        .expect("memory address input shows the selected base")
+        .click();
+    common::settle_harness(&mut harness);
+    assert!(harness
+        .get_all_by_role(text_input)
+        .any(|node| is_address(&node) && node.is_focused()));
+
+    harness.hover_at(byte.center());
+    harness.step();
+    harness.drag_at(byte.center());
+    harness.step();
+    harness.drop_at(byte.center());
+    common::settle_harness(&mut harness);
+    assert_eq!(harness.state().memory_selected_addr, Some(0x1000));
+}
+
+#[test]
 fn studio_help_keeps_inspection_and_running_execution_available() {
     use egui_kittest::kittest::Queryable;
 
