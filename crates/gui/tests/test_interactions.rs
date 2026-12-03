@@ -596,7 +596,7 @@ fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry()
                 let (texture_id, image) = common::texture_updates(&output.textures_delta)
                     .find_map(|(id, delta)| match &delta.image {
                         egui::ImageData::Color(image)
-                            if image.size == [image_width, image_height] =>
+                            if image.resolution() == [image_width, image_height] =>
                         {
                             Some((*id, image))
                         }
@@ -633,7 +633,7 @@ fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry()
                         } else {
                             egui::Color32::RED
                         };
-                        assert_eq!(image.pixels[y * image_width + x], expected);
+                        assert_eq!(image.pixels()[y * image_width + x], expected);
                     }
                 }
                 assert_eq!(common::snapshot(&mut app).denise.frame_builder, before);

@@ -655,7 +655,7 @@ fn open_game_help_uses_the_selected_theme_and_interface_zoom() {
     let (light_text, light_code, light_scale) = passage_style(&h);
     let style = h.ctx.global_style();
     assert_eq!(light_text, style.visuals.text_color());
-    assert_eq!(light_code, style.visuals.code_bg_color);
+    assert_eq!(light_code, style.visuals.code.bg_color);
     assert_ne!(dark_text, light_text);
     assert_ne!(dark_code, light_code);
     assert_eq!(light_scale, scale);

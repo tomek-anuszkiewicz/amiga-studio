@@ -46,7 +46,7 @@ impl StudioTexture {
         }
         self.frame = Some(frame.info);
         let egui::ImageData::Color(image) = &frame.image;
-        self.first_pixel = image.pixels.first().copied().unwrap_or(Color32::BLACK);
+        self.first_pixel = image.pixels().first().copied().unwrap_or(Color32::BLACK);
         if let Some(texture) = self.texture.as_mut() {
             texture.set(frame.image.clone(), self.options);
         } else {

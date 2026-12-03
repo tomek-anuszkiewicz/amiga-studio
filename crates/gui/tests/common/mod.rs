@@ -412,7 +412,7 @@ impl ScreenCapture {
 
     pub fn apply_delta(&mut self, textures: &egui::TexturesDelta) {
         for (id, delta) in texture_updates(textures) {
-            if delta.pos.is_none() && delta.image.size() == self.size {
+            if delta.pos.is_none() && delta.image.resolution() == self.size {
                 self.id = Some(*id);
             }
             if self.id != Some(*id) {
@@ -421,14 +421,15 @@ impl ScreenCapture {
             let egui::ImageData::Color(image) = &delta.image;
             self.options = delta.options;
             if let Some([x, y]) = delta.pos {
-                for row in 0..image.size[1] {
+                let [width, height] = image.resolution();
+                for row in 0..height {
                     let start = (y + row) * self.size[0] + x;
-                    self.pixels[start..start + image.size[0]].copy_from_slice(
-                        &image.pixels[row * image.size[0]..(row + 1) * image.size[0]],
-                    );
+                    self.pixels[start..start + width]
+                        .copy_from_slice(&image.pixels()[row * width..(row + 1) * width]);
                 }
             } else {
-                self.pixels.clone_from(&image.pixels);
+                self.pixels.clear();
+                self.pixels.extend_from_slice(image.pixels());
             }
         }
     }

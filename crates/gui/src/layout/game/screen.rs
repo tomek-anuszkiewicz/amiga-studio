@@ -48,7 +48,7 @@ impl GameTexture {
         }
         self.frame = Some(frame.info);
         let egui::ImageData::Color(image) = &frame.image;
-        self.first_pixel = image.pixels.first().copied().unwrap_or(Color32::BLACK);
+        self.first_pixel = image.pixels().first().copied().unwrap_or(Color32::BLACK);
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.displayed = Some(frame.image.clone());

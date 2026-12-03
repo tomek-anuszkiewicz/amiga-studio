@@ -70,9 +70,9 @@ impl EmulatorApp {
 }
 
 fn write_frame(file: &mut std::fs::File, image: &egui::ColorImage) -> std::io::Result<()> {
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     let rgba: Vec<_> = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(egui::Color32::to_srgba_unmultiplied)
         .collect();

@@ -96,7 +96,7 @@ fn debugger_run_keeps_video_updates_and_pause_control_while_cpu_status_is_stoppe
             let uploads = common::TextureUploads::take();
             let (texture_id, _) = uploads
                 .iter()
-                .find(|(_, update)| update.image.size() == size)
+                .find(|(_, update)| update.image.resolution() == size)
                 .expect("completed field was not uploaded while CPU was stopped");
             assert!(
                 harness.output().shapes.iter().any(|shape| matches!(

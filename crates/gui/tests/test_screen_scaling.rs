@@ -39,9 +39,9 @@ fn conversion_respects_visible_rows_and_argb_alpha() {
         0xff000000, 0xffff0000, 0xffff0000,
     ];
     let image = video_frame::convert_frame(info, &raw);
-    assert_eq!(image.size, [3, 2]);
+    assert_eq!(image.resolution(), [3, 2]);
     assert_eq!(
-        image.pixels,
+        image.pixels(),
         [
             Color32::from_rgb(0x12, 0x34, 0x56),
             Color32::from_rgba_unmultiplied(0x10, 0x20, 0x30, 0x80),
@@ -108,7 +108,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
             let (id, initial_upload) = common::texture_updates(&initial.textures_delta)
                 .find(|(id, delta)| {
                     delta.pos.is_none()
-                        && delta.image.size() == [info.width, info.height]
+                        && delta.image.resolution() == [info.width, info.height]
                         && initial.shapes.iter().any(|shape| {
                             matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == **id)
                         })
@@ -279,8 +279,8 @@ fn check_filter_changes(
         .find(|(_, delta)| delta.image.width() == 720)
         .unwrap();
     let ImageData::Color(image) = &delta.image;
-    assert_eq!(image.size, [720, 568]);
-    let published_first_pixel = image.pixels[0];
+    assert_eq!(image.resolution(), [720, 568]);
+    let published_first_pixel = image.pixels()[0];
     let field = session.machine.denise.frame_builder.frame_number;
     session.machine.step_cycles(40);
     assert_eq!(session.machine.denise.frame_builder.frame_number, field);
@@ -299,10 +299,10 @@ fn check_filter_changes(
         let delta = &updates[0].1;
         assert_eq!(delta.options, expected);
         assert_eq!(delta.pos, Some([0, 0]));
-        assert_eq!(delta.image.size(), [1, 1]);
+        assert_eq!(delta.image.resolution(), [1, 1]);
         let ImageData::Color(image) = &delta.image;
-        assert_eq!(image.pixels, [published_first_pixel]);
-        assert_ne!(image.pixels[0], Color32::RED);
+        assert_eq!(image.pixels(), [published_first_pixel]);
+        assert_ne!(image.pixels()[0], Color32::RED);
         assert_eq!(session.machine.cck, cck);
         assert_eq!(
             session.machine.denise.frame_builder.frame_buffer()[0],

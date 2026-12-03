@@ -2807,7 +2807,7 @@ impl egui_kittest::TestRenderer for CoverTextureObserver {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
         for (id, update) in common::texture_updates(delta) {
             let egui::ImageData::Color(image) = &update.image;
-            if image.size == [720, 568] && update.pos.is_none() {
+            if image.resolution() == [720, 568] && update.pos.is_none() {
                 self.covers.insert(*id, image.as_ref().clone());
             }
         }
@@ -2843,7 +2843,7 @@ impl egui_kittest::TestRenderer for CoverTextureObserver {
             egui::Shape::Text(text) if text.galley.text() == "one"
         )));
         let bytes = image
-            .pixels
+            .pixels()
             .iter()
             .flat_map(egui::Color32::to_srgba_unmultiplied)
             .collect();
@@ -4036,7 +4036,7 @@ impl egui_kittest::TestRenderer for SavePreviewTexture {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
         for (id, upload) in common::texture_updates(delta) {
             let egui::ImageData::Color(image) = &upload.image;
-            let [width, height] = image.size;
+            let [width, height] = image.resolution();
             if (140..720).contains(&width)
                 && (height as f32 / width as f32 - 568.0 / 720.0).abs() < 0.008
             {
@@ -4074,11 +4074,11 @@ impl egui_kittest::TestRenderer for SavePreviewTexture {
                 None
             })
             .ok_or("Missing painted save thumbnail")?;
-        let [width, height] = image.size;
+        let [width, height] = image.resolution();
         assert!((bounds.width() * ctx.pixels_per_point() - width as f32).abs() <= 1.0);
         assert!((bounds.height() * ctx.pixels_per_point() - height as f32).abs() <= 1.0);
         let bytes = image
-            .pixels
+            .pixels()
             .iter()
             .flat_map(|pixel| pixel.to_srgba_unmultiplied())
             .collect();

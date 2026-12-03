@@ -282,7 +282,9 @@ fn jpeg_and_png_covers_are_discovered_and_refresh_reads_replacements() {
     let uploaded_color = |output: common::FrameOutput| {
         common::texture_updates(&output.textures_delta)
             .find_map(|(_, delta)| match &delta.image {
-                egui::ImageData::Color(image) if image.size == [2, 2] => Some(image.pixels[0]),
+                egui::ImageData::Color(image) if image.resolution() == [2, 2] => {
+                    Some(image.pixels()[0])
+                }
                 _ => None,
             })
             .expect("The displayed cover must be uploaded")
@@ -354,11 +356,11 @@ fn assert_uploaded_artwork_preview(output: &egui::FullOutput, expected: &image::
         .iter()
         .find_map(|(id, delta)| {
             let egui::ImageData::Color(image) = &delta.image;
-            (image.size == size).then_some((*id, image))
+            (image.resolution() == size).then_some((*id, image))
         })
         .expect("The chosen image must be uploaded");
     let actual: Vec<_> = uploaded
-        .pixels
+        .pixels()
         .iter()
         .flat_map(egui::Color32::to_srgba_unmultiplied)
         .collect();
@@ -395,7 +397,7 @@ impl egui_kittest::TestRenderer for DrawnCover {
         common::TextureUploads::capture(delta);
         for (id, update) in common::texture_updates(delta) {
             let egui::ImageData::Color(image) = &update.image;
-            if update.pos.is_none() && image.size == COVER_TEST_SIZE {
+            if update.pos.is_none() && image.resolution() == COVER_TEST_SIZE {
                 self.textures.insert(*id, image.as_ref().clone());
             }
         }
@@ -426,11 +428,11 @@ impl egui_kittest::TestRenderer for DrawnCover {
         .and_then(|rect| self.textures.get(&rect.brush.as_ref()?.fill_texture_id))
         .ok_or("The Library did not draw a cover above the edited game's title")?;
         let bytes = image
-            .pixels
+            .pixels()
             .iter()
             .flat_map(egui::Color32::to_srgba_unmultiplied)
             .collect();
-        image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, bytes)
+        image::RgbaImage::from_raw(image.width() as u32, image.height() as u32, bytes)
             .ok_or_else(|| "Unexpected cover size".into())
     }
 }

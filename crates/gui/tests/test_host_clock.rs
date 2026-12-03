@@ -27,17 +27,17 @@ fn windows_save_time_uses_the_current_regional_settings() {
     use windows::Globalization::DateTimeFormatting::DateTimeFormatter;
 
     // The same saved instant, expressed in Windows ticks since January 1601.
-    let instant = DateTime {
-        UniversalTime: 133_545_275_400_000_000,
-    };
+    let instant = DateTime::from_ticks(133_545_275_400_000_000);
     let date = DateTimeFormatter::ShortDate()
         .unwrap()
         .Format(instant)
-        .unwrap();
+        .unwrap()
+        .to_string_lossy();
     let time = DateTimeFormatter::LongTime()
         .unwrap()
         .Format(instant)
-        .unwrap();
+        .unwrap()
+        .to_string_lossy();
     let expected = format!("{date} {time}");
     assert_eq!(
         host_clock::local_save_times(&[1_710_053_940, u64::MAX]),

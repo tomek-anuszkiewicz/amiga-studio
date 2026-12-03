@@ -236,7 +236,7 @@ fn inline_formats(ui: &Ui) -> [TextFormat; 3] {
     let strong = TextFormat::simple(body.font_id.clone(), visuals.strong_text_color());
     let code = TextFormat {
         font_id: TextStyle::Monospace.resolve(ui.style()),
-        background: visuals.code_bg_color,
+        background: visuals.code.bg_color,
         ..body.clone()
     };
     [body, strong, code]

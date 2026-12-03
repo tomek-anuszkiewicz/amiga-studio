@@ -1,4 +1,4 @@
-FROM rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS source
+FROM rust:1.100.1-trixie@sha256:6dcfb310c01d394058c01a3ab1ce8aea6a6c2b837ec4a8d0ce388251d7abcfc5 AS source
 WORKDIR /workspace
 # Buildx can compile all three targets at once.
 ENV CARGO_BUILD_JOBS=3
@@ -31,10 +31,10 @@ FROM source AS web-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/* \
-    && rustup toolchain install nightly-2026-11-14 --profile minimal \
+    && rustup toolchain install nightly-2026-12-03 --profile minimal \
         --component rust-src --target wasm32-unknown-unknown \
     # tools/web.py selects the unqualified nightly name.
-    && ln -s "$(rustc +nightly-2026-11-14 --print sysroot)" \
+    && ln -s "$(rustc +nightly-2026-12-03 --print sysroot)" \
         "$RUSTUP_HOME/toolchains/nightly-x86_64-unknown-linux-gnu" \
     && rustc +nightly -Vv \
     && curl -fsSL -o /tmp/trunk.tar.gz \
