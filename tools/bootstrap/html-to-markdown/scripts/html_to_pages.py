@@ -28,7 +28,8 @@ except ImportError:
     try:
         import fitz as pymupdf
     except ImportError:
-        print("Error: PyMuPDF is required. Install via 'pip install pymupdf'.")
+        print("Error: PyMuPDF is required. From the repository root, run "
+              "'python -m pip install -r tools/bootstrap/pdf-to-markdown/requirements.txt'.")
         sys.exit(1)
 
 

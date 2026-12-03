@@ -7,6 +7,10 @@ book chapters.
 
 ## Run an attempt
 
+The requirements use `pymupdf-lite` for the `pymupdf` module. If the environment
+already contains the `PyMuPDF` distribution, run `python -m pip uninstall PyMuPDF`
+first to prevent the two distributions from sharing module files.
+
 Install dependencies with `python -m pip install -r tools/bootstrap/pdf-to-markdown/requirements.txt`
 and authenticate with `codex login`. Run the following command from the
 repository root.

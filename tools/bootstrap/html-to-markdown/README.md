@@ -65,7 +65,9 @@ result in place of Codex.
 
 The shared client caches only completed, validated responses under `tools/bootstrap/.cache/codex` and writes `.conversion-metrics.json` beside the output. Cached usage belongs to the original request. See the [conversion client README](../conversion/README.md) for execution and cache behavior.
 
-Optional page rendering requires Chrome, Chromium, or Edge and PyMuPDF. Image crop extraction requires Pillow. See the operational workflow below for these tools and link validation.
+Optional page rendering requires Chrome, Chromium, or Edge and PyMuPDF. Install
+PyMuPDF through the [PDF-to-Markdown requirements](../pdf-to-markdown/README.md#run-an-attempt).
+Image crop extraction requires Pillow.
 
 > [!IMPORTANT]
 > **Conversion Model:**
