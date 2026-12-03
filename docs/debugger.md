@@ -60,3 +60,9 @@ Use **Rewind** (`Shift+F10`) to inspect an earlier recorded CPU state and
 **Live Head** to return to the latest state. Memory and the rest of the machine keep
 their current state while you browse. The execution trace records explicit
 steps. During continuous **Run**, there are no new trace or history entries.
+
+Drag the divider below the history controls to change the height of the Amiga
+display. In the four-column layout, the divider sits above **Execution Trace
+Log**. In the three-column layout, it sits above **Disassembly**. To find the
+trace there, scroll down in the right panel's tools past **Breakpoints &
+Watchpoints**.

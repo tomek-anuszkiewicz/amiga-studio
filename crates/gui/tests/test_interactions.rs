@@ -3,13 +3,380 @@
 mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
-use egui_kittest::kittest::NodeT;
+use egui_kittest::{kittest::NodeT, Harness};
 use gui::host_commands::{HistoryCommand, HostCommand};
 use gui::{AppTheme, DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
+fn studio_resize_harness() -> Harness<'static, EmulatorApp> {
+    let mut app = common::app_with_program(&[0x60, 0xfe]);
+    app.set_view_mode(ViewMode::Developer);
+    app.studio_appearance.theme_selected = true;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1920.0, 1080.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut harness);
+    harness.run_steps(3);
+    harness
+}
+
+fn drag_studio_splitter(
+    harness: &mut Harness<'_, EmulatorApp>,
+    divider: impl Fn(&Harness<'_, EmulatorApp>) -> egui::Pos2,
+    axis: usize,
+    targets: [f32; 3],
+) {
+    let mut pointer = divider(harness);
+    harness.hover_at(pointer);
+    harness.step();
+    harness.drag_at(pointer);
+    harness.step();
+    let assert_edge = |harness: &Harness<'_, EmulatorApp>, target, phase| {
+        let actual = divider(harness)[axis];
+        assert!(
+            f32::abs(actual - target) <= 2.0,
+            "{phase}: divider at {actual}, pointer at {target}"
+        );
+    };
+    for target in &targets[..2] {
+        pointer[axis] = *target;
+        harness.hover_at(pointer);
+        harness.step();
+        assert_edge(harness, *target, "during drag");
+    }
+    pointer[axis] = targets[2];
+    harness.input_mut().events.extend([
+        Event::PointerMoved(pointer),
+        Event::PointerButton {
+            pos: pointer,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    harness.step();
+    assert_edge(harness, pointer[axis], "on release");
+    harness.hover_at(egui::pos2(100.0, 1000.0));
+    for _ in 0..15 {
+        harness.step();
+        assert_edge(harness, pointer[axis], "after release");
+    }
+}
+
+fn studio_dock_splitter(harness: &Harness<'_, EmulatorApp>, right: bool) -> egui::Pos2 {
+    use egui_kittest::kittest::Queryable as _;
+
+    let handles = harness
+        .get_all_by_label("Resize panel")
+        .filter(|handle| {
+            handle.accesskit_node().orientation() == Some(egui::accesskit::Orientation::Vertical)
+        })
+        .map(|handle| handle.rect().center());
+    if right {
+        handles.max_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
+    } else {
+        handles.min_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
+    }
+}
+
+#[test]
+fn studio_wide_layout_fits_both_register_columns_and_the_history_jump_button() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let harness = studio_resize_harness();
+    let second_register = harness.get_by_label("D1:").rect();
+    let hex_value = harness
+        .get_all_by_label("$00000000")
+        .map(|node| node.rect())
+        .find(|rect| {
+            (rect.center().y - second_register.center().y).abs() <= 2.0
+                && rect.left() > second_register.right()
+        })
+        .expect("D1 hex value");
+    assert!(hex_value.right() < studio_dock_splitter(&harness, false).x);
+
+    let jump = harness.get_by_label("Go").rect();
+    assert!(
+        harness.output().shapes.iter().any(|clipped| {
+            let egui::Shape::Text(text) = &clipped.shape else {
+                return false;
+            };
+            text.galley.text() == "Go" && clipped.clip_rect.contains_rect(jump)
+        }),
+        "history jump button is clipped at {jump:?}"
+    );
+}
+
+#[test]
+fn studio_left_splitter_keeps_the_dragged_width() {
+    drag_studio_splitter(
+        &mut studio_resize_harness(),
+        |harness| studio_dock_splitter(harness, false),
+        0,
+        [312.0, 430.0, 347.0],
+    );
+}
+
+#[test]
+fn studio_right_splitter_keeps_the_dragged_width() {
+    drag_studio_splitter(
+        &mut studio_resize_harness(),
+        |harness| studio_dock_splitter(harness, true),
+        0,
+        [1506.0, 1300.0, 1410.0],
+    );
+}
+
+#[test]
+fn studio_widest_docks_leave_room_for_the_display_in_the_minimum_desktop_window() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let mut harness = studio_resize_harness();
+    harness.set_size(egui::vec2(1024.0, 600.0));
+    common::wait_harness(&mut harness, |app| app.host.presented.is_some());
+    harness.run_steps(3);
+    let assert_workspace = |harness: &Harness<'_, EmulatorApp>| {
+        let left = studio_dock_splitter(harness, false).x;
+        let right = studio_dock_splitter(harness, true).x;
+        let code = harness.get_by_label("Disassembly").rect();
+        assert!(
+            right - left >= 200.0
+                && left <= code.left()
+                && code.right() <= right
+                && harness.ctx.content_rect().contains_rect(code),
+            "workspace squeezed between docks at {left} and {right}, disassembly at {code:?}"
+        );
+        assert!(
+            harness.output().shapes.iter().any(|clipped| {
+                let egui::Shape::Mesh(mesh) = &clipped.shape else {
+                    return false;
+                };
+                let image = mesh.calc_bounds();
+                mesh.texture_id != egui::TextureId::default()
+                    && image.width() > 50.0
+                    && left < image.left()
+                    && image.right() < right
+                    && clipped.clip_rect.expand(0.01).contains_rect(image)
+            }),
+            "no complete Amiga image between docks at {left} and {right}"
+        );
+    };
+    for (right, x) in [(true, 32.0), (false, 992.0)] {
+        let start = studio_dock_splitter(&harness, right);
+        harness.hover_at(start);
+        harness.step();
+        harness.drag_at(start);
+        harness.step();
+        harness.hover_at(egui::pos2(x, start.y));
+        harness.step();
+        assert_workspace(&harness);
+        harness.event(Event::PointerButton {
+            pos: egui::pos2(x, start.y),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(3);
+        assert_workspace(&harness);
+    }
+}
+
+fn studio_workspace_splitter(harness: &Harness<'_, EmulatorApp>, axis: usize) -> egui::Pos2 {
+    let colors = AppTheme::Dark.tokens();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            let egui::Shape::LineSegment { points, stroke } = clipped.shape else {
+                return None;
+            };
+            let span = points[1] - points[0];
+            (span[axis] == 0.0
+                && span[1 - axis] > 100.0
+                && [colors.border_subtle, colors.border_active].contains(&stroke.color))
+            .then(|| points[0] + span * 0.5)
+        })
+        .expect("visible workspace splitter")
+}
+
+#[test]
+fn studio_disassembly_splitter_keeps_the_dragged_width() {
+    let mut harness = studio_resize_harness();
+    let divider = |harness: &Harness<'_, EmulatorApp>| studio_workspace_splitter(harness, 0);
+    let start = divider(&harness).x;
+    drag_studio_splitter(
+        &mut harness,
+        divider,
+        0,
+        [start - 100.0, start - 30.0, start - 48.0],
+    );
+}
+
+#[test]
+fn studio_trace_splitter_keeps_the_dragged_height() {
+    let mut harness = studio_resize_harness();
+    let divider = |harness: &Harness<'_, EmulatorApp>| studio_workspace_splitter(harness, 1);
+    let start = divider(&harness).y;
+    drag_studio_splitter(
+        &mut harness,
+        divider,
+        1,
+        [start - 90.0, start + 40.0, start - 30.0],
+    );
+}
+
+#[test]
+fn studio_three_column_splitter_keeps_the_dragged_height_across_layouts() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let mut harness = studio_resize_harness();
+    common::wait_harness(&mut harness, |app| app.host.presented.is_some());
+    let display = harness
+        .ctx
+        .tex_manager()
+        .read()
+        .allocated()
+        .find_map(|(id, texture)| (texture.name == "Studio display").then_some(*id))
+        .expect("Studio display texture");
+    let screen = |harness: &Harness<'_, EmulatorApp>| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| {
+                let egui::Shape::Mesh(mesh) = &clipped.shape else {
+                    return None;
+                };
+                let image = mesh.calc_bounds();
+                (mesh.texture_id == display && clipped.clip_rect.expand(0.01).contains_rect(image))
+                    .then_some(image)
+            })
+            .expect("complete Amiga image")
+    };
+    let stacked_divider = |harness: &Harness<'_, EmulatorApp>| {
+        let edge = studio_workspace_splitter(harness, 1);
+        let code = harness.get_by_label("Disassembly").rect();
+        assert!(
+            screen(harness).bottom() < edge.y && edge.y < code.top() && code.top() - edge.y < 20.0,
+            "divider at {edge:?}, disassembly heading at {code:?}"
+        );
+        edge
+    };
+    let wide_y = studio_workspace_splitter(&harness, 1).y;
+    let initial_height = harness.state().crt_pane_height;
+
+    harness.set_size(egui::vec2(1440.0, 1080.0));
+    harness.run_steps(3);
+    let standard = stacked_divider(&harness);
+    let standard_image = screen(&harness);
+    assert_eq!(harness.state().crt_pane_height, initial_height);
+    harness.hover_at(standard);
+    harness.step();
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeVertical
+    );
+    drag_studio_splitter(
+        &mut harness,
+        stacked_divider,
+        1,
+        [standard.y - 80.0, standard.y + 24.0, standard.y + 36.0],
+    );
+    assert!(screen(&harness).height() > standard_image.height() + 10.0);
+
+    let preferred_height = harness.state().crt_pane_height;
+    harness.set_size(egui::vec2(1024.0, 600.0));
+    harness.run_steps(3);
+    let compact = stacked_divider(&harness);
+    assert_eq!(harness.state().crt_pane_height, preferred_height);
+    drag_studio_splitter(
+        &mut harness,
+        stacked_divider,
+        1,
+        [compact.y - 65.0, compact.y - 12.0, compact.y - 32.0],
+    );
+
+    let compact_height = harness.state().crt_pane_height;
+    assert!(compact_height < preferred_height);
+    harness.set_size(egui::vec2(1920.0, 1080.0));
+    harness.run_steps(3);
+    let restored_wide_y = studio_workspace_splitter(&harness, 1).y;
+    assert!((restored_wide_y - wide_y - (compact_height - initial_height)).abs() <= 2.0);
+}
+
+#[test]
+fn studio_three_column_trace_stays_with_right_dock_tools() {
+    let mut harness = studio_resize_harness();
+    harness.state_mut().host.queue(HostCommand::StepInstruction);
+    common::wait_harness(&mut harness, |app| {
+        app.host
+            .data
+            .as_ref()
+            .is_some_and(|data| data.debugger.trace.len() == 1)
+    });
+    let visible_text = |harness: &Harness<'_, EmulatorApp>, label: &str| {
+        harness.output().shapes.iter().find_map(|clipped| {
+            let egui::Shape::Text(text) = &clipped.shape else {
+                return None;
+            };
+            let bounds = text.visual_bounding_rect();
+            (text.galley.text().contains(label)
+                && clipped.clip_rect.expand(0.5).contains_rect(bounds))
+            .then_some(bounds)
+        })
+    };
+    let trace_label = "Execution Trace Log";
+    let entry_count = "Recorded: 1 / 1024 entries";
+    let wide_trace = visible_text(&harness, trace_label).unwrap();
+    assert!(wide_trace.right() < studio_dock_splitter(&harness, true).x);
+    assert!(visible_text(&harness, entry_count).is_some());
+
+    harness.set_size(egui::vec2(1440.0, 900.0));
+    harness.run_steps(5);
+    let standard_breakpoints = visible_text(&harness, "Breakpoints & Watchpoints").unwrap();
+    let standard_trace = visible_text(&harness, trace_label).unwrap();
+    assert!(standard_trace.left() > studio_dock_splitter(&harness, true).x);
+    assert!(standard_trace.top() > standard_breakpoints.bottom());
+    assert!(visible_text(&harness, entry_count).is_some());
+
+    harness.set_size(egui::vec2(1024.0, 600.0));
+    harness.run_steps(5);
+    let right = studio_dock_splitter(&harness, true).x;
+    if visible_text(&harness, "Clear Log").is_none() {
+        harness.hover_at(egui::pos2(right + 30.0, 340.0));
+        harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            delta: egui::vec2(0.0, -400.0),
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(12);
+    }
+    let clear =
+        visible_text(&harness, "Clear Log").expect("usable trace controls in the right dock");
+    assert!(clear.left() > right);
+    assert!(visible_text(&harness, entry_count).is_some());
+    harness.hover_at(clear.center());
+    harness.step();
+    harness.drag_at(clear.center());
+    harness.step();
+    harness.drop_at(clear.center());
+    common::wait_harness(&mut harness, |app| {
+        app.host
+            .data
+            .as_ref()
+            .is_some_and(|data| data.debugger.trace.is_empty())
+    });
+
+    harness.set_size(egui::vec2(1920.0, 1080.0));
+    harness.run_steps(5);
+    assert!(visible_text(&harness, "No trace entries recorded yet").is_some());
+}
+
 #[test]
 fn studio_help_keeps_inspection_and_running_execution_available() {
-    use egui_kittest::{kittest::Queryable, Harness};
+    use egui_kittest::kittest::Queryable;
 
     const TITLE: &str = "Developer Studio guide";
     const PASSAGE: &str = "Inspect registers and memory";

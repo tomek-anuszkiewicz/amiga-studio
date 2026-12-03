@@ -22,12 +22,38 @@ use self::right_dock::memory_search::render_memory_search;
 use self::screen::render_screen;
 use self::trace_log::render_trace_log;
 use self::workspace::disassembly::render_disassembly;
+use self::workspace::split_pane;
 use self::workspace::temporal_bar::render_temporal_bar;
 use crate::app::{EmulatorApp, LayoutTier};
 use crate::host_commands::HostCommand;
+use crate::host_inspection::{HistoryInspection, HostInspection};
+use crate::inspection::Inspection;
 use crate::layout::help::{Guide, Placement};
+use crate::theme::ColorTokens;
+use egui::{Align, Layout, Rect, Ui, UiBuilder};
 
 const SIDE_HELP_MIN_WINDOW_WIDTH: f32 = 1700.0;
+const MIN_WORKSPACE_WIDTH: f32 = 220.0;
+const MAX_LEFT_DOCK_WIDTH: f32 = 480.0;
+const MAX_RIGHT_DOCK_WIDTH: f32 = 680.0;
+
+fn pane_ui(ui: &mut Ui, bounds: Rect, align: Align) -> Ui {
+    let mut pane = ui.new_child(
+        UiBuilder::new()
+            .max_rect(bounds)
+            .layout(Layout::top_down(align)),
+    );
+    pane.shrink_clip_rect(bounds);
+    pane
+}
+
+fn dock_bounds(ui: &mut Ui) -> Rect {
+    let bounds = ui.available_rect_before_wrap();
+    // Panel saves the width measured from its contents. Reserve the selected
+    // width and let each child lay out its contents within the resulting clip.
+    ui.set_min_width(bounds.width());
+    bounds
+}
 
 impl EmulatorApp {
     pub(crate) fn update_studio(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {
@@ -82,14 +108,12 @@ impl EmulatorApp {
         let Some(mut inspection) = self.inspection.take() else {
             return false;
         };
-        let ctx = ui.ctx().clone();
         let switching_view = self.host.switch_pending();
         let controls_blocked = self.host.status.running || switching_view;
         inspection.frozen = (switching_view
             || self.host.continuous_requested()
             || (self.host.inspector_revision.is_none() && self.host.data.is_some()))
             && (inspection.ready || self.host.status.pause_pending);
-        let screen_texture = self.studio_texture.image();
         let mut capture_requested = false;
         let Some(mut data) = self.host.data.take() else {
             egui::CentralPanel::default().show(ui, |ui| {
@@ -110,11 +134,11 @@ impl EmulatorApp {
         }
         let tokens = tokens(self.studio_appearance.theme);
 
-        let layout_tier = LayoutTier::from_width(ui.available_width());
+        let available_width = ui.available_width();
+        let layout_tier = LayoutTier::from_width(available_width);
 
         let left_default = match layout_tier {
-            LayoutTier::FullHdWide => 360.0,
-            LayoutTier::StandardDesktop => 340.0,
+            LayoutTier::FullHdWide | LayoutTier::StandardDesktop => MAX_LEFT_DOCK_WIDTH,
             LayoutTier::Compact => 290.0,
         };
         let left_min = if layout_tier == LayoutTier::Compact {
@@ -132,12 +156,24 @@ impl EmulatorApp {
         } else {
             360.0
         };
+        // Share the room beside the workspace between the docks so either can
+        // be dragged to its limit without squeezing out the other panes.
+        let dock_width = available_width - MIN_WORKSPACE_WIDTH.min(available_width * 0.3);
+        let minimum_scale = (dock_width / (left_min + right_min)).min(1.0);
+        let left_min = left_min * minimum_scale;
+        let right_min = right_min * minimum_scale;
+        let left_growth = MAX_LEFT_DOCK_WIDTH - left_min;
+        let right_growth = MAX_RIGHT_DOCK_WIDTH - right_min;
+        let growth_scale =
+            ((dock_width - left_min - right_min) / (left_growth + right_growth)).clamp(0.0, 1.0);
+        let left_max = left_min + left_growth * growth_scale;
+        let right_max = right_min + right_growth * growth_scale;
 
         // Column 1: Left Dock (Execution, CPU Registers, Engine Status & Microcode)
         egui::Panel::left("left_dock")
             .resizable(true)
             .default_size(left_default)
-            .size_range(left_min..=480.0)
+            .size_range(left_min..=left_max)
             .frame(
                 egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
                     left: 8,
@@ -147,13 +183,15 @@ impl EmulatorApp {
                 }),
             )
             .show(ui, |ui| {
-                egui::ScrollArea::vertical()
+                let bounds = dock_bounds(ui);
+                let mut pane = pane_ui(ui, bounds, Align::Min);
+                egui::ScrollArea::both()
                     .id_salt("left_dock_scroll")
                     .auto_shrink([false, false])
                     .scroll_bar_visibility(
                         egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
-                    .show(ui, |ui| {
+                    .show(&mut pane, |ui| {
                         if controls_blocked {
                             ui.disable();
                         }
@@ -181,7 +219,7 @@ impl EmulatorApp {
         egui::Panel::right("right_dock")
             .resizable(true)
             .default_size(right_default)
-            .size_range(right_min..=680.0)
+            .size_range(right_min..=right_max)
             .frame(
                 egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
                     left: 4,
@@ -191,85 +229,74 @@ impl EmulatorApp {
                 }),
             )
             .show(ui, |ui| {
+                let bounds = dock_bounds(ui);
                 if controls_blocked {
                     ui.disable();
                 }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    // 1. Bottom Zone: Tool Panels docked to bottom (rendered first in bottom_up)
-                    let bottom_h = self.right_dock_bottom_height.clamp(50.0, 420.0);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), bottom_h),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt("right_dock_tools_scroll")
-                                .auto_shrink([false, false])
-                                .scroll_bar_visibility(
-                                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
-                                )
-                                .show(ui, |ui| {
-                                    let tools_resp = ui.vertical(|ui| {
-                                        render_memory_search(
-                                            ui,
-                                            &data.memory,
-                                            &mut self.hex_base_addr,
-                                            &mut self.memory_search_state,
-                                        );
-                                        ui.add_space(6.0);
-                                        render_breakpoints_panel(
-                                            &mut data.debugger.breakpoints,
-                                            &mut inspection.breakpoints,
-                                            !inspection.frozen,
-                                            &mut self.breakpoint_form,
-                                            ui,
-                                        );
-                                        if layout_tier != LayoutTier::FullHdWide {
-                                            ui.add_space(6.0);
-                                            render_trace_log(self, &mut inspection, ui, &data);
-                                        }
-                                    });
-                                    let measured_h = tools_resp.response.rect.height();
-                                    if measured_h > 30.0 {
-                                        self.right_dock_bottom_height = measured_h + 8.0;
-                                        let tools_h_id =
-                                            egui::Id::unique("right_dock_tools_measured_h");
-                                        ui.data_mut(|d| {
-                                            d.insert_temp(tools_h_id, self.right_dock_bottom_height)
-                                        });
-                                    }
-                                });
-                        },
-                    );
-
-                    ui.add_space(4.0);
-
-                    // 2. Top Zone: Memory Hex Editor (takes all remaining vertical space)
-                    let remaining_h = ui.available_height();
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), remaining_h),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            render_memory_hex(
+                let tools_top = (bounds.bottom()
+                    - self.right_dock_bottom_height.clamp(50.0, 420.0))
+                .max(bounds.top());
+                let mut tools_bounds = bounds;
+                tools_bounds.min.y = tools_top;
+                let mut tools = pane_ui(ui, tools_bounds, Align::Min);
+                egui::ScrollArea::both()
+                    .id_salt("right_dock_tools_scroll")
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
+                    .show(&mut tools, |ui| {
+                        let tools_resp = ui.vertical(|ui| {
+                            render_memory_search(
                                 ui,
-                                &mut inspection.memory,
-                                !inspection.frozen,
-                                !self.host.status.running && self.host.can_edit(),
                                 &data.memory,
-                                &mut self.host.commands,
-                                &mut data.debugger.breakpoints,
                                 &mut self.hex_base_addr,
-                                &mut self.memory_selected_addr,
-                                &mut self.hex_edit_buffer,
-                                if !inspection.frozen && data.previous_cpu.is_some() {
-                                    Some((&data.previous_bytes, data.previous_base))
-                                } else {
-                                    None
-                                },
-                                &tokens,
+                                &mut self.memory_search_state,
                             );
-                        },
-                    );
-                });
+                            ui.add_space(6.0);
+                            render_breakpoints_panel(
+                                &mut data.debugger.breakpoints,
+                                &mut inspection.breakpoints,
+                                !inspection.frozen,
+                                &mut self.breakpoint_form,
+                                ui,
+                            );
+                            if layout_tier != LayoutTier::FullHdWide {
+                                ui.add_space(6.0);
+                                render_trace_log(self, &mut inspection, ui, &data);
+                            }
+                        });
+                        let measured_h = tools_resp.response.rect.height();
+                        if measured_h > 30.0 {
+                            self.right_dock_bottom_height = measured_h + 8.0;
+                            let tools_h_id = egui::Id::unique("right_dock_tools_measured_h");
+                            ui.data_mut(|d| {
+                                d.insert_temp(tools_h_id, self.right_dock_bottom_height)
+                            });
+                        }
+                    });
+
+                let mut memory_bounds = bounds;
+                memory_bounds.max.y = (tools_top - 4.0).max(bounds.top());
+                let mut memory = pane_ui(ui, memory_bounds, Align::Min);
+                render_memory_hex(
+                    &mut memory,
+                    &mut inspection.memory,
+                    !inspection.frozen,
+                    !self.host.status.running && self.host.can_edit(),
+                    &data.memory,
+                    &mut self.host.commands,
+                    &mut data.debugger.breakpoints,
+                    &mut self.hex_base_addr,
+                    &mut self.memory_selected_addr,
+                    &mut self.hex_edit_buffer,
+                    if !inspection.frozen && data.previous_cpu.is_some() {
+                        Some((&data.previous_bytes, data.previous_base))
+                    } else {
+                        None
+                    },
+                    &tokens,
+                );
             });
 
         // Column 2: Central Viewport
@@ -283,179 +310,71 @@ impl EmulatorApp {
                 }),
             )
             .show(ui, |ui| {
+                let bounds = ui.available_rect_before_wrap();
+                ui.expand_to_include_rect(bounds);
                 match layout_tier {
                     LayoutTier::FullHdWide => {
-                        // 4-Pane Studio Workbench Layout (Split Central Area)
-                        let total_w = ui.available_width();
-                        let total_h = ui.available_height();
-                        let min_disasm_w = 280.0_f32;
-                        let max_disasm_w = (total_w - 380.0).max(min_disasm_w);
-                        let disasm_w = self.disasm_pane_width.clamp(min_disasm_w, max_disasm_w);
-
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            // Sub-column 0: Dedicated Full-height Disassembly Stream
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(disasm_w, total_h),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| {
-                                    render_disassembly(
-                                        ui,
-                                        &mut inspection.disassembly,
-                                        !inspection.frozen,
-                                        !self.host.status.running && self.host.can_edit(),
-                                        &data.cpu,
-                                        &data.memory,
-                                        &mut data.debugger,
-                                        &data.temporal,
-                                        &mut self.host.commands,
-                                        &mut self.goto_addr_str,
-                                        &mut self.disassembly_view_addr,
-                                        &mut self.disassembly_selected_addr,
-                                        &mut self.active_disasm_edit,
-                                        &tokens,
-                                    );
-                                },
-                            );
-
-                            // Draggable Vertical Splitter between Disassembly and CRT/Trace
-                            let splitter_resp = ui.allocate_response(
-                                egui::vec2(6.0, total_h),
-                                egui::Sense::click_and_drag(),
-                            );
-                            let splitter_hovered =
-                                splitter_resp.hovered() || splitter_resp.dragged();
-                            let splitter_color = if splitter_hovered {
-                                tokens.border_active
-                            } else {
-                                tokens.border_subtle
-                            };
-                            ui.painter().vline(
-                                splitter_resp.rect.center().x,
-                                ui.max_rect().y_range(),
-                                egui::Stroke::new(
-                                    if splitter_hovered { 2.0_f32 } else { 1.0_f32 },
-                                    splitter_color,
-                                ),
-                            );
-                            if splitter_resp.hovered() || splitter_resp.dragged() {
-                                ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                            }
-                            if splitter_resp.dragged() {
-                                self.disasm_pane_width = (self.disasm_pane_width
-                                    + splitter_resp.drag_delta().x)
-                                    .clamp(min_disasm_w, max_disasm_w);
-                            }
-
-                            // Sub-column 1: Amiga Screen + Temporal Bar (top) + Trace Log (bottom)
-                            let remaining_w = ui.available_width();
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(remaining_w, total_h),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| {
-                                    let total_col_h = ui.available_height();
-                                    let top_h = self
-                                        .crt_pane_height
-                                        .clamp(200.0, (total_col_h - 100.0).max(220.0));
-
-                                    ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), top_h),
-                                        egui::Layout::top_down(egui::Align::Center),
-                                        |ui| {
-                                            let avail_w = ui.available_width();
-                                            let avail_h = (ui.available_height() - 48.0).max(120.0);
-                                            ui.allocate_ui_with_layout(
-                                                egui::vec2(avail_w, avail_h),
-                                                egui::Layout::top_down(egui::Align::Center),
-                                                |ui| {
-                                                    capture_requested |= render_screen(
-                                                        ui,
-                                                        screen_texture,
-                                                        self.studio_appearance.screen_scale,
-                                                    );
-                                                },
-                                            );
-
-                                            ui.separator();
-                                            render_temporal_bar(
-                                                self,
-                                                &mut inspection,
-                                                ui,
-                                                &data.temporal,
-                                            );
-                                        },
-                                    );
-
-                                    // Draggable Splitter between CRT Screen/Temporal Bar and Trace Log
-                                    let crt_splitter = ui.allocate_response(
-                                        egui::vec2(ui.available_width(), 6.0),
-                                        egui::Sense::click_and_drag(),
-                                    );
-                                    let crt_hovered =
-                                        crt_splitter.hovered() || crt_splitter.dragged();
-                                    let crt_split_color = if crt_hovered {
-                                        tokens.border_active
-                                    } else {
-                                        tokens.border_subtle
-                                    };
-                                    ui.painter().hline(
-                                        crt_splitter.rect.x_range(),
-                                        crt_splitter.rect.center().y,
-                                        egui::Stroke::new(
-                                            if crt_hovered { 2.0_f32 } else { 1.0_f32 },
-                                            crt_split_color,
-                                        ),
-                                    );
-                                    if crt_splitter.hovered() || crt_splitter.dragged() {
-                                        ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
-                                    }
-                                    if crt_splitter.dragged() {
-                                        self.crt_pane_height = (self.crt_pane_height
-                                            + crt_splitter.drag_delta().y)
-                                            .clamp(200.0, (total_col_h - 100.0).max(220.0));
-                                    }
-
-                                    ui.add_space(2.0);
-                                    render_trace_log(self, &mut inspection, ui, &data);
-                                },
-                            );
-                        });
-                    }
-                    LayoutTier::StandardDesktop | LayoutTier::Compact => {
-                        // Stacked Adaptive 3-Column Layout
-                        let total_h = ui.available_height();
-                        let screen_h = (total_h * 0.38).clamp(130.0, 260.0);
-
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(ui.available_width(), screen_h),
-                            egui::Layout::top_down(egui::Align::Center),
-                            |ui| {
-                                capture_requested |= render_screen(
-                                    ui,
-                                    screen_texture,
-                                    self.studio_appearance.screen_scale,
-                                );
-                            },
+                        let (code_bounds, monitor_bounds) = split_pane(
+                            ui,
+                            bounds,
+                            "disassembly_splitter",
+                            0,
+                            &mut self.disasm_pane_width,
+                            egui::Rangef::new(280.0, (bounds.width() - 380.0).max(280.0)),
+                            &tokens,
+                        );
+                        self.render_studio_code(
+                            ui,
+                            code_bounds,
+                            &mut inspection,
+                            &mut data,
+                            &tokens,
                         );
 
-                        ui.separator();
-                        render_temporal_bar(self, &mut inspection, ui, &data.temporal);
-                        ui.separator();
-
-                        render_disassembly(
+                        let (screen_bounds, mut trace_bounds) = split_pane(
                             ui,
-                            &mut inspection.disassembly,
-                            !inspection.frozen,
-                            !self.host.status.running && self.host.can_edit(),
-                            &data.cpu,
-                            &data.memory,
-                            &mut data.debugger,
+                            monitor_bounds,
+                            "monitor_splitter",
+                            1,
+                            &mut self.crt_pane_height,
+                            egui::Rangef::new(200.0, (monitor_bounds.height() - 100.0).max(220.0)),
+                            &tokens,
+                        );
+                        capture_requested |= self.render_studio_monitor(
+                            ui,
+                            screen_bounds,
+                            &mut inspection,
                             &data.temporal,
-                            &mut self.host.commands,
-                            &mut self.goto_addr_str,
-                            &mut self.disassembly_view_addr,
-                            &mut self.disassembly_selected_addr,
-                            &mut self.active_disasm_edit,
+                        );
+
+                        trace_bounds.min.y = (trace_bounds.top() + 2.0).min(trace_bounds.bottom());
+                        let mut trace = pane_ui(ui, trace_bounds, Align::Min);
+                        render_trace_log(self, &mut inspection, &mut trace, &data);
+                    }
+                    LayoutTier::StandardDesktop | LayoutTier::Compact => {
+                        // Keep the disassembly controls and rows on screen even
+                        // when the monitor takes its maximum available height.
+                        let disassembly_reserve = (bounds.height() * 0.35).min(180.0);
+                        let (screen_bounds, code_bounds) = split_pane(
+                            ui,
+                            bounds,
+                            "monitor_splitter",
+                            1,
+                            &mut self.crt_pane_height,
+                            egui::Rangef::new(200.0, bounds.height() - disassembly_reserve),
+                            &tokens,
+                        );
+                        capture_requested |= self.render_studio_monitor(
+                            ui,
+                            screen_bounds,
+                            &mut inspection,
+                            &data.temporal,
+                        );
+                        self.render_studio_code(
+                            ui,
+                            code_bounds,
+                            &mut inspection,
+                            &mut data,
                             &tokens,
                         );
                     }
@@ -480,5 +399,65 @@ impl EmulatorApp {
         }
         self.inspection = Some(inspection);
         capture_requested
+    }
+
+    fn render_studio_monitor(
+        &mut self,
+        ui: &mut Ui,
+        bounds: Rect,
+        inspection: &mut Inspection,
+        history: &HistoryInspection,
+    ) -> bool {
+        let mut screen = pane_ui(ui, bounds, Align::Center);
+        let row_height = screen.spacing().interact_size.y + screen.spacing().item_spacing.y;
+        let image_height = (bounds.height() - 5.0 * row_height).max(0.0);
+        let capture_requested = screen
+            .allocate_ui_with_layout(
+                egui::vec2(bounds.width(), image_height),
+                Layout::top_down(Align::Center),
+                |ui| {
+                    render_screen(
+                        ui,
+                        self.studio_texture.image(),
+                        self.studio_appearance.screen_scale,
+                    )
+                },
+            )
+            .inner;
+        screen.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("history_controls_scroll")
+            .auto_shrink([false, false])
+            .show(&mut screen, |ui| {
+                render_temporal_bar(self, inspection, ui, history);
+            });
+        capture_requested
+    }
+
+    fn render_studio_code(
+        &mut self,
+        ui: &mut Ui,
+        bounds: Rect,
+        inspection: &mut Inspection,
+        data: &mut HostInspection,
+        tokens: &ColorTokens,
+    ) {
+        let mut code = pane_ui(ui, bounds, Align::Min);
+        render_disassembly(
+            &mut code,
+            &mut inspection.disassembly,
+            !inspection.frozen,
+            !self.host.status.running && self.host.can_edit(),
+            &data.cpu,
+            &data.memory,
+            &mut data.debugger,
+            &data.temporal,
+            &mut self.host.commands,
+            &mut self.goto_addr_str,
+            &mut self.disassembly_view_addr,
+            &mut self.disassembly_selected_addr,
+            &mut self.active_disasm_edit,
+            tokens,
+        );
     }
 }

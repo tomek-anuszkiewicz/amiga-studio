@@ -91,18 +91,37 @@ fn game_splitter_width_round_trips_through_host_memory_and_clamps_on_resize() {
     common::wait_harness(&mut h, |app| app.host.presented.is_some());
     let original = panel_edge(&h);
     assert!((size.x - original.x - 220.0).abs() <= 1.0);
-    let moved = original - egui::vec2(207.0, 0.0);
     h.hover_at(original);
     h.step();
     h.drag_at(original);
     h.step();
-    h.hover_at(moved);
+    for offset in [-60.0, 17.0, -190.0] {
+        let moved = original + egui::vec2(offset, 0.0);
+        h.hover_at(moved);
+        h.step();
+        assert!((panel_edge(&h).x - moved.x).abs() <= 2.0);
+        check_display(&h);
+    }
+    let moved = original - egui::vec2(207.0, 0.0);
+    h.input_mut().events.extend([
+        egui::Event::PointerMoved(moved),
+        egui::Event::PointerButton {
+            pos: moved,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
     h.step();
-    h.drop_at(moved);
-    common::settle_harness(&mut h);
-    let saved_edge = panel_edge(&h);
-    assert!((saved_edge.x - moved.x).abs() <= 2.0);
+    assert!((panel_edge(&h).x - moved.x).abs() <= 2.0);
     check_display(&h);
+    h.remove_cursor();
+    for _ in 0..15 {
+        h.step();
+        assert!((panel_edge(&h).x - moved.x).abs() <= 2.0);
+        check_display(&h);
+    }
+    let saved_edge = panel_edge(&h);
     assert_eq!(common::snapshot(h.state_mut()), machine);
 
     // Round-trip through eframe's native storage key for persisted egui memory.

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-02
+updated: 2026-12-03
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -367,10 +367,16 @@ workspace for the screen and code, and a right dock for memory and tools. Both
 side docks can be resized. In a wide window, the central workspace displays
 the disassembly separately from the screen, with the screen and history
 controls above the execution trace. In a narrower window, the screen, history
-controls and disassembly stack vertically in the central workspace, and the
-trace moves to the right dock's tools section. Both layouts center the monitor
-image from the frame builder and apply the selected scale equally to both axes.
-This preserves the image's own width-to-height ratio without forcing 4:3.
+controls and disassembly stack vertically in the central workspace. Drag the
+horizontal divider below the history controls to resize the screen and history
+area. Studio keeps the preferred height when switching layouts and limits the
+displayed height to fit the window. In the narrower layout, **Execution Trace
+Log** appears in the right dock below **Breakpoints & Watchpoints**. Scroll the
+tools area down if the log is below the visible controls.
+
+Both layouts center the monitor image from the frame builder and apply the
+selected scale equally to both axes. This preserves the image's own
+width-to-height ratio without forcing 4:3.
 
 | Area | Available information and controls |
 | --- | --- |
