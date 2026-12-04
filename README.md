@@ -5,18 +5,19 @@ It is written in Rust and targets native desktops and WebAssembly.
 
 The project focuses on playing games from floppy disk (`DF0:`, `.adf`). Hard
 drives and larger expansions are outside its scope. The project grew through
-human–AI pair programming and discussion of architectural choices. The
-engineering story follows how the human guided development without writing
-code and how the test harness evolved.
-[**How This Emulator Was Written**](docs/how_this_emulator_was_written.md)
+human–AI pair programming and discussion of architectural choices.
+[How This Emulator Was Written](docs/how_this_emulator_was_written.md)
+describes how the human guided development without writing code and how
+the test harness evolved.
 
 ## Find the guide for your task
 
-- Play, change disks or save progress. [Game View](docs/player.md)
-- Add a desktop game or pick a start state. [Game Library](docs/game-library.md)
-- Set up Kickstart, hardware or controls. [Configurations](docs/configurations.md)
-- Inspect registers or set breakpoints. [Developer Studio](docs/debugger.md)
-- Build, change or test the emulator. [Developer orientation](docs/developers.md), [Verification overview](docs/testing.md)
+- Play, change disks or save progress in [Game View](docs/player.md).
+- Add a desktop game or pick a start state in the [Game Library](docs/game-library.md).
+- Set up Kickstart, hardware or controls in [Configurations](docs/configurations.md).
+- Inspect registers or set breakpoints in [Developer Studio](docs/debugger.md).
+- Follow the [developer orientation](docs/developers.md) to build or change the
+  emulator and the [verification overview](docs/testing.md) to check the result.
 
 Open **Help** in any of the four views to read its guide while you work.
 See the [documentation index](docs/README.md) for architecture and project
@@ -53,12 +54,13 @@ floppy disk image.
 
 *Cadaver: The Last Supper running from ADF, in the Entrance Hall on Day 1.*
 
-The roadmap tracks the remaining implementation work. [Development roadmap](ROADMAP.md)
+The [development roadmap](ROADMAP.md) tracks the remaining implementation work.
 
 ## Run the Emulator
 
-Open a shell in the source directory, where `Dockerfile` is located.
-With Docker and Buildx ready, run this command to build and export the player.
+Open a shell in the source directory, where `Dockerfile` is located. With Docker
+and its Buildx command available, run this command to put the player files in
+`dist/`.
 
 ```text
 docker buildx build --platform linux/amd64 --target artifacts --output type=local,dest=./dist .
@@ -82,7 +84,8 @@ On Windows x64, open `dist/windows-x64/amiga-studio.exe`. Keep the complete
 If the export includes `dist/linux-x64/amiga-studio`, copy the `linux-x64`
 folder to a compatible Linux x64 desktop and run `./amiga-studio` from that
 folder. If the copy lost its executable permission, run
-`chmod +x amiga-studio` first. [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
+`chmod +x amiga-studio` first. Check the [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
+for the desktop libraries and drivers.
 
 The desktop app opens the Game Library. Choose your library folder in
 **Configurations** to find and launch games.
@@ -90,8 +93,8 @@ The desktop app opens the Game Library. Choose your library folder in
 ### Web Browser
 
 This step requires Docker Compose. Docker Desktop includes it. On Linux with
-Docker Engine, install the Compose plugin if `docker compose version` is
-unavailable. [Install Docker Compose](https://docs.docker.com/compose/install/)
+Docker Engine, [install the Compose plugin](https://docs.docker.com/compose/install/)
+if `docker compose version` is unavailable.
 
 Serve the entire `dist/web/` directory with the included Nginx configuration.
 Run this command from the source directory.
@@ -101,9 +104,9 @@ docker compose -f tools/docker/compose.yaml up web
 ```
 
 Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) to reach **Manual setup**.
-The server supplies the isolation headers needed for the machine worker to use
-shared WebAssembly memory. Press Ctrl+C in the serving shell to stop the server.
-You can start it again with the same files.
+The server sends the headers that let the background emulator use shared
+WebAssembly memory in the browser. Press Ctrl+C in the serving shell to stop the server.
+You can restart it with the same files.
 
 For another export, set `AMIGA_WEB_DIR` to the absolute path of its `web`
 folder before starting the server. In PowerShell, use

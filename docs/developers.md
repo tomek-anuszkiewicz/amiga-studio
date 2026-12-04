@@ -1,9 +1,9 @@
 # Getting Oriented as a Developer
 
-Use this guide to build the emulator, find the component that owns a behavior
-or ask an agent to make a change. The tool guide lists the project's utilities,
-and the documentation index points to the player guides and architecture.
-[Tools](../tools/README.md), [Documentation](README.md)
+Use this guide to build the emulator, find the component responsible for a behavior
+or ask an agent to make a change. Find project utilities in the
+[tools guide](../tools/README.md) and the player guides and architecture in the
+[documentation index](README.md).
 
 ## Build and Run
 
@@ -57,9 +57,10 @@ For a direct build, use `cargo --config "build.rustc-wrapper=''" build`.
 
 The Docker build targets Debian 13 x64. The build log under `linux-build`
 records the compiler and development package versions, ELF loader, shared
-libraries and glibc symbol requirements. A dependency check in the builder
-allows the Linux files into the export. If the attempt fails, the build reports
-the reason and can still export the required Windows and browser files.
+libraries and glibc symbol requirements. The builder includes the Linux files
+in the export after they pass a dependency check. If the Linux build fails,
+the builder reports the reason and can still export the required Windows and
+browser files.
 Use `--progress=plain` to see its output. To retry the Linux stage, add
 `--no-cache-filter linux-build` to the build command and use a fresh export
 destination.
@@ -79,8 +80,8 @@ such as `xdg-desktop-portal-gtk`.
 
 ## Find the Part You Want to Understand
 
-The architecture overview explains the clock model and how the CPU, memory bus
-and custom chips work together. [Architecture overview](architecture.md)
+The [architecture overview](architecture.md) explains the clock model and how
+the CPU, memory bus and custom chips work together.
 
 The table shows where to start in the Rust workspace under [crates/](../crates/).
 
@@ -151,6 +152,6 @@ you could ask an agent the following.
 > keeps the selector reachable. Include how you would check the new layout
 > before we implement it.
 
-The agent guide explains how to select implementation and review the result.
-The verification overview explains what the checks establish.
-[Working with an AI agent](ai_agents.md), [Verification overview](testing.md)
+The [agent guide](ai_agents.md) explains how to request implementation and
+review the result. The [verification overview](testing.md) explains what the
+checks establish.

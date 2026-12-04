@@ -11,20 +11,18 @@ guides.
 
 ## 1. Zero Hand-Written Code (and Zero Rust Experience)
 
-I did not write a single line of Rust for this project. The agent wrote all
-of the implementation code. I never wrote, designed or proposed a single
-test. That includes unit tests, multi-chip integration suites, GUI harnesses
-and automated architecture gates. The AI agent generated and verified
-every struct, every CPU state machine micro-step, every bus arbitration check,
-every co-processor pipeline and every test suite.
+The agent generated and verified every part of the Rust implementation, from
+CPU state machine micro-steps and bus arbitration checks to co-processor
+pipelines. I left the proposals, design and writing of individual tests to the
+agent. It verified the resulting unit tests, multi-chip integration suites, GUI
+harnesses and automated architecture gates.
 
 When I started, I did not know the hardware inside and out or have its details
 memorized. This project was my first experience with Rust, and I am still
 learning parts of the language.
 
-As **Architect, Constraint Setter, and Sparring Partner**, I set high-level
-system boundaries, debated trade-offs and designed the verification harness.
-The agent handled the syntax.
+I set the system boundaries, debated trade-offs with the agent and designed
+the overall verification harness. The agent turned those decisions into code.
 
 ---
 
@@ -96,11 +94,12 @@ flowchart TD
 ### B. Micro-Benchmarking Every Instruction
 The earlier benchmark engine classified spikes in the cost of instruction
 families, differences by addressing mode and variation between runs. We retired
-that runner and its Type A/B/C classification. The current whole-program CPU
-benchmark measures host cost separately from emulated clocks and documents the
-limits of its comparisons. Identifying a particular host pipeline or
-branch-predictor cause takes evidence beyond a timing spike or jitter.
-[Whole-program CPU benchmark](../Obsidian/Amiga/Design/Performance/CPU%20Instruction%20Benchmarking.md)
+that runner and its Type A/B/C classification. The current
+[whole-program CPU benchmark](../Obsidian/Amiga/Design/Performance/CPU%20Instruction%20Benchmarking.md)
+reports execution time on the host separately from clocks counted in the
+emulator and explains the limits of those comparisons. Identifying a cause in
+the host's pipeline or branch predictor takes evidence beyond a timing spike or
+jitter.
 
 ### C. Autonomous Testing Spectrum
 The agent authored and maintained the unit tests, multi-chip integration tests,
@@ -122,19 +121,20 @@ contention and co-processor scheduling through one-way borrows and explicit
 event queues. The ownership rules forbid shared mutable pointers (`Rc<RefCell<...>>`).
 
 ### Aspect-per-File Modularity
-Each module keeps related behavior together in one file. In the debugger,
+Each module keeps related behavior together in one file. In the
+debugger source under [`crates/debugger/src/`](../crates/debugger/src/),
 `assembler/operands.rs` parses raw hexadecimal input and assembly operands,
 and `assembler.rs` selects encodings by mnemonic and emits instruction words.
-The `breakpoints.rs` module evaluates breakpoints and checks for hits. The
-`temporal.rs` module manages time-travel ring buffers,
-and `stepping.rs` controls execution. [`crates/debugger/src/`](../crates/debugger/src/)
+The `breakpoints.rs` module checks whether a breakpoint matches. The
+`temporal.rs` module manages the ring buffers that store past CPU states, and
+`stepping.rs` controls execution.
 
 > [!NOTE]
 > **A DSP Detour: Standalone Anti-Aliasing (BLEP)**
 > We implemented Band-Limited Steps (BLEP) to eliminate digital audio aliasing
-> from variable-rate sound channels. Our standalone Rust tool has zero external
-> dependencies. It derives sinc pulses, minimum-phase transforms and analog filter
-> curves from first principles. [`tools/blep_generator`](../tools/blep_generator/)
+> from variable-rate sound channels. The standalone Rust tool, [`tools/blep_generator`](../tools/blep_generator/),
+> derives sinc pulses, minimum-phase transforms and analog filter curves from
+> first principles, with zero external dependencies.
 
 ---
 

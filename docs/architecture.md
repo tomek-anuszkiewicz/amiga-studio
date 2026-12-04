@@ -1,9 +1,8 @@
 # How the Emulator Models an Amiga 500
 
 The emulator models how the Amiga 500 components share memory and coordinate
-their work over time. The design specifications define register behavior and the
-requirements for each subsystem.
-[Design specifications](../Obsidian/Amiga/Design/General%20Architecture.md)
+their work over time. The [design specifications](../Obsidian/Amiga/Design/General%20Architecture.md)
+define register behavior and the requirements for each subsystem.
 
 ## A Shared Clock Connects the Components
 
@@ -14,9 +13,9 @@ called CCK1 and CCK2.
 
 These phases let the emulator model when an access starts, when it transfers
 data and how other hardware affects it. A register can end up with the expected
-value even when the read or write occurred in the wrong phase. The main-loop
-specification describes how the emulator schedules each phase.
-[Main-loop specification](../Obsidian/Amiga/Design/Machine%20Loop.md)
+value even when the read or write occurred in the wrong phase. The
+[machine loop specification](../Obsidian/Amiga/Design/Machine%20Loop.md) describes
+how the emulator schedules each phase.
 
 ## The CPU and Custom Chips Share Memory
 
@@ -26,10 +25,10 @@ CPU can use Chip RAM when a bus slot is available to it.
 
 When the CPU requests a Chip RAM access and the slot is unavailable, the bus
 returns a wait state. The CPU holds its current instruction micro-step and the
-access remains pending while emulated time advances. The memory-bus
-specification gives the exact address mapping and rules for granting access,
-including the different rules for memory outside the contended path.
-[Memory-bus specification](../Obsidian/Amiga/Design/MemoryBus.md)
+access remains pending while emulated time advances. The
+[memory bus specification](../Obsidian/Amiga/Design/MemoryBus.md) gives the exact
+address mapping and explains how the bus grants access, including the rules for
+memory outside the shared path.
 
 Bus timing affects what appears on the display and what the audio plays. For
 example, DMA can delay a CPU write to a display register. Testing either
@@ -63,9 +62,9 @@ WebAssembly frontends use the same core. Guest memory is big-endian. If the
 guest makes an invalid access, the emulator must reproduce the modeled machine's
 response and keep the host process running.
 
-The core can serialize machine state independently of its runtime handles. The
-debugger uses machine state and execution history to let you inspect behavior.
-[Debugger views and controls](debugger.md)
+The core can serialize machine state independently of its runtime handles.
+Use the [debugger views and controls](debugger.md) to inspect machine state and
+execution history.
 
 For a source map, continue with the [developer orientation](developers.md).
 For the evidence used to verify these relationships, read

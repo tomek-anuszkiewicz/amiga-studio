@@ -3,16 +3,16 @@
 Ask the agent in plain language or name a repository skill. You can request a
 single operation or specify a sequence, such as planning, implementation, review
 and merge. The main session selects a skill based on your request and the active
-task. It coordinates the steps you authorized and follows the shared rules on
-scope, authorization, preservation and reporting.
-[Shared instructions](../AGENTS.md)
+task. It coordinates the steps you authorized and follows the
+[shared instructions](../AGENTS.md) on scope, authorization, preservation and
+reporting.
 
 ## Find the right guide
 
 | Question | Start here |
 | --- | --- |
 | Who plans, implements, reviews or runs checks? How are models selected? | [Agent roles](../.codex/agents/README.md) |
-| How does a task move from initialization to closure? Which skills does each main operation use? | [Task workflow and skills](../.agents/skills/README.md) |
+| How do I start, verify or close a task? Which skills handle those operations? | [Task workflow and skills](../.agents/skills/README.md) |
 | How do reviews and corrective passes work on master? | [Review and correction flow](../.agents/skills/README.md#verify-master) |
 | What should an operation report? | [Skill result contract](../.agents/references/workflow-contract.md) |
 | How do I run tests, quality checks or coverage? | [Verification commands](../tools/verify/README.md) |
@@ -26,9 +26,8 @@ selects models. Authorize stages one at a time or as a sequence. If your
 authorization covers the next stage, the agent can proceed when the current
 stage ends.
 
-The main session explains what changed, which checks ran, what it found and
-what remains. It can link a saved result for the round when useful. The
-schema defines the format for agent handoffs and saved results. The agent
-backs its claims with evidence.
-[Result contract](../.agents/references/workflow-contract.md#inputs-and-outputs) ·
-[Result schema](../.agents/references/result.schema.json)
+The [result contract](../.agents/references/workflow-contract.md#inputs-and-outputs)
+asks the main session to explain what changed, which checks ran, what they found
+and what remains. The agent backs those claims with evidence and can link a saved
+result when useful. The [result schema](../.agents/references/result.schema.json)
+defines the format agents use to hand back or save results.

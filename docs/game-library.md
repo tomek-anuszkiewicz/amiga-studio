@@ -9,22 +9,23 @@ see Help in **Configurations**.
 ## Add or edit a game
 
 1. Choose **Add game**, or select an existing game and choose **Edit game**. Enter a **Game name** and select a saved **Configuration**.
-2. Choose **Add disks...** and select one or more ADF, ZIP or 7z files. The editor lists the usable disk images in the draft. Open the picker again to add more.
+2. Choose **Add disks...** and select one or more ADF, ZIP or 7z files. The editor lists the disk images it can use. Open the picker again to add more.
 3. Under **Startup disks**, choose a disk for a connected drive. For a bootable first disk, choose **DF0**. Leave the other drives **Empty** unless the game needs them.
 4. Choose **Save game**. The Library shows the game with its new settings. The app copies the ADFs into the game's folder, so you can move the original files afterward.
 
-The editor accepts standard 880 KiB ADFs and single-revolution Extended
-ADFs. Use unencrypted archives. **Disk already added** means the image
-matches one already in the game or draft. If two different images have
-the same filename, the editor keeps the earlier one. Choose a differently
-named source, or use **Remove from draft** to replace a pending copy.
+The editor accepts standard 880 KiB ADFs, single-revolution Extended ADFs
+and unencrypted archives containing supported images. **Disk already added**
+means you already saved the same image with the game or added it in this edit.
+If two different images share a filename, the editor keeps the earlier one.
+Choose a source with a different filename, or use **Remove from draft** to
+replace a pending copy.
 
 You can enter a description and use **Choose image...** under **Cover
 image (optional)** for a JPEG or PNG. You can also paste an image with
 `Ctrl+V` (`Command+V` on macOS) outside a text field. Saving keeps a copy
 of the image with the game. Renaming moves the whole game folder and
 preserves the saves, start states and disk assignments. **Cancel**
-discards your draft.
+discards your unsaved changes.
 
 ## Start the game
 
@@ -64,8 +65,8 @@ report **Saved game state not found**.
 3. In the Library, find **Start states** for the game and choose **Load** with the name you entered. Game View opens and resumes with the saved disks mounted.
 
 A missing or incompatible state disables its load button. If the matching
-Kickstart is missing, the app reports it when you choose **Load**. **Rename**
-changes the label. **Delete** removes the named copy after a ten-second
-**Undo** period that continues as you browse the Library. Closing the app
-within that time keeps the start state. Named states load from their own
-rows. Use **Start game** for the game's usual launch.
+Kickstart is missing, the app reports it when you choose **Load**. Use
+**Rename** to change the label or **Delete** to remove the named copy. You
+have ten seconds to choose **Undo**, even if you keep browsing the Library.
+Closing the app within that time also keeps the start state. To load one,
+choose **Load** on its row. Use **Start game** for the game's usual launch.

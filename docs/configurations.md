@@ -1,8 +1,8 @@
 # Configurations guide
 
-In **Configurations**, choose a named profile from the profile list or
-select **Create configuration** and enter a **Name**. A profile stores
-the hardware and controls you can reuse when you start a game.
+In **Configurations**, choose an existing profile or select **Create configuration**
+and enter a **Name**. A profile stores hardware and control settings you can reuse
+when you start a game.
 
 On desktop, choose a library directory first if the profile controls
 are unavailable. Each library keeps its own profiles. The browser
@@ -17,9 +17,9 @@ for any external drives you plan to use.
 
 Choose **Save** to keep edits to all profiles you changed. Hardware, video,
 Kickstart and drive changes apply the next time you launch a machine.
-Control changes apply to the current machine if you edit its named profile
-in its own library or browser settings. Choose **Return to session** to
-reopen that machine and **Resume** in Game View to continue.
+You can change controls for the current machine by editing its named profile
+in the library or browser settings where it was launched. Choose **Return to
+session** to reopen the machine, then **Resume** in Game View to continue.
 
 **Cancel** discards your profile edits and returns to the previous screen.
 If you leave with unsaved edits, choose **Save**, **Discard** or **Keep
@@ -35,13 +35,13 @@ Kickstart is the Amiga's startup firmware. Supply your own complete
 3. Choose the added image in the **Kickstart** selector and select **Save**.
 4. Retry **Start game** from the desktop Library, or choose the profile and check the Kickstart choice in **Manual setup** before selecting **Start**.
 
-The selector identifies recognized releases and shows which boots the app
-has verified. Other complete 256 KiB images appear as custom firmware.
+The selector identifies recognized releases and shows which ROM images have a
+verified PAL A500 boot. Other complete 256 KiB images appear as custom firmware.
 On desktop, **Add Kickstart** makes a library copy. If the name is already
 in use, rename the source file and try again. In the browser, add the
 image again after reopening or refreshing the page.
 
-To remove an image, change any saved profiles and pending edits that use
+To remove an image, change any saved profiles and unsaved edits that use
 it, then open **Manage Kickstarts**. Choose **Delete Kickstart** for the
 entry and confirm. This removes the managed copy on desktop or the
 supplied image from the browser page. Keep the original file if a save
@@ -49,16 +49,16 @@ still needs that exact firmware.
 
 ## Choose a library directory on desktop
 
-Under **Application settings**, use **Choose library directory...** and
-select **Save** to open it. This setting applies to the desktop app.
+In the desktop app, open **Application settings**, select **Choose library directory...**,
+then select **Save** to open the chosen folder.
 Finish or discard profile edits before switching directories. Choose
-**Keep current directory** to reverse a pending change.
+**Keep current directory** to cancel the directory change.
 
 The next launch uses the profiles in the selected library. The current
 game keeps its original library, disks and saves. To transfer a library
 to another installation, copy the complete folder and select it there.
 
-To remove a profile, save pending edits and choose **Delete configuration**.
+To remove a profile, save your edits and choose **Delete configuration**.
 If any games use it, choose a **Replacement configuration** and confirm.
 If an update fails, the old profile stays available. Reopen the deletion
 dialog to check which games still use it.

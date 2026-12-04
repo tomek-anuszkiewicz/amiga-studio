@@ -53,11 +53,11 @@ continue without that write.
 ## Save and load progress
 
 Use **Quick save** to capture your progress and **Quick load** to resume
-from it. The default shortcuts are `F6` and `F9`. A desktop library game
-keeps the previous quicksave as ordinary progress. With a manual launch
-there is one quicksave in memory. Starting a new machine or closing the
-app clears that slot. To keep progress from a manual game after closing
-the app, export a file.
+from it. The default shortcuts are `F6` and `F9`. When you quicksave a
+desktop library game, its previous quicksave stays in the saved progress
+list. For a manually launched game, the app keeps one quicksave in memory.
+Starting a new machine or closing the app clears it. Export a file to keep
+progress from a manual game after closing the app.
 
 For a file you can keep or move, choose **Export state…**. Choose
 **Import state…** to open that file, then choose **Resume** to continue.

@@ -16,9 +16,9 @@ Amiga 500 emulator.
 | How do I collaborate with a coding agent here? | [Working with an AI agent](ai_agents.md) |
 | How was the project developed? | [Development story](how_this_emulator_was_written.md) |
 
-The design index links to detailed requirements for each subsystem. Find
-procedures with the corresponding tools, tests or agent skills and rules.
-[Design index](../Obsidian/Amiga/Design/General%20Architecture.md)
+The [design index](../Obsidian/Amiga/Design/General%20Architecture.md) links to
+detailed requirements for each subsystem. Find procedures with the tools,
+tests or agent skills and rules they apply to.
 
 When asking an agent about a specific behavior, use these guides to identify the
 components involved. Ask the agent to trace the behavior in the implementation

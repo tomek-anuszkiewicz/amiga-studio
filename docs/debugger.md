@@ -1,9 +1,9 @@
 # Developer Studio guide
 
-In Developer Studio, choose **Pause** if the machine is running. Once
-it stops, you can inspect the machine, step through an instruction or
-choose where execution should stop next. From Game View in the desktop
-app or the standard browser app, press `F12` to open Studio.
+From Game View in the desktop app or standard browser app, press `F12` to open
+Developer Studio. If the machine is running, choose **Pause**. Once it stops,
+you can inspect it, step through an instruction or choose where execution should
+stop next.
 
 ## Inspect registers and memory
 
@@ -11,9 +11,9 @@ app or the standard browser app, press `F12` to open Studio.
 - In the **Memory Hex Editor** on the right, enter a hexadecimal **Address** and click outside the field. Read the bytes in the grid and the character view beside it.
 - Hover over a register name or flag to see what it represents.
 
-While the machine runs, the inspectors show the last stopped values.
-**Pause** finishes the current video field and refreshes the inspectors.
-The Amiga display stays live while execution runs.
+While the machine runs, the Amiga display stays live and the inspectors show
+values from the last stop. Choose **Pause** to finish the current video field
+and refresh the inspectors.
 
 ## Step through execution
 
@@ -39,19 +39,20 @@ breakpoint by clicking the empty circle beside it. **Jump** changes the
 program counter and the next instruction the CPU will execute.
 Clear the checkbox next to a breakpoint to disable it, or use **×** to
 remove it. Memory watchpoints highlight configured address ranges.
-Stopping execution on a watchpoint is still pending.
+The debugger continues running when the Amiga accesses a watched address.
 
 ## Switch views or keep a snapshot
 
-Choose **Game View** or press `F12` to change views. The outgoing view
-normally finishes the current video field if execution is running. It
-cancels a line step in progress. A breakpoint in Studio, a CPU halt or a
-RESET issued by the Amiga program can end the wait early. The destination
-opens paused. Choose **Run** in Studio or **Resume** in Game View to continue.
+Choose **Game View** or press `F12` to change views. If the machine is running,
+the current view normally waits for the video field to finish. A breakpoint
+in Studio, a CPU halt or a RESET issued by the Amiga program can end the wait
+early. Switching views cancels any line step in progress. The new view opens
+paused. Choose **Run** in Studio or **Resume** in Game View to continue.
 
-Choose **Export state file…** to save a snapshot to a file
-(`Ctrl+S` or `Command+S` on macOS). For the media you need to open a save
-later, see the save and load section of Game View Help.
+Choose **Export state file…** to save the current state to a file
+(`Ctrl+S` or `Command+S` on macOS). To find out which Kickstart ROM and disk
+images you may need when reopening that file, see the save and load section
+of Game View Help.
 
 ## Review earlier execution
 
