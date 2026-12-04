@@ -10,12 +10,9 @@ updated: 2026-11-16
 related: ["[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Paula.md](Paula.md)"]
 tracked_paths:
   - "crates/agnus/src/blitter.rs"
-  - "crates/agnus/src/blitter_area.rs"
-  - "crates/agnus/src/blitter_control.rs"
+  - "crates/agnus/src/blitter_block.rs"
+  - "crates/agnus/src/blitter_fill.rs"
   - "crates/agnus/src/blitter_line.rs"
-  - "crates/agnus/src/blitter_line_engine.rs"
-  - "crates/agnus/src/blitter_minterm.rs"
-  - "crates/agnus/src/blitter_phase.rs"
   - "crates/agnus/src/blitter_registers.rs"
   - "crates/agnus/tests/test_blitter_area.rs"
   - "crates/agnus/tests/test_blitter_line.rs"
@@ -91,6 +88,10 @@ describes register delivery.
 
 ## Reference documentation and source
 
-- [`blitter.rs`](../../../crates/agnus/src/blitter.rs) holds Blitter state and advances execution. [`blitter_control.rs`](../../../crates/agnus/src/blitter_control.rs) starts an operation when Agnus commits BLTSIZE.
+- [`blitter.rs`](../../../crates/agnus/src/blitter.rs) owns shared state, starts and finishes operations, dispatches execution and evaluates the Boolean function.
+- [`blitter_block.rs`](../../../crates/agnus/src/blitter_block.rs) schedules block transfers and handles source shifts and the destination pipeline.
+- [`blitter_line.rs`](../../../crates/agnus/src/blitter_line.rs) advances the phases and coordinates of each pixel.
+- [`blitter_fill.rs`](../../../crates/agnus/src/blitter_fill.rs) fills between boundary bits in a block.
+- [`blitter_registers.rs`](../../../crates/agnus/src/blitter_registers.rs) queues register writes for Agnus.
 - [Amiga Hardware Reference Manual, Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md) describes word-based block operations, logic, shifts, fill, line mode, and completion.
 - [The Agnus specification](Agnus.md) describes the chip and its components.

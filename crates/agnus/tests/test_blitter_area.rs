@@ -191,6 +191,40 @@ fn fill_matches_manual_boundaries_and_reloads_carry_per_row() {
 }
 
 #[test]
+fn descending_block_masks_and_shifts_before_combining_and_filling() {
+    for (fill_mode, expected) in [
+        (0x0000, [0x0008, 0x0010]),
+        (0x0008, [0xfff8, 0x001f]),
+        (0x0010, [0xfff8, 0x000f]),
+    ] {
+        let mut b = configured(0x1f96); // Shift A by one, enable A/B/C/D and select A XOR B XOR C.
+        b.bltcon1 = 0x2002 | fill_mode; // Shift B by two, descend and start with clear fill carry.
+        b.bltafwm = 0xbfff;
+        b.bltalwm = 0x000f;
+        b.bltapt = 2;
+        b.bltbpt = 6;
+        b.bltcpt = 10;
+        b.bltdpt = 14;
+
+        let mut ram = TestChipRam::from(vec![0; 16]);
+        put(&mut ram, 2, 0xc002);
+        put(&mut ram, 0, 0x0018);
+        put(&mut ram, 6, 0x8006);
+        put(&mut ram, 4, 0x0001);
+        put(&mut ram, 10, 0x0014);
+        put(&mut ram, 8, 0x0007);
+
+        b.trigger_blit(0x0042);
+        finish(&mut b, &mut ram);
+        assert_eq!(
+            [get(&ram, 14), get(&ram, 12)],
+            expected,
+            "fill mode {fill_mode:#06x}"
+        );
+    }
+}
+
+#[test]
 fn denied_grants_and_dma_disable_preserve_the_pending_operation() {
     let mut b = configured(0x09f0);
     b.bltapt = 0;

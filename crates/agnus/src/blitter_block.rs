@@ -1,15 +1,100 @@
-//! Area transfers, source shifts and the destination pipeline from HRM chapter 6.
+//! Block transfers, bus phases and the destination pipeline from HRM chapter 6.
 
-use super::{
-    apply_fill, barrel_shift, eval_minterm, word_phases, Blitter, BlitterPhase, PendingBlitWord,
-};
+use super::{apply_fill, eval_minterm, Blitter, BlitterPhase};
 use crate::register_bits::{blitter_fields as field, bltcon};
 use config::chip_ram;
+use serde::{Deserialize, Serialize};
 
 const WORD_BYTES: u32 = 2;
+const MAX_WORD_PHASES: usize = 4;
+const CHANNEL_COMBINATIONS: usize = 16;
+const BIT_CHANNEL_SHIFT: u32 = bltcon::BIT_USED.trailing_zeros();
+const MASK_CHANNELS: u16 =
+    bltcon::BIT_USEA | bltcon::BIT_USEB | bltcon::BIT_USEC | bltcon::BIT_USED;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct PendingBlitWord {
+    data: u16,
+    last_in_row: bool,
+}
+
+// HRM Table 6-2, indexed by the contiguous A/B/C/D enables in BLTCON0.
+const WORD_PHASES: [[([BlitterPhase; MAX_WORD_PHASES], u8); CHANNEL_COMBINATIONS]; 2] = {
+    use BlitterPhase::{BusIdle as I, FetchA as A, FetchB as B, FetchC as C, WriteD as D};
+    let normal = [
+        ([I, I, I, I], 2),
+        ([I, D, I, I], 2),
+        ([I, C, I, I], 2),
+        ([I, C, D, I], 3),
+        ([I, B, I, I], 3),
+        ([I, B, D, I], 3),
+        ([I, B, C, I], 3),
+        ([I, B, C, D], 4),
+        ([A, I, I, I], 2),
+        ([A, D, I, I], 2),
+        ([A, C, I, I], 2),
+        ([A, C, D, I], 3),
+        ([A, B, I, I], 3),
+        ([A, B, D, I], 3),
+        ([A, B, C, I], 3),
+        ([A, B, C, D], 4),
+    ];
+    let mut fill = normal;
+    let mut channel = 0;
+    while channel < CHANNEL_COMBINATIONS {
+        let enables = (channel as u16) << BIT_CHANNEL_SHIFT;
+        if enables & bltcon::BIT_USED != 0 && enables & bltcon::BIT_USEC == 0 {
+            // Unused entries already contain BusIdle; fill adds one such phase.
+            fill[channel].1 += 1;
+        }
+        channel += 1;
+    }
+    [normal, fill]
+};
+
+/// Table 6-2. Empty phases advance locally without reserving the memory bus.
+#[inline]
+fn word_phases(bltcon0: u16, bltcon1: u16) -> ([BlitterPhase; MAX_WORD_PHASES], u8) {
+    let channels = usize::from((bltcon0 & MASK_CHANNELS) >> BIT_CHANNEL_SHIFT);
+    WORD_PHASES[usize::from(bltcon1 & field::MASK_FILL != 0)][channels]
+}
+
+/// Shifting continues across word and row boundaries, in the selected direction.
+fn barrel_shift(current: u16, previous: u16, shift: u16, descending: bool) -> u16 {
+    if descending {
+        ((u32::from(current) << shift) | (u32::from(previous) >> (16 - shift))) as u16
+    } else {
+        (((u32::from(previous) << 16) | u32::from(current)) >> shift) as u16
+    }
+}
 
 impl Blitter {
-    pub(crate) fn step_area_cycle(
+    pub(super) fn block_phase(&self) -> BlitterPhase {
+        if self.draining {
+            return if self.pending_word.is_some() {
+                BlitterPhase::WriteD
+            } else {
+                BlitterPhase::BusIdle
+            };
+        }
+        let (phases, count) = word_phases(self.bltcon0, self.bltcon1);
+        let phase = phases[usize::from(self.phase_index.min(count - 1))];
+        if phase == BlitterPhase::WriteD && self.pending_word.is_none() {
+            BlitterPhase::BusIdle
+        } else {
+            phase
+        }
+    }
+
+    /// HRM 6: the write loads B's shifted holding value using current controls.
+    pub fn write_bltbdat(&mut self, word: u16) {
+        self.bltbdat = word;
+        let shift = (self.bltcon1 >> field::BIT_SHIFT) & field::MASK_SHIFT_VALUE;
+        self.bhold = barrel_shift(word, self.bold, shift, self.bltcon1 & bltcon::BIT_DESC != 0);
+        self.bold = word;
+    }
+
+    pub(super) fn step_block_cycle(
         &mut self,
         ram: &mut impl config::chip_ram::ChipRamAccess,
         phase: BlitterPhase,
@@ -38,11 +123,11 @@ impl Blitter {
         self.phase_index = self.phase_index.wrapping_add(1);
         if self.phase_index >= count {
             self.phase_index = 0;
-            self.complete_area_word();
+            self.complete_block_word();
         }
     }
 
-    fn complete_area_word(&mut self) {
+    fn complete_block_word(&mut self) {
         let last_in_row = self.cur_col + 1 >= self.total_cols;
         let mut a = self.bltadat;
         if self.cur_col == 0 {

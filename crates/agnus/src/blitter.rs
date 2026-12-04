@@ -3,30 +3,47 @@
 //! High-speed block image transfer, 256-minterm logic unit, barrel shifter,
 //! and Bresenham line drawer.
 
+#[path = "blitter_block.rs"]
+mod block;
+#[path = "blitter_fill.rs"]
+mod fill;
 #[path = "blitter_line.rs"]
-pub mod line;
-#[path = "blitter_minterm.rs"]
-pub mod minterm;
-#[path = "blitter_phase.rs"]
-pub mod phase;
-
-#[path = "blitter_area.rs"]
-mod area;
-#[path = "blitter_control.rs"]
-mod control;
-#[path = "blitter_line_engine.rs"]
-mod line_engine;
+mod line;
 
 use crate::register_bits::{blitter_fields as field, bltcon};
+use block::PendingBlitWord;
+pub use fill::apply_fill;
 pub use line::LineDrawer;
-pub use minterm::{apply_fill, eval_minterm};
-use phase::PendingBlitWord;
-pub use phase::{barrel_shift, word_phases, BlitterPhase, MAX_WORD_PHASES};
-
 use serde::{Deserialize, Serialize};
 
 const RESET_AB_DATA: u16 = 0xAAAA;
 const RESET_C_DATA: u16 = 0x5555;
+const STARTUP_CCK: u8 = 1;
+const MASK_WIDTH: u16 = 0x003F;
+const BIT_HEIGHT_SHIFT: u16 = 6;
+const MAX_WIDTH_WORDS: usize = 64;
+const MAX_HEIGHT_ROWS: usize = 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum BlitterPhase {
+    #[default]
+    Idle,
+    FetchA,
+    FetchB,
+    FetchC,
+    WriteD,
+    BusIdle,
+}
+
+impl BlitterPhase {
+    #[inline]
+    fn requires_bus(self) -> bool {
+        matches!(
+            self,
+            Self::FetchA | Self::FetchB | Self::FetchC | Self::WriteD
+        )
+    }
+}
 
 /// Agnus 4-channel DMA Blitter state and registers
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -75,9 +92,9 @@ pub struct Blitter {
     /// Most recently computed logic/fill result.
     pub dhold: u16,
     pub fill_carry: bool,
-    pub(crate) pending_word: Option<PendingBlitWord>,
-    pub(crate) draining: bool,
-    pub(crate) line_write_enabled: bool,
+    pending_word: Option<PendingBlitWord>,
+    draining: bool,
+    line_write_enabled: bool,
 
     /// True while a blit operation is active
     pub is_busy: bool,
@@ -155,6 +172,41 @@ impl Blitter {
         self.line_pixels_left = 0;
     }
 
+    /// Action method: triggers blit execution when BLTSIZE matures
+    pub fn trigger_blit(&mut self, bltsize: u16) {
+        self.bltsize = bltsize;
+        self.is_busy = true;
+        self.is_zero = true;
+        self.startup_cycles = STARTUP_CCK;
+
+        let width = match bltsize & MASK_WIDTH {
+            0 => MAX_WIDTH_WORDS,
+            w => w as usize,
+        };
+        let height = match bltsize >> BIT_HEIGHT_SHIFT {
+            0 => MAX_HEIGHT_ROWS,
+            h => h as usize,
+        };
+
+        self.total_cols = width;
+        self.total_rows = height;
+        self.cur_row = 0;
+        self.cur_col = 0;
+        self.aold = 0;
+        self.bold = 0;
+        self.pending_word = None;
+        self.draining = false;
+        self.line_write_enabled = false;
+        self.phase_index = 0;
+        self.fill_carry = (self.bltcon1 & field::BIT_FILL_CARRY_IN) != 0;
+
+        if (self.bltcon1 & bltcon::BIT_LINE) != 0 {
+            // Line mode
+            self.line_pixels_left = height;
+            self.line_drawer.reset();
+        }
+    }
+
     /// Sets Blitter DMA enabled state from DMACON
     #[inline]
     pub fn set_dma_enabled(&mut self, enabled: bool) {
@@ -191,21 +243,9 @@ impl Blitter {
             return BlitterPhase::BusIdle;
         }
         if self.bltcon1 & bltcon::BIT_LINE != 0 {
-            return self.line_phase();
-        }
-        if self.draining {
-            return if self.pending_word.is_some() {
-                BlitterPhase::WriteD
-            } else {
-                BlitterPhase::BusIdle
-            };
-        }
-        let (phases, count) = word_phases(self.bltcon0, self.bltcon1);
-        let phase = phases[usize::from(self.phase_index.min(count - 1))];
-        if phase == BlitterPhase::WriteD && self.pending_word.is_none() {
-            BlitterPhase::BusIdle
+            self.line_phase()
         } else {
-            phase
+            self.block_phase()
         }
     }
 
@@ -213,8 +253,6 @@ impl Blitter {
     pub fn wants_bus(&self) -> bool {
         self.dma_enabled && self.current_phase().requires_bus()
     }
-
-    /// Advances internal work without supplying a memory grant.
 
     /// One CCK, with at most one word transferred when Agnus grants the bus.
     #[inline]
@@ -250,15 +288,20 @@ impl Blitter {
         if line_mode {
             self.step_line_cycle(chip_ram);
         } else {
-            self.step_area_cycle(chip_ram, phase);
+            self.step_block_cycle(chip_ram, phase);
         }
     }
+}
 
-    /// HRM 6: the write loads B's shifted holding value using current controls.
-    pub fn write_bltbdat(&mut self, word: u16) {
-        self.bltbdat = word;
-        let shift = (self.bltcon1 >> field::BIT_SHIFT) & field::MASK_SHIFT_VALUE;
-        self.bhold = barrel_shift(word, self.bold, shift, self.bltcon1 & bltcon::BIT_DESC != 0);
-        self.bold = word;
+/// Select C, then B, then A branches of the eight-bit truth table.
+pub fn eval_minterm(a: u16, b: u16, c: u16, minterm: u8) -> u16 {
+    let mut c_terms = [0u16; 4];
+    for (pair, term) in c_terms.iter_mut().enumerate() {
+        let low = 0u16.wrapping_sub(u16::from((minterm >> (pair * 2)) & 1));
+        let high = 0u16.wrapping_sub(u16::from((minterm >> (pair * 2 + 1)) & 1));
+        *term = (c & high) | (!c & low);
     }
+    let a_low = (b & c_terms[1]) | (!b & c_terms[0]);
+    let a_high = (b & c_terms[3]) | (!b & c_terms[2]);
+    (a & a_high) | (!a & a_low)
 }
