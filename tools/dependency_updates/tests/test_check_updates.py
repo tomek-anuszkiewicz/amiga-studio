@@ -1788,18 +1788,59 @@ sys.exit(check_updates.main([]))
               patch.object(self.probe, "run", return_value="")):
             docker_tools.check_docker(area, self.probe, self.tracked)
 
-        self.assertEqual(area.counts, {"optional missing": 5})
+        self.assertEqual(area.counts, {"optional missing": 4})
         self.assertEqual(rendered(area),
                          "  Optional services unavailable\n"
                          "    Receiver (no installed Compose service)\n"
                          "    Collector (no installed Compose service)\n"
                          "    Book Review (service is stopped)\n"
-                         "    RAG Qdrant (no installed Compose service)\n"
                          "    Qdrant (no running container using an official Qdrant image)\n")
+
+    def test_docker_ignores_external_rag_application_and_checks_official_qdrant_image(self):
+        external = self.root.parent / "external-rag-project"
+        app_id, database_id = "a" * 12, "b" * 12
+        local, upstream = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+        qdrant = "qdrant/qdrant:latest"
+        commands = {
+            ("docker", "ps", "--all", "--format", docker_tools.SERVICE_FORMAT): json.dumps([
+                app_id, "running", "shared-rag", "rag", "shared", "False", "",
+                str(external), str(external / "docker-compose.yml"),
+            ]),
+            ("docker", "ps", "--format", "{{json .}}"): "\n".join(map(json.dumps, [
+                {"ID": app_id, "Image": "shared-rag"}, {"ID": database_id, "Image": qdrant},
+            ])),
+            ("docker", "container", "inspect", "--format", "{{.Image}}", database_id): local,
+            ("docker", "image", "ls", "--format", "{{json .}}", "qdrant/qdrant"): json.dumps({
+                "Repository": "qdrant/qdrant", "Tag": "latest",
+            }),
+            ("docker", "image", "inspect", "--format", "{{.Id}}", qdrant): local,
+            ("docker", "image", "inspect", "--format", "{{json .}}", local): json.dumps({
+                "Id": local, "Os": "linux", "Architecture": "amd64",
+            }),
+            ("docker", "manifest", "inspect", qdrant): json.dumps({"config": {"digest": upstream}}),
+        }
+        area = Area("Docker services")
+        with (patch.dict(os.environ, {"DOCKER_HOST": "unix:///var/run/docker.sock"}, clear=True),
+              patch.object(docker_tools.shutil, "which", side_effect={"docker": "docker"}.get) as which,
+              patch.object(docker_tools, "trusted_text") as read,
+              patch.object(self.probe, "run", side_effect=lambda command, **_: commands[tuple(command)]) as run,
+              patch.object(self.probe, "http") as http):
+            docker_tools.check_docker(area, self.probe, self.tracked)
+
+        which.assert_called_once_with("docker")
+        read.assert_not_called()
+        http.assert_not_called()
+        self.assertCountEqual([tuple(request.args[0]) for request in run.call_args_list], commands.keys())
+        self.assertEqual(area.counts, {"optional missing": 3, "update": 1})
+        updates = [finding for finding in area.findings if finding.status == "update"]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual((updates[0].context, updates[0].item, updates[0].observed, updates[0].candidate),
+                         ("Qdrant", "Qdrant:latest (running container and local tag)", local, upstream))
+        self.assertNotIn("RAG Qdrant", rendered(area))
 
     def test_selected_docker_services_compare_the_running_images_without_mutation(self):
         digest = lambda letter: "sha256:" + letter * 64
-        receiver, collector, book, rag = (digest(letter) for letter in "abcd")
+        receiver, collector, book = (digest(letter) for letter in "abc")
         receiver_pin, collector_pin, python_pin = (digest(letter) for letter in "ef0")
         base_layer, extra_layer = digest("1"), digest("2")
         installed_revision, published_revision = "3" * 64, "7" * 64
@@ -1812,9 +1853,6 @@ sys.exit(check_updates.main([]))
         })
         book_compose = self.write(docker_tools.BOOK_COMPOSE, "services: {}\n")
         self.write(docker_tools.BOOK_DOCKERFILE, f"FROM node:22 AS math\nFROM python:3.13@{python_pin}\n")
-        rag_root = self.root / "shared"
-        rag_compose = self.write(f"shared/{docker_tools.RAG_COMPOSE}", "services: {}\n")
-        self.write(f"shared/{docker_tools.RAG_DOCKERFILE}", "FROM python:3.13-slim\n")
         commands = {}
 
         def row(letter, image, service, project, owner="", compose=None):
@@ -1825,7 +1863,6 @@ sys.exit(check_updates.main([]))
             row("a", "python", "receiver", "amiga", "capture-owner"),
             row("b", "otel/opentelemetry-collector-contrib", "collector", "amiga", "capture-owner"),
             row("c", book, "book-review", "amiga", compose=book_compose),
-            row("d", "qdrant-rag", "rag", "qdrant", compose=rag_compose),
             row("e", "nginx:latest", "web", "unrelated"),
             row("f", "foreign-book-review", "book-review", "foreign", compose=Path("elsewhere/compose.yaml")),
             row("0", "python", "receiver", "amiga", "another-installation"),
@@ -1837,8 +1874,8 @@ sys.exit(check_updates.main([]))
         commands["docker", "image", "ls", "--format", "{{json .}}", "qdrant/qdrant"] = ""
         inspect = ("docker", "container", "inspect", "--format", '[{{json .Image}},{{json .Config.Image}}]')
         configured = ("python:3.13", f"private.example/otel/opentelemetry-collector-contrib@{collector_pin}",
-                      "amiga-book-review", "qdrant-rag")
-        for letter, image, reference in zip("abcd", (receiver, collector, book, rag), configured):
+                      "amiga-book-review")
+        for letter, image, reference in zip("abc", (receiver, collector, book), configured):
             commands[*inspect, letter * 12] = [image, reference]
             commands["docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT, image] = [
                 image, "linux", "amd64", None, [base_layer, extra_layer],
@@ -1859,78 +1896,62 @@ sys.exit(check_updates.main([]))
             "config": {"digest": collector},
         }
         buildx = ("docker", "buildx", "imagetools", "inspect", "--format", "{{json .Image}}")
-        commands[*buildx, "docker.io/library/python:3.13-slim"] = {
-            "linux/amd64": {"os": "linux", "architecture": "amd64", "rootfs": {"diff_ids": [digest("5")]}},
-            "linux/arm64": {"os": "linux", "architecture": "arm64", "rootfs": {"diff_ids": [digest("6")]}},
-        }
-        rag_files = {docker_tools.RAG_COMPOSE, docker_tools.RAG_DOCKERFILE, "rag-qdrant/rag_qdrant/__init__.py"}
-        commands["git", "-c", "core.fsmonitor=false", "ls-files", "-z"] = "\0".join(sorted(rag_files))
 
-        def run(command, **options):
-            if command[0] == "git":
-                self.assertEqual(options["cwd"], rag_root)
+        def run(command, **_):
             self.assertIn(tuple(command), commands)
             response = commands[tuple(command)]
             if isinstance(response, CommandFailed):
                 raise response
             return response if isinstance(response, str) else json.dumps(response)
 
-        paths = {"docker": "docker", "rag_qdrant": str(rag_root / "rag-qdrant/bin/rag_qdrant")}
-
-        def check_report(book_status="current", rag_error=None):
+        def check_report(book_status="current", book_error=None):
             area = Area("Docker services")
 
-            def application(target, probe, container, service, root, tracked):
-                if service == "book-review":
-                    self.assertEqual((container, root, tracked), ("c" * 12, self.root, self.tracked))
-                    if book_status == "missing":
-                        target.record("missing", "Book Review Python package fixture", declared="fixture==1.0")
-                    else:
-                        target.record(book_status, "Book Review copied files",
-                                      detail="copied application files differ from checkout")
+            def application(target, probe, container, root, tracked):
+                self.assertEqual((container, root, tracked), ("c" * 12, self.root, self.tracked))
+                if book_error:
+                    raise ProbeError(book_error)
+                if book_status == "missing":
+                    target.record("missing", "Book Review Python package fixture", declared="fixture==1.0")
                 else:
-                    self.assertEqual((service, container, root, tracked), ("rag", "d" * 12, rag_root, rag_files))
-                    if rag_error:
-                        raise ProbeError(rag_error)
-                    target.record("current", "RAG Qdrant copied files")
+                    target.record(book_status, "Book Review copied files",
+                                  detail="copied application files differ from checkout")
 
             with (patch.dict(os.environ, {}, clear=True),
-                  patch.object(docker_tools.shutil, "which", side_effect=paths.get),
+                  patch.object(docker_tools.shutil, "which", return_value="docker"),
                   patch.object(docker_tools, "check_application_contents", side_effect=application) as contents,
                   patch.object(self.probe, "run", side_effect=run), patch.object(self.probe, "http") as http):
                 docker_tools.check_docker(area, self.probe, self.tracked)
             http.assert_not_called()
-            self.assertEqual(contents.call_count, 2)
+            self.assertEqual(contents.call_count, 1)
             return area
 
-        area = check_report(rag_error="the running application could not be inspected")
-        self.assertEqual(area.counts,
-                         {"current": 3, "update": 1, "drift": 2, "inconclusive": 1, "optional missing": 1})
+        area = check_report()
+        self.assertEqual(area.counts, {"current": 3, "drift": 2, "optional missing": 1})
         findings = {finding.item: finding for finding in area.findings}
         self.assertEqual((findings["Receiver"].observed, findings["Receiver"].candidate), (receiver, digest("4")))
         revision = findings["Receiver code and configuration"]
         self.assertEqual((revision.observed, revision.candidate),
                          (f"sha256:{installed_revision}", f"sha256:{published_revision}"))
-        self.assertEqual(findings["RAG Qdrant Python base"].declared, "docker.io/library/python:3.13-slim")
-        self.assertEqual(findings["RAG Qdrant application contents"].detail,
-                         "the running application could not be inspected")
         result = rendered(area)
         self.assertEqual(result,
                          "  Update required\n"
                          "    Receiver\n"
-                         "    RAG Qdrant\n"
-                         "  Could not check\n"
-                         "    RAG Qdrant (the running application could not be inspected)\n"
                          "  Optional services unavailable\n"
                          "    Qdrant (no running container using an official Qdrant image)\n")
         self.assertNotIn("Book Review", result)
-        self.assertNotIn("RAG Qdrant local tag", result)
         self.assertNotIn("Requires changing project requirements", result)
         self.assertNotIn("Collector container is configured with", result)
         self.assertNotIn("private-token", result)
         self.assertNotIn("private.example", result)
         self.assertNotIn("nginx", result)
         self.assertNotIn("Docker Desktop", result)
+
+        area = check_report(book_error="the running application could not be inspected")
+        self.assertEqual(area.counts, {"current": 2, "drift": 2, "inconclusive": 1, "optional missing": 1})
+        findings = {finding.item: finding for finding in area.findings}
+        self.assertEqual(findings["Book Review application contents"].detail,
+                         "the running application could not be inspected")
 
         # Docker's listing still has unpinned labels. Container inspection supplies the configured pins.
         commands[*inspect, "a" * 12] = [receiver, f"python:3.13@{python_pin}"]
@@ -1944,10 +1965,9 @@ sys.exit(check_updates.main([]))
         commands[*buildx, f"docker.io/library/python@{python_pin}"] = CommandFailed(
             1, "unexpected status from HEAD request to registry-1.docker.io: 429 Too Many Requests private-token",
         )
-        commands[*buildx, "docker.io/library/python:3.13-slim"] = CommandFailed(1, "unknown failure private-token")
 
         area = check_report(book_status="drift")
-        self.assertEqual(area.counts, {"current": 3, "drift": 2, "inconclusive": 2, "optional missing": 1})
+        self.assertEqual(area.counts, {"current": 2, "drift": 2, "inconclusive": 1, "optional missing": 1})
         findings = {finding.item: finding for finding in area.findings}
         self.assertEqual((findings["Receiver configured image"].observed, findings["Receiver configured image"].candidate),
                          (python_pin, receiver_pin))
@@ -1957,7 +1977,6 @@ sys.exit(check_updates.main([]))
                          "the running container was configured with a different image pin than the checkout")
         self.assertIn("Collector container is configured with the saved installation image pin.", area.notes)
         self.assertEqual(findings["Book Review Python base"].detail, "Docker Hub rate limit reached")
-        self.assertEqual(findings["RAG Qdrant Python base"].detail, "could not read registry image metadata")
         output = StringIO()
         report = Report(output)
         report.write_area(area)
@@ -1968,7 +1987,6 @@ sys.exit(check_updates.main([]))
                          "    Book Review\n"
                          "  Could not check\n"
                          "    Book Review (Docker Hub rate limit reached)\n"
-                         "    RAG Qdrant (could not read registry image metadata)\n"
                          "  Optional services unavailable\n"
                          "    Qdrant (no running container using an official Qdrant image)\n"
                          "\nPartial report. See the checks that could not finish above.\n")
@@ -1978,6 +1996,16 @@ sys.exit(check_updates.main([]))
         self.assertEqual(area.counts["missing"], 1)
         self.assertIn("  Update required\n    Receiver\n    Book Review\n  Could not check\n",
                       rendered(area))
+
+        self.write(docker_tools.BOOK_DOCKERFILE, "FROM node:22 AS math\nFROM python:3.13-slim\n")
+        commands[*buildx, "docker.io/library/python:3.13-slim"] = {
+            "linux/amd64": {"os": "linux", "architecture": "amd64", "rootfs": {"diff_ids": [digest("5")]}},
+            "linux/arm64": {"os": "linux", "architecture": "arm64", "rootfs": {"diff_ids": [base_layer]}},
+        }
+        area = check_report()
+        findings = {finding.item: finding for finding in area.findings}
+        self.assertEqual((findings["Book Review Python base"].status, findings["Book Review Python base"].declared),
+                         ("update", "docker.io/library/python:3.13-slim"))
 
     def test_collector_compares_the_running_pin_with_the_saved_pin(self):
         docker = docker_tools

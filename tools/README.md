@@ -38,10 +38,9 @@ ID against the expected registry manifest. For Qdrant, the report checks the
 running image and local tags against the registry. It gives one result when a
 running container and a tag have the same reference and image ID.
 
-For Book Review and RAG Qdrant, the report compares the files copied into the
-running containers, their installed direct dependencies and their final Python
-base layers with the checkout. The RAG check locates its checkout through
-`rag_qdrant` on PATH. For a base pinned by digest, the report uses matching
+For Book Review, the report compares the files copied into the running
+container, its installed direct dependencies and its final Python base layers
+with the checkout. For a base pinned by digest, the report uses matching
 local image layers when available. It uses Docker Buildx for a rolling tag or a
 pin absent locally. The Docker section shows `No updates found.` when all checks
 succeed without findings. It lists each service with confirmed differences or

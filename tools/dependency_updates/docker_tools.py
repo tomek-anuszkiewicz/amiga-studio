@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-from .app_contents import BOOK_DOCKERFILE, RAG_DOCKERFILE, check_application_contents
+from .app_contents import BOOK_DOCKERFILE, check_application_contents
 from .common import Area, CommandFailed, DATA_ERRORS, ProbeError, report_text
 
 
@@ -23,10 +23,9 @@ CAPTURE_SETTINGS = ".agent/tools/workflow-capture/compose-settings.json"
 CAPTURE_COMPOSE = "tools/telemetry/compose.yaml"
 CAPTURE_REGISTER = "tools/telemetry/register.py"
 BOOK_COMPOSE = "tools/bootstrap/book-to-markdown/compose.yaml"
-RAG_COMPOSE = "docker-compose.yml"
 PYTHON_IMAGE = "library/python"
 COLLECTOR_IMAGE = "otel/opentelemetry-collector-contrib"
-SERVICE_NAMES = {"receiver": "Receiver", "collector": "Collector", "book-review": "Book Review", "rag": "RAG Qdrant"}
+SERVICE_NAMES = {"receiver": "Receiver", "collector": "Collector", "book-review": "Book Review"}
 SERVICE_FORMAT = "[{{json .ID}},{{json .State}},{{json .Image}}," + ",".join(
     '{{json (.Label "' + label + '")}}' for label in (
         "com.docker.compose.service", "com.docker.compose.project", "com.docker.compose.oneoff",
@@ -273,19 +272,6 @@ def check_receiver_revision(area, probe, tracked, settings):
                     detail="the running capture installation uses an older or different revision. Review the capture upgrade")
 
 
-def rag_checkout(probe):
-    executable = shutil.which("rag_qdrant")
-    if executable:
-        binary = Path(executable).absolute()
-        if binary.parent.name == "bin" and binary.parent.parent.name == "rag-qdrant":
-            root = binary.parent.parent.parent.resolve()
-            paths = probe.run(["git", "-c", "core.fsmonitor=false", "ls-files", "-z"], cwd=root)
-            tracked = set(paths.split("\0"))
-            if {RAG_COMPOSE, RAG_DOCKERFILE} <= tracked:
-                return root, tracked
-    raise ProbeError("put the shared RAG checkout's rag-qdrant/bin on PATH to identify its Dockerfile")
-
-
 def valid_layers(layers):
     return isinstance(layers, list) and layers and all(isinstance(layer, str) and DIGEST.fullmatch(layer) for layer in layers)
 
@@ -319,11 +305,11 @@ def base_layers(probe, reference, info):
     return layers
 
 
-def check_python_base(area, probe, item, image, root, tracked, dockerfile):
+def check_python_base(area, probe, item, image, tracked):
     item = f"{item} Python base"
     base = None
     try:
-        bases = re.findall(r"(?im)^[ \t]*FROM[ \t]+(\S+)", trusted_text(root, tracked, dockerfile))
+        bases = re.findall(r"(?im)^[ \t]*FROM[ \t]+(\S+)", trusted_text(probe.root, tracked, BOOK_DOCKERFILE))
         if not bases:
             raise ProbeError("the Dockerfile does not declare a supported final base image")
         base = image_reference(bases[-1], PYTHON_IMAGE)
@@ -333,14 +319,14 @@ def check_python_base(area, probe, item, image, root, tracked, dockerfile):
             raise ProbeError("Docker did not return valid layers for the running image")
         desired = base_layers(probe, base, info)
     except DATA_ERRORS as error:
-        area.incomplete(item, dockerfile, error if isinstance(error, ProbeError) else "invalid Docker base metadata",
+        area.incomplete(item, BOOK_DOCKERFILE, error if isinstance(error, ProbeError) else "invalid Docker base metadata",
                         declared=base)
         return
     if layers[:len(desired)] == desired:
         area.record("current", item)
     else:
         area.record("drift" if "@" in base else "update", item, observed=image,
-                    source=dockerfile, declared=base,
+                    source=BOOK_DOCKERFILE, declared=base,
                     detail="running image layers differ from the Dockerfile base. Test a rebuild before deployment")
 
 
@@ -348,7 +334,7 @@ def check_selected_service(area, probe, tracked, service, rows):
     item = SERVICE_NAMES[service]
     source = {
         "receiver": CAPTURE_COMPOSE, "collector": CAPTURE_SETTINGS,
-        "book-review": BOOK_COMPOSE, "rag": RAG_SETUP,
+        "book-review": BOOK_COMPOSE,
     }[service]
     try:
         if not rows:
@@ -361,11 +347,9 @@ def check_selected_service(area, probe, tracked, service, rows):
             settings = probe.json(CAPTURE_SETTINGS)
             rows = [row for row in rows if row[3:5] == (settings["compose_project"], settings["project_id"])]
         else:
-            root, tracked = rag_checkout(probe) if service == "rag" else (probe.root, tracked)
-            compose = RAG_COMPOSE if service == "rag" else BOOK_COMPOSE
-            trusted_text(root, tracked, compose)
+            trusted_text(probe.root, tracked, BOOK_COMPOSE)
             # Compare labels with known paths without using them as filesystem inputs.
-            expected = root / compose
+            expected = probe.root / BOOK_COMPOSE
             rows = [row for row in rows if Path(row[5]) == expected.parent
                     and Path(row[6].split(",", 1)[0]) == expected]
         running = [row for row in rows if row[1] == "running"]
@@ -384,13 +368,12 @@ def check_selected_service(area, probe, tracked, service, rows):
             reference = f"{project}-{service}"
             if configured not in {reference, f"{reference}:latest"}:
                 raise ProbeError("the container was not configured with the expected Compose image name")
-            dockerfile = RAG_DOCKERFILE if service == "rag" else BOOK_DOCKERFILE
             try:
-                check_application_contents(area, probe, container, service, root, tracked)
+                check_application_contents(area, probe, container, probe.root, tracked)
             except DATA_ERRORS as error:
-                area.incomplete(f"{item} application contents", dockerfile,
+                area.incomplete(f"{item} application contents", BOOK_DOCKERFILE,
                                 error if isinstance(error, ProbeError) else "invalid application metadata")
-            check_python_base(area, probe, item, image_id, root, tracked, dockerfile)
+            check_python_base(area, probe, item, image_id, tracked)
     except DATA_ERRORS as error:
         area.incomplete(item, source, error if isinstance(error, ProbeError)
                         else "invalid or unavailable Docker deployment metadata")

@@ -1,4 +1,4 @@
-"""Compare the copied inputs and declared packages of two local Compose builds."""
+"""Compare Book Review's copied inputs and declared packages with its running container."""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -18,9 +18,7 @@ from .python_packages import packaging_api
 BOOK = "tools/bootstrap/book-to-markdown"
 CONVERSION = "tools/bootstrap/conversion"
 PDF = "tools/bootstrap/pdf-to-markdown"
-RAG = "rag-qdrant"
 BOOK_DOCKERFILE = f"{BOOK}/Dockerfile"
-RAG_DOCKERFILE = f"{RAG}/Dockerfile"
 BOOK_REQUIREMENTS = f"{BOOK}/requirements.txt"
 PDF_REQUIREMENTS = f"{PDF}/requirements.txt"
 CONVERSION_REQUIREMENTS = f"{CONVERSION}/requirements.txt"
@@ -40,95 +38,69 @@ class Build:
     trees: tuple[tuple[str, str, bool], ...]
     excluded_names: tuple[str, ...]
     container_root: str
-    checkout_prefix: str
     copy_lines: tuple[str, ...]
     ignore_lines: str
 
     def destination(self, path):
-        return f"{self.container_root}/{path.removeprefix(self.checkout_prefix)}"
+        return f"{self.container_root}/{path}"
 
     def checkout_path(self, destination):
-        return self.checkout_prefix + destination.removeprefix(f"{self.container_root}/")
+        return destination.removeprefix(f"{self.container_root}/")
 
 
 # A Docker ignore exception for a directory applies to its descendants. The
 # COPY patterns and any later ignore rules set the remaining restrictions.
-BUILDS = {
-    "book-review": Build(
-        name="Book Review",
-        dockerfile=BOOK_DOCKERFILE,
-        ignore=f"{BOOK_DOCKERFILE}.dockerignore",
-        install_roots=(BOOK_REQUIREMENTS, PDF_REQUIREMENTS),
-        requirement_files=(BOOK_REQUIREMENTS, PDF_REQUIREMENTS, CONVERSION_REQUIREMENTS),
-        scripts=(f"{BOOK}/book_review.py", f"{BOOK}/container-entrypoint.py"),
-        trees=((f"{BOOK}/review", "*", True), (f"{BOOK}/prompts", "*", True),
-               (CONVERSION, "*.py", False), (f"{PDF}/common", "*", True)),
-        excluded_names=("__pycache__", ".env*", "auth.json"),
-        container_root="/app",
-        checkout_prefix="",
-        copy_lines=(
-            "WORKDIR /assets",
-            "COPY book-to-markdown/package.json book-to-markdown/package-lock.json ./",
-            "WORKDIR /app",
-            f"COPY book-to-markdown/requirements.txt {BOOK_REQUIREMENTS}",
-            f"COPY conversion/requirements.txt {CONVERSION_REQUIREMENTS}",
-            f"COPY pdf-to-markdown/requirements.txt {PDF_REQUIREMENTS}",
-            f"COPY book-to-markdown/book_review.py book-to-markdown/container-entrypoint.py {BOOK}/",
-            f"COPY book-to-markdown/review/ {BOOK}/review/",
-            f"COPY book-to-markdown/prompts/ {BOOK}/prompts/",
-            f"COPY conversion/*.py {CONVERSION}/",
-            f"COPY pdf-to-markdown/common/ {PDF}/common/",
-            f"COPY --from=math /assets/node_modules {BOOK}/node_modules",
-        ),
-        ignore_lines="""
-            **
-            !/book-to-markdown/
-            !/book-to-markdown/Dockerfile
-            !/book-to-markdown/Dockerfile.dockerignore
-            !/book-to-markdown/book_review.py
-            !/book-to-markdown/container-entrypoint.py
-            !/book-to-markdown/package.json
-            !/book-to-markdown/package-lock.json
-            !/book-to-markdown/requirements.txt
-            !/book-to-markdown/review/
-            !/book-to-markdown/review/**
-            !/book-to-markdown/prompts/
-            !/book-to-markdown/prompts/**
-            !/conversion/
-            !/conversion/*.py
-            !/conversion/requirements.txt
-            !/pdf-to-markdown/
-            !/pdf-to-markdown/requirements.txt
-            !/pdf-to-markdown/common/
-            !/pdf-to-markdown/common/*.py
-            **/__pycache__
-            **/.env*
-            **/auth.json
-        """,
+BOOK_BUILD = Build(
+    name="Book Review",
+    dockerfile=BOOK_DOCKERFILE,
+    ignore=f"{BOOK_DOCKERFILE}.dockerignore",
+    install_roots=(BOOK_REQUIREMENTS, PDF_REQUIREMENTS),
+    requirement_files=(BOOK_REQUIREMENTS, PDF_REQUIREMENTS, CONVERSION_REQUIREMENTS),
+    scripts=(f"{BOOK}/book_review.py", f"{BOOK}/container-entrypoint.py"),
+    trees=((f"{BOOK}/review", "*", True), (f"{BOOK}/prompts", "*", True),
+           (CONVERSION, "*.py", False), (f"{PDF}/common", "*", True)),
+    excluded_names=("__pycache__", ".env*", "auth.json"),
+    container_root="/app",
+    copy_lines=(
+        "WORKDIR /assets",
+        "COPY book-to-markdown/package.json book-to-markdown/package-lock.json ./",
+        "WORKDIR /app",
+        f"COPY book-to-markdown/requirements.txt {BOOK_REQUIREMENTS}",
+        f"COPY conversion/requirements.txt {CONVERSION_REQUIREMENTS}",
+        f"COPY pdf-to-markdown/requirements.txt {PDF_REQUIREMENTS}",
+        f"COPY book-to-markdown/book_review.py book-to-markdown/container-entrypoint.py {BOOK}/",
+        f"COPY book-to-markdown/review/ {BOOK}/review/",
+        f"COPY book-to-markdown/prompts/ {BOOK}/prompts/",
+        f"COPY conversion/*.py {CONVERSION}/",
+        f"COPY pdf-to-markdown/common/ {PDF}/common/",
+        f"COPY --from=math /assets/node_modules {BOOK}/node_modules",
     ),
-    "rag": Build(
-        name="RAG Qdrant",
-        dockerfile=RAG_DOCKERFILE,
-        ignore=".dockerignore",
-        install_roots=(f"{RAG}/requirements.txt",),
-        requirement_files=(f"{RAG}/requirements.txt",),
-        scripts=(),
-        trees=((f"{RAG}/rag_qdrant", "*", True),),
-        excluded_names=(),
-        container_root="/opt/rag",
-        checkout_prefix=f"{RAG}/",
-        copy_lines=("WORKDIR /opt/rag", "COPY rag-qdrant/requirements.txt .",
-                    "COPY rag-qdrant/rag_qdrant ./rag_qdrant"),
-        ignore_lines="""
-            **
-            !rag-qdrant/
-            !rag-qdrant/Dockerfile
-            !rag-qdrant/requirements.txt
-            !rag-qdrant/rag_qdrant/
-            !rag-qdrant/rag_qdrant/**/*.py
-        """,
-    ),
-}
+    ignore_lines="""
+        **
+        !/book-to-markdown/
+        !/book-to-markdown/Dockerfile
+        !/book-to-markdown/Dockerfile.dockerignore
+        !/book-to-markdown/book_review.py
+        !/book-to-markdown/container-entrypoint.py
+        !/book-to-markdown/package.json
+        !/book-to-markdown/package-lock.json
+        !/book-to-markdown/requirements.txt
+        !/book-to-markdown/review/
+        !/book-to-markdown/review/**
+        !/book-to-markdown/prompts/
+        !/book-to-markdown/prompts/**
+        !/conversion/
+        !/conversion/*.py
+        !/conversion/requirements.txt
+        !/pdf-to-markdown/
+        !/pdf-to-markdown/requirements.txt
+        !/pdf-to-markdown/common/
+        !/pdf-to-markdown/common/*.py
+        **/__pycache__
+        **/.env*
+        **/auth.json
+    """,
+)
 
 # Executed with the selected service's isolated Python interpreter. Extra files
 # are identified by name; only the expected, regular build inputs are hashed.
@@ -302,8 +274,6 @@ def source_inputs(build, root, tracked, dockerfile):
     ignore = read_tracked(root, tracked, build.ignore).decode("utf-8")
     if copies != build.copy_lines or ignore_rules(ignore) != ignore_rules(build.ignore_lines):
         raise ProbeError("the Dockerfile or Docker ignore rules changed the supported copy layout")
-    if (root / f"{build.dockerfile}.dockerignore").exists() and build.ignore != f"{build.dockerfile}.dockerignore":
-        raise ProbeError("a Dockerfile-specific ignore file overrides the supported copy layout")
     literals = build.scripts + build.requirement_files
     expected = {}
     size = 0
@@ -358,15 +328,11 @@ def python_declarations(build, root, tracked, dockerfile):
 
     installs = [command for line in dockerfile if line.startswith("RUN ")
                 for command in line[4:].split(" && ") if re.match(r"(?:python -m )?pip install\b", command)]
-    if build.name == "Book Review":
-        pin = re.fullmatch(r"python -m pip install --no-cache-dir (pip==\S+)", installs[0]) if installs else None
-        if not pin or installs[1:] != [
-            "python -m pip install --no-cache-dir" + "".join(f" -r {path}" for path in build.install_roots),
-        ]:
-            raise ProbeError("the Dockerfile changed the supported Python install commands")
-        declare(pin[1])
-    elif installs != ["pip install --no-cache-dir -r requirements.txt"]:
-        raise ProbeError("the Dockerfile changed the supported Python install command")
+    pin = re.fullmatch(r"python -m pip install --no-cache-dir (pip==\S+)", installs[0]) if installs else None
+    expected = "python -m pip install --no-cache-dir" + "".join(f" -r {path}" for path in build.install_roots)
+    if not pin or installs[1:] != [expected]:
+        raise ProbeError("the Dockerfile changed the supported Python install commands")
+    declare(pin[1])
     for path in build.install_roots:
         read(path)
     return declarations, Version
@@ -456,9 +422,9 @@ def compare_katex(area, build, versions, actual):
         area.notes.append(f"{build.name} has KaTeX {locked}, matching its manifest and npm lock.")
 
 
-def check_application_contents(area, probe, container, service, root, tracked):
-    """Check one already selected, running local Compose application."""
-    build = BUILDS[service]
+def check_application_contents(area, probe, container, root, tracked):
+    """Check an already selected, running Book Review container."""
+    build = BOOK_BUILD
     if not isinstance(container, str) or not re.fullmatch(r"[a-f0-9]{12,64}", container):
         raise ProbeError("Docker returned an invalid container identifier")
     query = {"excluded_names": build.excluded_names, "files": None, "python": None, "katex": None}
@@ -485,11 +451,10 @@ def check_application_contents(area, probe, container, service, root, tracked):
             query["python"] = sorted(declarations)
             comparisons["python"] = ("Python requirements",
                                      lambda actual: compare_python(area, build, declarations, version_class, actual))
-    if service == "book-review":
-        katex = attempt(f"{build.name} KaTeX", lambda: katex_declaration(root, tracked))
-        if katex is not None:
-            query["katex"] = KATEX_MANIFEST
-            comparisons["katex"] = ("KaTeX", lambda actual: compare_katex(area, build, katex, actual))
+    katex = attempt(f"{build.name} KaTeX", lambda: katex_declaration(root, tracked))
+    if katex is not None:
+        query["katex"] = KATEX_MANIFEST
+        comparisons["katex"] = ("KaTeX", lambda actual: compare_katex(area, build, katex, actual))
     if not comparisons:
         return
 
