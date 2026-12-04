@@ -53,10 +53,9 @@ Usage and session-budget limits still stop the stage under the
 [shared client retry policy](../conversion/README.md#execution).
 
 The concurrency limit applies to one pipeline run. Other Codex sessions and
-pipeline processes can issue requests at the same time. The default limits
-concurrency for that run alone. The provider makes no guarantee about account
-usage at that setting. To change the limit for an existing workspace, edit its
-local `config.yaml`.
+pipeline processes can issue requests at the same time. The provider makes no
+guarantee about account-wide usage at that setting. To change the limit for an
+existing workspace, edit its local `config.yaml`.
 For a rate-limited attempt, set `llm.concurrency: 1` and
 `llm.post_request_delay_seconds` in its local `config.yaml`. This delays each
 new model request until the configured time has elapsed after the previous
@@ -159,12 +158,17 @@ Remove the matching cache entry as well to force fresh preparation with unchange
 inputs. Transcription quality remains unverified by cache reuse or successful
 preparation.
 
-`stage_status.json` records execution, page range and request metrics for the
-most recent invocation only. It does not accumulate page coverage. Before
-clearing outputs on restart, the pipeline invalidates completion statuses for
-the selected stage and all later stages, including on a partial restart.
-Book import reads all retained pages across Stages 03 through 08, regardless
-of the last invocation's range. Use the following command to inspect status.
+Each record in `stage_status.json` describes the last recorded run of its stage,
+including its status, page range and request metrics. The totals shown by
+`--status` sum the time, calls and cache hits from the retained stage records,
+which can come from different invocations. Before clearing outputs on restart,
+the pipeline removes records for the starting stage and all later stages, even
+for a partial restart. Records from earlier stages remain available for
+prerequisite checks.
+
+Check the retained output files to see which pages are available. Book import
+reads all retained pages across Stages 03 through 08, regardless of the last
+invocation's range. Use the following command to inspect status.
 
 ```powershell
 python tools/bootstrap/pdf-to-markdown/pipeline.py --pdf "<PDF_DIRECTORY>/source.pdf" --status

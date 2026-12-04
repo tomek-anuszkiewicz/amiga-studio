@@ -1,11 +1,15 @@
 # Book Element Types and Roles
 
-An element's `type` describes how it is represented. Its independent `role`
-describes what it does in the source. For each page,
-[PDF Stage 03](../pdf-to-markdown/stages/03_page_conversion/prompt.md) uses the
-page image and extracted text to choose both values in one request. Authors use
-the roles to decide which elements belong together, then record group membership
-separately.
+This page lists the types and roles used when authoring a book recipe. An
+element's `type` describes how it is represented. Its independent `role`
+describes what it does in the source. Authors use roles to decide which elements
+belong together, then record group membership separately.
+
+[PDF Stage 03 classification](../pdf-to-markdown/stages/03_page_conversion/prompt.md)
+uses the page image and extracted text to assign both values in one request.
+It uses a smaller set of types for the initial page classification. During book
+review, authors can assign additional types in the book recipe, including
+`cover`, `toc_heading` and `index`.
 
 | Type | Meaning |
 | --- | --- |
@@ -117,7 +121,7 @@ same at every numbered level.
 | `heading` | 2 | `1.1` |
 | `heading` | 3 | `1.1.1` |
 
-Unnumbered titles still have a level and omit `number`. Preserve appendix identifiers such as `A` or `A.1` as strings when present. Do not introduce `chapter1`, `chapter2` or `chapter3` types; chapter and appendix openings use `heading` at the appropriate level. The PDF preparation vocabulary remains separate from this book-authoring model.
+Unnumbered titles still have a level and omit `number`. Preserve appendix identifiers such as `A` or `A.1` as strings when present. Do not introduce `chapter1`, `chapter2` or `chapter3` types; chapter and appendix openings use `heading` at the appropriate level.
 
 `toc_heading`, `index_heading`, `list_of_tables_heading` and `list_of_figures_heading` retain their semantic types but use `heading_level: 1`. Book processing treats them like `heading` with `heading_level: 1` for hierarchy and Markdown heading rendering (`#`). Their types identify which contents, index or list they introduce; the following entries retain their own element types.
 

@@ -23,8 +23,11 @@ the indexing date.
 
 ## Installation
 
+From the repository root, run this command with the Python interpreter Codex
+uses to launch the adapter.
+
 ```powershell
-pip install -r requirements.txt
+python -m pip install -r tools/amiga-rag-mcp-server/requirements.txt
 ```
 
 Verify that `rag_qdrant` is on `PATH`. The Amiga project's

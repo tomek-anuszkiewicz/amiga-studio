@@ -57,11 +57,14 @@ behavior to preserve.
 
 The user selects the fragment to run and assesses its content. Report execution
 failures and output locations. Any wider run needs the user's authorization.
-HTML retains runtime validation. PDF-STATE-1 removes PDF artifact, configuration
-and local response validation while retaining PDF parsing, conversion I/O and
-transport completion handling. Run the required repository per-commit checks
-when applicable and report them separately from fragment execution and editorial
-quality. Follow the [protected verification rules](../../.agents/references/protected-verification.md#protected-verification)
+HTML retains runtime validation. In PDF preparation, Stages 03 and 05 parse
+model responses as JSON without enforcing a local response schema. Stage 08
+checks response fields and target segment IDs before replacing text. See the
+[PDF preparation README](pdf-to-markdown/README.md#tests) for the stage checks.
+Preserve PDF parsing, conversion input and output, and transport completion
+handling. Run the required repository per-commit checks when applicable and
+report them separately from fragment execution and editorial quality. Follow the
+[protected verification rules](../../.agents/references/protected-verification.md#protected-verification)
 for architectural changes or changes that weaken verification.
 
 ## Preparing the book source collection
@@ -69,8 +72,9 @@ for architectural changes or changes that weaken verification.
 Prepare the source collection before authoring. Ordinary chapter generation has
 no acquisition step. When the user requests acquisition, follow the
 [variant layout and full-hash checks](book-to-markdown/README.md#source-catalog-and-variant-layout).
-When reconstructing the Test Book, use the linked page tracker to preserve the
-source mapping and assembly order.
+When reconstructing the Test Book, use the
+[Test Book page tracker](books/test-book-example-4567/78e52f075e17/test_pages_tracker.md)
+to preserve the source mapping and assembly order.
 
 Apply the [Reference Book Metadata schema](book-to-markdown/reference-book-metadata.md)
 before publishing a chapter.

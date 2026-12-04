@@ -17,6 +17,13 @@ the stage writes the complete page to `08_proofreading/page_*_segments.json`.
 The stage emits only these changed page files, with no issue counts or review
 reports.
 
+Stage 08 needs the [Stage 02 page metadata](../02_preprocess/README.md) in JSON
+for every retained page. It also needs the Stage 02 PNG for any page with
+unresolved items after the first request. A missing required file stops the
+stage. With authorization to rerun preparation, follow the
+[restart rules](../../README.md#restart-and-status) to rerun Stages 02 through 08
+for the affected physical pages.
+
 Book import requires Stage 08 to succeed. It reads each retained page from the
 latest available JSON in Stages 08, 07, 05, 04 and 03. An empty Stage 08 directory
 is valid. Restarting with selected pages clears the Stage 08 page files for

@@ -23,9 +23,16 @@ using the current segment filename and prints `[cache]`. It computes a new
 crop if the source image or box changed or the cache entry is incomplete or
 damaged. Pipeline cleanup leaves this cache intact.
 
-Run through the [pipeline](../../README.md) with `--from-stage 06 --to-stage 06`
-after successful Stages 02, 04 and 05. `--page-ranges` selects pages for this
-invocation. Omit it to process all retained pages. The status records the range.
-Without `--page-ranges`, pipeline restart removes the Stage 06 directory before
-rebuilding. With a range, it clears only crops for the selected pages. Earlier
-stage outputs remain unchanged.
+A restart from Stage 06 removes completion records for Stages 06 through 08
+from `stage_status.json` before clearing their outputs. With `--page-ranges`, it
+clears those pages' crops, repaired callouts and proofread files and keeps the
+output files for other pages. Omit the range to remove all three stage output
+directories and process all retained pages. `--to-stage` controls only which
+stages run after cleanup. Each stage that runs records its latest result and
+page range. See [restart and status](../../README.md#restart-and-status).
+
+After successful Stages 02, 04 and 05, use `--from-stage 06 --to-stage 06` to
+rebuild the crops. Book import requires successful Stages 07 and 08 as well.
+To prepare for import in one run, use `--from-stage 06 --to-stage 08`. If you
+already rebuilt the crops, use `--from-stage 07 --to-stage 08` with the same page
+selection to restore the callout and proofreading results cleared by the restart.

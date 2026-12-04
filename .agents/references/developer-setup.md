@@ -108,16 +108,23 @@ The test assets amount to ~6.5 GB uncompressed. To keep data of that size out
 of Git history, the project stores the assets locally in `ref_src/` and `tools/`.
 
 <a id="pinned-upstream-sources-summary"></a>
-### Pinned Upstream Sources Summary
+### Upstream Sources and Versions
 
-| Repository / Asset | Local Path | Upstream Repository & URL | Pinned Version / Release |
+| Repository / Asset | Local Path | Upstream Repository & URL | Bootstrap Selection |
 | :--- | :--- | :--- | :--- |
-| **Tom Harte SingleStepTests** | `ref_src/SingleStepTests-680x0/` | [SingleStepTests/680x0](https://github.com/SingleStepTests/680x0) | **Format v1** (`68000/v1/`), 124 opcode suites |
+| **Tom Harte SingleStepTests** | `ref_src/SingleStepTests-680x0/` | [SingleStepTests/680x0](https://github.com/SingleStepTests/680x0) | Moving `main` branch, format v1 (`68000/v1/`) |
 | **vAmiga C++ Emulator** | `ref_src/vAmiga/` | [dirkwhoffmann/vAmiga](https://github.com/dirkwhoffmann/vAmiga) | **Release v4.5** |
-| **vAmiga Test Suite (vAmigaTS)** | `ref_src/vAmigaTS/` | [dirkwhoffmann/vAmigaTS](https://github.com/dirkwhoffmann/vAmigaTS) | **`master`** (2,077 test directories) |
+| **vAmiga Test Suite (vAmigaTS)** | `ref_src/vAmigaTS/` | [dirkwhoffmann/vAmigaTS](https://github.com/dirkwhoffmann/vAmigaTS) | Moving `master` branch |
 | **Amiga Test Kit** | `tools/AmigaTestKit/AmigaTestKit.adf` | [keirf/amiga-stuff](https://github.com/keirf/amiga-stuff) | **Release v1.21** (`AmigaTestKit.adf`) |
 | **MiniMig** | `ref_src/minimig/` | [cristianoag/minimig](https://github.com/cristianoag/minimig) | **`89c2643101860be4caa6ffb275e9bdd7c60d61d2`** |
 | **Amiga Replacement Project** | `ref_src/amiga_replacement_project/` | [nonarkitten/amiga_replacement_project](https://github.com/nonarkitten/amiga_replacement_project) | **`143ad5f1b5acae093ea66186e832a8ab4fb1bc0f`** |
+
+Bootstrap checks for at least 124 SingleStepTests suite files. The earlier
+vAmigaTS inventory listed 2,077 test directories. If later comparisons depend
+on matching the input bytes, include the upstream commit or archive SHA-256
+recorded when you acquired the inputs. If neither was recorded, save the
+repository-relative paths and SHA-256 hashes of the installed files the test
+run uses. Before reusing those results, check the inputs against that record.
 
 Select either FPGA archive individually with `bootstrap_sources.ps1`. Use the
 coordinator's `-Sources` switch to provision both. Git ignores these research
@@ -153,12 +160,12 @@ tracking down defunct sites. Coding agents use the structured Markdown,
 circuit diagrams and register tables to implement cycle-exact micro-operations
 and check ALU behavior.
 
-The local `amiga-rag` service indexes reference manuals and project Design notes
-in separate Qdrant retrieval scopes. Use the CLI or FastMCP's `rag_search` to
-find evidence about hardware quirks, register behavior or a proposed architecture
-change before editing production code. Agents retrieve passages when the existing
-evidence leaves a question open. Verify the passages against their sources and
-assess what the sources establish about the hardware.
+The local `amiga-rag` service can search reference manuals and project
+documentation together or limit retrieval to hardware references. Use the CLI or
+FastMCP's `rag_search` to find evidence about hardware quirks, register behavior or
+a proposed architecture change before editing production code. Agents retrieve
+passages when the existing evidence leaves a question open. Verify the passages
+against their sources and assess what the sources establish about the hardware.
 
 <a id="in-repository-specifications-committed-to-git"></a><a id="external-reference-documentation-bootstrapped-git-ignored"></a><a id="ingested-reference-documents-available-in-repository"></a>
 ### External Reference Documentation (Bootstrapped / Git-Ignored)
@@ -212,14 +219,10 @@ converted into structured Markdown.
 ## 4. Bootstrapping & External Reference Provisioning (`tools/bootstrap/bootstrap.ps1`)
 
 The [native and browser builds](#1-build-run) can run without the reference
-assets. The desktop GUI uses Stable Rust. The shared-memory browser build
-requires Python, Nightly with `rust-src`, the Wasm target and Trunk.
-
-Specialized development and verification work requires external reference
-assets, technical literature or tooling services. Examples include running
-the exhaustive 124-suite M68000 SingleStep tests, comparing rendered viewports
-against golden vAmigaTS viewports, querying the offline Qdrant RAG vector database and
-exploring call graphs across codebases.
+assets. Provision external test assets when running the M68000 SingleStepTests
+suites or comparing emulator output with vAmigaTS reference viewports. Set up
+Qdrant for documentation searches or Graphify for cross-repository source
+navigation.
 
 The central bootstrapper (`tools/bootstrap/bootstrap.ps1`) coordinates all
 provisioning workflows.
@@ -270,11 +273,12 @@ prepares and checks the reference sources.
 4. **Presence & Completeness Validation:** Verifies the 124 SingleStep suites, Amiga Test Kit, vAmiga, and vAmigaTS. For the FPGA references, it checks the pinned archive SHA-256 before extraction and verifies the per-file manifest on repeat runs.
 
 > [!TIP]
-> To run, test or debug source provisioning on its own, invoke the sources
-> bootstrapper directly.
-> ```powershell
-> ./tools/bootstrap/bootstrap_sources.ps1 -List
-> ```
+> Run `./tools/bootstrap/bootstrap_sources.ps1 -List` for a read-only inventory
+> of the catalog and local assets. Run the same script with `-Help` to list
+> source switches. To run or diagnose provisioning, select the source you need,
+> for example `./tools/bootstrap/bootstrap_sources.ps1 -VAmigaTS`. By default,
+> the script skips downloading and extracting assets it already recognizes as
+> provisioned.
 
 <a id="bootstrapping-raw-archival-sources-toolsbootstrapbootstrap_documentationps1"></a><a id="archival-documentation-provisioning-documentation"></a><a id="upstream-archival-reference-documents"></a><a id="multi-source-fallback-matrix-error-resilience"></a><a id="multi-source-fallback-matrix--error-resilience"></a>
 #### 2. Archival Reference Documentation Provisioning (`-Documentation`)
@@ -285,28 +289,31 @@ pipeline.
 
 The bootstrapper downloads each book to
 `Obsidian/Amiga/Reference/<Document_Name>-tmp/`. If you supply a custom
-destination, it uses `<Destination>/<Document_Name>-tmp/`. The converter keeps
-its `workspace/` in the book's download directory. With `-Markdown`, it saves
-final PDF conversion results under `14_link_toc/` and final HTML conversion
-results under `html_to_markdown/` in that workspace.
+destination, it uses `<Destination>/<Document_Name>-tmp/`. With `-Markdown`,
+PDF preparation writes to `<Document_Name>-tmp/pdf-to-markdown/`. See the
+[PDF preparation stages](../../tools/bootstrap/pdf-to-markdown/README.md#stages-and-outputs)
+and the separate [Book-to-Markdown publication procedure](../../tools/bootstrap/book-to-markdown/README.md#documentation-bootstrap-from-an-accepted-bookjson).
+HTML conversion writes to `<Document_Name>-tmp/workspace/html_to_markdown/`.
+The `-tmp` directories remain available for inspection and resuming conversion.
 
-Add `-Publish` to copy finished Markdown and assets to the sibling
-`<Document_Name>/` directory without the suffix. That destination must be absent
-or empty. Files, hidden entries or links cause an error before downloads or
-conversion. The converter checks the destination again before publishing and
-never replaces an occupied directory. It leaves existing downloads in
-unsuffixed directories in place and does not reuse them automatically. The
-`-tmp` directories remain available for inspection and resuming conversion.
+Select HTML sources explicitly when using `-Markdown -Publish`. The dispatcher
+rejects a selection that includes PDFs. For HTML, `-Publish` copies finished
+Markdown and assets to the sibling `<Document_Name>/` directory. That
+destination must be absent or an empty directory. Files, hidden entries or
+links cause an error before downloads or conversion. The converter checks the
+destination again before publishing. The bootstrapper uses the `-tmp` directory
+as its source and leaves existing downloads in unsuffixed directories in place.
 
-Neither pipeline accepts `--output-dir` or automatically mirrors HTML into
-`Reference`. For direct CLI publication, the boolean `--publish` enables
-publication. The converter derives the book destination from the enclosing
-`<Document_Name>-tmp/` directory.
+For direct PDF preparation, use `--workspace` to select the preparation directory.
+For direct HTML publication, pass `--publish` to the
+[HTML converter](../../tools/bootstrap/html-to-markdown/README.md#quick-start).
+The converter derives its workspace from the source path and its publication
+destination from the enclosing `<Document_Name>-tmp/` directory.
 
 ```powershell
 ./tools/bootstrap/bootstrap.ps1 -Documentation
-# Convert locally, then optionally publish to an empty book directory:
-./tools/bootstrap/bootstrap.ps1 -Documentation -Markdown -Publish
+# Convert the HTML prefetch article and publish it to its book directory.
+./tools/bootstrap/bootstrap_documentation.ps1 -Prefetch -Markdown -Publish
 ```
 
 <a id="multi-page-web-crawling-engine"></a>
@@ -331,7 +338,7 @@ Run only the part requested by the user, who assesses the generated content.
 Automatic tests follow the
 [bootstrap converter scope](../../tools/bootstrap/AGENTS.md#converter-testing).
 
-1. **PDF preparation ([`pdf-to-markdown`](../../tools/bootstrap/pdf-to-markdown/README.md)):** Stage 01 prepares a native/OCR text layer, Stage 02 extracts page images and positioned text, and Stages 03–07 prepare ordered objects, tables, crops and callouts. See the program README for current stage commands and outputs.
+1. **PDF preparation ([`pdf-to-markdown`](../../tools/bootstrap/pdf-to-markdown/README.md)):** Stage 01 prepares a native/OCR text layer. Stage 02 extracts page images and positioned text. Stages 03–07 prepare ordered objects, tables, crops and callouts. Stage 08 proofreads the retained text. See the program README for current stage commands and outputs.
 2. **Book review ([`book-to-markdown`](../../tools/bootstrap/book-to-markdown/README.md)):** Review prepared pages, roles and source selections. Accepted recipes support [documentation reconstruction](../../tools/bootstrap/book-to-markdown/README.md#documentation-bootstrap-from-an-accepted-bookjson); local editor acceptance alone does not validate the reconstructed publication.
 3. **HTML conversion ([`html-to-markdown`](../../tools/bootstrap/html-to-markdown/README.md)):** Convert downloaded HTML files or crawls into Markdown and referenced assets. Its prompt owns transcription instructions.
 
@@ -340,9 +347,9 @@ The dispatcher is [`bootstrap_documentation.ps1`](../../tools/bootstrap/bootstra
 <a id="domain-hardware-rag-setup-rag"></a>
 #### 3. Domain Hardware RAG Setup (`-Rag`)
 
-Use a [qdrant-rag checkout with Compose support](https://github.com/tomek-anuszkiewicz/qdrant-rag#compose-managed-rag-service). Follow its setup and cutover instructions to keep the existing Qdrant project, collection, canonical index state and client settings. Configure the service with the authorized Amiga checkout as its read-only source root. Bootstrap assumes the shared database is running and Docker Desktop is available.
+Use a [qdrant-rag checkout with Compose support](https://github.com/tomek-anuszkiewicz/qdrant-rag#compose-managed-rag-service) with Docker Desktop available. Follow the backend's setup and cutover instructions to keep the existing Qdrant project, collection, canonical index state and client settings. Configure the service with the authorized Amiga checkout as its read-only source root.
 
-Use the CLI from that same checkout. Configure Compose mode, the shared service endpoint and credentials in the backend's client configuration. The read-only `rag_qdrant service mode` command should print `compose`. Run the status check from the Amiga repository root.
+Put the CLI launcher from that checkout on `PATH`. Configure Compose mode, the shared service endpoint and credentials in the backend's client configuration. The read-only `rag_qdrant service mode` command should print `compose`. Run the status check from the Amiga repository root.
 
 ```powershell
 $RagRepo = "<path-to-shared-qdrant-rag-checkout>"
@@ -351,7 +358,14 @@ rag_qdrant service mode
 ./tools/bootstrap/bootstrap_rag.ps1 -CheckOnly
 ```
 
-The check starts the shared RAG service if needed and prints its status. When the user asks to index documentation, set `RAG_INDEX_JSON` to the canonical host path configured by the shared backend. After documentation validation, run `./tools/bootstrap/bootstrap.ps1 -Rag` or `./tools/bootstrap/bootstrap_rag.ps1 -Index` from the Amiga checkout. See [Chapter 5](#5-domain-hardware-knowledge-local-vector-rag-amiga-rag) for the source scopes and indexing workflow.
+The check confirms Compose mode, asks the CLI to start the shared RAG service
+and reports its status after startup succeeds. When the user asks to index
+documentation, set `RAG_INDEX_JSON` to the canonical host path configured by the
+shared backend. After documentation validation, run
+`./tools/bootstrap/bootstrap.ps1 -Rag` or
+`./tools/bootstrap/bootstrap_rag.ps1 -Index` from the Amiga checkout. See
+[Chapter 5](#5-domain-hardware-knowledge-local-vector-rag-amiga-rag) for the source
+scopes and indexing workflow.
 
 <a id="code-knowledge-graph-setup-graphify"></a>
 #### 4. Code Knowledge Graph Setup (`-Graphify`)
@@ -372,27 +386,34 @@ work.
 
 <a id="6-domain-hardware-knowledge-local-vector-rag-amiga-rag"></a><a id="6-domain-hardware-knowledge--local-vector-rag-amiga-rag"></a><a id="5-domain-hardware-knowledge-local-vector-rag-amiga-rag"></a><a id="5-domain-hardware-knowledge--local-vector-rag-amiga-rag"></a><a id="a-domain-hardware-knowledge-local-vector-rag-amiga-rag"></a>
 ## 5. Domain Hardware Knowledge: Local Vector RAG (`amiga-rag`)
-- **Knowledge Base Scope:** Connects to local Qdrant database (`http://localhost:6333`, collection: `projects_docs`), indexing Commodore Hardware Reference Manuals, M68000 PRMs, technical specs, and design specs under `Obsidian/Amiga/`.
-- **Vector Database Architecture:**
-  - Local Qdrant instance on `http://localhost:6333`.
-  - Unified `projects_docs` collection partitioned by source tags: `amiga` for this repository's manuals and design specifications, `devnotes` for the developer notes maintained in their own project.
-  - Local FastEmbed (`BAAI/bge-small-en-v1.5`), 100% offline with zero external cloud API keys required.
-  - The CLI state file named by `RAG_INDEX_JSON` tracks SHA-256 hashes of individual files, reindexing modified documents while skipping unchanged files.
-  - **Indexing trigger:** [TA-RAG-index-amiga](../skills/TA-RAG-index-amiga/SKILL.md) requires an explicit indexing request; editing or auditing documentation alone does not publish it to the shared index. There is no file-save watcher.
-- **Manual Reindexing:** Follow [TA-RAG-index-amiga](../skills/TA-RAG-index-amiga/SKILL.md) for validation, source scopes, shared state and the canonical commands. Do not index another project's notes from this checkout.
+- **Local index** runs in the Qdrant `projects_docs` collection at
+  `http://localhost:6333` and uses local FastEmbed (`BAAI/bge-small-en-v1.5`)
+  without cloud API keys. The `amiga` tag covers `docs/`, Design notes and
+  hardware Reference material under `Obsidian/Amiga/`. The `devnotes` tag covers
+  developer notes maintained and indexed by their owning project.
+- **Incremental indexing** requires explicit user authorization. The CLI
+  tracks SHA-256 hashes in the shared state file named by `RAG_INDEX_JSON` to
+  identify changed files. A successful run can skip unchanged documents and
+  leave the index as it was. Index only Amiga documents from this checkout.
+  Follow [TA-RAG-index-amiga](../skills/TA-RAG-index-amiga/SKILL.md) for the
+  accepted source scopes, shared state, commands and validation.
 - **Query Tools & FastMCP:**
   - Start with the configured adapter or the `rag_qdrant` CLI. When retrieval
     is unavailable or too broad, inspect the local sources for the selected
     family and report the evidence gap under the
     [hardware provenance contract](../skills/TA-Hardware-research/references/provenance.md).
-   - Query via MCP tool: `rag_search(query="<topic>", sources=["amiga", "devnotes"])`. The Amiga project only retrieves `devnotes`; its owning project indexes it.
-  - Fast CLI search across hardware manuals:
+  - To search hardware Reference material alone, call the MCP tool
+    `rag_search_reference(query="<topic>")`. To search the mixed Amiga source,
+    use `rag_search(query="<topic>", sources=["amiga"])` or the CLI examples
+    below. Pass `sources=["amiga", "devnotes"]` to search both sources. Check
+    the returned file path to identify the source of each passage.
+  - Search the Amiga source for a hardware topic:
     ```powershell
     rag_qdrant search "Agnus blitter line mode minterm" --source amiga --limit 5 --json
     ```
-  - Fast CLI search across architectural design specs:
+  - Search the Amiga source for a Design topic:
     ```powershell
-    rag_qdrant search "Color Clock CCK phases memory bus wait states" --source devnotes --limit 5 --json
+    rag_qdrant search "Color Clock CCK phases memory bus wait states" --source amiga --limit 5 --json
     ```
   - Check database status and document/source counts:
     ```powershell

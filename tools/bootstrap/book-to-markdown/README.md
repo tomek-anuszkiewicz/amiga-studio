@@ -279,9 +279,11 @@ visible image's `description` from the accepted root `book.json` to
 hidden images. It requires the root and Accepted recipes to match and refuses
 to replace an existing Reference directory. It leaves Working and Accepted
 intact.
-The published contents use relative Markdown links you can follow in
-Obsidian and a standard Markdown preview. The review exports still use Obsidian
-block links so identical headings retain distinct destinations during editing.
+Each published contents link uses a relative chapter path and percent-encoded
+heading text after `#`, such as `#Horizontal%20Beam%20Position`. A preview
+jumps to the heading only if it resolves fragments in this format. The review
+exports use Obsidian block links so identical headings retain distinct
+destinations during editing.
 Before a commit, review each published Markdown file and add the `book`,
 `chapter`, and content-based tags described in
 [Reference Book Metadata](reference-book-metadata.md).

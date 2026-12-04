@@ -40,11 +40,17 @@ python tools/bootstrap/html-to-markdown/pipeline.py `
 ```
 
 Give the converter a local HTML file or a directory that already contains the
-crawled pages. It writes Markdown and referenced images to
-`<source-directory>/workspace/html_to_markdown/`.
-For a bootstrap crawl under `<book>-tmp/live/`, the workspace belongs to
-`<book>-tmp/`. The current pipeline has no `--output-dir` option and leaves
-`Reference` untouched.
+crawled pages. It stages Markdown and extracted images in
+`<source-directory>/workspace/html_to_markdown/`. For a single file, the source
+directory is the file's parent. For a bootstrap crawl under `<book>-tmp/live/`,
+the workspace belongs to `<book>-tmp/`. The current pipeline has no `--output-dir`
+option and leaves `Reference` untouched during staging.
+
+Inputs that use the same source directory share this workspace. Before converting,
+the pipeline deletes its existing `.md` files and `assets/` directory. A conversion
+that fails after this cleanup leaves the earlier files deleted. To keep a result,
+copy the Markdown and its `assets/` directory to a separate location before running
+the converter again.
 
 For both single articles and crawls, the converter expands relative links to
 local `.s` assembly files into named code listings before transcription. Keep
@@ -52,10 +58,19 @@ each file beside its referring HTML file or in one of that file's subdirectories
 Conversion stops if the assembly file is missing or its path leaves that source
 directory. The prompt requires the complete `m68k` listing in the referring
 Markdown section, so the output needs no separate `.s` link.
-Add `--publish` to copy finished Markdown and assets into the sibling book
-directory without `-tmp`. The converter requires an absent or empty destination.
-It checks before inference and again before copying, rejecting occupied
-directories and links.
+
+Before saving, the pipeline checks for YAML frontmatter containing a mapping
+and a body line that starts with `#`, a space and at least one more character.
+Matching lines in fenced code blocks count. To resolve placeholders and audit
+links, use the [separate helper commands](#7-operational-workflow).
+
+With `--publish`, `--input` must point to a staging directory named `<book>-tmp`
+or to a file or directory inside it. For example, `--input "manual-tmp/live" --publish`
+copies the Markdown and extracted assets from that run into the sibling
+`manual/` directory. The destination must be absent or an empty directory. The
+converter checks before inference and again during publication, rejecting
+occupied destinations and links.
+
 Metrics and downloaded sources remain in staging. The adjacent `config.yaml` selects
 `llm.stages.html_to_markdown.model` and `reasoning_effort`, with separate timeout and
 concurrency settings. Use `--config` for another explicit YAML file and `--cache-dir`
@@ -73,15 +88,6 @@ Optional page rendering requires Chrome, Chromium, or Edge and PyMuPDF. Install
 PyMuPDF through the [PDF-to-Markdown requirements](../pdf-to-markdown/README.md#run-an-attempt).
 Image crop extraction requires Pillow.
 
-> [!IMPORTANT]
-> **Conversion Model:**
-> HTML documents vary in layout tables, non-standard CSS, and nested tags. This converter uses LLM transcription for document text and structure, with Python scripts handling assets and output processing.
-> 
-> **The LLM-Driven Pipeline:**
-> 1. Download/extract all referenced images to `assets/` and create technical sidecars.
-> 2. Pass the HTML source (or rendered page PNGs) directly to the LLM with the unified instruction prompt in `references/llm-transcription-prompt.md`.
-> 3. Resolve image placeholders and audit links.
-
 ---
 
 ## Conversion contract
@@ -93,9 +99,9 @@ covers how to run the converter, prepare its inputs and publish its output.
 
 ## 7. Operational Workflow
 
-Use `pipeline.py` for normal conversion. The helper commands below let you
-prepare, inspect or validate individual steps when needed. A normal pipeline
-run does not require you to coordinate those commands manually.
+Use `pipeline.py` for normal conversion. It extracts assets and transcribes the
+HTML. Run the separate commands below when you need to extract assets on their
+own, inspect page layout, resolve image placeholders or audit links.
 
 ### Phase 1: Download & Prepare Assets
 Run `download_assets.py` to extract, copy or download all images referenced
@@ -114,7 +120,9 @@ Get-ChildItem "Obsidian/Amiga/Reference/DocFolder/*.html" | ForEach-Object {
     --assets-dir "Obsidian/Amiga/Reference/html-sandbox/assets"
 }
 ```
-To inspect the visual page layout, you can render high-resolution page PNGs.
+To inspect page layout, give `html_to_pages.py` an HTML file. It writes numbered
+page PNGs and a `manifest.json` to the output directory. You can also supply
+those PNGs to the placeholder resolver for crops.
 ```powershell
 python tools/bootstrap/html-to-markdown/scripts/html_to_pages.py `
   --input "Obsidian/Amiga/Reference/DocFolder/doc.html" `
@@ -123,14 +131,19 @@ python tools/bootstrap/html-to-markdown/scripts/html_to_pages.py `
 ```
 
 ### Phase 2: LLM Transcription
-The pipeline sends the [transcription prompt](references/llm-transcription-prompt.md)
-with the selected HTML and title or the rendered pages. The prompt defines the
-resulting Markdown, including metadata, code, tables, callouts, contents and
-image placeholders.
+HTML layouts can use tables, non-standard CSS and nested tags. Codex transcribes
+the document text and structure from a text request containing the
+[transcription prompt](references/llm-transcription-prompt.md), the prepared HTML
+and the title. The prompt defines the resulting Markdown, including metadata,
+code, tables, callouts, contents and image placeholders.
 
 ### Phase 3: Resolve Image Placeholders
-Run `replace_placeholders.py` to verify assets, update image links and ensure
-that sidecars exist.
+Give `replace_placeholders.py` the Markdown file or directory and the location
+of its source images. For crop placeholders, also give it the directory of
+rendered page PNGs. Set `--assets-dir` to the `assets/` directory beside the
+Markdown. The script copies images or writes crops there, updates the Markdown
+with image links and reports the number of replacements. Check its warnings for
+missing inputs.
 ```powershell
 python tools/bootstrap/html-to-markdown/scripts/replace_placeholders.py `
   --markdown "Obsidian/Amiga/Reference/html-sandbox/doc.md" `
@@ -140,9 +153,12 @@ python tools/bootstrap/html-to-markdown/scripts/replace_placeholders.py `
 ```
 
 ### Phase 4: Link Integrity & Asset Audit
-Run `validate_links.py` to verify that 100% of links, anchors and images resolve.
+Give `validate_links.py` a Markdown file or directory. It checks relative link
+and image paths and heading anchors within each document. For links to another
+document, it checks the file path. It skips remote URLs.
 ```powershell
 python tools/bootstrap/html-to-markdown/scripts/validate_links.py `
   "Obsidian/Amiga/Reference/html-sandbox/doc.md"
 ```
-Target: **100% PASS (0 broken files, 0 broken anchors, 0 warnings)**.
+The summary reports the number of links scanned and issues found. The audit
+target is zero broken paths, broken anchors and warnings.

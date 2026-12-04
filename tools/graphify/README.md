@@ -60,9 +60,11 @@ sources and retains the relationships previously extracted from project document
 when they still apply. To extract those relationships from documents for the first
 time or update them on request, the host agent uses
 the [semantic extraction skill](../../.agents/skills/TA-Graphify-extract-semantics/SKILL.md).
-The procedure uses `semantic.py prepare --graph project` and `apply --graph project --run`
-to stage batches for the host agent and check whether they still match the source
-and prompt. It requires no new API service, API key or background semantic
+Preparation prints the run directory and lists the sources that still need
+extraction in `pending.txt`. The host agent writes the extracted batches in
+that directory, then passes the same directory to `--run` when applying them.
+The apply command checks that the sources and prompt still match the prepared
+run. The procedure requires no new API service, API key or background semantic
 process. Report whether the extracted document relationships still match the
 current files. Reference extraction processes code only.
 
