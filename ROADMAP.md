@@ -101,7 +101,16 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Trigger:** Consider this contingency after native program execution only if native disk verification (2.6), focused regression tests and execution traces fail to isolate a difference from the reference. Disk bring-up can proceed without it.
   - **Objective:** Build a cycle-exact harness that runs this emulator and vAmiga in lockstep with the same ROM/ADF. Capture the full machine state of each emulator at every CCK boundary. At the first divergence, report where it occurred and show the differences in a structured format.
   - **Actionable Scope:**
-    - Add a `StepTracer` trait or feature-gated callback at the machine's `step_cck()` boundary. Use `A500Machine::save_state()` as the local snapshot source and serialize it as compact binary or JSON. Define a shared field mapping for full machine state, including CPU execution, chip registers and pending operations, memory, media state and timing.
+    - Add a `StepTracer` trait or feature-gated callback at the machine's
+      `step_cck()` boundary. Use `A500Machine::save_state()` for the fields it
+      captures and serialize them as compact binary or JSON. The snapshot omits
+      the live [real-time clock (RTC)](Obsidian/Amiga/Design/RTC.md#host-time-and-battery-data)
+      state, including time, battery offset, calendar latches and controls.
+      Before implementation, identify and account for any additional state
+      required at each CCK boundary, including relevant guest-visible omissions.
+      Define a shared field mapping for full machine state, including CPU
+      execution, chip registers and pending operations, memory, media state and
+      timing.
     - Check whether the selected vAmiga revision can capture the mapped state at each matching CCK boundary. Its headless launcher runs scripts and its debugger offers requested text reports such as `? cpu` and instruction-level `step`. Reuse scripting for setup and the reports to inspect individual states. Before comparing streams, plan any reference instrumentation needed for per-CCK capture and demonstrate that both sides report the same phase of the same numbered CCK from the same initial hardware and media state.
     - Have the harness (`tools/verify/lockstep_diff.py`) load both snapshot streams and compare them one CCK at a time. At the first CCK with a differing field, stop and report `CCK #N | field | expected (vAmiga) | actual (ours)`.
     - Enable the tracer only with the feature flag (`--features tracer`) so it adds zero overhead in production builds.

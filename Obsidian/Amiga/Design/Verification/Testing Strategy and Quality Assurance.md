@@ -198,11 +198,13 @@ Choose review lanes for the delivered change. Start applicable independent
 source reviews as inputs become available on local master. Reconcile them with
 ordinary test and gate outcomes. After either corrective pass, refresh affected
 checks and review and account for retained evidence. Record the exact master
-commit the evidence covers in the task plan once the required results and
-decisions about findings cover all delivered changes. Wait for all required
-checks and reviews to pass before closing the task. When the engineer asks to
-close it, the agent archives its results and plan, removes eligible task resources
-and refreshes the project graph on final local master. If publication was requested,
+commit in the task plan once all applicable required checks have passed and
+the required review evidence and decisions about findings apply to that commit.
+Include any findings explicitly accepted for that scope.
+
+Closure requires this verified commit. When the engineer asks to close the task,
+the agent archives its results and plan, removes eligible task resources and
+refreshes the project graph on final local master. If publication was requested,
 the agent confirms that the verified commit reached the selected remote branch
 before cleanup.
 A later refresh failure leaves completed cleanup and publication standing.

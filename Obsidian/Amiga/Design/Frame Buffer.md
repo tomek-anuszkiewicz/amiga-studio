@@ -34,7 +34,9 @@ The framebuffer contains a fixed presentation rectangle. DIW registers, pixel
 colors, firmware and short or long scanlines and fields leave its size and
 position unchanged. The project selects 720 x 568 samples for PAL and 720 x 480
 for NTSC. These are presentation dimensions chosen for the emulator. The
-analog standards do not require these digital raster dimensions.
+specification at `5f01bfc` attributed the PAL dimensions to the measured size
+of the WinUAE viewport. The analog standards do not require these digital
+raster dimensions.
 
 The rectangle starts at receiver CCK 49 and at receiver line 28 for PAL or
 line 21 for NTSC. These coordinates describe the receiver model. Their

@@ -1,7 +1,8 @@
 # Amiga 500 Cycle-Exact Emulator in Rust
 
 A cycle-exact, high-performance emulator for the **Commodore Amiga 500** (OCS).
-It is written in Rust and targets native desktops and WebAssembly.
+It is written in Rust and targets native executables for Windows, Linux and
+macOS, as well as WebAssembly for play directly in the browser.
 
 The project focuses on playing games from floppy disk (`DF0:`, `.adf`). Hard
 drives and larger expansions are outside its scope. The project grew through
@@ -35,8 +36,6 @@ The **Hardware** selector offers three presets.
 - **A500 5 MB** has 512 KB Chip RAM, 512 KB Slow RAM and 4 MB Fast RAM. The extra
   memory can support productivity software, multitasking in Workbench or
   demanding demos.
-- **Target Platforms** are native desktop executables for Windows, Linux and
-  macOS, and WebAssembly for play directly in the browser.
 
 ---
 
