@@ -65,8 +65,8 @@ A CPU write through [MemoryBus](MemoryBus.md) can select the same offsets, so tr
 as unused storage would discard a possible synchronization effect.
 
 [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl) establishes the refresh-time strobes.
-The precise effect on Denise or Paula of an extra CPU-initiated strobe remains
-unverified here.
+The response of physical Denise and Paula chips to an extra CPU-initiated
+strobe still needs to be observed.
 
 The current router delivers all four addresses to [Denise](../../../crates/denise/src/registers.rs) and [Paula](../../../crates/paula/src/registers.rs).
 

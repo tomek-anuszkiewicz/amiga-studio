@@ -118,8 +118,8 @@ direction logic for RTS/DTR.
 
 The [UART component tests](../../../crates/paula/tests/test_serial.rs)
 check transmit framing and feed deterministic RXD levels to `SerialPort`
-to check receive framing. A full exchange with an attached device remains
-unverified. [Roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support)
+to check receive framing. Checking a full exchange requires an attached
+device. [Roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support)
 covers the attached device, connector routing, and full exchange tests.
 
 Snapshots preserve the counter, shifter, and holding state so execution
@@ -170,10 +170,10 @@ that drive 0 reports no inserted disk and Paula's FIFO is empty.
 Before sampling digital POT buttons, the model delivers committed POTGO
 data and direction back to the game connector at the existing phase.
 `receive_pot_inputs` accepts the current button levels before engine work
-without keeping a pending copy. The earlier decoded POT counters still use
+without keeping an extra copy for a later CCK. The earlier decoded POT counters still use
 a separate captured bridge.
-The POTGO output projection leaves digital pin reaction, analog counting and
-internal disk behavior unverified.
+The POTGO output projection describes the outgoing levels. Digital pin
+response, analog counting and internal disk behavior need separate checks.
 
 Snapshots preserve all delivered input and output levels and all pending
 receiver register events. Construction and reset initialize released
@@ -216,7 +216,7 @@ count and places zero count by the time the final word finishes assembling.
 To check the exact timing, align that signal with assembly of the final
 word and its later transfer to RAM in a read with earlier words still queued
 at assembly. `DSKLEN` is write-only. The measured RAM transfer and DSKBLK
-locate delivery and completion.
+show when the word reached RAM and when Paula signaled that the block had finished.
 [8364R7 analysis, section 6.3](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=39)
 
 Agnus advances the pointer for each word actually written to RAM from
@@ -251,7 +251,7 @@ autonomous floppy read stream delivers nominal two-microsecond cells
 through the existing connector. The separator re-anchors on transitions
 despite seven/eight-CCK cell quantization. The
 [floppy boot observations](Floppy.md#autonomous-adf-reads-and-continuation)
-leave analog PLL calibration and media writes unverified.
+cover reads. Analog PLL calibration and writes to media need separate checks.
 
 The [floppy drive](Floppy.md#spindle-heads-and-magnetic-recording) observes the
 physical READ and write samples for the player's activity light.

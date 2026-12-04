@@ -71,8 +71,8 @@ and idle notifications.
 
 The profile ends with the two foreground Mixed Scene Game FPS cases.
 The engineer can also request all vectors to diagnose a problem or run
-benchmarks to measure performance. The engineer must authorize the commit,
-publication and plan completion. They can ask to complete and publish the
+benchmarks to measure performance. The engineer must authorize committing,
+publishing and closing the task. They can ask to close and publish the
 work in the same request.
 The whole-machine capture comparator is unavailable to either profile.
 Verify Master includes a full English operation. Select a standalone scan
@@ -148,8 +148,9 @@ requirements. It also audits links and metadata throughout the Design vault.
 
 The verifier runs the automated checks. [Independent reviewers](../../../../.agents/references/review-common.md)
 perform these assessments and report findings within the selected scope.
-Repairs, later workflow stages, and diary and roadmap completion are separate
-operations. The caller cannot report readiness while required check results
+Repairing findings, running later workflow stages, condensing diary history
+and removing completed roadmap items each require their own request. The caller
+cannot report readiness while required check results
 or review records are missing, even if they did not request repairs.
 
 The commit profile measures the native machine loop and the headless browser
@@ -180,8 +181,8 @@ pacing behavior manually. Independent CPU, chip, bus, input, host-lifecycle,
 display-state and continuation tests remain available. Audio captures still
 have spectral and attachment acceptance limits.
 
-Input freshness with physical controllers and execution on Linux and macOS
-remain unverified. The roadmap places broader display comparisons under native
+Checks still need to establish input freshness with physical controllers and
+execution on Linux and macOS. The roadmap places broader display comparisons under native
 disk verification and the later subsystem suites.
 [Interactive input checks](../../../../ROADMAP.md#task-8-2) · [Native disk verification](../../../../ROADMAP.md#native-disk-verification)
 
@@ -195,23 +196,23 @@ complete. Keep unfinished requirements when removing completed roadmap work.
 If the engineer selects a stage-wide assessment, review interactions throughout
 the stage. Checking only changed files cannot establish that wider coverage.
 
-Choose review lanes for the delivered change. Start applicable independent
-source reviews as inputs become available on local master. Reconcile them with
+Select the independent source reviews that cover the delivered change. Start
+each review when its inputs are available on local master. Compare its findings with
 ordinary test and gate outcomes. After either corrective pass, repeat the
 affected checks and review, and identify which earlier results still apply.
-Record the exact master commit in the task plan once all applicable required
-checks have passed and the required review results and decisions about
+Record the exact master commit in the task plan once every check required for
+the change has passed and the required review results and decisions about
 findings apply to that commit.
 Include any findings explicitly accepted for that scope.
 
 Before archiving the task, confirm that the verified commit on local master
 includes the task's changes and fixes. When the engineer asks to close the
-task, the agent archives its results and plan, removes the task resources
-that pass the [cleanup checks](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md#keep-the-final-plan-and-clean-up-selected-resources)
+task, the agent archives its results and plan, then follows the
+[procedure for removing task worktrees, branches and plan copies](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md#keep-the-final-plan-and-clean-up-selected-resources)
 and refreshes the project graph on final local master. If publication was
 requested, the agent confirms that the verified commit reached the selected
-remote branch before cleanup.
-If the graph refresh fails later, the cleanup and publication that already took place are not undone.
+remote branch before removing those resources. If the graph refresh fails
+later, any earlier removals and publication still stand.
 The report identifies the checkout, commit and working files the project
 graph used, along with any limits on its freshness or parser coverage. The
 project graph covers supported project source and package manifests that
@@ -225,8 +226,8 @@ after the checks pass and compact its settled diary history through
 [diary compaction](../../../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md).
 The agent then uses [Report Word Usage](../../../../.agents/skills/TA-WF-Step-report-word-usage/SKILL.md)
 to rank unusual words in the final project documentation, assess their use in
-context and suggest vocabulary exclusions. This editorial report does not change
-the test profile or set a word-frequency threshold for completion. The standalone
+context and suggest vocabulary exclusions. The test profile keeps its existing
+checks, and word frequency places no condition on closing the milestone. The standalone
 `verify.py milestone` command runs tests; the milestone skill includes the report.
 Ordinary task commits require neither changelog entries nor diary compaction.
 Use the [artifact tool](../../../../tools/artifacts/README.md) to preserve useful
@@ -302,7 +303,8 @@ The [BLEP generator tests](../../../../tools/blep_generator/tests/) cover the
 numerical helpers and regenerate all four PAL curves in an isolated directory. They compare every CSV sample with the
 accepted files under [`tools/blep_generator/output/`](../../../../tools/blep_generator/output/).
 This regression check preserves the accepted curves without network access
-or WinUAE sources. A match with those curves leaves hardware accuracy unverified.
+or WinUAE sources. Checking hardware accuracy would require comparing the
+generated curves with measurements from a physical Amiga.
 
 To produce a comparison chart, supply a WinUAE table to the
 [generator](../../../../tools/blep_generator/README.md).
@@ -350,7 +352,7 @@ The debugger, GUI and MemoryBus crates each contain their own integration
 suites. Each suite establishes only the interactions its tests assert.
 The debugger tests check program loading, instruction stepping, breakpoints and
 execution trace storage.
-Debugger history stores CPU states. Full-machine rewind remains pending.
+Debugger history stores CPU states. Rewinding the full machine remains future work.
 [Program loading](../../../../crates/debugger/tests/test_loader.rs),
 [Session stepping and breakpoints](../../../../crates/debugger/tests/test_stepping_and_session.rs),
 [Trace storage](../../../../crates/debugger/tests/test_temporal_and_trace.rs),

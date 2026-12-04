@@ -37,8 +37,8 @@ natural Agnus raster-line rollover and can stop within an
 instruction. A guest write to the vertical position alone does not complete
 that step. An enabled breakpoint stops before the instruction at its
 address. A CPU halt also stops execution. Both stops take precedence over
-completing a field or line step. Pause cancels a pending line step between
-bounded slices.
+completing a field or line step. Pause cancels an active line step between
+bounded execution slices.
 
 When the player [switches views](GUI.md), the application pauses while the
 outgoing view still controls the machine. It opens the new view after the pause completes, or immediately
@@ -84,9 +84,9 @@ regions, watchpoints and execution or history controls. Use the
 [micro-step specification](../CPU%20Micro-Step%20State%20Machine.md) and the
 [memory map](../Physical%20Memory.md#installed-storage-and-address-decoding)
 to interpret fields and addresses. The Microcode Inspector describes the
-emulator's transfer phases. A denied CPU transfer stays pending while the
-other chips continue. For example, when Agnus reserves a Chip RAM slot for
-DMA, the CPU retries its Chip RAM access until a slot is available. See
+emulator's transfer phases. The CPU keeps its request when the bus denies a
+transfer, and the other chips continue. For example, when Agnus reserves a Chip
+RAM slot for DMA, the CPU retries its Chip RAM access until a slot is available. See
 [CPU access through the router](../MemoryBus.md#a-cpu-access-through-the-router)
 for other routing and wait cases.
 
@@ -129,13 +129,14 @@ unrecorded interval remains absent from the record.
 
 Game and Studio choose separate bounded slice loops that advance the same
 machine Color Clock primitive. Studio borrows the live machine and uses its
-running flag, pending field pause, partial instruction and retired-instruction
-count. A headless session brings this tracking with it when adopted by the GUI.
+running flag, request to pause at a field boundary, partial instruction and
+retired-instruction count. A headless session brings this tracking with it when
+adopted by the GUI.
 Studio reads the retired-instruction total from the machine for each stopped
 inspection, including the first inspection after adopting a paused headless
 session. When execution stops, the debugger synchronizes its clocks and memory
 comparison baselines with the current machine. When returning from Game,
-instrumentation stays disconnected until the pending pause completes.
+Studio starts collecting diagnostics only after the machine has paused.
 
 ## References
 

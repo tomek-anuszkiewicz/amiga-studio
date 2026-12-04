@@ -106,8 +106,8 @@ flag. See [DMA](DMA.md) for slot ownership and [MemoryBus](MemoryBus.md) for rou
 
 The physical 68000 also has bus-request and bus-grant signals for other bus
 masters. In this emulator, bus results convey Agnus's Chip RAM contention.
-The complete BR/BG/BGACK pin protocol is outside the model. SingleStep tests
-leave expansion-bus arbitration unverified.
+The complete BR/BG/BGACK pin protocol is outside the model. Verifying
+expansion-bus arbitration requires checks beyond SingleStep.
 
 ## Instruction source layout
 
@@ -163,7 +163,7 @@ transaction ordering.
 | 4, 10, 11 | Illegal opcode and Line A/F decode exceptions. |
 | 5-7 | Instruction-generated divide-by-zero, CHK and TRAPV exceptions. |
 | 8 | Privilege Violation before a prohibited operation proceeds. |
-| 9 | Trace at instruction completion if the trace request is still pending. |
+| 9 | Trace when the instruction finishes if the trace request is still pending. |
 | 15, 24, 31 | Uninitialized interrupt, spurious interrupt and level-seven autovector are defined by MC68000; the current A500 interrupt input does not generate these cases. |
 | 25-30 | Implemented Amiga autovectors for interrupt levels 1-6. |
 | 32-47 | Software TRAP vectors. |
@@ -269,8 +269,9 @@ The host can request an external reset through the emulator's cold and warm
 reset APIs. Timed electrical reset waveforms are outside their scope. When
 the guest `RESET` instruction asserts the reset output, the CPU keeps its
 SSP and PC. The model assigns the instruction a 132-clock duration and a
-124-clock output pulse. The supplied vectors constrain aggregate timing and
-leave electrical pin edges unverified. Re-engaging the overlay can change
+124-clock output pulse. The supplied vectors constrain aggregate timing.
+Checking when the physical RESET pin changes level requires measuring it on
+the CPU. Re-engaging the overlay can change
 what a later fetch at a low address sees. Words already fetched follow the
 queue's rules. The model tracks a fatal halt separately from STOP. It has no independent
 input for the physical HALT pin.

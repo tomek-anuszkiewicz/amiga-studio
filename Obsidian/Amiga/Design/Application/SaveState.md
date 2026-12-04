@@ -55,15 +55,15 @@ input has ended while the last words await RAM service.
 
 The state uses access timestamps in place of CPU admission countdowns
 and shared Chip RAM transfer descriptions. It retains the active CPU sequence
-identity, CPU bus-cycle start, pending refused operation and last shared Chip
-RAM access. Cloning or restoring preserves an occupied cycle without creating
-another transfer opportunity. Pending keyboard releases survive a full
-type-ahead queue, preserving release delivery through another capture and exact
-restoration.
+identity, CPU bus-cycle start, operation the bus refused and the CPU must retry,
+and last shared Chip RAM access. Cloning or restoring preserves an occupied
+cycle without creating another transfer opportunity. Pending keyboard releases
+survive a full type-ahead queue, preserving release delivery through another
+capture and exact restoration.
 
-The snapshot records attached drives, their mechanics, pending connector
-delivery and the machine reset generation. The [live session](GUI.md) owns player
-activity bits, publication sequences and visible hold times. Restoration
+The snapshot records attached drives, their mechanics, connector levels waiting
+to be sampled and the machine reset generation. The [live session](GUI.md) owns
+player activity bits, publication sequences and visible hold times. Restoration
 starts their values at zero. The decoder accepts older files containing
 Paula's former activity counters and recipient flags. Current exports omit
 those members and the live machine's run and instruction tracking.
@@ -168,12 +168,13 @@ Loading progress applies them before guest execution. Starting a new game with i
 state checks all four boxes. An unchecked drive with a readable source and
 no writable binding keeps its checkbox clear and reports effective protection.
 Paths and locators grant no file access on their own. Host handles, permissions
-and pending file updates stay with the frontend.
+and writes still waiting to reach disk image files stay with the frontend.
 
 Before replacing the drives, the frontend closes their open recordings and
-finishes pending updates to the files bound to the current session. A load can
+finishes writing recordings to the files bound to the current session. A load can
 continue once those updates finish. If an update fails, the load stops and the
-frontend keeps the current machine, binding and pending update. The player
+frontend keeps the current machine, the file binding and the update it could
+not write. The player
 can retry the update or discard it and keep the last valid ADF. Installing
 prepared drives advances no CCK, creates no connector edge and leaves their
 files intact.
@@ -183,7 +184,7 @@ recording, including erased pulses, equal-valued writes and samples on both
 sides of INDEX. A gate still awaiting delivery has written nothing. Quick
 load installs these samples at their original positions on the current
 source. Every unvisited sample keeps its current value. The slot carries
-neither completed recordings nor pending file updates.
+neither completed recordings nor updates still waiting to reach disk image files.
 
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
@@ -218,14 +219,17 @@ replacing a live session. A successful restore resumes the
 saved machine with its captured hardware. A game with a legacy initial-state
 reference can still launch it or use explicit normal boot.
 
-After restoration, the frontend releases saved controls through the normal
-keyboard protocol, discards obsolete host events and reconciles the endpoints
-with the active session's current committed controls. The captured device
-discriminator identifies the device in the emulated state. The frontend uses
-the current host bindings and allows a different current attachment. Unchanged
-endpoints retain their emulated phase, and changed endpoints start neutral.
-The receivers retain their chip state and sampling phases. Initial states,
-library saves, imported files and quicksaves share this policy.
+After restoration, the frontend releases held controls, queues key releases
+for delivery through the normal Amiga keyboard protocol and discards host input
+queued before the load. The save records which type of device was attached to each
+game port. The frontend uses the current host mappings and compares the device
+type saved for each port with the type selected in the session's current
+settings. If the types differ, it installs a new device with no controls held,
+or disconnects the port if the settings call for it. If the types match, the
+saved device keeps its emulated phase, such as a mouse's position in its
+quadrature pulse sequence. The chips receiving those signals keep their saved
+state and continue sampling at their original phases. Initial states, library
+saves, imported files and quicksaves share this policy.
 
 ## 3. Differential Save States (`A500DiffState`)
 

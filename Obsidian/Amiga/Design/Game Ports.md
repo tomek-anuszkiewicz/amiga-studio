@@ -72,7 +72,7 @@ connector pins 1-4, which are high when released. The
 [machine](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words)
 samples these external levels into Denise's `game_port_inputs` before engine
 work in the current CCK. The event time already marks arrival at the receiver
-pin, so the machine needs no extra pending copy. The machine delivers pin
+pin, so the machine needs no extra copy for a later CCK. The machine delivers pin
 levels and does not copy device-side counters into JOY registers.
 
 The machine advances the devices before sampling their outputs. Mouse

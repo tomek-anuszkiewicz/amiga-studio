@@ -117,8 +117,9 @@ machine exposes an operation to drain the buffer for a future host adapter.
 It leaves audio device access to the host and keeps samples across video
 boundaries.
 
-Snapshots retain the clock standard, output phase, current levels, pending
-BLEP history, filter selection and unread PCM ring. After restoration, the
+Snapshots retain the clock standard, output phase, current levels, recent
+steps whose BLEP corrections still affect samples, filter selection and the
+unread PCM ring. After restoration, the
 stream continues without replaying steps. Reset clears synthesis history and
 unread output and retains the configured PAL/NTSC clock. Host playback remains
 deferred.

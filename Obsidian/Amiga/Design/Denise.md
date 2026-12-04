@@ -159,7 +159,7 @@ keeps delivered RGA strobes and game-port levels separate from registers,
 sprite state and the pixel pipeline. Its `incoming` values retain the RGA
 event until the next input sampling phase. Denise samples independent
 game-port levels directly before engine work in the current CCK, with no
-additional pending copy.
+extra copy for a later CCK.
 
 `pins.rga_strobe` holds a synchronization event until Denise consumes it.
 The [Machine Loop](Machine%20Loop.md#rga-synchronization-transport) delivers

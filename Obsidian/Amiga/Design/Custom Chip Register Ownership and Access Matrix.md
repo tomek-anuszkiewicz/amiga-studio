@@ -71,8 +71,9 @@ lane, the router copies the byte into both halves of the word.
 
 The router acknowledges writes to reserved or unlisted offsets without queuing
 an event. Dummy early reads, reads without a modeled response and `NO-OP(NULL)`
-return the fixed `$FFFF` placeholder. These emulator responses leave the safety
-of the corresponding hardware access unverified. The [MemoryBus specification](MemoryBus.md#cia-and-boot-overlay)
+return the fixed `$FFFF` placeholder. To establish whether these reads are safe
+on a physical Amiga, check their responses and side effects on the board.
+The [MemoryBus specification](MemoryBus.md#cia-and-boot-overlay)
 also describes Gary bank selection, CIA aliases, dual selection and lane behavior.
 
 The production router dispatches accesses through
@@ -428,8 +429,8 @@ The tests below use production interfaces to exercise register delivery.
 | [`test_register_wiring.rs`](../../../crates/memory_bus/tests/test_register_wiring.rs), `every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due` | All 256 aligned slots, including 174 queued data-write offsets and six immediate address strobes; word and both byte writes on PAL and NTSC (1,536 transfers). Checks every recipient's offset, payload, mode and remaining delay, no early due event, exactly one due event and no later duplicate. Uses real router and owner steps, without claiming later engine behavior. |
 | Same suite, `custom_live_and_debug_reads_select_the_owner_or_explicit_fallback` | All 256 slots use the intended reader or fallback; distinct readable data detects wrong selection. Debug traversal preserves complete chip/queue state. Existing dedicated tests establish live collision/disk acknowledgment and Copper read strobes. This is reader selection, not validation of all computed hardware values. |
 | [`test_router.rs`](../../../crates/memory_bus/tests/test_router.rs) | All thirty canonical CIA addresses, selected instance, selector and payload, synchronization before acceptance and falling-edge capture. Five initial E phases, inactive lanes, low-bit mirrors, byte/word lanes and OVL mapping have existing regression protection. Gary alias/dual-selection tests cover all banks and memory presets on PAL/NTSC; `test_gary_decoding.rs` exercises CPU transfers and committed OVL through the machine. |
-| [`test_custom_dispatch.rs`](../../../crates/machine_loop/tests/test_custom_dispatch.rs) | Production-machine CPU/Copper issue boundaries, fatal shared overflow atomicity, queue order and snapshot continuation, strobe delivery, interrupt-input versus CPU ordering, DMA competition and pending-state serialization. |
-| [`test_cia_propagation.rs`](../../../crates/machine_loop/tests/test_cia_propagation.rs) and [`test_register_propagation.rs`](../../../crates/machine_loop/tests/test_register_propagation.rs) | CPU CIA retries/read acknowledgment, pending capture/output restore, reset cancellation, and committed CIA-A PRA/DDRA polarity and overlay mapping using synthetic ROM bytes. No firmware boot is required. |
+| [`test_custom_dispatch.rs`](../../../crates/machine_loop/tests/test_custom_dispatch.rs) | Production-machine CPU/Copper issue boundaries, fatal shared overflow atomicity, queue order and snapshot continuation, strobe delivery, interrupt-input versus CPU ordering, DMA competition and serialization of deliveries still waiting to take effect. |
+| [`test_cia_propagation.rs`](../../../crates/machine_loop/tests/test_cia_propagation.rs) and [`test_register_propagation.rs`](../../../crates/machine_loop/tests/test_register_propagation.rs) | CPU CIA retries and read acknowledgment, restoring queued captures and undelivered output, reset cancellation, and committed CIA-A PRA/DDRA polarity and overlay mapping using synthetic ROM bytes. No firmware boot is required. |
 
 The [diary](../../../DIARY.md) records the completed documentation and
 register-delivery work for `REGISTER-ACCESS-CLOSE-20261111`. The emulator uses

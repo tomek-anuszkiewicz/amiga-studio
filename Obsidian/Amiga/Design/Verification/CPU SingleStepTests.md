@@ -217,5 +217,5 @@ the tests in that run observed and asserted.
 - [CPU micro-step model](../CPU%20Micro-Step%20State%20Machine.md): CCK phases and bus timing represented by the callbacks.
 - [SingleStep integration target](../../../../crates/test_runner/tests/test_singlestep.rs): Living test entry point and instruction-group selection.
 - [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md): Reviewed record corrections and the sources behind them.
-- [Verification frontend](../../../../tools/verify/README.md): Commands, profiles, reports, and completion policy.
+- [Verification frontend](../../../../tools/verify/README.md) lists commands, profiles and reports and explains how each profile handles failures.
 - [CPU instruction benchmarking](../Performance/CPU%20Instruction%20Benchmarking.md): Separate host-performance measurement model.

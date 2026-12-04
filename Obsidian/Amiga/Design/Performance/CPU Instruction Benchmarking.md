@@ -65,7 +65,7 @@ monitor samples during execution without waiting for an idle threshold.
 
 Each invocation creates a portable run ID and keeps its results under
 `benchmarks/results/`. The run manifest records the effective settings,
-selected cases, attempts, load samples, failures, and completion status.
+selected cases, attempts, load samples, failures and whether the run finished.
 Assembled source, binary, and symbols remain disposable under
 `.agent/tmp/benchmarks/cpu_performance_tests/`. When a run completes, it
 automatically produces aggregate JSON/CSV, anomaly findings, comparisons

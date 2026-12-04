@@ -98,7 +98,7 @@ layout. A progressive field completes one picture. In interlace, consecutive
 opposite parities complete a picture and a fresh pair begins. A repeated
 parity replaces the first half of the pair. Changing layout clears
 incompatible rows. A reset, machine replacement, restore or jump in history
-discards pending presentation work.
+discards incomplete field pairs and image updates still waiting to reach the GUI.
 
 The machine owner and GUI share three fixed raw pixel allocations. Once a
 picture is complete, the owner can give its allocation to the GUI and continue
@@ -111,10 +111,10 @@ the untouched portions of the preceding image. The reader keeps immutable
 access to its picture throughout conversion.
 
 A snapshot captures the logical pixel values, including both field parities
-and unused NTSC capacity, together with geometry and pending line/field
-state. Restoration preserves subsequent mid-line output. Host claims and
-pending GUI publications belong to the live session. No pre-release snapshot
-compatibility is required.
+and unused NTSC capacity, together with geometry and unfinished line and field
+state. Restoration preserves subsequent mid-line output. Host claims on pixel
+storage and image updates waiting for the GUI belong to the live session.
+No pre-release snapshot compatibility is required.
 
 ## References
 

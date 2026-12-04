@@ -40,8 +40,8 @@ edge bits. In line mode it uses the same memory and logic circuitry, and an
 error accumulator guides pixel placement along the line. The Blitter runs
 asynchronously with the CPU and uses Chip RAM cycles granted by [Agnus's DMA scheduler](DMA.md).
 
-When the operation finishes, the Blitter reports completion and can request
-an interrupt through [Paula](Paula.md).
+When the operation finishes, Agnus signals it on `INT3*`. The signal can
+request an interrupt through [Paula](Paula.md).
 
 ## Transfer and operation contract
 
@@ -66,8 +66,8 @@ at BLTCON1 bit 3 and exclusive fill at bit 4.
 The destination pipeline holds the computed word while the Blitter fetches
 the next set of source words. The first two source sets therefore arrive before
 the first destination write, preserving the overlapping-copy order in Chapter
-6. The Blitter clears busy status and signals completion only after the last
-pending word leaves the pipeline. Source pointers advance on reads, and the
+6. Only after the last word leaves the pipeline does the Blitter clear its
+busy status and report that the operation has finished. Source pointers advance on reads, and the
 destination pointer advances on writes. Each channel adds its signed modulo
 at its own row boundary. In descending mode it subtracts the signed modulo.
 With the destination channel disabled, the Blitter still performs logic and

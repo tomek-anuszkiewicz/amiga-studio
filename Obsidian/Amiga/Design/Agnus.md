@@ -96,7 +96,7 @@ no additional software-visible operation.
 ## Motherboard transport boundary
 
 Agnus stores the captured DMAL input, timed RGA output, active-low INT3
-completion output and horizontal and vertical timing outputs in its
+output that signals the Blitter has finished, and horizontal and vertical timing outputs in its
 serializable [`AgnusPins` state](../../../crates/agnus/src/pins.rs) (`agnus.pins`).
 Agnus also owns its DMA engines, beam counters, registers and pending bus words.
 
@@ -113,8 +113,8 @@ word until MemoryBus accepts it for every recipient in the common issue
 phase after the custom chips step. Pending bitplane and Copper outputs keep
 their established routes. These outputs are included in serialized state
 until delivery, and reset cancels them. A receiver queue overflow stops the
-owner without retrying the pending output. The address, pointer, count and
-request completion rules are defined in [DMA](DMA.md).
+owner without retrying the output. [DMA](DMA.md) defines how each engine handles
+addresses, pointers and counts, and when it treats a request as finished.
 
 The [beam engine](../../../crates/agnus/src/beam.rs) selects 312/313 PAL or
 262/263 NTSC lines according to LOF.
@@ -167,5 +167,5 @@ inputs directly from the timing outputs.
 - [Appendix A register definitions](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md): Beam writes and dummy/test registers.
 - [A500/A2000 Technical Reference Manual, Fat Agnus](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md): Explains the beam timebase, DMA controllers, and address generation.
 - [DMA.md](DMA.md), [Blitter.md](Blitter.md), and [Copper.md](Copper.md) own the component specifications.
-- [Register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md): Separates hardware register meaning, configured delivery and pending effects.
+- [Register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md) describes what each register does, when the emulator delivers a write and which changes still wait before taking effect.
 - [`agnus/pins.rs`](../../../crates/agnus/src/pins.rs): Serializable motherboard-facing signal state and its input boundary.

@@ -177,7 +177,8 @@ The [replacement Gary](../../../ref_src/amiga_replacement_project/gary/Gary.v) a
 `143ad5f1b5acae093ea66186e832a8ab4fb1bc0f` qualifies CIA with A23..A20=`1011`.
 It also decodes RTC, ROM, and custom mirrors outside this task. Those
 differences remain outside the implemented map. The models describe their own
-decoding and leave measured silicon timing and other board revisions unverified.
+decoding. Checking timing requires measurements on the physical chips. The
+address map on other motherboard revisions needs checking against those boards.
 
 The contract covers the supported OCS 8371 PAL and 8370 NTSC presets.
 Installed RAM and RTC use their specified ranges. Additional
@@ -283,8 +284,8 @@ next step. After all three custom chips step, the machine issues Copper
 register writes and then bitplane DMA data. The CPU issues its accesses
 afterward, in the CPU phase. Recipients therefore count from the same
 boundary regardless of host method ordering. This provisional order
-defines deterministic model behavior. Priority during simultaneous
-physical accesses remains unverified by it.
+defines deterministic model behavior. Observing simultaneous accesses on
+physical chips would show which one takes priority there.
 
 CPU CCK1/CCK2 acceptance follows the CPU's existing bus protocol. A
 transfer inserts an entry only if accepted. Live COPJMP reads keep their

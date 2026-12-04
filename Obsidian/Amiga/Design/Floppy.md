@@ -52,14 +52,16 @@ with `WORDSYNC` clear.
 When [Agnus](Agnus.md) grants a disk DMA read slot, Paula supplies the oldest
 queued word and Agnus writes it to Chip RAM. The write advances the disk
 pointer. The [Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
-signals completion when the input count has expired and the FIFO is empty.
+requests the `DSKBLK` interrupt when the input count reaches zero and the FIFO
+is empty.
 If the FIFO is empty when the last input word assembles, Paula drops that word
 and leaves its RAM destination untouched. If earlier words are waiting and
-the FIFO has room, Paula queues the last word and delivers it before completion.
+the FIFO has room, Paula queues the last word and delivers it before requesting
+`DSKBLK`.
 
 When writing a track, Agnus fetches raw encoded words from Chip RAM. Paula
-counts them as they enter its write FIFO and signals completion at zero while
-it finishes sending the buffered words to the drive. The [DMA specification](DMA.md)
+counts them as they enter its write FIFO and requests `DSKBLK` when that count
+reaches zero. It continues sending the buffered words to the drive. The [DMA specification](DMA.md)
 describes the bus grants. The [CIA specification](CIA.md) describes the
 drive-control and status pins.
 
@@ -287,13 +289,13 @@ open gate, including the value at each visited position. Quick Load restores
 those samples over the current track. The remaining track and other surfaces
 come from the current files. It rebuilds observation against these current
 surfaces and preserves the receiving session's observer setting. Completed
-observations and pending host writes belong to the live session.
+observations and writes still waiting to reach disk image files belong to the live session.
 
-Before replacing the drives, the host finishes open recordings and completes
-pending updates to their bound files. A failed update stops the load and keeps
-the current session and binding available. In the player, **Retry write**
-tries the pending update again and **Discard write** keeps the last valid image
-and clears the pending update. Under the
+Before replacing the drives, the host finishes open recordings and writes the
+updates still waiting to reach their bound files. A failed update stops the
+load and keeps the current session and binding available. In the player,
+**Retry write** tries to save the failed update again. **Discard write**
+clears the failed update and keeps the last valid image. Under the
 [save state restore rules](Application/SaveState.md#4-file-loading-and-restoration), installation restores drive mechanics,
 clock domain, sampled connector levels and queued deliveries without stepping
 the machine. File loads continue from the rebuilt medium. Manual Quick Load

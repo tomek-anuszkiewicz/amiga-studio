@@ -289,8 +289,8 @@ The named accessors and their private methods for applying changes are in
 Reads return active state. A setter reports whether it queued its write for
 later application in the fixed inline mutation buffer. If a new write needs
 a slot and all slots are occupied, the owner stops before changing the active
-register or pending work. At capacity, the buffer can still replace a pending
-write.
+register or work already in the buffer. At capacity, the buffer can still
+replace a queued write.
 
 The current CCK model uses different E-clock phases for bus synchronization
 and register capture.
@@ -359,8 +359,8 @@ Writing the middle or high time byte halts TOD until a write to the low byte.
 Enabling a mask for an already pending ICR source asserts the master interrupt.
 A live ICR read clears status at the accepted read phase. Reference
 implementations differ in finer acknowledgment timing, which this model leaves
-uncalibrated. Debug readers leave interrupt status, TOD latches and pending
-work unchanged.
+uncalibrated. Debug reads leave interrupt status, TOD latches and scheduled
+register and latch changes intact.
 
 Under the policy the user approved on 2026-11-11, the queue keeps the last
 value per selector until the next capture edge. Replacing a pending write
@@ -388,8 +388,9 @@ chip-local register selectors `0..15`, write values/countdowns/modes, active
 registers, TOD latch operation/value, unconsumed port-output changes,
 serial holding/shift state, captured CNT edges, timer waveforms and PC pipeline.
 [Snapshots](Application/SaveState.md) store this encoding directly. Reset cancels
-pending work. Restore preserves the saved values and resumes effects at their
-original phase. The loader leaves output polling to subsequent execution.
+the bus wait and CIA changes still waiting for delivery. Restore preserves the
+saved values and resumes effects at their original phase. The loader leaves
+output polling to subsequent execution.
 Silicon edge calibration remains separate work. The register map still lists
 unspecified delays as unknown.
 

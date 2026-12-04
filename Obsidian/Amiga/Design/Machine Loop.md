@@ -50,8 +50,8 @@ or stopped, subject to the keyboard reset path above.
 The core stepping helpers all call `step_cck()`.
 
 - `step_cycles` advances the requested number of CCKs.
-- `step_instruction` returns after a CCK reports instruction completion or
-  leaves the CPU stopped or halted.
+- `step_instruction` returns after a CCK if the CPU finished an instruction
+  during that clock, or if the CPU is stopped or halted.
 - `step_line` returns when Agnus's vertical position differs from its value
   at entry.
 - `step_frame` returns when that position reaches zero. If it starts at zero,
@@ -66,7 +66,7 @@ video field for Step Frame.
 
 After the producers finish CCK n, the coordinator captures and routes their
 outputs. Recipients sample those values before their steps in n+1. This
-applies to CIA IRQ to Paula INT2/INT6, Agnus completion to INT3,
+applies to CIA IRQ to Paula INT2/INT6, Agnus's Blitter-finished signal to INT3,
 synchronization clock edges to CIA TOD, drive control and status, keyboard
 reset, and the previously captured disk, DMAL, and RGA paths. Once the
 coordinator has routed a value, later changes at the source leave it intact.
@@ -76,7 +76,7 @@ sampled levels and edge history.
 The coordinator samples independent game-port direction and quadrature,
 FIRE, and digital POT button levels directly during the current CCK input
 phase. Their timestamps already represent arrival at the receiver pins.
-They use no extra pending copy or wire-delay stage. The receiving chip
+They use no extra copy for a later CCK or wire-delay stage. The receiving chip
 still handles decoding and protocol timing.
 
 Paula applies due register writes, then samples its delivered active-low
@@ -98,7 +98,7 @@ the analog video sync waveform. Full source timing and receiver synchronization
 remain reconstruction work.
 
 The [Fat Agnus pin description](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
-defines INT3* as the completion output.
+defines INT3* as the output that signals the Blitter has finished.
 
 The [vAmiga slow Blitter](../../../ref_src/vAmiga/Core/Components/Agnus/Blitter/SlowBlitter.cpp)
 schedules its BLIT request one DMA cycle later. That scheduling supports an
@@ -106,8 +106,8 @@ explicit boundary in the model. The original board's wire delay remains
 unmeasured.
 
 The [reconstructed Paula](../../../ref_src/amiga_replacement_project/paula/Paula.v)
-samples external interrupt inputs on its own clock phases. Those phases describe
-the model, leaving silicon latency unverified.
+samples external interrupt inputs on its own clock phases. The delay from an
+input change to sampling still needs to be measured on the original Paula.
 
 The drive latches MTR when SEL activates, so [HRM Table 8-5](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem)
 requires motor data before select. Tests therefore set MTR in a separate earlier
@@ -149,7 +149,7 @@ After all producers finish CCK n, the coordinator resolves the wiring from
 source outputs and stores the incoming values in the recipients. At the start
 of n+1, it asks each recipient to sample its input before any engine advances.
 Incoming values are separate from current levels and edge history. A change
-at the source after routing therefore leaves the pending input intact.
+at the source after routing therefore leaves the value waiting to be sampled intact.
 Recipients hold these values individually, without a shared PendingPins frame
 or per-frame countdown. [`signals.rs`](../../../crates/machine_loop/src/signals.rs)
 
@@ -217,9 +217,10 @@ unchanged. Work already done in that CCK stands, and the failure stops
 subsequent CCK work and publication of a completed field.
 
 The [motherboard router](MemoryBus.md) uses the same path to deliver CPU and
-Copper writes to their recipients and protects live reads on retry. When a DMA producer has yet to be
-reconstructed, tests supply distinct granted words. That establishes the
-bus route and leaves the producer's scheduling algorithm unverified.
+Copper writes to their recipients and protects live reads on retry. When a DMA
+producer has yet to be reconstructed, tests supply distinct granted words to
+check which recipients receive them. Checking when the producer schedules
+those transfers requires different tests.
 
 Snapshots preserve each receiver's incoming inputs, sampled levels,
 edge history, and queues. They also preserve board reset state and
@@ -237,11 +238,11 @@ controller retains each drive's activity. The machine owner collects it at a
 receiver field boundary or when execution stops so the [GUI](Application/GUI.md)
 can show it.
 
-The live machine owns Run, a pending field pause, the partial instruction
-and the saturating count of retired instructions. A slice accounts for the
+The live machine owns Run, a request to pause at a field boundary, the partial
+instruction and the saturating count of retired instructions. A slice accounts for the
 retirements reported by the board clock and returns the number retired
-during that call. Session commands clear partial tracking and pending pauses
-on reset or successful load. Cold reset clears the total. Warm reset and
+during that call. On reset or successful load, session commands clear partial
+instruction tracking and cancel requests to pause. Cold reset clears the total. Warm reset and
 load retain the receiving session's count. The four fields stay outside
 snapshots. Guest and keyboard resets follow their board clock behavior.
 

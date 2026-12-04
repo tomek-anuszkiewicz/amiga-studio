@@ -65,8 +65,8 @@ Disabling Copper DMA suspends execution and preserves the current instruction
 and pointer. Re-enabling Copper DMA resumes execution from that state. A jump
 strobe or vertical restart explicitly selects a list.
 The WAIT comparator uses the masked eight-bit vertical and horizontal positions
-as an ordered pair, with vertical mask bit 7 always enabled. It waits for Blitter
-completion when BFD is clear. The masked comparison and line geometry alone prevent the `$FFFF/$FFFE`
+as an ordered pair, with vertical mask bit 7 always enabled. When BFD is clear,
+it also waits for the Blitter to finish. The masked comparison and line geometry alone prevent the `$FFFF/$FFFE`
 wait from completing, so the Copper needs no special terminal opcode. SKIP suppresses exactly the following two-word
 instruction.
 

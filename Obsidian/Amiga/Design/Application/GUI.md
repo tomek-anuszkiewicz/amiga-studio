@@ -33,9 +33,9 @@ chooses a library directory under Application settings and commits it with Save.
 Cancel in the directory picker or the editor preserves the committed
 directory. The desktop needs a selected, accessible library for library
 operations. If the directory is unavailable, the desktop directs the player
-to Configurations. It stores the chosen root, remembered picker directories,
-applicable history and presentation preferences in the current user's native
-application storage. The browser opens manual setup and keeps its
+to Configurations. It stores the chosen root, last-used picker directories,
+recent Kickstart import paths and presentation preferences in the current
+user's native application storage. The browser opens manual setup and keeps its
 [named configurations](../Configuration.md#named-frontend-configurations) in browser storage.
 
 A game references one configuration in its library and owns its ordered disks,
@@ -118,7 +118,7 @@ The host reads regular ADF members of archives and keeps their basenames.
 The disk-image adapter checks each image for the UAE-1ADF signature and
 validates its single-revolution DD track table or the standard 880 KiB sector
 layout. The host reports unusable inputs and keeps valid disks in the draft.
-If a pending or stored disk in the same game already contains identical image
+If a disk already in the draft or saved with the game contains identical image
 bytes, the host treats that image as already added. If different images would
 use the same destination filename, the player chooses which file to keep.
 Save copies each accepted ADF to `<game>/disks/<filename>`. Each entry in the
@@ -126,10 +126,11 @@ ordered `disks` array contains exactly `id` and `filename`. The filename
 is a single ADF basename and supplies the displayed name. Startup and save
 associations use stable IDs.
 
-**Startup disks** lets the user choose a game disk, pending import or Empty for
-each drive from DF0 through DF3. All four choices start empty for a new game.
-Importing disks leaves those choices as set by the user. Save resolves pending
-assignments to the new disk IDs.
+**Startup disks** lets the user choose a saved game disk, a disk in the draft
+or Empty for each drive from DF0 through DF3. All four choices start empty
+for a new game.
+Importing disks leaves those choices as set by the user. Save records the new
+disk IDs for any drives assigned to disks in the draft.
 Assignments require drives connected in the chosen configuration. The game's
 name is also its folder name. Renaming preserves game and disk IDs, saves,
 initial states and other files. The library rejects invalid names and existing
@@ -187,10 +188,11 @@ framebuffer.
 
 After the machine owner confirms a library launch or restore, the main caption
 shows the full title recorded in the game's manifest. Saving a rename of that
-entry updates the caption. Browsing, edits to other entries, and canceled,
-failed or pending launches preserve the active title. Startup and manual
-sessions use **Amiga 500 Developer Studio**. In a browser, the caption is the
-document title and Manual setup supplies the application title.
+entry updates the caption. Browsing and edits to other entries preserve the
+active title. If a launch is underway, canceled or fails, the current title
+stays on screen. Startup and manual sessions use **Amiga 500 Developer Studio**.
+In a browser, the caption is the document title and Manual setup supplies the
+application title.
 
 **Reset** in the player panel cold-resets the current machine and starts
 execution, including when the player paused before clicking it. For a library
@@ -255,9 +257,9 @@ For a standard ADF, the host publishes valid recorded sectors. For Extended
 ADF, it publishes the recorded span as raw track bits, including custom sync
 patterns. The host applies each [floppy recording](../Floppy.md#spindle-heads-and-magnetic-recording) in order
 to the current authorized file, preserving unrelated tracks and edits outside
-the recording. The host finishes pending file updates before a change to
-protection or media, a launch, reset or [save state restore](SaveState.md#player-progress)
-can replace the binding. If an update fails, the player reports the drive
+the recording. Before changing the file binding for a protection or media
+change, launch, reset or [save state restore](SaveState.md#player-progress),
+the host processes the file updates already waiting. If an update fails, the player reports the drive
 and file and keeps the update so the player can retry it or discard it.
 The last valid ADF stays available. Ejection releases the mounted track
 buffer, and reinsertion prepares tracks from the current ADF.
@@ -316,24 +318,25 @@ Developer Studio also offers **Game View**.
 The owner keeps the live machine, media and save resources across views.
 Each switch keeps the runtime generation and has its own acknowledgement.
 Requesting a switch immediately blocks new guest input, releases capture and
-held controls, and discards pending gameplay input. Playback stops immediately.
+held controls, and discards queued gameplay input. Playback stops immediately.
 A held control needs a fresh press. A selected gamepad first needs to return
 to neutral. Choosing the current view leaves its controls alone.
 
 The current view remains on screen and runs its ordinary pause before the
 owner acknowledges the switch. Run or Step Frame finishes the current video
 field. A CPU halt, a matching Studio breakpoint or a guest RESET can end the
-wait earlier. Studio cancels a pending line step between bounded slices and
-publishes the stopped image. If the machine is already paused, the owner opens
+wait earlier. Studio cancels an active line step between bounded execution
+slices and publishes the stopped image. If the machine is already paused, the owner opens
 the requested view at the current Color Clock. Returning to Game restores the
 live CPU if the developer browsed history. After an ordinary view switch,
 the destination stays paused until the player chooses Run or Resume. A
 successful library launch or load opens Game with playback running.
 
 Game and Studio accept input and supply fresh samples to an available host
-sound consumer only during acknowledged continuous Run. Pauses, pending stops
-and explicit steps exclude guest input and host sound. Paula still generates
-samples during steps. The native and browser playback backends are pending.
+sound consumer only during acknowledged continuous Run. Guest input and host
+sound stop when the player requests a stop, during pause and during explicit
+steps. Paula still generates samples during steps. The roadmap tracks support
+for playing sound on native hosts and in the browser.
 The middle mouse button releases the mouse without pausing. The guest never
 receives that button. The optional binding for mouse release starts unassigned,
 and F2 ordinarily remains a guest key. During native captured gameplay,
@@ -356,9 +359,9 @@ register and CPU status values, disassembly, memory, history and toolbar
 CCK/instruction labels. The Amiga image, FPS and execution controls remain
 live. Editing, browsing new inspection data and navigating history are inactive
 until the machine pauses. Repaints and resizing lay out the retained data
-without rereading the machine or rebuilding diagnostic text. If Stop is
-pending, the inspectors keep showing the prepared data. Once execution stops,
-they refresh from current state.
+without rereading the machine or rebuilding diagnostic text. After the player
+requests Stop, the inspectors keep showing the prepared data until execution
+stops. They then refresh from current state.
 
 Explicit instruction, CCK, line and frame steps still collect diagnostics and show
 the resulting state. Reset, state loading and paused edits refresh the view
@@ -394,8 +397,8 @@ width-to-height ratio without forcing 4:3.
 The execution trace lists recent instructions. The history bar lets the
 developer browse CPU states from optional snapshot recording. Recording starts
 disabled, and browsing a snapshot leaves memory and the rest of the machine at
-their current state. Stops triggered by watchpoints remain part of the pending
-[debugger work](../../../../ROADMAP.md#debugger-execution-control).
+their current state. The [debugger roadmap](../../../../ROADMAP.md#debugger-execution-control)
+tracks the work to stop execution when a watchpoint matches.
 
 The [debugger specification](Debugger.md) describes these limits, and the
 [debugger guide](../../../../docs/debugger.md) lists the shortcuts.
@@ -426,8 +429,8 @@ ROM and report a missing file, a read failure, or the expected and actual
 sizes or digests. The player can continue the previous session after a
 failed launch. A replacement takes effect after the machine owner confirms
 success. **Return to session**, **Pause**, **Resume**
-and **Reset** use the current machine's ROM. Reset still prepares the game's
-startup disks where applicable. Adding firmware or changing a configuration's
+and **Reset** use the current machine's ROM. During a library game, Reset still
+prepares the game's startup disks. Adding firmware or changing a configuration's
 ROM choice leaves the current machine and progress intact.
 
 In Configurations, **Delete Kickstart** names all saved profiles using the
@@ -493,8 +496,8 @@ remove all uses. The editor lists each named configuration and retained
 active session that still uses it. Deleting or creating a mapping in a draft
 takes effect on Save.
 
-Button descriptions show the applicable fixed combinations and the current
-committed keyboard shortcuts. They reflect the current Pause or Resume
+Button descriptions show the fixed key combinations for that action and the
+currently active keyboard shortcuts. They reflect the current Pause or Resume
 action and retain the description and any disabled reason.
 
 ## Input and output
@@ -603,7 +606,7 @@ The Game controls offer **Import state** and **Export state** for snapshot files
 **Delete save** disables that row and offers **Undo** for ten seconds of host
 time. The deadline follows the selected game and save through navigation,
 refresh, pause and speed changes. The game's name is unavailable for editing
-until the player undoes its last pending save deletion or the countdown ends.
+until the player undoes its last scheduled save deletion or that countdown ends.
 When a deadline expires, the app removes that file and clears the quicksave
 designation only if it still points to that file. Closing the app before the
 deadline cancels the deletion. If the system refuses to remove the file, the
@@ -621,9 +624,9 @@ a CCK sample before its successor. Guest software may miss a short electrical
 pulse. Keyboard bytes still pass through the controller queue and serial pins.
 Mouse quadrature continues at the existing CCK rate without smoothing.
 
-Keys received while host mapping or keyboard activation is pending stay
-queued until the owner can accept them. Focus loss, editor or dialog
-ownership, pause and queue overflow discard pending gameplay input and
+Keys received while the host is setting up input mappings or activating the
+keyboard stay queued until the owner can accept them. Focus loss, editor or dialog
+ownership, pause and queue overflow discard queued gameplay input and
 release controls. Gameplay resumes on fresh physical presses after a key has
 been released. An emulator reset, a successful load and a keyboard reset
 invalidate the old input generation. A guest RESET during Run or while a line
@@ -662,8 +665,8 @@ each field of an interlaced image. The input delivery schedule also follows each
 An ordinary pause finishes the current field. Step Frame advances to the next
 completed field, including while the CPU is stopped. Step Line finishes at
 the next natural Agnus raster-line rollover. A matching breakpoint or CPU
-halt can stop either step early. Pause cancels a pending line step between
-bounded slices. Instruction, CCK and line stepping, breakpoints and CPU
+halt can stop either step early. Pause cancels an active line step between
+bounded execution slices. Instruction, CCK and line stepping, breakpoints and CPU
 halts can expose partial fields. After snapshot restoration,
 the next UI frame displays the restored pixels. A stopped inspection shows the
 logical image at the exact CCK, including a field between two halves of a
@@ -674,7 +677,7 @@ The [emulation core's audio subsystem](../Audio.md) generates samples.
 Before admitting playback on resume, the owner drops buffered samples from
 the preceding interval. A paused save or restore retains the unread PCM ring
 in the machine snapshot. The roadmap tracks [native and browser playback](../../../../ROADMAP.md#task-6-1)
-and [advanced input mappings](../../../../ROADMAP.md#task-6-2) as pending work.
+and [advanced input mappings](../../../../ROADMAP.md#task-6-2) as features still to add.
 
 The [host runtime](../../../../crates/gui/src/host_runtime.rs) moves the complete session to one native
 thread or browser Web Worker. The [machine owner](../../../../crates/gui/src/host_runtime/worker.rs) executes
@@ -754,15 +757,15 @@ playback portion and at command boundaries, before replacing a disk binding.
 A portion can finish mid-field. Open gates continue recording while the
 host writes completed changes to their bound ADFs. The native host updates selected paths from the owner thread. In the
 browser, the page keeps the selected file handles and reports read and write
-results to the worker. The owner reports a media change after the pending file
-updates complete.
+results to the worker. The owner reports a media change after the host finishes
+processing the file updates already waiting.
 
 The browser initializes one main Wasm instance and one worker instance that
 shares its memory. [The launcher](../../../../tools/web.py) rebuilds the Rust standard library with
 atomics and exports thread-local initialization data. Trunk provides the
 required isolation headers and disables its automatic second initializer.
-Work signaled by early wake messages remains pending in the shared queues until
-the worker finishes its single initialization.
+Early wake messages signal work that stays in the shared queues until the
+worker finishes its single initialization.
 
 Worker shutdown drops the owner and releases its stack and thread-local
 storage before sending its shutdown acknowledgement. On native close, the application
@@ -784,8 +787,8 @@ same key. Machine snapshots exclude the offset.
 Game View, Game Library, Configurations and Developer Studio each offer **Help**
 in their toolbar or navigation. Each view opens its own bundled guide from the
 same Markdown used in the repository. The guides are available offline. Manual
-setup points to the applicable guides. A browser product exposes help for the
-views it provides.
+setup points to Help in Configurations for choosing a Kickstart and Help in
+Game View for playing. A browser product exposes help for the views it provides.
 
 If there is room for the view and its essential controls, Help opens a
 scrollable side panel beside the content. In a tighter layout it opens a

@@ -104,8 +104,8 @@ accepts the transfer. Replacing a pending transaction or shortening its cycle
 is a fatal internal invariant failure. Before advancing the instruction
 boundary, retirement checks that the final read consumed its completion CCK
 and that the bus accepted every pending transfer. These checks preserve the
-callback placement below. Ordinary arbitration waits still apply. The checks
-leave silicon strobe timing unverified.
+callback placement below. Ordinary arbitration waits still apply. Checking
+silicon strobe timing requires measuring when the physical CPU strobes change.
 
 ## Bus transfer and contention
 
