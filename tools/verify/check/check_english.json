@@ -154,6 +154,8 @@
       "revsrc", "revsource", "revsources", "referencesrc", "referencesource",
       "referencesources", "nonprose", "za"
     ],
+    ".agents/skills/ta-render-mermaid/SKILL.md": ["mmd"],
+    ".agents/skills/ta-render-mermaid/scripts/render_mermaid.py": ["dp", "mmd", "webview"],
     "tools/artifacts/tests/test_preserve.py": ["gpgsign", "pythonnousersite", "qb", "qm", "xfe"],
     "DIARY.md": ["beh", "wv"],
     ".agents/references/review-decisions.md": [],
