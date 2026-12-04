@@ -15,8 +15,8 @@ the changelog into the chapters that cover those topics.
 
 Use the [history criteria](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
 to write the entry. Check the selected committed changes for what was
-completed, why and what results were recorded. Keep pending edits and commit
-status in the task plan.
+completed, why and what results were recorded. Use the task plan to record
+which edits still need work or a commit, and what Git has committed.
 
 Preview an entry before writing it.
 
@@ -47,13 +47,16 @@ outside the report's scope. Copies and extracted files may retain old timestamps
 Compare the older date groups against recent activity, the purpose of each
 directory and the status of the task. Old build dependencies may still be needed,
 and a recent build can be large during normal use. Check the context before
-treating data as unused. If you recommend cleanup, cite observed sizes and
-explain the context. Report uncertain ownership or task status as uncertainty,
-without inventing a cleanup candidate or promising lasting space savings.
+treating data as unused. If you recommend removing files, cite their observed
+sizes and explain why they can be removed. When ownership or task status is
+uncertain, say which files or tasks you could not identify and keep those files
+out of the recommendation. Report current disk usage without estimating lasting
+savings.
 
-Cleanup requires a separate user decision and stopped affected builds, tests and
-programs. The next build takes longer because it recreates needed artifacts.
-These commands show the available cleanup options.
+Remove files only after the user separately approves their removal and the
+affected builds, tests and programs have stopped. The next build takes longer
+because it recreates needed artifacts. Use these commands to preview or remove
+Cargo build files.
 
 ```text
 cargo clean --target-dir target --dry-run
@@ -62,7 +65,7 @@ cargo clean --target-dir .agent/tmp/coverage-target
 ```
 
 The last command removes the instrumented Cargo build cache. Coverage runs
-remain in `.agent/tmp/coverage/`. For selected `.agent/tmp` cleanup, preserve
+remain in `.agent/tmp/coverage/`. Before removing files from `.agent/tmp`, preserve
 necessary conclusions and the logs, reports or other files that support them
 first. Resolve each exact candidate inside `.agent/tmp`. Exclude active work,
 files that still need investigation and files with uncertain ownership.
@@ -117,7 +120,8 @@ keeps the source files, checks copied content and refuses linked paths. When
 a destination exists, it can reuse an identical file or keep both versions at
 separate paths. Inspect the reported destinations and include any missing custom
 outputs. If a copy fails, keep the source and earlier copies, and resolve the
-failure before cleanup. You can run this command without registering telemetry.
+failure before removing the source files. You can run this command without
+registering telemetry.
 Use `--worktree`, `--destination` and any `--include` paths to identify
 what gets archived.
 

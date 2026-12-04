@@ -38,10 +38,10 @@ of target instructions it ran. To measure one instruction's latency, use a
 method that isolates it from the surrounding program.
 
 The runner checks execution bounds and the consistency of instruction and
-CPU-clock counts. A CPU correctness check also needs the final registers, flags
-and memory, which the benchmark leaves unverified. The benchmarks run CPU
-workloads without the chipset or competition for Chip RAM, so measuring full
-Amiga throughput requires a separate run.
+CPU-clock counts. The benchmark leaves comparisons of the final registers,
+flags and memory with expected values to CPU correctness tests. The benchmarks
+run CPU workloads without the chipset or competition for Chip RAM, so
+measuring full Amiga throughput requires a separate run.
 
 Reports go to `benchmarks/results/<run-id>/`. The runner puts disposable
 assembled files under `.agent/tmp/benchmarks/cpu_performance_tests/`. A successful

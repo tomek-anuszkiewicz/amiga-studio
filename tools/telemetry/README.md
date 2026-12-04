@@ -241,12 +241,12 @@ python tools/telemetry/upgrade.py --project . --update-collector
 Before accepting the new revision, the command checks readiness. If the switch
 fails, it attempts to restore the previous capture revision and checks that
 it is ready. Docker commands and readiness checks in recovery share a new
-180-second deadline that excludes time spent on the failed upgrade. Copying
-pending output back runs synchronously to completion, even if the deadline
-passes. The copy uses time that would otherwise be available to restart the
-previous services. When the selected revision is already installed, the command
-returns `already_current` after it confirms readiness and finishes any pending
-retention of the old layout.
+180-second deadline that excludes time spent on the failed upgrade. If recovery
+copies Collector files back to the old spool, the command waits for the copy to
+finish even if the deadline passes. Time spent copying leaves less time to
+restart the previous services. When the selected revision is already installed,
+the command returns `already_current` after it confirms readiness and, if
+needed, moves the old Receiver directory to its backup location.
 
 After a successful upgrade, [confirm a fresh event](#confirm-telemetry-for-maintenance-or-diagnostics)
 from the actual Codex client using a new proof execution. Close its registration
@@ -293,16 +293,16 @@ directories below immediately.
   compose/<revision>/
   authority/
   receiver/                 # lineage cache, locks and control state
-  collector/spool/          # pending Collector writes
+  collector/spool/          # Collector files waiting for the Receiver
 ```
 
 Use the normal upgrade command in the agreed maintenance window after all task
 registrations are closed. Pause other capture controllers until it finishes.
 The upgrade claims both old and new control directories, stops only the two
-capture services, copies the lineage cache and pending Collector writes, and
-recreates the services with their new mounts. It retains the Compose project,
-port, credentials and existing task archives. The archive directories for
-individual tasks and executions keep their existing paths.
+capture services, copies the lineage cache and the files in the Collector spool,
+and recreates the services with their new mounts. It retains the Compose
+project, port, credentials and existing task archives. The archive directories
+for individual tasks and executions keep their existing paths.
 
 For each runtime copy, the upgrade writes an ignored temporary file on the
 same filesystem outside the destination runtime directory. After closing the
@@ -316,19 +316,21 @@ After the new services are ready, the old `_receiver/` directory moves to
 `previous-layout/<old-config-id>/receiver/` under the private service root.
 This host-only copy retains historical files and credentials without mounting
 them into either container. Keep it for recovery. A conflicting destination stops
-the operation and preserves both copies. An ordinary failed switch restores the
-old services and returns pending new spool files to the old spool before restart.
+the operation and preserves both copies. After a handled failure, the command
+tries to restart the old services. If it attempted to start the new services, it
+first copies their Collector spool files back to the old spool.
 For an interrupted switch, use the documented `upgrade.py --rollback` operation
 from the same checkout; preserve both runtime directories until it succeeds.
 
 The settings save records `previous_layout_config_id` with the newly installed
 revision until the old directory is retained. If the switch succeeds but the move
 fails, retry the normal upgrade or `--rollback` from the same installed revision's
-checkout. Both routes check readiness and finish that pending move before reporting
-`already_current`. If the move completed before interruption, the retry recognizes
-its recorded destination and clears the pending field. A collision, missing source
-and backup, or a different selected revision leaves the operation incomplete and
-preserves the files. An older failed attempt without previous-revision attribution
+checkout. Both routes check readiness and finish the move before reporting
+`already_current`. If the move finished before the interruption, the retry finds
+the backup at its expected destination and removes `previous_layout_config_id`
+from the saved settings. A collision, a missing source and backup, or a
+different selected revision leaves the operation incomplete and preserves the
+files. An older failed attempt without previous-revision attribution
 also reports incomplete retention rather than guessing which backup to use.
 
 An older installation that still stores Compose settings or deployed code under
@@ -610,10 +612,10 @@ paths. It hashes the selected bytes and publishes `test-runtime-report.md`
 and `receipt.json` together in
 `.agent/task-archives/<task>/.timing-reports/<attempt>/`.
 The command prints `preserved` or `reused`, the receipt path and the SHA-256
-digest. It reuses only an identical complete entry. Before cleanup, inspect
-the receipt and confirm the report beside it matches that digest. On collision,
-unreadable source or hash mismatch, keep the originals while resolving
-the failure. The receipt confirms
+digest. It reuses only an identical complete entry. Before removing the original
+report, inspect the receipt and confirm the report beside it matches that
+digest. On collision, unreadable source or hash mismatch, keep the originals
+while resolving the failure. The receipt confirms
 the copy of one timing report. If an approved input still needs preservation,
 keep its source checkout and snapshot until the user selects its archive or
 Git location.

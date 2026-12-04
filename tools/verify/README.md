@@ -349,7 +349,7 @@ defaulting to available logical CPUs. `SINGLESTEP_RESULTS_DIR` selects an isolat
 report/history directory. Launchers reject concurrent use of the same directory
 through `run.lock`; direct Cargo runs must also be kept separate. A killed or
 aborted process cannot finish Rust aggregation; its metadata is incomplete and
-older summaries do not establish completion for that run.
+older summaries only describe earlier runs.
 After forcibly terminating a launcher, inspect its process and `run.json` before
 removing an abandoned lock. Build failure does not aggregate stale reports.
 Complete test diagnostics are retained in `execution.log`; `--log-level full`
@@ -393,8 +393,9 @@ python tools/verify/verify.py runner analyze benchmarks/results/<run-id>
 
 Each measurement invocation creates one `benchmarks/results/<run-id>/` directory.
 The manifest records the selected cases, effective duration and series count,
-all attempts, host-load observations, failures and completion status. The Rust
-runner executes complete guest programs and resets CPU and memory outside each timer.
+all attempts, host-load observations, failures and the run status.
+The Rust runner executes complete guest programs and resets CPU and memory
+outside each timer.
 The default is three series of at least 400 ms of timed execution per case.
 The runner selects the lowest nanoseconds per target among the series as the
 whole-workload cost. For an assigned task, the case report retains all series.
@@ -411,9 +412,10 @@ one full-case rerun with the same settings. The manifest keeps both attempts, an
 a second disturbance marks the result. If execution fails, the launcher records
 a failed case and skips the retry.
 
-On completion, the launcher automatically writes `aggregate.json`, `aggregate.csv`,
-`anomalies.json`, `comparison.json`, `baseline_comparison.json`,
-`cross_case_anomalies.json`, `a7_comparison.json` and a readable `report.md`.
+Once the launcher records the run as `complete`, it automatically writes
+`aggregate.json`, `aggregate.csv`, `anomalies.json`, `comparison.json`,
+`baseline_comparison.json`, `cross_case_anomalies.json`, `a7_comparison.json`
+and a readable `report.md`.
 Explicit analysis reads stored data and regenerates those reports without a new
 measurement. Analysis and comparison require a complete run. For the comparison
 with a previous run, the tool selects the latest earlier completed full run
@@ -482,8 +484,8 @@ The CLI has no command to rebuild only the root reports for a saved composite
 snapshot. Analyzing its older base run writes that run's reports and skips
 root publication. `runner refresh` requires a strictly newer run for each
 replaced case, so replaying a refresh already recorded in the snapshot fails
-and an accepted refresh changes the current pair. For a saved composite, leave
-promotion pending until the user approves a way to regenerate and verify the
+and an accepted refresh changes the current pair. To promote a saved composite,
+wait until the user approves a way to regenerate and verify the
 reports for the exact approved pair or selects a different pair for review.
 
 The commands below copy the approved pair and show the baseline diff. Use them
@@ -502,7 +504,9 @@ For a composite, check that the Markdown report lists the refresh sources
 recorded in `case_sources`. Review the baseline and report diffs together,
 then follow the normal commit verification and commit policy.
 
-## Completion verification
+<a id="completion-verification"></a>
+
+## Commit and milestone verification
 
 Run selected profiles directly from the intended checkout:
 
@@ -621,8 +625,8 @@ The caller chooses the checkout and isolates shared build outputs between
 competing invocations. Each invocation executes its selected checks and reports
 the commands it ran, failures and work it did not run. The profiles provide no frozen trees,
 saved verdicts, reuse of passing groups, entry-point batch locks, sealed commits
-or Git publication commands. The verifier leaves review, commit, merge,
-language-audit and cleanup authority to their respective operations.
+or Git publication commands. Review, commit, merge, language audit and removal
+of local task files and worktrees each follow their own procedures.
 
 ### Generated timing report
 
@@ -668,7 +672,7 @@ commands deferred by a failure as missing.
 ### Coverage-guided testing
 
 Use these commands for selected whole-package or workspace tests with coverage.
-They also support a diagnostic measurement without completion gates.
+You can run these measurements on their own when you only need coverage results.
 
 ```powershell
 python tools/verify/verify.py test coverage crate denise
@@ -763,8 +767,8 @@ through complete runs, and performance through benchmarks.
 Without a directory selector, `test python` uses Python tool ownership in
 `commands.py` to select suites affected by staged changes, unstaged changes,
 new nonignored files and both paths of a rename. A clean checkout selects no
-suites. If you name a directory, the verifier runs its suite regardless of
-pending changes.
+suites. If you name a directory, the verifier runs its suite even if that
+directory has no changes.
 Use `file PATTERN` and `case FILTER` to narrow the directory's tests.
 
 Scoped documentation review and metadata/link, semantic, language and diary work

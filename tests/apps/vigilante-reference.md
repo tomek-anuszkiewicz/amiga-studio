@@ -37,8 +37,9 @@ under `.agent/tmp/vigilante/reference/` before launching. Set
 The manifest records the title field offset, the byte counts and SHA-256
 digests for the captures, and the media and checkpoint identities. The test
 checks the reference image against its manifest entry before booting. A
-missing or invalid disk, ROM, reference manifest or reference image leaves
-the comparison unverified. Recover the approved inputs before rerunning.
+missing or invalid disk, ROM, reference manifest or reference image prevents
+the test from completing the comparison. Recover the approved inputs before
+rerunning.
 
 ```powershell
 cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante

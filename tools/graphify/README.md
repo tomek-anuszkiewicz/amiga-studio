@@ -18,8 +18,10 @@ selections. Bootstrap runs both selections and fails if either fails. With
 `-All`, it provisions the sources before refreshing the graphs.
 
 When closing a task, the main session [refreshes the project graph](../../.agents/skills/TA-Graphify-refresh/SKILL.md)
-once on the final local `master` in the primary checkout, after
-[task cleanup](../../.agents/skills/TA-WF-Main-close-task/SKILL.md). It runs
+once on the final local `master` in the primary checkout, after the
+[task-closing procedure](../../.agents/skills/TA-WF-Main-close-task/SKILL.md)
+removes the selected worktrees, branches and active plan copies whose checks
+allow removal. It runs
 `python tools/graphify/refresh.py --graph project` and records the checkout,
 the commit SHA including any plan-removal commit, and the working files the
 graph used. Those inputs can be newer than the verified commit selected for

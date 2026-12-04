@@ -71,7 +71,8 @@ destination.
 The exported x86-64 executable passed a shared library resolution check in a
 headless Debian 13.8 container. It uses the `/lib64/ld-linux-x86-64.so.2`
 loader and directly links to libraries supplied by `libc6`, `libgcc-s1`, and
-`libudev1`. A native Linux desktop launch and file picker check are still pending.
+`libudev1`. Launching the player and opening its file picker still need to be
+checked on a Linux desktop.
 
 Use a graphical desktop with system graphics drivers for the player. On Debian,
 Vulkan uses `libvulkan1` and a driver for the installed GPU, such as

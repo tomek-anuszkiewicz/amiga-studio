@@ -20,8 +20,9 @@ The editor accepts standard 880 KiB ADFs, single-revolution Extended ADFs
 and unencrypted archives containing supported images. **Disk already added**
 means you already saved the same image with the game or added it in this edit.
 If two different images share a filename, the editor keeps the earlier one.
-Choose a source with a different filename, or use **Remove from draft** to
-replace a pending copy.
+Choose a source with a different filename. If the earlier image is still in
+the draft, you can select **Remove from draft** beside it and add the other
+image again.
 
 You can enter a description and use **Choose image...** under **Cover
 image (optional)** for a JPEG or PNG. You can also paste an image with
@@ -57,11 +58,11 @@ cannot open.
 
 Choose **Edit description** to change a save's label. You can view the
 preview and edit the label even if the required disk images are unavailable.
-Choose **Delete save** to remove a save. You have ten seconds to select
-**Undo**. Closing the app during that time also keeps the save. Finish or
-undo pending save deletions before renaming the game. If deletion removes
-the file but fails to clear the quicksave designation, **Quick load** may
-report **Saved game state not found**.
+Choose **Delete save** to start a ten-second countdown. Select **Undo** or
+close the app before the countdown ends to keep the save. Before renaming the
+game, wait for each save deletion countdown to end or choose **Undo** for
+that deletion. If the app removes the file but fails to clear the quicksave
+designation, **Quick load** may report **Saved game state not found**.
 
 ## Keep named start states
 

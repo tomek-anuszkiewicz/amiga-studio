@@ -26,15 +26,15 @@ disk, Copper and Blitter. The CPU can use Chip RAM when a bus slot is available
 to it.
 
 When the CPU requests a Chip RAM access and the slot is unavailable, the bus
-returns a wait state. The CPU holds its current instruction micro-step and the
-access remains pending while emulated time advances. The
+returns a wait state. Emulated time advances while the CPU holds its current
+instruction micro-step and retries the access. The
 [memory bus specification](../Obsidian/Amiga/Design/MemoryBus.md) gives the exact
 address mapping and explains how the bus grants access, including the rules for
 memory outside the shared path.
 
 Bus timing affects what appears on the display and what the audio plays. For
-example, DMA can delay a CPU write to a display register. Testing either
-component alone leaves the CPU and DMA interaction unverified.
+example, DMA can delay a CPU write to a display register. To check when that
+delay occurs, exercise the CPU and DMA together in the same test.
 
 ## Components Have Distinct Responsibilities
 

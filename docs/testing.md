@@ -125,11 +125,12 @@ checks afresh, even if they passed in an earlier run. The timing report records
 the wall times of the commands that ran.
 
 Before reporting readiness, Verify Master identifies the exact `master` commit
-and records which changes it covers. It matches the test and review inputs to
-that commit, including relevant pending files. When source, tests, reference
-data, build inputs or check policy differ, the coordinator records why earlier
-results still apply or obtains results for the changed inputs. A failed gate,
-missing required result or unresolved review finding leaves readiness
-unverified for the affected changes. The
+and records which changes it covers. The coordinator compares the files at
+that commit with the inputs the tests and reviewers actually used, including
+any uncommitted changes they read. When source, tests, reference data, build
+inputs or check policy differ, the coordinator records why earlier results
+still apply or obtains results for the changed inputs. If a gate fails, a
+required result is missing or a review finding remains unresolved, report what
+blocks confirming readiness and which changes it affects. The
 [testing specification](../Obsidian/Amiga/Design/Verification/Testing%20Strategy%20and%20Quality%20Assurance.md)
 describes the broader design and verification strategy.
