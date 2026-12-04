@@ -229,6 +229,7 @@ param
 params
 pathlib
 peekable
+php
 png
 pointercancel
 pointerdown

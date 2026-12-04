@@ -371,22 +371,28 @@ class CodexCommandTests(unittest.TestCase):
                     self.assertFalse(page.locator('#codex-allow-reorder').is_checked())
                     self.assertFalse(page.locator('#codex-allow-additions').is_checked())
                     self.assertTrue(page.locator('#codex-additions-section').is_hidden())
-                    self.assertEqual(page.locator('#codex-format-guidance').input_value(),
+                    punctuation = 'You may still change dashes, commas, periods and spacing.'
+                    preview = page.locator('#codex-format-guidance').input_value()
+                    self.assertNotIn('allowed above', preview.lower())
+                    self.assertEqual([part.count(punctuation) for part in preview.split('\n\n')], [0, 1, 1])
+                    self.assertEqual(preview,
                                      self.state.status()['codex_format_guidance']['preserve'] + '\n\n'
                                      + self.state.status()['codex_order_guidance'][False] + '\n\n'
-                                     + 'Do not add new words, numbers or symbols. '
-                                     'You may still change dashes, commas, periods and spacing.')
+                                     + 'Do not add new words, numbers or symbols. ' + punctuation)
                     page.locator('#codex-format-mode').select_option('allow_change')
                     page.locator('#codex-allow-reorder').check()
                     page.locator('#codex-allow-additions').check()
                     page.locator('#codex-allowed-additions').fill('x')
-                    self.assertEqual(page.locator('#codex-format-guidance').input_value(),
+                    preview = page.locator('#codex-format-guidance').input_value()
+                    self.assertNotIn('allowed above', preview.lower())
+                    self.assertEqual([part.count(punctuation) for part in preview.split('\n\n')], [1, 1, 1])
+                    self.assertEqual(preview,
                                      self.state.status()['codex_format_guidance']['allow_change'] + '\n\n'
                                      + self.state.status()['codex_order_guidance'][True] + '\n\n'
                                      + 'You may add only the following explicitly permitted content: x. '
                                      'You may repeat listed content where the user instruction requires it. '
                                      'Preserve all original content. Do not add any other words, numbers or symbols. '
-                                     'You may still change dashes, commas, periods and spacing.')
+                                     + punctuation)
                     self.response['text'] = (HTML.replace('Pin</th><th>Name', 'Name</th><th>Pin')
                                              .replace('</table>', '<tr><td>x</td></tr></table>'))
                     page.locator('#run-codex').click()

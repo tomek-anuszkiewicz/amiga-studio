@@ -89,6 +89,8 @@ previous captured cover.
 
 To boot from a disk without creating a game entry, open **Manual setup**.
 Choose a configuration and a Kickstart ROM, use **Select disk...** beside
-**DF0:** to supply a boot disk, then choose **Start**. If the ROM selector
-is empty, add the firmware in **Configurations**.
-[Kickstart setup](configurations.md#kickstart)
+**DF0:** to supply a boot disk, then choose **Start**.
+
+If the ROM selector is empty, open **Configurations**, choose **Add Kickstart**
+and select your ROM file. Return to **Manual setup** and select the added ROM.
+For details, see the **Kickstart** section in **Configurations** Help.

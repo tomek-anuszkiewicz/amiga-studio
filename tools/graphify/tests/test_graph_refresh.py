@@ -108,6 +108,63 @@ class GraphRefreshTests(unittest.TestCase):
             counts = self.read_json(root / "graphify-out/cache/stat-index.json")
             self.assertEqual({path for path, entry in counts.items() if "word_count" in entry}, expected_sources)
 
+    def test_project_refresh_applies_code_only_rules_with_language_overrides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".graphifyignore").touch()
+            (root / ".graphifyrc").write_text("language.php=.md\nlanguage.custom=json\nlanguage.md=python\n"
+                                             "language.inc=python\nlanguage.example=python\n",
+                                             encoding="utf-8")
+            (root / "clock.py").write_text("def source_clock(): return 4\n", encoding="utf-8")
+            (root / "timer.inc").write_text("def timer_clock(): return 5\n", encoding="utf-8")
+            (root / "alarm.example").write_text("def alarm_clock(): return 6\n", encoding="utf-8")
+            blade_source = "clock.blade.php"
+            (root / blade_source).write_text("@include('partials.clock')\n", encoding="utf-8")
+            config_source = "settings.custom"
+            (root / config_source).write_text('{"ordinary_configuration": true}\n', encoding="utf-8")
+            documents = {
+                "README.md": "# Project guide\n\nRead the design before changing the clock.\n",
+                "Obsidian/Amiga/Design/Clock.md": "# Clock design\n\nThe timer supplies the clock.\n",
+            }
+            for source, content in documents.items():
+                path = root / source
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            out = root / "graphify-out"
+            environment = dict(self.environment, GRAPHIFY_OUT="graphify-out", PYTHONHASHSEED="0")
+            interpreter = str(self.graphify_python())
+            saved = subprocess.run([interpreter, "-m", "graphify", "save-result", "--question", "Clock note",
+                                    "--answer", "def saved_answer(): return 7"],
+                                   cwd=root, env=environment, capture_output=True, encoding="utf-8")
+            self.assertEqual(saved.returncode, 0, saved.stdout + saved.stderr)
+            memory, = (out / "memory").glob("*.md")
+            memory_source = memory.relative_to(root).as_posix()
+            original_memory = memory.read_bytes()
+            manifest = out / "manifest.json"
+            expected_sources = {"clock.py", "timer.inc", "alarm.example", blade_source}
+
+            for attempt in ("fresh", "existing", "repeat"):
+                with self.subTest(attempt=attempt):
+                    if attempt == "existing":
+                        # The unmodified pinned watcher supplies saved rows for the excluded sources.
+                        previous = subprocess.run([interpreter, "-c", "from pathlib import Path; "
+                                                   "from graphify.watch import _rebuild_code; "
+                                                   "raise SystemExit(not _rebuild_code(Path.cwd(), force=True))"],
+                                                  cwd=root, env=environment, capture_output=True, encoding="utf-8")
+                        self.assertEqual(previous.returncode, 0, previous.stdout + previous.stderr)
+                        self.assertEqual(set(self.read_json(manifest)),
+                                         expected_sources | {config_source, memory_source} | documents.keys())
+
+                    graph = self.build(root)
+                    self.assertEqual(set(self.read_json(manifest)), expected_sources)
+                    self.assert_sources(graph, expected_sources)
+                    self.node_id(graph, "timer.inc", "timer_clock()")
+                    self.node_id(graph, "alarm.example", "alarm_clock()")
+                    blade = self.node_id(graph, blade_source, blade_source)
+                    partial = self.node_id(graph, blade_source, "partials.clock")
+                    self.assert_link(graph, blade, partial, "includes", blade_source)
+                    self.assertEqual(memory.read_bytes(), original_memory)
+
     def test_ordinary_project_refresh_evicts_legacy_documents_and_their_relationships(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -53,26 +53,31 @@ def code_only_detector(detector, *, project_root=None):
     if project_root is not None:
         is_manifest = import_module("graphify.manifest_ingest").is_package_manifest_path
         reference_root = project_root / "ref_src"
-        documents_and_media = (detector.DOC_EXTENSIONS | detector.PAPER_EXTENSIONS
-                               | detector.IMAGE_EXTENSIONS | detector.VIDEO_EXTENSIONS)
-        excluded_suffixes = (PROJECT_DATA_SUFFIXES | detector.OFFICE_EXTENSIONS
-                             | detector.GOOGLE_WORKSPACE_EXTENSIONS)
+        memory_root = project_root / "graphify-out" / "memory"
+        excluded_suffixes = (PROJECT_DATA_SUFFIXES | detector.DOC_EXTENSIONS | detector.PAPER_EXTENSIONS
+                             | detector.IMAGE_EXTENSIONS | detector.VIDEO_EXTENSIONS
+                             | detector.OFFICE_EXTENSIONS | detector.GOOGLE_WORKSPACE_EXTENSIONS)
+
+        def excluded_tree(path):
+            return path.is_relative_to(reference_root) or path.is_relative_to(memory_root)
 
         def excluded_file(path):
-            return not is_manifest(path) and (
-                path.suffix.lower() in excluded_suffixes
-                or detector.effective_suffix(path).lower() in documents_and_media
-            )
+            # The pinned classifier recognizes package manifests and Blade
+            # templates before it consults language overrides.
+            if is_manifest(path) or path.name.lower().endswith(".blade.php"):
+                return False
+            return (path.suffix.lower() in excluded_suffixes
+                    or detector.effective_suffix(path).lower() in excluded_suffixes)
 
         def scan_ignored(path, *args, **kwargs):
             # Keep the pinned walk and its ignore rules. Exclude project inputs
             # before Graphify classifies papers, counts words or converts Office files.
-            return (path.is_relative_to(reference_root) or original_scan_ignored(path, *args, **kwargs)
+            return (excluded_tree(path) or original_scan_ignored(path, *args, **kwargs)
                     or (excluded_file(path) and not path.is_dir()))
 
         def classify(path):
             # Graphify's built-in memory scan bypasses its ignore predicate.
-            if path.is_relative_to(reference_root) or excluded_file(path):
+            if excluded_tree(path) or excluded_file(path):
                 return None
             return original_classify(path)
 
