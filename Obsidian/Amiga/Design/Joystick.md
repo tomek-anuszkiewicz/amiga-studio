@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "game_ports"
 status: "active"
 created: 2026-09-04
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[Game Ports.md](Game%20Ports.md)"]
 tracked_paths:
   - "crates/game_ports/src/joystick.rs"
@@ -21,12 +21,20 @@ models the device, and the [`game_ports` crate](../../../crates/game_ports/src/g
 connects it to a port.
 
 Four active-low contacts report which directional switches the player has
-closed. A separate line carries the fire button state. The Amiga can read
-multiple contacts at once, so it can detect diagonals. Denise exposes
-LEFT/RIGHT in JOY bits 9/1. Taking the XOR of the two low bits of each axis
-gives FORWARD/BACK, including when the player holds a diagonal. The joystick
-supplies the switch signals that the [game ports](Game%20Ports.md) route to
-the chips.
+closed. A separate line carries the fire button state. The [game ports](Game%20Ports.md)
+route these connector levels to the chips. When the player holds a diagonal,
+two direction contacts close at once.
+
+Software reads Denise's `JOY0DAT` or `JOY1DAT` register for the corresponding
+port and decodes each direction as shown below. A decoded value of 1 means
+that the switch is closed, including when two switches close for a diagonal.
+
+| Direction | How to decode it |
+| --- | --- |
+| Left | Read bit 9. |
+| Right | Read bit 1. |
+| Forward | Calculate bit 9 XOR bit 8. |
+| Back | Calculate bit 1 XOR bit 0. |
 
 
 ## References

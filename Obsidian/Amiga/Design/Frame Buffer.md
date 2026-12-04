@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "frame_builder"
 status: "active"
 created: 2026-09-19
-updated: 2026-11-26
+updated: 2026-12-04
 related: ["[Denise.md](Denise.md)", "[Agnus.md](Agnus.md)", "[GUI.md](Application/GUI.md)"]
 tracked_paths:
   - "crates/frame_builder"
@@ -33,22 +33,26 @@ unused upper four bits and leaves gamma and CRT correction unapplied.
 The framebuffer contains a fixed presentation rectangle. DIW registers, pixel
 colors, firmware and short or long scanlines and fields leave its size and
 position unchanged. The project selects 720 x 568 samples for PAL and 720 x 480
-for NTSC. These are presentation dimensions chosen for the emulator. The PAL
-rectangle matches the measured WinUAE viewport, and the NTSC rectangle uses
-the separately selected 720 x 480 WinUAE configuration. The analog standards
-do not require these digital raster dimensions.
+for NTSC. These are presentation dimensions chosen for the emulator. The
+analog standards do not require these digital raster dimensions.
 
 The rectangle starts at receiver CCK 49 and at receiver line 28 for PAL or
-line 21 for NTSC. With OCS NTSC, hires/double-line output and centering
-disabled, the rectangle matches WinUAE 6.0.3's unfiltered Kickstart 1.3 image
-exactly. The matching region covers 720 x 480 samples starting at (16, 0) in
-the 752 x 484 native capture and needs no resizing. These coordinates describe
-the receiver model. Their relationship to the physical beam remains
-uncalibrated. Chip pipelines and
+line 21 for NTSC. These coordinates describe the receiver model. Their
+relationship to the physical beam remains uncalibrated. Chip pipelines and
 collision detection continue to advance outside the rectangle. Blanked parts
 inside it appear black. The right edge crosses the horizontal counter wrap.
 With visible output, the row finishes two CCKs after a short line and one
 CCK after a long line.
+
+The PAL image matched the corrected earlier emulator image cropped at (52, 4).
+Across three identical fields, the output from the `cross1.adf` test floppy
+matched a crop from an earlier emulator run with the disk DMA repair in place.
+For the NTSC check, WinUAE 6.0.3 ran Kickstart 1.3 in OCS mode. It produced
+high-resolution double-line output with centering disabled. All 345,600 RGB
+samples matched the 720 x 480 rectangle at (16, 0) in its unfiltered 752 x 484
+native capture. The comparison used no scaling, tolerance or masks and
+establishes agreement for this configuration.
+[Recorded video comparisons](../../../DIARY.md#18-video-from-visible-raster-storage-to-a-stable-image).
 
 A fixed high-resolution, interlaced spatial grid preserves mixed-resolution
 content, including changes within a line. A low-resolution pixel occupies two consecutive horizontal samples. A

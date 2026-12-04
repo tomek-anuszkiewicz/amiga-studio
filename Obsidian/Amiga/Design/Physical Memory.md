@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "physical_memory"
 status: "active"
 created: 2026-10-12
-updated: 2026-11-17
+updated: 2026-12-04
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[Configuration.md](Configuration.md)", "[Machine Loop.md](Machine%20Loop.md)", "[DMA.md](DMA.md)", "[RTC.md](RTC.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - "crates/physical_memory"
@@ -92,13 +92,14 @@ so the emulator can start headless.
 Physical memory keeps Chip RAM bytes and the access budget private. Agnus
 and its Copper, Blitter, bitplane, sprite, audio, and disk engines use the
 foundational `ChipRamAccess` word interface, which exposes word operations
-without access to raw storage or a way to reset the budget. CPU storage
-handlers use the same budget once the ordinary contention check grants access.
+without access to raw storage or a way to reset the budget. CPU Chip RAM
+handlers use the same budget once the contention flag permits access.
 The budget allows one completed byte or word transfer in a machine CCK,
 regardless of direction or producer. A second transfer in that CCK causes a
 fatal emulation error before storage is read or changed. Register delivery and
-refresh perform no RAM data transfer. Independent Fast RAM, ROM, and device
-accesses are outside the shared RAM transfer budget.
+refresh perform no RAM data transfer. CPU Slow RAM handlers check the same
+contention flag. Their storage transfers are outside the Chip RAM budget, as
+are Fast RAM, ROM, and device accesses.
 
 The machine supplies its current CCK before subsystem and CPU work.
 Physical memory compares that value with the CCK of the last actual access
@@ -149,7 +150,7 @@ A direct debug access to `$A0-$BF`, `$DC`, or `$DE-$DF` uses the physical
 bank's placeholder behavior. Use the [motherboard router's debug interface](MemoryBus.md)
 to inspect live peripheral registers.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
 - [Amiga Hardware Reference Manual: Appendix D](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md): Hardware address reservations and expansion ranges against which the implemented presets can be compared.
 - [`physical_memory.rs`](../../../crates/physical_memory/src/physical_memory.rs): Storage ownership, overlay and reset transitions, DMA access, and debug entry points.

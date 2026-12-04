@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "config"
 status: "active"
 created: 2026-09-05
-updated: 2026-11-26
+updated: 2026-12-04
 related: ["[General Architecture.md](General%20Architecture.md)", "[Physical Memory.md](Physical%20Memory.md)", "[MemoryBus.md](MemoryBus.md)", "[RTC.md](RTC.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/config"
@@ -14,7 +14,10 @@ tracked_paths:
 # Amiga 500 Configuration Specification (`A500Config`)
 
 > [!NOTE]
-> The core receives all ROM binaries, disk images and memory configurations from outside the core as raw byte slices (`&[u8]`). This keeps the core portable to WASM and independent of the host system. See [AGENTS.md](../../../AGENTS.md).
+> The host supplies ROM and disk images as byte slices (`&[u8]`) and passes an
+> `A500Config` when it creates the machine. The selected hardware preset defines
+> the memory layout. The core leaves filesystem access to the host, so the same
+> interface works on desktop and in WebAssembly. See [AGENTS.md](../../../AGENTS.md).
 > The [`crates/config`](../../../crates/config) crate implements configuration.
 > The components apply the configuration to [physical memory](Physical%20Memory.md), [motherboard routing](MemoryBus.md), the [RTC](RTC.md), the [Agnus](Agnus.md) and [Denise](Denise.md) models, and [machine setup](Machine%20Loop.md).
 
@@ -166,7 +169,7 @@ the observation of an already committed write. The loader rejects stored
 state with too many entries or a write with zero remaining delay. Restoration
 and cloning must avoid delivering committed observations again.
 
-## 6. Reference Documentation & Upstream Ground Truth
+## 6. References
 
 - The address boundaries for 512 KB Chip, 512 KB Slow and the 8 MB Auto-Config address space are documented in the [Amiga Hardware Reference Manual: Appendix D (System Memory Map)](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md).
 - Motherboard revision differences, video timing selection and expansion bus options are described in the [A500/A2000 Technical Reference Manual: Section 1 (Summary of Differences)](../Reference/A500%20A2000%20Technical%20Reference%20Manual/01%20-%20Section%201%20Summary%20of%20Differences.md).

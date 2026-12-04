@@ -263,7 +263,7 @@ It resumes from the saved CCK without a boot or an insertion pulse. A
 missing, unreadable or malformed required ADF leaves the current session
 intact. Data already transferred to guest memory remains in the saved state.
 
-## 5. Reference Documentation & Upstream Ground Truth
+## 5. References
 
 - [vAmiga Snapshot Component Implementation](../../../../ref_src/vAmiga/Core/Media/Snapshot.cpp): Snapshot serializer for Amiga hardware state, block headers, and uncompressed RAM payloads.
 - [CPU State Snapshot Implementation Source](../../../../crates/cpu/src/state.rs): Living Rust `CpuState` data structures implementing Serde serialization and deserialization.

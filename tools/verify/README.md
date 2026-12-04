@@ -25,19 +25,19 @@ for associating a report with a task execution.
 | `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites and two uncapped Mixed Scene engine FPS cases |
 | `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration and two foreground Game FPS cases |
 | `test fps [engine\|game]` | Release Mixed Scene FPS comparison for all four cases by default, or the selected pair |
-| `test rust [unit|integration|all|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
+| `test rust [unit\|integration\|all\|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
 | `test coverage crate NAME` | All ordinary tests of one package with detailed coverage; excludes test_runner |
 | `test coverage workspace` | All ordinary workspace tests with detailed coverage; excludes test_runner |
 | `test python` | Tool contracts affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
-| `test runner [standard|silicon]` | Standard harness by default (transaction checker regressions), or full SingleStep |
-| `test runner singlestep [case FILTER] [full|sample N]` | Run all vectors by default. A positive `N` in `sample N` overrides the inherited setting. |
+| `test runner [standard\|silicon]` | Standard harness by default (transaction checker regressions), or full SingleStep |
+| `test runner singlestep [case FILTER] [full\|sample N]` | Run all vectors by default. A positive `N` in `sample N` overrides the inherited setting. |
 | `check all` | All commit quality gates without crate coverage or ordinary tests |
 | `check architecture [case FILTER]` | Python repository architecture checks; no Rust compilation |
 | `check english [files PATH...]` | Full or selected-file English scan with a vocabulary report |
 | `check english removals PATH` | Read-only validation of the combined effect of the proposed removals |
-| `check code|hardware|formatting|clippy` | One quality gate |
+| `check code\|hardware\|formatting\|clippy` | One quality gate |
 | `check build [crate NAME]` | Cargo compilation check; workspace by default |
 | `check web` | Build the browser application through Trunk and nightly; Cargo lint warnings fail |
 | `check unused dependencies` | Check dependency declarations in all workspace packages |
@@ -446,18 +446,47 @@ each replaced case's run ID. The root anomaly reports are regenerated from the
 combined current snapshot. A `cases FILE` selector reads one case ID per line,
 so related instruction and addressing-mode workloads can be measured together
 before refresh. Reanalyzing an older full run cannot replace newer root files.
+
+### Promote the approved CPU benchmark baseline
+
 The approved baseline remains tracked in Git. The runner never updates it.
-After review and explicit approval under the reference-artifact procedure, the
-complete current JSON/CSV pair may become the next baseline. This includes a
-composite snapshot with documented per-case sources. Copy both files together,
-regenerate the baseline comparison and root anomaly reports, and review the
-resulting Git diff. Follow the normal commit verification and commit policy.
+The user reviews the current snapshot and its reports and explicitly approves
+the complete JSON/CSV pair before promotion. The pair may include documented
+filtered-run refreshes. Follow
+[Reference Artifact Integrity](../../.agents/references/protected-verification.md#reference-artifact-integrity).
+
+Before copying the pair, establish how to regenerate the root reports against
+the new baseline. If the current snapshot comes from a single qualifying full
+run and its measurements are still available, run
+`python tools/verify/verify.py runner analyze RUN_DIRECTORY` with that run
+after copying. Successful analysis regenerates the run-directory reports.
+It also rewrites the current pair and root reports when the run meets the
+default full-catalog conditions and its run ID is at least as recent as every
+source in the current snapshot.
+
+The CLI has no command to rebuild only the root reports for a saved composite
+snapshot. Analyzing its older base run writes that run's reports and skips
+root publication. `runner refresh` requires a strictly newer run for each
+replaced case, so replaying a refresh already recorded in the snapshot fails
+and an accepted refresh changes the current pair. For a saved composite, leave
+promotion pending until the user approves a way to regenerate and verify the
+reports for the exact approved pair or selects a different pair for review.
+
+The commands below copy the approved pair and show the baseline diff. Use them
+after review and approval and once a way to regenerate the reports is available.
 
 ```powershell
 Copy-Item -LiteralPath benchmarks/m68k_benchmark_current.json -Destination benchmarks/m68k_benchmark_baseline.json
 Copy-Item -LiteralPath benchmarks/m68k_benchmark_current.csv -Destination benchmarks/m68k_benchmark_baseline.csv
 git diff -- benchmarks/m68k_benchmark_baseline.json benchmarks/m68k_benchmark_baseline.csv
 ```
+
+After the copy, regenerate the root anomaly reports, including the baseline
+comparison. Check the baseline and current run IDs and the per-case timings
+in `m68k_benchmark_baseline_comparison.json` against the two JSON snapshots.
+For a composite, check that the Markdown report lists the refresh sources
+recorded in `case_sources`. Review the baseline and report diffs together,
+then follow the normal commit verification and commit policy.
 
 ## Completion verification
 
@@ -718,8 +747,10 @@ ran. A due English workflow uses `check english` for the full scan.
 
 ## 1. M68000 SingleStepTests (Generated Reference Verification)
 
-The tests compare the CPU core with **Tom Harte's `SingleStepTests-680x0`** suite
-([`ref_src/SingleStepTests-680x0/68000/v1/`](../../ref_src/SingleStepTests-680x0/68000/v1)).
+The tests compare the CPU core with **Tom Harte's `SingleStepTests-680x0`** suite.
+They read vectors from the local `ref_src/SingleStepTests-680x0/68000/v1/` directory.
+If the vectors are missing, follow the
+[instructions to provision the vectors](#provisioning-vectors).
 The suite contains 124 per-instruction test files and ~1,000,000 randomized vectors.
 A software implementation generated the vectors. They provide no direct physical
 68000 measurements. The [upstream methodology](https://github.com/SingleStepTests/680x0#methodology)
@@ -761,11 +792,20 @@ To evaluate an arbitrary sample size (e.g. 200 or 500 test cases per opcode):
 python tools/verify/verify.py test runner singlestep sample 500
 ```
 
-#### D. Automated Archive Decompression (`./tools/bootstrap/bootstrap.ps1 -Sources`)
-Running `./tools/bootstrap/bootstrap.ps1 -Sources` finds compressed
-archives (`*.json.gz`, `*.gz`, or `.zip`) under `ref_src/SingleStepTests-680x0/`.
-It uses native .NET decompression to produce native `.json` files in `68000/v1/`.
-Repeating the operation leaves the same result, and it has zero external dependencies.
+<a id="provisioning-vectors"></a>
+
+#### D. Provision the SingleStep vectors
+
+Run this command from the repository root to prepare the SingleStep vectors.
+
+```powershell
+./tools/bootstrap/bootstrap_sources.ps1 -SingleStep
+```
+
+The script downloads the SingleStep archive if fewer than 124 JSON files are
+present in `ref_src/SingleStepTests-680x0/68000/v1/`. It extracts ZIP and gzip
+archives and puts the JSON files in that directory. The summary reports `[OK]`
+with the file count when at least 124 JSON files are present.
 
 ---
 
@@ -796,10 +836,10 @@ for the observation boundary.
 
 ## 3. Automated Architecture Rules Compliance
 
-[`check/check_architecture.py`](check/check_architecture.py) runs 18 source and
-repository checks: file size limits $\le 800$ lines, forbidden unwrap/expect calls,
-custom macros, path privacy, inlining attributes, instruction layout, test
-organization, the 24 KiB root `AGENTS.md` limit, design-document links and approved
+[`check/check_architecture.py`](check/check_architecture.py) runs source and
+repository checks that cover file size limits $\le 800$ lines, forbidden
+unwrap/expect calls, custom macros, path privacy, inlining attributes,
+instruction layout, test organization, the 24 KiB root `AGENTS.md` limit, design-document links and approved
 dependencies between workspace crates. It uses the Python standard library
 and Cargo metadata, without compiling Rust. Commit and `check all` run
 the complete set; `case` selects control names by literal substring:

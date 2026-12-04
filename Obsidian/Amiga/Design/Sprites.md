@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "denise"
 status: "active"
 created: 2026-09-19
-updated: 2026-11-13
+updated: 2026-12-04
 related: ["[Denise.md](Denise.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)"]
 tracked_paths:
   - "crates/denise/src/sprites.rs"
@@ -26,12 +26,17 @@ This chapter is part of the [Denise specification](Denise.md).
 ## One sprite across the display
 
 Each sprite channel has a position and a stream of image data in Chip RAM.
-The first words fetched determine where the sprite starts and stops. For each
-active line, [Agnus DMA](DMA.md) fetches two image words during horizontal
-blanking, before the line becomes visible. [Denise](Denise.md) latches both
-words. When the beam reaches the sprite's horizontal position, Denise shifts
-out their bits as sixteen pixels. Each pixel selects one of three sprite
-colors or transparency.
+The first words fetched determine where the sprite starts and stops. On an
+active line, Agnus fetches two image words during horizontal blanking, before
+the line becomes visible, if the master and sprite DMA enables are set and
+Agnus grants both slots.
+Overlapping bitplane fetches take priority under the
+[sprite DMA slot rules](DMA.md#sprite-control-and-data-production).
+
+[Denise](Denise.md) latches each word it receives. If the sprite is armed,
+Denise shifts the latched bits out as sixteen pixels when the beam reaches
+the sprite's horizontal position. Each pixel selects one of three sprite colors
+or transparency.
 
 At the stopping line, the next pair of words can define another use of the same
 sprite channel later in the field. When objects overlap, the display priority

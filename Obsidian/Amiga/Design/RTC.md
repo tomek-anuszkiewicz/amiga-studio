@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "rtc"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[MemoryBus.md](MemoryBus.md)", "[Configuration.md](Configuration.md)", "[SaveState.md](Application/SaveState.md)", "[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/rtc"
@@ -26,10 +26,15 @@ lists the presets that include it.
 
 To compute the clock time, the emulator adds a signed battery-backed offset to
 the UTC seconds supplied by the host. The clock follows those samples regardless
-of emulated CCKs, playback speed or pauses. Before the first pass of each GUI
-update, the native or browser frontend supplies the current UTC. A headless
-caller supplies UTC explicitly. The core answers clock reads using the most
-recent sample and performs no wall-clock I/O.
+of emulated CCKs, playback speed or pauses.
+
+On the first pass of each update, the [native or browser frontend](Application/GUI.md)
+samples host UTC in whole seconds. It queues a clock command only if the sample
+plus the reported battery offset differs from the reported clock time and no
+clock command is queued or awaiting a reply. The frontend stops queuing clock
+commands when it records a machine worker failure or receives the machine
+owner's shutdown status. The core uses the most recently delivered UTC sample
+and leaves wall-clock I/O to the host. A headless caller supplies UTC explicitly.
 
 At startup, HOLD and STOP are clear. This lets the seconds register follow the
 supplied UTC before guest software initializes the controls. The [A500/A2000 technical reference](../Reference/A500%20A2000%20Technical%20Reference%20Manual/13%20-%20Section%207.1%20Clock%20calendar%20registers.md)

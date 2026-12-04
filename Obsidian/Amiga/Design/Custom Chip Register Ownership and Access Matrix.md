@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "memory_bus"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 ---
 
@@ -30,8 +30,12 @@ its owner and identifies functional effects outside the model.
   Appendix A warns that reading a write-only register can disturb it and
   writing to a read-only register can have unexpected results.
 - `ER` marks an early DMA read initiated by Agnus timing and distinguishes it
-  from an ordinary CPU register read. `COR` marks `CLXDAT`, whose documented
-  read also clears collision state. `STROBE` marks an address-triggered action.
+  from an ordinary CPU register read.
+- `COR` marks read-only registers with a documented clear-on-read effect. A
+  live read clears the accumulated collisions in `CLXDAT`. In `DSKBYTR`, a
+  live read clears only `DSKBYT` (bit 15), the flag that signals a disk byte
+  is ready.
+- `STROBE` marks an address-triggered action.
   The strobe itself stores no register bits. A CPU read or write of `COPJMP1`
   or `COPJMP2` can trigger a Copper jump. The manual describes `STREQU`,
   `STRVBL`, `STRHOR` and `STRLONG` as write-address strobes that Agnus uses
@@ -96,9 +100,12 @@ accepted still reach their recipients.
 
 The CPU performs live reads in CCK1 and writes in CCK2. The chips that own the
 registers take their steps before the CPU issues an access. The Copper issues
-requests after all custom-chip steps. Consequently, recipients of the same
-accepted access can apply it on different later steps. That difference alone
-leaves the existence of a second motherboard delay unverified.
+requests after all custom-chip steps. When the router accepts a data write,
+it puts the word into each recipient's queue without an additional motherboard
+delay. Each recipient applies the write after its configured delay, so the
+same write can take effect in different chips on different steps. Propagation
+time on the original A500 motherboard remains unmeasured by the evidence cited
+here.
 
 ### State owners and hardware meaning
 
@@ -139,8 +146,9 @@ status and Copper jump entries use different method names. `DSKBYTR` uses
 `BLTDDAT/DSKDATR` return the placeholder.
 
 Debug dispatch uses the corresponding `_debug` reader. For `DSKBYTR`, it
-uses `peek_dskbytr`. A debug COPJMP read returns `$FFFF` and leaves the strobe
-inactive. The live CLXDAT and DSKBYTR readers acknowledge the access themselves.
+uses `peek_dskbytr`, which preserves `DSKBYT`. A debug COPJMP read returns
+`$FFFF` and leaves the strobe inactive. The owning chips apply the effects of
+live `CLXDAT` and `DSKBYTR` reads.
 A live COPJMP read triggers the jump strobe immediately, without adding a
 write queue entry. Other addresses use the fallback. Silicon disturbances
 from opposite-direction accesses are outside the emulator model.
@@ -167,7 +175,7 @@ register accesses and their observable effects requires broader coverage.
 | `$014` | `POT1DAT` (Paula) | — | RO | Not established | Unknown | Pot counter pair 1 data (vertical, horizontal). Copper write prohibited. |
 | `$016` | `POTGOR` (Paula) | — | RO | Not established | Unknown | Pot port data read (formerly `POTINP`). Copper write prohibited. |
 | `$018` | `SERDATR` (Paula) | — | RO | Not established | Unknown | Serial port data and status read. Copper write prohibited. |
-| `$01A` | `DSKBYTR` (Paula) | — | RO | Not established | Unknown | Disk data byte and status read. Copper write prohibited. |
+| `$01A` | `DSKBYTR` (Paula) | — | COR | Not established | Unknown | Disk data byte and status read. A live read clears only `DSKBYT` (bit 15). Copper write prohibited. |
 | `$01C` | `INTENAR` (Paula) | — | RO | Not established | Unknown | Interrupt enable bits read. Copper write prohibited. |
 | `$01E` | `INTREQR` (Paula) | — | RO | Not established | Unknown | Interrupt request bits read. Copper write prohibited. |
 | `$020` | — | `DSKPTH` + (Agnus) | WO | Not established | Unknown | Disk pointer (high 3 bits). Copper write prohibited. |
@@ -428,10 +436,10 @@ register-delivery work for `REGISTER-ACCESS-CLOSE-20261111`. The emulator uses
 the configured numerical delays. The tests establish delivery to the owner.
 Effects in the engine and on silicon require separate evidence.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
-- The address order, names, access symbols, chip listings and brief functions in every row come from [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md).
-- The manual describes cautions for opposite-direction access, collision read-and-clear behavior, Copper jump strobes and Agnus refresh strobes. [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
+- The address order, names, access directions, chip listings and brief functions come from [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md).
+- The manual describes cautions for opposite-direction access, the clear-on-read effects of `CLXDAT` and `DSKBYTR`, Copper jump strobes and Agnus refresh strobes. [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
 - The shared contract covers selection, acknowledgment, queue order, byte lanes and when an access issues. [MemoryBus](MemoryBus.md)
 - The current private implementations apply writes and handle reads behind the documented interfaces. [Agnus register application](../../../crates/agnus/src/register_apply.rs), [Denise access](../../../crates/denise/src/registers.rs), [Paula access](../../../crates/paula/src/registers.rs)
 - The manual demonstrates how a CPU read of `COPJMP1` reloads the Copper program counter. [Hardware Reference Manual, Chapter 2](../Reference/Hardware%20Reference%20Manual/02%20-%20Chapter%202%20-%20Coprocessor%20Hardware.md)

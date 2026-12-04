@@ -298,7 +298,7 @@ boundaries and current model, including its lack of external BERR and
 level-seven interrupt support. Multiple internal CPU implementations can
 satisfy the instruction vectors.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
 - Register widths, status bits and the addressing model are defined in [Motorola User's Manual Section 2](../Reference/68000%20User's%20Manual/02%20-%20Section%202%20-%20Introduction%20%26%20Programmer's%20Model.md).
 - Physical read and write bus cycles and strobes are described in [Motorola User's Manual Section 5](../Reference/68000%20User's%20Manual/05%20-%20Section%205%20-%2016-Bit%20Bus%20Operations%20%28Read,%20Write,%20RMW%29.md).

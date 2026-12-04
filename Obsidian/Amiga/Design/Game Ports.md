@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "game_ports"
 status: "active"
 created: 2026-09-13
-updated: 2026-11-23
+updated: 2026-12-04
 related: ["[Mouse.md](Mouse.md)", "[Joystick.md](Joystick.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[CIA.md](CIA.md)", "[Machine Loop.md](Machine%20Loop.md)", "[General Architecture.md](General%20Architecture.md)"]
 tracked_paths:
   - "crates/game_ports"
@@ -43,7 +43,14 @@ A full host input release neutralizes both ports and the keyboard. A mouse
 release clears its buttons and pending movement. Both operations preserve
 device types and mouse quadrature position. The [GUI input rules](Application/GUI.md#input-and-output)
 define when the frontend releases each control and how it selects host sources.
-Serialized controller state holds no host handles for them.
+
+A full snapshot saves each port's device type, joystick directions and buttons,
+and mouse buttons, quadrature phases and queued movement. It also saves the
+stored POT counter values, current connector pin state and pending drive inputs.
+The saved state includes the effects of releases the frontend has applied.
+Host input handles and pending host events stay with the frontend. The
+[player restore rules](Application/SaveState.md#player-progress) explain how the
+frontend discards obsolete events and applies current controls after restoration.
 
 The frontend uses the current committed controls to select each port's device
 after exact core restoration and whenever it updates controls while stopped.
@@ -80,32 +87,30 @@ At the same input phase, the machine samples the pin 6 fire level directly
 into CIA-A PA6/PA7. Drive-status bits on that CIA port are captured
 independently. CIA direction and output levels travel back through
 `pins.fire_output_mask`/`pins.fire_output_high`, including when software
-sets a pin as an output. Additional buttons on pins 5/9 use Paula's POT
-input boundary. The model retains the endpoint for decoded POT counters. Its conversion
-algorithm remains unverified here. The machine samples raw return
-levels from the endpoint using its delivered drive state and passes them
-directly into `paula.pins.pot_input_high`. The existing decoded POT counters
-stay in `paula.pins.incoming` for next-CCK delivery and provide no evidence of
-analog conversion timing. The direct digital inputs add no wire delay.
-Committed CIA/Paula drive levels retain their existing connector delivery
-phase.
+sets a pin as an output. The machine captures the committed CIA and Paula
+drive levels at the end of one CCK and delivers them to the game ports at the
+start of the next, before sampling the digital inputs.
 
 Once POTGO commits, direction bits 9/11/13/15 determine which data
 positions 8/10/12/14 are enabled as outputs in `pins.pot_output_mask`.
 The same data positions supply the levels in `pins.pot_output_high`.
-Together, these values drive the attached endpoint. An enabled
-low output or a pressed button pulls a digital return low. Otherwise the
-released input pulls high. POTGOR reports only the four data positions. FIRE
-uses the same rule for resolving a low drive. Analog capacitor conversion
-remains deferred.
+For the digital POT inputs on pins 5/9, the game ports resolve each line from
+the delivered drive state and the current button state. An enabled low output
+or a pressed button pulls the line low. Otherwise the line reads high. FIRE
+uses the same rule. The machine sends the resolved POT levels directly to
+`paula.pins.pot_input_high` in the current input phase, with no added wire
+delay. POTGOR reports only the four data positions.
+
+The machine captures the stored decoded POT counter values in
+`paula.pins.incoming` at the end of each CCK. Paula applies them to POT0DAT
+and POT1DAT at the start of the next CCK. This transfer copies stored counts.
+Analog capacitor charging and conversion timing remain unmodeled.
 
 Disconnected direction and fire inputs are released high. Denise determines
 the decoded JOY value from what it receives. The motherboard does not write
-zero for a disconnected port. Serialization includes device selection,
-neutral and release events, and state for each port. External levels must
-hold through the input phase. Later changes appear at the next input phase.
-The interface models input at CCK boundaries. Sub-CCK pulses and analog
-capacitor charging remain unmodeled.
+zero for a disconnected port. External levels must hold through the input
+phase. Later changes appear at the next input phase. The interface models
+input at CCK boundaries. Sub-CCK pulses remain unmodeled.
 Proportional devices and four-player adapters remain 12.2 work. The
 [frontend](Application/GUI.md#input-and-output) now supplies physical mouse
 and gamepad events through named host configurations. Physical-controller

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "game_ports"
 status: "active"
 created: 2026-09-04
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[Game Ports.md](Game%20Ports.md)"]
 tracked_paths:
   - "crates/game_ports/src/mouse.rs"
@@ -22,12 +22,13 @@ position counters that wrap when they reach their limits. Software compares
 consecutive counter readings to calculate relative movement. The pulses
 report movement alone and carry no absolute screen coordinates.
 
-The mouse model keeps two quadrature phases and a separate signed amount of
-pending movement for each axis. The model accumulates host input without
-allocating memory. The pending movement on each axis saturates at the
-signed-delta limit. Each CCK, the model converts one step of pending movement
-on each moving axis into a Gray-code transition until it uses up the pending
-movement. [Denise](Denise.md) owns the wrapping counters.
+The mouse model tracks the signal phase and queues host movement separately
+for each axis without allocating memory. It adds each incoming movement
+delta to the pending total and clamps the result to the signed 32-bit range.
+During each Color Clock (CCK), the model consumes one step on each axis
+with pending movement. A step changes the level of exactly one of that
+axis's two connector signals, following a sequence called Gray code.
+[Denise](Denise.md) owns the wrapping counters.
 
 The button switches use separate port lines. The [game-port model](Game%20Ports.md)
 routes movement and button signals to the chips that sense them.

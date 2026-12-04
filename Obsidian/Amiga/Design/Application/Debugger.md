@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "debugger"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-02
+updated: 2026-12-04
 related: ["[General Architecture.md](../General%20Architecture.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[GUI.md](GUI.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)"]
 tracked_paths:
   - "crates/debugger"
@@ -47,10 +47,12 @@ in Studio or Resume in Game.
 
 Run, Step Frame and Step Line keep chip clocks, video and interrupts advancing during CPU
 STOP. While the CPU waits, the debugger records no instructions. It can stop at a
-breakpoint on the following instruction only after the CPU resumes. An
-explicit instruction step executes the next M68000 instruction even if a
-breakpoint is set at its address. A Color Clock step advances one Color Clock.
-The Microcode Inspector shows the resulting progress within the instruction.
+breakpoint on the following instruction only after the CPU resumes. Step Inst
+bypasses the breakpoint at the current instruction. It advances until an
+instruction completes, the CPU remains in STOP, the CPU halts, or a
+motherboard keyboard reset interrupts the step. A Color Clock step advances
+one Color Clock. The Microcode Inspector shows the resulting progress within
+the instruction.
 Explicit steps ignore guest input and produce no host sound.
 
 The host runtime applies the GUI's selected speed and paces execution against
@@ -82,9 +84,11 @@ regions, watchpoints and execution or history controls. Use the
 [micro-step specification](../CPU%20Micro-Step%20State%20Machine.md) and the
 [memory map](../Physical%20Memory.md#installed-storage-and-address-decoding)
 to interpret fields and addresses. The Microcode Inspector describes the
-emulator's transfer phases. Agnus schedules Chip RAM access. The
-[CPU's transfer through the router](../MemoryBus.md#a-cpu-access-through-the-router)
-waits for a free slot while the other chips continue.
+emulator's transfer phases. A denied CPU transfer stays pending while the
+other chips continue. For example, when Agnus reserves a Chip RAM slot for
+DMA, the CPU retries its Chip RAM access until a slot is available. See
+[CPU access through the router](../MemoryBus.md#a-cpu-access-through-the-router)
+for other routing and wait cases.
 
 The disassembly listing decodes words at the selected address as M68000
 instructions and highlights the current instruction. The developer can browse

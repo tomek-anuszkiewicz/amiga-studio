@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "memory_bus"
 status: "active"
 created: 2026-08-31
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[General Architecture.md](General%20Architecture.md)", "[Physical Memory.md](Physical%20Memory.md)", "[Machine Loop.md](Machine%20Loop.md)", "[DMA.md](DMA.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[CIA.md](CIA.md)", "[RTC.md](RTC.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - "crates/memory_bus"
@@ -142,10 +142,12 @@ has been accepted. An accepted write commits on falling E one CCK later,
 before the next synchronized transfer. This spacing keeps legal CPU traffic
 below the capacity of the sixteen-slot CIA buffers.
 
-Before a CIA write uses the synchronization state or stages an entry, it
-checks all selected queues. An attempt to insert beyond capacity is
-fatal and offers no WaitState retry. Direct setter injection must drain
-before CPU traffic resumes. [CIA](CIA.md#runtime-register-capture-and-bus-synchronization)
+While any selected CIA is still synchronizing, the router returns
+`WaitState` and the CPU retries the transfer. Once all selected CIAs are
+ready, the router checks that each queue can accept the write before it
+consumes synchronization or queues an entry. Queue overflow stops
+execution without a `WaitState` retry. Direct setter injection must
+drain before CPU traffic resumes. [CIA](CIA.md#runtime-register-capture-and-bus-synchronization)
 
 Only an accepted transfer can consume synchronization, acknowledge a
 read, or insert a write in a receiver. Acceptance consumes synchronization
@@ -357,7 +359,7 @@ without CPU wait states. The RTC debug word path currently calls
 the ordinary RTC read method, which is read-only. The debugger and test
 fixtures inject bytes through `PhysicalMemory::write_bytes_debug()`.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
 - [8520 I/O ports](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md#io-ports-pra-prb-ddra-ddrb), [vAmiga CIA-A](../../../ref_src/vAmiga/Core/Components/CIA/CIA.cpp), [Minimig Gary](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v), and [Amiga Replacement Project Gary](../../../ref_src/amiga_replacement_project/gary/Gary.v): Define port direction and pull-ups, and show the reference models' immediate OVL-based memory selection.
 - [Commodore A500 Service Manual, system block diagram](https://www.manualslib.com/manual/4225732/Commodore-Computers-A500.html?page=6), [bus control](https://www.manualslib.com/manual/4225732/Commodore-Computers-A500.html?page=9), [arbitration](https://www.manualslib.com/manual/4225732/Commodore-Computers-A500.html?page=10), and [Gary](https://www.manualslib.com/manual/4225732/Commodore-Computers-A500.html?page=17): Show the CPU/shared-bus latch, address decoding, bus isolation, and delayed CPU acknowledgment.

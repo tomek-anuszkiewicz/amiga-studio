@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "cia"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-23
+updated: 2026-12-04
 related: ["[Machine Loop.md](Machine%20Loop.md)", "[MemoryBus.md](MemoryBus.md)", "[Keyboard.md](Keyboard.md)", "[Floppy.md](Floppy.md)", "[Paula.md](Paula.md)"]
 tracked_paths:
   - "crates/cia"
@@ -75,13 +75,14 @@ uses the E-Clock gives no CCK delay by itself.
 Reading a timer address returns the running counter. Writing it updates a
 separate reload latch. A high-byte write can load the counter and starts it
 in one-shot mode. At TOD addresses, reads return the live or held time.
-Writes target time when `CRB7=0` or the alarm when `CRB7=1`. A write to the TOD
-clock stops it until a write to the low byte. Reading the high byte can hold a
-new snapshot only in time mode. A low-byte read releases the snapshot in
-either mode. Reading `ICR` returns and clears
-pending interrupt status. Writing `ICR` sets or clears selected mask bits
-according to bit 7. The `LOAD` bit in `CRA` and `CRB` acts as a write strobe and
-reads back as zero. When enabled, timer output can replace PB6 or PB7.
+In time mode (`CRB7=0`), a write to the high or middle byte stops the count.
+A low-byte write restarts a stopped count. In alarm mode (`CRB7=1`), writes
+update only the alarm value. Reading the high byte can hold a new snapshot
+only in time mode. A low-byte read releases the snapshot in either mode.
+Reading `ICR` returns and clears pending interrupt status. Writing `ICR` sets
+or clears selected mask bits according to bit 7. The `LOAD` bit in `CRA` and
+`CRB` acts as a write strobe and reads back as zero. When enabled, timer
+output can replace PB6 or PB7.
 
 ### CIA-A
 
@@ -251,10 +252,14 @@ and a held high level adds no count. The CIA retains the input level so a
 snapshot restore cannot produce an extra edge. [Agnus supplies provisional CCK
 markers](Agnus.md#motherboard-transport-boundary) for the source pulse widths.
 
-Pending ICR status drives the active-low CIA IRQ output. The machine captures
-that level in Paula's own incoming INT2 or INT6 state. Paula samples the stored
-level before its next step. The machine captures drive status and delivers it
-to CIA-A's input latches. It samples the independent FIRE levels directly and
+A pending source sets the master IRQ flag (`ICR` bit 7) when its mask bit is
+enabled. The flag pulls the CIA's IRQ output low. An accepted `ICR` read clears
+the flag and the pending source bits. The machine captures the IRQ level in
+Paula's incoming state at the end of the CCK. Paula samples it on INT2 for
+CIA-A or INT6 for CIA-B before its step in the next CCK.
+
+The machine captures drive status and delivers it to CIA-A's input latches.
+It samples the independent FIRE levels directly and
 delivers them to CIA-A in the current CCK input phase, after the retained
 inputs arrive. Both paths operate independently of PRA and DDRA. Sampling FIRE
 directly preserves captured drive status on PA5-PA2 and leaves CIA bus

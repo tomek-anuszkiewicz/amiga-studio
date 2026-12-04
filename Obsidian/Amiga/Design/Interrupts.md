@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "paula"
 status: "active"
 created: 2026-09-19
-updated: 2026-11-12
+updated: 2026-12-04
 related: ["[Paula.md](Paula.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula/src/interrupts.rs"
@@ -27,16 +27,17 @@ The controller's component tests live under `crates/paula/tests/`.
 Vertical blank, a completed Blitter or disk transfer, an audio channel event
 or a CIA interrupt can set a pending request. If the level delivered by the
 [machine loop](Machine%20Loop.md) exceeds the CPU's current mask, the CPU may enter
-the corresponding interrupt exception. The request stays pending until software
-acknowledges it.
+the corresponding interrupt exception. The request stays pending until guest
+software clears it through `INTREQ`.
 
 CIA-A IRQ, Agnus INT3 and CIA-B IRQ reach Paula as captured active-low
 INT2/INT3/INT6 input levels. Paula applies due CPU register writes before
 sampling the inputs. An asserted input sets its request latch, which stays set
-after the input releases. If the input is asserted when the CPU acknowledges
-the request, Paula can set the latch again when it samples the input. Silicon
-measurements of the race are unavailable here. The motherboard drives IPL
-in the same phase before the CPU runs, with no additional CCK delay. The
+after the input releases. In the emulator, if a guest write to `INTREQ` clears
+the request and Paula then samples the corresponding asserted input in the same
+CCK, Paula sets the latch again. Silicon measurements of the race are
+unavailable here. The motherboard drives IPL in the same phase before the CPU
+runs, with no additional CCK delay. The
 [machine loop specification](Machine%20Loop.md#connections-advanced-within-the-step) defines the phases, and the
 [Paula specification](Paula.md#register-propagation) defines the order of writes and input sampling.
 

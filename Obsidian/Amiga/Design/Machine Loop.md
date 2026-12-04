@@ -6,8 +6,8 @@ category: "Design"
 subsystem: "machine_loop"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-01
-related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[DMA.md](DMA.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[RTC.md](RTC.md)"]
+updated: 2026-12-04
+related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[DMA.md](DMA.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[RTC.md](RTC.md)", "[Debugger.md](Application/Debugger.md)"]
 tracked_paths:
   - "crates/machine_loop"
 ---
@@ -45,10 +45,22 @@ is [`MemoryBus`](MemoryBus.md).
 
 The return value says whether the CPU completed an instruction during the
 step. The non-CPU components continue to advance while the CPU is waiting
-or stopped, subject to the keyboard reset path above. All stepping APIs
-drive this same loop. `step_cycles`, `step_instruction`, `step_line`, and
-`step_frame` repeat `step_cck()` until they reach their respective CCK count,
-CPU instruction completion, Agnus line transition, or Agnus frame transition.
+or stopped, subject to the keyboard reset path above.
+
+The core stepping helpers all call `step_cck()`.
+
+- `step_cycles` advances the requested number of CCKs.
+- `step_instruction` returns after a CCK reports instruction completion or
+  leaves the CPU stopped or halted.
+- `step_line` returns when Agnus's vertical position differs from its value
+  at entry.
+- `step_frame` returns when that position reaches zero. If it starts at zero,
+  the helper first waits for a nonzero position.
+
+A committed guest write to `VPOSW` or `VHPOSW` can change the vertical position
+and satisfy the core line or frame condition. The [Developer Studio controls](Application/Debugger.md#controlling-execution)
+check natural Agnus raster-line rollover for Step Line and Denise's completed
+video field for Step Frame.
 
 ## Connections advanced within the step
 
@@ -297,7 +309,7 @@ the files.
 The [Denise](Denise.md) and [frame buffer](Frame%20Buffer.md) specifications
 explain how the emulator produces video buffers.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
 - [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs): Source of component ownership, CCK ordering, signal dispatch, resets, and stepping APIs described here.
 - [`state.rs`](../../../crates/machine_loop/src/state.rs): Defines the machine snapshot and captures and installs its component state.

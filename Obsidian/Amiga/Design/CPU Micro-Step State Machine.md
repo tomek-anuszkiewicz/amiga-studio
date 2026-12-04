@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-09-08
-updated: 2026-11-17
+updated: 2026-12-04
 related: ["[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[CPU SingleStepTests.md](Verification/CPU%20SingleStepTests.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/cpu/src/micro"
@@ -121,8 +121,8 @@ Both count toward the complete bus cycle.
 If the bus blocks a read, the CPU retries its first CCK. It retries the second
 CCK for a blocked write. The pending address, data, step and phase stay in
 place. A long transfer uses two ordered word cycles. If the second word waits,
-the CPU retries that cycle only. An odd word or long address redirects to
-Address Error before a rejected memory callback.
+the CPU retries that cycle only. If a word or long access uses an odd address,
+the CPU takes Address Error without issuing the faulting word transfer.
 
 This two-phase arrangement leaves one CCK per ordinary transfer without a CPU
 memory callback. Agnus schedules DMA and reports Chip RAM contention in CCK
@@ -165,7 +165,7 @@ compare future state, memory and timed bus transfers at matching CCK boundaries,
 including scripted wait states. The results concern continuation after restore.
 Absolute hardware timing requires separate verification.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
 - [Motorola User's Manual Section 5](../Reference/68000%20User's%20Manual/05%20-%20Section%205%20-%2016-Bit%20Bus%20Operations%20%28Read,%20Write,%20RMW%29.md) describes the physical bus cycles that give context for the callback model.
 - [Motorola User's Manual Section 8](../Reference/68000%20User's%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md) lists aggregate clocks and transfer counts.

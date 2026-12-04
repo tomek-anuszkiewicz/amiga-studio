@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "denise"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-23
+updated: 2026-12-04
 related: ["[Sprites.md](Sprites.md)", "[Frame Buffer.md](Frame%20Buffer.md)", "[Agnus.md](Agnus.md)", "[Game Ports.md](Game%20Ports.md)"]
 tracked_paths:
   - "crates/denise"
@@ -170,8 +170,13 @@ synchronization has begun. CPU synchronization writes use the same local
 operations as soon as the selection is accepted, with no queue entry.
 
 Entering equalization begins a field, and successive line strobes advance
-the local vertical position. Denise skips publication of the first partial field. Later complete fields
-alternate between interlaced buffer rows.
+the local vertical position. Denise skips the first partial field when
+counting completed fields. In progressive layout, the frame builder writes
+each visible line to both buffer rows, and one complete field forms a
+picture. In interlaced layout, successive fields use alternate buffer rows,
+and the host needs a compatible pair with opposite parities to publish a
+picture during playback. See [field assembly](Frame%20Buffer.md#field-assembly-and-snapshots)
+for the publication rules.
 The configured video standard selects the fixed presentation rectangle
 described in [Frame Buffer](Frame%20Buffer.md). STRLONG marks the current
 line as long without adding a line. Repeated identical strobes count as
@@ -203,9 +208,11 @@ show the binary phase derived from the pins. Forward and backward quadrature
 transitions advance the eight-bit count in the corresponding direction,
 wrapping at the limits. If both phases change at once and the direction is
 ambiguous, Denise updates the visible pin bits without counting a direction.
-JOYTEST writes `$FCFC` on both registers and preserves the four low bits from
-the inputs, following HRM Appendix A. Denise never copies a device-side
-position into a JOY register.
+When software writes `JOYTEST`, Denise copies the bits selected by `$FCFC`
+from the written word into both `JOY0DAT` and `JOY1DAT`. It preserves the two
+pin-derived phase bits in each axis byte, as shown in
+[Hardware Reference Manual Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#joytest).
+Denise never copies a device-side position into a JOY register.
 
 The low bits also retain the last phase Denise sampled. JOYTEST and snapshot
 restoration must preserve how those bits relate to subsequent connector

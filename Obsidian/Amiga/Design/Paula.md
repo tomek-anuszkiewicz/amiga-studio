@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "paula"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-02
+updated: 2026-12-04
 related: ["[Audio.md](Audio.md)", "[Interrupts.md](Interrupts.md)", "[Floppy.md](Floppy.md)", "[Game Ports.md](Game%20Ports.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula"
@@ -90,18 +90,19 @@ resumes from the saved state without replaying an edge.
 
 ## UART reconstruction contract
 
-HRM 8 Serial Interface and Appendix A define a transmit holding word and a
-separate shift register. When the shifter is empty, a nonzero SERDAT moves
-from the holding word to the shifter. Transmission sends the start bit
+[HRM Chapter 8, Serial Interface](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#serial-interface)
+and Appendix A define a transmit holding word and a separate shift register.
+When the shifter is empty, a nonzero SERDAT moves from the holding word to
+the shifter. Transmission sends the start bit
 first, then sends data least-significant-bit first through the highest
 set bit, which is the stop bit. Each bit lasts SERPER[14:0]+1 CCK. Zero
 produces no packet. TBE becomes true and requests its interrupt when the
 holding word moves. TSRE becomes true after the final bit time. A second
 word can wait in the holding register while the first shifts.
 
-UARTBRK forces the exposed TXD low. The connector remains without a receiver,
-and the CIA RTS/DTR lines are independent of this action. The transmitted
-word determines TX length. SERPER bit 15 selects eight or nine received data bits.
+UARTBRK forces the exposed TXD low and leaves CIA RTS/DTR unchanged. The
+transmitted word determines TX length. SERPER bit 15 selects eight or nine
+received data bits.
 
 Paula's RX input samples the start, data, and stop levels at bit centers.
 When a word completes, Paula stores its data and the sampled stop bit in
@@ -109,11 +110,21 @@ SERDATR and requests RBF. If another word completes while RBF is still
 pending, Paula replaces the data and sets overrun. Acknowledging INTREQ
 clears overrun. Reading the data leaves the state as it was.
 
-Production always supplies idle-high RXD. Component injection supplies
-deterministic inputs for verification without creating a connector or
-endpoint. Snapshots preserve the counter, shifter, and holding state so
-execution can continue. The implementation quantizes half-bit sampling to
-CCK boundaries. Analog timing remains uncalibrated.
+The motherboard leaves the serial connector disconnected and provides no
+serial pin state or transport. Paula shifts outgoing words without automatic
+RTS/DTR gating. It receives idle-high RXD, which SERDATR bit 11 reports.
+CIA-B receives inactive CTS/DSR/CD. Its PA6/PA7 still provide register and
+direction logic for RTS/DTR.
+
+The [UART component tests](../../../crates/paula/tests/test_serial.rs)
+check transmit framing and feed deterministic RXD levels to `SerialPort`
+to check receive framing. A full exchange with an attached device remains
+unverified. [Roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support)
+covers the attached device, connector routing, and full exchange tests.
+
+Snapshots preserve the counter, shifter, and holding state so execution
+can continue. The implementation quantizes half-bit sampling to CCK
+boundaries. Analog timing remains uncalibrated.
 
 ## Pin transport and deferred receiver work
 
@@ -138,28 +149,23 @@ or DSKDAT queue only after acceptance, with no further motherboard delay.
 The [DMA protocol](DMA.md#paula-request-framing-and-state-ownership) explains
 how Paula generates the request frame and how Agnus decodes it.
 
-The serial connector is unconnected. RXD stays idle high, as reported by
-SERDATR bit 11, and CIA-B receives inactive external CTS/DSR/CD. The
-motherboard implements no serial connector pin state or transport. CIA-B
-PA6/PA7 still provide RTS/DTR register and direction logic without an
-attached endpoint. Paula's shift engine runs independently of automatic
-RTS/DTR gating.
-
-`SerialPort` reconstructs SERDAT, SERDATR, and SERPER behavior, including
-holding and shift transitions, TBE/TSRE/RBF/overrun, and interrupts.
-Component tests establish framing. An exchange with a serial endpoint remains
-unverified by disconnected production operation. See HRM Chapter 8, Serial Interface.
-
-UART transmission advances with the connector disconnected and no receiver.
-Deterministic component inputs can verify receive logic separately. An attached
-device, connector transport and full communication verification remain in
-[roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support).
+The [UART contract](#uart-reconstruction-contract) describes the disconnected
+serial connector and deferred device work.
 
 `pins.disk_read_high` receives the drive's raw read line.
 `pins.disk_write_high` and `pins.disk_write_enable` drive the modeled
 Gary/buffered connector output. The raw track buffers belong to the drive
-and are separate from these pins. These pin checks attach no image and
-perform no media transfer.
+and are separate from these pins.
+
+The [connector transport test](../../../crates/machine_loop/tests/test_signal_transport.rs)
+(`disk_data_gate_and_controller_output_direction_reach_connector_inputs`)
+publishes a low drive READ level and directly sets Paula's write data low
+and write enable active. On PAL and NTSC it checks that Paula's read input
+and the connector's write data and active-low write enable inputs stay high
+after the first CCK and go low after the second. It then checks that the
+connector's write enable is high two CCK after the test disables writing.
+The fixture uses no disk image and transfers no media. The test also checks
+that drive 0 reports no inserted disk and Paula's FIFO is empty.
 
 Before sampling digital POT buttons, the model delivers committed POTGO
 data and direction back to the game connector at the existing phase.

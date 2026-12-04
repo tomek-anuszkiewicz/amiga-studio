@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-11-30
+updated: 2026-12-04
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -332,7 +332,7 @@ If any answer is **YES**, identify integration protection for that coordination.
 | **Copper** | List execution, beam `WAIT`, `MOVE` to `COLOR00`, DMACON enable/disable, Level 3 IRQ, `SKIP` condition, `CDANG` danger mode |
 | **Blitter** | 2D copy & fill in Chip RAM, `BLTSIZE` start, Level 3 `_BLITINT` assertion, CPU bus lockout, Blitter Nasty vs Fast RAM immunity |
 | **Denise** | 32-color batch mutation, sprite vertical window, `SPRxDATA` arming, DMA toggling, 1-plane bitplane fetch, display window clipping |
-| **Paula** | Audio DMA playback, period scaling, sample buffer generation, Level 4 `AUD0DSR`, multi-interrupt IPL 1-6 arbitration, INTENA masking |
+| **Paula** | Audio DMA playback (buffer restart qualifier [`AUD0DSR`](../DMA.md#paula-request-framing-and-state-ownership)), period scaling, sample buffer generation, [level 4 `AUD0` interrupt](../Interrupts.md#register-and-priority-contract) (`INTREQ` bit 7), multi-interrupt IPL 1-6 arbitration, INTENA masking |
 | **DMA Arbiter** | Bitwise SET/CLR in `DMACON`, master `DMAEN` global halt, 1-2 CCK electronic delays, open bus `$FFFF` |
 | **CIAs** | Keyboard serial shift to CIA-A `SDR`, Timer A/B underflow Level 2/6 IRQs, horizontal TOD (CIA-B), vertical TOD 50 Hz tick (CIA-A) |
 
@@ -357,7 +357,7 @@ Debugger history stores CPU states. Full-machine rewind remains pending.
 Repository architecture checks are a separate gate, implemented in
 [`tools/verify/check/check_architecture.py`](../../../../tools/verify/check/check_architecture.py).
 `verify.py check architecture [case FILTER]` runs source and repository inspection
-without compiling Rust. Commit verification always includes all 18 controls.
+without compiling Rust. Commit verification runs the complete set of architecture checks.
 The compiled opcode descriptor coverage check remains in
 [`crates/cpu/tests/test_visibility.rs`](../../../../crates/cpu/tests/test_visibility.rs)
 and runs with ordinary CPU tests.

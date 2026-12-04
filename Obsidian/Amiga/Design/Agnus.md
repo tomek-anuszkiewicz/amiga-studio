@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "agnus"
 status: "active"
 created: 2026-09-06
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[Copper.md](Copper.md)", "[Blitter.md](Blitter.md)", "[DMA.md](DMA.md)", "[Denise.md](Denise.md)"]
 tracked_paths:
   - "crates/agnus"
@@ -95,18 +95,18 @@ no additional software-visible operation.
 
 ## Motherboard transport boundary
 
-The coordinator exposes the serializable [`AgnusPins` state](../../../crates/agnus/src/pins.rs)
-as `agnus.pins`.
-It holds the captured DMAL input, timed RGA output, active-low INT3 completion
-output and horizontal and vertical timing outputs. The routed DMAL level
-waits in `pins.incoming_dmal_high` until Agnus samples its inputs at the next
-input phase. The coordinator retains the DMA engines, beam counters,
-registers and pending bus words.
+Agnus stores the captured DMAL input, timed RGA output, active-low INT3
+completion output and horizontal and vertical timing outputs in its
+serializable [`AgnusPins` state](../../../crates/agnus/src/pins.rs) (`agnus.pins`).
+Agnus also owns its DMA engines, beam counters, registers and pending bus words.
 
-Before Agnus steps, the [machine input phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words)
-drives `pins.dmal_input_high` from Paula's captured active-high output. Agnus decodes the request frame
-and retains each channel's request for scheduling. An eligible transfer
-proceeds when the scheduler grants it a slot.
+At the end of a color clock (CCK), the machine loop captures Paula's active-high
+DMAL output and stores the level in Agnus's `pins.incoming_dmal_high`. During the
+[next input phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words),
+the machine loop asks Agnus to sample the captured level. Agnus applies it to
+`pins.dmal_input_high` before stepping, decodes the request frame and retains
+each channel's request for scheduling. An eligible transfer proceeds when the
+scheduler grants it a slot.
 
 After a grant, `pending_dma_write` holds the audio, sprite or disk RGA/data
 word until MemoryBus accepts it for every recipient in the common issue
@@ -134,25 +134,30 @@ budget. HRM 2 gives the NTSC beam-counter line lengths as alternating
 227/228-clock lines and distinguishes them from the display's 227.5-clock
 period. [HRM 6, Blitter Operations and System DMA](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md#blitter-operations-and-system-dma)
 
-At refresh time, the motherboard capture phase receives STREQU/STRVBL/STRHOR
-and the optional STRLONG address through `pins.rga_strobe`. It delivers the
-complete address set to both Denise and Paula. [Paula derives VERTB](Paula.md#rga-synchronization-and-vertb)
+At refresh time, the machine loop captures each address Agnus drives on
+`pins.rga_strobe` and routes it to both Denise and Paula for their next input
+phase. [Paula derives VERTB](Paula.md#rga-synchronization-and-vertb)
 from the received addresses. Agnus has no separate vertical-blank interrupt event.
-The modeled first and second refresh slots use HPOS 1 and 3. The current
-classification follows the alternate reference Agnus model, with NTSC
-10 equalization/21 blank lines and PAL 8 or 9 equalization/26 blank lines.
+
+The modeled first and second refresh slots use HPOS 1 and 3. In the first slot,
+Agnus emits `STREQU` for the first 10 lines in NTSC. In PAL it emits `STREQU` for
+the first 8 lines with LOF clear or the first 9 with LOF set. It then emits
+`STRVBL` until the zero-based line counter reaches 21 in NTSC or 26 in PAL.
+These thresholds include the equalization lines. At the threshold and on
+later lines, Agnus emits `STRHOR`. The optional `STRLONG` uses the second slot.
+The line counts follow the [Amiga Replacement Project's alternate FPGA Agnus model](../../../ref_src/amiga_replacement_project/agnus/ice/Agnus.v).
 Exact original-chip calibration remains open. The transport uses no peer
 pointer or Denise return request. Transport checks by themselves cannot
 establish that the reconstructed engine algorithms are correct.
 
 The retained Blitter engine sends an active-low INT3 pulse through Agnus.
-The motherboard captures the pulse and delivers Paula INT3 before Paula's
+The machine loop captures the pulse and routes it to Paula before Paula's
 next step. The current HSYNC/VSYNC outputs go low for one CCK at the end of
 a line/frame, then send a rising boundary edge for CIA TOD. These edges mark
 the preceding engine events. Original video sync pulse widths, other timing,
 external synchronization and the complete waveform generator remain work
-for reconstruction and calibration. The coordinator uses the timing outputs
-for CIA TOD without calculating a TOD tick directly from the beam counters.
+for reconstruction and calibration. The machine loop takes the CIA TOD
+inputs directly from the timing outputs.
 
 ## Reference documentation and source
 

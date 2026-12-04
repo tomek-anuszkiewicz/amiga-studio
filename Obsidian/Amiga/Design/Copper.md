@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "agnus"
 status: "active"
 created: 2026-09-19
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Blitter.md](Blitter.md)"]
 tracked_paths:
   - "crates/agnus/src/copper.rs"
@@ -68,9 +68,16 @@ The WAIT comparator uses the masked eight-bit vertical and horizontal positions
 as an ordered pair, with vertical mask bit 7 always enabled. It waits for Blitter
 completion when BFD is clear. The masked comparison and line geometry alone prevent the `$FFFF/$FFFE`
 wait from completing, so the Copper needs no special terminal opcode. SKIP suppresses exactly the following two-word
-instruction. Agnus holds a MOVE at the existing common point for issuing
-register operations until the operation is accepted. Reset clears instruction state,
-enables and pending operations.
+instruction.
+
+For an allowed MOVE, Agnus holds the register address and data after the
+Copper fetches both instruction words. After Agnus, Denise and Paula finish
+their steps for the current color-clock cycle, the machine sends the write
+through the [motherboard register router](MemoryBus.md#custom-registers-and-specialized-chips).
+Agnus clears the pending write when `MemoryBus` accepts delivery to all
+required recipients. Each recipient applies a queued write after its own
+register delay. Address strobes take effect immediately at accepted selection.
+Reset clears instruction state, enables and pending operations.
 
 The functional reconstruction requires mid-line execution and bus exclusion.
 Exact comparator wake-up edges, instruction pipeline transients and silicon

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-03
+updated: 2026-12-04
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -306,7 +306,9 @@ image so the incoming view can display it while the machine is paused. A new
 image updates the active texture. The inactive texture only catches up when
 its view returns. Both views operate the same machine.
 
-Press F12 or use the configured developer-view shortcut to switch views.
+Press **F12** on the keyboard to switch views. To switch with a controller,
+use the button assigned to **Open developer view** under **Controller shortcuts**
+in Configurations.
 Developer Studio also offers **Game View**.
 The owner keeps the live machine, media and save resources across views.
 Each switch keeps the runtime generation and has its own acknowledgement.
@@ -769,9 +771,10 @@ frontend refreshes the [RTC's](../RTC.md) UTC seconds. The same rule applies dur
 paused inspection and when execution resumes. The frontend keeps one
 outstanding clock command at a time. Native uses the system UTC clock, and
 the browser uses `Date.now()`. Both round down to whole Unix seconds, including
-fractional timestamps before the epoch. The application stores the RTC
-battery offset under the independent `rtc_battery` storage key during normal
-load and save. Machine snapshots exclude the offset.
+fractional timestamps before the epoch. At startup, the frontend reads any
+saved RTC battery offset from host application storage under `rtc_battery`.
+During normal application persistence, it writes the current offset to the
+same key. Machine snapshots exclude the offset.
 
 ## Contextual help
 

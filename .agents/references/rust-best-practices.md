@@ -10,7 +10,8 @@ configuration for mechanical settings.
   separate from runtime handles. The machine directly owns peer subsystems. Keep
   circular handles, backchannels through interior mutability or shared threading,
   and thread spawning out of the core. Follow [physical topology](../../Obsidian/Amiga/Design/General%20Architecture.md#11-physical-bus-topology--inter-chip-isolation-invariant).
-- Emulate guest errors. Configurable unmapped reads return `$FF` / `$FFFF`.
+- Emulate guest errors. In the emulator's open-bus model, unmapped reads
+  return fixed values of `$FF` for a byte lane and `$FFFF` for a word.
   Word or long accesses at odd addresses raise Address Error, Vector 3. Runtime
   code uses no `unwrap`, `expect`, `panic!` or `unreachable!`, except the function-scoped
   `clippy::panic` permission on `config::fatal_emulation_error` for internal

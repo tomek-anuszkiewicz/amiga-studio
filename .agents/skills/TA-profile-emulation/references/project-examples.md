@@ -24,8 +24,10 @@ to consumers that scan them. Processing the results can cost more than the queue
 operation itself. The change preserved capacity, issue order, all entries due
 for delivery and the phases in which receivers process them. Low observed
 occupancy was insufficient evidence for reducing capacity or changing overflow
-behavior. Comparing the baseline and candidate model states showed that the
-change preserved the model. Hardware timing acceptance requires separate evidence.
+behavior. After normalizing only empty queue slots, the comparison found that
+all 28 complete machine-state checkpoints across PAL and NTSC matched the
+starting implementation. All 317 affected component and integration tests
+passed. Hardware timing acceptance requires separate evidence.
 
 ## Move Stable Decoding Out of the Pixel Loop
 
@@ -33,9 +35,12 @@ Commit `bbcbcdf9ad87e4105ffee26b33e5cea824a6be9d` changed the
 [sprite engine](../../../../crates/denise/src/sprites.rs). The engine cached
 horizontal starts, attachment and collision controls, skipped inactive pairs
 and used small tables to decode colors and collisions. Disarmed serializers
-could still finish emitting their output. Compared with the preceding idle-sprite guard,
-measured throughput increased about 3.6-4.9% across the recorded ROM and
-active scenes.
+could still finish emitting their output. Compared with the preceding
+idle-sprite guard, measured throughput increased about 3.6-4.9% across the
+recorded ROM and active scenes. Matched release runs measured 3,000 frames
+per version per scene after 300 warmup frames, with rendering enabled and
+GUI work excluded. The synthetic active scenes used eight DMA channels over
+200 lines, two bitplanes and a stopped CPU.
 
 Compare how often a value changes with how often the code decodes it. Update
 derived values when register writes take effect, including mid-line changes,

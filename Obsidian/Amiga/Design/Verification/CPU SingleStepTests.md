@@ -137,13 +137,23 @@ the loader rejects malformed records. Control changes, such as renaming a case
 or editing `final.ram`, show which fields the comparison intentionally ignores.
 The results cover only the selected JSON mutations and instruction paths.
 
-Ordinary [CPU wait-state tests](../../../../crates/cpu/tests/test_cck_bus.rs)
-complement the reference vectors. A
-PhysicalMemory-backed fixture refuses selected transfers so the test can
-check that the CPU retries before advancing the active step. Reads wait in CCK1
-and writes in CCK2. Each refusal adds two CPU clocks. These tests cover selected
-instructions and transfer patterns. MemoryBus integration tests exercise the
-production memory path separately.
+<a id="8-ordinary-cpu-wait-state-tests"></a>
+
+### Ordinary CPU Wait-State Tests
+
+The [CPU wait-state tests](../../../../crates/cpu/tests/test_cck_bus.rs) use a
+fixture backed by `PhysicalMemory`. The fixture refuses selected transfers so
+the tests can check that the CPU retries before advancing the active step.
+Reads wait in CCK1 and writes in CCK2. Each refusal adds two CPU clocks. The
+tests cover selected instructions and transfer patterns with controlled
+refusals. SingleStep provides reference-vector coverage, and MemoryBus
+integration tests exercise the production memory path separately.
+
+Run the ordinary CPU crate tests to execute the wait-state checks.
+
+```powershell
+python tools/verify/verify.py test rust crate cpu
+```
 
 ## 5. Failure diagnostics and saved reports
 
@@ -197,16 +207,6 @@ comparator detects selected failures. Ordinary CPU tests use controlled
 fixtures to check waiting and memory interactions. MemoryBus integration tests
 exercise the production memory path. A passing result establishes only what
 the tests in that run observed and asserted.
-
-## 8. Ordinary CPU Wait-State Tests
-
-The [wait-state checks described above](#4-checks-around-the-comparator) run
-with ordinary CPU crate tests. They complement SingleStep without replaying its
-vectors or enumerating production DMA schedules.
-
-```powershell
-python tools/verify/verify.py test rust crate cpu
-```
 
 ## Reference Documentation and Test Entrypoints
 

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "agnus"
 status: "draft"
 created: 2026-09-19
-updated: 2026-12-02
+updated: 2026-12-04
 related: ["[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)"]
 tracked_paths:
   - "crates/agnus/src/dma.rs"
@@ -22,7 +22,7 @@ The DMA scheduler in [Agnus](Agnus.md) decides which requester can use each
 available slot on the Chip RAM bus that Agnus shares with the CPU.
 
 For a DMA transfer, Agnus drives the memory address on the Chip RAM address
-bus and selects the destination register on its internal register address
+bus and selects a register on its internal register address
 (RGA) bus. The emulator carries DMA selection signals and register strobes
 over modeled electrical connections. The selected chip recognizes its signal
 and latches or supplies the word on the shared data bus.
@@ -64,13 +64,15 @@ the transfer without a request from Denise or a separate grant signal. Paula
 uses `DMAL` for its own requests.
 
 When arbitration gives a channel a memory cycle, Agnus selects the Chip RAM
-address and the destination on the shared custom-chip bus. On a read from RAM,
-Chip RAM supplies a word and the selected display or audio circuit latches it.
-For a disk write or other memory-bound operation, the word flows in the
-opposite direction under the same Agnus-controlled address and bus grant.
-After the transfer advances the channel's position in the stream, the
-responsible component signals completion or a need for more data. Refresh
-uses a memory slot without delivering a word to a peripheral.
+address and the register on the shared custom-chip bus. For display or audio
+DMA, Chip RAM supplies a word and the selected circuit latches it. For disk
+DMA, read and write refer to the disk. On a disk write, Agnus fetches a word
+from Chip RAM for Paula's `DSKDAT` and advances the disk pointer on the fetch.
+On a disk read, Paula supplies a word through `DSKDATR` for transfer to Chip
+RAM. Agnus advances the disk pointer after Chip RAM accepts the word.
+The responsible engine signals completion or a need for more data according
+to its own rules. Refresh uses a memory slot without delivering a word to a
+peripheral.
 
 ## Arbitration and complete-exchange requirements
 
@@ -239,7 +241,9 @@ The reconstructed protocol must follow the full sequence below.
 | Disk arming/count/direction, data FIFO, sync/serialization and DMAL request state | Paula; drive mechanics and magnetic track state belong to the drive. The drive exposes raw transitions and sense levels; it does not own Paula registers or DMA words. |
 | Bitplane/sprite pointers and fetch/control state | Agnus; Denise owns receiving latches and later pixel consumption. |
 | Copper PC/instruction and Blitter channel pointers/latches/counts | Contained Agnus engines, not motherboard peer chips. |
-| Captured wire frame and pending delivery phase | Machine Loop, serialized separately from recipient processing. |
+| Encoded disk and audio request frame and its horizontal phase | Paula. |
+| Incoming DMAL level and decoded requests | Agnus. |
+| DMAL routing schedule | Machine Loop routes Paula's output to Agnus's input at the end of one CCK. Agnus samples the input at the start of the next. |
 
 Paula generates four audio request/restart pairs from its channel state.
 Agnus decodes the captured DMAL level and supplies AUDxDAT in the channel's
@@ -273,7 +277,7 @@ connector. The [native disk verification plan](../../../ROADMAP.md#native-disk-v
 calls for booting original disk programs, observing the exchanges they initiate,
 and comparing their output with reference results.
 
-## Reference Documentation & Upstream Ground Truth
+## References
 
 - The [three-reference signal comparison](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md#three-reference-comparison-and-selected-transport) accounts for revisions and records physical DMAL encoding, source identities and missing internal reactions.
 - The [machine input and register-delivery phases](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words) explain how the machine carries signals and handles pending transfers across save and restore. This page describes the engine protocols.

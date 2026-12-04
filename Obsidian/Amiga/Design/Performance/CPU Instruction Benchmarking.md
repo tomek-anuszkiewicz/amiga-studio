@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-09-10
-updated: 2026-10-26
+updated: 2026-12-04
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU SingleStepTests.md](../Verification/CPU%20SingleStepTests.md)"]
 tracked_paths:
   - "crates/test_runner/Cargo.toml"
@@ -54,10 +54,12 @@ benchmark process. It samples the CPU core to which the runner is pinned or
 all logical cores if affinity is unavailable. It subtracts CPU time used by
 the benchmark process to estimate external load. If any series averages more
 than 20% external busy time or the monitor cannot obtain an observation, the
-attempt is marked as disturbed. The benchmark reruns that case once with the
-same settings. The report retains both attempts and flags persistent load on
-the selected timing. The monitor samples during execution without waiting for
-an idle threshold.
+attempt is marked as disturbed. The runner retries a disturbed first attempt
+once with the same settings if the attempt succeeded. The run manifest
+records each attempt and identifies the last one as selected. If the selected
+attempt is still marked as disturbed, check its per-series load samples for
+measured load above the threshold, unavailable observations, or both. The
+monitor samples during execution without waiting for an idle threshold.
 
 ## Reports and comparison
 
@@ -73,13 +75,14 @@ to regenerate those reports without timing the programs again. Analysis and
 comparison require a complete run.
 
 The machine-readable anomaly data records every series spread, regardless of
-size, as well as persistent host load and failed executions. A filtered run
-compares only cases measured in both inputs. For a previous-run comparison,
-the reference is the latest earlier completed full run available locally on
-the same host with the same settings. Comparable cases must also match in
-source, configuration, image, target count, and observed CPU clocks. The
-approved-baseline comparison reads the tracked JSON/CSV pair and reports
-missing, new, disturbed, and incompatible cases separately from timing changes.
+size. It also lists successful measurements marked as disturbed and failed
+executions. A filtered run compares only cases measured in both inputs. For a
+previous-run comparison, the reference is the latest earlier completed full
+run available locally on the same host with the same settings. Comparable cases
+must also match in source, configuration, image, target count, and observed
+CPU clocks. The approved-baseline comparison reads the tracked JSON/CSV pair
+and reports missing, new, disturbed, and incompatible cases separately from
+timing changes.
 
 Related-case analysis compares matching pairs of arithmetic, logical, and unary
 instruction cases. The pairs must also have equal target counts, CPU clocks,
@@ -117,10 +120,10 @@ the base full run separately. The refresh regenerates the CSV hash and anomaly
 reports from the combined snapshot.
 
 The runner treats the approved files as read-only. After reviewing the current
-snapshot and its reports, the user may approve the complete JSON/CSV pair as
-the next baseline, including documented filtered-run refreshes. Follow the
-[reference-artifact approval procedure](../../../../.agents/references/spec-compliance.md)
-to promote the baseline and retain the provenance of each case.
+snapshot and its reports, the user may explicitly approve the complete JSON/CSV
+pair as the next baseline under [Reference Artifact Integrity](../../../../.agents/references/protected-verification.md#reference-artifact-integrity).
+The pair may include documented filtered-run refreshes. After approval, follow
+the [baseline promotion procedure](../../../../tools/verify/README.md#promote-the-approved-cpu-benchmark-baseline).
 
 The separate coverage audit can use the [decoder inventory](../../../../crates/test_runner/benches/bench_instructions/inventory.rs).
 Timing runs use the assembly case catalog.

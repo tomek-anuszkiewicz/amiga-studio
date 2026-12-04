@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-02
+updated: 2026-12-04
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -31,12 +31,13 @@ changes to other chips.
 ## From a disk track to Chip RAM
 
 The drive supplies a serial stream of magnetic transitions from the selected
-track. In MFM encoding, each data bit has an accompanying clock bit chosen
-from the preceding data bit. That clock information makes the raw track
-stream larger than the sector data it represents. Paula's disk circuitry
-recovers the timed bitstream, groups it into words and can detect a selected
-synchronization pattern. A normal disk read transfers the
-**raw MFM-encoded words** into a Chip RAM buffer. The hardware leaves the
+track. For normally encoded MFM data, a clock bit precedes each data bit.
+The clock bit is one only when both the preceding and current data bits are
+zero. These clock bits make the raw track stream larger than the sector data
+it represents. Amiga sector sync words are inserted as raw patterns.
+Paula's disk circuitry recovers the timed bitstream, groups it into words
+and can detect a selected synchronization pattern. A normal disk read transfers
+the **raw MFM-encoded words** into a Chip RAM buffer. The hardware leaves the
 stream encoded. Once the transfer finishes, software on the CPU interprets
 the encoding, locates the AmigaDOS sectors and checks their contents. It may
 use the Blitter to help process the encoded data.
@@ -180,8 +181,10 @@ work before the controller resolves the shared pins. On a quiet CCK the drive
 step checks the first entry and reuses the connector levels. Writes still
 sample every CCK under an open gate. A full turn at speed takes
 one fifth of the configured PAL or NTSC color-clock frequency in CCK.
-The initial head position is at the start of sector zero. Each crossing of
-that position starts an INDEX pulse. The aperture covers 2,000 of the
+The head starts at cylinder zero. The spindle angle starts at the INDEX
+origin, where sector zero begins on an ordinary ADF track. Each spindle
+revolution opens the INDEX window when the angle returns to that origin,
+including on raw tracks without sectors. The aperture covers 2,000 of the
 100,000 cells, giving 4 ms low at full speed within the generic 1 to 8 ms
 interface range. INDEX and the recorded transitions follow the same
 angle during acceleration, coast and seeks. A raw track distributes its declared

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "paula"
 status: "active"
 created: 2026-09-19
-updated: 2026-11-16
+updated: 2026-12-04
 related: ["[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula/src/audio.rs"
@@ -81,9 +81,11 @@ outside this functional contract.
 
 ## BLEP output and host consumption
 
-The output renderer produces 44,100 signed 16-bit stereo sample pairs per second
-of emulated time. It records changes to the volume-scaled channel output at the
-CCK boundary, including attachment muting and committed manual data writes.
+The renderer uses band-limited step (BLEP) corrections to reduce aliasing from
+abrupt changes in output level. It outputs pulse-code modulation (PCM) at 44,100
+signed 16-bit stereo sample pairs per second of emulated time. It records
+changes to the volume-scaled channel output at the CCK boundary, including
+attachment muting and committed manual data writes.
 For each stereo side, it combines simultaneous changes before recording their
 time and amplitude. It keeps the full precision of each channel product until
 PCM conversion. Two full-volume channels use the signed 16-bit range. Overshoot
