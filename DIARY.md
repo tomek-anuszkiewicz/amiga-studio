@@ -39,7 +39,7 @@ This diary records how the Rust Amiga 500 emulator took shape, how the developer
 The developer spent the final week of August 2026 gathering hardware references and modeling the Amiga 500's analog audio circuit. This work preceded the first generated Rust code.
 
 - **Analog Low-Pass Audio Simulation (LTspice).** The developer took the exact resistor (ohms) and capacitor (farads) values from original Commodore schematics (`c448cd14`) and used them to model Paula's analog audio reconstruction circuit in LTspice (`0b2777fa`). The model covered the fixed 2-pole Sallen-Key low-pass filter and the switchable "LED filter" that CIA-A port A bit 1 controls.
-- **Band-Limited Step (BLEP) Table Generation:** In a dedicated C# prototype (`9057f4a8`, `7783f1e2`), the human derived and verified the continuous-time impulse response and step response tables needed for alias-free audio interpolation, parameterizing them directly against physical component physics rather than arbitrary digital filters.
+- **Band-Limited Step (BLEP) Table Generation:** In a dedicated C# prototype (`9057f4a8`, `7783f1e2`), the developer used the physical component values to derive and verify continuous-time impulse and step response tables for alias-free audio interpolation.
 - **Reference Emulator Ingestion.** To ground design choices in existing implementations, the project imported five open-source reference emulators into `ref_src/` for cross-validation. These were MAME, Moira, Musashi, vAmiga and WinUAE.
 - **Decoded Single-Step Vectors.** The project imported and organized over one million software-generated SingleStep cases before implementing the CPU (`a31518dc`). These cases supplied reference state and bus sequences. Later work clarified that agreement with these vectors did not constitute a physical hardware capture.
 
@@ -49,7 +49,7 @@ Between September 1 and September 4, the project prepared reference documentatio
 - The work converted hundreds of pages from the **Amiga Hardware Reference Manual (HRM)**, **Motorola 68000 Programmer's Reference Manual (PRM)**, **Amiga Guru Book** and **A500/A2000 Technical Reference Manual** into Markdown organized by the meaning of the source material.
 - Vector SVGs and timing schematics were extracted from original PDFs, register layouts and bitmasks were normalized into tables, and Appendix B clock transition diagrams were recropped and cleaned.
 - The project deployed a local **Qdrant vector database** (`tools/rag/`) with a custom FastMCP server (`amiga_rag`), along with a **Graphify** knowledge graph built from abstract syntax trees (ASTs) (`graphify-out/`).
-- **The Core Strategy:** An AI agent prompted in a vacuum will hallucinate register addresses, flag behaviors, and bus cycle timings. By arming the agent with instant, offline vector retrieval over the official hardware manuals, the human made source evidence available for checking generated behavior. Retrieval alone did not establish that every instruction or bus cycle matched hardware.
+- The agent could produce incorrect register addresses, flags or bus timings without a source to check. Offline search let it consult the official hardware manuals and check generated behavior against them. Establishing agreement for every instruction or bus cycle still required verification.
 
 ### Language & Framework Deliberations: Why Rust & egui
 Once the reference material was available, the developer and agent evaluated the systems programming language and UI framework.
@@ -82,33 +82,31 @@ Two questions guided the early architecture discussions.
 In many historical emulators, all custom chips hold references to one central "God Bus" or pass circular handles (`Rc<RefCell<...>>`) so they can change shared state directly. The agent initially pointed out the convenience of shared references. The developer rejected circular pointers because of synchronization deadlocks, runtime borrow panics and poorer CPU cache locality. The design required **unidirectional, flat, and linear** coordination, with zero circular references between subsystems.
 
 ### Top-Down Orchestration via the Main Loop (`A500::step_cck`)
-To achieve mechanical sympathy with Rust's ownership model and the host CPU's instruction pipeline:
-- **No chip autonomously queries or mutates another chip.**
+The developer chose direct ownership to fit Rust's ownership model and keep coordination predictable for the host CPU. Each chip operates without reading or changing another chip directly.
+
 - The top-level machine struct (`A500`) directly owns all subsystems: `Cpu` (`M68000`), `MemoryBus`, `CycleCounter`, `Agnus`, `Denise`, `Paula`, `CiaA`, and `CiaB`.
-- On each Color Clock phase, the **main loop** orchestrates execution top-down:
+- On each Color Clock phase, the **main loop** steps the machine in this order.
   1. The **Agnus DMA Scheduler** evaluates the active horizontal scanline slot (refresh, audio, disk, sprite, bitplane, or CPU).
   2. The bus access arbitration decision and wait states (`BusResult::WaitState`) are passed down to the CPU and custom chips.
   3. The main loop steps each chip for that CCK phase, and chips advance their internal sub-components accordingly.
-  4. Interrupt lines (IPL 1–6) and DMA bus locks flow strictly through the top-level orchestration loop and `MemoryBus`.
+  4. Interrupt lines (IPL 1–6) and DMA bus locks pass only through the main loop and `MemoryBus`.
 
 ### Host Performance: Locality, Allocation and Measurement
 
-The early design preferred straightforward, predictable execution and preallocated
-storage over opaque arithmetic tricks. Direct opcode dispatch and allocation-free
-hot paths were chosen to keep host overhead visible and avoid allocator work during
-emulation. Those choices are design intentions, not throughput measurements or a
-guarantee of branch prediction, cache behavior or deterministic host latency.
-The [optimization examples](.agents/skills/TA-profile-emulation/references/project-examples.md)
-record later measurements and cases where active-work costs changed the conclusion.
+The early design used straightforward execution, direct opcode dispatch and
+preallocated storage to avoid allocation during emulation and make host overhead
+visible. Throughput, branch prediction, cache behavior and host latency still
+needed measurement. The [optimization examples](.agents/skills/TA-profile-emulation/references/project-examples.md)
+record later measurements and show how conclusions changed when the workload exercised active hardware.
 
 ---
 
 ## 3. Modular Workspace Architecture & Two-Tier Hardware Decomposition
 
-From the inception of the codebase on September 6 (`8ed5eaca`), a clean workspace separation was instituted:
+The Rust workspace separated major chips and their subcomponents from September 6 (`8ed5eaca`).
 
 - **Dedicated Crates for Major Chips (Tier 1).** Each primary physical custom chip and subsystem had a dedicated workspace crate (`crates/agnus`, `crates/denise`, `crates/paula`, `crates/cia`, `crates/m68000`, `crates/memory_bus`).
-- **Decoupled Crates & Modules for Sub-Units (Tier 2):** Rather than allowing chip structs to become monolithic God objects, major sub-components are decomposed into independent, specialized crates and modules:
+- **Decoupled Crates & Modules for Sub-Units (Tier 2):** The workspace used separate crates and modules for major chip functions so each chip struct had a manageable scope.
   - **Agnus:** Independent state machines for the Copper coprocessor (`MOVE`, `WAIT`, `SKIP`, `CDANG`) and 4-channel DMA Blitter (256 minterms ALU, barrel shifters, Bresenham line drawer).
   - **Paula:** 4 DMA audio channels, floppy disk MFM track controller, serial UART, and interrupt multiplexer.
   - **Denise:** Video pixel serializers, bitplane fetch engines (1–6 planes), 8 hardware sprite generators, and palette registers (RGB444).
@@ -132,7 +130,7 @@ The memory bus (`crates/memory_bus`) moved from repeated range checks to direct 
 
 On September 12, the project separated the disassembler, physical memory, bus and machine coordinator. On September 18, bank handlers took direct responsibility for `BusResult`, Agnus retained DMA address mastership, and Denise/Paula consumed delivered words rather than fetching Chip RAM themselves. Floppy control moved out of MemoryBus into motherboard routing through CIA and Paula. Serializable chip state stayed separate from runtime handles. The Cartesian contention test checked the model's wait-state relation at the time. Chapter 5 records its replacement.
 
-The early integration work on September 14-15 covered Copper fetch and comparator behavior, CDANG and the PAL `$E0` slot restriction. It also covered Blitter minterms, shifts, modulo, unconnected latches and fill, along with Denise window and serializer behavior. The earlier diary described these as silicon calibration and passing vAmigaTS suites. Those historical claims do not establish measured timing or native external-suite execution. The capture infrastructure was later retired, and book-derived reconstruction remained necessary; Chapter 14 records that harness transition.
+The early integration work on September 14-15 covered Copper fetch and comparator behavior, CDANG and the PAL `$E0` slot restriction. It also covered Blitter minterms, shifts, modulo, unconnected latches and fill, and Denise window and serializer behavior. The earlier diary called the work silicon calibration and reported passing vAmigaTS suites. Measured timing and native external-suite execution remained unverified. The project later retired the capture infrastructure, a change recorded in Chapter 14. Book-derived reconstruction remained necessary.
 
 On September 29, `62c9f4c` closed the architecture review then numbered Step 1.4. It mapped CCK progression, bus arbitration and coordination between chips. The quick preflight and twenty architecture checks passed at that time. Functional completion of the chipset required separate work.
 
@@ -147,7 +145,7 @@ The CPU crate was renamed from `m68000` to `cpu` on September 19 (`9ec915c`). Ea
 The audio work used circuit-derived response curves to model the analog output of the Amiga's Paula chip.
 
 - **WinUAE Parameterization & Circuit Derivation:** The Band-Limited Step (BLEP) synthesis engine was modeled and parameterized based on verified reference implementations in WinUAE.
-- **Pure Mathematical Standalone Module:** Rather than hardcoding magic sound samples, the BLEP synthesis is implemented as an independent, decoupled module containing all the underlying physics and signal-processing mathematics (`crates/paula/src/blep_tables.rs`).
+- **Circuit-derived BLEP tables.** A standalone module (`crates/paula/src/blep_tables.rs`) derives the tables from the circuit and signal-processing equations.
 - **Analog RC Component Values.** The calculations use the exact resistance (resistors in ohms) and capacitance (capacitors in farads) of the Amiga motherboard's analog low-pass filter network to produce step response and frequency roll-off tables. They account for dynamic CIA-A LED filter switching.
 - The resulting curves model the selected circuit assumptions; they do not by themselves establish physical output accuracy or eliminate every aliasing source.
 
@@ -186,7 +184,7 @@ host music playback were available.
 Six stages between September 6 and September 10, 2026 established the early CPU core baseline (`crates/m68000` at the time). The October revisions and the limits of their checks follow the early stages below.
 
 ### The Foundational Methodology: Minimal Representative Set & Early SingleStepTests
-From day one, the development strategy was deliberately disciplined: rather than attempting to blindly generate all 65,536 opcodes at once, the human instructed the agent to identify a **minimal representative subset of instructions** spanning every major instruction class (data movement, integer arithmetic, logic, shifts/rotations, control flow, and bit operations) and addressing mode.
+The developer asked the agent to begin with a **minimal representative subset of instructions** covering every major instruction class (data movement, integer arithmetic, logic, shifts/rotations, control flow and bit operations) and addressing mode. The rest of the 65,536-opcode space would follow the early prototypes.
 During Stages 1 and 2, the project used software-generated **SingleStepTests** cases to check prototypes, the division of execution into clock slices and alternative designs against the reference model. These were software comparisons. Physical silicon would have required separate observations.
 
 ### 1. Stage 1 — Naive Emulation & Human-Centric Typing Shortcuts (Macros & Const-Generics)
@@ -236,15 +234,15 @@ The next stage reduced work in the micro-step state machine and made the timing 
 
 - **Aggressive Micro-Step Compaction:** Eliminated redundant dispatch steps and zero-clock transitions across all opcode handlers.
 - **The Dual Staging Architecture (`addr1`, `addr2`).** For dual-memory instructions (`CMPM`, `ABCD`, `SBCD`, `ADDX`, `SUBX`), the CPU began holding each address in a dedicated staging register (`state.micro.addr1` for source, `state.micro.addr2` for destination). These registers replaced temporary scratch register handling, pointer swapping and bit shifting (`destination >>= 16`).
-- **Split Address Error Invariance:**
+- **Address calculation and alignment errors**
   - For byte operations (`CMPM.b`, `ABCD`, `SBCD`, `ADDX.b`, `SUBX.b`), the CPU calculates both `addr1` and `addr2` up front (`ea_calc_dual_pi_b` / `ea_calc_dual_pd_b`). Byte accesses never fault on alignment.
   - For word and long operations (`CMPM.w/l`, `ADDX.w/l`, `SUBX.w/l`), the CPU calculates the source address in Step 0 and the destination address during the **CCK2 idle phase of the source read**. If the source address is unaligned (odd), the CPU immediately triggers Vector 3 Address Error and leaves the destination register ($Ax$, USP/SSP) untouched. This behavior matches physical 68000 silicon.
-- **Fused CCK Operations:** Fused ALU calculations directly onto natural Color Clock phases (`MicroStep.alu_fn`).
+- **ALU timing.** The CPU ran ALU calculations in their corresponding Color Clock phases (`MicroStep.alu_fn`).
 
 ### 6. Stage 6 — Systematic Batch Implementation, Cartesian DMA Contention & Real Program Execution
 *Timeframe: September 9, 15:00 – September 10, 12:00 (commits `fd33fe20` through `13f1480c`, `38345d2d`, `4b9377cb`)*
 
-The final stage arrived once the microcode archetype baseline stabilized, focusing on completing the instruction set, stress-testing, and running real compiled binaries:
+Once the microcode execution patterns were stable, the project completed the instruction set, tested it under contention and ran compiled programs.
 
 - **Rapid Batch Migrations.** The project implemented the remaining instruction batches in a 3-hour sprint on the afternoon of September 9. The diary records a 100% SingleStepTests result for this work.
   - *Batch 1.2 (`fd33fe20`):* `AND`, `ANDI`, `OR`, `ORI`, `EOR`, `EORI`.
@@ -259,7 +257,7 @@ The final stage arrived once the microcode archetype baseline stabilized, focusi
   - *Batch 1.11 (`13f1480c`):* Privileged, `SR`/`CCR`, `USP`, `STOP`, `RESET`, `TAS`, `RTE`, `RTR`, `TRAPV`.
 - **Strict 1:1 Mnemonic-to-File Hierarchy (`38345d2d`).** To keep modules focused and individual files small, the developer required a dedicated file per M68000 instruction mnemonic at `crates/m68000/src/instructions/<mnemonic>.rs`, with zero subdirectories and zero umbrella files.
 - **Cartesian DMA Contention Test Suite (`test_dma_cartesian`).** This suite checked cycle invariance ($C = C_0 + 2 \times \text{wait\_states}$), Fast RAM immunity and state invariance across the full $2^k \times 2^M$ space of stall permutations.
-- **Synthetic Program Execution (`tests/bin/` in commit `4b9377cb`):** Authoring and injecting real compiled M68000 binary routines directly into emulated Chip RAM:
+- **Synthetic program execution (`tests/bin/` in commit `4b9377cb`).** The project compiled M68000 routines and loaded them directly into emulated Chip RAM.
   - `bubble_sort.bin`: Bubble sort on integer arrays.
   - `fibonacci.bin`: Recursive Fibonacci sequence calculation.
   - `sieve_primes.bin`: Sieve of Eratosthenes prime generation.
@@ -289,7 +287,7 @@ A decoder-derived CPU-BENCH-01 pilot on October 12-14 enumerated 45,821 legal pr
 
 October 24-26 work replaced generated candidates with handwritten, assembler-backed programs in `benchmarks/m68k`, including branch, counter and conditional-store paths (`7412408`). The reviewed full run completed 2,257 cases and 6,771 timed series without execution failures or persistent load disturbance. Per-series timing, load checks and bounded retries made the measured path reviewable. The user approved replacing the reference; tracked hashes and source-run identities matched that run, while raw host-specific reports became local. A later approved snapshot refreshed 86 cases (`98da1ad`) without repeating the complete measurement. Focused Python/Rust checks passed; the then-current commit profile failed Book Review contracts, and full SingleStep was not rerun for the later snapshot. One catalog commit explicitly waived tests and was not remeasured.
 
-The performance specification and benchmark README govern the current workflow. Compare measurements only when program source, configuration and timing protocol match. Retired traces, hashes and profiling tools document earlier work. The project retired those commands and uses the later protocol for current baselines.
+The performance specification and benchmark README govern the current workflow. Compare measurements only when program source, configuration and timing protocol match. The retired traces, hashes, tools and commands document earlier measurements.
 
 ---
 
@@ -311,16 +309,16 @@ layouts.
 Because egui accepts explicit input and context state, interaction tests could run
 in process without an OS window. This supported repeatable checks of focus,
 keyboard commands, edits and panel geometry without external UI automation. Such
-checks do not prove native event delivery, GPU output or browser behavior. Later
-worker ownership also introduced asynchronous image delivery: command completion
-alone did not establish that a new frame had reached the GUI.
+checks do not prove native event delivery, GPU output or browser behavior. The
+later move to a worker also changed how the GUI receives images. A command could
+finish before the GUI received the new frame.
 
 ### Debugger and Disassembler Boundaries
 
-CPU history uses bounded storage and restores CPU snapshots; it does not
-restore guest memory or the complete machine. The original time-travel description
-was broader than the implemented capability. Full rewind and replay remain separate
-roadmap work.
+CPU history uses bounded storage for snapshots and restores CPU state. Guest
+memory and the other machine state remain at their later values. The original
+time-travel proposal covered more than the implementation delivered. Full rewind
+and replay remain on the roadmap.
 
 The embedded mini-assembler permits guest-memory patches. Conditional breakpoints
 inspect execution and memory activity. Extracting disassembly into its own crate
@@ -342,16 +340,9 @@ The enforcement mechanisms changed with the project. Early Rust architecture tes
 
 The design notes retain hardware contracts, consequential decisions and known limits. Git and this diary retain the development history.
 
-This serves a larger, ambitious vision:
-- Once the complete, working Amiga 500 emulator is finished and verified against all reference suites,
-- We will wipe the implementation source code (`crates/`) and reference emulator sources (`ref_src/`), leaving strictly:
-  - The refined prompt and skill system (`.agents/`).
-  - The curated, de-duplicated design documentation (`Obsidian/Amiga/Design/`).
-  - The automated test suites (SingleStepTests, vAmigaTS).
-- **The Experiment:** Can an AI agent, armed with the lessons, rules, and architecture recorded during this project, autonomously re-synthesize the complete cycle-exact emulator from scratch?
-- That was the original ambition, not an instruction to delete the working repository. The currently scheduled experiment is an isolated, single-subsystem trial in [Roadmap Step 9](ROADMAP.md#step-9-documentation-to-code-regeneration-experiment).
+The original proposal asked whether an AI agent could rebuild the complete cycle-exact emulator from the project's records. The proposed experiment would start once the emulator was complete and passed all reference suites. It would remove the implementation (`crates/`) and the reference emulator sources (`ref_src/`) from the trial and provide only the prompts and skills (`.agents/`), the curated design notes (`Obsidian/Amiga/Design/`), and the SingleStepTests and vAmigaTS suites.
 
-This diary records how the project built those foundations.
+[Roadmap Step 9](ROADMAP.md#step-9-documentation-to-code-regeneration-experiment) schedules a trial for one subsystem in an isolated checkout.
 
 ---
 
@@ -361,7 +352,7 @@ On October 29, 2026, `ebc99c8` enabled Book Review to reconstruct a book from an
 
 ### Source Preparation and the Rejected Pipeline Assumptions
 
-The September 15-16 converter began as a fourteen-stage multimodal pipeline with Gemini OCR, normalized page boxes, table reconstruction and text descriptions for diagrams. The project recorded a trial on twenty selected pages. Full-book quality still required its own assessment. On October 5-6, the project changed how the converter sent model requests. It used subscription-authenticated Codex requests with explicit model and reasoning effort settings. Cache replay avoided new requests for identical inputs. Acceptance still required checking fidelity to the source.
+The September 15-16 converter began as a fourteen-stage multimodal pipeline with Gemini OCR, normalized page boxes, table reconstruction and text descriptions for diagrams. The project recorded a trial on twenty selected pages. Full-book quality still required its own assessment. On October 5-6, the project changed how the converter sent model requests. It used subscription-authenticated Codex requests with explicit model and reasoning effort settings. The converter reused cached responses for identical inputs. Editors still had to check the output against the source before accepting it.
 
 PDF-TEXT-1.1 (`5a9add8`, October 6) made the reopened native/OCR PDF the source for Stage 01. It replaced cached OCR JSON as the text-layer artifact. The change tied physical page IDs to text geometry and PNG transforms. PyMuPDF's q/Q wrappers were permitted only around unchanged source streams, with identical selected-page renders. The user closed the task using page-64 evidence corresponding to source-manual page 5: the source hash and all 160 page geometries were preserved, and Stage 01 extracted twenty blocks without inference. The OCR result came from one live request before cache reuse. Focused PDF/shared suites passed nineteen tests each, but the milestone profile failed 62 existing reference links and 22 unchanged Rust conditions. Native-copy, mixed, blank and real rotated/cropped categories remained unverified. This was user-directed scope closure, not a passing repository milestone.
 
@@ -373,7 +364,7 @@ October 7-10 work established source-backed page objects, graphic/prose separati
 
 PDF-ORDER-2.46 was closed by user request without certifying all reading-order observations. A subsequent deterministic row-grouping and left-to-right ordering stage was also removed at user request because geometric sorting could override intended source order. The retired stages and their tests are unavailable; their historical passes do not certify current ordering.
 
-Compact JSON omitted defaults. Cache identity depended on prompt bytes, serialization order, schema, model, effort and images in addition to field values. Replacement fields therefore retained contract order. Temporary aliases were limited to verified equivalent requests and then removed; changed page-54 geometry was retained as a legitimate miss. A historical audit found 138 Stage 02.42 hits with no misses, followed by 81 Stage 02.44 hits and that one legitimate miss. Source-hash variants kept source identity separate from response reuse. The October 28 relocation (`e35239e`) preserved 6,694 files, including 4,775 cache entries, without changing response identities or running a new conversion/import.
+Compact JSON omitted defaults. Cache identity depended on prompt bytes, serialization order, schema, model, effort and images in addition to field values. Replacement fields therefore retained contract order. Temporary aliases were limited to verified equivalent requests and then removed; changed page-54 geometry was retained as a legitimate miss. A historical audit found 138 cache hits and no misses in Stage 02.42. Stage 02.44 had 81 hits and the expected miss for the page-54 change. Source-hash variants kept source identity separate from response reuse. The October 28 relocation (`e35239e`) preserved 6,694 files, including 4,775 cache entries, without changing response identities or running a new conversion/import.
 
 November 10-11 changes `47580a8` and `d8c9e33` extended reuse to completed PDF preparation, per-page PNG/text bundles and graphic crops. Cache entries linked source bytes, effective settings and runtime identity to output hashes. An existing file alone was insufficient for reuse. Crop identity included the source PNG and bounding box. Stages 04, 05, 07 and 08 stored only changed pages, while readers selected the latest replacement over Stage 03. An explicit empty filtered page prevented excluded objects from returning. These changes reduced repeated preparation without certifying transcription quality.
 
@@ -399,7 +390,7 @@ The recorded Test Book replay completed PDF stages 01-08 with 545 cache hits and
 
 November 11-12 artifact commit `3d54d55` recorded the A500/A2000 accepted recipe and Hardware Reference Manual OCR provenance without tracking local PDFs or generated review bundles. The 2,000-element recipe matched Working and Accepted, and source/prepared hashes matched their identity records. An initial audit resolved 60,164 references but reported 112 literal-content or unsupported-math fields. Thirty edited fields raised the resolved-reference count to 60,546, with 107 such fields remaining. The user explicitly accepted known source-occurrence mismatches on pages 149, 150, 183 and 242 for this artifact; the general attribution requirement was unchanged. The commit profile and independent review passed with that exception. Valid addresses and matching hashes did not establish correct printed occurrences, transcription quality or clean reconstruction.
 
-The user directed removal of the roadmap pilot. The fresh Test Book lacked an Accepted bundle and had yet to demonstrate a clean reconstruction gate. The remaining repository deliverable was four accepted manual recipes with matching source identities. It is now tracked in [Roadmap 11.1](ROADMAP.md#step-11-four-manual-pdf-to-book-json-conversion). Full-book quality, downstream publication and RAG ingestion were not established by the tooling delivery. These unresolved limits remain attached to the narrative; they do not make every settled converter change an active rolling entry.
+The user directed removal of the roadmap pilot. The fresh Test Book still needed an Accepted bundle and evidence of a clean reconstruction. [Roadmap 11.1](ROADMAP.md#step-11-four-manual-pdf-to-book-json-conversion) tracks the remaining repository deliverable, four accepted manual recipes with matching source identities. Full-book quality, publication and RAG ingestion remained unverified after the tooling delivery. These limits apply to that historical delivery.
 
 ### November 13-16: Manual Artifacts, Math Provenance and a Shared Catalog
 
@@ -422,10 +413,10 @@ user manual contained 1,343 elements and 100 assets with a matching PDF identity
 Artifact matches did not certify whole-book transcription or reconstruction.
 
 The catalog server (`fb5a48b`, November 15-16) replaced per-book launch arguments
-with browser selection. Requests, render queues, PDF page and pane width belonged
-to the selected book so separate tabs could not redirect edits to another book.
-Catalog contracts and PowerShell checks passed; five books were discovered and the
-two opened books had no pending render/error. BOOTSTRAP-NATIVE-INTEGRATION-20261116
+with browser selection. Each book kept its own requests, render queue, PDF page
+and pane width so that edits in separate tabs reached the intended book. Catalog
+contracts and PowerShell checks passed. The server found five books. The two
+opened books had no pending renders or reported errors. BOOTSTRAP-NATIVE-INTEGRATION-20261116
 preserved this delivery alongside native disk execution. Earlier integration
 `0e6438e` passed seventeen commit groups and 224 Book Review tests; these were
 integration checks, without a fresh whole-book quality assessment.
@@ -441,7 +432,7 @@ remain separate from the recipe and importer results.
 
 ## 11. Register Access and Delivery to Owning Chips
 
-On November 11, 2026, `c83f046` closed Roadmap 2.1 within the scope the user explicitly approved for documentation and delivery (`REGISTER-ACCESS-CLOSE-20261111`). The work followed direct CIA dispatch (`CIA-DIRECT-DISPATCH-20261111`), direct custom dispatch (`CUSTOM-DIRECT-DISPATCH-20261111`) and separation of private register updates from engine execution. The resulting contract identifies every modeled register, how it can be accessed, where writes go, which queue applies and which component owns it. The eventual effects in each receiving engine required separate verification.
+On November 11, 2026, `c83f046` closed Roadmap 2.1 within the scope the user explicitly approved for documentation and delivery (`REGISTER-ACCESS-CLOSE-20261111`). The work followed direct CIA dispatch (`CIA-DIRECT-DISPATCH-20261111`), direct custom dispatch (`CUSTOM-DIRECT-DISPATCH-20261111`) and separation of private register updates from engine execution. For each modeled register, the resulting contract states who owns it, how the CPU can access it, and which component and queue receive its writes. The effects after each engine receives a write required separate verification.
 
 Named readers and queued setters replaced generic changes by motherboard address for thirty canonical CIA addresses and 180 custom write offsets. A shared write checks its recipients before proceeding. Agnus owns the queue for its Copper and Blitter children. Separating the register modules preserved all 221 existing method bodies and signatures. CPU access to a CIA still separates synchronization and acknowledgment from the falling edge of E. Capture occurs on that edge, and overlay routing follows in the same phase. Pending bus, TOD and output state survives continuation. Reset cancels pending work. The project removed polling at restore time because it consumed events before they were routed.
 
@@ -457,7 +448,7 @@ Historical delivery checks covered all 256 custom slots, all 180 writable offset
 
 On November 11, 2026, `e7d870e` closed Roadmap 2.2 (`MEM-GARY-01`). Original-code failures first reproduced missing CIA aliases, dual selection, opposite-parity writes, custom DE routing and physical bank classification. The repair changed the decoder and the production bus paths within the existing installed memory boundaries and CCK wait model.
 
-Banks A0-BF route through independent A12/A13 CIA selection using full canonical register identities. CIA-B supplies the high read lane and CIA-A the low lane; byte writes broadcast to selected chips regardless of parity, while word writes retain each chip's lane. DE and DF share custom live/debug/queued paths. Selected CIA receivers synchronize together, and CIA-A PA0 changes affect overlay only after commitment. Inactive read lanes retain FF and unmapped reads FFFF; Slow/Fast RAM, RTC precedence and physical DMA storage remain separate from device aliases.
+Banks A0-BF route through independent A12/A13 CIA selection using full canonical register identities. CIA-B supplies the high read lane and CIA-A the low lane; byte writes broadcast to selected chips regardless of parity, while word writes retain each chip's lane. DE and DF share custom live/debug/queued paths. Selected CIA receivers synchronize together, and CIA-A PA0 changes affect overlay only after commitment. Inactive read lanes retain FF, and unmapped reads return FFFF. Slow/Fast RAM, RTC precedence and physical DMA storage remain separate from device aliases.
 
 By explicit user decision, the redundant CIA bus capacity preflight was removed while sixteen mutation slots and direct-setter overflow rejection remained. Named CCK constants express the existing wait schedule, an optional countdown was simplified and an obsolete CIA debug-byte helper was replaced by the production word-debug API. The source review distinguished canonical HRM addresses, A500 Rev. 6A/7 wiring and differing reference-emulator equations. Extra mirrors and measured timing calibration were deferred. Full CIA CPU-cycle timing in this CCK model, including the hardware 10-19-clock range, remained unverified. The project left it for later signal and guest verification.
 
@@ -479,13 +470,13 @@ Device-engine reconstruction remained in 2.4 and functional guest verification i
 
 ## 14. SDLC, Agent Workflows and Development Harness
 
-Between September 12 and November 21, 2026, the software development life cycle (SDLC) became a project in its own right. Rules and skills, agent configuration, reference retrieval, isolated worktrees, test orchestration and protection for verification evidence evolved alongside the emulator. The project assigned clear ownership and review requirements to the implementation and its verification criteria. Chipset behavior milestones required separate closure. This chapter records the settled tooling decisions. The linked rules and tool documentation govern current procedures.
+Between September 12 and November 21, 2026, the software development life cycle (SDLC) became a project in its own right. Rules and skills, agent configuration, reference retrieval, isolated worktrees, test orchestration and protection for verification evidence evolved alongside the emulator. The project assigned owners and set review requirements for the implementation and its verification criteria. Decisions to close chipset milestones required their own evidence. The linked rules and tool documentation govern current procedures.
 
 ### From Implicit Guidance to Owned Rules and Skills
 
 September work split shared instructions into focused rules (`8ea3676`), introduced reproducible-defect investigation and the Platform Quirks Catalog (`3781b8f`), and added code, hardware and documentation audits. Compiler warnings became fatal, while rules that forced artificial encapsulation around hardware state were removed. These mechanisms made some invariants executable; passing their static checks never established all hardware behavior. Human-readable design and semantic review remained necessary.
 
-On October 5, `da87753` migrated agent roles and MCP registration to native Codex TOML. It removed hook wrappers, installation guidance and obsolete catalogs while retaining explicit verification commands. `66f642d` then clarified ownership. AGENTS.md routes shared obligations, rules state requirements and exceptions, skills own procedures, and scripts and tests own mechanical checks. Standalone HTML/PDF conversion programs replaced duplicated agent procedures. Scope control distinguished an inspection from permission to edit and a useful suggestion from an authorized feature. Closed execution plans became disposable after their durable closure record was committed, without deleting unrelated or unfinished work.
+On October 5, `da87753` migrated agent roles and MCP registration to native Codex TOML. It removed hook wrappers, installation guidance and obsolete catalogs while retaining explicit verification commands. `66f642d` then clarified ownership. AGENTS.md explains which shared obligations apply. Rules state requirements and exceptions, skills describe procedures, and scripts and tests run the mechanical checks. Standalone HTML/PDF conversion programs replaced duplicated agent procedures. Scope control distinguished an inspection from permission to edit and a useful suggestion from an authorized feature. After committing a permanent record of completed work, the project could remove its execution plan and preserve unrelated or unfinished work.
 
 On November 8, `99c8e39` consolidated scoped specification compliance and independent review for every authorized commit, including documentation and tooling. The intended source snapshot, verification evidence and review verdict had to agree. Accurate specifications stayed unchanged; compatible implementation detail could be enriched, while conflicting requirements and protected references required user decisions. Obsolete instruction/CPU/test-runner skills were retired rather than retained as alternative command paths. HTML attachment tests moved to their owning tool and verification routing. Approved frontmatter repairs restored metadata in 66 ignored reference chapters per checkout without changing chapter text; metadata presence did not establish source fidelity.
 
@@ -535,7 +526,7 @@ Roadmap 2.6 owns the remaining native-suite acceptance.
 
 The diary appender arrived in `12eb591` on September 12. Policy briefly limited entries to verified roadmap/milestone closures (`a1e3fc3`, September 25); `4a986fc` restored concise per-commit entries on October 5, with compaction at verified roadmap closures. The November 12 change `0969545` added completed-stage chapters and a stable, final unnumbered Rolling Changelog. Its commit profile and focused diary/roadmap/skill checks passed, with independent approval; it closed no implementation stage.
 
-The later editorial decision was to use that changelog as a buffer for work awaiting resolution or narrative integration. Durable decisions and evidence move into the owning chapter, including this SDLC history; routine mechanical changes, merges and compaction statistics remain in Git. Existing digests have no automatic right to permanent retention, and mentioning an open roadmap stage does not make a settled tooling change active. Granular investigation stays only while needed to continue unfinished work. Historical failures, user-directed scope closures and unresolved limits remain visible in the relevant narrative even after their original entries are removed.
+The project later used the changelog for work that still needed resolution or a place in a chapter. The chapters retain lasting decisions, evidence, historical failures, user-directed closures and unresolved limits. Routine changes, merges and compaction statistics remain in Git. Keep detailed investigation in the changelog only while someone needs it to continue unfinished work. A settled tooling change can move into a chapter even if it mentions an open roadmap stage.
 
 ### November 13-16: Selecting Work, Reusing Evidence and Simplifying Ownership
 
@@ -581,13 +572,13 @@ fixture, timing, locking and parallel-runner tasks.
 ### November 16-21: Parallel Verification and Test Value
 
 PARALLEL-TEST-EXECUTION-PILOT-20261116 used nextest 0.9.152 with sixteen slots, four
-GUI cases and explicit serialization for conflicting fixtures. With identical
-fixture repairs and 790 selected identities (788 active, two asset-dependent skips),
-warm coverage reset/test/export fell from 280.403 seconds under Cargo to 134.418
-under nextest; a second nextest run took 135.350. Coverage compared 207 files with
-identical function/line totals and two differing asynchronous spans. No threshold
-or exclusion changed. This measured ordinary coverage, not the entire verifier or
-other operating systems.
+GUI cases and separate execution for tests whose fixtures conflict. With the same
+fixture repairs and 790 selected cases (788 active, two asset-dependent skips),
+resetting coverage, running tests and exporting the report took 280.403 seconds
+with Cargo and 134.418 with nextest on warmed builds. A second nextest run took
+135.350 seconds. Coverage for 207 files had the same function and line totals and
+differed in two asynchronous spans. The comparison used the same thresholds and
+exclusions. Its scope was the ordinary coverage workflow on the tested system.
 
 TEST-RUNTIME-AND-VALUE-20261116 also retired thirteen presentation/pacing campaign
 cases by explicit user decision, retaining guest assets, manual measurement examples
@@ -651,8 +642,8 @@ AGENT-INSTRUCTIONS-SIMPLIFICATION-20261116), WORKFLOW-NEXT-STEP-GUIDANCE-2026111
 WORKFLOW-SKILL-MATRIX-20261117 separated operation selection from execution and
 result interpretation. Seven roles and eventually 45 atomic skills supplied
 structured handoffs, bounded rounds and an official recommendation matrix; direct
-user skill selection stayed available. A trial accepted a directly selected
-off-matrix skill and rejected it as an official suggestion. Integration `ba27373`
+user skill selection stayed available. A trial accepted a user-selected skill
+outside the matrix and rejected it as an official recommendation. Integration `ba27373`
 passed nineteen groups. Bounded trials did not prove runtime model selection,
 technical permission isolation, every skill or interruption/exhaustion behavior.
 
@@ -701,7 +692,7 @@ diagnostics; shared RAG retained its database/index and limited MCP reader scope
 Service recovery and a CLI event left capture from the initiating VS Code client
 unverified. A later planning task recorded such an event for its own execution,
 and WF-VERSION-CHECKS continuation obtained fresh active-client OTLP confirmation.
-The earlier task still lacked that proof.
+The initiating VS Code client for the earlier task remained unverified.
 
 A read-only artifact report introduced on November 13 exposed sizes/date groups
 and suggested scoped cleanup commands without deleting data. The November 21
@@ -729,15 +720,16 @@ To close the work, the project ran the commit and milestone profiles, compiled f
 ## 16. Native Kickstart and Disk Program Execution
 
 On November 15-16, 2026, NATIVE-DISK-BRING-UP-20261115 (`c7563f4`) supplied the missing autonomous
-ADF read stream. The baseline Kickstart reached disk DMA but never the original
-cross1 body within 30 emulated seconds. Focused reproductions also showed that
+ADF read stream. On the baseline, Kickstart reached disk DMA. The original cross1
+program body still had not run after 30 emulated seconds. Focused reproductions also showed that
 reset ejected mounted disks and that the sector helper lacked a leading preamble.
 The repair prepares complete circular tracks at insertion, masks checksum data
 positions and carries MFM clocks between longwords and sectors. An ideal 300 RPM
 spindle emits 500,000 raw cells per second through the existing captured connector;
-PAL/NTSC rational phase accumulation prevents rounding drift. Selection and side
-changes preserve angular phase. The sampled INDEX and data pulses represent CCK events. Analog pulse widths and
-spindle acceleration remained unmeasured.
+PAL/NTSC rational phase accumulation prevents rounding drift. Changing the
+selected drive or track side preserves angular phase. The model samples INDEX
+and data pulses as CCK events. Analog pulse widths and spindle acceleration
+remained unmeasured.
 
 The drive owns the media and mechanics. Paula separates raw words and frames
 DMAL. Agnus arbitrates for the bus and supplies the addresses, and the machine
@@ -766,13 +758,14 @@ Slow RAM, starting from zeroed RAM and the ROM reset vectors:
 Focused drive and machine tests verify raw words on both surfaces,
 track wrap, CPU contention, reset and serialized continuation.
 
-The separately supplied Workbench 1.3 OFS disk executed its bootblock and DOS
-startup. Its original scripts use StartupII, resident commands and LoadWB delay.
+The separately supplied Workbench 1.3 OFS disk ran its bootblock and started DOS.
+Its original scripts use StartupII, resident commands and LoadWB delay.
 The named Workbench task appeared within the separate 60-second budget, but the
-saved frame was visibly corrupted. Desktop visual acceptance and broader original
-vAmigaTS image comparison remain with native verification; this single-case boot
-neither closes that track nor establishes universal AmigaDOS support. The read
-workloads needed no media writes, host input or invented companion disk.
+saved frame was visibly corrupted. Native verification still needed a readable
+desktop and image comparisons for more original vAmigaTS cases. This boot
+established only the observed startup behavior for the supplied disk. General
+AmigaDOS support remained unverified. The read workloads needed no media writes,
+host input or invented companion disk.
 The closing commit records passing commit/milestone profiles, 1,002,737 SingleStep
 vectors with two existing ASL.b overrides, two native checks and four independent
 review approvals. Ordinary tests used one thread after parallel GUI attempts
@@ -802,8 +795,8 @@ integration passed the canonical profile and four reviews.
 
 The repairs established specific desktop paths. Broad AmigaOS and native-suite
 acceptance remained open. Roadmap 2.6 still tracks readable-desktop confirmation,
-original vAmigaTS disk execution and reference comparisons. Native Amiga software
-ran in the emulator. Execution on a physical Amiga remained unverified.
+original vAmigaTS disk execution and reference comparisons. The emulator ran
+native Amiga software. A corresponding run on a physical Amiga remained unverified.
 
 ---
 
@@ -854,18 +847,18 @@ and pacing unless stated otherwise.
 | Nov 15, framebuffer write/CCK | Mixed PAL -3.78%, NTSC -3.69% time | DENISE-RENDER-EXPERIMENTS-20261114 (`ccceed1`); interleaved samples, equal serialized state/images; idle PAL ranges overlap |
 | Nov 17, timestamp admission | 119.335 to 122.189 fields/s (+2.39%) | MEMORY-INVARIANT-SIMPLIFICATION-20261117; twelve interleaved samples/version, equal progress/frames; integrated frontend not remeasured |
 
-The sprite-DMA pass passed 275 focused tests; final Denise storage passed 68 focused
-tests and its commit profile with 733 ordinary tests. Final round two passed 730
-ordinary tests, nine harness tests, twelve commit groups and independent review;
-intermediate commit partitions were not independently checked.
+The sprite-DMA change passed 275 focused tests. The final Denise storage change
+passed 68 focused tests and a commit profile with 733 ordinary tests. The final
+second-round candidate passed 730 ordinary tests, nine harness tests and twelve
+commit groups, and received independent approval. The review covered the combined
+candidate.
 
 Signal suppression, an audio mixer cache and deferred-CCK RTC experiments showed
 regressions. Three disk, one UART and two audio variants
 failed later whole-machine comparison. Grouped serializers, table gathering,
 shared sprite checks and stream reconstruction were rejected too. Preserved source
 timestamps left an old binary in one final measurement set; those results were
-discarded and repeated after rebuilding. No rejected variant became an accepted
-speedup.
+discarded and repeated after rebuilding.
 
 EMULATION-OPTIMIZATION-ROUND-02-20261114 retained a functional RTC change despite
 its isolated NTSC cost: supplied host UTC plus a separately persisted battery
@@ -900,8 +893,9 @@ against the receiver origin. After the repair, checks passed for starts 2/3, bot
 resolutions and consecutive lines. Missing tails and blank middle rows were cleared
 while preserving opposite interlaced parity, reset geometry and snapshot continuation.
 
-Presentation became one 720-stride PAL 720 x 568 or NTSC 720 x 480 rectangle, with
-receiver CCK origin 49 and line origins 28/21. These are project choices, without
+The framebuffer used one rectangle per standard, 720 x 568 for PAL and 720 x 480
+for NTSC, with 720 samples per row in both cases. The receiver started at CCK 49
+with line origins 28/21. These are project choices, without
 analog raster calibration. The saved Workbench Clock remained 170 samples wide and
 its directory 428; 420 missing samples returned in the old scene. PAL matched the
 corrected prior image cropped at (52, 4), and cross1 matched across three identical
@@ -928,10 +922,11 @@ field stepping, speed controls and measured field FPS. Accelerated execution bat
 fields independently of 50/60 Hz presentation. CPU STOP continued video, timers and
 interrupts rather than freezing the machine; HALT and Pause stayed distinct. Six
 focused cases covered CIA wakeup/breakpoints; GUI coverage checked advancing video
-during STOP. Developer Run retained prepared inspectors instead of rebuilding
-disassembly, trace and history, refreshing on stops/edits/reset/load; Game inspection
-was disconnected. A matched sixty-field trial with the former live_stripes fixture fell from 36.772 to
-25.042 ms of Developer execution, with zero steady-run inspector/trace/history calls.
+during STOP. During Developer Run, the GUI reused the prepared disassembly, trace
+and history and refreshed them on stops, edits, reset and load. Game view did not use those
+inspectors. In a matched sixty-field trial with the former live_stripes fixture,
+Developer execution fell from 36.772 to 25.042 ms. The steady run made no inspector,
+trace or history calls.
 Texture conversion reserved space for visible pixels once and skipped stride
 padding. The gain was local to that conversion. Whole-application FPS still
 required a separate measurement.
@@ -961,8 +956,8 @@ remained separate from the fixture evidence.
 
 HOST-INPUT-DELIVERY-20261113 (`387d079`) published ordered native/browser events to
 bounded queues and admitted them at three receiver-aligned boundaries per field,
-without per-CCK host synchronization. Generations rejected obsolete events;
-reset/load/focus transitions released controls. Windows/Chrome probes and focused
+without per-CCK host synchronization. Generation numbers let the input path
+reject obsolete events. Reset, load and focus transitions released controls. Windows/Chrome probes and focused
 GUI/device tests supplied bounded evidence. Physical gamepad freshness, Linux/macOS
 execution and A500 key-combination fidelity were not established.
 
@@ -1022,10 +1017,11 @@ acceptance remains scheduled.
 
 ### Asynchronous Test Boundaries
 
-The command queue could become idle before the GUI received the image because the
-image traveled through a separate exchange. GUI-MONITOR-IMAGE-FAILURE-20261116 waited for the expected
-generation, stopped CCK and dimensions before running every original pixel, UV and
-geometry assertion. Eight controlled mode/view combinations failed before the
+The worker sent images separately from command replies, so an idle command queue
+did not show that the GUI had received the current image. Under
+GUI-MONITOR-IMAGE-FAILURE-20261116, the tests waited for the image with the expected
+generation, stopped CCK and dimensions, then checked the same pixels, UV coordinates
+and geometry as before. Eight controlled mode/view combinations failed before the
 change and passed afterward. The package passed 120 tests. Direct snapshot polling
 could also drain replies owned by AppHost, leaving a UTC request pending. The test
 fixture began waiting for the GUI to settle before observing the snapshot directly
@@ -1048,9 +1044,10 @@ exceptions, ordinary waits, capacities and delays stayed distinct.
 
 Debug/release admission and 6,350 sampled SingleStep vectors passed with state,
 clock and bus comparisons, along with actual native/WASM fatal delivery and eleven
-TAS benchmarks. The final matched comparison cost 3.13% mixed and 6.00% CPU/Fast-RAM
-throughput; native worker timing ranges overlapped. Coverage did not exercise
-poisoned-mailbox forwarding. This accepted diagnostic cost was recorded plainly.
+TAS benchmarks. In the final matched runs, throughput fell by 3.13% for the mixed
+workload and 6.00% for the CPU/Fast-RAM workload. Native worker timing ranges overlapped. The
+coverage run did not exercise forwarding the failure from a poisoned mailbox.
+The project accepted the measured cost of the diagnostics.
 
 MEMORY-INVARIANT-SIMPLIFICATION-20261117 (`fb6c76f`, closed by `72adaf0`) replaced
 countdowns/verbose descriptions with CCK timestamps. Normalizing writes by one CCK
@@ -1072,8 +1069,9 @@ the reported activity consistent with drive mechanics without callbacks or
 dependencies. The GUI kept the bounds fixed and continued to indicate a drive
 while it was selected and running. The physical motor-controlled LED remained a
 separate behavior.
-The results from six-sample A-B-B-A idle/read workloads stayed within variation
-(178.967 to 180.621 and 171.221 to 172.104 FPS). The measurements left any speedup unverified. Source suites, WASM and
+Six-sample A-B-B-A runs changed from 178.967 to 180.621 FPS for the idle workload
+and from 171.221 to 172.104 FPS for the read workload. Both changes were within
+run-to-run variation, leaving any speedup unverified. Source suites, WASM and
 visual checks passed, followed by combined `101f86c` acceptance. Guest media writes,
 motor dynamics and physical floppy fidelity remained future work; observation
 metadata did not implement them.
@@ -1112,9 +1110,9 @@ Ordinary commits do not require an entry. When the user explicitly requests an e
 
 ### [2026-11-20 00:20 CET] — Planning and delivery findings accepted without repair
 
-- PLAN-DESIGN-APPROVALS-INTEGRATION-20261119: the owner accepted all nine round-five
-  observations and selected local delivery (`d6426fc`, `3057547`). Fifteen groups
-  passed; four primary reports requested changes.
+- For PLAN-DESIGN-APPROVALS-INTEGRATION-20261119, the owner accepted all nine
+  round-five observations and selected local delivery (`d6426fc`, `3057547`).
+  Fifteen groups passed. Four primary reports requested changes.
 - Offline checks covered Python tests, delegated Book Review and the mixed benchmark.
   Other launch routes had no recorded offline execution. A shortened benchmark ended
   before guest progress; an enclosing snapshot check failed while files changed.

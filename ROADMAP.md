@@ -73,8 +73,8 @@ Complete the native execution path through Kickstart and the floppy drive. Then
 run the original vAmigaTS ADF programs and compare their results with the
 applicable references. Reuse existing component and machine tests. Add focused
 regression tests for specific failures found while bringing up that path.
-Light-pen/gun input (12.5), external genlock synchronization (12.6), and
-expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
+Light pen and light gun input (12.5), external genlock synchronization (12.6),
+and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 
 <a id="native-disk-verification"></a>
 
@@ -84,21 +84,21 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Objective:** Run the original native vAmigaTS ADF programs through the verified path from disk to firmware and operating system. Use those runs to validate drive control, floppy DMA, CPU coordination, and the operating system interactions the programs require.
   - **Actionable Scope:**
     - Check screen and window state and save a readable frame to confirm that Workbench 1.3 reached the desktop. Use both the state and the saved image for visual acceptance. Investigate display corruption even if DOS or Workbench tasks have started.
-    - Start selected disk-based vAmigaTS cases as originally intended and let them perform the original operation under test. Record the source and revision, applicable OCS configuration, ROM and image, observation point, and expected result. Compare what the emulator produces with the applicable reference captures or data.
-    - **Audio readiness:** Compare the digital sample sequences for the selected audio cases with independent expectations. Complete basic host playback from 6.1 before or during 2.6, in time to hear the audio when those cases run as well as check it automatically. Preserve the native/WASM frontend audio boundaries. The tests can run before the later presentation shaders are ready.
-    - **Host input readiness:** Complete the basic keyboard, mouse, and joystick/gamepad routing from 6.2 before or during 2.6, in time for the tests that require those inputs. Identify the controls each selected test requires. Verify that host key presses and releases, mouse motion and buttons, and joystick directions and fire reach the emulated devices through the frontend and produce guest-visible effects. Preserve native/WASM separation and core ownership. Ordinary input tests can run before the advanced controller features and the deferred peripherals in 12.2. See the [GUI specification](Obsidian/Amiga/Design/Application/GUI.md).
-    - **Retire the old CPU examples:** Remove `examples/m68k/` together with the generator in `crates/debugger/tests/test_sample_binaries.rs` and the collection-specific consumers in `crates/debugger/tests/test_instruction_trace.rs`. Review distinct algorithm/debugger coverage and retain useful focused checks without recreating all five demos. Update README launch examples, testing documentation and path-specific verification configuration; verify that tests no longer recreate the directory. Use a verified runnable program for replacement instructions; a new standalone-program catalog is not a prerequisite.
+    - Start each selected disk-based vAmigaTS case as intended and let it perform the operation it was written to test. Record the source and revision, applicable OCS configuration, ROM and image, observation point, and expected result. Compare what the emulator produces with the applicable reference captures or data.
+    - **Hear and verify audio during the disk tests:** Compare the digital sample sequences for the selected audio cases with independent expectations. Complete basic host playback from 6.1 before or during 2.6 so the engineer can listen to the audio as well as check it automatically. Preserve the native/WASM frontend audio boundaries. The tests can run before the later presentation shaders are ready.
+    - **Use host controls in the disk tests:** Complete the basic keyboard, mouse, and joystick/gamepad routing from 6.2 before or during 2.6, in time for the tests that require those inputs. Identify the controls each selected test requires. Verify that host key presses and releases, mouse motion and buttons, and joystick directions and fire reach the emulated devices through the frontend and produce guest-visible effects. Follow the native/WASM and core ownership boundaries in the [GUI specification](Obsidian/Amiga/Design/Application/GUI.md). Ordinary input tests can run before the advanced controller features and the deferred peripherals in 12.2.
+    - **Retire the old CPU examples:** Remove `examples/m68k/` together with the generator in `crates/debugger/tests/test_sample_binaries.rs` and the collection-specific consumers in `crates/debugger/tests/test_instruction_trace.rs`. Review what the demos cover in the algorithms and debugger. Keep useful focused checks without recreating all five demos. Update the README launch examples, testing documentation and path-specific verification configuration. Verify that tests no longer recreate the directory. Use a verified runnable program in the replacement instructions. This work can proceed without a new standalone-program catalog.
     - For maximum throughput, run headless and let the emulator advance as fast as the host CPU permits, without wall-clock rate limiting.
   - **Verification Gate:**
     - Automated reports identify the cases and configurations actually run, their expected outputs, and the comparison results. The runs must have zero unexpected halts. Identify unsupported cases and unrun coverage explicitly.
     - Audio scenarios require functioning emulated sample generation, digital output checks and a verified host playback path.
     - For scenarios that depend on input, verify the host-to-guest keyboard, mouse, and joystick paths, including releases and returns to neutral. Follow the required inputs beyond UI event capture and confirm that the guest receives and reacts to them.
-    - Old-example removal leaves no active generator, consumer or runnable instruction pointing to `examples/m68k/`; affected debugger checks and the replacement launch example pass.
+    - Confirm that no active generator, consumer or runnable instruction points to `examples/m68k/`. Confirm that the affected debugger checks pass and that the replacement launch example works.
 
 <a id="task-2-7"></a>
 
 - **2.7: Lockstep Differential Tracer vs. vAmiga (Contingency)**
-  - **Trigger:** Consider this contingency after native program execution, only if native disk verification (2.6), focused regressions, and execution traces fail to isolate a divergence from the reference. Disk bring-up can proceed without it.
+  - **Trigger:** Consider this contingency after native program execution only if native disk verification (2.6), focused regression tests and execution traces fail to isolate a difference from the reference. Disk bring-up can proceed without it.
   - **Objective:** Build a cycle-exact harness that runs this emulator and vAmiga in lockstep with the same ROM/ADF. Capture the full machine state of each emulator at every CCK boundary. At the first divergence, report where it occurred and show the differences in a structured format.
   - **Actionable Scope:**
     - Add a `StepTracer` trait (or feature-gated callback) to `MachineLoop`. At each `step_cck()`, serialize `CpuState` and all chip register banks into a compact binary or JSON snapshot. All state structs already implement `serde::Serialize`, so the JSON snapshot is essentially `serde_json::to_string(&machine.snapshot())`.
@@ -106,7 +106,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - Have the harness (`tools/verify/lockstep_diff.py`) load both snapshot streams and compare them one CCK at a time. At the first CCK with a differing field, stop and report `CCK #N | field | expected (vAmiga) | actual (ours)`.
     - Enable the tracer only with the feature flag (`--features tracer`) so it adds zero overhead in production builds.
   - **Verification Gate:**
-    - Tracer successfully identifies the CCK and field of a known injected regression (synthetic test).
+    - In a synthetic test, inject a known regression and verify that the tracer identifies its CCK and field.
     - `python tools/verify/verify.py test rust crate test_runner suite test_lockstep_tracer` (smoke test against a trivial ROM loop).
 
 ---
@@ -123,7 +123,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Objective:** Test and refine the Developer Studio GUI (`crates/gui`) with the emulator running. Cover all display tiers and interactive workflows, and address the problems those checks expose.
   - **Actionable Scope:**
     - Step the machine live while testing the interactive panels. Browse the infinite Disassembly stream and patch an instruction in place. In Memory Hex, test selection and keyboard navigation that wraps between rows. Edit registers and CCR, follow steps in the Microcode Inspector, and exercise breakpoints and watchpoints.
-    - Verify layout stability, margin geometry, scrollbar ergonomics, and responsive display tiers (`LayoutTier::FullHdWide`, `LayoutTier::StandardDesktop`, `LayoutTier::Compact`).
+    - Check that panels stay in place, margins fit, and scrollbars are usable across all three display tiers (`LayoutTier::FullHdWide`, `LayoutTier::StandardDesktop`, `LayoutTier::Compact`).
     - **Power LED indicator:** Display the emulated power LED in the GUI using the machine's LED state. Keep the indicator current during running, stepping, reset and save-state restoration.
     - Verify existing file-based state operations and in-memory quick slots, including F6/F9, in both views. The persistent visual catalog is owned by 7.3.
   - **Verification Gate:**
@@ -134,7 +134,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 - **3.2: Developer Studio & Debugger Keyboard Shortcuts Documentation & Discoverability**
   - **Objective:** Audit and document all implemented keyboard shortcuts in Developer Studio and Game View. Make every shortcut discoverable in the application.
   - **Actionable Scope:**
-    - Implement a dedicated in-app Keyboard Shortcuts Reference Modal (`?` / `F1` / Top Menu Help > Shortcuts).
+    - Add an in-app keyboard shortcuts dialog that opens with `?`, `F1` or **Help > Shortcuts** in the top menu.
     - Show the corresponding shortcut in a button's hover tooltip where it applies.
     - Surface all shortcuts: View Modes (`F12`/`F2`, `Escape`), Stepping Controls (`F5`/`Space`, `F10`, `Shift + F10`, `F11`), Tooling & Machine Controls (`F8`, `Alt + T`, `Ctrl + R`, `Ctrl + O`), Save States (`F6`, `F9`, `Ctrl + S`, `Ctrl + L`), Display Zoom (`Ctrl + +/=`, `Ctrl + -`, `Ctrl + 0`), and Hex/Disassembly editing navigation.
   - **Verification Gate:**
@@ -143,15 +143,15 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 <a id="task-3-3"></a>
 
 - **3.3: Watchpoint Execution Stops**
-  - The UI and backend already support defining watchpoints and checking whether an access matches. Actual guest memory accesses bypass that check, so they currently run past a matching watchpoint. Route guest accesses through matching so they can pause execution. Keep memory inspection by the debugger neutral.
-  - **Gate:** Verify that watchpoints match the intended access types and address ranges and that matching guest accesses stop execution. See [Debugger](Obsidian/Amiga/Design/Application/Debugger.md).
+  - Users can already set watchpoints, and the backend can tell when a memory access matches one. Guest accesses bypass that check, so the machine keeps running when it reaches a watchpoint. Check guest accesses and pause on a match. Keep debugger memory inspection free of watchpoint stops.
+  - **Gate:** Use the [debugger specification](Obsidian/Amiga/Design/Application/Debugger.md) to verify which access types and address ranges watchpoints match. Confirm that matching guest accesses stop execution.
 
 <a id="task-3-4"></a>
 
 - **3.4: Full-Machine Debugger Rewind and Differential State**
   - When the user rewinds through today's detailed debugger history, it restores CPU state and leaves RAM and the other chips in their later state. Extend this history to rewind the full machine deterministically. Record the base and target CCKs, changed subsystem values, and reversible physical memory writes. Apply all changes only at the matching base CCK, and reverse all changes only at the matching target CCK. The differential `A500DiffState` remains a design proposal until it is reviewed and implemented. The complementary checkpoint and replay mode for both views is in 3.6.
   - **Format proposal for review:** `DIFF` magic (4 B), base CCK (8 B), delta CCK (2 B), subsystem flags (1 B), variable subsystem payloads, memory count (2 B), then entries `[address: u24, new: u16, old: u16]` (7 B each). The illustrative 22 B/no-write and 29 B/one-write footprints depend on which fields change. The format is still a proposal and has no saved-data migration.
-  - **Gate:** Review the format before implementation and prove all-state restoration plus deterministic full-machine forward/backward continuation. See [Save states](Obsidian/Amiga/Design/Application/SaveState.md).
+  - **Gate:** Review the format against the [save-state specification](Obsidian/Amiga/Design/Application/SaveState.md) before implementation. Verify that it restores all machine state and supports deterministic continuation in both directions.
 
 <a id="task-3-5"></a>
 
@@ -186,7 +186,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - Maintain and audit formal gate categories: FPU Coprocessors (206 tests deferred to the scope decision in Step 10.2), ECS & AGA Silicon (112 tests deferred to Steps 10.1 and 10.2), 68010 CPU Architecture (91 tests deferred to Step 10.2), AmigaOS Floppy MFM Bootblock (7 tests deferred to Step 8.1), and Non-Visual Register Assertions (193 tests deferred to Step 4.2.6).
     - The previous runner was removed. A future entry point for capture-based tests must classify tests as supported or deferred before it runs the baseline OCS suites.
   - **Verification Gate:**
-    - Use the future capture entry point to demonstrate supported and deferred selection before running its baseline. The current Cargo suites do not provide this gate.
+    - Before running the baseline, use the future capture entry point to show which tests it selects and which it defers. The current Cargo suites cannot verify that selection.
 
 <a id="task-4-2"></a>
 
@@ -212,7 +212,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - Keep the code simple and readable. Preserve all timing steps and avoid complex asynchronous event wheels.
     - Once a representative whole-machine workload can run, measure its throughput before and after the optimization. Use fresh measurements from both versions. A CPU-only benchmark leaves Agnus scheduling unmeasured.
   - **Verification Gate:**
-    - Zero regression across all active baseline OCS vAmigaTS suites.
+    - Verify that all active baseline OCS vAmigaTS suites pass without regressions.
     - Run DMA, Agnus, and production memory_bus regression tests, including contention and arbitration of pending CPU requests. CPU-only waiting tests cannot validate scheduler changes on their own.
 
 <a id="task-4-4"></a>
@@ -241,14 +241,14 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
     - Bitfield breakdown widgets and interactive tooltips for control/status registers (`DMACON`, `INTENA`, `INTREQ`, `BPLCON0`-`BPLCON2`, `ADKCON`, `CRA`/`CRB`).
     - Show when each staged register latch takes effect across the Color Clock phases ($CCK1 \to CCK2$).
   - **Verification Gate:**
-    - Headless integration tests in `crates/gui/tests/` verifying register dock rendering and delta tracking.
+    - Use headless integration tests in `crates/gui/tests/` to check that the register docks render and highlight value changes.
 
 <a id="task-5-2"></a>
 
 - **5.2: Agnus DMA Slot Scheduler & Real-Time Bus Allocation Visualizer**
   - **Objective:** Show a horizontal timeline of bus allocation across a scanline in PAL and NTSC. Use the line lengths and beam progression defined by [Agnus](Obsidian/Amiga/Design/Agnus.md#motherboard-transport-boundary).
   - **Actionable Scope:**
-    - Fixed allocations: DRAM refresh, Disk DMA, Audio DMA 0–3 and Sprite pairs 0–7, using the slot coordinates, eligibility and timing conventions in the [DMA specification](Obsidian/Amiga/Design/DMA.md#arbitration-and-complete-exchange-requirements).
+    - Show the fixed slots for DRAM refresh, Disk DMA, Audio DMA 0–3 and Sprite pairs 0–7. Follow the slot coordinates, eligibility rules and timing conventions in the [DMA specification](Obsidian/Amiga/Design/DMA.md#arbitration-and-complete-exchange-requirements).
     - Dynamic allocations: Bitplane DMA (BPL 1–6), Blitter DMA (channels A, B, C, D), and CPU bus slots.
     - Use a live cursor to track the horizontal ($HPOS$) and vertical ($VPOS$) raster coordinates of the beam.
     - Mark bus contention and wait states by highlighting cycles where the CPU or Copper stalls (BLTPRI / Blitter Nasty).
@@ -284,7 +284,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Planned scope:** Bring the register and internal-state inspectors from 5.1–5.4 into the debugger GUI so their values and activity help explain how the emulated hardware operates. Include custom-chip and CIA-A/CIA-B registers; consider other register groups when planning the views.
   - Include views for the internal state of the Blitter, Agnus and its DMA scheduling, and Denise rendering and sprites. During layout design, decide which other chip states would be useful to show.
   - Work out how these views fit alongside the existing debugger tools. Consider tabs or grouped panels to keep the information readable within the available space. Decide the final arrangement during design.
-  - **Gate when implemented:** Visually review register and chip-state views at representative window sizes, including switching between groups and interpreting hardware activity. This item records future work only.
+  - **Gate when implemented:** Review the views visually at representative window sizes. Check whether users can switch between groups and understand the hardware activity shown.
 
 ---
 
@@ -296,9 +296,9 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 
 - **6.1: Host Audio Playback & Image Presentation Shaders**
   - **Objective:** Make real-time audio playback work on the host, evaluate filters that enhance the displayed image, and support presentation that resembles a CRT display.
-  - **Execution order:** Complete basic audio playback before or during 2.6, in time for its audio scenarios. Basic sound is part of bringing up the external suite. Later playback refinements and presentation shaders stay in this track.
+  - **Execution order:** Complete basic audio playback before or during 2.6, in time for its audio scenarios. The external suite needs basic sound for those scenarios. Refine playback and add presentation shaders later in 6.1.
   - **Actionable Scope:**
-    - Audio sink ring buffer decoupled from host audio playback (`cpal` / Web Audio) with dynamic resampling and ring buffer underflow/overflow protection.
+    - Use an audio sink ring buffer to separate the producer from host playback (`cpal` / Web Audio). Use dynamic resampling and handle the cases where the buffer is empty or full.
     - Evaluate optional GPU shaders for pixel-art scaling and edge smoothing before selecting an algorithm. Compare image quality and rendering cost on native and WASM. Scale the image uniformly and preserve the source framebuffer samples.
     - Evaluate optional frontend deinterlacing using the interlaced cases from [4.4](#task-4-4). Compare candidate methods with the current two-field output. Check combing during motion, detail in static images, display latency, and processing cost on native and WASM.
     - GPU post-processing shaders for authentic CRT TV presentation (scanlines, shadow mask, curvature, phosphor bloom).
@@ -311,7 +311,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 
 - **6.2: Host Input Subsystem, Game Controller Mapping & Port Hub**
   - **Objective:** Translate host keyboard input comprehensively, capture the physical mouse, receive gamepad input, and let users switch the devices assigned to the two Amiga game ports (`crates/keyboard`, `crates/game_ports/src/mouse.rs`, `crates/game_ports/src/joystick.rs`, `crates/game_ports`, `crates/gui`).
-  - **Execution order:** Complete basic keyboard, mouse, and joystick/gamepad routing before or during 2.6, in time for the scenarios that need input. The basic host-to-guest path is part of bringing up the external suite. Extended controller protocols, mapping options, and input UI refinements stay in this track.
+  - **Execution order:** Complete basic keyboard, mouse, and joystick/gamepad routing before or during 2.6, in time for the scenarios that need input. The external suite needs basic host-to-guest input for those scenarios. Extended controller protocols, mapping options and input UI refinements remain part of 6.2.
   - **Actionable Scope:**
     - **Host Keyboard Mapping:** Translation table from host keyboard events (`winit::keyboard::KeyCode` / `egui::Key`) to raw Amiga scancodes, qualifiers (Amiga keys, Alt, Ctrl, CapsLock, Help), `Ctrl + Left Amiga + Right Amiga` reset combo, and Keyboard-as-Joystick mapping.
     - **Reusable Mappings and Named Configurations:** Allow users to create, name, save and edit any number of host-to-Amiga keyboard mappings (initially configurable special keys), keyboard-as-joystick mappings, and gamepad-to-joystick mappings. Compose these into the shared named emulator configurations in 7.1, together with hardware and game-port assignments. Each game selects one configuration; its disks and saves remain separate game assets in 7.5. Include configurable frontend keyboard shortcuts and define their priority against guest keys and keyboard-as-joystick input.
@@ -331,7 +331,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 
 - **6.3: Audio Reconstruction and Filtering Experiments (Deferred Exploration)**
   - **Revisit when:** Games can run and users can load music and hear it through the host playback path from 6.1. This optional experiment can end with a decision about whether to pursue an enhancement.
-  - Compare faithful Paula output and Amiga analog filtering with per-channel reconstruction adapted to the current playback rate, such as band-limited interpolation. Use sample values and actual playback timing; the original recording sample rate is not required.
+  - Compare faithful Paula output and Amiga analog filtering with per-channel reconstruction adapted to the current playback rate, such as band-limited interpolation. Use the sample values and actual playback timing. The comparison can proceed without the original recording sample rate.
   - Distinguish aliasing introduced by host sample-rate conversion from spectral images present in the original DAC output. Explore cleaner reconstruction before channel mixing while retaining the Amiga analog filter model as a separate stage; distinguish sound enhancement from hardware fidelity.
   - **Evaluation:** Compare how the approaches sound, measure their spectra, and measure their processing cost. Use representative game sounds and music, including slow playback, period changes, loops, and modulation. Record audible benefits and changes in sound character, then decide whether an approach merits an optional playback mode. A documented decision to keep the faithful path is a valid outcome.
 
@@ -345,7 +345,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 
 - **7.1: Shared Hardware Configuration and Recognized Kickstart ROM Selection**
   - Provide a global collection of named emulator configurations. Each includes a supported hardware preset and video standard, Kickstart selection, connected drives, devices for both Amiga ports, and the host mappings from 6.2. A game refers to one shared configuration directly, without requiring a per-game copy or an override hierarchy. Save stable references so games can still find a configuration after it is renamed.
-  - Edit configurations in a separate application screen reachable from the desktop library/manual setup, with access from the debugger; keep configuration editing out of the Game view panel. Reuse the existing three hardware presets and ROM file loader rather than introducing arbitrary memory combinations. The player starts the configured machine with **Start** or **Start game**, and the app publishes it after validation and a successful launch.
+  - Let users open a separate configuration screen from the desktop library, manual setup or the debugger. Keep the Game view panel free of configuration editing. Restrict hardware selection to the existing three presets and reuse the ROM file loader. When the player selects **Start** or **Start game**, the app validates the configuration and makes the machine available after it launches successfully.
   - Add a catalog of known ROM images with version and model labels and verified content hashes. Review established catalogs such as WinUAE's. Record the source of entries and the digest algorithm before adopting their recognition data. The catalog identifies known images within the emulator's existing ROM size and hardware model support.
   - Scan a user-selected ROM directory on desktop and offer recognized images found there by version, including a default selection for a requested Kickstart such as 1.3. Define the default when several recognized variants match. Continue to allow direct selection of any structurally valid ROM supported by the emulator; an unknown hash alone must not reject it.
   - **Current WASM entry:** With no bundle supplied, open manual setup so the user can select a configuration and files for Kickstart and DF0: through DF3:, then choose Start. The browser game library is outside this iteration. Save configurations in browser storage. If storage is lost, the user configures the emulator again. If ROM or disk contents are unavailable, require the user to select them again explicitly. Keep manual setup independent of the bundle format and loader. Bundle support belongs to future work in 7.5.
@@ -366,7 +366,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **WASM sequencing:** Retain explicit save-file import/export and session quick slots for current manual setup. Implement a persistent browser save catalog with export/import alongside future bundle support, including storage-failure reporting and separation from the supplied initial state. Browser configuration persistence in 7.1 does not depend on this later catalog.
   - Make existing quick save/load readily accessible in both views and define their persistence alongside the catalog. Keep manual saves and quick slots distinct from automatic rewind history; filenames or internal identifiers need not become mandatory display names.
   - Restore the saved hardware and execution state with the verified source ROM and ADFs. Prepare the mounted tracks from the ADFs and preserve the frontend's game and mounted-disk identities. Preserve the active CPU micro-execution path during branches, exceptions and interrupted transfers; opcode-only reconstruction is insufficient. Saved machine state takes precedence over later edits to a named configuration; resolve incompatible host bindings without silently replacing saved hardware.
-  - Current pre-release saves use the current schema. Compatibility across released versions is tracked in [7.11](#task-7-11).
+  - During pre-release development, saves use the current schema. The later [compatibility requirement](#task-7-11) covers released versions.
   - **Gate:** Save multiple unnamed states, verify correct thumbnails and real creation times, reopen the application/page and restore the selected state. Check both views, quick save/load, required media and identical continued execution on native and WASM when the mounted tracks match the source ADFs; verify that a new user save does not replace the bundled starting state.
 
 <a id="task-7-4"></a>
@@ -391,7 +391,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 
 - **7.6: Desktop Game Library and Portable Game Packages**
   - Make the library the normal entry on desktop. The user selects a library root containing one manually prepared directory per game. Show games in tiles or a list, with optional artwork and description, a named configuration selector, Start, and previews of saved progress. Reuse the profiles in 7.5. Provide a route to manual setup for standalone Workbench or diagnostic media.
-  - Use directory packages initially: game description/configuration reference, ordered ADF files, optional artwork/description/starting state and user saves. Support assigning a configuration in the application after manually preparing the directory. Keep assets relative to that directory; a missing global configuration or ROM on another installation requires explicit reassignment. No embedded executable package or automatic metadata generation is required.
+  - Initially, put each game package in its own directory. Include the game description and configuration reference, ordered ADF files and user saves. Allow optional artwork, descriptive text and a starting state. Support assigning a configuration in the application after manually preparing the directory. Keep assets relative to that directory; a missing global configuration or ROM on another installation requires explicit reassignment. No embedded executable package or automatic metadata generation is required.
   - **Gate:** Prepare at least two game directories manually, assign configurations, launch normally/from initial state, save, reopen the application and continue selected progress. Verify independent assets/saves, optional missing artwork, and relocation with relative paths under the same configuration catalog. Exercise actual mouse, keyboard-as-joystick and selected gamepad input, using the early diagnostic checks in 8.2 as soon as a suitable guest runs.
 
 <a id="task-7-7"></a>
@@ -444,7 +444,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Objective:** Verify physical floppy track MFM streaming and full Kickstart 1.3 bootstrap test suites.
   - **Actionable Scope:**
     - Execute the 9 non-standard test ADFs using physical floppy MFM track streaming via `crates/floppy`.
-    - Unfilter and pass all vAmigaTS tests requiring full Kickstart 1.3 bootstrap (`dos.library`, `intuition.library`, and filesystem calls).
+    - Enable every vAmigaTS test that needs the full Kickstart 1.3 startup (`dos.library`, `intuition.library`, and filesystem calls) and confirm that all pass.
   - **Verification Gate:**
     - vAmigaTS test runner passing all MFM and OS-level tests.
 
@@ -492,7 +492,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 <a id="task-8-6"></a>
 
 - **8.6: Fidelity & Regression Validation Gate**
-  - **Objective:** Final regression certification across all optimization and refactoring phases.
+  - **Objective:** Check for regressions after all optimization and refactoring work.
   - **Actionable Scope:**
     - Ensure every optimized handler retains 100% cycle-exact Color Clock fidelity.
     - Pass the full exhaustive SingleStepTests suite ($env:SINGLESTEP_FULL = "1") and full workspace unit/integration test suites.
@@ -542,7 +542,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 
 - **11.1: Convert Four Source PDFs to Reviewed `book.json` Recipes**
   - Prepare the A500/A2000 Technical Reference Manual, Amiga Hardware Reference Manual (second edition), M68000 Programmer's Reference Manual, and M68000 User's Manual (Revision 8). Keep a separate source identity and preparation profile for each PDF.
-  - Import each prepared PDF into Book-to-Markdown. Consult the source when adjusting chapter organization, source selections, formatting, and graphics. Accept the intended revision to produce each manual's `book.json`. Use the [book authoring workflow](tools/bootstrap/book-to-markdown/README.md#book-authoring-sequence).
+  - Follow the [book authoring workflow](tools/bootstrap/book-to-markdown/README.md#book-authoring-sequence) to import each prepared PDF into Book-to-Markdown. Consult the source when adjusting chapter organization, source selections, formatting and graphics. Accept the intended revision to produce each manual's `book.json`.
   - **Gate:** Review and commit all four accepted `book.json` recipes with their matching full source hashes in `source.json`. Reaching the prepared PDF or an unaccepted Working bundle leaves this gate pending.
 
 <a id="deferred-bus-and-peripherals"></a>
@@ -556,15 +556,15 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 - **12.1: Physical Open-Bus Values and Opposite-Direction Accesses**
   - The current model returns the fixed value `$FF/$FFFF`. It has no retained motherboard data-bus latch or complete model of disturbances from opposite-direction accesses. Investigate whether an undriven read returns the fixed value, retains the previously driven value, or changes toward `$FF/$FFFF` over time. Decay remains a hypothesis that needs evidence for the specific address, phase, bus lane, and board.
   - Investigate dummy, unused, and opposite-direction reads and writes, including their possible disturbances. Gather evidence before proposing a change and keep the current approximation until a change to behavior or the reference is approved.
-  - **Missing external Bus Error (Vector 2):** `AddressBus` currently exposes only `Ready` and `WaitState`, so it cannot deliver BERR. Treat this as a low-priority completeness gap, probably unnecessary for the current A500 scope, rather than a prerequisite for chipset reconstruction or testing. Revisit only if a concrete workload or supported hardware requirement needs it. The implemented Address Error on odd word/long addresses (Vector 3) is separate and remains supported. See the [CPU specification](Obsidian/Amiga/Design/CPU%20Motorola%20M68000.md).
-  - **Gate:** Record hardware-supported values, timing and access effects, then follow specification approval before implementing and testing a replacement. See the [platform invariants](Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access).
+  - **Missing external Bus Error (Vector 2):** `AddressBus` currently exposes only `Ready` and `WaitState`, so it cannot deliver BERR. Treat this as a low-priority completeness gap, probably unnecessary for the current A500 scope, rather than a prerequisite for chipset reconstruction or testing. Revisit only if a concrete workload or supported hardware requirement needs it. Keep the separate Address Error (Vector 3) for word or long accesses to odd addresses, as described in the [CPU specification](Obsidian/Amiga/Design/CPU%20Motorola%20M68000.md).
+  - **Gate:** Record the values, timing and access effects that hardware evidence supports for the cases in the [platform invariants](Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access). Obtain approval for the specification change before implementing and testing a replacement.
 
 <a id="task-12-2"></a>
 
 - **12.2: Four-Player Joystick Adapter and Analog Proportional Inputs**
   - Implement the optional four-player adapter only when separately scheduled, after the higher-priority emulator and debugger work. Keep ordinary two-port mouse/joystick support in its existing stages.
   - Implement analog proportional inputs with potentiometer sampling through POT0DAT/POT1DAT in the same deferred peripheral track.
-  - **Gate:** Configuration, device behavior and integration tests verify the adapter and analog inputs against their hardware specifications. See [Configuration](Obsidian/Amiga/Design/Configuration.md).
+  - **Gate:** Use the [configuration specification](Obsidian/Amiga/Design/Configuration.md) when planning these checks. Verify the adapter and analog inputs against their hardware specifications with configuration, device behavior and integration tests.
 
 <a id="optional-cpu-interrupts"></a>
 
@@ -575,7 +575,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
   - **Level 7 NMI / autovector 31:** The current emulator ignores IPL=7. Standard Paula sources generate levels 1-6, but real A500 expansion hardware can drive the CPU interrupt lines to request level 7. Record this missing external-input support and consider implementing it only when such hardware or a concrete workload is in scope, including the CPU's special level-seven acceptance behavior.
   - **Uninitialized interrupt / vector 15:** The current bus interface has no device-supplied interrupt-vector response. Built-in A500 interrupts use autovectors, so there is no standard onboard source for this case. Consider support only if a selected external device or a broader CPU-interface requirement needs it; distinguish an uninitialized peripheral vector register from an absent handler in RAM.
   - **Spurious interrupt / vector 24:** The current interface cannot report BERR during interrupt acknowledgment. Standard A500 interrupts have no identified normal source for this case. Consider implementation only for a concrete external-device or bus-fault scenario, together with the deferred BERR interface in 12.1.
-  - Keep these external-input cases as low-priority completeness gaps, outside the prerequisites for current chipset reconstruction and testing. Record the required hardware/input scope before implementation and preserve existing supported exceptions. See the [CPU specification](Obsidian/Amiga/Design/CPU%20Motorola%20M68000.md).
+  - Keep these external-input cases as low-priority completeness gaps, outside the prerequisites for current chipset reconstruction and testing. Before implementation, record which hardware and inputs it would cover. Preserve the supported exceptions described in the [CPU specification](Obsidian/Amiga/Design/CPU%20Motorola%20M68000.md).
   - **Gate if scheduled:** Reference-derived tests verify the selected input, interrupt acknowledgment or vector selection, exception frame, transaction/wait behavior and continuation. Do not treat recording these gaps as implemented support.
 
 <a id="serial-parallel-device-support"></a>
@@ -585,7 +585,7 @@ expansion-connector INT2/INT6 sources (12.3) retain their deferred scope.
 - **12.4: Attached Serial and Parallel Devices and Communication Verification**
   - The current model assumes the serial and parallel connectors remain disconnected. It has no emulated attached device, connector transport, or host adapter that establishes a working connection. The reconstructed chip logic assumes disconnected inputs. Its component test results leave communication with an attached device unverified.
   - When separately scheduled, choose a deterministic attached device or loopback model and implement the required connector routing. Verify serial transmission, reception, and applicable control lines, as well as parallel data, PC/strobe, ACK, and status. Cover delayed or blocked responses, interrupts, reset, and continued operation after restoring state. Physical host-port adapters require their own explicit scope.
-  - **Gate if scheduled:** Guest-driven exchanges through the production machine path produce independently expected data and handshake/status transitions at the selected device. Keep connection and full-exchange support explicitly unverified until these tests pass. See [Paula](Obsidian/Amiga/Design/Paula.md) and [CIA](Obsidian/Amiga/Design/CIA.md).
+  - **Gate if scheduled:** Guest-driven exchanges through the production machine path produce independently expected data and handshake/status transitions at the selected device. Use the [Paula](Obsidian/Amiga/Design/Paula.md) and [CIA](Obsidian/Amiga/Design/CIA.md) specifications to plan the tests. Keep connection and full-exchange support explicitly unverified until the tests pass.
 
 <a id="task-12-5"></a>
 
