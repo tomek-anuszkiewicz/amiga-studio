@@ -1,6 +1,6 @@
 //! Block transfers, bus phases and the destination pipeline from HRM chapter 6.
 
-use super::{apply_fill, eval_minterm, Blitter, BlitterPhase};
+use super::{apply_fill, Blitter, BlitterPhase};
 use crate::register_bits::{blitter_fields as field, bltcon};
 use config::chip_ram;
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,19 @@ fn barrel_shift(current: u16, previous: u16, shift: u16, descending: bool) -> u1
     } else {
         (((u32::from(previous) << 16) | u32::from(current)) >> shift) as u16
     }
+}
+
+/// Select C, then B, then A branches of the eight-bit truth table.
+pub fn eval_minterm(a: u16, b: u16, c: u16, minterm: u8) -> u16 {
+    let mut c_terms = [0u16; 4];
+    for (pair, term) in c_terms.iter_mut().enumerate() {
+        let low = 0u16.wrapping_sub(u16::from((minterm >> (pair * 2)) & 1));
+        let high = 0u16.wrapping_sub(u16::from((minterm >> (pair * 2 + 1)) & 1));
+        *term = (c & high) | (!c & low);
+    }
+    let a_low = (b & c_terms[1]) | (!b & c_terms[0]);
+    let a_high = (b & c_terms[3]) | (!b & c_terms[2]);
+    (a & a_high) | (!a & a_low)
 }
 
 impl Blitter {

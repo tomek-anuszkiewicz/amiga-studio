@@ -11,6 +11,7 @@ mod fill;
 mod line;
 
 use crate::register_bits::{blitter_fields as field, bltcon};
+pub use block::eval_minterm;
 use block::PendingBlitWord;
 pub use fill::apply_fill;
 pub use line::LineDrawer;
@@ -291,17 +292,4 @@ impl Blitter {
             self.step_block_cycle(chip_ram, phase);
         }
     }
-}
-
-/// Select C, then B, then A branches of the eight-bit truth table.
-pub fn eval_minterm(a: u16, b: u16, c: u16, minterm: u8) -> u16 {
-    let mut c_terms = [0u16; 4];
-    for (pair, term) in c_terms.iter_mut().enumerate() {
-        let low = 0u16.wrapping_sub(u16::from((minterm >> (pair * 2)) & 1));
-        let high = 0u16.wrapping_sub(u16::from((minterm >> (pair * 2 + 1)) & 1));
-        *term = (c & high) | (!c & low);
-    }
-    let a_low = (b & c_terms[1]) | (!b & c_terms[0]);
-    let a_high = (b & c_terms[3]) | (!b & c_terms[2]);
-    (a & a_high) | (!a & a_low)
 }

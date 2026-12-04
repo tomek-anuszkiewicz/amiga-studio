@@ -88,8 +88,8 @@ describes register delivery.
 
 ## Reference documentation and source
 
-- [`blitter.rs`](../../../crates/agnus/src/blitter.rs) owns shared state, starts and finishes operations, dispatches execution and evaluates the Boolean function.
-- [`blitter_block.rs`](../../../crates/agnus/src/blitter_block.rs) schedules block transfers and handles source shifts and the destination pipeline.
+- [`blitter.rs`](../../../crates/agnus/src/blitter.rs) owns shared state and starts, dispatches and finishes operations.
+- [`blitter_block.rs`](../../../crates/agnus/src/blitter_block.rs) schedules block transfers, handles source shifts and the destination pipeline, and evaluates the Boolean function for both modes.
 - [`blitter_line.rs`](../../../crates/agnus/src/blitter_line.rs) advances the phases and coordinates of each pixel.
 - [`blitter_fill.rs`](../../../crates/agnus/src/blitter_fill.rs) fills between boundary bits in a block.
 - [`blitter_registers.rs`](../../../crates/agnus/src/blitter_registers.rs) queues register writes for Agnus.
