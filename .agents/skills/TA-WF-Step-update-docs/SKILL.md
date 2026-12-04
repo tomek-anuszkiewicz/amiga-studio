@@ -6,14 +6,14 @@ description: Assess documentation needs, author or restructure selected document
 # Update the selected documentation
 
 Apply [the result contract](../../references/workflow-contract.md).
-Apply shared [document/instruction ownership](../../references/information-hierarchy.md)
-to the selected documents. This operation can assess or update documentation
-independently of an implementation assignment.
-The main session uses the selected code changes, assigned documents or findings,
-or both as applicable. It also needs the requested outcome, exact candidate,
-approved requirements, implementation and evidence, and write scope. For pending
-roadmap work, use the user's priorities and known dependencies. Return `blocked`
-if the document target is missing or ambiguous.
+Use the shared [rules for ownership of documents and instructions](../../references/information-hierarchy.md)
+to determine where the selected material belongs. The main session can assign
+an assessment or update independently of implementation. Give
+[TA-doc-updater](../../../.codex/agents/TA-doc-updater.toml) the requested outcome,
+exact candidate, selected documents or code changes, applicable requirements,
+available evidence, any findings and the permitted files to edit.
+For pending roadmap work, use the user's priorities and known dependencies.
+Return `blocked` if the document target is missing or ambiguous.
 
 1. Read [Documentation Value](../../references/documentation-criteria.md#documentation-value),
    [specification compliance guidance](../../references/spec-compliance.md) and supplied findings.
@@ -33,11 +33,8 @@ if the document target is missing or ambiguous.
    whether changed behavior, contracts or valuable knowledge call for updates.
    Keep any edits within the assigned write scope. Report gaps in document
    ownership and needed updates outside that scope.
-2. Author or reconcile only assigned documents and compatible enrichment. For an
-   article or substantial restructuring, read the complete document and
-   relevant evidence. Trace the argument, then place each important conclusion
-   with the reasoning it supports, including conclusions previously buried near
-   the end.
+2. Author or reconcile only assigned documents. For an article or substantial
+   restructuring, read the complete document and trace the argument.
    Apply the shared [Mermaid diagram criteria](../../references/documentation-criteria.md#mermaid-diagrams)
    to new or edited Mermaid diagrams.
    Preserve source-backed hardware explanations, independent requirements, provenance and
@@ -47,9 +44,9 @@ if the document target is missing or ambiguous.
    every implementation detail. Preserve source-confirmed hardware facts even
    when they are easy to read from code. Documenting a feature does not authorize it.
 3. For assigned pending roadmap organization, apply the criteria below.
-   Consolidate and order pending work without declaring completion or removing
-   completed items. Preserve unfinished scope and return any missing completion
-   evidence for a separately selected milestone closure.
+   Consolidate and order unfinished work. Keep completed items in place.
+   Report any missing evidence the user would need to decide which items
+   to close in a later milestone operation.
 4. Whenever you edit a document with a metadata header, check every field
    against the revised content and its schema. For Design notes, apply the
    [vault schema](../../references/vault-metadata.md). Set `updated` to the
@@ -65,17 +62,14 @@ if the document target is missing or ambiguous.
    brief factual caveats linked to the owning [roadmap](../../../ROADMAP.md).
    Reuse shared specification owners and update General Architecture dependencies
    when crate relationships change.
-5. Compare before/after content for retained unique reasoning, mechanisms,
-   caveats, formulas, timing tables, diagrams and useful links, including content
-   deliberately moved to an authoritative reference. Review the diff and relevant
-   local links; after roadmap edits run
-   `python tools/skills/check_roadmap.py`.
-   Report the documents you changed, addressed IDs, actual checks, conflicts
-   and missing evidence. If evidence from the required final full vault checks
-   is missing, report the checks as outstanding prerequisites.
+5. Compare the diff with the original. Check that the edit retains mechanisms,
+   caveats, formulas, timing tables, diagrams and useful links, including any
+   content moved to the reference that owns it. After roadmap edits, run
+   `python tools/skills/check_roadmap.py`. Report any required full vault checks
+   that still need to run.
 
-Stop after document changes. Do not repair code/tests, perform an unrelated audit,
-index documentation, begin integration, stage or commit.
+Stop after the assigned assessment or document changes. Leave integration to
+the selected delivery operation.
 
 ## Organizing pending roadmap work
 
@@ -85,7 +79,7 @@ closure.
 
 Read the assigned sections, user priorities and known dependencies. Distinguish
 pending requirements from descriptions, methods and history. Keep work pending
-when its completion is uncertain. Group related objectives and remove duplicate
+when the evidence does not establish that it is finished. Group related objectives and remove duplicate
 wording while retaining distinct requirements, acceptance evidence, failure
 handling and open decisions. Describe near-term work concretely and keep
 distant work concise. Store detailed execution plans under `.agent/tasks/`.

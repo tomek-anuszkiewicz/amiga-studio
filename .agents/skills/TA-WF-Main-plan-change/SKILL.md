@@ -8,8 +8,9 @@ description: Prepare or update a change plan in .agent/tasks/ with its test desi
 The main session assigns `TA-planner` to create or amend the plan. It supplies the
 current requirements and decisions and brings unresolved choices back to the
 user. The assigned planner carries out the procedure directly and designs tests
-in the same context, without delegating the operation again. See the
-[subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection).
+in the same context without delegating the operation again. Follow the
+[subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
+when making the assignment.
 
 Apply the [result contract](../../references/workflow-contract.md), shared
 [information hierarchy](../../references/information-hierarchy.md),
@@ -61,15 +62,24 @@ from the local clock at creation. Use two decimal digits for each field after
 the year. Choose a short lowercase English task name and separate its words
 with hyphens. When updating an existing plan, edit its file and incorporate
 applicable scenarios from any older linked test-design document. If the user
-explicitly asks for a chat-only draft, present the plan and scenarios in the
+asks for a chat-only draft, present the plan and scenarios in the
 conversation.
 
-The main session starts or reconciles operational status in the primary plan
-when it receives the saved plan. Keep prior status and decisions when amending
-an older plan. [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+When it receives the saved plan, the main session follows the
+[task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+to record or reconcile the status in the primary plan. Keep prior status and
+decisions when amending an older plan.
 
 The planner returns the summary, risks, decisions and path of each saved plan
 to the main session. List unresolved behavior and missing authorization among
-the open decisions. The main session links each saved plan in its reply.
+the open decisions. As the final step for each saved plan, the main session assigns
+one wording-only pass to `TA-doc-updater` using
+[Update Docs](../TA-WF-Step-update-docs/SKILL.md). Give the updater the saved
+plan with its test scenarios as the only editable file. Preserve requirements,
+scope, decisions, operational status, scenario IDs and expected results.
+The main session checks the diff against the planner's result and links the
+plan in its reply. Report a pass that could not finish. For chat-only drafts,
+the planner supplies the complete draft directly.
+
 Planning ends with the plan and reconciled scenarios. It requires no telemetry
 registration, checkout provisioning or implementation.

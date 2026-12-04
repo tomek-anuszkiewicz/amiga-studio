@@ -7,28 +7,28 @@ requires. Investigate when the user asks for inspection. When they ask for
 implementation, edit within the agreed scope. Preserve unrelated files, staged
 versions, user data and other work in progress. This is a private project before
 release. Choose the simplest implementation that meets current requirements and
-carry internal migrations through to completion.
+finish internal migrations in the same change.
 
 Read the relevant requirements before designing or editing. Use nearby code for
 examples. Base decisions about behavior on the specifications and hardware
 evidence. The standards for your work apply even if you have not opened the
-detailed review checklists. Fix issues within your assignment. Keep corrections
-prompted by findings within the authorized scope.
+detailed review checklists. Fix issues within the scope of the work you were
+asked to do. Keep corrections prompted by findings within the authorized scope.
 
 Leave ordinary changes unstaged. When the user asks you to prepare a batch,
 stage only the selected changes. Commit, publish, clean up or push only with
 authorization for that action. If you report or commit incomplete work, explain
 what remains blocked. State whether the commit works and whether verification
-establishes readiness. Follow the approval rules for architecture checkers
-and their policy data, weakening verification gates, and protected references.
-[Explicit approval boundaries](.agents/references/protected-verification.md#protected-verification)
+establishes readiness. Follow the [explicit approval rules](.agents/references/protected-verification.md#protected-verification)
+for changes to architecture checkers and their policy data, for weakening
+verification gates and for changes to protected references.
 
 Keep active, paused and blocked plans in the primary checkout's `.agent/tasks/`
 and temporary diagnostics in `.agent/tmp/`. Keep the task ID in copies and on
 resume. Reconcile plan copies, check approved inputs and record where work resumes.
 
-Check the inputs to an older artifact before you rely on it. Run commands
-explicitly. Do not install, configure or use lifecycle, code or Git hooks.
+Check the inputs to an older artifact before you rely on it. Invoke commands
+directly. Do not install, configure or use lifecycle, code or Git hooks.
 Prefer existing tools and direct commands. Write a helper only to meet a
 specific need those tools cannot handle.
 
@@ -40,12 +40,11 @@ value only when the user or an authorized source provides it.
 
 ### Approval for scope changes
 
-Get the user's explicit approval before expanding the agreed scope, however
-small the proposed change. Choose implementation details needed to deliver
-the approved work within that scope. If you propose additional work, explain
-what would change, why you propose it and whether the approved work can
-continue without it. Wait for approval before making the extra change. The
-main session records the user's decision in the active plan, if one exists,
+Ask the user to approve any expansion of the agreed scope, however small.
+Choose the implementation details needed for the approved work. If you propose
+additional work, explain what would change, why you propose it and whether the
+approved work can continue without it. Wait for approval before making the
+extra change. The main session records the user's decision in the active plan, if one exists,
 before the extra work starts. Continue any independent work already approved.
 
 ### Specification authority
@@ -66,10 +65,10 @@ Express the user's concepts in idiomatic English in those files. State the
 outcome and the evidence plainly. Identify assumptions, hypotheses and work
 you have yet to run.
 
-Apply vocabulary-only maintenance in ordinary work and in selected workflows.
-You may add justified words or literal exceptions for exact files without
-a separate approval, scan, review or verification loop.
-[Vocabulary-only maintenance](.agents/references/workflow-contract.md#vocabulary-only-maintenance)
+Use [vocabulary-only maintenance](.agents/references/workflow-contract.md#vocabulary-only-maintenance)
+during ordinary work and selected workflows. You may add justified words or
+literal exceptions for exact files without separate approval or an additional
+scan, review or verification pass.
 
 ### Communication
 
@@ -87,7 +86,15 @@ decisions before answering. Recheck questioned conclusions, state what still
 holds, correct errors and identify what remains unknown.
 
 Use familiar words, established technical terms and official names. Explain
-unfamiliar terms the first time they matter.
+unfamiliar terms the first time they matter. Describe actions, data and results
+in language the reader can understand without reading the code. Do not turn
+pieces of function, variable or field names into new terms. When an exact name
+helps the reader find or use something, explain its meaning first and format
+the name as code.
+
+Try reading a sentence without wording that may be redundant. Remove it if the
+meaning stays the same. When the reader would have to infer who acts, what they
+do, what permits the action or what shows it is finished, state that detail.
 
 When explaining behavior, start with a typical user action. Explain what each
 component receives, what it does and what it passes on. Mention the state it
@@ -98,7 +105,6 @@ function names, source locations and other technical evidence.
 Explain what a delegated result means for the user before presenting the
 technical report. Say what the evidence establishes, what you infer and what
 conditions any probe introduced. Describe proposed behavior as future work.
-Put identifiers and links after the explanation they support.
 
 Keep simple replies short. Explain the workflow when the reader needs it to
 understand the update.
@@ -131,15 +137,14 @@ to provide them.
 ## User-Selected Operations
 
 The user selects scope and operations in ordinary language or by naming a skill.
-The main session reads the selected skill, coordinates its steps and records
-status changes in the primary plan before reporting.
-[Task status](.agents/references/workflow-contract.md#task-status-in-the-primary-plan)
-Running `verify.py check all` includes its English operation.
-[Workflow English checks](.agents/references/workflow-contract.md#workflow-english-checks)
+The main session reads the selected skill, coordinates its steps and
+[records status changes in the primary plan](.agents/references/workflow-contract.md#task-status-in-the-primary-plan)
+before reporting. Running `verify.py check all` includes the
+[workflow English operation](.agents/references/workflow-contract.md#workflow-english-checks).
 
 | Request | Main skill | Result |
 | --- | --- | --- |
-| Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft when explicitly requested. |
+| Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft if the user asks for one. |
 | Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes, applicable test outcomes and coverage assessment |
 | Commit and integrate selected work | [TA-WF-Main-commit-changes](.agents/skills/TA-WF-Main-commit-changes/SKILL.md) | Selected commits and actual local integration outcome |
 | Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Ordinary tests, gates, independent review findings, corrective commits and verified cutoff |
@@ -167,15 +172,15 @@ context or budget limits only when observed.
 
 The main session coordinates `TA-WF-Main-` workflows using its current model
 and reasoning effort. Loading a skill leaves those settings as they are.
-Assign planning and test design to `TA-planner`, implementation of code and
-tests and repairs to `TA-implementer`, independent assessments to
-`TA-code-reviewer`, hardware source research to `TA-hardware-researcher`, and
-selected command runs and coverage measurements to `TA-test-runner`. For other
-skills, use the executor specified in the skill. If the operation needs several
-assignments, choose the settings for each one separately.
+Assign planning and test design to `TA-planner` and implementation of code and
+tests and repairs to `TA-implementer`. Assign Review Docs to `TA-doc-reviewer`
+and Update Docs and Compact Diary to `TA-doc-updater`. Assign independent code
+and test reviews and challenges to `TA-code-reviewer`, hardware source research
+to `TA-hardware-researcher`, and selected command runs and coverage measurements
+to `TA-test-runner`. For other skills, use the executor specified in the skill.
 
-Choose the model and reasoning effort separately. For each setting, take the
-first applicable value in this order.
+For each assignment, choose the model and reasoning effort. For each setting,
+take the first value that applies in the order below.
 
 1. The user's explicit choice for that assignment.
 2. The hardware behavior rule below.
@@ -190,6 +195,8 @@ If the user specifies only one setting, use this order for the other setting.
 | `TA-planner` | `gpt-6.2-astra` | `xhigh` |
 | `TA-implementer` | `gpt-6.2-sol` | `high` |
 | `TA-code-reviewer` | `gpt-6.2-sol` | `high` |
+| `TA-doc-reviewer` | `gpt-6.2-sol` | `high` |
+| `TA-doc-updater` | `gpt-6.2-sol` | `high` |
 | `TA-hardware-researcher` | `gpt-6.2-sol` | `high` |
 | `TA-test-runner` | `gpt-6.2-sol` | `medium` |
 
@@ -207,14 +214,13 @@ Before every launch, including those for corrections or resumed work, announce
 the role, model and reasoning effort, with a short reason for the choice. Give
 the agent the selected skill, checkout, requirements, current plan and findings,
 scope of permitted edits and the result to return. Start with a fresh context
-(`fork_turns = "none"` where supported) and pass `model` and `reasoning_effort`
-explicitly to the spawn tool. The assigned planner completes the included test
-design within its own assignment and uses no second planner.
+(`fork_turns = "none"` where supported) and supply both `model` and
+`reasoning_effort` as arguments to the spawn tool. The assigned planner
+designs the included tests directly and uses no second planner.
 
-When choosing requirements for an assignment, check the review decisions
-register for entries that apply. Give the agent only the relevant entries and
-their source pointers.
-[Review decisions register](.agents/references/review-decisions.md)
+When choosing requirements for an assignment, check the
+[review decisions register](.agents/references/review-decisions.md). Give the
+agent only the applicable entries and their source references.
 
 Reconsider both settings if the assignment changes scope. If the new
 assignment needs different settings, launch a fresh agent with the current
@@ -247,11 +253,10 @@ insufficient. Say whether hardware evidence comes from manuals, measurements or
 reference-model behavior. Manuals are in `Obsidian/Amiga/Reference/`. Imported
 models and vectors are in `ref_src/`.
 
-For planning, test design, implementation and review, consult the shared
-knowledge tools guide when graph navigation, RAG retrieval, hardware research
-or a GUI screenshot would help. The guide explains which operations read data
-and which update indexes or refresh graphs.
-[Knowledge tools guide](.agents/references/knowledge-tools.md)
+For planning, test design, implementation and review, consult the
+[knowledge tools guide](.agents/references/knowledge-tools.md) when graph
+navigation, RAG retrieval, hardware research or a GUI screenshot would help. The guide explains which operations read data and which update indexes
+or refresh graphs.
 
 ## Verification and Completion
 
@@ -259,8 +264,8 @@ After fixing a defect found by a test, rerun only the tests that exposed it
 and any tests affected by the fix, unless the selected verification step
 requires a broader run.
 
-Before reporting completion, compare the diff with the request. Report what
-you checked, which inputs you used and what you found. Say which results come
-from earlier runs and which conclusions come from inspection. Confirm readiness
+Before reporting the work as finished, compare the diff with the request.
+Report what you checked, which inputs you used and what you found. Say which
+results come from earlier runs and which conclusions come from inspection. Confirm readiness
 only when the required checks pass and their results apply to the work being
 delivered.

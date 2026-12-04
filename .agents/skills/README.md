@@ -1,15 +1,15 @@
 # Task workflow and skills
 
-This guide shows how an approved plan moves through the workflow and which
-skills each main operation uses. Each linked `SKILL.md` explains what the skill
-needs, how to use it and where its work ends. Authorization and assignment
-rules are in [AGENTS.md](../../AGENTS.md). For who performs the work, see
-[agent roles](../../.codex/agents/README.md).
+This guide shows how to implement an approved plan, verify the result and close
+the task. Each linked `SKILL.md` explains what the skill needs, what it does and where
+it stops. [AGENTS.md](../../AGENTS.md) defines authorization and assignment
+rules. The [agent role guide](../../.codex/agents/README.md) explains who
+performs each kind of work.
 
 The engineer can select one operation or authorize a sequence in ordinary
-language. The session uses skill descriptions and invocation metadata to match
-the request to the applicable skills. When the engineer authorizes a sequence,
-follow the order shown by the arrows. Each operation reports what happened.
+language. The session uses the skill descriptions and how the engineer
+requested the operation to choose the applicable skills. When the engineer
+authorizes a sequence, follow the order shown by the arrows. Each operation reports what happened.
 Stop dependent work if a required check fails or required evidence is missing.
 Findings alone do not expand the authorized scope.
 
@@ -17,9 +17,9 @@ Findings alone do not expand the authorized scope.
 
 The engineer can plan a change, execute an existing approved plan or select
 a later operation directly. The arrows below apply only when the engineer
-authorizes the next stage. A request for [closure with publication](#close-task)
-also selects a scoped push. [Milestone closure](#close-milestone) is a separate
-operation.
+authorizes the next stage. A request to [close and publish a task](#close-task)
+also authorizes pushing the selected work. To verify and remove a completed
+roadmap item, use [Close milestone](#close-milestone).
 
 ```mermaid
 flowchart TD
@@ -48,8 +48,10 @@ to create or amend the plan and use
 [TA-WF-Step-design-tests](TA-WF-Step-design-tests/SKILL.md) in the same
 assignment. The planner puts the change, acceptance criteria, scenarios and
 expected observations in one draft or one requested plan file. On amendment,
-they reconcile affected scenarios and retain applicable IDs. The main session
-keeps [task status](../references/workflow-contract.md#task-status-in-the-primary-plan)
+they reconcile affected scenarios and retain applicable IDs. For a saved plan,
+the main session ends the operation with one wording pass by `TA-doc-updater`
+on the plan and its scenarios together. The main session keeps
+[task status](../references/workflow-contract.md#task-status-in-the-primary-plan)
 in the primary plan, including when work resumes or a status question changes
 its conclusion.
 
@@ -110,8 +112,8 @@ including conflict resolutions.
 [TA-WF-Main-verify-master](TA-WF-Main-verify-master/SKILL.md) owns the review
 rounds below. Tests and reviews use the delivered scope directly on master.
 The main session includes applicable pending files and preserves unrelated work.
-It records findings and their dispositions in each affected plan and identifies
-the exact master commit covered by verification. After a prior publication,
+It records the findings and the decision about each in the affected plans, along
+with the exact master commit covered by verification. After a prior publication,
 review from the recorded verified and confirmed published commit through the
 selected candidate.
 
@@ -146,22 +148,23 @@ profile, [Review Code](TA-WF-Step-review-code/SKILL.md),
 The default `commit --no-coverage` profile runs ordinary workspace tests, the
 standard harness and the Artifact report, Verification CLI and Workflow capture
 contracts, alongside the required gates and engine FPS cases.
-Select the milestone profile here only when requested. It runs seven other
-Python suites after the full SingleStepTests. [Profile contents](../../tools/verify/README.md#completion-verification)
+Select the [milestone profile](../../tools/verify/README.md#completion-verification)
+here only when requested. It runs seven other Python suites after the full
+SingleStepTests.
 
 ### Close task
 
 [TA-WF-Main-close-task](TA-WF-Main-close-task/SKILL.md) uses a specific verified
 master commit that includes the selected tasks and their corrections. It
 preserves the outputs and final plan before removing eligible task resources.
-The diagram shows closure alone.
+The diagram shows the steps for closing a task locally.
 
-When the engineer selects closure with publication, the main session also
-checks all outgoing commits against the actual destination, publishes the
-fixed verified SHA and confirms the remote result before cleanup. The final
+When the engineer asks to close and publish the task, the main session also
+uses the [publication procedure](TA-WF-Main-close-task/references/local-integration.md#publish-the-selected-verified-commit)
+to check all outgoing commits against the actual destination, publish the fixed
+verified SHA and confirm the remote result before cleanup. The final
 archived plan retains the confirmation for the next review. Later local tasks
 and a plan-removal commit can remain ahead of publication.
-[Publication procedure](TA-WF-Main-close-task/references/local-integration.md#publish-the-selected-verified-commit)
 
 ```mermaid
 flowchart TD
@@ -173,22 +176,23 @@ flowchart TD
     Graph --> Result["Return archive, cleanup outcomes and graph freshness<br/>limits"]
 ```
 
-Component procedures:
-[collect-task-records](TA-WF-Step-collect-task-records/SKILL.md) and
-[Graphify-refresh](TA-Graphify-refresh/SKILL.md).
+Use [collect-task-records](TA-WF-Step-collect-task-records/SKILL.md) to preserve
+records and [Graphify-refresh](TA-Graphify-refresh/SKILL.md) to refresh the graph
+after cleanup.
 The [artifact tool](../../tools/artifacts/README.md), `tools/worktree.ps1` and
 ordinary Git and file operations preserve and remove the selected resources.
-For a selected tracked plan, commit only its removal as housekeeping. Stop
-closure if required evidence is missing or stale. After a partial failure,
-report the completed steps so the next attempt picks up the remaining work.
+For a selected tracked plan, commit only its removal as housekeeping. Close
+the task only when the required evidence is present and still applies.
+After a partial failure, report the completed steps so the next attempt
+picks up the remaining work.
 Report the actual local graph source and how current its document semantics are.
 The graph can cover later local files and commits beyond the published cutoff.
 
 ### Close milestone
 
-[TA-WF-Main-close-milestone](TA-WF-Main-close-milestone/SKILL.md) closes an exact
-completed roadmap scope. It is separate from task closure and can cover work
-delivered across several tasks.
+[TA-WF-Main-close-milestone](TA-WF-Main-close-milestone/SKILL.md) verifies and removes
+the selected completed roadmap item. The item can include work from several tasks,
+each with its own task closure.
 
 ```mermaid
 flowchart TD
@@ -204,9 +208,9 @@ flowchart TD
     Words --> Result["Return removed scope, retained work, actual checks<br/>and word-usage findings"]
 ```
 
-The included components are
-[compact-diary](TA-WF-Step-compact-diary/SKILL.md) and
-[Report Word Usage](TA-WF-Step-report-word-usage/SKILL.md). The word report includes 20 ranked
+The main session assigns [Compact Diary](TA-WF-Step-compact-diary/SKILL.md)
+to `TA-doc-updater` and runs [Report Word Usage](TA-WF-Step-report-word-usage/SKILL.md).
+The word report includes 20 ranked
 candidates, an assessment of their use and suggested vocabulary exclusions. It
 does not edit text or set a word-frequency pass/fail threshold. This operation
 runs the full milestone profile. After a failure, the engineer directs any
@@ -233,11 +237,12 @@ flowchart TD
 | [review-tests](TA-WF-Step-review-tests/SKILL.md) | Scenarios, fixtures, assertions, test outcomes, gates and evidence freshness. Code/test changes receive a separate reviewer instance. |
 | [review-docs](TA-WF-Step-review-docs/SKILL.md) | Affected Design documents, requirements, instruction ownership and retained knowledge, including the full Design link/metadata audit |
 
-Select assignments affected by the delivery. After either master repair,
-refresh affected tests, gates and reviews and keep evidence whose inputs still
-apply. Reopen tests review when a repair affects what a test protects. Checks
-alone suffice when all independent assessments still apply. The verdict starts
-no further round. [Verify Master](TA-WF-Main-verify-master/SKILL.md)
+Select review assignments based on what the delivery affects. After either
+[Verify Master](TA-WF-Main-verify-master/SKILL.md) repair, rerun affected tests
+and gates, refresh affected reviews and keep applicable evidence. Ask the tests
+reviewer to reassess when a repair changes what a test protects. Checks alone
+suffice when all independent assessments still apply. A verdict alone gives no
+authority to start another round.
 
 The test runner collects implementation coverage and the implementer checks it
 against required behavior and assertions. The master tests reviewer uses source,
@@ -270,11 +275,11 @@ skills, not agent roles.
 
 ## Results and tool references
 
-Agents send a written account and JSON to the main session. The engineer
-receives a plain-language summary of the outcome, relevant checks and
-unfinished work, with an optional link to an existing saved result.
-[Result contract](../references/workflow-contract.md#inputs-and-outputs) ·
-[Handoff schema](../../.agents/references/result.schema.json)
+Under the [result contract](../references/workflow-contract.md#inputs-and-outputs),
+agents send a written account and JSON that follows the [handoff schema](../../.agents/references/result.schema.json)
+to the main session. The engineer receives a plain-language summary of the
+outcome, relevant checks and unfinished work, with an optional link to an
+existing saved result.
 
 Use [verification commands](../../tools/verify/README.md) for actual tests,
 quality checks and coverage; full milestone tests are also available without

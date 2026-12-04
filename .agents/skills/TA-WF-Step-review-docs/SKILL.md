@@ -1,50 +1,54 @@
 ---
 name: TA-WF-Step-review-docs
-description: Review specifications, retained knowledge, instruction governance and Design link/metadata integrity for a scoped candidate or selected stage.
+description: Review how selected changes or a delivery stage affect specifications, documented knowledge, instructions, and Design links and metadata.
 ---
 
-# Assess the documentation lane
+# Review documentation and instructions
 
-Apply [the result contract](../../references/workflow-contract.md) and
-[independent review contract](../../references/review-common.md).
-Assess selected documents and instructions against the shared
-[information hierarchy](../../references/information-hierarchy.md) and
-[specification compliance guidance](../../references/spec-compliance.md).
-Assess the shared [prose and narrative criteria](../../references/narrative-criteria.md)
-according to each document's genre and the assigned review scope.
-Assign the `documentation` review to `TA-code-reviewer`. Supply the exact
-baseline and candidate, assigned scope, relevant requirements and available
-evidence. When preparing a batch, also supply the proposed grouping of changes.
+The main session assigns the documentation review to
+[TA-doc-reviewer](../../../.codex/agents/TA-doc-reviewer.toml) in a fresh context
+under the [independent review contract](../../references/review-common.md).
+Give the reviewer the exact baseline and candidate, the selected scope, the
+relevant requirements and the available evidence. When preparing a batch,
+also show which changes are proposed for each commit.
 
-For milestone sign-off, follow the engineer's selected scope under the
-[milestone completion criteria](../../../Obsidian/Amiga/Design/Verification/Testing%20Strategy%20and%20Quality%20Assurance.md#roadmap-and-milestone-completion).
-Reuse matching prior assessment for the work it already covers.
+For milestone sign-off, apply the [milestone completion criteria](../../../Obsidian/Amiga/Design/Verification/Testing%20Strategy%20and%20Quality%20Assurance.md#roadmap-and-milestone-completion)
+to the scope the engineer selected. Reuse earlier assessments where their
+evidence matches the work under review and record what that evidence covers.
 
-1. Check input identities and fresh reviewer context. Read only
-   [this lane's criteria](references/documentation.md) plus relevant requirements.
-2. Independently inspect the selected candidate and affected interactions.
-   Use the shared exact path-boundary rules to identify affected requirements
-   from Design `tracked_paths` and explicit requirement changes. Include
-   selected new files and both rename/delete endpoints. Compare documentation
-   against approved requirements, implementation/tests and source-confirmed
-   hardware knowledge in both directions. Distinguish compatible additions,
-   unsupported claims, unmet requirements and genuine conflicts. Preserve unique
-   reasoning and provenance. A selected stage-wide assessment covers the full
-   stage and its interactions, including unchanged affected documents and code.
-   Record where existing evidence covers the same work.
-3. For assigned Design documentation, run the full recursive link/metadata audit:
-   `python .agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py --vault-links --frontmatter`.
-   Read the [vault schema and semantic criteria](../../references/vault-metadata.md)
-   and assess contextual links and metadata meaning, including empty tag/link
-   sets. Reuse overlapping current canonical structural evidence only where it
-   applies. The wider canonical frontmatter gate still applies and includes
-   ignored local Reference books. Return actual counts, broken paths, metadata
-   findings and limits. Leave source-book metadata edits and other repairs to
-   separate assignments. Record actionable findings and gaps in the evidence.
-4. Return the scoped verdict, inspected paths/inputs, findings, actual evidence and
-   limitations in text and JSON. Identify cross-lane issues without delegating them.
+1. Read the relevant requirements. Check the candidate against the
+   [documentation review criteria](references/documentation.md) and report
+   where it falls short.
+2. Independently inspect the candidate and the interactions it affects. Follow
+   the [rules for selecting the review scope](../../references/documentation-criteria.md#select-the-complete-intended-scope).
+   Find the Design specifications that own the changed paths by matching their
+   `tracked_paths` entries on exact file or directory boundaries. Include
+   explicitly changed requirements, selected new files, the old and new paths
+   of renames, and the original paths of deletions. When the engineer selects
+   a whole stage, inspect the entire stage and its interactions, including
+   affected documents and code that did not change.
+3. If the assignment includes Design documentation, run the full recursive
+   audit of Design links and metadata headers.
 
-Stop after the assigned assessment. Do not select another lane, dispatch reviewers,
-edit source/tests/documents, start a verification profile or treat findings as
-repair authorization. Matching prior evidence can be retained under the common
-contract; an incomplete assessment cannot approve.
+   ```powershell
+   python .agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py --vault-links --frontmatter
+   ```
+
+   Use the [vault schema and review criteria](../../references/vault-metadata.md)
+   to check that each link helps the reader understand the note's context and
+   that the metadata describes the note. Check empty tag and link lists as well.
+   The canonical frontmatter check still applies to the full Amiga vault,
+   including ignored local
+   Reference books. Reuse its current results where they cover
+   the same work. Report the measured counts, broken paths, metadata findings
+   and any evidence gaps.
+4. Report your verdict for the assigned scope in text and JSON under the
+   [result contract](../../references/workflow-contract.md). Include the
+   paths and inputs you inspected, actionable findings, actual evidence and
+   limits. Flag issues that affect another review area for the main session.
+   Approve only after completing the assessment and obtaining the required
+   evidence.
+
+The reviewer stops after reporting findings. Repairs, including changes to
+source-book metadata, and any further review or verification profile require
+a separate assignment.

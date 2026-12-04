@@ -2,21 +2,23 @@
 
 The engineer selects the work. The main session coordinates it and assigns a
 specialist to each operation that calls for one. The role TOML files in this
-directory give the assigned specialists their role instructions. The skill
-explains what the specialist does, what inputs to use and when the assignment
-ends. [Skills](../../.agents/skills/README.md)
+directory give specialists their role instructions. The
+[workflow guide](../../.agents/skills/README.md) links to the skills, which
+explain what each specialist does, what inputs to use and when to stop.
 
-The root instructions govern delegation and the choice of model and reasoning
-effort. [AGENTS.md](../../AGENTS.md#subagent-assignment-and-model-selection)
+[AGENTS.md](../../AGENTS.md#subagent-assignment-and-model-selection) governs
+delegation and the choice of model and reasoning effort.
 
 ## Roles and responsibilities
 
 | Role | Purpose |
 | --- | --- |
-| [TA-planner](TA-planner.toml) | Create or amend a change plan and its test design together; the implementer writes executable tests |
+| [TA-planner](TA-planner.toml) | Create or amend a change plan and its test design together. The implementer writes executable tests. |
 | [TA-implementer](TA-implementer.toml) | Implement assigned code, tests and necessary documentation, and assess implementation coverage |
-| [TA-code-reviewer](TA-code-reviewer.toml) | Independently assess one selected scope in fresh context. Separate instances cover behavior, architecture, tests or documentation. A fresh instance challenges reported findings. |
-| [TA-test-runner](TA-test-runner.toml) | Execute selected tests, checkers and coverage measurements; report actual logs and outcomes without repairs |
+| [TA-code-reviewer](TA-code-reviewer.toml) | Independently assess behavior, architecture or tests in a fresh context. A fresh instance challenges reported findings. |
+| [TA-doc-reviewer](TA-doc-reviewer.toml) | Independently review selected documentation for clarity, accuracy and missing information |
+| [TA-doc-updater](TA-doc-updater.toml) | Revise selected documentation, edit saved plans and test designs for clarity, and consolidate assigned diary history |
+| [TA-test-runner](TA-test-runner.toml) | Run selected tests, checkers and coverage measurements and report actual logs and outcomes. Repairs require a separate assignment. |
 | [TA-hardware-researcher](TA-hardware-researcher.toml) | Investigate selected hardware sources while distinguishing manuals, physical measurements and reference-model behavior |
 
 One planner creates or amends the change plan and test design in the same
@@ -34,19 +36,18 @@ in an instance separate from the author and the behavior and architecture
 reviewers. The runtime can run multiple instances of one role independently
 or in parallel within its available slots. Parallel test commands need
 separate writable outputs. Serialize coverage runs that share a writable build
-target. The workflow guide shows where each assignment fits,
-including the review rounds. [Workflow guide](../../.agents/skills/README.md)
+target. The [workflow guide](../../.agents/skills/README.md) shows where each assignment
+fits, including the review rounds.
 
 ## Model and reasoning selection
 
 Before each launch, the main session reads the assignment and selects the
 subagent's model and reasoning effort. It makes this selection again for
-corrective work. Follow the root policy for precedence, defaults and changes
-to hardware behavior. [Root policy](../../AGENTS.md#subagent-assignment-and-model-selection)
+corrective work. Follow the [root policy](../../AGENTS.md#subagent-assignment-and-model-selection)
+for precedence, defaults and changes to hardware behavior.
 
-The project configuration supplies fallback defaults. The role files leave
-model settings unset so the choices for the assignment can take effect.
-[Project configuration](../config.toml)
+The [project configuration](../config.toml) supplies fallback defaults. The role
+files leave model settings unset so the choices for the assignment can take effect.
 
 When the coordinator identifies a chipset timing change in an implementation
 assignment, it selects the model and reasoning effort required by the hardware
@@ -71,9 +72,8 @@ the selected role and settings.
 
 ## Results
 
-Specialists send an explanation and JSON to the main session, which reports to
-the engineer in plain language. An assessment can be complete while the change
-still has open findings. The engineer's
-authorization determines whether repair or another operation follows and can
-cover a sequence of assignments.
-[Result contract](../../.agents/references/workflow-contract.md)
+Under the [result contract](../../.agents/references/workflow-contract.md),
+specialists send an explanation and JSON to the main session, which reports to
+the engineer in plain language. A completed assessment can leave findings open.
+The engineer can authorize a repair, another operation or a sequence of
+assignments.

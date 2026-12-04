@@ -1,32 +1,43 @@
 # Specifications, documentation and governance
 
-Apply the shared [documentation criteria](../../../references/documentation-criteria.md)
-and the relevant requirements for instruction ownership and specifications.
-They explain how to select the scope for compliance, what milestones require
-and how to assess a document's value. Use them within this skill. A separate
-public skill starts only when selected.
-Apply the shared [prose and narrative criteria](../../../references/narrative-criteria.md)
-according to the document's purpose; preserve unique evidence and reasoning when
-assessing reorganized articles or other documentation. Review approved
-requirements and retained source-backed knowledge in both directions under the
-shared scope rules; stage-wide assessments include unchanged affected material.
+## Compare requirements, implementation and sources
 
-Trace changed requirements into affected code and tests even when the
-implementation has no diff. Assess the supplied results of required audits and
-what they covered without rerunning them. Distinguish corrections that update
-a description from those that change a requirement. Identify other lanes affected by changes to criteria
-or evidence. For changed instructions, follow a real invocation to check which
-document owns the procedure, how it starts and stops, and what still calls it.
+Follow each changed requirement through the affected code and tests, including
+files that have no diff. Then trace the documentation's claims back to the
+approved requirements, implementation, tests and sources that establish
+hardware behavior. Apply the [documentation criteria](../../../references/documentation-criteria.md)
+to check that the prose retains approved requirements, source-confirmed
+hardware knowledge, unique reasoning and where that knowledge came from,
+even when the code already makes the behavior clear.
 
-Use this skill's full Design audit to check what the metadata and links mean.
-Assess any diary or roadmap obligations the change triggers. Preserve hardware
-knowledge, independent requirements and unique reasoning. Report additions or
-repairs needed. Leave document edits, indexing and unrelated audits outside
-the assessment.
+Use the [specification compliance guidance](../../../references/spec-compliance.md)
+to explain whether a finding concerns a compatible addition, an unsupported
+claim, an unmet requirement or a conflict with the approved specification.
+Say whether a proposed correction changes what the system is required to do
+or updates the description of an existing requirement.
 
-Check that explanations are concise, stay within what the evidence supports and
-use the user's language.
-Assess the small shared result format and actual selected operation, without
-requiring a transition matrix, fixed review lanes or a lifecycle record.
-For instruction changes, verify that active callers no longer invoke removed
-commands and that remaining operational requirements have one authoritative owner.
+Use the Design audit in the review procedure to inspect links and metadata.
+For other required audits, use the supplied results and report what they
+covered. Leave reruns to the operation that owns the audit.
+
+## Read from the intended reader's perspective
+
+Apply the [shared prose and narrative criteria](../../../references/narrative-criteria.md)
+for the document's purpose.
+
+## Follow changed procedures through their callers
+
+Trace a realistic invocation of the procedure to identify what starts it,
+where it stops and what still calls it. To identify the document that owns the
+procedure, use the [rules on document and instruction ownership](../../../references/information-hierarchy.md).
+Check that each remaining operational requirement has one authoritative owner
+and that active callers have stopped invoking removed commands.
+
+Assess the procedure for the user-selected operation and its shared result
+format. Transition matrices, fixed review lists and lifecycle records are
+optional. Check whether the change requires any diary, roadmap or milestone
+work. If changed criteria or evidence affect another reviewer, describe the
+effect in your findings.
+
+Report needed additions and repairs. Document edits, indexing, unrelated
+audits and other skills require their own selection.

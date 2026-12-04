@@ -11,12 +11,12 @@ The main session assigns standalone requests to `TA-planner` under the
 Within `TA-WF-Main-plan-change`, the assigned planner designs the scenarios and
 expected observations as part of the same assignment. The implementer writes
 the executable tests.
-Start with the selected requirements or plan. Consider the affected interactions
-and scenarios alongside existing test protection. Keep the design within the
-authorized output. The user can include this operation in a combined planning
-assignment.
-Apply the plan/evidence ownership parts of the shared
-[information hierarchy](../../references/information-hierarchy.md) to the assigned test design.
+Start with the selected requirements or plan. Review the affected interactions
+and scenarios to see which existing tests protect them. Keep the design within
+the authorized output. The user can include test design in a combined planning
+assignment. Use the shared
+[rules for ownership of plans and evidence](../../references/information-hierarchy.md)
+to place the test design.
 Use the shared [prose criteria](../../references/narrative-criteria.md) for clear
 scenarios, observations and decisions without imposing an article structure.
 
@@ -42,6 +42,14 @@ scenarios, observations and decisions without imposing an article structure.
    structured result. Report any newly identified
    [protected effect](../../references/protected-verification.md#protected-verification).
 
-Stop after the test plan. Do not write code, execute implementation, measure
-coverage or dispatch a critique. Mark blocked scenarios and return `blocked`
-for missing behavior or approval that affects the assignment.
+The planner stops after the test design. Do not write code, run tests, measure
+coverage or delegate. Mark blocked scenarios and return `blocked` for missing
+behavior or approval.
+
+When a standalone assignment saves or edits a Markdown file, the main session
+finishes with one wording-only pass by `TA-doc-updater` using
+[Update Docs](../TA-WF-Step-update-docs/SKILL.md). Give the updater only the saved
+file and preserve requirements, scenario IDs, inputs, assertions and expected
+results. The main session checks the diff against the planner's result and
+reports a pass that could not finish. Within Plan Change, its final pass covers
+the plan and test design together.
