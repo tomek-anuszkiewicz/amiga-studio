@@ -15,10 +15,10 @@ with the selected model and reasoning effort.
 Base/developer instructions are empty, repository instructions are disabled, and
 shell, web, MCP, app and agent tools are disabled.
 
-Each request carries the prompt and source data. The transport sends applicable
-images at `detail: original`. It sends no separate output schema. The transport
-checks the settings actually used by the thread and confirms completion before
-returning a result. Failures stop conversion without switching model, effort or
+Each request carries the prompt and source data. The transport sends any attached
+images at `detail: original`. It sends no separate output schema. Before returning
+a result, the transport checks the settings the thread used and confirms that the
+turn succeeded. Failures stop conversion without switching model, effort or
 provider. The transport accepts an `imageView` event only if its resolved path
 matches the resolved path of an image attached to the same request. It logs the
 repeated view and continues waiting for the final response. It rejects all other
@@ -48,8 +48,9 @@ resets the delay. Set `llm.concurrency: 1` to apply the delay to the entire PDF
 conversion stage.
 
 Set `CONVERSION_TRACE=1` to print a concise live trace to stderr. It shows
-waits imposed by request spacing, requests sent to Codex, and request completion
-or failure. The trace gives the worker, thread and turn IDs for sent requests.
+waits imposed by request spacing, requests sent to Codex and whether each request
+finished or failed. The trace gives the worker, thread and turn IDs for sent
+requests.
 It omits prompt, image and response content and fragments of streaming
 notifications. Cached results produce no trace events. An allowed `imageView`
 is an event within the same request. The converter handles it without sending

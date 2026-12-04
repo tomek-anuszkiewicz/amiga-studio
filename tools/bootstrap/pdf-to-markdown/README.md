@@ -63,8 +63,8 @@ For a rate-limited attempt, set `llm.concurrency: 1` and
 new model request until the configured time has elapsed after the previous
 model response, regardless of generation time. Cached responses are reused
 immediately and do not reset the delay.
-Pass `--trace-codex` to show spacing waits, requests sent to Codex and their
-completion or failure. Cached results and streaming notification fragments
+Pass `--trace-codex` to show spacing waits, requests sent to Codex and whether
+they finished or failed. Cached results and streaming notification fragments
 produce no trace events. The trace omits prompt, image and response content.
 Even without this flag, Stage 08 reports each selected page's request, the
 response call and cache-hit counts, and when processing finishes.
@@ -152,15 +152,15 @@ identity including Pillow, and crop contract version. Workspace paths, page
 ranges and segment IDs are excluded; the same source crop can be restored under
 the current segment filename without repeating extraction.
 
-Each entry has a completion manifest that identifies the input and lists the
-output hashes. If an entry is missing, incomplete or damaged, the pipeline
-recomputes the result and publishes it only when complete. On a hit it copies
+Each entry's `manifest.json` identifies the input and lists the output hashes.
+If an entry is missing, incomplete or damaged, the pipeline recomputes the
+result and publishes it only when complete. On a hit it copies
 the files into the ordinary output paths and prints `[cache]`. The cache does
 not import old outputs, so the first execution with it may recompute them.
 If you delete only a prepared output, the next run restores it from cache.
 Remove the matching cache entry as well to force fresh preparation with unchanged
-inputs. Transcription quality remains unverified by cache reuse or successful
-preparation.
+inputs. After fresh preparation or reuse from cache, compare the transcription
+with the PDF to assess its quality.
 
 Each record in `stage_status.json` describes the last recorded run of its stage,
 including its status, page range and request metrics. The totals shown by
@@ -210,7 +210,8 @@ python tools/verify/run_unittest.py discover -s tools/bootstrap/pdf-to-markdown/
 ```
 
 Shared conversion transport tests live in `tools/bootstrap/conversion/tests/`.
-A successful stage confirms execution and leaves transcription quality unverified.
+A successful stage confirms that the stage ran. Assess transcription quality by
+comparing the output with the source PDF.
 Stages 03 and 05 parse JSON without local response-schema enforcement. Stage 08
 validates patch fields and target segment IDs before applying text replacements.
 The [conversion client README](../conversion/README.md) explains how the

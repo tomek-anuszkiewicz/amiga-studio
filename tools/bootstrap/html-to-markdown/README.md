@@ -6,9 +6,10 @@ for Obsidian and GitHub documentation. The generated Markdown and assets form
 the initial reference knowledge base that subsequent project work uses.
 
 `pipeline.py` processes files and calls Codex through the
-[shared conversion client](../conversion/client.py), which authenticates, sends
-requests, handles completion, caches responses and records metrics. The model
-follows the [transcription prompt](references/llm-transcription-prompt.md).
+[shared conversion client](../conversion/client.py). The client authenticates,
+sends requests, checks that they succeeded before returning and caching responses,
+and records metrics. The model follows the
+[transcription prompt](references/llm-transcription-prompt.md).
 Transcription results can vary between runs.
 
 The [HTML support code](support/__init__.py) loads YAML strictly, checks
@@ -50,9 +51,9 @@ option and leaves `Reference` untouched during staging.
 
 Inputs that use the same source directory share this workspace. Before converting,
 the pipeline deletes its existing `.md` files and `assets/` directory. A conversion
-that fails after this cleanup leaves the earlier files deleted. To keep a result,
-copy the Markdown and its `assets/` directory to a separate location before running
-the converter again.
+that fails after those deletions leaves the earlier files deleted. To keep a
+result, copy the Markdown and its `assets/` directory to a separate location
+before running the converter again.
 
 For both single articles and crawls, the converter expands relative links to
 local `.s` assembly files into named code listings before transcription. Keep

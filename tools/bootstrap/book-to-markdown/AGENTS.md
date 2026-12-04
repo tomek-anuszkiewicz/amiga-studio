@@ -1,6 +1,6 @@
 ﻿# Book recipes and reconstruction
 
-Use this contract and the applicable [bootstrap instructions](../AGENTS.md)
+Use this contract and the [bootstrap instructions](../AGENTS.md)
 when authoring a recipe, importing a book or reconstructing it. Apply the source
 and editorial requirements before changing or reviewing a recipe.
 

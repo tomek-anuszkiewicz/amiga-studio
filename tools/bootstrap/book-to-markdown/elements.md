@@ -97,7 +97,7 @@ PDF Stage 05 replaces only table markup.
 A `table` or `graphic` can also carry an authored `description` string. The
 context action generates the selected element's description from the element
 itself, its chosen nearby caption, contiguous notes, legends and footnotes
-below it, and the image asset when applicable.
+below it, and the image asset for a graphic.
 It uses that selection for the task only, without recording group membership.
 The editor stores the description as plain text. In rendered Working and
 exported Markdown, it appears below the element in a separate collapsed
@@ -105,8 +105,8 @@ exported Markdown, it appears below the element in a separate collapsed
 The `description` contains the model's explanation of a table or graphic. The
 PDF source recipe records how to reconstruct the source content. Source-text
 alignment and **Clean direct book text** inspect chapter titles and `md_text`.
-The cleanup action also inspects the generated contents title when you explicitly
-edit it. It skips the `description` field of every table or graphic.
+**Clean direct book text** also inspects the generated contents title when you
+explicitly edit it. It skips the `description` field of every table or graphic.
 
 ## Heading hierarchy
 
@@ -143,8 +143,9 @@ and updates the exported filename and contents links.
 
 The importer retains provisional source classifications without automatic
 grouping or reclassification. Each element has a stable `id` (the imported
-`segment_id`), `type`, `role`, `visible` (default true), applicable `md_text`,
-`heading_level`, `table_format`, and a graphic `asset: assets/<id>.png`.
+`segment_id`), `type`, `role` and `visible` (default true). The importer copies
+`md_text`, `heading_level` and `table_format` where present and gives each graphic
+an `asset` path of the form `assets/<id>.png`.
 `pdf_regions` contains ordered `{page, bbox}` records in original Stage 02 pixels.
 It has no duplicated segment ID, image dimensions or OCR block associations.
 Joined elements may have several regions. Splitting an element preserves its

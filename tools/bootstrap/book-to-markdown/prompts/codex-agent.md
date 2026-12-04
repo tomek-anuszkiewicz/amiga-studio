@@ -23,9 +23,10 @@ Actions:
   to audit one element. Rerun after edits because field positions change. This
   is a read-only audit, not a repair.
 - `{"action":"source_search","query":"LINE DRAW","pages":[92,93]}`
-  searches Stage 02 PDF text for a phrase, ignoring case. Omit `pages` to search
-  the whole prepared book; do this first for a literal cleanup, because an
-  element's PDF region may differ from its text source page. Up to 20 matches
+  searches Stage 02 PDF text for a phrase, ignoring case. When replacing text
+  written directly in the recipe with PDF references, omit `pages` from the
+  first search to check the whole prepared book. The text may come from a page
+  outside the element's PDF region. Up to 20 matches
   include physical page, block ID,
   exact character range, a reference for that match, an exact-case flag and up
   to 1000 characters of block text. Search without uncertain punctuation first,
@@ -57,9 +58,11 @@ Actions:
   text currently displayed for that field in Working. It checks that words,
   numbers and symbols keep their case, count and order. The check allows edits
   to commas, periods, hyphens and dashes.
-  Use the path from `read` or `source_audit`, then audit it again. For the
-  source cleanup suggested task, this is the only write action. Do not repeat
-  the same read or search once you have the information needed for the cleanup and the element path.
+  For the suggested task that replaces direct Working text with PDF references,
+  `source_replace` is the only write action. Once you have the verified source
+  reference and the field path from `read` or `source_audit`, save the template
+  and audit the field again. Do not repeat a read or search once you have the
+  information needed to save the reference.
 - `{"action":"element_transform","id":"id-1","instruction":"..."}`
   uses the existing one-element transformation, including table/graphic work.
 - `{"action":"finish","summary":"What changed, and what remains."}` ends.

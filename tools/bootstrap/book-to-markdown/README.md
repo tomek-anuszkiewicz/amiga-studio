@@ -28,7 +28,8 @@ on demand. Compose owns the process. Port 8765 uses the shared Compose project
 the controller uses a separate project for that checkout and port. The service
 listens on the container interface and publishes the port only on host loopback.
 Choose an imported book from the **Book** list at `http://127.0.0.1:8765/`.
-Check `/api/status` for pending rendering or render errors for each opened book.
+Check `/api/status` to see whether each opened book is still rendering or has a
+render error.
 
 The controller uses `compose.yaml` beside this program and generates a mount
 override that Git ignores. It defaults to `tools/bootstrap/books` for the library,
@@ -46,9 +47,15 @@ sit inside `.agent/tmp/book-review`, `.agent/tmp/workflow-TA`,
 any authentication file outside the writable library and diagnostics roots.
 Existing source PDFs, identity files, preparation directories and
 copied PDF pages are read-only mounts. The library catalog is read-only. The
-editor can write to existing imported variant directories so it can replace
-Working, Accepted and the root `book.json` atomically. Assets stay in those directories on the host. Restart with a fresh
-mount override after importing another variant or changing its source layout.
+editor needs write access to each existing imported variant directory to save
+review changes. **Accept Changes** replaces Accepted with the latest rendered
+Working bundle, then updates the variant's root `book.json`. If updating that
+file raises an error, the editor tries to restore the previous Accepted bundle.
+An abrupt process stop between the two replacements can leave Accepted and the
+root recipe out of sync. **Discard Changes** replaces Working with Accepted in a
+separate operation. Assets stay in the variant directories on the host. Restart
+with a fresh mount override after importing another variant or changing its
+source layout.
 
 The image combines the pinned Python and JavaScript dependencies with bundled
 Chromium. Host `book_review.py` continues to default to Edge.
@@ -251,8 +258,8 @@ Use **Book Actions → Clean direct book text** to preview possible PDF referenc
 for plain book text. Confirm each proposed occurrence against the PDF before
 applying it. **Show source differences** helps with that review by marking
 source-backed corrections in yellow, accepted text without a source address
-in blue and pending plain text in purple. Transcription quality still depends
-on checking the source.
+in blue and plain text awaiting a source match or an accepted exception in
+purple. Transcription quality still depends on checking the source.
 
 Use **Book Actions → List unmatched book text** to find text without a PDF
 source reference, including accepted literals, chapter titles and hidden

@@ -64,9 +64,10 @@ HTML retains runtime validation. In PDF preparation, Stages 03 and 05 parse
 model responses as JSON without enforcing a local response schema. Stage 08
 checks response fields and target segment IDs before replacing text. See the
 [PDF preparation README](pdf-to-markdown/README.md#tests) for the stage checks.
-Preserve PDF parsing, conversion input and output, and transport completion
-handling. Run the required repository per-commit checks when applicable and
-report them separately from fragment execution and editorial quality. Follow the
+Preserve PDF parsing, conversion inputs and outputs, and the transport checks
+that confirm a model request succeeded before returning its response. When the
+selected workflow calls for repository per-commit checks, run them and report
+them separately from fragment execution and editorial quality. Follow the
 [protected verification rules](../../.agents/references/protected-verification.md#protected-verification)
 for architectural changes or changes that weaken verification.
 
@@ -88,11 +89,11 @@ When the user requests browser review, use the
 [server controller](book-to-markdown/README.md#background-server-on-windows).
 Start the server if it is stopped. After changing the review Python code or
 renderer stylesheet, restart the server and check `/` and `/api/status`. After viewer
-changes, reload the page. Report HTTP availability, pending rendering and render
-failures separately.
+changes, reload the page. Report whether HTTP requests work, whether rendering is
+still in progress and whether any renders failed.
 
 When controlling the computer, follow the root requirements for announcing
-control, yielding to the user and confirming completion and release.
+control, yielding to the user and confirming that control has been released.
 
 ## Manual chapter processing
 

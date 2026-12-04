@@ -21,15 +21,15 @@ the crop contract version. It excludes workspace paths and segment IDs.
 When the stage finds a matching, complete cache entry, it restores the crop
 using the current segment filename and prints `[cache]`. It computes a new
 crop if the source image or box changed or the cache entry is incomplete or
-damaged. Pipeline cleanup leaves this cache intact.
+damaged. Clearing the stage's outputs leaves this cache intact.
 
-A restart from Stage 06 removes completion records for Stages 06 through 08
+A restart from Stage 06 removes the recorded results for Stages 06 through 08
 from `stage_status.json` before clearing their outputs. With `--page-ranges`, it
 clears those pages' crops, repaired callouts and proofread files and keeps the
 output files for other pages. Omit the range to remove all three stage output
 directories and process all retained pages. `--to-stage` controls only which
-stages run after cleanup. Each stage that runs records its latest result and
-page range. See [restart and status](../../README.md#restart-and-status).
+stages run after the pipeline clears the outputs. Each stage that runs records
+its latest result and page range. See [restart and status](../../README.md#restart-and-status).
 
 After successful Stages 02, 04 and 05, use `--from-stage 06 --to-stage 06` to
 rebuild the crops. Book import requires successful Stages 07 and 08 as well.
