@@ -34,8 +34,9 @@ Use `./tools/worktree.ps1 test <name> -Base <commit>` for bounded diagnostics in
 detached checkout. Reproduce any intended uncommitted inputs explicitly in
 addition to the baseline HEAD. Run acceptance checks in the real task checkout.
 Before removing the disposable checkout, confirm ownership and check for active
-commands and pending work. Run `./tools/worktree.ps1 remove <name>` from a
-surviving checkout and report any cleanup failure. This procedure serves
+commands and unfinished work in the checkout, including uncommitted changes.
+Run `./tools/worktree.ps1 remove <name>` from a surviving checkout and report
+any failure to remove the worktree. This procedure serves
 technical diagnostics only. It does not dispatch public lifecycle operations.
 
 Before removing a real task worktree, preserve useful local outputs using

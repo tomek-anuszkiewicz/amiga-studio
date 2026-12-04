@@ -15,6 +15,7 @@ exercise it. Follow the ordinary approval rules for protected architecture
 changes or weaker verification.
 
 Run `python tools/verify/verify.py check build` for affected production
-callers and the selected external tests that may need public API. A successful
-production build leaves test callers unverified. Report what the checks you
+callers and the selected external tests that may need public API. After a
+successful production build, use the selected external test results to assess
+test callers. Report what the checks you
 ran showed. Run the full verification procedure only when the user selects it.

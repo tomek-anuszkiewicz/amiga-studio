@@ -272,7 +272,9 @@ prepares and checks the reference sources.
 
 1. **Zip Archive Expansion:** Scans `ref_src/SingleStepTests-680x0/` for `.zip` archives and unpacks them into place.
 2. **Gzip Decompression:** Scans for `.json.gz` or `.gz` compressed test archives and decompresses them into native `.json` files using .NET `GZipStream` (zero external dependencies).
-3. **Directory Canonicalization:** Migrates any loose `.json` test suites from `68000/` into the canonical `68000/v1/` directory.
+3. If `68000/` exists, the script creates `68000/v1/` if needed. When
+   `68000/v1/` has no `.json` entries, the script moves loose `.json` test
+   suites from `68000/` into it.
 4. **Presence & Completeness Validation:** Verifies the 124 SingleStep suites, Amiga Test Kit, vAmiga, and vAmigaTS. For the FPGA references, it checks the pinned archive SHA-256 before extraction and verifies the per-file manifest on repeat runs.
 
 > [!TIP]

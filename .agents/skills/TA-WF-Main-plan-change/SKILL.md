@@ -26,11 +26,11 @@ effect on existing user data and preserve approved decisions about handling it.
 
 Read the selected requirements and relevant architecture. Before defining acceptance
 criteria and tests, search the [review decisions register](../../references/review-decisions.md)
-by subject and owning requirement. Check applicable entries against the current
+by subject and owning requirement. Check the entries that cover the change against the current
 requirements and plan inputs. Identify the starting state, intended behavior and
 unresolved choices. Preserve existing decisions and unfinished work when amending
-a plan. List optional ideas as separate proposals. Approval of the plan leaves
-them pending until the user explicitly selects them under the
+a plan. List optional ideas as separate proposals. They require the user's
+explicit selection under the
 [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
 
 Immediately below the plan title, answer these questions in a short list.
@@ -61,7 +61,7 @@ a plan, use `YYYY-MM-DD_HH-MM-SS-<task-name>.md`. Take the date and 24-hour time
 from the local clock at creation. Use two decimal digits for each field after
 the year. Choose a short lowercase English task name and separate its words
 with hyphens. When updating an existing plan, edit its file and incorporate
-applicable scenarios from any older linked test-design document. If the user
+scenarios still in scope from any older linked test-design document. If the user
 asks for a chat-only draft, present the plan and scenarios in the
 conversation.
 

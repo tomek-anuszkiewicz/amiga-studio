@@ -47,7 +47,7 @@ to close and keep any unfinished requirements.
    [TA-WF-Step-compact-diary](../TA-WF-Step-compact-diary/SKILL.md). The request
    to close the milestone also authorizes this step. Preserve unrelated and unfinished
    entries, unique decisions and the sources and results that support them.
-   Report if you find no applicable history. If compaction or its checks fail,
+   Report if you find no diary history for the selected milestone. If compaction or its checks fail,
    report which roadmap and diary edits and checks finished and where work
    remains.
 5. After editing the roadmap and diary, use
@@ -64,7 +64,7 @@ to close and keep any unfinished requirements.
 
 Stop after verification, the roadmap edit, diary compaction and the word-usage
 report. Do not add code review, implementation, commits, merge, push or worktree
-cleanup to this stage.
+removal to this stage.
 
 ## Roadmap removal criteria
 

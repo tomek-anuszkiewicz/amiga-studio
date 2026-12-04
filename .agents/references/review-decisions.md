@@ -23,12 +23,14 @@ revision correctly, Git already provides the configuration.
 
 ## RD-002 Uncommitted changes during final verification
 
-Pending edits are normal input to final verification. The full commit profile
-uses the same command selection in any Git state. To use its results for a
-specific commit, compare the inputs each result depended on with that commit.
-Pending edits that do not affect a result leave it applicable. If an edit
-affects a result, verify it on inputs that support the commit. In a full English
-scan, if an ordinary directory occupies the working-tree path of a regular file
+Uncommitted changes are normal input to final verification. The full commit
+profile uses the same command selection in any Git state. To use its results
+for a specific commit, compare the inputs each result depended on with that
+commit.
+Reuse a result when the uncommitted changes leave it valid for the selected
+commit. If an edit affects a result, verify it on inputs that support the
+commit. In a full English scan, if an ordinary directory occupies the
+working-tree path of a regular file
 in the Git index, scan the files in the replacement directory that meet the
 scanner's selection rules. Validate vocabulary removals against that working
 tree. Restoring the file changes the scan inputs.

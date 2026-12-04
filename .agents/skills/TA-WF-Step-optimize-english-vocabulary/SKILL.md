@@ -1,6 +1,6 @@
 ---
 name: TA-WF-Step-optimize-english-vocabulary
-description: Assess repository English vocabulary and apply validated removals in a corrective scan or standalone cleanup. Support report-only assessment.
+description: Assess repository English vocabulary and apply validated removals during a corrective scan or as a standalone operation. Support report-only assessment.
 ---
 
 # Optimize the English vocabulary
@@ -57,6 +57,7 @@ retained entry is needed or why its removal needs further assessment.
    and source occurrences with the validated outcome, accounting for line
    shifts. Report which entries you removed, kept or will assess later, and
    which findings remain open. If the results differ, investigate, report the
-   edits you made and say that the cleanup still needs confirmation. This
+   edits you made and say that the post-edit scan has yet to confirm the
+   accepted outcome. This
    comparison ends the batch within the language operation.
    Leave the edits unstaged.

@@ -20,9 +20,9 @@ and source files behind each finding.
 - [TA-Graphify-find-path](../skills/TA-Graphify-find-path/SKILL.md) finds a relationship
   path between two supplied symbols.
 - [TA-Graphify-refresh](../skills/TA-Graphify-refresh/SKILL.md) rebuilds one selected
-  code graph. When closing a task, refresh the project graph after cleanup
-  using final local master. That branch may contain commits beyond the last one
-  published.
+  code graph. When closing a task, refresh the project graph on final local
+  master after the selected branch, worktree and plan removal steps. That
+  branch may contain commits beyond the last one published.
 
 Planners can trace affected callers and dependencies. Test designers can find
 where components interact. Implementers and reviewers can find consumers and

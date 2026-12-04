@@ -30,8 +30,8 @@ the proposed grouping of changes.
    [documentation criteria](../../references/documentation-criteria.md#select-the-complete-intended-scope).
    Include both rename/delete endpoints and selected new files. When reviewing
    a candidate from the index, base the assessment on the selected staged contents.
-   Results that depend on unrelated working files leave the staged candidate
-   unverified.
+   If a result depends on unrelated working files, report which conclusion
+   still needs a result for the staged candidate.
    Trace changed requirements into all affected callers and tests, including
    unchanged ones. Compare approved behavior and tests against requirements
    and what the relevant sources establish. Approved requirements remain in

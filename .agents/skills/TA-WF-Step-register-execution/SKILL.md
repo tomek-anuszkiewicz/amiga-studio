@@ -18,7 +18,9 @@ continues to checkout preparation or implementation as soon as the archive
 registration is verified. A standalone request ends at the registration result.
 
 When the caller separately selects collection of historical or native-only
-records, pass the observed time and turn ID to `start` when applicable.
+records, pass the observed start time to `start` for a historical interval.
+Supply the turn ID if a session log or another record identifies the first
+turn in the interval.
 Record each continuation. When stopping, record the last included boundary and allow records
 that belong to the execution to arrive late. Leave both shared Compose services
 running and stop before collection.

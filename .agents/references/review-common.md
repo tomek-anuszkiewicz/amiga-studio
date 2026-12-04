@@ -68,8 +68,9 @@ the dictionary addition.
 
 Recheck selected findings against the actual correction and its affected callers.
 Use prior results only where the original inputs and scope support the current
-conclusion. In Verify Master, compare with the last applicable review. Trace
-changes in source, callers, assertions, fixtures, reference data, build targets,
+conclusion. In Verify Master, compare with the most recent review that covered
+the affected scope. Trace changes in source, callers, assertions, fixtures,
+reference data, build targets,
 shared build inputs and gate policy. An unchanged test may protect a different
 set of interactions after its caller or fixture changes. For each earlier
 result you reuse, record its original inputs and scope, the relevant differences
@@ -87,6 +88,7 @@ or human-checkpoint tokens.
 Return the scoped verdict, findings and actual checks in text and JSON under the
 [result contract](workflow-contract.md). A completed review may request changes.
 If a verdict depends on a required check or observation the reviewer lacks,
-name it and leave that conclusion unverified. If a repair would change an approved
-requirement, weaken a protected check or exceed the assigned scope, identify the
-decision the user needs to make. The main session reports suggestions to the user.
+name it and hold that conclusion until the check result or observation is
+available. If a repair would change an approved requirement, weaken a
+protected check or exceed the assigned scope, identify the decision the user
+needs to make. The main session reports suggestions to the user.

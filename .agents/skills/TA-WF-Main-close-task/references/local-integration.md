@@ -3,7 +3,7 @@
 ## Choose the task checkout
 
 Use the checkout and branch selected by the user or the existing plan. Inspect
-current branches, worktrees and pending changes before editing or merging.
+current branches, worktrees and uncommitted changes before editing or merging.
 Preserve unrelated files and staged content. Use the existing worktree script
 for provisioning; do not duplicate its asset-copying behavior in instructions.
 
@@ -18,13 +18,14 @@ If the check exits with 1, run `git merge-base --is-ancestor master <task-branch
 Exit zero means local `master` can advance directly to the task branch tip.
 Use `git merge --ff-only <task-branch>`. Exit 1 from both checks means the
 histories have diverged. Use `git merge --no-ff <task-branch>`. If either check
-fails with another exit code, report the error and keep integration pending.
+fails with another exit code, report the error and leave branch integration
+unfinished.
 
 A push requires the engineer's authorization, such as a request to close and
 publish. If unrelated work prevents the operation, keep the selected target,
 working files and index in place and report the obstacle. Resolve assigned
 conflicts under this procedure and report unresolved decisions or failed
-commands. Record the Git and check outcomes in the primary plan where applicable.
+commands. If the task has a primary plan, record the Git and check outcomes there.
 
 When the user asks to merge local master into a task branch, run
 `git merge master` in that task worktree. This ordinary operation is not a
@@ -32,7 +33,7 @@ prerequisite for implementation, review or delivery.
 
 ## Merge conflicts
 
-Confirm the pending merge parents and assigned conflict paths. Read the common
+Confirm the parent commits of the merge in progress and the assigned conflict paths. Read the common
 ancestor, both versions and affected approved requirements. Resolve the combined
 intended behavior while preserving unrelated index entries. Use the
 [internal migration contract](../../../references/internal-migrations.md) for
@@ -45,7 +46,7 @@ requirements conflict. Documentation resolutions retain unique reasoning under
 Check the selected resolutions and complete the authorized merge only after
 resolving its conflicts. Stop if you need a decision about behavior or
 interference makes the work unsafe. Do not assume approval. Report the
-verification that ran and any intermediate merge that remains unverified.
+verification that ran and identify any intermediate merge the checks did not cover.
 A clean textual resolution establishes only that the conflicting text has
 been reconciled. Claims about agreement in documents without conflicts or
 across the combined change require checks or reviews covering that scope.
@@ -68,12 +69,13 @@ across the combined change require checks or reviews covering that scope.
    without a destination refspec and check that the observed SHA is available
    locally. Preserve local branches and use the SHA observed at the push URL
    for this comparison.
-   A missing ref, unavailable history or failed observation leaves the remote
-   update pending.
+   A missing ref, unavailable history or failed observation blocks the remote
+   update until the required Git information is available.
 3. If the remote tip equals the selected verified SHA, record the observation
-   and applicable verification results. Resolve any uncertainty about what an
+   and the verification results that cover the selected commit. Resolve any uncertainty about what an
    earlier attempt sent before recording this as the last verified commit
-   confirmed at the destination. Once confirmed, proceed to cleanup. If the
+   confirmed at the destination. Once confirmed, proceed with the selected
+   branch, worktree and plan removal steps in Close Task. If the
    remote is ahead of the selected commit or the histories have diverged,
    leave the remote ref in place and report the relationship. To push from a
    different tip, require exit zero from
@@ -97,8 +99,8 @@ across the combined change require checks or reviews covering that scope.
 5. Record what Git reported and read the actual destination ref again. When Git
    identifies the update's starting SHA, compare it with the inspected remote
    tip. If the starting SHA differs or is unclear, determine whether that could
-   change the outgoing range. If it could, leave confirmation pending until
-   you have checked that range.
+   change the outgoing range. If it could, check that range before confirming
+   the update.
    Confirm the update when the remote tip equals the selected verified SHA and
    verification and push authorization cover the outgoing commits. The same
    observation can resolve an interrupted acknowledgement. Record separately
@@ -117,11 +119,11 @@ across the combined change require checks or reviews covering that scope.
 
 Use [Close Task](../SKILL.md) to preserve selected outputs and confirm resource
 ownership before removal. Immediately before removing a worktree, recheck its
-registered path, branch and HEAD, pending files and ignored files Git would
+registered path, branch and HEAD, uncommitted changes and ignored files Git would
 remove. Keep the worktree if its checkout changed since inspection, is shared
 or belongs to later work. For a branch worktree, check that its branch tip is
 in the verified commit's history using the ancestry check below. Coordinate
-with other writers when a resource can change during cleanup. From a surviving
+with other writers when a worktree or branch can change during removal. From a surviving
 checkout, use
 `./tools/worktree.ps1 remove <selected-path> -ExpectedBranch <full-branch-ref>`
 for a branch worktree. Record whether Git removed its registration and whether
@@ -130,7 +132,7 @@ place and report them.
 
 Before deleting a selected local branch, recheck its full ref. Keep the branch
 if any worktree has it checked out, or if its current tip SHA differs from the
-exact tip SHA recorded during the initial cleanup inspection. Also keep it if
+exact tip SHA recorded when selecting resources for removal. Also keep it if
 the tip is outside the history of the verified local master commit selected
 for this task, even if a newer commit on local `master` includes it. Check with
 `git merge-base --is-ancestor <branch-tip-sha> <verified-master-sha>`. Exit zero

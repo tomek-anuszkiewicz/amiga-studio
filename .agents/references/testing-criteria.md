@@ -114,7 +114,8 @@ The Implementer may add meaningful cases, adjust fixtures and strengthen
 assertions for approved behavior within the selected write scope, including gaps
 identified by coverage or review. Each such case does not need separate approval.
 New behavior, changed acceptance criteria, protected verification changes and
-out-of-scope work still need their applicable decisions. Required unresolved gaps
+out-of-scope work still require the engineer's approval under the corresponding
+behavior, scope or protected verification rules. Required unresolved gaps
 remain visible. The implementer reassesses affected assertions and the final
 report after the runner reruns the affected selection. A failed or stale export
 leaves the measurement incomplete even when the tests passed. For a separate
@@ -165,7 +166,8 @@ fixtures, build targets or acceptance criteria. Report failed, missing,
 interrupted and unrun checks with their actual status. A passing test establishes
 the observations its assertions checked for the inputs and configuration it
 ran with. Base claims about commits, hardware, platforms and performance on
-the applicable checks and records. Keep writable targets isolated during tests.
+checks and records that support the claim for those inputs and conditions.
+Keep writable targets isolated during tests.
 
 The verifier selects commands but does not freeze inputs, cache acceptance or
 require lifecycle transitions. Preserve useful local outputs before worktree

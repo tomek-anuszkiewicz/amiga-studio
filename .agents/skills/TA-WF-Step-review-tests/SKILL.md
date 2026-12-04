@@ -30,8 +30,8 @@ reviewer raised the original finding.
 3. Check the required gates against the actual commands, exit status and output
    scope. To reuse an earlier result, compare the code, tests, fixtures, relevant
    build and gate settings, and test selection for that run with this candidate.
-   Record why any differences leave the result applicable. For any required
-   check without an applicable pass, name the check, its actual status and the
+   Record why the result still holds despite any differences. If a required
+   check lacks a passing result for the candidate, name it, its actual status and the
    conclusion that awaits its result. Update those conclusions as results
    arrive. Check the required approvals for protected changes and whether the
    results cover the combined change.

@@ -82,7 +82,7 @@ can understand and maintain the project without opening source files or
 reconstructing prior discussions.
 
 Lead with the outcome. Explain what you did and why. Say what the relevant
-checks establish and what remains unverified.
+checks establish. Identify any test, observation or decision still needed.
 
 When asked what remains, reconcile the task's plan with the latest findings,
 check results and decisions before answering. Recheck questioned conclusions,
@@ -150,10 +150,10 @@ before reporting. Running `verify.py check all` includes the
 | Request | Main skill | Result |
 | --- | --- | --- |
 | Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft if the user asks for one. |
-| Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes, applicable test outcomes and coverage assessment |
+| Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes, results of tests for the changes and a coverage assessment |
 | Commit and integrate selected work | [TA-WF-Main-commit-changes](.agents/skills/TA-WF-Main-commit-changes/SKILL.md) | Selected commits and actual local integration outcome |
 | Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Ordinary tests, gates, independent review findings, corrective commits and the verified master commit when readiness is established |
-| Close tasks, with publication if requested | [TA-WF-Main-close-task](.agents/skills/TA-WF-Main-close-task/SKILL.md) | Archive and cleanup, plus confirmed publication when selected |
+| Close tasks, with publication if requested | [TA-WF-Main-close-task](.agents/skills/TA-WF-Main-close-task/SKILL.md) | Archived records, removal of task branches, worktrees and completed plan copies that pass the removal checks, plus confirmed publication when selected |
 
 Start an approved plan with Implement Task. When the user selects implementation,
 local delivery and final verification together, run Implement Task, Commit Changes
@@ -226,7 +226,7 @@ designs the included tests directly and uses no second planner.
 
 When choosing requirements for an assignment, check the
 [review decisions register](.agents/references/review-decisions.md). Give the
-agent only the applicable entries and their source references.
+agent only the decisions that govern the assigned work and their source references.
 
 Reconsider both settings if the assignment changes scope. If the new
 assignment needs different settings, launch a fresh agent with the current
@@ -236,9 +236,9 @@ precedence cannot override the choices for an assignment.
 
 If you cannot launch the assigned role or use the selected settings, say what
 was unavailable. Leave the work for the selected role and settings. Report
-which settings you requested and which the runtime records confirm the agent
-used. An agent's description of its own model is unverified. Changes to role or
-skill configuration may become discoverable only in a new session.
+which settings you requested and which settings the runtime records confirm the
+agent used, including the model. Changes to role or skill configuration may
+become discoverable only in a new session.
 
 ## Task-Specific Rules and Navigation
 
@@ -250,7 +250,7 @@ work. For a review, read its assigned criteria.
 | GUI authoring | [egui best practices](.agents/references/egui-best-practices.md) |
 | Crates, exports or CPU module layout | [Workspace layout](Obsidian/Amiga/Design/General%20Architecture.md#workspace-layout) |
 | Chip, DMA, bus, interrupts or peripherals | [Hardware topology](Obsidian/Amiga/Design/General%20Architecture.md#11-physical-bus-topology--inter-chip-isolation-invariant) |
-| Reference conversion | [Nested bootstrap instructions](tools/bootstrap/AGENTS.md), then the applicable program README |
+| Reference conversion | [Nested bootstrap instructions](tools/bootstrap/AGENTS.md), then the README for the program you will use |
 
 When using a graph to find your way around, identify the project or reference
 collection it covers and check the relevant definitions in the source. Use `rg`
@@ -267,7 +267,7 @@ refresh graphs. To inspect a Mermaid diagram in Markdown, use
 [ta-render-mermaid](.agents/skills/ta-render-mermaid/SKILL.md) and open the
 generated PNG with the local image viewer.
 
-## Verification and Completion
+## Verification and Reporting
 
 After fixing a defect found by a test, rerun only the tests that exposed it
 and any tests affected by the fix, unless the selected verification step
@@ -277,5 +277,5 @@ Before reporting the work as finished, compare the diff with the request.
 Report what you checked, which inputs you used and what you found. Say which
 results come from earlier runs and which conclusions come from inspection.
 Confirm readiness only when the required checks pass and their inputs still
-support the delivered changes. Name any failed or missing result or changed
-input that leaves readiness unverified.
+support the delivered changes. Name any failed check, missing result or change
+to the inputs that prevents you from confirming readiness.

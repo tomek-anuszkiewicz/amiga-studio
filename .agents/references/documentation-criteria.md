@@ -11,9 +11,10 @@ scope; diary preparation and compaction have their own criteria.
 
 For diary changes, apply the [history criteria](../skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria).
 Check that the account describes the work performed and identifies the recorded
-checks or observations that cover the selected committed changes. Keep pending
-edits, commit status and continuation instructions in the task plans. When a
-historical result was limited or unavailable, state which claim it left open.
+checks or observations that cover the selected committed changes. Keep the
+status of uncommitted edits and commits, and instructions for continuing the
+task, in the task plans. When a historical result was limited or unavailable,
+state which claim it left open.
 
 ## Documentation Value
 
@@ -68,10 +69,10 @@ renderer from the installed VS Code Markdown preview.
 
 Identify the baseline, selected paths and hunks, new files and proposed groups
 of changes. Checks can still read files in the working checkout after you stage
-selected changes. If the results depend on unrelated working files, they leave
-the staged candidate's result unverified. For integrated work, identify
-the delivered commit range and any selected working changes, including merge
-resolutions. Review the complete intended result in the selected checkout.
+selected changes. If the results depend on unrelated working files, say which
+results are still needed to verify the staged candidate. For integrated work,
+identify the delivered commit range and any selected working changes, including
+merge resolutions. Review the complete intended result in the selected checkout.
 If you cannot identify a baseline, relevant working version or merge result,
 report which part of the comparison it prevents. For previously verified or
 published work, use the primary plan or its surviving archive copy to locate
@@ -117,9 +118,9 @@ of a whole stage, assess the modified subsystems and their interactions across
 it, including unchanged code. Static semantic checks establish only what they
 are configured to compare. Reuse a broader audit where its inspected version,
 requirements and results cover the current scope. Record the original inputs
-and explain why differences leave the result applicable. If a conflict, valuable
-knowledge gap, missing implementation or required check result blocks readiness,
-identify it in the finding.
+and explain why the result still holds despite the differences. If a conflict,
+valuable knowledge gap, missing implementation or required check result blocks
+readiness, identify it in the finding.
 
 ## Instructions and procedures
 
@@ -133,10 +134,10 @@ unreachable steps and examples that still direct readers to retired mechanisms.
 When [reporting task status](workflow-contract.md#task-status-in-the-primary-plan)
 or [closing and publishing a task](../skills/TA-WF-Main-close-task/SKILL.md), check
 that the primary plan or its surviving archive copy records open blockers, the
-verified master commit and paths to the applicable checks and reviews. For
+verified master commit and paths to the checks and reviews that cover it. For
 requested publication, check the destination ref and observed SHA recorded in
-the plan. For cleanup, check the recorded outcome for each selected
-branch, worktree and plan copy.
+the plan. For removal, check what happened to each selected branch, worktree
+and plan copy.
 Shortening the root instructions preserves selective reading only if the linked
 references do not introduce a compulsory reading chain. Check runtime isolation
 from actual behavior. Review labels and filenames cannot establish it.
@@ -157,20 +158,22 @@ record, sealed candidate or fixed sequence of reviews.
 For graph work, check the selected project or reference root, read-only queries
 and any worktree copy of an existing graph. When the user selects Close Task,
 check that the main session refreshes the project graph on final local master
-after cleanup. Check that building or refreshing a reference graph was selected
-separately. Check the source checkout and root, the commit when recorded, which
-working inputs and ignore settings the refresh used, and whether the source
-matches any verified and published commit.
+after the selected branch, worktree and plan removal steps. Check that building
+or refreshing a reference graph was selected separately. Check the source
+checkout and root, the commit when recorded, which working inputs and ignore
+settings the refresh used, and whether the source matches any verified and
+published commit.
 Report missing source records and check the relevant definitions in source. An
 older graph may contain documents. A successful current refresh excludes them.
 Preserve the repository-owned skill on installation. Relevant vault metadata
 and links use the
 [shared vault reference](vault-metadata.md).
 Check language, portable paths, resolving links and actually triggered diary,
-roadmap and milestone obligations. Pending-work organization belongs to
-[TA-WF-Step-update-docs](../skills/TA-WF-Step-update-docs/SKILL.md#organizing-pending-roadmap-work);
-completion-based removal belongs to
-[TA-WF-Main-close-milestone](../skills/TA-WF-Main-close-milestone/SKILL.md#roadmap-removal-criteria).
+roadmap and milestone obligations.
+[TA-WF-Step-update-docs](../skills/TA-WF-Step-update-docs/SKILL.md#organizing-pending-roadmap-work)
+orders unfinished roadmap work.
+[TA-WF-Main-close-milestone](../skills/TA-WF-Main-close-milestone/SKILL.md#roadmap-removal-criteria)
+removes the selected completed roadmap item after the required milestone checks pass.
 Assess their criteria without launching either operation. Retain unrelated and
 historical material.
 

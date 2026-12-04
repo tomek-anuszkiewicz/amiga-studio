@@ -7,8 +7,9 @@ description: Verify delivered work on local master with full English scans, ordi
 
 Apply the [result contract](../../references/workflow-contract.md). The main
 session coordinates the selected assessment directly in the primary checkout on
-`master`. Identify the delivered changes, approved requirements, applicable
-pending files, requested test selection and any available plan and task context.
+`master`. Identify the delivered changes, approved requirements, requested test
+selection and any available plan and task context. Identify uncommitted changes
+in files the checks and reviews read.
 Preserve unrelated working files and index entries. If task resources are
 unavailable, use saved reports and other records or the delivered Git changes.
 Report any missing inputs. Use the [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
@@ -32,15 +33,16 @@ which commit passed verification. The current remote ref shows what the remote
 points to now. If the archived SHA is missing or outside the selected history,
 find a base supported by the available records and review the unaccounted
 changes from it. If the records cannot establish a base, report what is missing
-and which review scope remains unverified. Run the required checks at their
+and which changes the review cannot account for. Run the required checks at their
 prescribed scope even when the review covers only part of the history.
 
 ## Start source review and collect check results
 
-1. Use [TA-WF-Step-review-code](../TA-WF-Step-review-code/SKILL.md) to dispatch
-   the applicable fresh reviewers as slots and source inputs become available.
-   Supply the baseline, candidate, approved requirements, production and test
-   diff, relevant pending inputs and affected interactions. The tests reviewer
+1. Use [TA-WF-Step-review-code](../TA-WF-Step-review-code/SKILL.md) to select
+   the reviews the change requires. Start each review as soon as the session can
+   launch a fresh, independent reviewer and give them the baseline, candidate,
+   approved requirements, production and test diff, uncommitted changes that
+   could affect the assessment, and affected interactions. The tests reviewer
    starts with the scenarios, fixtures and assertions, including existing tests
    that protect changed callers. Supply ordinary test and gate outcomes as they
    arrive. Ask the reviewer which conclusions depend on a failed check, a check
@@ -53,13 +55,13 @@ prescribed scope even when the review covers only part of the history.
    any wording or other inputs changed by the operation. After it, use
    [TA-WF-Main-commit-changes](../TA-WF-Main-commit-changes/SKILL.md) to commit
    authorized language and vocabulary edits and the selected repairs on master.
-   Preserve unrelated changes and index entries. Unresolved required language
-   findings or scan errors leave readiness unverified.
-3. For the initial round, have `TA-test-runner` run the applicable ordinary
-   tests and gates directly on master. Select `commit --no-coverage` through
-   [TA-WF-Step-verify-commit](../TA-WF-Step-verify-commit/SKILL.md) by default,
-   including for an initial prose-only delivery. Narrow the checks only when the
-   engineer selected narrower scope. Run milestone vectors here only when
+   Preserve unrelated changes and index entries. If a scan error or a required
+   language finding remains unresolved, report it as blocking readiness.
+3. For the initial round, have `TA-test-runner` run the ordinary tests and
+   required gates from the `commit --no-coverage` profile directly on master
+   through [TA-WF-Step-verify-commit](../TA-WF-Step-verify-commit/SKILL.md).
+   Use this default even for a prose-only delivery. Narrow the checks only
+   when the engineer selected narrower scope. Run milestone vectors here only when
    expressly selected. The verifier's Python regression tests may exercise
    their isolated coverage fixtures. Master readiness uses ordinary test
    outcomes, gates and source assessment. Keep implementation coverage reports
@@ -67,14 +69,15 @@ prescribed scope even when the review covers only part of the history.
    [verifier profiles](../../../tools/verify/README.md#completion-verification)
    for command details and
    [decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
-   to decide whether pending working files affect the verification results.
+   to decide whether uncommitted changes in files read by verification affect
+   its results.
 4. For each round, collect the results of the required checks after the English
    operation and scoped commits. Record the selected commands, the checkout
    and inputs used, the outcomes and report paths. Coordinate with the
    implementer and runner so a result can serve both assignments when it covers
    the same check and inputs. Keep required reproductions or runs under
    different conditions. If an earlier assessment relied on source or results
-   that have since changed, give reviewers the updated material.
+   that have since changed, give reviewers the updated sources or results.
 
 ## Review, challenge and repair
 
@@ -102,8 +105,9 @@ and out-of-scope work for the engineer's decision before dependent work.
 
 After either pass, including the second:
 
-1. Compare the corrected commit and applicable pending files with the inputs
-   used by the last applicable checks and reviews. Trace affected callers,
+1. Compare the corrected commit and any uncommitted changes in the files used
+   by checks and reviews with the inputs from the most recent checks and reviews
+   that covered the affected scope. Trace affected callers,
    assertions, fixtures, reference data, targets, shared build inputs and gate
    policy. Reuse earlier results only when their original scope covers the
    conclusion and the differences leave it valid. Record the original inputs
@@ -124,13 +128,14 @@ After either pass, including the second:
 3. Give fresh reviewers the repaired finding IDs, changes since the prior
    assessment and affected interactions. Reopen tests review when protection
    changes, including where the test source stayed the same. Use checks alone
-   when all independent assessments remain applicable. Follow the
+   when all independent assessments still cover the corrected inputs and their
+   conclusions remain valid. Follow the
    [review procedure after a correction](../../references/review-common.md#review-after-correction)
    and challenge the new findings and reported failures.
 
 If the remaining passes cannot settle a finding or confirm a result, record
-the affected scope and the decision, check or record still needed. Leave
-readiness pending for that scope.
+the affected scope and the decision, check or record that still prevents
+confirming its readiness.
 
 <a id="record-the-verified-cutoff"></a>
 
@@ -139,26 +144,28 @@ readiness pending for that scope.
 Before recording the master commit as verified, check that the required tests
 and gates passed and that those outcomes, reviews and decisions about findings
 cover the exact commit. For each result, compare the inputs it actually used
-with the files at that commit, accounting for any pending files that the check
-or review read. Record relevant differences in source, tests, fixtures,
+with the files at that commit, accounting for uncommitted changes in any files
+the check or review read. Record relevant differences in source, tests, fixtures,
 reference data, build and policy inputs, and why the result still applies.
 If a difference can affect a required result, repeat the affected test or
 gate or refresh the affected review on inputs that support the selected commit.
-Keep the original outcome in the record and leave the corresponding conclusion
-pending until you can establish that it applies.
+Keep the original outcome in the record. When a rerun or updated review is
+due, wait for that result before using the check or review to verify the
+selected commit.
 [Decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
-allows reuse of results when the pending files do not affect them.
+allows reuse of results when the uncommitted changes do not affect them.
 
 In each affected primary plan, record the full verified SHA, included changes,
 selected verification profile or commands, outcomes, review decisions, report
 paths and any limits or findings resolved or explicitly accepted for the scope.
-When applicable, record the previous verified SHA confirmed at the destination
-and used as the review base. Recording the verified commit uses the completed
+If you used a previous verified SHA confirmed at the destination as the review
+base, record that SHA. Recording the verified commit uses the completed
 checks and reviews.
 
 Later unrelated commits leave the recorded commit and its results in place.
 If a later commit fixes a required issue, refresh affected checks and complete
-the applicable review steps for the new commit. Change the recorded verified
+the reviews the fix and its affected interactions require for the new commit.
+Change the recorded verified
 SHA only when verification and authorization cover every change through the
 new commit, including intervening tasks and commits reached through each merge
 parent. A confirmed fix can settle its finding while uncovered intervening
@@ -166,9 +173,9 @@ work blocks verification of the later commit. Closing a task that requires
 the fix needs a verified commit that includes it.
 
 Report scans, ordinary tests, gates, review rounds, findings and challenge
-decisions, corrective commits, report locations and remaining work. Leave
-readiness unverified for the affected scope when a required check fails or a
-required result or record is missing. Before reporting, record which changes
+decisions, corrective commits, report locations and remaining work. Name any
+failed required check or missing result or record that blocks readiness for
+the affected scope. Before reporting, record which changes
 the checks and reviews cover, whether the task can be closed and what blocks
 it if it cannot. If the engineer also requested a push, record whether the
 selected SHA has been confirmed at the destination. Use

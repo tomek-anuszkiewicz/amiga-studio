@@ -31,12 +31,13 @@ and checker results arrive, the reviewer checks which tests and checkers ran
 and whether the candidate changes any inputs that can affect those results.
 Name the required runs that are missing or need to be repeated.
 An assignment to correct a finding can add tests for already approved behavior.
-New behavior or scope still requires the applicable decision.
+Get the engineer's approval before adding new behavior or expanding the agreed
+scope.
 
 Each review starts in a fresh, independent context. The tests reviewer runs
 in an instance separate from the author and the behavior and architecture
 reviewers. The runtime can run multiple instances of one role independently
-or in parallel within its available slots. Parallel test commands need
+or in parallel, up to its limit on concurrent agents. Parallel test commands need
 separate writable outputs. Serialize coverage runs that share a writable build
 target. The [workflow guide](../../.agents/skills/README.md) shows where each assignment
 fits, including the review rounds.

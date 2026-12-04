@@ -6,7 +6,8 @@ description: Execute an approved plan, verify its archive registration, assess t
 # Execute the selected plan
 
 The main session prepares the execution, assigns implementation to
-`TA-implementer` and assigns applicable tests to `TA-test-runner`. Use the
+`TA-implementer` and assigns tests selected from the approved plan to
+`TA-test-runner`. Use the
 [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
 for each assignment. Apply the [result contract](../../references/workflow-contract.md).
 
@@ -19,8 +20,9 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    Check the approved inputs and reconcile the plan copies. Follow the
    [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
    to record the last completed step and the next unfinished one in the primary
-   plan. Reuse approved scenarios, including attachments of older plans. Resolve
-   material ambiguities and missing behavior decisions before dependent work.
+   plan. Reuse approved scenarios, including attachments of older plans. Before
+   dependent work, resolve any ambiguity that could change the implementation
+   or verification and obtain any missing decisions about behavior.
 2. Use [TA-WF-Step-register-execution](../TA-WF-Step-register-execution/SKILL.md)
    against the primary checkout, including when implementation will run
    elsewhere. Keep the plan's task ID and identify the actual initiating VS Code
@@ -43,28 +45,31 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    report the obstacle and preserve any partial checkout.
 4. In that checkout, assign [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md)
    to `TA-implementer` with the plan, agreed scenarios, baseline, candidate,
-   material pending inputs, checkout, branch, relevant requirements, affected
-   interactions, test scope and write scope. The implementer writes the change,
-   tests and necessary documentation, formats any Rust edits and inspects the diff.
+   uncommitted changes that could affect implementation or verification, checkout,
+   branch, relevant requirements, affected interactions, test scope and write
+   scope. The implementer writes the change, tests and necessary documentation,
+   formats any Rust edits and inspects the diff.
    Use the same procedure in existing and newly provisioned checkouts.
 
-## Run the applicable tests
+<a id="run-the-applicable-tests"></a>
+
+## Run the tests selected from the approved plan
 
 1. Once the implementer returns the change and diff inspection, select the
-   applicable tests from the approved plan and give their commands to
+   tests the approved plan calls for on the returned change and give their commands to
    `TA-test-runner`. Coordinate with the implementer so one run serves both
    assignments when it covers the same suite and inputs. For a selected browser
    interaction test, have the runner use a distribution built on those inputs.
    If the runner needs to build it, ask them to run `python tools/web.py build`.
    Run the interaction test to establish the browser outcome. For a whole
    ordinary Rust package with measurable changed behavior or a planned workspace
-   run, use `python tools/verify/verify.py test coverage crate <name>` or
-   `test coverage workspace` as applicable. Include dependent ordinary packages
-   whose tests exercise affected callers. Use the normal entry point for a
-   selected harness, Python suite or expressly filtered test. Explain when no
+   run, use `python tools/verify/verify.py test coverage crate <name>` for one
+   package or `test coverage workspace` for the workspace. Include dependent
+   ordinary packages whose tests exercise affected callers. Use the normal entry
+   point for a selected harness, Python suite or expressly filtered test. Explain when no
    executable test applies.
-2. Collect the command, checkout, material inputs, test scope and actual test
-   outcomes. From the
+2. Collect the command, checkout, files and settings that could affect the
+   results, test scope and actual test outcomes. From the
    [test runner's coverage results](../TA-WF-Step-measure-coverage/SKILL.md#report-the-coverage-run),
    record which packages and build target it measured, whether tests and export
    succeeded, and where the reports are in the run directory. Report
@@ -90,7 +95,7 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    implementer inspects the final reports and assertions. Reuse earlier results
    when changes to source, assertions, fixtures or build inputs leave their
    conclusions valid. Record why those results still describe the returned
-   files. Proceed to final implementation checks when the applicable tests pass
+   files. Proceed to final implementation checks when the selected tests pass
    and the required coverage reports and assessments are complete. If a failure,
    measurement or test protection gap remains unresolved, record its effect on
    the task and what result or scope decision is still needed.
@@ -125,7 +130,7 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    a failed check or missing required results or reports, report each issue
    and mark Implement Task incomplete. Stop the stages that depend on those results and
    identify any independently authorized work that can continue.
-   Continue to the next authorized stage when the applicable tests pass, the
+   Continue to the next authorized stage when the selected tests pass, the
    required coverage reports and assessments are complete, the English
    operation is complete with no unresolved findings, and formatting and Clippy
    pass on the returned files.

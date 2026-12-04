@@ -18,8 +18,8 @@ and [command reference](../../../../tools/verify/README.md).
 - Check actual commands, exit statuses, scope and available outputs. A source
   review can establish what an assertion checks. Use the run's output to say
   whether the test or gate ran and what it found. Reconcile the two as results
-  arrive. Use timing reports for execution time and the applicable verification
-  results for readiness.
+  arrive. Use timing reports for execution time and verification results covering
+  the selected candidate for readiness.
 - Check approval for changes to architecture checks or policy, weakened
   assertions or gates, and changes to goldens and references. A specific
   approved contract change can authorize the ordinary test update that follows
@@ -27,7 +27,7 @@ and [command reference](../../../../tools/verify/README.md).
 - Do not claim intermediate commits, assembled behavior, hardware, platforms or
   performance were tested beyond the observations. For selected merge work,
   separately passing source branches do not prove the combined behavior.
-- For worktree cleanup, check that the
+- Before a worktree is removed, check that the
   [artifact tool](../../../../tools/artifacts/README.md) preserves useful local
   outputs before the worktree is removed. Check that a failed copy leaves the
   source work intact.

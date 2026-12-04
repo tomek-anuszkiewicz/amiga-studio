@@ -29,7 +29,8 @@ execution conditions.
 ## Report the coverage run
 
 Give the caller the exact command and exit status, checkout and candidate,
-material working inputs, measured packages and suites, build target and
+working files and settings that could affect the measurement, measured
+packages and suites, build target and
 separate test and export outcomes. Point to the run directory and its
 `coverage.json`, `summary.json` and `gaps.md` when complete. Identify partial
 outputs and explain what failed or interrupted the run. Report any exclusions

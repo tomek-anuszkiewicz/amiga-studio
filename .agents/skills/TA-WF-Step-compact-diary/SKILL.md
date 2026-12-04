@@ -45,8 +45,8 @@ use the selected committed scope as the source of the historical account. Link
 relevant commits where useful. Completed investigations may retain their observed
 results and limitations. State what was implemented and which checks passed.
 Describe the task as closed only when the record shows that it was.
-Record pending edits, commit status and instructions for continuing a task in
-its plan. The diary covers completed work.
+Record the status of uncommitted edits and commits, and instructions for
+continuing a task, in its plan. The diary covers completed work.
 
 Keep distinct completed engineering stages identifiable. Extend their existing
 chapter or add the next numbered chapter immediately before the final, unnumbered

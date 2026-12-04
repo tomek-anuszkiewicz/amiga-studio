@@ -23,8 +23,8 @@ authored text or other verification configuration keep their normal requirements
 1. Read the shared [Rust best practices](../../references/rust-best-practices.md)
    for Rust changes and [egui best practices](../../references/egui-best-practices.md)
    for GUI changes. Read affected specifications, nearby implementations and agreed test
-   scenarios. The applicable review standards still govern the change. Read the
-   criteria needed for your assignment.
+   scenarios. Follow the review standards for the code and tests the assignment
+   affects. Read the criteria needed for your assignment.
    Apply [specification compliance](../../references/spec-compliance.md) to code and
    requirement changes. Record approved requirement changes before implementing
    them. For internal APIs, schemas or formats, apply
@@ -46,7 +46,8 @@ authored text or other verification configuration keep their normal requirements
    well as protected references. Choose fixtures and assertions, and add meaningful cases for the
    approved behavior where needed. Selected review or coverage findings may
    justify filling gaps without approval for each test. Changes to behavior,
-   acceptance criteria or write scope still need the applicable decision.
+   acceptance criteria or write scope still need the engineer's approval
+   under the behavior, verification or scope rules.
    If you find work beyond the agreed scope, give the main session the proposed
    change, its reason and any approved work it blocks. Apply the
    [scope approval rule](../../../AGENTS.md#approval-for-scope-changes)
@@ -88,7 +89,7 @@ authored text or other verification configuration keep their normal requirements
    working-tree diff for partial writes. Correct an in-scope cause and retry
    within the same pass. If the failure persists or the correction would exceed
    scope, report the cause, the affected edits and what still needs formatting.
-   Leave readiness unverified.
+   Report the remaining formatting failure as blocking implementation readiness.
 3. Check affected implementation and tests, including unchanged files when the
    selected behavior or requirements affect them. Editorial changes alone do not
    require code changes. Run the assigned focused checks and review the diff
@@ -164,7 +165,7 @@ change when the measurements support its benefit, the checks confirm that it
 preserves behavior and you can explain what keeps the change simple. Report
 regressions, tradeoffs and inconclusive results. Remove only this experiment's rejected edits, preserving
 unrelated and previously accepted work. Honor an explicit no-measurement
-boundary and report the performance benefit as unverified.
+boundary and say that the performance benefit still needs measurement.
 
 Update the selected `micro-optimizations.md` report. Compare the final accepted
 combination directly with the original baseline.

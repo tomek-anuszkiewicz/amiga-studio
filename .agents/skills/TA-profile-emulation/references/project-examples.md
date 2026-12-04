@@ -3,9 +3,9 @@
 These examples describe changes investigated from November 13-14, 2026,
 and what could go wrong with them. Use them to form hypotheses about the current
 workload. Measure the current source and workload before claiming a gain.
-The November 14 examples drawn from source include pending implementations.
-Where an example gives no timings, the speedup and completion of verification
-remain unconfirmed. See the Git commits and [diary](../../../../DIARY.md) for
+Some November 14 examples come from source inspection while the work was
+still open. Where an example gives no timings, the record leaves the speed
+gain and the outcome of verification open. See the Git commits and [diary](../../../../DIARY.md) for
 the original results.
 
 ## Scan Occupied Entries and Reuse Results

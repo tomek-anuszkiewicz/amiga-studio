@@ -23,8 +23,9 @@ directory if requested.
    requested. Both forms select the same checks and tests. Verify Master runs
    the Rust tests in the ordinary build without measuring delivery coverage.
 3. Give the main session the actual commands, exit status, test selection,
-   output paths, failures and unrun checks. Identify material working files the
-   commands used so the main session can tell which candidate the results cover.
+   output paths, failures and unrun checks. Identify working files the commands
+   read that could affect the results so the main session can tell which
+   candidate the results cover.
 
 Stop after verification. The calling operation determines whether repairs,
-review, Git operations or cleanup follow.
+review, Git operations or removal of selected task resources follow.

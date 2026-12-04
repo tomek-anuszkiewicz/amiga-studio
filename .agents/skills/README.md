@@ -8,7 +8,7 @@ performs each kind of work.
 
 The engineer can select one operation or authorize a sequence in ordinary
 language. The session uses the skill descriptions and how the engineer
-requested the operation to choose the applicable skills. When the engineer
+requested the operation to choose the skills that carry it out. When the engineer
 authorizes a sequence, follow the order shown by the arrows. Each operation reports what happened.
 Stop dependent work if a required check fails or a required result or record
 is missing.
@@ -29,9 +29,9 @@ flowchart TD
     Ready --> Execute["Engineer requests execution of the approved plan"]
     Existing["Previously approved plan"] --> Execute
     Execute --> Implement["TA-WF-Main-implement-task"]
-    Implement --> Result["Unstaged changes, test outcomes and applicable coverage assessment"]
+    Implement --> Result["Unstaged changes, test outcomes and coverage assessment when required"]
     Result -->|Delivery authorized and required implementation checks and assessments complete| Commit["TA-WF-Main-commit-changes"]
-    Commit --> Integrated["Selected changes on local master with the resulting SHA and applicable test and coverage results"]
+    Commit --> Integrated["Selected changes on local master with the resulting SHA and test and coverage results that still apply"]
     Integrated -->|Final verification authorized| Verify["TA-WF-Main-verify-master"]
     Verify --> Passed{"Do the required checks and reviews establish readiness?"}
     Passed -->|Yes, the engineer asked to close the task| Close["TA-WF-Main-close-task"]
@@ -49,7 +49,8 @@ to create or amend the plan and use
 [TA-WF-Step-design-tests](TA-WF-Step-design-tests/SKILL.md) in the same
 assignment. The planner puts the change, acceptance criteria, scenarios and
 expected observations in one draft or one requested plan file. On amendment,
-they reconcile affected scenarios and retain applicable IDs. For a saved plan,
+they reconcile affected scenarios and retain the IDs of scenarios still in scope.
+For a saved plan,
 the main session ends the operation with one wording pass by `TA-doc-updater`
 on the plan and its scenarios together. The main session keeps
 [task status](../references/workflow-contract.md#task-status-in-the-primary-plan)
@@ -76,12 +77,12 @@ flowchart TD
     Existing --> Assign
     Provision -->|Preparation failed| Report
     Assign --> Implement["Implement the change, format Rust edits and inspect the diff"]
-    Implement --> Tests["TA-test-runner runs applicable tests"]
+    Implement --> Tests["TA-test-runner runs tests selected from the approved plan"]
     Tests -->|Coverage selected| Assess["Implementer assesses the named coverage run and assertions"]
-    Tests -->|Ordinary selections or no applicable tests| Outcomes{"Required outcomes complete?"}
+    Tests -->|Ordinary tests or no tests required| Outcomes{"Required outcomes complete?"}
     Assess --> Outcomes
     Outcomes -->|Passed with no required gaps| FinalChecks["Run Correct English, formatting and Clippy in up to three rounds"]
-    FinalChecks --> Result["Return unstaged changes, applicable test and check results,<br/>coverage assessment and remaining findings"]
+    FinalChecks --> Result["Return unstaged changes, results of selected tests and checks,<br/>coverage assessment and remaining findings"]
     Outcomes -->|Required outcome unavailable| Report
     Outcomes -->|Failing case or test protection gap| Limit{"In scope and fewer than two corrective passes used?"}
     Limit -->|Yes| Repair["Correct the defect or tests. Format Rust edits and inspect the diff"]
@@ -93,7 +94,7 @@ Measure whole packages once for both test outcomes and coverage. Group test
 failures and coverage-guided repairs within two corrective passes. After a
 rerun, assess the final reports and assertions. Record whether tests passed
 and whether coverage export produced a usable report for the returned inputs.
-The next authorized stage depends on passing applicable tests, completed
+The next authorized stage depends on passing the selected tests, completed
 required coverage assessments and the results of the
 [final implementation checks](TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks).
 If any required result is missing or fails, record which step it blocks.
@@ -114,7 +115,8 @@ including conflict resolutions.
 
 [TA-WF-Main-verify-master](TA-WF-Main-verify-master/SKILL.md) owns the review
 rounds below. Tests and reviews use the delivered scope directly on master.
-The main session includes applicable pending files and preserves unrelated work.
+The main session accounts for uncommitted changes in files the checks and
+reviews read and preserves unrelated work.
 It records findings and decisions in the affected plans along with the exact
 master commit, selected checks, report paths and any remaining blockers.
 After a previous push, use the last verified SHA recorded as the confirmed
@@ -122,8 +124,9 @@ remote `master` tip as the review base if it is in the selected commit's history
 The review base sets the changes to assess. Run checks at the scope prescribed
 by the selected verification.
 
-Start applicable independent source reviews as inputs and slots become
-available. Run the full English operation initially and after each repair.
+Start each required source review as soon as the session can launch a fresh,
+independent reviewer and give them the sources they need. Run the full
+English operation initially and after each repair.
 Commit authorized language edits and repairs, then run the required ordinary
 tests and gates. A passing result applies to the selected commit when its
 scope covers the change and differences from the original inputs cannot affect
@@ -132,14 +135,14 @@ challenge findings and reported failures from each actual round.
 
 ```mermaid
 flowchart TD
-    Start["Identify the delivered scope on master"] --> Review["Start applicable independent source reviews"]
+    Start["Identify the delivered scope on master"] --> Review["Start the independent source reviews the change requires"]
     Start --> Checks["Complete English and scoped commits.<br/>Run due ordinary tests and gates"]
     Review --> CheckResults["Reconcile source review and actual results.<br/>Challenge findings and reported failures"]
     Checks --> CheckResults
     CheckResults --> Ready{"Do the required check and review results and decisions still apply?"}
     Ready -->|Yes| Result["Record the verified master commit"]
     Ready -->|No| CanRepair{"Supported in-scope repair and a pass available?"}
-    CanRepair -->|No| Report["Report the issue and leave readiness unverified"]
+    CanRepair -->|No| Report["Name the failed check, missing result or finding that blocks readiness"]
     CanRepair -->|Yes| Repair["Apply one of up to two corrective passes"]
     Repair --> Impact["Trace affected checks and review.<br/>Keep results and reports that still apply"]
     Impact --> Review
@@ -168,7 +171,7 @@ The diagram shows the steps for closing a task locally.
 
 When the engineer asks to close and publish the task, the main session checks
 the commits it would send and confirms the selected verified SHA at the
-destination `refs/heads/master` before cleanup. The archived plan keeps the
+destination `refs/heads/master` before removing selected task resources. The archived plan keeps the
 confirmation for the next review. Later local tasks and a plan-removal commit
 can remain on local `master` beyond that SHA. Follow the
 [procedure for pushing the selected commit](TA-WF-Main-close-task/references/local-integration.md#publish-the-selected-verified-commit).
@@ -180,17 +183,17 @@ flowchart TD
     Preserve --> Copy["TA-WF-Step-collect-task-records copies outputs<br/>from the task checkout and selected paths on master"]
     Copy --> Plan["Archive the final plan"]
     Plan --> Verified{"Are the required outputs and<br/>final plan copies verified?"}
-    Verified -->|Yes| Remove["Remove task branches, worktrees and completed plan copies<br/>that pass the cleanup checks"]
+    Verified -->|Yes| Remove["Remove branches, worktrees and completed plan copies<br/>that pass the ownership and Git checks"]
     Verified -->|No| Retain["Keep affected sources and successful copies.<br/>Report the failed operation"]
-    Retain -->|Independent cleanup prerequisites met| Remove
-    Retain -->|No independent cleanup can proceed| Result
+    Retain -->|Other items meet the removal conditions| Remove
+    Retain -->|No other items can be removed| Result
     Remove --> Graph["TA-Graphify-refresh for project on final local<br/>master"]
-    Graph --> Result["Return archive, cleanup outcomes and graph freshness<br/>limits"]
+    Graph --> Result["Report archive paths, what happened to each selected<br/>resource and any limit on graph freshness"]
 ```
 
 Use [collect-task-records](TA-WF-Step-collect-task-records/SKILL.md) to preserve
 records and [Graphify-refresh](TA-Graphify-refresh/SKILL.md) to refresh the graph
-after cleanup.
+after the selected branch, worktree and plan removal steps.
 The [artifact tool](../../tools/artifacts/README.md), `tools/worktree.ps1` and
 ordinary Git and file operations preserve and remove the selected resources.
 For a selected tracked plan, commit only its removal as housekeeping. Close
@@ -304,5 +307,6 @@ closing a roadmap item. The verifier reports executed checks and does not publis
 Git changes or reuse a previous passing verdict. See the
 [capture guide](../../tools/telemetry/README.md) for telemetry and execution
 archives and the [artifact guide](../../tools/artifacts/README.md) for preserving
-local outputs before cleanup. Native test reports normally already live in the
+local outputs before removing the worktree or plan copies that hold them.
+Native test reports normally already live in the
 primary checkout's ignored `.agent/task-archives/` directory.

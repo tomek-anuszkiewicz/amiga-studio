@@ -50,8 +50,8 @@ Apply a round limit only when the requested operation specifies one.
 ## Task status in the primary plan
 
 The main session keeps operational status in the existing task plan under
-`.agent/tasks/` in the primary checkout. Start a new plan with pending work and
-add status to an older plan when next handling that task. Fit the record to the
+`.agent/tasks/` in the primary checkout. Record the work still to do in a new
+plan and add status to an older plan when next handling that task. Fit the record to the
 plan and keep its task ID, approved scope, scenario IDs and unfinished work.
 On resume, match the working copy and primary plan by task ID. Compare the
 recorded checkout, branch, approved plan revision and scenarios with the work
@@ -74,14 +74,16 @@ For a shared review, each affected plan states its own blockers and points to
 the relevant finding or result in the common report.
 
 - A confirmed fix names the correction and the check or review that confirms
-  the expected result on the corrected inputs. Until then, record the correction
-  as pending confirmation.
+  the expected result on the corrected inputs. Until then, record which check
+  or review still needs to confirm the correction.
 - A dismissal gives its basis. A deferral records the engineer's decision and
   remaining work. Record any decision to accept an earlier result. Name the
   result, its original inputs and scope, and which differences could affect it.
-  Explain why it applies and name what remains unverified.
-- A skipped required check remains unverified. Silence and a reviewer's
-  completed status cannot settle an issue. Dismissing a finding leaves the
+  Explain why it still holds and identify any conclusion that needs another
+  check or record.
+- Record a skipped required check as skipped. Its required result is still
+  missing. Silence and a reviewer's completed status cannot settle an issue.
+  Dismissing a finding leaves the
   actual check outcome as recorded.
 
 When concluding that no in-scope changes remain, including in response to a
@@ -90,8 +92,8 @@ decisions before answering. Record what the required checks and reviews found,
 which corrections or checks remain, and whether the task can be closed.
 Identify any failed or missing checks, findings or decisions that prevent
 closing it.
-When Verify Master establishes readiness, record the full SHA and applicable
-check and review results under its
+When Verify Master establishes readiness, record the full SHA and the check
+and review results that cover that commit under its
 [verified master commit procedure](../skills/TA-WF-Main-verify-master/SKILL.md#record-the-verified-master-commit).
 When publication is selected, record the destination ref, observed SHA and
 whether publication is confirmed. Confirmation requires an observation at the

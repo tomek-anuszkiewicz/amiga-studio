@@ -111,9 +111,9 @@ ALU/CCR/exception checks; performance conclusions require comparable measurement
 
 For claims about enforcement, identify the compiler, Clippy rule or architecture
 check and what it checks in the selected build or checkout. Use source review
-to assess requirements the checks leave unverified. Preserve the fatal-helper exception,
+to assess requirements the checks do not cover. Preserve the fatal-helper exception,
 host threading permissions, macro/const-generic prohibitions, external test layout,
 path privacy and current dependency/line-limit data. No passing gate grants approval
-to change protected policy. Use applicable diagnostics already available. If a
+to change protected policy. Use existing diagnostics that cover the claim. If a
 result is missing or its inputs changed, report the gap rather than rerunning
 checks solely for this assessment.

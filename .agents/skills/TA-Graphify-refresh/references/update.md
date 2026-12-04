@@ -11,7 +11,8 @@ the selected task checkout and report which sources it covered. The refresh
 requires neither publication nor a record of the language check. When closing a task,
 refresh only the project graph in the primary checkout on final local master.
 The [procedure for closing a task](../../TA-WF-Main-close-task/SKILL.md#keep-the-final-plan-and-clean-up-selected-resources)
-defines when cleanup is complete and which source to record.
+defines when to refresh the graph after checking and removing selected task
+resources, and which source to record.
 Task worktrees use copied graphs and direct source inspection if needed.
 Refresh the reference graph manually when the user requests it. Bootstrap
 `-Graphify` and the Graphify stage of `-All` produce both datasets. A query

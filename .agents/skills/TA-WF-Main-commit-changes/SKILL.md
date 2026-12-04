@@ -11,7 +11,8 @@ Apply the [result contract](../../references/workflow-contract.md),
 Use the selected task checkout and branch, primary checkout, delivered scope,
 any plan and available implementation test and coverage results, assessment
 and gaps. Selecting this stage authorizes scoped staging, commits and local
-integration. A push or cleanup requires separate authorization.
+integration. Pushing and removing task resources each require separate
+authorization.
 
 1. Inspect the selected changes and existing commits. Group unfinished work
    into one or more commits with a clear purpose. Keep a behavior change with
@@ -26,8 +27,8 @@ integration. A push or cleanup requires separate authorization.
    corrections. Preserve unrelated index entries. When a commit is created or
    replaced in an authorized rewrite, record its full SHA, selected scope, any
    replaced SHA and the finding or check it addresses in the primary plan at
-   that point. Keep a successful commit and pending integration visible if
-   interrupted. Follow the
+   that point. If work is interrupted after a successful commit, keep its SHA
+   and any unfinished branch integration visible. Follow the
    [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
    to keep the plan current without amending a commit just to put its SHA
    inside it. Include diary changes only when they are already part of the
@@ -45,12 +46,13 @@ integration. A push or cleanup requires separate authorization.
 4. Record the resulting master SHA and Git outcome in the primary plan after a
    direct commit on `master` or successful task branch integration. If
    integration fails, record the failed command and any task commits already
-   created. Keep integration pending and identify what must be resolved.
+   created. Say what must be resolved before the branch can be integrated.
    Return the included scope, implementation test and coverage outcomes,
    original inputs, report paths and remaining gaps. To say a passing result
    also applies to the resulting master commit, compare the inputs it used
    with what the check would read on master, including affected callers, merge
-   resolutions and pending files. If the result's applicability is uncertain,
+   resolutions and uncommitted changes to files the check reads. If you cannot
+   establish that the result still holds,
    report the original pass and name the check or record still needed
    on master. The resulting master SHA is the candidate for a separately
    selected Verify Master.
@@ -58,5 +60,6 @@ integration. A push or cleanup requires separate authorization.
 Stop with the actual Git outcome or an explained partial failure. English scans
 and final readiness assessment belong to the separately selected
 [Verify Master](../TA-WF-Main-verify-master/SKILL.md) stage when verifying delivered
-work, including integration resolutions. Cleanup and push require their own
+work, including integration resolutions. Removing task resources and pushing
+require their own
 authorization.

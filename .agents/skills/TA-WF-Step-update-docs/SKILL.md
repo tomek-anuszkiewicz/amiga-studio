@@ -1,6 +1,6 @@
 ---
 name: TA-WF-Step-update-docs
-description: Assess documentation needs, author or restructure selected documents, reconcile them with approved requirements and implementation, and organize pending roadmap work.
+description: Assess documentation needs, author or restructure selected documents, reconcile them with approved requirements and implementation, and organize unfinished roadmap work.
 ---
 
 # Update the selected documentation
@@ -10,9 +10,11 @@ Use the shared [rules for ownership of documents and instructions](../../referen
 to determine where the selected material belongs. The main session can assign
 an assessment or update independently of implementation. Give
 [TA-doc-updater](../../../.codex/agents/TA-doc-updater.toml) the requested outcome,
-exact candidate, selected documents or code changes, applicable requirements,
+exact candidate, selected documents or code changes, the requirements that
+govern them,
 available sources and results, any findings and the permitted files to edit.
-For pending roadmap work, use the user's priorities and known dependencies.
+When organizing unfinished roadmap work, use the user's priorities and known
+dependencies.
 Return `blocked` if the document target is missing or ambiguous.
 
 1. Read [Documentation Value](../../references/documentation-criteria.md#documentation-value),
@@ -45,7 +47,8 @@ Return `blocked` if the document target is missing or ambiguous.
    entity descriptions alone are not defects, and specifications need not narrate
    every implementation detail. Preserve source-confirmed hardware facts even
    when they are easy to read from code. Documenting a feature does not authorize it.
-3. For assigned pending roadmap organization, apply the criteria below.
+3. If the assignment includes organizing unfinished roadmap work, apply the
+   criteria below.
    Consolidate and order unfinished work. Keep completed items in place.
    Report any missing records or check results the user would need to decide which
    items to close in a later milestone operation.
@@ -77,15 +80,17 @@ Return `blocked` if the document target is missing or ambiguous.
 Stop after the assigned assessment or document changes. Leave integration to
 the selected delivery operation.
 
-## Organizing pending roadmap work
+<a id="organizing-pending-roadmap-work"></a>
 
-[ROADMAP.md](../../../ROADMAP.md) holds prioritized pending and active work. History
-belongs in the diary and Git. Use the records and verification results to
+## Organizing unfinished roadmap work
+
+[ROADMAP.md](../../../ROADMAP.md) lists unfinished work in priority order,
+including work in progress. History belongs in the diary and Git. Use the records and verification results to
 determine whether the work is complete. Close a milestone only when the engineer selects that operation.
 
 Read the assigned sections, user priorities and known dependencies. Distinguish
-pending requirements from descriptions, methods and history. Keep work pending
-when the records and results do not establish that it is finished. Group
+unfinished requirements from descriptions, methods and history. Keep an item
+open when the records and results do not establish that its work is finished. Group
 related objectives and remove duplicate wording while retaining distinct
 requirements, records that show which acceptance criteria were met, failure
 handling and open decisions. Describe near-term work concretely and keep
@@ -98,4 +103,5 @@ Organization alone does not authorize deleting items as completed.
 
 The roadmap check verifies that the root roadmap exists and contains no
 completed `[x]` task checkboxes. Inspect affected numbering and references
-separately. Check the records to establish completion or milestone readiness.
+separately. Use the records to establish whether work is finished or whether
+the selected milestone has met its conditions for closing.

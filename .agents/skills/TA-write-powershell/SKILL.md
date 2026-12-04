@@ -44,5 +44,5 @@ The assignment ends after implementation and its checks. Keep script execution
 within that scope and leave installation and commits outside the assignment.
 
 Reviewers use the [PowerShell acceptance criteria](references/acceptance.md).
-Authors consult the detailed criteria only when they need them to address an
-applicable finding.
+Authors consult the detailed criteria only when they need them to address a
+finding that affects the assigned change.

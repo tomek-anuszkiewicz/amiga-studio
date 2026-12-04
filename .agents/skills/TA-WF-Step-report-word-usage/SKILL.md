@@ -1,14 +1,14 @@
 ---
 name: TA-WF-Step-report-word-usage
-description: Rank uncommon words in project-authored Markdown, assess vague wording in context, and suggest vocabulary exclusions. Use for a requested word-usage report or the report included in milestone completion.
+description: Rank uncommon words in project-authored Markdown, assess vague wording in context, and suggest vocabulary exclusions. Use for a requested word-usage report or when closing a milestone.
 ---
 
 # Report words that may hide an unclear explanation
 
 The main session prepares this editorial report to help the user find recurring
 vague wording. Counts cover the full scan. Base editorial judgments on the
-source examples and surrounding text you inspect. Spelling and milestone
-completion have separate checks. Follow the
+source examples and surrounding text you inspect. Spelling and the checks
+required to close a milestone have their own procedures. Follow the
 [result contract](../../references/workflow-contract.md) and
 [communication rules](../../../AGENTS.md#communication).
 

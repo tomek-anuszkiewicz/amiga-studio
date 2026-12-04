@@ -28,9 +28,10 @@ including additions made during ordinary work. They need no separate approval or
 follow-up checks. This exception does not cover scanner logic, discovery,
 exclusions or other verification policy changes.
 
-When a corrective English scan is due, including during standalone vocabulary
-cleanup, apply only the batch accepted after validating the complete current
-set of scan inputs under the [vocabulary removal procedure](workflow-contract.md#validated-vocabulary-removals).
+When a corrective English scan is due, including during a standalone operation
+to remove vocabulary entries, apply only the batch accepted after validating
+the complete current set of scan inputs under the
+[vocabulary removal procedure](workflow-contract.md#validated-vocabulary-removals).
 Confirm the result with the full post-edit comparison. A report-only request
 supplies findings. Other vocabulary removals require approval of their concrete
 diff.

@@ -19,7 +19,7 @@ for implementation.
   part of the image that extends beyond it.
 - In Developer Studio, check the highlights for changed register and memory
   values, the current instruction, the flag badges and the breakpoint markers
-  in each applicable palette.
+  in each palette where the highlights or markers should appear.
 
 Use screenshots to confirm layout and resize changes. Report what the automated
 tests established about the interactions they exercised, what the screenshots
@@ -59,8 +59,8 @@ its help.
   how instructions use the flags to test conditions.
 - For microcode and bus fields, explain what the emulator does in each
   [bus transfer phase](../../Obsidian/Amiga/Design/CPU%20Micro-Step%20State%20Machine.md#bus-transfer-and-contention)
-  and which source and destination addresses it holds when applicable. Explain
-  how a [CPU access can wait](../../Obsidian/Amiga/Design/MemoryBus.md#a-cpu-access-through-the-router)
+  and which source and destination addresses it holds in phases that use them.
+  Explain how a [CPU access can wait](../../Obsidian/Amiga/Design/MemoryBus.md#a-cpu-access-through-the-router)
   when Agnus assigns the memory slot to DMA. Base the phase descriptions on
   what the emulator's CPU callbacks show.
   Describe the timing of physical chip signals only when hardware manuals or
@@ -74,8 +74,8 @@ its help.
 - For [execution](../../Obsidian/Amiga/Design/Application/Debugger.md#controlling-execution)
   and [history controls](../../Obsidian/Amiga/Design/Application/Debugger.md#following-earlier-execution),
   explain what one step advances, what can stop execution, which part of
-  execution the history covers and which shortcut invokes the control, where
-  applicable. **Step Frame** runs to the end of one
+  execution the history covers and which shortcut invokes the control if it
+  has one. **Step Frame** runs to the end of one
   video field. In interlace, one field is half of the two-field picture. An
   enabled breakpoint that matches or a CPU halt can stop the step earlier.
   Describe moving backward and forward in terms of the positions the debugger

@@ -38,7 +38,7 @@ Include the tests reviewer if the repair changes what the tests protect, even
 when the assertions themselves are unchanged. Compare the earlier and repaired
 code, affected callers, tests, fixtures, settings and selected checks. Retain
 earlier assessments and results when you can identify their original scope and
-explain why the differences leave their conclusions applicable. If the earlier
+explain why their conclusions still hold despite the differences. If the earlier
 scope is unknown, recover it from the review record or widen the reassessment
 to cover the affected changes.
 
@@ -47,15 +47,16 @@ context. Assign each other selected review to a `TA-code-reviewer` in its own
 fresh, independent context.
 The tests reviewer has a separate context from the author and the other
 reviewers. Start source inspection when the reviewer has the scope, baseline,
-candidate, relevant requirements, production and test diff, material pending
-inputs and affected interactions. Coordinate source changes with the reviewer
+candidate, relevant requirements, production and test diff, uncommitted changes
+that could affect the assessment, and affected interactions. Coordinate source changes with the reviewer
 and refresh affected assessments. Send the actual test and gate results as
 they arrive. If a conclusion depends on a required result that is missing or
 no longer applies, record what is needed and leave the verdict open on that
 point. Leave each reviewer to reach an independent conclusion from the assigned
 sources and results.
-Schedule within available runtime slots. If independent contexts are unavailable,
-report the gap instead of claiming independent review.
+Launch each reviewer as soon as the session can give them a separate context
+and the required inputs. If the session cannot provide an independent context,
+report which independent review could not run.
 
 Collect the reviewers' findings and structured results. Retain each distinct
 issue, its original ID, candidate, scope, consequence and a reference to the
