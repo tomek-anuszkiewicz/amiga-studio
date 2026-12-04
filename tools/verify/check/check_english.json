@@ -134,7 +134,6 @@
     "tools/graphify/README.md": ["pyproject"],
     "tools/graphify/refresh.py": ["csproj", "dmi", "dmm", "fsproj", "psd", "sln", "slnx", "tfvars", "vbproj", "yml"],
     "tools/graphify/tests/test_corpora.py": ["apm", "yml"],
-    "tools/graphify/tests/test_semantic.py": ["userprofile"],
     "crates/gui/src/configuration_bindings.rs": ["nr"],
     "crates/gui/src/game_library.rs": [],
     "crates/gui/src/library_catalog.rs": [],
