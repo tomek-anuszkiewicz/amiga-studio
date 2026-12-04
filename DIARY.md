@@ -1,6 +1,6 @@
 # Amiga 500 Emulator: Engineering Diary & Architecture Genesis
 
-This diary records how the Rust Amiga 500 emulator took shape, how the developer and AI agent worked together, and why they made key engineering decisions. Each dated result applies to the version and scope checked at the time. Consult the design specifications for current behavior and the roadmap for pending work.
+This diary records how the Rust Amiga 500 emulator took shape, how the developer and AI agent worked together, and why they made key engineering decisions. Each dated result applies to the version and scope checked at the time. Consult the design specifications for current behavior and the roadmap for work that still needs to be done.
 
 ## Contents
 
@@ -132,7 +132,7 @@ On September 12, the project separated the disassembler, physical memory, bus an
 
 The early integration work on September 14-15 covered Copper fetch and comparator behavior, CDANG and the PAL `$E0` slot restriction. It also covered Blitter minterms, shifts, modulo, unconnected latches and fill, and Denise window and serializer behavior. The earlier diary called the work silicon calibration and reported passing vAmigaTS suites. Measured timing and native external-suite execution remained unverified. The project later retired the capture infrastructure, a change recorded in Chapter 14. Book-derived reconstruction remained necessary.
 
-On September 29, `62c9f4c` closed the architecture review then numbered Step 1.4. It mapped CCK progression, bus arbitration and coordination between chips. The quick preflight and twenty architecture checks passed at that time. Functional completion of the chipset required separate work.
+On September 29, `62c9f4c` closed the architecture review then numbered Step 1.4. It mapped CCK progression, bus arbitration and coordination between chips. The quick preflight and twenty architecture checks passed at that time. The remaining chipset behavior was separate implementation work.
 
 October 12-14 work centralized OCS register names and CIA addresses, removed unsupported BPLCON3/DIWHIGH state, and routed shared BPLCON0, display-window and sprite writes explicitly. Agnus gated bitplane fetches by the vertical window and DDF while Denise clipped horizontal output. DMA pointers were bounded to the OCS 512 KB range and Paula's direct Chip RAM fetch path was retired. Serialized fields became explicit rather than silently defaulted. Focused routing/pointer tests and applicable commit checks passed; later register, Gary and signal stages in Chapters 11-13 refined these foundations without certifying the receiving engines.
 
@@ -159,7 +159,8 @@ without moving channel DMA or interrupt events. A 1,024-pair overwrite ring reta
 unread PCM and synthesis history across continuation. Runtime tables moved into
 Paula; accepted PAL CSV references stayed protected. The host drain API received an
 explicit single-symbol quality exception. This approved output contract superseded
-the earlier audio-preservation experiment; host-device playback remained pending.
+the earlier audio-preservation experiment. Playing the stream through a host
+audio device still required separate work.
 
 AUDIO-SPECTRUM-20261114 and AUDIO-ATTACHMENT-20261114 (`5ed7c28`) exercised Chip RAM
 DMA, WAV decoding, independently predicted tones and DAC images, and looping volume
@@ -375,11 +376,11 @@ Authors edited in Working and explicitly chose when to move a result to Accepted
 
 October 26-27 work recorded the rebuilt PDF identity `78e52f075e17`, a 999-element recipe and source-backed substitutions, accepted literals and visible source differences. The tracked recipe then differed from ignored Accepted in 74 elements. Stage 08 introduced text-first proofreading with optional page-image resolution and validated `md_text` patches before Book import, replacing chapter proofreading. At those commits, no live Stage 08 conversion/import or chapter-quality review ran, and commit profiles still failed English, with an earlier PDF `KeyError: 'blocks'`.
 
-On October 27, `570d578` replaced import matching with page-local source alignment and published the current Accepted recipe. The user accepted chapter formatting and short edited fragments while retaining authored source references, closing then-Roadmap 1.3/1.4 by direction. Book Review passed 160 tests, and the root/Accepted and PDF hashes matched. Semantic attribution and standalone reconstruction were still unverified. The source audit found 56 fields requiring attention among 940 fields/26,360 references. Commit/milestone English checks and five semantic checks failed. Standalone extraction and the four manual recipes remained pending. Chapter/contents renaming, scoped image/table descriptions and active-request cancellation followed in `ac53f5e`, with 182 Book Review and 44 shared conversion tests passing; no new conversion/import ran for that delivery.
+On October 27, `570d578` replaced import matching with page-local source alignment and published the current Accepted recipe. The user accepted chapter formatting and short edited fragments while retaining authored source references, closing then-Roadmap 1.3/1.4 by direction. Book Review passed 160 tests, and the root/Accepted and PDF hashes matched. Semantic attribution and standalone reconstruction were still unverified. The source audit found 56 fields requiring attention among 940 fields/26,360 references. Commit/milestone English checks and five semantic checks failed. The project still needed to implement standalone extraction and prepare the four manual recipes. Chapter/contents renaming, scoped image/table descriptions and active-request cancellation followed in `ac53f5e`, with 182 Book Review and 44 shared conversion tests passing; no new conversion/import ran for that delivery.
 
 On November 12, `783bb8a` added a read-only inventory of unmatched text with source context and navigation. Source alignment retained code and numbered content, joined local hyphenated continuations without absorbing a fused OCR glyph, and preserved offsets through multiline math and HTML. Resolved text was cached by recipe and source-page version with replacement-race checks; incremental viewer updates retained unchanged chapters, resources and reading geometry. Working revision checks still guarded acceptance and discard. Initial English findings were resolved through approved API vocabulary and file-specific test/regex exceptions before the full commit profile and independent review passed. Focused cache, browser, alignment and recipe suites passed 7, 6, 31 and 37 tests respectively; server availability was checked separately from content quality.
 
-Integration in `45f9094` exposed another source-mapping defect. Matching raw backticks misread escaped delimiters, joined markers across separate inline containers and chose an occurrence of repeated text from the wrong table cell. The repair used the parser's code spans, mapped every inline container in source order and decoded recipe escapes while preserving cleanup offsets. Alignment, cleanup and the unmatched-text inventory then used the same corrected boundaries. At the time, 33 alignment tests, 39 recipe tests, all 222 Book Review contracts and the full commit profile passed. The delivery also received independent extended approval. A new conversion or reconstruction, full SingleStep and the milestone profile were outside those checks.
+Integration in `45f9094` exposed another source-mapping defect. Matching raw backticks misread escaped delimiters, joined markers across separate inline containers and chose an occurrence of repeated text from the wrong table cell. The repair used the parser's code spans, mapped every inline container in source order and kept the original recipe positions when decoding escapes. Source alignment, the preview of PDF matches for literal words and the unmatched-text inventory then used the same corrected boundaries. At the time, 33 alignment tests, 39 recipe tests, all 222 Book Review contracts and the full commit profile passed. The delivery also received independent extended approval. A new conversion or reconstruction, full SingleStep and the milestone profile were outside those checks.
 
 ### Portable Reconstruction and the Remaining Manual Recipes
 
@@ -415,8 +416,8 @@ The catalog server (`fb5a48b`, November 15-16) replaced per-book launch argument
 with browser selection. Each book kept its own requests, render queue, PDF page
 and pane width so that edits in separate tabs reached the intended book. Catalog
 contracts and PowerShell checks passed. The server found five books. The two
-opened books had no pending renders or reported errors. BOOTSTRAP-NATIVE-INTEGRATION-20261116
-preserved this delivery alongside native disk execution. Earlier integration
+opened books had empty render queues and no reported errors.
+BOOTSTRAP-NATIVE-INTEGRATION-20261116 preserved this delivery alongside native disk execution. Earlier integration
 `0e6438e` passed seventeen commit groups and 224 Book Review tests; these were
 integration checks, without a fresh whole-book quality assessment.
 
@@ -550,13 +551,14 @@ per-round boundaries during this period; these superseded procedures are history
 
 LOCAL-INTEGRATION-20261115, TASK-CLOSURE-20261115 and
 git-close-task-batch-integration-20261116 introduced exact source/target selections,
-combined verification, conditional Git publication and retryable cleanup. An
-explicitly unverified working commit could preserve work before the combined check.
-Native reference locks protected against competing publication; source-only approval
-did not establish an integrated result. Cleanup policy also changed: ignored files
-briefly became disposable by user decision before selected input/output preservation
-returned through explicit archive operations. These transaction tools document the historical implementation. A simpler revision
-was in progress.
+combined verification and conditional Git publication. The tools could retry
+removing task worktrees and branches. A working commit marked as awaiting
+integration verification could preserve work before the combined check.
+Native reference locks protected against competing publication. Approval of the
+source alone still left the integrated result to be checked. The user briefly
+allowed removal of ignored files with the worktrees. Later, explicit archive
+operations again preserved selected inputs and outputs. These transaction
+tools document the historical implementation. A simpler revision was in progress.
 
 Windows command-tree supervision briefly used Job Objects, a guardian and a narrow
 MSVC telemetry exception. Empty readiness files exposed a race in the fixture.
@@ -596,9 +598,10 @@ missing outcomes after abrupt worker exit. Affinity-aware concurrency left host
 capacity available; interruption stopped peer workers and retained collected
 results. Final 267-case trials took 241.3 seconds with one worker and 41.2, 39.0 and
 40.3 seconds with sixteen. Focused checks passed on Windows and Ubuntu under WSL;
-fixture archives rebuilt byte-identically on both. Generic POSIX cleanup under WSL
-left a child alive during shutdown interruption. The owner accepted that limitation
-and waived four final approvals for `716fd90`; native macOS/BSD remained unrun.
+fixture archives rebuilt byte-identically on both. Under WSL, the generic POSIX
+shutdown routine left a child process running when shutdown was interrupted.
+The owner accepted that limitation and waived four final approvals for
+`716fd90`. The trials did not run on native macOS or BSD.
 
 WORKFLOW-TEST-PERFORMANCE-20261121 (`9606c62`) extended the runner to capture/routing,
 preserving live Git operations on isolated copies. Shared-module changes selected
@@ -662,8 +665,8 @@ results, and documentation. Later guidance required a supported sequence to a re
 and a concrete consequence: a forced probe established conditional behavior only.
 Findings did not authorize unrelated repairs or waived requirements. Planning bound
 approvals to selected versions and acceptance scenarios; ordinary drafts could stay
-in one working file while retaining selected approved/handed-off versions. Fewer
-routine copies did not make results from outdated inputs applicable again.
+in one working file while retaining selected approved/handed-off versions.
+Earlier results still depended on the inputs the checks had used.
 
 WORKFLOW-CORRECTIONS-20261118 integrated its working commit `002f75c` as recorded
 in `ccc20ab`. Twenty canonical groups passed. Reviewers requested changes, and
@@ -690,8 +693,8 @@ ARCH-01, BEH-01, BEH-02, DOC-WV-01, DOC-WV-02, DOC-WV-03 and TEST-EV-01 without
 repair under D-OWNER-ACCEPT-REVIEW-01. The original reports and challenge verdicts
 record the findings. Four fresh final reviews approved within that exception and
 fourteen integration groups passed. Vocabulary follow-up `b99c2af` preserved the
-nineteen original content files and passed fifteen groups. A later full English scan
-and publication remained unverified in those records.
+nineteen original content files and passed fifteen groups. Those records contain
+no result for a later full English scan and no confirmation of publication.
 
 ### November 18-21: Execution Capture and Retained Artifacts
 
@@ -709,15 +712,16 @@ Collector output isolation, authenticated local registration and upgrade/rollbac
 A real CLI event reached the execution archive. CLI capture survived Docker restart,
 and isolated installation recovery, upgrade and rollback checks passed. Book Review
 retained disposable editor data across recreation with separate writable diagnostics.
-Shared RAG retained its database/index and limited MCP reader scope. Capture from
-the initiating VS Code client remained
-unverified for WORKFLOW-CORRECTIONS-20261118. A later planning task recorded its
+Shared RAG retained its database/index and limited MCP reader scope.
+WORKFLOW-CORRECTIONS-20261118 had no capture confirmation from the initiating
+VS Code client. A later planning task recorded its
 own client event. The WF-VERSION-CHECKS-20261120 continuation (`delivery-20261121-02`)
 obtained fresh OpenTelemetry Protocol (OTLP) confirmation from the active client.
 
-A read-only artifact report introduced on November 13 exposed sizes/date groups
-and suggested scoped cleanup commands without deleting data. The November 21
-workflow simplification (`ac3963d`) introduced user-selected Main and Step operations,
+A read-only artifact report introduced on November 13 measured disk usage by
+file date and suggested commands for removing selected files. Running the report
+left the files in place. The November 21 workflow simplification (`ac3963d`)
+introduced user-selected Main and Step operations,
 simplified skill results and adopted ordinary Git integration. It retired the
 skill matrix and tools for routing and publication transactions. Copying task
 outputs became a separate operation. Per-invocation reports stayed in the primary
@@ -736,7 +740,7 @@ The reconstruction made arbitration govern the transfers themselves. Agnus keeps
 
 Denise reconstructs bitplane, palette, sprite and collision behavior and assembles PAL/NTSC fields, including alternating interlaced rows. The existing GUI uploads that frame buffer. The former directly loaded live_stripes ASM/BIN fixture produced recognizable red/green stripes in a fresh headless GUI capture after two completed fields. CIA timers, TOD, serial and port handshakes, the keyboard protocol, digital game ports, JOYTEST and disconnected UART behavior have component coverage and current-format continuation checks. Analog inputs, attached external devices and host audio/input routing retain later owners.
 
-Snapshot format 4 removes duplicate outer Agnus DMA registers and preserves active engine state, pending delivery and rendered pixels. The user approved replacing the old format without migration or deleting saved files. Completion cleanup removed unused helpers, corrected Clippy visibility findings and stale JOYTEST documentation, and added six approved dictionary terms. Three approved quality exceptions retain the sector encoder used to prepare DMA test input and read-only disk FIFO/UART output observations used by behavior and continuation tests. An initial check of the work in isolation found two unused GUI parameters in the WASM build. Target-specific parameter use restored the build without altering native file dialogs.
+Snapshot format 4 removes duplicate outer Agnus DMA registers and preserves active engine state, pending delivery and rendered pixels. The user approved replacing the old format without migration or deleting saved files. Before closing the task, the project removed unused helpers, corrected Clippy visibility findings and stale JOYTEST documentation, and added six approved dictionary terms. Three approved quality exceptions retain the sector encoder used to prepare DMA test input and read-only disk FIFO/UART output observations used by behavior and continuation tests. An initial check of the work in isolation found two unused GUI parameters in the WASM build. Target-specific parameter use restored the build without altering native file dialogs.
 
 To close the work, the project ran the commit and milestone profiles, compiled for native and WASM, captured the live GUI and obtained an independent extended review. At that point SingleStep completed 128 groups and 1,002,737 vectors. Static semantic checks covered 196 register offsets, twelve memory boundaries and nineteen crate mappings. Those checks left functional signal coverage to separate verification. Component and production-path regressions established the modeled transitions. Complete guest acceptance required separate guest tests. Silicon edge timing required physical measurements. When the project closed reconstruction work, BOOK-GUEST-PROGRAM-TESTS-20261111 held the full register/engine inventory and independent guest/output checks in Roadmap 2.5. Firmware, media, external suites and physical timing calibration remained separate work.
 
@@ -1020,10 +1024,11 @@ Snapshot format 10 retained the CPU's active execution-sequence identity: decodi
 the opcode again lost redirected branch/exception sequences. Static arrays/pointers
 rebuilt from that identity. Real-guest floppy-DMA snapshots continued identically
 for 20,000 CCK; browser import/export retained exact CPU/CCK values. Review repaired
-replacement confirmations, stale ROM/bindings, durable slots, text focus and arrow-key
-conflicts. Unverified checkpoints became `1f99763`/`aa3ab64` after the approved rebase;
-combined acceptance passed 833 ordinary tests (three private-asset skips), browser
-workflow and four reviews. A rejected-ROM test normalized only creation time after
+replacement confirmations, stale ROM/bindings, quick-slot menus, text focus and
+arrow-key conflicts. The approved rebase preserved both working commits marked
+as unverified, now `1f99763` and `aa3ab64`. The combined result passed 833
+ordinary tests (three private-asset skips), the browser workflow and four
+reviews. A rejected-ROM test normalized only creation time after
 reproducing a UTC-second mismatch; machine state and all other metadata stayed
 compared. Coverage also protected malformed/duplicate library records, concurrent
 edits, configuration conflicts, disk acknowledgments and atomic restore rejection.
@@ -1097,8 +1102,8 @@ while it was selected and running. The physical motor-controlled LED remained a
 separate behavior.
 Six-sample A-B-B-A runs changed from 178.967 to 180.621 FPS for the idle workload
 and from 171.221 to 172.104 FPS for the read workload. Both changes were within
-run-to-run variation, leaving any speedup unverified. Source suites, WASM and
-visual checks passed, followed by combined `101f86c` acceptance. Guest media writes,
+run-to-run variation, so the measurements could not establish a speedup.
+Source suites, WASM and visual checks passed, followed by combined `101f86c` acceptance. Guest media writes,
 motor dynamics and physical floppy fidelity remained future work; observation
 metadata did not implement them.
 
@@ -1108,13 +1113,14 @@ metadata did not implement them.
 
 This section holds completed work awaiting integration into a thematic chapter.
 Past checks apply to their recorded inputs. The [roadmap](ROADMAP.md) tracks
-pending work, and primary task plans hold the steps needed to resume a task.
+work that still needs to be done. Primary task plans hold the steps needed to
+resume a task.
 
 ### Entry Format
 
 Ordinary commits do not require an entry. When the user requests one, explain
 what the selected committed work completed, why it was done and which checks
-ran. Include failures and what the checks left unverified. The
+ran. Include any failures and identify the tests or observations still needed. The
 [history criteria](.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
 govern entries. When the engineer asks to
 [verify a milestone and remove its roadmap item](.agents/skills/TA-WF-Main-close-milestone/SKILL.md),
