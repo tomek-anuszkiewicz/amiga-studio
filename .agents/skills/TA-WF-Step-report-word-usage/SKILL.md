@@ -6,18 +6,31 @@ description: Rank uncommon words in project-authored Markdown, assess vague word
 # Report words that may hide an unclear explanation
 
 The main session prepares this editorial report to help the user find recurring
-vague wording. Read each use in context to judge the wording. Spelling and
-milestone completion have separate checks. Follow the
+vague wording. Counts cover the full scan. Base editorial judgments on the
+source examples and surrounding passages you inspect. Spelling and milestone
+completion have separate checks. Follow the
 [result contract](../../references/workflow-contract.md) and
 [communication rules](../../../AGENTS.md#communication).
 
-Install the Markdown parser in the Python environment that runs the report
-and its tests. Run these commands from the selected checkout.
+From the selected checkout, run the report with a Python environment that has
+the Markdown parser, `markdown-it-py`, and its dependencies.
+
+```text
+python .agents/skills/TA-WF-Step-report-word-usage/scripts/rank_words.py --output .agent/tmp/word-usage/report.json
+```
+
+If a required package is missing, install the requirements only with the user's
+authorization under the [development setup rules](../../references/developer-setup.md).
+Run the setup command in the Python environment that will run the report and
+its tests.
 
 ```text
 python -m pip install -r .agents/skills/TA-WF-Step-report-word-usage/requirements.txt
-python .agents/skills/TA-WF-Step-report-word-usage/scripts/rank_words.py --output .agent/tmp/word-usage/report.json
 ```
+
+If a required package remains unavailable, name it and report that the
+word-usage report could not run. For a milestone, also report the actual
+verification, roadmap and diary outcomes.
 
 The script reads the current contents of tracked Markdown and new Markdown
 files that Git does not ignore. Its fixed scope covers root project
@@ -33,9 +46,8 @@ unclassified directory, it reports example paths and leaves their contents
 outside the scan and the word counts. Include these notices so the user can
 decide whether each directory belongs in a future scan or in the ignore rules.
 
-The report runs offline after installation and uses bundled lists of excluded
-words. It treats upper- and lowercase as equivalent and counts different word
-forms separately.
+The report runs offline and uses bundled lists of excluded words. It treats
+upper- and lowercase as equivalent and counts different word forms separately.
 It includes backtick-fenced bodies, including in quotes and lists, and skips
 their fence markers and language labels. It counts visible link labels and
 excludes link destinations, titles, frontmatter, comments in ordinary Markdown,
@@ -46,13 +58,15 @@ See the bundled lists of [common words](assets/common-words.txt) and
 [project vocabulary](assets/project-words.txt) and the guidance on
 [where they come from and how to maintain them](references/vocabulary.md).
 
-Read the report and inspect its source examples. For each of the top 20 words,
-decide from its context whether it names something useful, is a candidate for
-exclusion or obscures who acts, what happens or which condition applies. Read
-the surrounding passage when the sample leaves the meaning unclear. Explain
-any uncertainty or differences between uses of the same word. Frequency and
-absence from the common-word list alone establish neither misuse nor an
-English proficiency level.
+For each of the top 20 words, review the examples in the report. It shows up to
+three examples per word, each from the first counted occurrence in a different
+document. Read the surrounding passage when an example leaves the meaning
+unclear. Decide from the passages you inspect whether the word names something
+useful, is a candidate for exclusion or obscures who acts, what happens or which
+condition applies. Explain differences between uses. If the examples leave the
+assessment uncertain, state the limit of the sample or inspect more occurrences
+and cite their locations. Frequency and absence from the common-word list
+alone establish neither misuse nor an English proficiency level.
 
 Show the 20 highest-ranked words and give each word's occurrence and document
 counts. If fewer than 20 words remain, show them all and state how many there

@@ -101,12 +101,19 @@ with the execution context for the plan.
 ### Provision the shared services and configure Codex
 
 In Docker Desktop on Windows, enable startup at sign-in and use the Linux
-container engine. Provision once with Docker running. Supply the actual
-Codex user directory if different from the tool's default. It needs the
-`sessions` and `archived_sessions` directories, even if the archive is empty.
+container engine. Provision once with Docker running. The Codex user
+directory needs both `sessions` and `archived_sessions`, even if the archive
+is empty.
 
 ```text
 python tools/telemetry/register.py provision --project <primary>
+```
+
+If the Codex client uses a directory other than the tool's default, add
+`--codex-home <directory>` with the actual directory.
+
+```text
+python tools/telemetry/register.py provision --project <primary> --codex-home <directory>
 ```
 
 Compose publishes the receiver on `127.0.0.1:4318` and keeps the Collector on the
@@ -326,13 +333,12 @@ commands reject those legacy aliases rather than mounting them into a service.
 
 #### Configure Codex exporters
 
-Back up the global user `config.toml`, then configure permanent exporters there
-for the Codex application in use. Enable both logs and traces. At first
-provision, obtain `client_token` from
-`<primary>/.agent/tools/workflow-capture/compose-settings.json` inside the
-configuration writer. Use its value for `<private-client-token>` in both
-headers and keep the value out of output and evidence. Adjust the endpoint
-for an explicitly selected receiver port.
+After initial provisioning, the operator who ran `provision` backs up the
+selected Codex client's global user `config.toml` and edits it to enable
+permanent log and trace exporters. Copy the `client_token` value from
+`<primary>/.agent/tools/workflow-capture/compose-settings.json` into both
+headers in place of `<private-client-token>`. Keep the value out of output and
+evidence. If you selected a different Receiver port, use it in both endpoints.
 
 ```toml
 [otel]

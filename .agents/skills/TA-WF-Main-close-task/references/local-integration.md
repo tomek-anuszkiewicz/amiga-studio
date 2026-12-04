@@ -58,8 +58,9 @@ across the combined change require evidence that covers that scope.
    update. Keep credentials out of the plan and report.
 2. Read the destination ref with
    `git ls-remote --exit-code --refs <push-url> refs/heads/master` and call
-   the observed SHA R. Record R and how it relates to the previous confirmed
-   cutoff. Obtain R's commit and ancestry from that endpoint if needed,
+   the observed SHA R. Record R. If a previous confirmed cutoff is available
+   for that destination, record how R relates to it. Obtain R's commit and
+   ancestry from that endpoint if needed,
    without overwriting a local branch or relying on a tracking ref. For
    example, fetch the ref without a destination refspec and verify that the
    object at R is available. A missing ref, unavailable history or failed

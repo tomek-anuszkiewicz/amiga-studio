@@ -20,11 +20,9 @@ reporting.
 | How do graph navigation, RAG, hardware sources and screenshots help? | [Knowledge tools guide](../.agents/references/knowledge-tools.md) |
 | Where are telemetry and execution archives documented? | [Capture guide](../tools/telemetry/README.md) |
 
-Use the workflow guide to choose an operation and find its skill procedures.
-The role guide explains who does each assignment and how the main session
-selects models. Authorize stages one at a time or as a sequence. If your
-authorization covers the next stage, the agent can proceed when the current
-stage ends.
+Authorize stages one at a time or as a sequence. After a stage ends, the main
+session can start the next one if you authorized it, the required steps passed
+and their evidence is available.
 
 The [result contract](../.agents/references/workflow-contract.md#inputs-and-outputs)
 asks the main session to explain what changed, which checks ran, what they found

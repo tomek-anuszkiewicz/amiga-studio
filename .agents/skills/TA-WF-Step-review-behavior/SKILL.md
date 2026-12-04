@@ -36,14 +36,16 @@ grouping of changes.
    and source evidence. Approved requirements remain in force regardless of
    how the current code behaves.
    Report unmet requirements, unsupported claims and specification conflicts.
-   For an assigned minor-roadmap stage, major-milestone stage or parity
-   assessment of an entire subsystem, establish the full scope and its
-   interactions, including unchanged code. If stage scope is missing, report
-   the missing input and leave the choice of chip open.
-   Run `python tools/skills/audit_semantic_sync.py --semantic-sync` without
-   narrowing its workspace scope. Retain supplied evidence when it matches
-   the current candidate. Compare behavior, timing, ownership and interactions
-   across the stage with the approved specifications even if the script passes.
+
+   For a selected whole-stage assessment, establish the full scope and its
+   interactions, including unchanged code. This applies to an assigned
+   minor-roadmap stage, major-milestone stage or parity assessment of an entire
+   subsystem. If the assignment omits the stage scope, report the missing input.
+   Use supplied results of the full workspace static check when they match the
+   current candidate. Otherwise, run the same check with
+   `python tools/skills/audit_semantic_sync.py --semantic-sync`. In either case,
+   compare behavior, timing, ownership and interactions across the stage with
+   the approved specifications.
    Identify gaps in the docs or the evidence behind them for the documentation
    reviewer, and record any overlap with a scoped compliance assessment.
 3. In text and JSON, report the verdict for the assigned scope, the paths and

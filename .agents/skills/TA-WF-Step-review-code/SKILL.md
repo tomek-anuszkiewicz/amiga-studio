@@ -27,9 +27,10 @@ Choose the reviews based on what the change affects.
   and required gate results as they arrive. For a standalone review with
   explicitly selected coverage evidence, supply those reports.
 - Use [TA-WF-Step-review-docs](../TA-WF-Step-review-docs/SKILL.md) when the change
-  affects Design documentation, requirements or instruction ownership. The review
-  includes an audit of Design links and metadata and checks that the documents
-  retain useful knowledge.
+  affects Design documentation, requirements or instruction ownership. The
+  reviewer checks that the documents retain useful knowledge. If the assignment
+  includes Design documentation, follow Review Docs to run the full audit of
+  Design links and metadata and report its results.
 
 After a repair, follow the [review rules for corrections](../../references/review-common.md#review-after-correction)
 for the findings the caller selected and the interactions the repair affects.

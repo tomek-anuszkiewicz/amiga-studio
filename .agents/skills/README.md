@@ -156,7 +156,8 @@ SingleStepTests.
 
 [TA-WF-Main-close-task](TA-WF-Main-close-task/SKILL.md) uses a specific verified
 master commit that includes the selected tasks and their corrections. It
-preserves the outputs and final plan before removing eligible task resources.
+verifies that the archive holds the required outputs and final plan before
+removing their sources.
 The diagram shows the steps for closing a task locally.
 
 When the engineer asks to close and publish the task, the main session also
@@ -171,7 +172,12 @@ flowchart TD
     Evidence["Confirm current final master evidence and<br/>integration"]
     Evidence --> Preserve["Preserve reports, outputs and needed plan/context"]
     Preserve --> Copy["TA-WF-Step-collect-task-records copies outputs<br/>from the task checkout and selected paths on master"]
-    Copy --> Remove["Remove selected task resources and<br/>completed plan copies"]
+    Copy --> Plan["Archive the final plan"]
+    Plan --> Verified{"Are the required outputs and<br/>final plan copies verified?"}
+    Verified -->|Yes| Remove["Remove eligible task resources and<br/>completed plan copies"]
+    Verified -->|No| Retain["Keep affected sources and successful copies.<br/>Report the failed operation"]
+    Retain -->|Independent cleanup prerequisites met| Remove
+    Retain -->|No independent cleanup can proceed| Result
     Remove --> Graph["TA-Graphify-refresh for project on final local<br/>master"]
     Graph --> Result["Return archive, cleanup outcomes and graph freshness<br/>limits"]
 ```
@@ -183,8 +189,9 @@ The [artifact tool](../../tools/artifacts/README.md), `tools/worktree.ps1` and
 ordinary Git and file operations preserve and remove the selected resources.
 For a selected tracked plan, commit only its removal as housekeeping. Close
 the task only when the required evidence is present and still applies.
-After a partial failure, report the completed steps so the next attempt
-picks up the remaining work.
+After a partial failure, continue independent authorized steps whose
+prerequisites are met. Report the completed steps so the next attempt picks
+up the remaining work.
 Report the actual local graph source and how current its document semantics are.
 The graph can cover later local files and commits beyond the published cutoff.
 
@@ -235,7 +242,7 @@ flowchart TD
 | [review-behavior](TA-WF-Step-review-behavior/SKILL.md) | Behavior, specification compliance and affected interactions; selected stage-wide review includes unchanged affected code and the full static semantic check |
 | [review-architecture](TA-WF-Step-review-architecture/SKILL.md) | Architecture, authoritative definitions, ownership and complete internal migrations |
 | [review-tests](TA-WF-Step-review-tests/SKILL.md) | Scenarios, fixtures, assertions, test outcomes, gates and evidence freshness. Code/test changes receive a separate reviewer instance. |
-| [review-docs](TA-WF-Step-review-docs/SKILL.md) | Affected Design documents, requirements, instruction ownership and retained knowledge, including the full Design link/metadata audit |
+| [review-docs](TA-WF-Step-review-docs/SKILL.md) | Affected Design documents, requirements, instruction ownership and retained knowledge. If the assignment includes Design documentation, follow Review Docs for the full Design link and metadata audit command and its required evidence. |
 
 Select review assignments based on what the delivery affects. After either
 [Verify Master](TA-WF-Main-verify-master/SKILL.md) repair, rerun affected tests

@@ -14,23 +14,29 @@ to close and keep any unfinished requirements.
    has finished. Identify any nested items that are ready to close and keep
    distinct unfinished work. Ask the user to clarify any ambiguous item or
    which work they intend to close.
-2. Confirm that the local tools and fixtures are available. Keep concurrent
-   processes from writing to the same output paths. Run `python tools/verify/verify.py milestone`, adding
-   `--results-dir <path>` when selected, under the existing
-   [verification command contract](../../../tools/verify/README.md#completion-verification).
-   Verify first scans every Cargo workspace package for candidate unused public
-   functions. After the scan passes, it runs full SingleStepTests and the seven
-   milestone Python suites. On Windows, the Workbench copy, X-Copy DOSCOPY with
-   Verify and exact Vigilante regression follow in that order. Confirm the
+2. Before starting verification, use the
+   [milestone command reference](../../../tools/verify/README.md#completion-verification)
+   to confirm that the local tools and fixtures are available for the full
+   profile. Check that the web build toolchain is installed and that Playwright
+   and a supported browser are available for the three headless integration
+   suites. For the desktop and browser Game FPS comparisons, check the
+   [Game measurement requirements](../../../tests/mixed_scene/README.md#run-the-fps-regression-cases).
+   Confirm that the verified Kickstart 1.3 ROM is available and that you can keep
+   the game window or browser tab in the foreground through warmup and timing
+   with the required renderer, viewport and scale. On Windows, confirm the
    [floppy fixtures](../../../tests/apps/README.md), including the approved
-   Vigilante baseline, on Windows. Wait for
-   Verify to exit, check its status and inspect the reports. If any required
-   check fails, is interrupted or cannot run, leave the roadmap and diary in
-   place and report what happened. For each candidate, report the package, function, source
-   location and report path. Tell the engineer to check callers and re-exports
-   and remove confirmed unused code. For a failed probe, report the reason and
-   any available log. The engineer directs repairs and commits. Rerun the full
-   milestone profile after repairs before removing the roadmap item.
+   Vigilante baseline.
+
+   Keep concurrent processes from writing to the same output paths. Run
+   `python tools/verify/verify.py milestone`, adding `--results-dir <path>` when
+   selected. Wait for Verify to exit, check its status and inspect the reports.
+   If any required check fails, is interrupted or cannot run, leave the roadmap
+   and diary in place and report what happened. For each candidate unused
+   public function, report the package, function, source location and report
+   path. Tell the engineer to check callers and re-exports and remove confirmed
+   unused code. For a failed probe, report the reason and any available log.
+   The engineer directs repairs and commits. Rerun the full milestone profile
+   after repairs before removing the roadmap item.
 3. After all required checks pass, remove the selected completed section under the
    criteria below, update affected numbering and references, and run
    `python tools/skills/check_roadmap.py`.

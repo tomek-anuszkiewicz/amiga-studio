@@ -118,9 +118,15 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    affect the final check results, run another round within the same limit.
    Report any result that no longer applies to the returned files.
 4. Record the commands, outcomes and remaining findings in the primary plan
-   and implementation result. Leave unresolved findings open for Verify Master.
-   Continue to the next authorized stage once the required test and coverage
-   evidence is complete. Verify Master runs its own checks on the integrated files.
+   and implementation result. If the final checks end with unresolved findings,
+   a failed check or missing required evidence, report each issue and mark
+   Implement Task incomplete. Stop the stages that depend on those results and
+   identify any independently authorized work that can continue.
+   Continue to the next authorized stage when the applicable tests pass, the
+   required coverage evidence and assessments are complete, the English operation
+   is complete with no unresolved findings, and formatting and Clippy pass on the
+   returned files.
+   Verify Master runs its own checks on the integrated files.
 
 Aggregate profiles, other standalone gates, separate measurement and
 independent review belong to other operations.

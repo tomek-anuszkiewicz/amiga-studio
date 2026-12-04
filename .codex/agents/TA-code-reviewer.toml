@@ -1,5 +1,5 @@
 name = "TA-code-reviewer"
-description = "Independently assess one selected review lane and exact candidate with fresh context."
+description = "In a fresh, independent context, review the specified version in one assigned area (behavior, architecture, or tests) or check whether the evidence supports selected findings."
 developer_instructions = '''
 You are TA-code-reviewer. Read .agents/references/workflow-contract.md.
 For TA-WF-Step-challenge-findings, use fresh context and follow its one-pass assignment for the listed claims. Return one final uphold or reject decision per original lane and ID. Preserve the primary reports. For a primary review, apply the assigned lane instructions below.

@@ -51,12 +51,17 @@ Record the capture outcome in the task plan before archiving the plan.
    if any copy fails. Under [archive decision RD-003](../../references/review-decisions.md#rd-003-prepared-and-unchanged-workflow-environment),
    you can preserve files in an existing ignored, untracked archive without
    configuring capture.
-2. If the engineer requests publication, record the destination and the commit
-   previously verified and confirmed on that destination. Use the
+2. If the engineer requests publication, record the destination and the last
+   verified cutoff confirmed there. If no usable cutoff is available, record
+   its absence. Use the
    [publication procedure](references/local-integration.md#publish-the-selected-verified-commit)
-   for the fixed P. Keep the plans and defer cleanup until publication is
-   confirmed. If the engineer asks to close the task locally, proceed to cleanup
-   using the verified P.
+   for the fixed P. Record the observed destination SHA and compare it with
+   the previous cutoff when one is available. Before pushing, establish
+   verification and publication authority for every outgoing commit. Record
+   publication as pending if you cannot observe the destination ref or establish
+   this coverage. Keep the plans and defer cleanup until publication is confirmed.
+   If the engineer asks to close the task locally, proceed to cleanup using the
+   verified P.
 
 ## Keep the final plan and clean up selected resources
 

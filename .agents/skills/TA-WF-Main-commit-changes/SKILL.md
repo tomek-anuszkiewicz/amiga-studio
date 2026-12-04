@@ -20,17 +20,20 @@ integration. A push or cleanup requires separate authorization.
    Do not force a single commit, split mechanically by file or rewrite existing
    history without that authorization. Preserve unrelated files and staged versions.
 2. Review `git diff --check` and the selected diff. Stage the selected changes
-   and create meaningful commits with English messages. Preserve unrelated index
-   entries. When a commit is created or replaced in an authorized rewrite,
-   record its full SHA, selected scope, any replaced SHA and the finding or
-   check it addresses in the primary plan at that point. Keep a successful
-   commit and pending integration visible if interrupted. Follow the
+   and create meaningful commits with English messages. For final-review
+   corrections selected for a direct commit on `master`, commit only those
+   corrections. Preserve unrelated index entries. When a commit is created or
+   replaced in an authorized rewrite, record its full SHA, selected scope, any
+   replaced SHA and the finding or check it addresses in the primary plan at
+   that point. Keep a successful commit and pending integration visible if
+   interrupted. Follow the
    [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
    to keep the plan current without amending a commit just to put its SHA
    inside it. Include diary changes only when they are already part of the
    selected work or explicitly requested.
-3. In the primary checkout on local `master`, integrate the selected task branch
-   by following [the Git procedure](../TA-WF-Main-close-task/references/local-integration.md#authorization-and-preparation).
+3. If the selected work comes from a separate task branch, integrate that branch
+   in the primary checkout on local `master` using
+   [the Git procedure](../TA-WF-Main-close-task/references/local-integration.md#authorization-and-preparation).
    Fast-forward when possible. Merge if the histories have diverged.
    Do not merge master into the task branch to run tests first, build
    an assembly branch or freeze a source version. Use
@@ -38,15 +41,13 @@ integration. A push or cleanup requires separate authorization.
    to resolve ordinary conflicts within scope. Stop the dependent work if
    a behavior decision is needed or interference makes integration unsafe.
    Reconcile overlapping diary and other text changes within the selected scope.
-4. Record the actual resulting master SHA and integration outcome in the
-   primary plan after a direct commit, fast-forward or merge. If integration
-   fails, record the failure and keep integration pending. Return the commits
-   created, scope included, applicable implementation test and coverage results,
-   evidence locations and remaining gaps. Identify which inputs those results
-   describe. The resulting master SHA is the candidate for a separately
-   selected Verify Master.
-   For selected final-review corrections directly on `master`, commit just
-   those corrections there and skip the merge.
+4. Record the resulting master SHA and outcome in the primary plan after a
+   direct commit on `master` or successful task branch integration. If
+   integration fails, record the failure and keep integration pending. Return
+   the commits created, scope included, applicable implementation test and
+   coverage results, evidence locations and remaining gaps. Identify which
+   inputs those results describe. The resulting master SHA is the candidate
+   for a separately selected Verify Master.
    Report passing tests on master only when there is test evidence for that claim.
 
 Stop with the actual Git outcome or an explained partial failure. English scans
