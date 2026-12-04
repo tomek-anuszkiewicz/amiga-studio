@@ -8,7 +8,8 @@ description: Implement an approved feature, refactor, repair or selected optimiz
 `TA-implementer` carries out the steps below and applies [the result contract](../../references/workflow-contract.md).
 Start with the approved change and test plans or explicitly assigned equivalent
 requirements, the candidate, the write scope, the relevant specifications and
-the focused checks. A repair may also include selected finding IDs and evidence.
+the focused checks. A repair may also include selected finding IDs and the
+sources or observations behind them.
 An optimization needs the selected candidate or a concrete account of how to
 save work, the original baseline and the measurement scope. The main session
 identifies whether the assignment comes from Implement Task, Verify Master
@@ -109,12 +110,14 @@ authored text or other verification configuration keep their normal requirements
    The main session coordinates the English operation in the same checkout.
    Other standalone gates, including `check web`, apply in standalone work
    and master repairs.
-   In standalone work and master repairs, use the assigned focused checks.
-   Repeat checks for changed inputs, failures or unresolved concerns. Use
+   In standalone work and master repairs, repeat the check that exposed the
+   defect and the checks whose code, fixtures, targets or settings the repair
+   affects. Run any focused checks needed to resolve outstanding concerns.
+   Report which earlier results still apply and any unresolved check failures. Use
    `verify.py test python` for affected Python contracts and shared inputs.
    For master repairs select ordinary tests and due gates. Use
    `commit --no-coverage` when the full profile is due. Coordinate the checks
-   with the main session so verification evidence applies after the round's
+   with the main session so the check results still apply after the round's
    English operation and scoped commits.
    To diagnose one Python test suite, name its directory. For GUI, workspace-manifest
    or browser-pipeline changes, include `python tools/verify/verify.py check web`.
@@ -126,28 +129,30 @@ authored text or other verification configuration keep their normal requirements
 
 ## Selected repairs
 
-Read the selected finding's evidence and cited criterion. When there are no
-review IDs, use the directly assigned defect. Confirm the original failure and
-its mechanism before editing, and keep any causes the evidence cannot confirm
-as hypotheses. Repair only the selected problem and the consumers and tests
-that need to change. Use the [pruning procedure](references/pruning.md) for
-confirmed unused-code findings. A scanner hit needs corroborating evidence
-before you delete code or its tests.
+Read the sources or check results behind the selected finding and read the
+criterion it cites. When there are no review IDs, use the directly assigned
+defect. Confirm the original failure and its mechanism before editing.
+Describe any unconfirmed causes as hypotheses. If a necessary input is missing,
+report which reproduction or diagnosis it prevents. Repair only the selected
+problem and the consumers and tests that need to change. Use the
+[pruning procedure](references/pruning.md) for confirmed unused-code findings.
+Corroborate a scanner hit before you delete code or its tests.
 
-Use the reported failing test as the original reproduction when its evidence
-establishes the failure. In Implement Task, return the change and original
-reproduction to the designated runner for the failed and affected tests.
+Use the reported failing test as the original reproduction when the recorded
+command, inputs and observed result establish the failure. In Implement Task,
+return the change and original reproduction to the designated runner for the
+failed and affected tests.
 In standalone and master repairs, repeat the original reproduction and
 relevant focused regressions in coordination with the caller. Preserve
-supplied finding IDs and report `repaired_pending_verification` until evidence
-verifies the expected behavior. Keep unselected, deferred and unresolved
+supplied finding IDs and report `repaired_pending_verification` until the
+checks confirm the expected behavior. Keep unselected, deferred and unresolved
 findings visible.
 
 ## Selected optimizations
 
-Read the [measurement contract](../TA-profile-emulation/references/optimization-evidence.md).
-Check that the evidence still applies. Before editing, preserve the original
-source, baseline build and matching symbols. If a required measurement input
+Read the [measurement contract](../TA-profile-emulation/references/optimization-criteria.md).
+Check that the prior measurements and observations still apply. Before
+editing, preserve the original source, baseline build and matching symbols. If a required measurement input
 is missing, return that gap. Explain which repeated work the change removes, what
 that work depends on, when updates take effect and why the remaining work
 preserves behavior. Reject hidden backchannels,
@@ -155,9 +160,9 @@ scattered invalidation and parallel sources of truth.
 
 Run focused correctness checks before comparable repeated unprofiled A/B timing.
 Include active, idle and transitional cases and maintenance costs. Keep a
-change when evidence supports its benefit, confirms that it preserves behavior
-and supports the case for its simplicity. Report regressions, tradeoffs and
-inconclusive results. Remove only this experiment's rejected edits, preserving
+change when the measurements support its benefit, the checks confirm that it
+preserves behavior and you can explain what keeps the change simple. Report
+regressions, tradeoffs and inconclusive results. Remove only this experiment's rejected edits, preserving
 unrelated and previously accepted work. Honor an explicit no-measurement
 boundary and report the performance benefit as unverified.
 

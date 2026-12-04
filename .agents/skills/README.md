@@ -10,7 +10,8 @@ The engineer can select one operation or authorize a sequence in ordinary
 language. The session uses the skill descriptions and how the engineer
 requested the operation to choose the applicable skills. When the engineer
 authorizes a sequence, follow the order shown by the arrows. Each operation reports what happened.
-Stop dependent work if a required check fails or required evidence is missing.
+Stop dependent work if a required check fails or a required result or record
+is missing.
 Findings alone do not expand the authorized scope.
 
 ## Task overview
@@ -29,10 +30,10 @@ flowchart TD
     Existing["Previously approved plan"] --> Execute
     Execute --> Implement["TA-WF-Main-implement-task"]
     Implement --> Result["Unstaged changes, test outcomes and applicable coverage assessment"]
-    Result -->|Delivery authorized and required implementation evidence complete| Commit["TA-WF-Main-commit-changes"]
-    Commit --> Integrated["Selected changes on local master with the resulting SHA and applicable evidence"]
+    Result -->|Delivery authorized and required implementation checks and assessments complete| Commit["TA-WF-Main-commit-changes"]
+    Commit --> Integrated["Selected changes on local master with the resulting SHA and applicable test and coverage results"]
     Integrated -->|Final verification authorized| Verify["TA-WF-Main-verify-master"]
-    Verify --> Passed{"Required evidence and reviews pass?"}
+    Verify --> Passed{"Do the required checks and reviews establish readiness?"}
     Passed -->|Yes, the engineer asked to close the task| Close["TA-WF-Main-close-task"]
     Passed -->|Required issue remains| Decision["Report the issue and retain task resources"]
 ```
@@ -80,7 +81,7 @@ flowchart TD
     Tests -->|Ordinary selections or no applicable tests| Outcomes{"Required outcomes complete?"}
     Assess --> Outcomes
     Outcomes -->|Passed with no required gaps| FinalChecks["Run Correct English, formatting and Clippy in up to three rounds"]
-    FinalChecks --> Result["Return unstaged changes, applicable evidence and remaining findings"]
+    FinalChecks --> Result["Return unstaged changes, applicable test and check results,<br/>coverage assessment and remaining findings"]
     Outcomes -->|Required outcome unavailable| Report
     Outcomes -->|Failing case or test protection gap| Limit{"In scope and fewer than two corrective passes used?"}
     Limit -->|Yes| Repair["Correct the defect or tests. Format Rust edits and inspect the diff"]
@@ -90,21 +91,23 @@ flowchart TD
 
 Measure whole packages once for both test outcomes and coverage. Group test
 failures and coverage-guided repairs within two corrective passes. After a
-rerun, assess the final reports and assertions. Report a test pass separately
-from an export failure or missing measurement. Record any findings that remain
-after the [final implementation checks](TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks)
-for Verify Master. Required test and coverage evidence still governs whether
-the next authorized stage can proceed.
+rerun, assess the final reports and assertions. Record whether tests passed
+and whether coverage export produced a usable report for the returned inputs.
+The next authorized stage depends on passing applicable tests, completed
+required coverage assessments and the results of the
+[final implementation checks](TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks).
+If any required result is missing or fails, record which step it blocks.
 
 ### Commit changes and integrate
 
 [TA-WF-Main-commit-changes](TA-WF-Main-commit-changes/SKILL.md) inspects the
-diff, groups and stages only the selected changes, creates commits with English
-messages and integrates a task branch into local master. Use a fast-forward
-when possible and a merge otherwise. Reconcile selected conflicts within scope.
-A scoped commit already on master needs no merge. The main session records
-the commits, resulting master SHA, scope, applicable implementation results and
-remaining gaps. A separately selected Verify Master checks the integrated files,
+diff, groups and stages only the selected changes, and creates commits with
+English messages. In the primary checkout on `master`, the main session checks
+whether local `master` already includes the task branch, can advance directly
+to its tip or needs a merge commit. It resolves selected conflicts within scope
+and records the outcome and resulting master SHA. It reports which
+implementation results still apply to the integrated files and which checks
+remain due. A separately selected Verify Master checks the delivered changes,
 including conflict resolutions.
 
 ### Verify master
@@ -112,30 +115,33 @@ including conflict resolutions.
 [TA-WF-Main-verify-master](TA-WF-Main-verify-master/SKILL.md) owns the review
 rounds below. Tests and reviews use the delivered scope directly on master.
 The main session includes applicable pending files and preserves unrelated work.
-It records the findings and the decision about each in the affected plans, along
-with the exact master commit covered by verification. After a prior publication,
-review from the recorded verified and confirmed published commit through the
-selected candidate.
+It records findings and decisions in the affected plans along with the exact
+master commit, selected checks, report paths and any remaining blockers.
+After a previous push, use the last verified SHA recorded as the confirmed
+remote `master` tip as the review base if it is in the selected commit's history.
+The review base sets the changes to assess. Run checks at the scope prescribed
+by the selected verification.
 
 Start applicable independent source reviews as inputs and slots become
 available. Run the full English operation initially and after each repair.
-Commit authorized language edits and repairs, then run the due ordinary tests
-and gates. Reconcile the reviews with those outcomes, refreshing affected
-source assessments when inputs change. Independently challenge findings and
-reported failures from each actual round.
+Commit authorized language edits and repairs, then run the required ordinary
+tests and gates. A passing result applies to the selected commit when its
+scope covers the change and differences from the original inputs cannot affect
+the result. Rerun affected checks and refresh affected reviews. Independently
+challenge findings and reported failures from each actual round.
 
 ```mermaid
 flowchart TD
     Start["Identify the delivered scope on master"] --> Review["Start applicable independent source reviews"]
     Start --> Checks["Complete English and scoped commits.<br/>Run due ordinary tests and gates"]
-    Review --> Evidence["Reconcile source review and actual results.<br/>Challenge findings and reported failures"]
-    Checks --> Evidence
-    Evidence --> Ready{"Required evidence and dispositions current?"}
+    Review --> CheckResults["Reconcile source review and actual results.<br/>Challenge findings and reported failures"]
+    Checks --> CheckResults
+    CheckResults --> Ready{"Do the required check and review results and decisions still apply?"}
     Ready -->|Yes| Result["Record the verified master commit"]
     Ready -->|No| CanRepair{"Supported in-scope repair and a pass available?"}
     CanRepair -->|No| Report["Report the issue and leave readiness unverified"]
     CanRepair -->|Yes| Repair["Apply one of up to two corrective passes"]
-    Repair --> Impact["Trace affected checks and review.<br/>Retain evidence that still applies"]
+    Repair --> Impact["Trace affected checks and review.<br/>Keep results and reports that still apply"]
     Impact --> Review
     Impact --> Checks
 ```
@@ -160,21 +166,21 @@ verifies that the archive holds the required outputs and final plan before
 removing their sources.
 The diagram shows the steps for closing a task locally.
 
-When the engineer asks to close and publish the task, the main session also
-uses the [publication procedure](TA-WF-Main-close-task/references/local-integration.md#publish-the-selected-verified-commit)
-to check all outgoing commits against the actual destination, publish the fixed
-verified SHA and confirm the remote result before cleanup. The final
-archived plan retains the confirmation for the next review. Later local tasks
-and a plan-removal commit can remain ahead of publication.
+When the engineer asks to close and publish the task, the main session checks
+the commits it would send and confirms the selected verified SHA at the
+destination `refs/heads/master` before cleanup. The archived plan keeps the
+confirmation for the next review. Later local tasks and a plan-removal commit
+can remain on local `master` beyond that SHA. Follow the
+[procedure for pushing the selected commit](TA-WF-Main-close-task/references/local-integration.md#publish-the-selected-verified-commit).
 
 ```mermaid
 flowchart TD
-    Evidence["Confirm current final master evidence and<br/>integration"]
-    Evidence --> Preserve["Preserve reports, outputs and needed plan/context"]
+    ConfirmCommit["Confirm that required checks and reviews apply to the verified master commit<br/>and that the commit includes the selected work"]
+    ConfirmCommit --> Preserve["Preserve reports, outputs and needed plan/context"]
     Preserve --> Copy["TA-WF-Step-collect-task-records copies outputs<br/>from the task checkout and selected paths on master"]
     Copy --> Plan["Archive the final plan"]
     Plan --> Verified{"Are the required outputs and<br/>final plan copies verified?"}
-    Verified -->|Yes| Remove["Remove eligible task resources and<br/>completed plan copies"]
+    Verified -->|Yes| Remove["Remove task branches, worktrees and completed plan copies<br/>that pass the cleanup checks"]
     Verified -->|No| Retain["Keep affected sources and successful copies.<br/>Report the failed operation"]
     Retain -->|Independent cleanup prerequisites met| Remove
     Retain -->|No independent cleanup can proceed| Result
@@ -188,12 +194,13 @@ after cleanup.
 The [artifact tool](../../tools/artifacts/README.md), `tools/worktree.ps1` and
 ordinary Git and file operations preserve and remove the selected resources.
 For a selected tracked plan, commit only its removal as housekeeping. Close
-the task only when the required evidence is present and still applies.
-After a partial failure, continue independent authorized steps whose
-prerequisites are met. Report the completed steps so the next attempt picks
-up the remaining work.
-Report which checkout, commit and working files the project graph used.
-The graph can cover later local files and commits beyond the published cutoff.
+the task only when the records of the required checks and reviews establish
+readiness for the verified master commit.
+After a partial failure, continue independent authorized steps when they have
+the records they need. Record what succeeded, what blocked the remaining
+steps and which archive or plan to use on retry. For the project graph, report
+which checkout, commit and working files it used. Its inputs can include local
+work beyond the task's verified master commit or the SHA confirmed at the remote.
 
 ### Close milestone
 
@@ -233,7 +240,7 @@ assessments chosen from the actual change.
 flowchart TD
     Review["TA-WF-Step-review-code"] --> Behavior["TA-WF-Step-review-behavior"]
     Review --> Architecture["TA-WF-Step-review-architecture"]
-    Review --> Tests["TA-WF-Step-review-tests<br/>Scenarios, assertions and actual test evidence"]
+    Review --> Tests["TA-WF-Step-review-tests<br/>Scenarios, assertions and actual test results"]
     Review --> Docs["TA-WF-Step-review-docs"]
 ```
 
@@ -241,15 +248,16 @@ flowchart TD
 | --- | --- |
 | [review-behavior](TA-WF-Step-review-behavior/SKILL.md) | Behavior, specification compliance and affected interactions; selected stage-wide review includes unchanged affected code and the full static semantic check |
 | [review-architecture](TA-WF-Step-review-architecture/SKILL.md) | Architecture, authoritative definitions, ownership and complete internal migrations |
-| [review-tests](TA-WF-Step-review-tests/SKILL.md) | Scenarios, fixtures, assertions, test outcomes, gates and evidence freshness. Code/test changes receive a separate reviewer instance. |
-| [review-docs](TA-WF-Step-review-docs/SKILL.md) | Affected Design documents, requirements, instruction ownership and retained knowledge. If the assignment includes Design documentation, follow Review Docs for the full Design link and metadata audit command and its required evidence. |
+| [review-tests](TA-WF-Step-review-tests/SKILL.md) | Scenarios, fixtures, assertions, test outcomes, gates and whether the results still apply. Code/test changes receive a separate reviewer instance. |
+| [review-docs](TA-WF-Step-review-docs/SKILL.md) | Affected Design documents, requirements, instruction ownership and retained knowledge. If the assignment includes Design documentation, follow Review Docs for the full recursive audit command for Design links and metadata and what to report. |
 
 Select review assignments based on what the delivery affects. After either
 [Verify Master](TA-WF-Main-verify-master/SKILL.md) repair, rerun affected tests
-and gates, refresh affected reviews and keep applicable evidence. Ask the tests
-reviewer to reassess when a repair changes what a test protects. Checks alone
-suffice when all independent assessments still apply. A verdict alone gives no
-authority to start another round.
+and gates and refresh affected reviews. Ask the tests reviewer to reassess
+when a repair changes what a test protects. Retain the original results and
+record why their scope and inputs still cover any unchanged conclusions.
+Checks alone suffice when all independent assessments still apply. A further
+round needs an issue to address within the remaining authorized scope.
 
 The test runner collects implementation coverage and the implementer checks it
 against required behavior and assertions. The master tests reviewer uses source,
@@ -271,11 +279,13 @@ These capabilities support an assigned task or run as selected standalone work:
 | Navigate an explicitly selected existing graph | [TA-Graphify-query](TA-Graphify-query/SKILL.md), [explain-symbol](TA-Graphify-explain-symbol/SKILL.md), [find-path](TA-Graphify-find-path/SKILL.md) |
 | Refresh the selected code graph | [TA-Graphify-refresh](TA-Graphify-refresh/SKILL.md) |
 | Index explicitly accepted Amiga documentation | [TA-RAG-index-amiga](TA-RAG-index-amiga/SKILL.md) |
+| Preview Mermaid diagrams from Markdown or raw source | [ta-render-mermaid](ta-render-mermaid/SKILL.md) |
 | Capture an existing supported GUI scenario | [TA-capture-gui-screenshot](TA-capture-gui-screenshot/SKILL.md) |
 | Implement selected PowerShell tooling | [TA-write-powershell](TA-write-powershell/SKILL.md) |
 
 The [knowledge tools guide](../references/knowledge-tools.md) explains when graph
-navigation, RAG retrieval, hardware research or screenshots help an assignment.
+navigation, RAG retrieval, hardware research, Mermaid previews or screenshots
+help an assignment.
 Discovery does not itself select indexing or graph refresh. `TA-Graphify-`,
 `TA-RAG-` and `TA-Hardware-` group specialist skills by domain; these names identify
 skills, not agent roles.

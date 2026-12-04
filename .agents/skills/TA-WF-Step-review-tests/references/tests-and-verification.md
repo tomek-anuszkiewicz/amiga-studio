@@ -8,18 +8,18 @@ and [command reference](../../../../tools/verify/README.md).
   what supports the expected results independently of the code under test.
   Use the assertions to assess what a test protects. Executed lines and
   coverage percentages show what ran.
-  Distinguish fixtures, production integration and hardware observations.
+  Say which inputs the fixture supplies, which production components the test
+  exercises and whether a hardware observation supports the expectation.
 - Start with the requirements, scenarios, fixtures and assertions. Identify the
   wrong outcome that each relevant assertion would catch. Include existing
   tests of changed callers and distinguish pre-existing and changed gaps.
   Use coverage when expressly supplied for standalone assessment. Verify Master
   uses ordinary outcomes and gates with the source assessment.
-- Check actual commands, exit statuses, scope and available outputs. Record
-  failed, missing, interrupted and unrun checks according to their actual
-  status. Identify judgments that depend on missing, pending, stale or failed
-  results. Reconcile the source assessment with actual ordinary results and
-  gates as they arrive. Use timing reports as measurements and assess readiness
-  from the applicable verification evidence.
+- Check actual commands, exit statuses, scope and available outputs. A source
+  review can establish what an assertion checks. Use the run's output to say
+  whether the test or gate ran and what it found. Reconcile the two as results
+  arrive. Use timing reports for execution time and the applicable verification
+  results for readiness.
 - Check approval for changes to architecture checks or policy, weakened
   assertions or gates, and changes to goldens and references. A specific
   approved contract change can authorize the ordinary test update that follows
@@ -42,6 +42,6 @@ on master pass.
 For PowerShell changes, use the focused
 [result criteria](../../TA-write-powershell/references/acceptance.md).
 
-Report concrete findings and evidence limits. Do not start other operations or
-require retired coordinator/checkpoint records. Telemetry/archive assessments use
+Report concrete findings and explain what the inputs and results can establish.
+Do not start other operations or require retired coordinator/checkpoint records. Telemetry/archive assessments use
 their selected registration boundaries and source integrity checks independently.

@@ -15,7 +15,7 @@ Start with the selected requirements or plan. Review the affected interactions
 and scenarios to see which existing tests protect them. Keep the design within
 the authorized output. The user can include test design in a combined planning
 assignment. Use the shared
-[rules for ownership of plans and evidence](../../references/information-hierarchy.md)
+[rules for where plans and supporting records belong](../../references/information-hierarchy.md)
 to place the test design.
 Use the shared [prose criteria](../../references/narrative-criteria.md) for clear
 scenarios, observations and decisions without imposing an article structure.
@@ -25,8 +25,11 @@ scenarios, observations and decisions without imposing an article structure.
    parallel isolation, justified serial cases, domain fixture limits and independent
    expected results.
 2. For each requirement and interaction, identify tests that can be reused and
-   gaps those tests leave. Select a few meaningful scenarios. For each, explain
-   why it matters, where to test it, what to observe and what fixtures it needs.
+   gaps those tests leave. Select a few meaningful scenarios. For each, state
+   the behavior it protects, the starting conditions and action, and what and
+   how the test can observe. Cite the independent source for the expected
+   result. Identify the owning suite and what its fixture must supply to make
+   the scenario repeatable.
    Avoid per-function quotas, exhaustive catalogs and speculative fixture
    frameworks.
    Agree on the scenarios before the selected implementation begins. Ask the

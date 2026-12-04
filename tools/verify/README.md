@@ -1,9 +1,8 @@
 # Repository Verification Reference
 
 This reference lists the test commands and explains how the verifier selects
-checks and reports their results. For an introduction to the evidence each kind
-of test provides, read the [testing overview](../../docs/testing.md). Run commands
-from the repository root. To list every command, invoke
+checks and reports their results. The [testing overview](../../docs/testing.md)
+explains what each kind of test can establish. Run commands from the repository root. To list every command, invoke
 `python tools/verify/verify.py` without arguments or with `--help`. To preview
 the commands for a selection, use `--plan`.
 
@@ -31,9 +30,9 @@ for associating a report with a task execution.
 | `test coverage workspace` | All ordinary workspace tests with detailed coverage; excludes test_runner |
 | `test python` | Tool contracts affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
-| `test runner [standard\|silicon]` | Standard harness by default (transaction checker regressions), or full SingleStep |
+| `test runner [standard\|silicon]` | The default `standard` runs the explicit `test_*.rs` integration targets in `crates/test_runner/tests/` except `test_singlestep`. `silicon` runs full SingleStep. |
 | `test runner singlestep [case FILTER] [full\|sample N]` | Run all vectors by default. A positive `N` in `sample N` overrides the inherited setting. |
-| `check all` | All commit quality gates without crate coverage or ordinary tests |
+| `check all` | Full English scan and the commit quality and build gates |
 | `check architecture [case FILTER]` | Python repository architecture checks; no Rust compilation |
 | `check english [files PATH...]` | Full or selected-file English scan with a vocabulary report |
 | `check english removals PATH` | Read-only validation of the combined effect of the proposed removals |
@@ -137,10 +136,12 @@ checkout. If a missing dependency blocks the pristine build, the report records
 the failed baseline and the comparison is unavailable for that feature selection.
 
 The probe copies the current working inputs to a disposable workspace. For each
-feature selection, it runs a pristine Cargo check and then checks all eligible
-functions with crate-only visibility in one batch. A simple public re-export in
-the selected package keeps the function public. The builds make `dead_code` a
-warning so Cargo can reach workspace consumers, including integration test targets.
+selected feature configuration it first runs Cargo on the copied sources with
+their original visibility. It then narrows the selected public functions to
+crate-only visibility in that copy and checks them together. A simple public
+re-export in the selected package keeps the function public. The builds make
+`dead_code` a warning so Cargo can reach workspace consumers, including
+integration test targets.
 Narrowing an associated function can make Rust resolve its call to another
 function and report a type error. If the call points to a single narrowed
 function, the probe can restore that function's visibility and rerun the
@@ -160,11 +161,13 @@ as a group.
 
 ## English vocabulary
 
-`check english` scans eligible tracked files and new files Git does not ignore.
+`check english` scans tracked files and new files Git does not ignore, using
+the file types and path exclusions in [`check_english.json`](check/check_english.json).
 `check english files PATH...` limits a diagnostic scan to the specified files.
-A workflow English scan always uses the full eligible working tree. Both modes skip
-`.agent/tasks/` and the two Report Word Usage word lists. Each completed scan prints an `[INFO] English scan
-report` line naming its UTF-8 JSON report under `.agent/tmp/english/`. The path
+A workflow English scan always checks the full working tree within the configured
+scope. Both modes skip `.agent/tasks/` and the two Report Word Usage word lists.
+Each completed scan prints an `[INFO] English scan report` line naming its UTF-8
+JSON report under `.agent/tmp/english/`. The path
 identifies this invocation and also appears in its command log. Use that path
 when reading results from concurrent runs.
 
@@ -193,7 +196,7 @@ The report gives the scan `scope`, `requested_files`, `target_count`, `scanned_c
 
 When the scanner cannot assess a file's spelling exceptions for removal, it lists
 the file and the reason under `deferred_owners`. The `inputs` field records the
-eligible paths and checksums for this scan. It also lists the Git commits that
+scan's input paths and their checksums. It also lists the Git commits that
 confirm the removal of files with their own spelling exceptions.
 
 `check english removals PATH` reads a JSON array of the exact `entry` objects
@@ -203,8 +206,9 @@ file the exception applies to and the zero-based array position. Both include
 the stored spelling and normalized term. The check simulates removing all proposed declarations
 together, including changes to the scanned list text. It compares unknown words
 at their source occurrences. The report includes the checked entries, the
-differences, any deferred entries and `validation.accepted`. Acceptance requires
-complete evidence.
+differences, any deferred entries and `validation.accepted`. The checker accepts
+the batch only if the scan completes, every entry can be assessed, and no unknown
+word occurrence is added or hidden.
 An accepted batch can return 1 if it preserves unresolved unknowns.
 
 The checker and validator leave source files unchanged. Reports capture one
@@ -256,7 +260,7 @@ The primary checkout retains these files when a linked worktree is removed.
 See the [archive layout](../telemetry/README.md#case-reports) for
 invocation metadata and interrupted-run recovery.
 
-| Entry point | Case evidence |
+| Entry point | Details recorded for each case |
 | --- | --- |
 | `verify.py test rust`, `test runner standard` | Cargo test binary and case or doctest identity, outcome and native failure output. Stable libtest leaves per-case elapsed time unavailable. |
 | `verify.py test coverage`, commit coverage and direct nextest | Native nextest starts, outcomes and each reported attempt's elapsed seconds. |
@@ -264,7 +268,7 @@ invocation metadata and interrupted-run recovery.
 | Book Review `run_tests.py` | Dependency setup, native unittest results and the suite's shared browser lifecycle. |
 | `verify.py check architecture` | Named cases in the protected checker's existing unittest suite. Build and static scans without named cases report command status. |
 | SingleStep and milestone | Original vectors, host seconds, expected guest clocks and comparator failure diagnostics. |
-| `verify.py runner bench`, CPU `measure` and `run_mixed_scene.py` | Original outer attempt seconds and native series. A CPU retry retains its reason and evidence. |
+| `verify.py runner bench`, CPU `measure` and `run_mixed_scene.py` | Original outer attempt seconds and native series. For a CPU retry, the archive retains the reason, the results from both attempts and any host load readings. |
 
 The first command selects a timed Rust case. The second discovers Python tests
 by filename.
@@ -281,9 +285,10 @@ console and in the attached native log when no format is set or when the caller
 requests `--format terse`, `--format=terse`, or a libtest quiet flag. The same
 Cargo run supplies the case names and outcomes for the report. If the native
 output lacks individual results, the report retains any available suite counts
-and marks the case evidence incomplete. Explicit libtest JSON or JUnit output
-passes through to the native log with incomplete case evidence. When Cargo
-exits with a named case still running, the report records an aborted attempt
+and marks individual case reporting incomplete. Explicit libtest JSON or JUnit
+output passes through to the native log, and individual case reporting remains
+incomplete. When Cargo exits with a named case still running, the report records
+an aborted attempt
 with unavailable case duration and keeps Cargo's exit status. Nextest
 provides native elapsed time for the final attempt. Earlier retry timings use
 the precision of nextest's status lines when available, and diagnostics remain in
@@ -367,7 +372,13 @@ The runner checks the installed executable's SHA-256 against the manifest
 before reading its version and records both values in the benchmark report.
 
 Install the monitor dependency with `python -m pip install -r tools/verify/requirements.txt`.
-The decoder inventory remains available for the separate coverage audit.
+`runner bench inventory` writes `decoder_inventory.csv` and
+`structural_groups.csv` under `benchmarks/inventory/`. The first lists the
+decoder's classification for each primary opcode. The second groups legal
+opcodes by the shared execution steps the decoder selects. The command prints
+the counts of legal encodings, decode exceptions and groups. Use these files
+to find candidate benchmark inputs. Measured cases and their results come
+from running the benchmarks.
 
 ```powershell
 python tools/verify/verify.py runner bench
@@ -422,9 +433,12 @@ Other matched variants receive direct comparisons. The A7 report compares the
 same instruction on A7 with matching A0-A6 workloads after normalizing register
 numbers in the program. Unmatched cases remain visible in machine-readable data.
 The Markdown report lists timing deviations of at least 5% when they also
-exceed their measured series spread. It also lists baseline regressions,
-incompatible cases, failed or load-disturbed measurements and series spreads
-of at least 10%. It collapses the series-spread rows for quick review. These
+exceed their measured series spread. For a case, the spread is the largest
+minus the smallest measured series time per target, divided by the median
+time per target and expressed as a percentage. The report also lists baseline
+regressions, incompatible cases, failed or load-disturbed measurements and
+series spreads of at least 10%. It collapses the series-spread rows for quick
+review. These
 thresholds flag measurements for diagnosis. They supply no pass/fail verdict or
 estimate of statistical confidence. Since the whole-program times include helpers,
 they cannot establish isolated opcode latency or CPU correctness.
@@ -498,10 +512,11 @@ python tools/verify/verify.py commit --no-coverage
 python tools/verify/verify.py milestone
 ```
 
-Each profile uses the same commands on clean checkouts and checkouts with
-staged, unstaged or new files. Use `--plan` to see the commands without running
-checks, preparing media or writing reports. The commit profile runs these phases
-in order.
+The commit and milestone profiles use the same commands on clean checkouts and
+checkouts with staged, unstaged or new files. Before local integration, run
+`python tools/verify/verify.py commit --plan` to inspect the commit profile's
+selected commands and environment. The preview runs no checks, prepares no
+media and writes no reports. The commit profile runs these phases in order.
 
 1. Check Obsidian frontmatter, formatting, architecture, hardware quality and
    code quality.
@@ -512,10 +527,12 @@ in order.
    `commit --no-coverage` runs the same tests in the ordinary build and skips all
    coverage steps. This option applies only to `commit`. Verify Master uses it
    when the full profile is due. Both forms fail if Nextest selects no tests.
-4. Run the standard harness with its explicit integration targets, followed by
-   Artifact report contracts, Verification CLI contracts and Workflow capture
-   contracts, once each in that order. A harness with no standard targets fails
-   commit selection.
+4. Run every `test_*.rs` integration target in `crates/test_runner/tests/`
+   except `test_singlestep`. This includes the benchmark workload, SingleStep
+   mutation, SingleStep override and transaction checks. A harness with no
+   standard targets fails commit selection. Then run Artifact report contracts,
+   Verification CLI contracts and Workflow capture contracts, once each in
+   that order.
 5. Run the two uncapped Mixed Scene engine FPS cases serially in release mode.
    FPS-01 runs the native machine loop. FPS-02 runs the browser worker in
    headless Chromium. Compare each result with its approved reference.
@@ -526,6 +543,11 @@ authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the
 checkout before running `commit`. A missing or unreadable ROM fails the test.
 The test checks the image size and SHA-256 against the tracked
 [Kickstart manifest](../../tests/kickstarts/manifest.json).
+
+The [quality command list](commands.py) identifies the scripts behind each gate.
+The Clippy gate reads [its permissions file](check/clippy_permissions.json).
+For the configuration and inputs of a selected check, use its command in
+`commit --plan` and the log from the actual invocation.
 
 The engine cases use the embedded Mixed Scene program and run without a
 Kickstart ROM. They require a compatible host, release toolchain and browser
@@ -539,8 +561,9 @@ The milestone profile first scans for candidate unused public functions in every
 Cargo workspace package. It starts full SingleStepTests only after every probe
 succeeds and produces a fresh, valid report with an empty candidate list. The
 scan uses all workspace members, even on a clean tree or when the changes affect
-only a few packages. A package with no eligible functions can pass. The probe
-still recognizes expected compiler errors from its temporary visibility edits.
+only a few packages. A package can pass when the probe finds no public
+functions to narrow. The probe still recognizes expected compiler errors from
+its temporary visibility edits.
 The commit profile omits this scan.
 
 Verify prints each candidate's package, function, source location and report.
@@ -609,10 +632,13 @@ and content digest for archive lookup. `--results-dir` controls where the
 verifier writes command logs and public probe, SingleStep and Mixed Scene FPS outputs.
 Each invocation still needs its own verdict.
 
-The report records actual command wall times, failures and unrun work. Cargo
-commands include measured build and execution time together unless the native
-runner supplies a narrower breakdown. The instrumented test run, coverage export
-and summary have separate rows. Timing data does not certify a passing gate.
+The report records elapsed wall time for each child command, including output
+handling and result validation, and lists failures and unrun work. A Cargo
+command's row includes build and execution. For a runner's narrower
+measurement, use its own report, such as the timing that excludes CPU and memory
+reset in the CPU benchmark. The instrumented test run, coverage export and
+summary have separate rows. Use the command verdict to establish whether a
+gate passed.
 Failed report writing is reported as an incomplete invocation.
 
 Native case reports and logs normally already survive in the primary checkout.
@@ -727,9 +753,10 @@ Report pre-existing unrelated gaps separately. During
 assess assertions using the integrated changes, ordinary test results and gates.
 
 Refresh the measurement after code or test changes when the selected
-assessment requires current evidence. Attribute results to the successful run
-and its source and index inputs. Execution coverage shows what code ran.
-Assertions, complete hardware scenarios and performance need their own evidence.
+assessment needs results for the changed version. Attribute results to the
+successful run and its source and index inputs. Execution coverage shows what
+code ran. Assess the assertions through test review, the hardware scenarios
+through complete runs, and performance through benchmarks.
 
 ### Selection from changed inputs
 
@@ -829,7 +856,7 @@ These tests run in ordinary crate selection and commit coverage. They do not
 load SingleStep vectors or enumerate memory placements/DMA schedules. Production
 MemoryBus and Agnus arbitration retain separate integration tests. The former
 Cartesian suite, exclusive helpers and DMA/harness selectors are removed.
-See [CPU wait coverage](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md#8-ordinary-cpu-wait-state-tests)
+See [CPU wait coverage](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md#ordinary-cpu-wait-state-tests)
 for the observation boundary.
 
 ---
@@ -894,9 +921,9 @@ and frame count, and a hardware reference capture. The former comparator used
 The repository removed the execution runner, script handling, payload injection,
 viewport extraction, comparison commands and the chipset throughput benchmark
 that depended on them. Neither the commit nor milestone profile runs captures.
-There is currently no manual capture CLI. To use the reference assets as evidence
-of current whole-machine behavior, a future workflow needs an executable workload
-and a validated way to compare its output. The retained assets and historical
+There is currently no manual capture CLI. A future workflow would need to run
+a workload on the current emulator and use a validated method to compare its
+output with the reference captures. The retained assets and historical
 results do not establish a fresh execution.
 
 External source provisioning remains available:

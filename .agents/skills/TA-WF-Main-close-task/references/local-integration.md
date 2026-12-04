@@ -10,18 +10,21 @@ for provisioning; do not duplicate its asset-copying behavior in instructions.
 ## Authorization and preparation
 
 Run ordinary Git commands for the selected commit, merge or synchronization.
-The user chooses the included branches, changes and checks. When integrating a
-task branch into local master, check ancestry with
-`git merge-base --is-ancestor master <task-branch>`. If master is an ancestor of
-the task branch, use `git merge --ff-only <task-branch>`. If the task branch is
-already an ancestor of master, report that its commits are already included.
-For diverged histories, use `git merge --no-ff <task-branch>`. If Git returns an
-unexpected error, report the inspection failure and stop before forced
-integration. Push only with authorization for publication, including an explicit
-request to close and publish. Do not stash, reset, discard unrelated changes or
-invent a different target. Resolve assigned conflicts under this procedure and report
-unresolved decisions or failed commands. Record the actual Git and check
-outcomes in the primary plan where applicable.
+The user chooses the included branches, changes and checks. To integrate the task
+branch, run the ancestry checks and merge from the primary checkout on `master`.
+Test `git merge-base --is-ancestor <task-branch> master` first. Exit zero means
+local `master` already includes the task branch, so record that outcome.
+If the check exits with 1, run `git merge-base --is-ancestor master <task-branch>`.
+Exit zero means local `master` can advance directly to the task branch tip.
+Use `git merge --ff-only <task-branch>`. Exit 1 from both checks means the
+histories have diverged. Use `git merge --no-ff <task-branch>`. If either check
+fails with another exit code, report the error and keep integration pending.
+
+A push requires the engineer's authorization, such as a request to close and
+publish. If unrelated work prevents the operation, keep the selected target,
+working files and index in place and report the obstacle. Resolve assigned
+conflicts under this procedure and report unresolved decisions or failed
+commands. Record the Git and check outcomes in the primary plan where applicable.
 
 When the user asks to merge local master into a task branch, run
 `git merge master` in that task worktree. This ordinary operation is not a
@@ -45,75 +48,103 @@ interference makes the work unsafe. Do not assume approval. Report the
 verification that ran and any intermediate merge that remains unverified.
 A clean textual resolution establishes only that the conflicting text has
 been reconciled. Claims about agreement in documents without conflicts or
-across the combined change require evidence that covers that scope.
+across the combined change require checks or reviews covering that scope.
 
 ## Publish the selected verified commit
 
-1. Use the full verified master SHA P and scope authorized for publication.
-   Confirm P is still reachable from local master. Identify the intended
-   remote and the URL it pushes to for `refs/heads/master`. For a
-   named remote use `git remote get-url --push --all <remote>`. Its fetch
-   URL can differ. Select a single destination explicitly if the remote
-   lists several. Use that same endpoint for both observations and the
-   update. Keep credentials out of the plan and report.
-2. Read the destination ref with
-   `git ls-remote --exit-code --refs <push-url> refs/heads/master` and call
-   the observed SHA R. Record R. If a previous confirmed cutoff is available
-   for that destination, record how R relates to it. Obtain R's commit and
-   ancestry from that endpoint if needed,
-   without overwriting a local branch or relying on a tracking ref. For
-   example, fetch the ref without a destination refspec and verify that the
-   object at R is available. A missing ref, unavailable history or failed
-   observation leaves publication pending.
-3. If R equals P, record confirmed presence and the evidence that applies.
-   Check any still-uncertain scope from an earlier attempt before confirming
-   the publication cutoff. If the remote is ahead of P or divergent, leave it
-   in place and report how it relates to P. Otherwise require R to be an ancestor of P
-   using `git merge-base --is-ancestor R P`. Inspect every commit in
-   `git rev-list R..P` and the integrated difference in `git diff R P`.
-   Include commits reached through every merge parent. A rewind can put
-   more commits in the outgoing range. Withhold the push if any outgoing
-   work lacks verification or publication authority, and identify it.
-4. Recheck local ancestry and the actual remote ref just before pushing.
-   If R changes, restart the ancestry, scope and authority checks using
-   the new observation. Use the fixed SHA in a normal non-forced update
-   such as `git -c core.abbrev=no push --porcelain --no-follow-tags
-   --recurse-submodules=no <push-url> <full-SHA-of-P>:refs/heads/master`.
-   A local master advance leaves that refspec fixed. The separate remote
-   read and push are not an atomic lease on the inspected R. If competing
-   rewinds are possible, coordinate a quiet interval for the update.
-5. Record the actual push outcome and reread the actual destination ref
-   after the attempt. Compare the update's starting SHA with the inspected R
-   when Git reports it unambiguously. A different or uncertain starting point that
-   may change the outgoing scope remains pending until that scope is
-   evaluated. To confirm publication, observe the remote at P and establish
-   that the outgoing scope is covered. An interrupted acknowledgement can
-   be resolved by a fresh observation at P with this evidence. Record
-   confirmed presence separately from a push performed in this session.
-   Preserve a rejection or failed observation as evidence. When the result
-   is uncertain, keep the plans and retry the same authorized P against
-   fresh remote state. Finding P only as an ancestor of a later remote tip leaves the exact update
-   unconfirmed and the cutoff unchanged.
-   If a recorded exact publication is followed by a later remote advance,
-   keep P as the confirmed cutoff and record the new observation separately.
+1. Use the full SHA of the verified master commit selected for the push.
+   Confirm it is still in local `master` history. Identify the intended remote
+   and its push URL for `refs/heads/master`. For a named remote, use
+   `git remote get-url --push --all <remote>`. If it lists several URLs, select
+   a single destination explicitly. Use that push URL for both reading and
+   updating the ref, since the fetch URL may differ. Keep credentials out of
+   the plan and report.
+2. Read and record the remote tip with
+   `git ls-remote --exit-code --refs <push-url> refs/heads/master`.
+   If the archived plans identify a previously verified commit confirmed at
+   that destination, record whether the observed remote tip matches it,
+   includes it, precedes it or has diverged from it. Obtain the observed tip's
+   commit and ancestry from the push URL if needed. For example, fetch the ref
+   without a destination refspec and check that the observed SHA is available
+   locally. Preserve local branches and use the SHA observed at the push URL
+   for this comparison.
+   A missing ref, unavailable history or failed observation leaves the remote
+   update pending.
+3. If the remote tip equals the selected verified SHA, record the observation
+   and applicable verification results. Resolve any uncertainty about what an
+   earlier attempt sent before recording this as the last verified commit
+   confirmed at the destination. Once confirmed, proceed to cleanup. If the
+   remote is ahead of the selected commit or the histories have diverged,
+   leave the remote ref in place and report the relationship. To push from a
+   different tip, require exit zero from
+   `git merge-base --is-ancestor <observed-remote-sha> <verified-master-sha>`.
+   Inspect every commit in `git rev-list <observed-remote-sha>..<verified-master-sha>`
+   and the combined file changes in `git diff <observed-remote-sha> <verified-master-sha>`.
+   Include commits reached through every merge parent. If the remote was reset
+   to an earlier commit, the push can include more commits than last expected.
+   Withhold the push and identify any outgoing work that lacks verification or
+   the engineer's authorization to send it.
+4. Just before pushing, confirm that the selected commit remains in local
+   `master` history and read the actual remote ref again. If the remote SHA
+   changed, repeat the ancestry, scope and authority checks from the new tip.
+   Use the fixed SHA in a normal non-forced update such as
+   `git -c core.abbrev=no push --porcelain --no-follow-tags --recurse-submodules=no
+   <push-url> <verified-master-sha>:refs/heads/master`.
+   The fixed refspec still names the selected commit if local `master` advances.
+   The read and push are separate operations. A normal push can succeed from
+   an earlier remote tip if another writer rewinds the remote after the read.
+   If such rewinds are possible, coordinate a quiet interval for the update.
+5. Record what Git reported and read the actual destination ref again. When Git
+   identifies the update's starting SHA, compare it with the inspected remote
+   tip. If the starting SHA differs or is unclear, determine whether that could
+   change the outgoing range. If it could, leave confirmation pending until
+   you have checked that range.
+   Confirm the update when the remote tip equals the selected verified SHA and
+   verification and push authorization cover the outgoing commits. The same
+   observation can resolve an interrupted acknowledgement. Record separately
+   whether this session performed a push and whether it observed the commit
+   at the remote tip.
+
+   Keep any rejection or failed observation in the plan. If the result is
+   uncertain, keep the plans and retry the same authorized commit against a
+   fresh observation. Seeing a later remote tip that contains the selected
+   commit still leaves the exact update unconfirmed. Keep the last confirmed
+   verified commit as the review base. If the selected commit was already
+   confirmed as the exact remote tip before a later advance, retain that
+   confirmation and record the later tip separately.
 
 ## Worktree removal
 
 Use [Close Task](../SKILL.md) to preserve selected outputs and confirm resource
-ownership before removal. Recheck the registered path, branch and HEAD, dirty
-and ignored contents, and later use. Coordinate with other writers when a
-resource can change during cleanup. Use the existing `tools/worktree.ps1`
-from a surviving checkout, passing the exact registered path and expected
-branch ref for a branch worktree. Record Git registration and physical
-directory outcomes separately. Never force removal or recursively delete
-leftovers after a failed Git operation.
+ownership before removal. Immediately before removing a worktree, recheck its
+registered path, branch and HEAD, pending files and ignored files Git would
+remove. Keep the worktree if its checkout changed since inspection, is shared
+or belongs to later work. For a branch worktree, check that its branch tip is
+in the verified commit's history using the ancestry check below. Coordinate
+with other writers when a resource can change during cleanup. From a surviving
+checkout, use
+`./tools/worktree.ps1 remove <selected-path> -ExpectedBranch <full-branch-ref>`
+for a branch worktree. Record whether Git removed its registration and whether
+the directory was removed. Leave any leftovers from a failed Git removal in
+place and report them.
 
-Before deleting a selected branch, confirm that no worktree has it checked out,
-that its tip still matches the commit you inspected before cleanup and that the
-commit is an ancestor of P. A moved or reused branch survives. Before a tracked
-plan deletion, check the working and staged plan versions. Keep independently
-changed versions for reconciliation. Use a path-limited housekeeping commit
-such as `git commit
---only -m "<English housekeeping message>" -- <selected-plan-path>` after
-checking the scoped deletion. Check that unrelated staged versions and
-working files survive.
+Before deleting a selected local branch, recheck its full ref. Keep the branch
+if any worktree has it checked out, or if its current tip SHA differs from the
+exact tip SHA recorded during the initial cleanup inspection. Also keep it if
+the tip is outside the history of the verified local master commit selected
+for this task, even if a newer commit on local `master` includes it. Check with
+`git merge-base --is-ancestor <branch-tip-sha> <verified-master-sha>`. Exit zero
+confirms inclusion in that history. Exit 1 means the tip is outside it. Report
+an inspection error and preserve the branch if Git cannot determine ancestry.
+
+Compare the task's recorded branch assignment with the current worktree
+registrations and plans for later work. Keep the branch if another task now
+uses the name, even at the same tip. A matching SHA confirms which commit the
+ref points to. If the records leave ownership unclear, keep the branch and
+report what is missing or conflicts in the task's branch assignment.
+
+Before a tracked plan deletion, check the working and staged plan versions.
+Keep independently changed versions for reconciliation. After checking the
+scoped deletion, use a path-limited housekeeping commit such as
+`git commit --only -m "<English housekeeping message>" -- <selected-plan-path>`.
+Check that unrelated staged versions and working files survive.

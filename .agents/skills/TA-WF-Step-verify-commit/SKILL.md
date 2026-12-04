@@ -13,14 +13,18 @@ Apply the [result contract](../../references/workflow-contract.md) and
 Use the selected checkout and requested verification scope, with an output
 directory if requested.
 
-1. Confirm that the required local tools and fixtures are available. Avoid
-   concurrent writes to shared build and coverage outputs.
+1. Confirm that the required local tools and fixtures are available for the
+   selected profile. If an input is missing, report its path or configuration
+   and the checks that depend on it. Keep concurrent runs from writing to the
+   same build or coverage outputs.
 2. Run `python tools/verify/verify.py commit --no-coverage` for a full
    Verify Master round. For a standalone coverage-enabled profile, run
    `python tools/verify/verify.py commit`. Add `--results-dir <path>` when
    requested. Both forms select the same checks and tests. Verify Master runs
    the Rust tests in the ordinary build without measuring delivery coverage.
-3. Report actual commands, outcomes, output paths, failures and unrun work. A
-   profile result does not authorize a commit, review, merge or cleanup.
+3. Give the main session the actual commands, exit status, test selection,
+   output paths, failures and unrun checks. Identify material working files the
+   commands used so the main session can tell which candidate the results cover.
 
-Stop after verification. Do not repair findings, stage, commit or dispatch reviewers.
+Stop after verification. The calling operation determines whether repairs,
+review, Git operations or cleanup follow.

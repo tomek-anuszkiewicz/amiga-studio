@@ -35,10 +35,9 @@ terms from the repository's programming, hardware, software and name
 vocabularies under `tools/verify/check/english_words/`. Later spelling-dictionary changes
 affect this report's filter only when the report's list is updated.
 
-To decide whether a word belongs in the project vocabulary, read its uses
-and consider what it names. Frequent use in instructions alone gives
-insufficient evidence. Review wording that leaves the reader to infer an action
-or condition.
+Even if a word appears often in the instructions, read the sentences where it
+appears and check what it refers to before adding it to the project word list.
+Review wording that leaves the reader to infer an action or condition.
 
 In the report, suggest additions. For each, say whether it is ordinary English
 or an established project term and explain your judgment using the examples

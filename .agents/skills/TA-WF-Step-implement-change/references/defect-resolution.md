@@ -8,14 +8,15 @@ scope of the current assignment.
    the clock phase if it matters. Reproduce the failure on the original code
    with a focused test, case, trace or measurement suited to the issue. You
    can use a reported test failure when its command, inputs and observed
-   result establish the failure. Record what the evidence shows and which
+   result establish the failure. Record what the reproduction shows and which
    proposed causes remain hypotheses.
-2. Repair the mechanism the evidence identifies, within the assignment. Change
-   a shared upstream mechanism only when the evidence shows it causes the failure.
+2. Repair the mechanism you confirmed, within the assignment. Change a shared
+   upstream mechanism only when you can show it causes the failure.
    Reuse its authoritative constants, types and helpers. Preserve unrelated work.
-3. Repeat the original reproduction or measurement and run relevant regression
-   checks for nearby behavior. In Implement Task, give the designated runner the
-   failed and affected tests for the rerun. Keep a repeatable check suited to the defect
+3. In Implement Task, give the designated runner the original reproduction or
+   measurement and the tests affected by the repair. For a standalone or master
+   repair, repeat the reproduction and run focused regressions for behavior that
+   uses the changed mechanism. Keep a repeatable check suited to the defect
    under the [testing criteria](../../../references/testing-criteria.md).
    You may repair fixtures and assertions covered by the approved plan. If you
    discover scenarios beyond the agreed test plan, obtain the caller's
@@ -27,8 +28,9 @@ Do not nudge coordinates, clock delays or beam offsets to fit a test, hardcode
 one-artifact OCR substitutions, or special-case an opcode, address or filename to
 hide the cause. Model the actual condition in the state machine or data model.
 Never change goldens or timing references to manufacture a pass. Apply
-[specification compliance](../../../references/spec-compliance.md), including its separate
-evidence-based exception for provisional register mutation parameters.
+[specification compliance](../../../references/spec-compliance.md), including
+its separate exception for correcting provisional register mutation parameters
+when test results, traces or timing analysis support the correction.
 
 When a CPU vector differs from its expected result, also consult the
 [CPU verification specification](../../../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md).

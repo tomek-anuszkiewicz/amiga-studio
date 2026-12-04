@@ -17,8 +17,9 @@ integration. A push or cleanup requires separate authorization.
    into one or more commits with a clear purpose. Keep a behavior change with
    its tests and required documentation. Give independent operations their own
    commits when that helps the reader understand them.
-   Do not force a single commit, split mechanically by file or rewrite existing
-   history without that authorization. Preserve unrelated files and staged versions.
+   Do not force a single commit, split changes solely because they touch
+   different files or rewrite existing history without that authorization.
+   Preserve unrelated files and staged versions.
 2. Review `git diff --check` and the selected diff. Stage the selected changes
    and create meaningful commits with English messages. For final-review
    corrections selected for a direct commit on `master`, commit only those
@@ -34,21 +35,25 @@ integration. A push or cleanup requires separate authorization.
 3. If the selected work comes from a separate task branch, integrate that branch
    in the primary checkout on local `master` using
    [the Git procedure](../TA-WF-Main-close-task/references/local-integration.md#authorization-and-preparation).
-   Fast-forward when possible. Merge if the histories have diverged.
-   Do not merge master into the task branch to run tests first, build
-   an assembly branch or freeze a source version. Use
+   Test the branch histories there to determine whether `master` already
+   contains the task branch, can advance directly to its tip, or needs a merge
+   commit. Integrate the selected task branch directly. Use
    [the merge procedure](../TA-WF-Main-close-task/references/local-integration.md#merge-conflicts)
    to resolve ordinary conflicts within scope. Stop the dependent work if
    a behavior decision is needed or interference makes integration unsafe.
    Reconcile overlapping diary and other text changes within the selected scope.
-4. Record the resulting master SHA and outcome in the primary plan after a
+4. Record the resulting master SHA and Git outcome in the primary plan after a
    direct commit on `master` or successful task branch integration. If
-   integration fails, record the failure and keep integration pending. Return
-   the commits created, scope included, applicable implementation test and
-   coverage results, evidence locations and remaining gaps. Identify which
-   inputs those results describe. The resulting master SHA is the candidate
-   for a separately selected Verify Master.
-   Report passing tests on master only when there is test evidence for that claim.
+   integration fails, record the failed command and any task commits already
+   created. Keep integration pending and identify what must be resolved.
+   Return the included scope, implementation test and coverage outcomes,
+   original inputs, report paths and remaining gaps. To say a passing result
+   also applies to the resulting master commit, compare the inputs it used
+   with what the check would read on master, including affected callers, merge
+   resolutions and pending files. If the result's applicability is uncertain,
+   report the original pass and name the check or record still needed
+   on master. The resulting master SHA is the candidate for a separately
+   selected Verify Master.
 
 Stop with the actual Git outcome or an explained partial failure. English scans
 and final readiness assessment belong to the separately selected

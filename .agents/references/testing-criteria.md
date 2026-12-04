@@ -1,7 +1,8 @@
-# Test design and evidence criteria
+# Test design and review criteria
 
 Use these shared standards for selected test design, implementation, audit or
-tests/evidence review. Changes to protected checks or acceptance follow
+review of tests and verification results. Changes to protected checks or
+acceptance follow
 [verification change authorization](protected-verification.md#protected-verification).
 A report-only assessor never adds tests or starts missing measurements automatically.
 
@@ -21,12 +22,13 @@ that need exclusive access.
 
 ## Scenario design
 
-Before proposing tests, check which approved requirements and interactions
-between chips or modules the existing evidence covers. Identify concrete gaps,
-then choose a small set of meaningful scenarios. For each, pick a suitable
-test level, an independent expected result and a way to observe it. Prefer to
-reuse existing behavioral or integration fixtures when the alternative is a
-new framework. Do not set quotas for assertions, tests per function or
+Before proposing tests, match the approved requirements and affected chip or
+module interactions to existing test inputs, assertions and other check results.
+Where protection is missing, name the supported action or requirement and the
+wrong result the current checks could accept. Choose a small set of scenarios,
+each with a suitable test level, an independent expected result and a way to
+observe it. Prefer to reuse existing behavioral or integration fixtures when the
+alternative is a new framework. Do not set quotas for assertions, tests per function or
 exhaustive scenario catalogues. Integration tests of the parent component may
 cover thin declarations and forwarders.
 
@@ -42,8 +44,9 @@ Add coverage for a future use when the change introducing it is in scope.
 Expected results come from a contract, specification, external reference or explicit
 invariant. An implementation-generated baseline can establish stability or a
 relative property, such as a result that stays the same when execution waits.
-Absolute correctness needs independent evidence. Preserve independent literal
-encodings when sharing a production constant would hide an incorrect definition.
+Establish absolute correctness against an independent expectation. Preserve
+independent literal encodings when sharing a production constant would hide an
+incorrect definition.
 
 Use existing host APIs or snapshots for observations. A new runtime API solely for
 a test needs a demonstrated observation gap and an intentional interface. Keep
@@ -90,16 +93,17 @@ assessment with ordinary results and gates.
 
 When assessing coverage, compare `gaps.md`, `summary.json` and relevant
 `coverage.json` entries from the named run with the production and test diff,
-requirements and affected callers.
-Use matching final inputs to locate functions and source spans that did not run.
+requirements and affected callers. Confirm the reports come from the suites,
+build target and version of the source and tests you are assessing before
+using them to identify functions and spans that did not run.
 Read each test's independently expected result and assertion to identify which
 incorrect behavior would make it fail. Consider existing tests that exercise
 the relevant input and assert the required observation. For a deletion, check
 the observable effect at a surviving caller, or explain why none survives.
 
 Check measured suites, excluded harness cases, targets, conditional compilation,
-instrumentation and stale object mappings before identifying a gap. Evidence
-from another target can explain a missing span when supplied. Aim to cover all
+instrumentation and stale object mappings before identifying a gap. Coverage
+results from another target can explain a missing span when supplied. Aim to cover all
 executable code. There is no global percentage gate. Before declaring readiness,
 make sure tests protect reachable changed behavior and affected interactions
 that the existing tests miss. Report pre-existing gaps outside the selected scope
@@ -114,7 +118,7 @@ out-of-scope work still need their applicable decisions. Required unresolved gap
 remain visible. The implementer reassesses affected assertions and the final
 report after the runner reruns the affected selection. A failed or stale export
 leaves the measurement incomplete even when the tests passed. For a separate
-assessment explicitly supplied with coverage, apply the same evidence criteria.
+assessment supplied with coverage, apply these same criteria.
 
 For each uncovered area, distinguish a real reachable behavior gap from stale or
 incomplete instrumentation, protection supplied by another measured suite, and
@@ -123,14 +127,24 @@ expected observation before recommending a test. High execution coverage with
 weak assertions can still leave a protection gap. Do not manufacture tests for
 unreachable code or add assertions that merely mirror the implementation.
 
-## Evidence review
+## Review checks and results
 
-Distinguish evidence from behavioral tests, static architecture checks,
+When assigned to run tests, use the commands specified by the plan or selected
+verification profile. For a focused check, use the package, suite, case or
+vector group that exercises the affected behavior, with the
+[verifier's command syntax](../../tools/verify/README.md#command-syntax). Confirm
+the selected checkout has the required tools, fixtures and reference inputs.
+If a prerequisite is missing, name it and identify which selection could not
+run. For a review of supplied results, inspect their commands and inputs and
+report missing results to the caller.
+
+Identify which results come from behavioral tests, static architecture checks,
 performance measurements and diagnostic traces. Put source-inspection checks
 in verification tooling and measurements in benchmark targets. Keep generated
 diagnostics, including the per-attempt timing report, ignored by Git. Preserve
 the report locator and digest so the archived report's origin can be traced.
-The report stays outside reusable gate artifacts and supplies no pass evidence.
+The timing report stays outside reusable gate artifacts. Confirm a gate passed
+using the result of the gate itself.
 
 When a change adds tests or alters how they run, use the original attempt's
 timing report to check the affected suite. If the runner provides elapsed times
@@ -144,10 +158,14 @@ repository from Git calls made during the scenario. Reuse a prepared fixture
 when it supplies the required starting state.
 
 Match actual commands, exit statuses, acceptance criteria and output artifacts to
-the selected scope. Distinguish executed checks from inspected older reports.
-Failed, missing, interrupted or unrun checks are not passes. Report what was
-actually tested. Limit claims about commits, hardware, platforms and performance
-to what the evidence covers. Keep shared writable targets isolated during tests.
+the selected scope. State what ran in this assignment and what an earlier
+report shows. For each older result you use, identify its original inputs
+and check which differences affect the conclusion, including changes to test
+fixtures, build targets or acceptance criteria. Report failed, missing,
+interrupted and unrun checks with their actual status. A passing test establishes
+the observations its assertions checked for the inputs and configuration it
+ran with. Base claims about commits, hardware, platforms and performance on
+the applicable checks and records. Keep writable targets isolated during tests.
 
 The verifier selects commands but does not freeze inputs, cache acceptance or
 require lifecycle transitions. Preserve useful local outputs before worktree

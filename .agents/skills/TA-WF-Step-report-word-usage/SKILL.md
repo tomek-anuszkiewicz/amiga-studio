@@ -7,7 +7,7 @@ description: Rank uncommon words in project-authored Markdown, assess vague word
 
 The main session prepares this editorial report to help the user find recurring
 vague wording. Counts cover the full scan. Base editorial judgments on the
-source examples and surrounding passages you inspect. Spelling and milestone
+source examples and surrounding text you inspect. Spelling and milestone
 completion have separate checks. Follow the
 [result contract](../../references/workflow-contract.md) and
 [communication rules](../../../AGENTS.md#communication).
@@ -60,8 +60,8 @@ See the bundled lists of [common words](assets/common-words.txt) and
 
 For each of the top 20 words, review the examples in the report. It shows up to
 three examples per word, each from the first counted occurrence in a different
-document. Read the surrounding passage when an example leaves the meaning
-unclear. Decide from the passages you inspect whether the word names something
+document. Read the surrounding text when an example leaves the meaning
+unclear. Use that context to decide whether the word names something
 useful, is a candidate for exclusion or obscures who acts, what happens or which
 condition applies. Explain differences between uses. If the examples leave the
 assessment uncertain, state the limit of the sample or inspect more occurrences
@@ -77,10 +77,11 @@ frequency alone gives insufficient reason to suggest an exclusion.
 
 Give a short assessment of the most significant wording concerns, with
 examples and their locations. Where useful, show how naming the actor, action,
-data or result would clarify a passage while preserving its requirements and
-the limits of its evidence. End the prose report with a short account of the
-scanned directories and excluded source collections, followed by any
-newly discovered directories that need a scope decision.
+data or result would clarify the wording. Preserve the original requirements
+and the limits of what the sources or observations establish. End the prose
+report with a short account of the scanned directories and excluded source
+collections, followed by any newly discovered directories that need a scope
+decision.
 
 Report any files the script could not read or other missing inputs. An
 incomplete scan cannot establish that the ranking is complete. Present word

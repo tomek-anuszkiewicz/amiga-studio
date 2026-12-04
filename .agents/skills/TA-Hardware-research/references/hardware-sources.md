@@ -1,27 +1,27 @@
-# Hardware research provenance
+# Cite hardware sources and state what they establish
 
 Identify whether each claim comes from a manual, a physical measurement or a
 reference emulator or FPGA model. For each material claim, preserve the source
-revision, path or URL, and supporting passage. Explain uncertainty and
-disagreement. A claim about physical hardware needs evidence beyond model
-behavior.
+revision and path or URL. Identify the text, diagram or trace that supports the
+claim. Explain uncertainty and disagreement. Support claims about physical
+hardware with manuals or physical measurements.
 
-## Select the evidence source
+## Select the sources
 
-Use existing evidence when it resolves the hardware question. Otherwise, start
-with [manual research](../SKILL.md#manuals) unless the assignment selects another
-type of source. Retrieve a focused passage before searching large manuals. Use the
-manuals under `Obsidian/Amiga/Reference/` for manual evidence. Verify the
-relevant section or diagram and report gaps. When retrieval is unavailable or
-insufficient, inspect local sources of the selected type and state in your
-report that you inspected them directly.
+Use existing sources and results when they resolve the hardware question.
+Otherwise, start with [manual research](../SKILL.md#manuals) unless the assignment
+selects another type of source. Look up the relevant section before searching
+through a complete manual. Use the manuals under `Obsidian/Amiga/Reference/`.
+Verify the relevant section or diagram and report gaps. When retrieval is
+unavailable or insufficient, inspect local sources of the selected type and
+state in your report that you inspected them directly.
 
 Use physical measurements or a reference emulator or FPGA model when the
 assignment selects those sources. A combined investigation may cover several
-named source types. If the evidence falls short, report the gap within the
-selected scope. Support claims about physical behavior with manual passages or
-measured signals and identify the specific evidence. Attribute modeled behavior
-to the source revision. Project code, tests, Design and DevNotes can inform
+named source types. Report any question that the selected sources leave open.
+For claims about physical behavior, cite the specific parts of manuals or the
+measured signals that establish it. Attribute modeled behavior to the source
+revision. Project code, tests, Design and DevNotes can inform
 implementation or engineering decisions. Repository instructions govern conduct
 during research.
 

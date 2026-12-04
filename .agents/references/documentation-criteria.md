@@ -2,17 +2,18 @@
 
 ## Prose and narrative
 
-Assess clarity, evidence placement and retained reasoning using the shared
+Check that prose is clear, that each claim appears with its supporting material
+and that revisions preserve the reasoning. Use the shared
 [prose and narrative criteria](narrative-criteria.md), within the assigned document
 scope. Use the article-specific progression for articles, not as a template for
 specifications, plans or procedures. Link/metadata audits retain their narrower
 scope; diary preparation and compaction have their own criteria.
 
 For diary changes, apply the [history criteria](../skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria).
-Check that the account describes work that happened and reports evidence from
-the selected committed changes. Keep pending edits, commit status and task
-continuation in plans. Preserve historical verification limits without turning
-them into a list of current tasks.
+Check that the account describes the work performed and identifies the recorded
+checks or observations that cover the selected committed changes. Keep pending
+edits, commit status and continuation instructions in the task plans. When a
+historical result was limited or unavailable, state which claim it left open.
 
 ## Documentation Value
 
@@ -20,43 +21,48 @@ Preserve descriptions of hardware behavior confirmed by authoritative sources.
 They define a contract independent of the implementation, even when the behavior
 is easy to read from code. Also preserve knowledge that would take substantial
 work to recover or explain, including established intent, decisions,
-consequential trade-offs, external evidence and non-obvious constraints.
+consequential trade-offs, findings from external sources and non-obvious
+constraints.
 
 For other implementation descriptions, ask whether the reader can establish the
 fact quickly and directly from code. If so, omit it unless it adds independent
 value. Remove straightforward code narration, consolidate duplicates at their
-owner, and retain valuable parts of mixed passages. Missing entity descriptions
-alone are not defects. There is no size target or deletion quota.
+owner, and retain valuable details in text that also describes code. Missing
+entity descriptions alone are not defects. There is no size target or deletion quota.
 
 Approved requirements retain intended behavior independently of current code.
 Before deleting potentially unique knowledge, inspect relevant decisions, history,
-tests or sources. Preserve minimum intent and evidence; distinguish established
-rationale from inference and leave unknown reasons unknown.
+tests or sources. Keep enough to explain the intent and show what supports it.
+Say which reasons the records give and which you infer. Leave unknown reasons
+unknown.
 
-### Hardware Explanations and Evidence
+### Hardware Explanations and Sources
 
-The owning specification explains hardware behavior with links to manual sections,
-book passages or authoritative observations. Scoped review compares affected
-behavior with those sources. If sources confirm behavior that the owning
+The owning specification explains hardware behavior with links to relevant
+sections of manuals or other source books or to authoritative observations.
+Scoped review compares affected behavior with those sources. If sources confirm behavior that the owning
 specification leaves unexplained, the specification needs a compatible explanation
 even when the code makes the behavior obvious.
-In a report-only review, identify the missing explanation and say if it blocks
-readiness. The user selects any subsequent documentation update.
+In a report-only review, identify the missing behavior, the supporting source
+and whether the gap blocks readiness for the selected changes. The user
+selects any subsequent documentation update.
 
-Hardware correctness requires evidence beyond code agreement. Distinguish what
-sources establish about the hardware from choices made in the emulator model,
-assumptions and questions the evidence leaves open. Use the
+Check hardware correctness against manuals or authoritative observations.
+Distinguish what the sources establish from choices made in the emulator model,
+assumptions and questions the sources leave open. Use the
 [specification compliance rules](spec-compliance.md) to report conflicts. Identify
-the behavior, code, specification and relevant source passages. Never remove a
-requirement to match incorrect code. Preserve source books, imported references,
+the behavior, code, specification and the relevant parts of each source.
+Never remove a requirement to match incorrect code. Preserve source books, imported references,
 conversion prompts and generated artifacts. This editorial policy applies to project-authored explanations,
 not rewriting their sources or executable instructions.
 
 ## Mermaid diagrams
 
 Use a period instead of a literal semicolon in Mermaid sequence message
-labels. When adding or editing a Mermaid diagram, open the document in
-VS Code's Markdown preview and confirm that the complete diagram renders.
+labels. When adding or editing a Mermaid diagram, use
+[ta-render-mermaid](../skills/ta-render-mermaid/SKILL.md) and inspect the PNG
+to confirm that the complete diagram renders. The skill uses the Mermaid
+renderer from the installed VS Code Markdown preview.
 
 ## Select the complete intended scope
 
@@ -66,10 +72,11 @@ selected changes. If the results depend on unrelated working files, they leave
 the staged candidate's result unverified. For integrated work, identify
 the delivered commit range and any selected working changes, including merge
 resolutions. Review the complete intended result in the selected checkout.
-Report anything that interferes with the assessment or leaves part of the
-comparison undefined.
-The task plan and its archive retain verification and confirmed publication
-evidence. A frozen baseline copy or separate publication record is unnecessary.
+If you cannot identify a baseline, relevant working version or merge result,
+report which part of the comparison it prevents. For previously verified or
+published work, use the primary plan or its surviving archive copy to locate
+the recorded commit, check and review results and any observed remote ref.
+A frozen baseline copy or separate publication record is unnecessary.
 Use `--no-renames` when selecting paths to expose both endpoints.
 For an initial commit inspect the intended candidate without assuming HEAD exists.
 
@@ -92,25 +99,27 @@ Check that behavior and tests satisfy the intended requirements. Also check that
 the intended prose retains source-supported behavior and valuable knowledge.
 Inspect relevant registers, timing phases, ownership, public contracts and shared
 interactions. Extend scope only for a concrete dependency, and record why. When
-a requirement changes, inspect its previous wording and look for evidence that
-the user authorized the change. Agreement between the final code and prose
-establishes consistency between them. Authorization requires its own evidence.
+a requirement changes, inspect its previous wording and check the recorded
+user decision for approval of that exact change. State which requirement lacks
+approval if you cannot establish it from the decision.
 
 Classify findings as unmet requirements, approved changes awaiting implementation,
 compatible knowledge gaps, unsupported claims or genuine specification conflicts.
-Do not legitimize divergence, invent historical rationale or remove independent
-hardware requirements. Accurate documents and dates stay unchanged. Substantive
-corrections update metadata; no synchronization hashes, periodic stamps or
-review-only dates. Design specifications have no line-count ceiling.
+Do not legitimize divergence, invent reasons for past decisions or remove
+independent hardware requirements. Leave accurate documents and dates in place.
+Update metadata when a correction changes what the document says about the system
+or what readers must do. Omit synchronization hashes, periodic stamps and dates
+added only to record a review. Design specifications have no line-count ceiling.
 
 Keep the review within the selected scope, including when the engineer asks to
 close a roadmap item or milestone. When the engineer explicitly selects a review
 of a whole stage, assess the modified subsystems and their interactions across
 it, including unchanged code. Static semantic checks establish only what they
-are configured to compare. Reuse a broader audit where its snapshot, requirements
-and evidence cover this review, and record what it covers. Unresolved conflicts,
-valuable knowledge gaps or missing required implementation or evidence block
-readiness.
+are configured to compare. Reuse a broader audit where its inspected version,
+requirements and results cover the current scope. Record the original inputs
+and explain why differences leave the result applicable. If a conflict, valuable
+knowledge gap, missing implementation or required check result blocks readiness,
+identify it in the finding.
 
 ## Instructions and procedures
 
@@ -118,37 +127,44 @@ Use [instruction ownership](information-hierarchy.md). Each requirement,
 criterion and procedure has one authoritative home with resolving consumer links.
 Trace a realistic invocation of the affected procedure. Identify who authorizes
 it and confirm that its rules come from the sources that own them. Check which
-scope and inputs it uses, which evidence it requires, what happens on failure
-and where it stops. Look for duplicate readers, contradictory transitions,
+scope and inputs it uses, which records or results it requires, what happens
+on failure and where it stops. Look for duplicate readers, contradictory transitions,
 unreachable steps and examples that still direct readers to retired mechanisms.
 When [reporting task status](workflow-contract.md#task-status-in-the-primary-plan)
 or [closing and publishing a task](../skills/TA-WF-Main-close-task/SKILL.md), check
-that the surviving plans and reports tell the next reader what still blocks the
-task, which commit was verified, what the agent confirmed on the remote and
-which cleanup steps finished.
+that the primary plan or its surviving archive copy records open blockers, the
+verified master commit and paths to the applicable checks and reviews. For
+requested publication, check the destination ref and observed SHA recorded in
+the plan. For cleanup, check the recorded outcome for each selected
+branch, worktree and plan copy.
 Shortening the root instructions preserves selective reading only if the linked
 references do not introduce a compulsory reading chain. Check runtime isolation
 from actual behavior. Review labels and filenames cannot establish it.
 
-For instruction/role/skill/verification changes, identify affected reviewer criteria
-and update their routing together. The caller handles any other review areas.
-This reviewer reports issues for those areas without assigning them. No cosmetic
-changes are required to unaffected
-checklists. Assess script/function ownership by actual responsibilities, including
-switches in mixed scripts; reference counts alone do not decide placement.
+For changes to instructions, roles, skills or verification, the author identifies
+the affected review criteria and updates the instructions that lead reviewers
+to them. A documentation reviewer reports issues that belong to another review.
+The session that assigned the review handles any further assignments. Assess
+which part of a script or function owns a documented rule by tracing what the
+code does, including the selected mode in a script that handles several operations.
 
 For selected Git/documentation changes, assess the intended combined result,
 including conflict-free changed Markdown. Preserve unfinished plans and useful
 outputs before an authorized worktree removal. Use the plan for task status
-and publication evidence. The work requires no separate publication control
+and publication confirmation. The work requires no separate publication control
 record, sealed candidate or fixed sequence of reviews.
 
-Graph criteria include explicit project/reference roots, read-only queries,
-worktree copies of existing graphs, project refresh on final local master after
-task cleanup, its actual source relative to any published cutoff, separately
-selected reference refresh/production and
-distinct structural/semantic freshness. Preserve the repository-owned skill on
-installation. Relevant vault metadata/link semantics use the
+For graph work, check the selected project or reference root, read-only queries
+and any worktree copy of an existing graph. When the user selects Close Task,
+check that the main session refreshes the project graph on final local master
+after cleanup. Check that building or refreshing a reference graph was selected
+separately. Check the source checkout and root, the commit when recorded, which
+working inputs and ignore settings the refresh used, and whether the source
+matches any verified and published commit.
+Report missing source records and check the relevant definitions in source. An
+older graph may contain documents. A successful current refresh excludes them.
+Preserve the repository-owned skill on installation. Relevant vault metadata
+and links use the
 [shared vault reference](vault-metadata.md).
 Check language, portable paths, resolving links and actually triggered diary,
 roadmap and milestone obligations. Pending-work organization belongs to

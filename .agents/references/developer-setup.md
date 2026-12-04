@@ -133,8 +133,9 @@ archive hash, upstream revision and the hash of each file. The
 [hardware researcher](../../.codex/agents/TA-hardware-researcher.toml) uses the
 skill selected by the caller for the source family. For a selected measurement
 investigation, the researcher may use web search to consult original
-[Techtravels Paula/DMAL evidence](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/).
-Missing evidence in the manuals does not itself start that investigation.
+[Techtravels Paula/DMAL measurements](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/).
+Start such an investigation only when the caller selects it, even if the manuals
+leave a question open.
 Web pages stay outside the documentation RAG index.
 
 > [!TIP]
@@ -162,10 +163,10 @@ and check ALU behavior.
 
 The local `amiga-rag` service can search reference manuals and project
 documentation together or limit retrieval to hardware references. Use the CLI or
-FastMCP's `rag_search` to find evidence about hardware quirks, register behavior or
-a proposed architecture change before editing production code. Agents retrieve
-passages when the existing evidence leaves a question open. Verify the passages
-against their sources and assess what the sources establish about the hardware.
+FastMCP's `rag_search` to look up hardware quirks, register behavior or sources
+relevant to a proposed architecture change before editing production code. Search
+when the available sources leave a question open. Check each result against its
+source and assess what the source establishes about the hardware.
 
 <a id="in-repository-specifications-committed-to-git"></a><a id="external-reference-documentation-bootstrapped-git-ignored"></a><a id="ingested-reference-documents-available-in-repository"></a>
 ### External Reference Documentation (Bootstrapped / Git-Ignored)
@@ -182,7 +183,9 @@ converted into structured Markdown.
 1. **Hardware Reference Manual (Addison-Wesley 2nd Edition, 1989)**
    - **Location:** `Obsidian/Amiga/Reference/Hardware Reference Manual/`
    - **Scope:** Primary reference for Amiga custom chipsets (OCS): Agnus (Copper, Blitter), Denise (Bitplanes, Sprites, Color palette), Paula (Audio DMA, Floppy disk controller), interrupt priority routing, and memory map.
-   - **Provenance:** Based strictly on the Addison-Wesley 2nd Edition (1989) typeset on Commodore Amiga 2500/UX (AMIX), with sections applicable to the selected OCS model distinguished from later-chip features.
+   - The local copy follows only this edition, which was typeset on a Commodore
+     Amiga 2500/UX (AMIX). It distinguishes sections for the selected OCS model
+     from features of later chips.
 
 2. **A500 A2000 Technical Reference Manual (Commodore-Amiga OEM, 1987)**
    - **Location:** `Obsidian/Amiga/Reference/A500 A2000 Technical Reference Manual/`
@@ -400,13 +403,13 @@ work.
 - **Query Tools & FastMCP:**
   - Start with the configured adapter or the `rag_qdrant` CLI. When retrieval
     is unavailable or too broad, inspect the local sources for the selected
-    family and report the evidence gap under the
-    [hardware provenance contract](../skills/TA-Hardware-research/references/provenance.md).
+    family and report any question the available sources leave open. Follow the
+    [rules for citing hardware sources](../skills/TA-Hardware-research/references/hardware-sources.md).
   - To search hardware Reference material alone, call the MCP tool
     `rag_search_reference(query="<topic>")`. To search the mixed Amiga source,
     use `rag_search(query="<topic>", sources=["amiga"])` or the CLI examples
     below. Pass `sources=["amiga", "devnotes"]` to search both sources. Check
-    the returned file path to identify the source of each passage.
+    the returned file path to identify the source of each result.
   - Search the Amiga source for a hardware topic:
     ```powershell
     rag_qdrant search "Agnus blitter line mode minterm" --source amiga --limit 5 --json

@@ -28,8 +28,9 @@
 - For result handoffs, trace the text and JSON from the assigned skill to the main
   session using the [result contract](../../../references/workflow-contract.md).
   Check that both forms describe the same outcome and that the main session retains
-  source verdicts, finding IDs and actual evidence. Account for stale inputs,
-  missing evidence, failure and interruption when assessing readiness.
+  source verdicts, finding IDs and observations or check results. Account for
+  stale inputs, missing sources or results, failures and interruptions when
+  assessing readiness.
 - For continuation, check that each action is within the user's selected scope
   and meets the selected procedure's prerequisites and limits. A result or
   recommendation informs the main session. Further operations require user

@@ -24,8 +24,8 @@ Choose the reviews based on what the change affects.
   [TA-WF-Step-review-tests](../TA-WF-Step-review-tests/SKILL.md). The reviewer
   assesses scenarios, fixtures and assertions, and proposes tests where they
   add meaningful protection. For Verify Master, supply ordinary test outcomes
-  and required gate results as they arrive. For a standalone review with
-  explicitly selected coverage evidence, supply those reports.
+  and required gate results as they arrive. For a standalone review, supply
+  coverage reports when the caller explicitly selects them.
 - Use [TA-WF-Step-review-docs](../TA-WF-Step-review-docs/SKILL.md) when the change
   affects Design documentation, requirements or instruction ownership. The
   reviewer checks that the documents retain useful knowledge. If the assignment
@@ -35,29 +35,33 @@ Choose the reviews based on what the change affects.
 After a repair, follow the [review rules for corrections](../../references/review-common.md#review-after-correction)
 for the findings the caller selected and the interactions the repair affects.
 Include the tests reviewer if the repair changes what the tests protect, even
-when the assertions themselves are unchanged. Retain assessments with documented
-inputs that still apply. Recover missing review scope or widen the assessment
-as required.
+when the assertions themselves are unchanged. Compare the earlier and repaired
+code, affected callers, tests, fixtures, settings and selected checks. Retain
+earlier assessments and results when you can identify their original scope and
+explain why the differences leave their conclusions applicable. If the earlier
+scope is unknown, recover it from the review record or widen the reassessment
+to cover the affected changes.
 
 Assign documentation review to a `TA-doc-reviewer` in a fresh, independent
 context. Assign each other selected review to a `TA-code-reviewer` in its own
 fresh, independent context.
 The tests reviewer has a separate context from the author and the other
-reviewers. Start the applicable source reviews as slots and source inputs
-become available. Give each reviewer its scope, baseline and candidate,
-relevant requirements, production and test diff, material pending inputs and
-affected interactions. Coordinate source changes with the reviewer and refresh
-affected assessments. Supply actual observations as they arrive and reconcile
-conclusions that depend on incomplete evidence. Leave each reviewer to reach an
-independent conclusion from the assigned evidence.
+reviewers. Start source inspection when the reviewer has the scope, baseline,
+candidate, relevant requirements, production and test diff, material pending
+inputs and affected interactions. Coordinate source changes with the reviewer
+and refresh affected assessments. Send the actual test and gate results as
+they arrive. If a conclusion depends on a required result that is missing or
+no longer applies, record what is needed and leave the verdict open on that
+point. Leave each reviewer to reach an independent conclusion from the assigned
+sources and results.
 Schedule within available runtime slots. If independent contexts are unavailable,
 report the gap instead of claiming independent review.
 
 Collect the reviewers' findings and structured results. Retain each distinct
-issue, its original ID, candidate, scope, consequence and evidence pointer
-when reconciling overlapping claims. Give the main session the affected tasks
-and evidence needed to [update each primary plan](../../references/workflow-contract.md#task-status-in-the-primary-plan)
-before reporting. For a joint review, one shared report can supply the evidence.
+issue, its original ID, candidate, scope, consequence and a reference to the
+source or result behind it when reconciling overlapping claims. Give the main session the affected tasks
+and the sources or results needed to [update each primary plan](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+before reporting. A joint review can supply those details in one shared report.
 Report the combined assessment in plain language, including unreadable inputs,
 uninspected scope and missing results. Use the shared result contract for any
 requested saved result.

@@ -16,16 +16,41 @@ reasoning. Explain how something works, what limits it and what follows from
 those limits. Make clear which details come from observations or approved
 requirements, which you infer and which questions remain open. Choose headings,
 lists, tables and diagrams that help the reader understand the material. A
-fixed template is unnecessary. Remove repetition and filler while preserving
-substantive reasoning, evidence, caveats and useful links.
+fixed template is unnecessary. Remove repetition and filler. Keep the reasoning
+behind the conclusions, what people saw or measured and where it came from,
+caveats and useful links.
 
 Match the structure to the type of document. In a specification, state the
-contracts and constraints and show the evidence behind them. In a plan, state
-the scope, decisions and acceptance criteria. In a procedure, describe the
+contracts and constraints and show which sources or observations support them.
+In a plan, state the scope, decisions and acceptance criteria. In a procedure, describe the
 inputs, actions and observable outcomes. Keep operational detail
 with its owner under [document/instruction ownership](information-hierarchy.md).
-For selected reorganizations, read the complete target and its relevant source
-evidence, then compare before and after for retained knowledge and resolving links.
+For selected reorganizations, read the complete target and the relevant source
+material. Compare the versions to check that the knowledge remains and the
+links resolve.
+
+## Read the text as its intended reader
+
+Read the assigned text in the order the reader would use it. Use the document,
+its links and what that reader already knows about the task. At each action
+or decision, check who acts, which object or record they use, what permits the
+action, what they do and how they recognize the result. State the condition
+where the reader needs it. Check what the reader should do if a required input
+is missing or a check fails.
+
+Check ordinary words with a project-specific meaning, unexplained letters,
+pronouns or labels, and broad names that cover several different actions. Name
+the specific object or action the reader needs. Use plain words where you can.
+Keep actual labels, commands and code names when readers need them, and explain
+what they mean or do wherever the reader could misread them.
+
+Check claims against the sources. Say what a rule or setting specifies, which
+action someone took and what they observed. Preserve the conditions, exceptions,
+failed or partial results and the exact scope of earlier checks. If a decision
+remains open, name the condition, approval, record, comparison or observation
+still needed and say what depends on it. If an earlier test used a different
+save file, say which file it tested and what remains unverified for the file
+now under review.
 
 ## Public guides
 
@@ -40,16 +65,15 @@ presentation when both use the same source.
 
 Use this section when writing or reviewing a methodology article, essay,
 retrospective or case study. Lead with the central conclusion or
-architectural choice, normally in the opening 20–50 lines. Adapt section boundaries
-to the article instead of mechanically imposing an outline.
+architectural choice, normally in the opening 20–50 lines. Choose section boundaries that fit the article.
 
 | Progression | Contribution |
 | --- | --- |
 | Core conclusion | The decisive result, architectural choice or useful mental model |
 | Strategic and human constraints | The problem, stakes, bottlenecks and failed approaches that made the decision necessary |
 | Architectural solution | Mechanisms addressing those constraints, with a diagram when useful |
-| Execution realities | Evidence-supported hardware timing, host execution, memory or compiler constraints |
-| Tactical workflow | Relevant procedures, evidence boundaries and operational requirements, linking their owners |
+| Execution realities | Hardware timing, host execution, memory or compiler constraints established by sources or observations |
+| Tactical workflow | Relevant procedures, limits of the observations and operational requirements, linking their owners |
 | Synthesis and references | Connections and useful sources without repeating the article |
 
 Place new findings where they advance the argument. Put a revised main
@@ -57,10 +81,12 @@ conclusion near the opening. Explain any essential method
 alongside the solution, and put commands with the procedure that uses them.
 Check the final sections and appendices for conclusions that belong earlier.
 
-Preserve substantive mechanisms, evidence, caveats, formulas, timing tables,
-diagrams and useful links when restructuring. Remove duplication and, when
-authorized, move detail to the reference that owns it and link to it. Preserve
+When restructuring, keep explanations of how the system works, what people saw
+or measured and where it came from, caveats, formulas, timing tables, diagrams
+and useful links. Remove duplication and, when authorized, move detail to the
+reference that owns it and link to it. Preserve
 unique reasoning even when working toward a size target. Apply [Documentation Value](documentation-criteria.md#documentation-value)
-to choose retained knowledge, and distinguish established evidence from inference.
+to choose retained knowledge, and distinguish what sources and observations
+establish from what you infer.
 Compare the final diff for completeness and resolving links. Ordinary article work
 does not authorize staging, commits or unrelated audits.

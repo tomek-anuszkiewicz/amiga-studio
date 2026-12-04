@@ -16,13 +16,15 @@ task and execution IDs. If that name already exists, choose a fresh name in the
 same directory and preserve the earlier inventory. Create the parent directory
 before capture. Without task context, use an explicitly selected archive location.
 
-Supply the governing commit and any client evidence explicitly selected for
-capture. Preserve tool probe results, installed and declared dependencies,
-checkout and Git object identities, and the limits of those observations.
-The recorded `governing_commit` lets readers look up the repository's role
-settings for that revision without a separate table or per-role comparison.
-Use the selected runtime evidence to report which model and reasoning effort
-a session actually used. Keep the inventory beside the
+Pass the revision that governed the execution as `--governing-commit`. If
+that revision is unknown or unavailable, report the missing input. The saved
+`governing_commit` lets readers look up the configured role defaults in Git.
+To report the model and reasoning effort a session used at a particular turn,
+pass its selected session log and turn with `--rollout` and `--turn-id`. With
+just the log, the inventory reports the latest recorded context. Report any
+settings the selected records could not verify. Keep the tool probe results,
+installed and declared dependencies, checkout and Git object identities, and
+the limits of those observations. Keep the inventory beside the
 task's session logs, telemetry and test reports. The capture command can run
 without the Receiver or Collector. Return the inventory location and digest.
 Stop after capture.

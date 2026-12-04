@@ -10,8 +10,8 @@ session coordinates the selected assessment directly in the primary checkout on
 `master`. Identify the delivered changes, approved requirements, applicable
 pending files, requested test selection and any available plan and task context.
 Preserve unrelated working files and index entries. If task resources are
-unavailable, use retained evidence or the delivered Git changes and report any
-missing inputs. Use the [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
+unavailable, use saved reports and other records or the delivered Git changes.
+Report any missing inputs. Use the [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
 for each assignment, including repairs.
 
 Use the
@@ -22,17 +22,20 @@ review or corrective pass.
 
 ## Select the master scope
 
-Identify the master commit and all delivered changes under review. After a
-prior publication, recover the last recorded verified and confirmed published
-cutoff from the archived task plans and confirm it is an ancestor of the
-selected master commit. Review the changes from that cutoff through the
-candidate, including commits reached through merge parents, merge resolutions
-and affected interactions. A remote tip set by another actor supplies no
-verification evidence. If the recorded cutoff cannot be established, assess
-the unaccounted changes from a supported base or report the missing input.
-That range scopes review. Run full checks where required.
+Identify the exact local master commit and all delivered changes under review.
+After a previous push, find the last verified SHA recorded in the archived
+plans as the confirmed tip of the destination `refs/heads/master`. Use it as
+the review base if it is in the history of the selected master commit. Review
+the changes since that base, including commits reached through every merge
+parent, merge resolutions and affected interactions. The archive establishes
+which commit passed verification. The current remote ref shows what the remote
+points to now. If the archived SHA is missing or outside the selected history,
+find a base supported by the available records and review the unaccounted
+changes from it. If the records cannot establish a base, report what is missing
+and which review scope remains unverified. Run the required checks at their
+prescribed scope even when the review covers only part of the history.
 
-## Start source review and collect round evidence
+## Start source review and collect check results
 
 1. Use [TA-WF-Step-review-code](../TA-WF-Step-review-code/SKILL.md) to dispatch
    the applicable fresh reviewers as slots and source inputs become available.
@@ -40,13 +43,14 @@ That range scopes review. Run full checks where required.
    diff, relevant pending inputs and affected interactions. The tests reviewer
    starts with the scenarios, fixtures and assertions, including existing tests
    that protect changed callers. Supply ordinary test and gate outcomes as they
-   arrive. Have the reviewer identify conclusions that depend on pending, stale,
-   missing or failed evidence. Reconcile those results with source review.
+   arrive. Ask the reviewer which conclusions depend on a failed check, a check
+   still due or a result from different inputs. Resolve those questions against
+   the commands, inputs and reports from the actual runs.
 2. Run the full [English operation](../TA-WF-Step-correct-english/SKILL.md) on
    master for the initial round and after each corrective pass, even when the
-   delivered change contains no eligible text. Coordinate early reviewers and
-   edits so each assessment has identifiable inputs. Recheck passages or other
-   inputs changed by the operation. After it, use
+   delivered change contains no text the scanner reads. Coordinate early
+   reviewers and edits so each assessment has identifiable inputs. Recheck
+   any wording or other inputs changed by the operation. After it, use
    [TA-WF-Main-commit-changes](../TA-WF-Main-commit-changes/SKILL.md) to commit
    authorized language and vocabulary edits and the selected repairs on master.
    Preserve unrelated changes and index entries. Unresolved required language
@@ -63,28 +67,33 @@ That range scopes review. Run full checks where required.
    [verifier profiles](../../../tools/verify/README.md#completion-verification)
    for command details and
    [decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
-   to decide whether pending working files affect the evidence.
-4. For each round, collect the attributable results of the due checks after
-   the English operation and scoped commits. Coordinate with the implementer
-   and runner to avoid duplicate checks on matching inputs. Keep required
-   reproductions or runs under different conditions. Give reviewers refreshed
-   evidence where an earlier assessment relied on changed source or outcomes.
+   to decide whether pending working files affect the verification results.
+4. For each round, collect the results of the required checks after the English
+   operation and scoped commits. Record the selected commands, the checkout
+   and inputs used, the outcomes and report paths. Coordinate with the
+   implementer and runner so a result can serve both assignments when it covers
+   the same check and inputs. Keep required reproductions or runs under
+   different conditions. If an earlier assessment relied on source or results
+   that have since changed, give reviewers the updated material.
 
 ## Review, challenge and repair
 
-In each round, send reviewer findings and reported check failures with their
-evidence to a fresh independent `TA-code-reviewer` using
+In each round, send reviewer findings and reported check failures along with
+the supporting source locations, observations and reports to a fresh independent
+`TA-code-reviewer` using
 [TA-WF-Step-challenge-findings](../TA-WF-Step-challenge-findings/SKILL.md).
-Record problems in the primary plan as the main session receives them. For
-each finding, record the decision and what supports it. Keep finding IDs,
+As findings and failures arrive, record the affected changes in the primary
+plan and say whether each one blocks a readiness decision. Keep finding IDs,
 failed checks and earlier attempts. Name the confirming check or review for
-each fixed issue and name the scope and basis of accepted evidence, dismissals
-and deferrals. A challenge verdict leaves actual check results as recorded.
+each fix. Record the basis and scope of each dismissal, the engineer's decision
+and scope for each deferral, and what remains to be verified. Keep the actual
+check outcome even when a reviewer dismisses a finding based on it.
 For shared verification, follow the
 [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
 to update each affected plan before reporting.
 
-When the evidence covers all delivered changes, record the exact verified commit.
+When the required checks and reviews cover all delivered changes and establish
+readiness, record the exact verified commit.
 Otherwise, group supported in-scope fixes into at most two corrective passes
 using [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md).
 Send the implementer the finding IDs, failures, approved behavior and write
@@ -93,20 +102,25 @@ and out-of-scope work for the engineer's decision before dependent work.
 
 After either pass, including the second:
 
-1. Compare the correction with the last applicable review and trace affected
-   callers, fixtures, reference data, targets, shared build inputs and gate
-   policy. Reuse evidence only where its original scope and inputs, material
-   differences and continued applicability are documented. Recover missing
-   review scope or widen the assessment up to the entire delivery as needed.
+1. Compare the corrected commit and applicable pending files with the inputs
+   used by the last applicable checks and reviews. Trace affected callers,
+   assertions, fixtures, reference data, targets, shared build inputs and gate
+   policy. Reuse earlier results only when their original scope covers the
+   conclusion and the differences leave it valid. Record the original inputs
+   and scope, the differences that matter and why the conclusion still holds.
+   Recover missing review scope from the records or reassess the wider affected
+   change, up to the entire delivery as needed.
 2. Run the English operation and collect the due ordinary tests and gates on
    the resulting inputs. Repeat failed checks and those affected by the change.
-   One isolated case can need an exact selection, a shared fixture can need its
-   suite and a shared build input can need all affected consumers. Use
-   `commit --no-coverage` when the full profile is due, including checks run
-   by the implementer during this stage. A wording correction can leave current
-   executable results applicable and require only passage and reference review,
-   the English operation and the prescribed recursive Design link and metadata
-   audit with justified evidence reuse.
+   Match the selection to what changed. An isolated affected case may need
+   only its exact selection. A shared fixture can affect its suite. A shared
+   build input can affect every consumer. Use
+   `commit --no-coverage` when the required checks cover the full profile,
+   including checks the implementer runs in this stage. If a wording correction
+   leaves test and gate inputs and conclusions intact, retain those results and
+   record why. Review the changed wording and references, run the English
+   operation and complete the prescribed recursive Design link and metadata
+   audit.
 3. Give fresh reviewers the repaired finding IDs, changes since the prior
    assessment and affected interactions. Reopen tests review when protection
    changes, including where the test source stayed the same. Use checks alone
@@ -114,37 +128,49 @@ After either pass, including the second:
    [review procedure after a correction](../../references/review-common.md#review-after-correction)
    and challenge the new findings and reported failures.
 
-Return required failures, unresolved findings and missing evidence when a
-decision or work beyond the remaining allowance is needed.
+If the remaining passes cannot settle a finding or confirm a result, record
+the affected scope and the decision, check or record still needed. Leave
+readiness pending for that scope.
 
-## Record the verified cutoff
+<a id="record-the-verified-cutoff"></a>
 
-Once all required test and review evidence and decisions about the findings
-apply to the delivered changes, record the exact master commit P they cover. Recording it
-starts no additional scan, test or review round.
-In the primary plans, give its full SHA, included changes, required checks
-and reviews, evidence locations, restrictions and findings resolved or
-explicitly accepted for that scope. Compare the actual evidence inputs with
-P, including applicable pending files. Identify differences in source,
-tests, reference data, build inputs and policy inputs, and record which
-results apply and why. If a difference affects a result, verify it on inputs
-that support P.
+## Record the verified master commit
+
+Before recording the master commit as verified, check that the required tests
+and gates passed and that those outcomes, reviews and decisions about findings
+cover the exact commit. For each result, compare the inputs it actually used
+with the files at that commit, accounting for any pending files that the check
+or review read. Record relevant differences in source, tests, fixtures,
+reference data, build and policy inputs, and why the result still applies.
+If a difference can affect a required result, repeat the affected test or
+gate or refresh the affected review on inputs that support the selected commit.
+Keep the original outcome in the record and leave the corresponding conclusion
+pending until you can establish that it applies.
 [Decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
-allows evidence to remain usable when the pending files are unrelated to it.
+allows reuse of results when the pending files do not affect them.
 
-Later unrelated commits leave P's results in place. If a later commit fixes
-a required issue, refresh affected checks and complete the applicable review
-steps for the new candidate. Retain unaffected evidence with its original
-inputs and reasons. Advance P only when the evidence and authorization cover
-every change through the new commit, including intervening tasks and commits
-reached through any merge parent. A confirmed fix can settle its finding
-while an uncovered intervening change still blocks advancing P. The earlier
-P cannot close a task that requires that later fix.
+In each affected primary plan, record the full verified SHA, included changes,
+selected verification profile or commands, outcomes, review decisions, report
+paths and any limits or findings resolved or explicitly accepted for the scope.
+When applicable, record the previous verified SHA confirmed at the destination
+and used as the review base. Recording the verified commit uses the completed
+checks and reviews.
+
+Later unrelated commits leave the recorded commit and its results in place.
+If a later commit fixes a required issue, refresh affected checks and complete
+the applicable review steps for the new commit. Change the recorded verified
+SHA only when verification and authorization cover every change through the
+new commit, including intervening tasks and commits reached through each merge
+parent. A confirmed fix can settle its finding while uncovered intervening
+work blocks verification of the later commit. Closing a task that requires
+the fix needs a verified commit that includes it.
 
 Report scans, ordinary tests, gates, review rounds, findings and challenge
-decisions, corrective commits, report locations and remaining work. A required
-failure or missing evidence leaves readiness unverified for the affected scope.
-Before reporting, record which changes the evidence covers, whether the task can
-be closed and whether publication has been confirmed. Use
+decisions, corrective commits, report locations and remaining work. Leave
+readiness unverified for the affected scope when a required check fails or a
+required result or record is missing. Before reporting, record which changes
+the checks and reviews cover, whether the task can be closed and what blocks
+it if it cannot. If the engineer also requested a push, record whether the
+selected SHA has been confirmed at the destination. Use
 [Close Task](../TA-WF-Main-close-task/SKILL.md) to close or publish only the work
 the engineer selected.

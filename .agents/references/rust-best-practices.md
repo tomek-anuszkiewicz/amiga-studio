@@ -1,8 +1,8 @@
 # Rust implementation and review practices
 
 Apply these practices to the selected Rust implementation or review. Use the
-specifications for behavioral requirements and the compiler and Clippy
-configuration for mechanical settings.
+specifications for behavioral requirements. Check the compiler and Clippy
+configuration for build settings and lint rules.
 
 - Support native desktop and `wasm32-unknown-unknown`. Core emulation consumes
   external buffers and performs no host filesystem, thread or wall-clock I/O.

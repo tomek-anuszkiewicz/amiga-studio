@@ -26,8 +26,8 @@ intended directory. Make sure the script propagates failure status from
 external tools.
 
 The tests reviewer checks that the script parses and that its usage text
-matches the declared parameters. Look for evidence of representative
-no-argument, valid and invalid calls made safely within scope. The parser can
-inspect a script without running a default that changes data. Permission to
+matches the declared parameters. Look for recorded results from
+representative no-argument, valid and invalid calls made safely within scope.
+The parser can inspect a script without running a default that changes data. Permission to
 read usage covers help inspection alone. Use existing tool tests when their
-results already supply the required evidence.
+results already confirm the required cases.

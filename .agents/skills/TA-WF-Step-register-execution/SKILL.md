@@ -17,9 +17,9 @@ path and any service state observed by the registration command. Implement Task
 continues to checkout preparation or implementation as soon as the archive
 registration is verified. A standalone request ends at the registration result.
 
-When the caller separately selects historical or native-only evidence, pass
-the observed time and turn ID to `start` when applicable. Record each
-continuation. When stopping, record the last included boundary and allow records
+When the caller separately selects collection of historical or native-only
+records, pass the observed time and turn ID to `start` when applicable.
+Record each continuation. When stopping, record the last included boundary and allow records
 that belong to the execution to arrive late. Leave both shared Compose services
 running and stop before collection.
 

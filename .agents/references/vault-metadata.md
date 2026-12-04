@@ -20,10 +20,10 @@ related: ["[SiblingDoc.md](SiblingDoc.md)"]
 Choose `active`, `completed` or `draft` according to the document's actual
 maturity. Include `tracked_paths` where the specification owns source paths
 and retain its existing file and directory ownership rules. Change `updated`
-only when the content changes substantively. A review without changes or
-mechanical removal of obsolete metadata leaves the date in place. Check that
-the tags, status and related dependencies mean what the document needs them
-to convey.
+only when an edit changes what the document says about the system or what readers
+must do. Leave the date in place when a review makes no changes or when an edit
+only changes wording or removes obsolete metadata. Check that the tags, status
+and related dependencies mean what the document needs them to convey.
 
 Link to related material where the text explains the relationship and keep a
 curated reference section at the end. For each source entry, briefly explain
@@ -55,5 +55,5 @@ applies additional rules to reference book notes.
 
 During review, check YAML syntax and assess the meaning of metadata and links,
 including blank tag entries and link fragments. Record each check's scope and
-reuse evidence only where the scopes overlap. Assess hardware behavior and
+reuse results only where the scopes overlap. Assess hardware behavior and
 semantic parity separately from these structural checks.

@@ -52,10 +52,10 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
 
 1. Once the implementer returns the change and diff inspection, select the
    applicable tests from the approved plan and give their commands to
-   `TA-test-runner`. Coordinate with the implementer to run each selected
-   suite once on the same inputs. For a selected browser interaction test,
-   have the runner use a distribution built on those inputs. If the runner
-   needs to build it, ask them to run `python tools/web.py build`.
+   `TA-test-runner`. Coordinate with the implementer so one run serves both
+   assignments when it covers the same suite and inputs. For a selected browser
+   interaction test, have the runner use a distribution built on those inputs.
+   If the runner needs to build it, ask them to run `python tools/web.py build`.
    Run the interaction test to establish the browser outcome. For a whole
    ordinary Rust package with measurable changed behavior or a planned workspace
    run, use `python tools/verify/verify.py test coverage crate <name>` or
@@ -65,14 +65,15 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    executable test applies.
 2. Collect the command, checkout, material inputs, test scope and actual test
    outcomes. From the
-   [test runner's coverage results](../TA-WF-Step-measure-coverage/SKILL.md#return-the-run-evidence),
+   [test runner's coverage results](../TA-WF-Step-measure-coverage/SKILL.md#report-the-coverage-run),
    record which packages and build target it measured, whether tests and export
    succeeded, and where the reports are in the run directory. Report
    interruptions, unrun cases and compiler diagnostics that prevented cases from
-   starting. The measurement is complete when a usable report from matching
-   inputs is available. If the approved scope allows recovery of a missing or
-   stale report, ask the runner to repeat the affected selection on stable
-   inputs. Report the inputs used for each rerun or recovery.
+   starting. Keep the actual test outcome if coverage export fails. Complete
+   the measurement once a usable report matches the inputs under assessment.
+   If the selected scope allows recovery of a missing or out-of-date report,
+   ask the runner to repeat the affected selection on stable inputs. Record
+   the inputs used for each rerun or recovery.
 3. Give the implementer the named coverage run, relevant outcomes and any
    failing observation with its expected result. The implementer compares the
    report with the requirements, changed behavior, callers and assertions under
@@ -86,11 +87,13 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    tests, formats Rust edits and inspects the diff. The runner repeats the
    failed and affected selection on the edited inputs, rebuilding required
    artifacts such as a browser distribution when those inputs change. The
-   implementer inspects the final reports and assertions. Retain other results
-   while their inputs still apply. Proceed to the final implementation checks
-   when applicable tests pass and the required assessments are complete.
-   Return unresolved failures, unavailable measurements or gaps at the limit,
-   and work that requires a scope decision.
+   implementer inspects the final reports and assertions. Reuse earlier results
+   when changes to source, assertions, fixtures or build inputs leave their
+   conclusions valid. Record why those results still describe the returned
+   files. Proceed to final implementation checks when the applicable tests pass
+   and the required coverage reports and assessments are complete. If a failure,
+   measurement or test protection gap remains unresolved, record its effect on
+   the task and what result or scope decision is still needed.
 
 ## Run final implementation checks
 
@@ -112,20 +115,20 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    [Implement Change](../TA-WF-Step-implement-change/SKILL.md#implement-the-approved-scope).
    Stop after three rounds total, counting the first run, or earlier if there
    is no in-scope repair to check.
-3. If a repair affects required test or coverage evidence, have
+3. If a repair affects required test results or coverage reports, have
    `TA-test-runner` refresh the affected selection before returning the task.
    Use the existing test procedure for any resulting failures. If later edits
    affect the final check results, run another round within the same limit.
    Report any result that no longer applies to the returned files.
 4. Record the commands, outcomes and remaining findings in the primary plan
    and implementation result. If the final checks end with unresolved findings,
-   a failed check or missing required evidence, report each issue and mark
-   Implement Task incomplete. Stop the stages that depend on those results and
+   a failed check or missing required results or reports, report each issue
+   and mark Implement Task incomplete. Stop the stages that depend on those results and
    identify any independently authorized work that can continue.
    Continue to the next authorized stage when the applicable tests pass, the
-   required coverage evidence and assessments are complete, the English operation
-   is complete with no unresolved findings, and formatting and Clippy pass on the
-   returned files.
+   required coverage reports and assessments are complete, the English
+   operation is complete with no unresolved findings, and formatting and Clippy
+   pass on the returned files.
    Verify Master runs its own checks on the integrated files.
 
 Aggregate profiles, other standalone gates, separate measurement and

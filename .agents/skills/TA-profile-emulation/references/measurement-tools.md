@@ -1,4 +1,4 @@
-# Measurement Tools and Evidence
+# Measurement Tools and Results
 
 ## Profiler Selection
 
@@ -91,8 +91,8 @@ Use active scenes that exercise both the work the change would save and the
 work it would still have to do to keep any derived state current.
 Depending on the proposed change, enable DMA and output or exercise collisions,
 register changes or active inputs. Confirm that the intended activity occurs.
-Identify which evidence comes from a ROM, a synthetic workload or a real guest. For GUI or browser
-conclusions, measure the claimed execution path. A native headless result or
+Identify which results come from a ROM, a synthetic workload or a real guest.
+For GUI or browser conclusions, measure the claimed execution path. A native headless result or
 a Wasm compile leaves that path's performance unmeasured.
 
 ## Designing a Mixed Guest Workload

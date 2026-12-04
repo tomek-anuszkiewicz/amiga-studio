@@ -8,17 +8,17 @@ requirements, code and reference data as they are.
 
 ## Unspecified Technical Details
 
-Choose unspecified technical details within existing requirements and scope.
-A missing description alone is not a specification conflict.
+Choose an unspecified technical detail when it stays within the approved
+requirements and scope. If deciding it would change a requirement or introduce
+behavior beyond that scope, identify the behavior decision the user must make.
 
 ## Specification Changes Before Implementation
 
-Record the approved change in the specification before implementing it. The
-approval still governs the change if the current code differs from the approved
-requirement. Resolve the authorized differences together. If this requires
-work outside the authorized scope, report that work as outstanding and do not
-declare the reconciliation complete. Never weaken an approved requirement merely
-to match existing code.
+Record the approved change in the owning specification before implementing it.
+Use that requirement to resolve differences in the authorized implementation and
+tests, even if the current code differs. If another change is needed outside the
+authorized scope, name the affected requirement and the remaining work. Keep
+reconciliation open until the approved requirement and implementation agree.
 
 For provisional `delay_cck` and `MutationMode` choices, use the
 [register mutation modeling guidance](register-mutation-modeling.md#provisional-register-mutation-parameters).

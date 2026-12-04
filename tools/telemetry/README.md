@@ -1,12 +1,13 @@
 # Capture a selected task execution
 
-The primary checkout keeps private evidence in `.agent/task-archives/<task>/<execution>/`.
-Each execution records the selected conversation turns and any threads the tools
-trace back to those turns, directly or through other threads. The task, work item, run and round
-identify the assigned work within the execution. Match the Codex conversation
-log to its telemetry using the thread ID and the OTLP field `conversation.id`.
-The CLI pilot also observed `turn.id` on selected spans. Record these fields
-separately.
+The primary checkout stores private session logs, telemetry and task reports in
+`.agent/task-archives/<task>/<execution>/`.
+Each execution records selected conversation turns and the threads the tools
+trace back to them. The task ID names the work, and the execution ID selects
+the capture directory. Work item, run and round IDs identify work within that
+execution. Use the thread ID and the OTLP field `conversation.id` to match
+events to the Codex conversation log. A `turn.id`, when present, identifies
+the turn within that conversation. The CLI pilot observed it on selected spans.
 
 ## Case reports
 
@@ -139,8 +140,11 @@ the Receiver as a Python module from the saved directory. Host command code
 stays in the checkout, so edits limited to that code leave the published
 revision ID intact.
 
-The host reads the directory selected by the private settings file and checks
-its file list and revision ID before using it. It also recognizes the two
+The host reads the deployed directory selected by
+`.agent/tools/workflow-capture/compose-settings.json` in the primary checkout
+and checks its file list and revision ID before using it. These installation
+settings select the service revision and configuration. The task and execution
+IDs still select the capture files. The host also recognizes the two
 historical flat layouts. The eleven-file layout and new revisions use HTTP
 control. The ten-file layout requires the legacy flag when closing a
 registration. The installed services continue using their saved revision
@@ -337,8 +341,9 @@ After initial provisioning, the operator who ran `provision` backs up the
 selected Codex client's global user `config.toml` and edits it to enable
 permanent log and trace exporters. Copy the `client_token` value from
 `<primary>/.agent/tools/workflow-capture/compose-settings.json` into both
-headers in place of `<private-client-token>`. Keep the value out of output and
-evidence. If you selected a different Receiver port, use it in both endpoints.
+headers in place of `<private-client-token>`. Keep the value out of output,
+logs and archived files. If you selected a different Receiver port, use it in
+both endpoints.
 
 ```toml
 [otel]
@@ -351,7 +356,7 @@ log_user_prompt = false
 Reload the client if needed. For client setup and diagnostics, use the
 [telemetry check](#confirm-telemetry-for-maintenance-or-diagnostics) in the
 desktop or IDE client that will do the work. A process-local CLI override
-supplies evidence for that CLI process only. Logs can include private tool
+produces telemetry only for that CLI process. Logs can include private tool
 arguments and outputs even when prompt logging is disabled.
 
 ### Register or resume an execution
@@ -418,22 +423,33 @@ active-client record.
 
 ### Continue and close an interval
 
-Use the actual thread's ID and record the selected time in UTC. Include a
-continuation only when explicitly selected. For a stopped or failed task
-preserve the last included event and the turn ID where available. If new
-telemetry falls after a requested historical stop, the tool refuses that
-boundary and leaves the range open. Record the discrepancy and choose the
-actual last included boundary before retrying. A stop without `--at` includes
-the interval through the host's current time at the command boundary.
+From the explicitly selected continuation thread, use `include` to add it
+to the existing open registration for the same task and execution. From the
+root thread or a registered continuation, use `stop` to end that execution.
+Both commands take the current thread ID from `CODEX_THREAD_ID`.
+Pass an observed time with `--at` in ISO 8601 with a time zone offset and
+add `--turn-id` when you have the turn ID at that boundary. Without `--at`,
+the tool uses the current UTC time when it processes the command.
+
+For a stopped or failed task, preserve the last included event and its turn ID
+when available. If the receiver already admitted telemetry after a requested
+historical stop, the command refuses that boundary and leaves the registration
+open. Record the discrepancy and use the actual last included boundary before
+retrying.
 
 ```text
-python tools/telemetry/register.py include --project <primary> --task <task> --execution <execution>
+python tools/telemetry/register.py include --project <primary> --task <task> --execution <execution> --at <first-covered-utc> --turn-id <first-covered-turn-id>
 python tools/telemetry/register.py stop --project <primary> --task <task> --execution <execution> --at <covered-utc> --turn-id <covered-turn-id>
 python tools/telemetry/register.py status --project <primary>
 ```
 
-A stop closes only the selected registration. Both services continue to handle
-other open registrations and eligible delayed events. The [procedure for closing
+On success, `include` and `stop` print the action, the registration path,
+task and execution IDs, thread ID, UTC boundary and supplied turn ID.
+Use `status` and its `open_registrations` list to check whether the
+registration is still open. A stop closes only the selected registration.
+Both services continue to handle other open registrations and late events
+that meet the registered time and turn bounds and match a covered thread.
+The [procedure for closing
 a task](../../.agents/skills/TA-WF-Main-close-task/SKILL.md#end-capture-for-the-selected-tasks)
 uses this operation for each selected execution that still has an open interval.
 For maintenance, follow the [upgrade procedure](#update-a-host-side-capture-installation)
@@ -441,18 +457,20 @@ for the installed runtime paths.
 
 ### Historical and dedicated CLI capture
 
-Use `start` without `--otel` for dedicated native evidence. For a dedicated CLI
-probe with OTLP, select `--otel` and use a unique execution ID in the project.
+Use `start` without `--otel` to capture a dedicated native session log. For a
+dedicated CLI probe with OTLP, select `--otel` and use a unique execution ID
+in the project.
 Use `--at` with an observed UTC time to start a historical interval. Add
-`--turn-id` when the evidence identifies the first turn in that interval.
+`--turn-id` when the session log or another record identifies the first turn
+in that interval.
 
 ```text
 python tools/telemetry/register.py start --project <primary> --task <task> --execution <execution> --at <observed-utc> --turn-id <first-turn-id>
 ```
 
-These historical and native-only selections remain valid for evidence
-collection. Use the same OTLP/HTTP JSON endpoint in any dedicated CLI probe and
-preserve its `--json` output as bytes. The earlier dedicated pilot found
+You can still use these selections to capture historical intervals or native
+session logs alone. Use the same OTLP/HTTP JSON endpoint in any dedicated CLI
+probe and preserve its `--json` output as bytes. The earlier dedicated pilot found
 identifiable spans and no identifiable metric points. Preserve the chosen
 Collector image identity, configuration, source IDs and any transformation
 when interpreting a dedicated probe.
@@ -522,7 +540,7 @@ report when closing the task. Select archive analysis and assessment separately.
 `records.py check` remains available for historical revisions that already have
 manifests. New tasks preserve whole session files through `records.py preserve`;
 this copying does not create revisions or manifests. Keep the observer input
-outside the evidence it evaluates.
+outside the archive files it checks.
 
 ```text
 python tools/telemetry/records.py check --primary <primary> --task-id <task> --execution-id <execution> --revision <revision> --expect <observer.json>
@@ -556,9 +574,11 @@ outcome and report path relative to the source checkout. Use the path printed on
 the verifier's `[TIMING] Report generation` line and the digest printed on its
 `[TIMING] Report SHA-256` line. The report's immediate parent directory supplies
 the attempt ID. Current commit and milestone reports use the diagnostics directory
-too. Keep their actual profile names. There is no completion JSON to read.
-Keep the selection with that invocation's evidence; do not substitute a guessed
-path, a later attempt or a digest calculated only from an unverified archive copy.
+too. Keep their actual profile names. Use the invocation's exit status and
+report to establish the outcome. Keep the selection with the archived report
+and receipt. When comparing durations, match the selected
+commands, build or coverage settings, host and input conditions. A duration
+applies to the command as timed in that invocation.
 
 Copy the named report and receipt using the explicit surviving primary and
 source checkouts. This command works with or without a telemetry registration:
@@ -586,11 +606,14 @@ the actual reviewed candidate and outcome for either route. The source checkout
 may also be the primary.
 
 The copy procedure checks Git identity and the ignored source and destination
-paths. It hashes the selected bytes, writes the report and receipt to a temporary
-directory and publishes them together into
-`.agent/task-archives/<task>/.timing-reports/<attempt>/`. It reuses only an
-identical complete entry. On collision, unreadable source or hash mismatch, keep
-the originals for resolution. Verify the receipt and report digest from the
-primary before cleanup. This receipt preserves one report. If unregistered input
-preservation is also required, retain the task checkout and snapshots pending
-an explicit disposition.
+paths. It hashes the selected bytes and publishes `test-runtime-report.md`
+and `receipt.json` together in
+`.agent/task-archives/<task>/.timing-reports/<attempt>/`.
+The command prints `preserved` or `reused`, the receipt path and the SHA-256
+digest. It reuses only an identical complete entry. Before cleanup, inspect
+the receipt and confirm the report beside it matches that digest. On collision,
+unreadable source or hash mismatch, keep the originals while resolving
+the failure. The receipt confirms
+the copy of one timing report. If an approved input still needs preservation,
+keep its source checkout and snapshot until the user selects its archive or
+Git location.

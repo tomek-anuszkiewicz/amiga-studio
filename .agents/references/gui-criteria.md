@@ -23,8 +23,8 @@ for implementation.
 
 Use screenshots to confirm layout and resize changes. Report what the automated
 tests established about the interactions they exercised, what the screenshots
-showed and which evidence you could not obtain. Send findings to the caller to
-decide whether to repair them. When verifying an approved repair, repeat the
+showed and which results or observations you could not obtain. Send findings
+to the caller to decide whether to repair them. When verifying an approved repair, repeat the
 steps that originally reproduced the problem.
 
 ## Contextual help
@@ -63,8 +63,8 @@ its help.
   how a [CPU access can wait](../../Obsidian/Amiga/Design/MemoryBus.md#a-cpu-access-through-the-router)
   when Agnus assigns the memory slot to DMA. Base the phase descriptions on
   what the emulator's CPU callbacks show.
-  Describe the timing of physical chip signals only when hardware evidence
-  supports it.
+  Describe the timing of physical chip signals only when hardware manuals or
+  physical measurements establish it.
 - Use the [memory map](../../Obsidian/Amiga/Design/Physical%20Memory.md#installed-storage-and-address-decoding)
   to identify Chip RAM, Slow RAM, expansion Fast RAM, CIA and custom chip register
   space, and Kickstart ROM wherever they apply.

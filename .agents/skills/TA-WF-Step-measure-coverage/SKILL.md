@@ -24,9 +24,9 @@ execution conditions.
    `python tools/verify/verify.py test coverage crate <name>` or the
    already selected `test coverage workspace` scope. Both choices use the same
    measurement operation. Audit and repair each require their own selection.
-3. Return the run evidence below.
+3. Report the run as described below.
 
-## Return the run evidence
+## Report the coverage run
 
 Give the caller the exact command and exit status, checkout and candidate,
 material working inputs, measured packages and suites, build target and
@@ -36,7 +36,7 @@ outputs and explain what failed or interrupted the run. Report any exclusions
 and limits. Attribute retained results to the original run and explain why they
 still apply.
 
-In Implement Task, pass this evidence to the implementer for assessment of
+In Implement Task, give the implementer the run details and reports to assess
 changed behavior and assertions. The implementer opens that run's reports
 directly, including when another package has run since. When only a shared
 report location is available, preserve the needed files together or complete

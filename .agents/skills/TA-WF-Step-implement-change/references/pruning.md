@@ -16,5 +16,5 @@ changes or weaker verification.
 
 Run `python tools/verify/verify.py check build` for affected production
 callers and the selected external tests that may need public API. A successful
-production build leaves test callers unverified. Report the evidence from the
-checks you ran. Run the full verification procedure only when the user selects it.
+production build leaves test callers unverified. Report what the checks you
+ran showed. Run the full verification procedure only when the user selects it.

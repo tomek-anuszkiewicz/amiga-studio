@@ -9,11 +9,11 @@ The main session or assigned specialist needs the selected project or reference
 graph file and the starting and ending symbols, each identified by its source. Use the
 [result contract](../../references/workflow-contract.md) to report the outcome.
 
-1. Read [graph provenance](../TA-Graphify-query/references/query.md). Confirm the
-   requested graph and the identities of both symbols. If any input is missing
-   or ambiguous, report which input needs clarification. Ask the caller for the
-   graph file or a symbol label or ID that identifies its source, as needed, and
-   wait for the answer.
+1. Read [how to choose and read a graph](../TA-Graphify-query/references/query.md).
+   Confirm the requested graph and the identities of both symbols. If any input
+   is missing or ambiguous, report which input needs clarification. Ask the
+   caller for the graph file or a symbol label or ID that identifies its source,
+   as needed, and wait for the answer.
 2. Once you confirm the graph and both symbols, run
    `python tools/graphify/read.py path "<start>" "<end>" --graph <graph-file>`.
    Inspect the returned path and relevant definitions. Keep track of where each

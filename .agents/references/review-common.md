@@ -5,11 +5,11 @@ changes and affected interactions against approved requirements. The user
 chooses the scope and which reviews to run. There is no mandatory set of review
 areas or rounds.
 
-For a change review, assess the delivered changes identified by the supplied
-commit range, diff or file list, together with their affected interactions.
-Within each file, follow the changes and their consequences. Read unchanged
-callers, dependencies, tests and specifications as needed to assess those
-consequences.
+For a change review, use the supplied commit range, diff or file list to
+identify the baseline and the changes under review. Follow the consequences
+through affected callers, dependencies, tests and specifications, including
+unchanged files. If the assignment leaves the baseline or selected changes
+unclear, identify the missing commit, diff or paths before assessing that scope.
 
 For each finding, identify the delivered change that introduced, made reachable
 or worsened the issue, or the approved requirement assigned to that change that
@@ -27,11 +27,12 @@ before accepting an author's explanation. Reviewers report findings without
 repairing code, tests or documentation or launching another reviewer.
 
 Search the [review decisions register](review-decisions.md) by subject and owning
-requirement. Inspect the current candidate and requirement, compare the trigger,
-evidence and consequence with any relevant decision, and explain material differences.
-Finding IDs identify findings within their original review. Assess each new claim
-on its evidence. Reviewers and challengers may propose an entry or amendment in
-their results. The main session records a decision only within authorized write scope.
+requirement. Apply an entry when the current behavior, triggering conditions and
+consequence match the entry and its requirement still applies. Explain any
+difference that changes the verdict. Assess each claim against the current
+sources and observations. Finding IDs identify findings within their original
+review. Reviewers and challengers may propose an entry or amendment in their
+results. The main session can edit the register only within authorized write scope.
 
 ## Which findings to report
 
@@ -46,8 +47,8 @@ short, even if no current caller exercises it.
 Give particular attention to silent errors. For a test or check that can pass
 with the wrong result, name the behavior it claims to verify, the incorrect
 result it would accept and the input or assertion that allows it. For an
-incomplete report, identify what it omits and how the omission can escape
-notice. Check whether another required check already detects the same error.
+incomplete report, identify what is missing and how a reader could miss it.
+Check whether another required check already detects the same error.
 
 A probe establishes what happens under the conditions it supplies. Omit a
 claim that depends solely on a future code change, an unsupported call or a
@@ -66,13 +67,16 @@ of other changes without starting another review, challenge or check solely for
 the dictionary addition.
 
 Recheck selected findings against the actual correction and its affected callers.
-Use applicable existing test results and say what they cover and where their
-evidence stops. A source edit or report label alone cannot establish success.
-In Verify Master, compare with the last applicable review and account for
-changed interactions and test protection, including assertions in unchanged
-tests. Record the scope and original inputs of retained evidence, material
-differences and why the evidence still applies. Recover the missing scope or
-select a wider reassessment if earlier review boundaries cannot be established.
+Use prior results only where the original inputs and scope support the current
+conclusion. In Verify Master, compare with the last applicable review. Trace
+changes in source, callers, assertions, fixtures, reference data, build targets,
+shared build inputs and gate policy. An unchanged test may protect a different
+set of interactions after its caller or fixture changes. For each earlier
+result you reuse, record its original inputs and scope, the relevant differences
+and why they leave the conclusion valid. If you cannot establish what the
+earlier review covered, recover its scope or reassess the wider affected change.
+If a needed result is missing or stale, name the check, input or observation
+still needed to confirm the correction.
 The [master procedure](../skills/TA-WF-Main-verify-master/SKILL.md#review-challenge-and-repair)
 applies this to either corrective pass.
 Identify parts of the scope you did not inspect and explain what remains
@@ -81,6 +85,8 @@ The review requires no report hashes, reservations, candidate seals, round manif
 or human-checkpoint tokens.
 
 Return the scoped verdict, findings and actual checks in text and JSON under the
-[result contract](workflow-contract.md). A completed review may request changes;
-missing required observations cannot establish approval. Suggestions return to
-the user and do not authorize another operation.
+[result contract](workflow-contract.md). A completed review may request changes.
+If a verdict depends on a required check or observation the reviewer lacks,
+name it and leave that conclusion unverified. If a repair would change an approved
+requirement, weaken a protected check or exceed the assigned scope, identify the
+decision the user needs to make. The main session reports suggestions to the user.

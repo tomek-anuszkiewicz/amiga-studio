@@ -9,16 +9,20 @@ The main session assigns the documentation review to
 [TA-doc-reviewer](../../../.codex/agents/TA-doc-reviewer.toml) in a fresh context
 under the [independent review contract](../../references/review-common.md).
 Give the reviewer the exact baseline and candidate, the selected scope, the
-relevant requirements and the available evidence. When preparing a batch,
-also show which changes are proposed for each commit.
+relevant requirements and the available sources and results. When preparing
+a batch, also show which changes are proposed for each commit.
 
 For milestone sign-off, apply the [milestone completion criteria](../../../Obsidian/Amiga/Design/Verification/Testing%20Strategy%20and%20Quality%20Assurance.md#roadmap-and-milestone-completion)
-to the scope the engineer selected. Reuse earlier assessments where their
-evidence matches the work under review and record what that evidence covers.
+to the scope the engineer selected. Reuse earlier assessments when the
+requirements, documentation, affected code and checks they relied on still
+support their conclusions. Record what was reviewed and which changes or
+missing inputs require reassessment.
 
 1. Read the relevant requirements. Check the candidate against the
-   [documentation review criteria](references/documentation.md) and report
-   where it falls short.
+   [documentation review criteria](references/documentation.md).
+   [Follow the text as its intended reader](../../references/narrative-criteria.md#read-the-text-as-its-intended-reader).
+   Report the location, what the reader cannot tell and why it matters. Suggest
+   wording the source supports or name the input still needed.
 2. Independently inspect the candidate and the interactions it affects. Follow
    the [rules for selecting the review scope](../../references/documentation-criteria.md#select-the-complete-intended-scope).
    Find the Design specifications that own the changed paths by matching their
@@ -39,15 +43,16 @@ evidence matches the work under review and record what that evidence covers.
    that the metadata describes the note. Check empty tag and link lists as well.
    The canonical frontmatter check still applies to the full Amiga vault,
    including ignored local
-   Reference books. Reuse its current results where they cover
-   the same work. Report the measured counts, broken paths, metadata findings
-   and any evidence gaps.
+   Reference books. Reuse its result when the checked files, metadata rules
+   and scanner inputs still match. If it is missing or no longer applies,
+   report the check the main session needs to obtain. Report the measured counts,
+   broken paths and metadata findings.
 4. Report your verdict for the assigned scope in text and JSON under the
    [result contract](../../references/workflow-contract.md). Include the
-   paths and inputs you inspected, actionable findings, actual evidence and
+   paths and inputs you inspected, actionable findings, observations and
    limits. Flag issues that affect another review area for the main session.
    Approve only after completing the assessment and obtaining the required
-   evidence.
+   sources and results.
 
 The reviewer stops after reporting findings. Repairs, including changes to
 source-book metadata, and any further review or verification profile require

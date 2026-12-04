@@ -10,9 +10,9 @@ release. Choose the simplest implementation that meets current requirements and
 finish internal migrations in the same change.
 
 Read the relevant requirements before designing or editing. Use nearby code for
-examples. Base decisions about behavior on the specifications and hardware
-evidence. The standards for your work apply even if you have not opened the
-detailed review checklists. Fix issues within the scope of the work you were
+examples. Base decisions about behavior on the specifications and what hardware
+sources establish. The standards for your work apply even if you have not opened
+the detailed review checklists. Fix issues within the scope of the work you were
 asked to do. Keep corrections prompted by findings within the authorized scope.
 
 Leave ordinary changes unstaged. When the user asks you to prepare a batch,
@@ -24,11 +24,14 @@ for changes to architecture checkers and their policy data, for weakening
 verification gates and for changes to protected references.
 
 Keep active, paused and blocked plans in the primary checkout's `.agent/tasks/`
-and temporary diagnostics in `.agent/tmp/`. Keep the task ID in copies and on
-resume. Reconcile plan copies, check approved inputs and record where work resumes.
+and temporary diagnostics in `.agent/tmp/`. Keep the task ID in plan copies.
+On resume, match copies by that ID, confirm the approved plan revision and
+scenarios, and reconcile newer decisions and results from both copies. Record
+the last completed step and the next unfinished step in the primary plan.
 
-Check the inputs to an older artifact before you rely on it. Invoke commands
-directly. Do not install, configure or use lifecycle, code or Git hooks.
+Before using an earlier report or artifact, identify the checkout, version and
+other inputs it used. Check that they still support the result you need. Invoke
+commands directly. Do not install, configure or use lifecycle, code or Git hooks.
 Prefer existing tools and direct commands. Write a helper only to meet a
 specific need those tools cannot handle.
 
@@ -51,8 +54,8 @@ before the extra work starts. Continue any independent work already approved.
 
 Approved Design specifications govern behavior, timing, memory semantics and
 architecture. If a requirement, expected result or reference model conflicts
-with a specification, stop the conflicting change. Present the requirement,
-the evidence of the conflict and the concrete options. Obtain and record the
+with a specification, stop the conflicting change. Show the requirement, what conflicts with it,
+and the concrete options. Obtain and record the
 user's decision before changing or waiving an approved requirement or adding
 behavior beyond the agreed scope. This requirement applies even if a review
 finding calls for the change or the code already agrees with it.
@@ -62,7 +65,7 @@ finding calls for the change or the code already agrees with it.
 Reply in the user's language. Write repository artifacts, including saved plans
 and agent result files, in English regardless of the conversation language.
 Express the user's concepts in idiomatic English in those files. State the
-outcome and the evidence plainly. Identify assumptions, hypotheses and work
+outcome and how you established it. Identify assumptions, hypotheses and work
 you have yet to run.
 
 Use [vocabulary-only maintenance](.agents/references/workflow-contract.md#vocabulary-only-maintenance)
@@ -81,9 +84,9 @@ reconstructing prior discussions.
 Lead with the outcome. Explain what you did and why. Say what the relevant
 checks establish and what remains unverified.
 
-When asked what remains, reconcile the task's plan with current evidence and
-decisions before answering. Recheck questioned conclusions, state what still
-holds, correct errors and identify what remains unknown.
+When asked what remains, reconcile the task's plan with the latest findings,
+check results and decisions before answering. Recheck questioned conclusions,
+state what still holds, correct errors and identify what remains unknown.
 
 Use familiar words, established technical terms and official names. Explain
 unfamiliar terms the first time they matter. Describe actions, data and results
@@ -93,24 +96,26 @@ helps the reader find or use something, explain its meaning first and format
 the name as code.
 
 Try reading a sentence without wording that may be redundant. Remove it if the
-meaning stays the same. When the reader would have to infer who acts, what they
-do, what permits the action or what shows it is finished, state that detail.
+meaning stays the same. When the reader would have to infer a step, name the
+action, who takes it, what permits it and what shows it is finished. If the rule
+or source leaves a decision open, name the specific condition or observation
+still needed.
 
 When explaining behavior, start with a typical user action. Explain what each
 component receives, what it does and what it passes on. Mention the state it
 reads or writes when that helps explain the result. For a defect, show where
 the behavior goes wrong and what the user sees. Put the explanation before
-function names, source locations and other technical evidence.
+function names, source locations and other supporting details.
 
 Explain what a delegated result means for the user before presenting the
-technical report. Say what the evidence establishes, what you infer and what
-conditions any probe introduced. Describe proposed behavior as future work.
+technical report. Say what the sources and checks establish, what you infer
+and what conditions any probe introduced. Describe proposed behavior as future work.
 
 Keep simple replies short. Explain the workflow when the reader needs it to
 understand the update.
 
-After rewriting, check claims about behavior and evidence. Say what a setting
-specifies, what someone actually did and what they observed. Before attributing
+After rewriting, check claims about behavior against the sources that support
+them. Say what a setting specifies, what someone actually did and what they observed. Before attributing
 an effect to a setting, check whether it takes an action to produce that effect
 or an observation to confirm it. Do not make a claim sound more certain when
 simplifying it. Preserve its conditions, exceptions and limits of scope. When a
@@ -129,10 +134,10 @@ ended and they can work normally.
 For new implementation work, use Git to identify the current checkout and
 branch before you start. To resume a saved plan, use the checkout and branch in
 the plan unless the user selects another location. For other work, use the
-location the user selected if there is one. Otherwise, establish whether to use
-the current checkout or a new one. While that choice is pending, continue with
-read-only discovery. Report missing local assets and rely on authorized sources
-to provide them.
+location the user selected if there is one. If neither the request nor the
+procedure identifies a checkout, resolve which checkout and branch will receive
+the changes before editing. Continue read-only discovery while the location is
+open. Report missing local assets and rely on authorized sources to provide them.
 
 ## User-Selected Operations
 
@@ -147,14 +152,15 @@ before reporting. Running `verify.py check all` includes the
 | Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft if the user asks for one. |
 | Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes, applicable test outcomes and coverage assessment |
 | Commit and integrate selected work | [TA-WF-Main-commit-changes](.agents/skills/TA-WF-Main-commit-changes/SKILL.md) | Selected commits and actual local integration outcome |
-| Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Ordinary tests, gates, independent review findings, corrective commits and verified cutoff |
+| Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Ordinary tests, gates, independent review findings, corrective commits and the verified master commit when readiness is established |
 | Close tasks, with publication if requested | [TA-WF-Main-close-task](.agents/skills/TA-WF-Main-close-task/SKILL.md) | Archive and cleanup, plus confirmed publication when selected |
 
 Start an approved plan with Implement Task. When the user selects implementation,
 local delivery and final verification together, run Implement Task, Commit Changes
 and Verify Master in order. Run only the stages the user requested and keep each
-within its selected scope. If a required step fails or its evidence is missing,
-stop the work that depends on it.
+within its selected scope. If a required step fails or lacks the result its
+skill requires, stop the work that depends on that step. Report the failed check
+or the specific result still needed.
 
 Use `TA-WF-Step-implement-change` in repair mode for errors in an active task.
 Explanation and assessment requests authorize inspection. Match other requests
@@ -249,14 +255,17 @@ work. For a review, read its assigned criteria.
 When using a graph to find your way around, identify the project or reference
 collection it covers and check the relevant definitions in the source. Use `rg`
 when it gives you the needed context or when the graph is missing, stale or
-insufficient. Say whether hardware evidence comes from manuals, measurements or
-reference-model behavior. Manuals are in `Obsidian/Amiga/Reference/`. Imported
-models and vectors are in `ref_src/`.
+insufficient. Say whether a finding comes from a hardware manual, a physical
+measurement or behavior observed in a reference model. Manuals are in
+`Obsidian/Amiga/Reference/`. Imported models and vectors are in `ref_src/`.
 
 For planning, test design, implementation and review, consult the
 [knowledge tools guide](.agents/references/knowledge-tools.md) when graph
-navigation, RAG retrieval, hardware research or a GUI screenshot would help. The guide explains which operations read data and which update indexes
-or refresh graphs.
+navigation, RAG retrieval, hardware research or a GUI screenshot would help.
+The guide explains which operations read data and which update indexes or
+refresh graphs. To inspect a Mermaid diagram in Markdown, use
+[ta-render-mermaid](.agents/skills/ta-render-mermaid/SKILL.md) and open the
+generated PNG with the local image viewer.
 
 ## Verification and Completion
 
@@ -266,6 +275,7 @@ requires a broader run.
 
 Before reporting the work as finished, compare the diff with the request.
 Report what you checked, which inputs you used and what you found. Say which
-results come from earlier runs and which conclusions come from inspection. Confirm readiness
-only when the required checks pass and their results apply to the work being
-delivered.
+results come from earlier runs and which conclusions come from inspection.
+Confirm readiness only when the required checks pass and their inputs still
+support the delivered changes. Name any failed or missing result or changed
+input that leaves readiness unverified.

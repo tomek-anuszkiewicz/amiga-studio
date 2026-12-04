@@ -1,13 +1,13 @@
 ---
 name: TA-WF-Step-review-tests
-description: Independently assess assertions, missing scenarios, test outcomes, required verification gates and evidence freshness without repairs or measurement execution.
+description: Independently assess assertions, missing scenarios, test outcomes and required verification gates. Check whether earlier results still apply. Stop after the assessment.
 ---
 
-# Assess test protection and verification evidence
+# Assess what tests protect and what checks confirm
 
 Apply the [result contract](../../references/workflow-contract.md),
 [independent review contract](../../references/review-common.md) and
-[tests and evidence criteria](references/tests-and-evidence.md).
+[criteria for tests and verification](references/tests-and-verification.md).
 The coordinating session assigns the `tests` review to `TA-code-reviewer`.
 The reviewer assesses the tests in a fresh context independent of the author.
 Give the reviewer the approved
@@ -23,25 +23,28 @@ reviewer raised the original finding.
    interactions they protect. Inspect selected tests, fixture limits, missing
    planned scenarios and weak assertions under the shared
    [testing criteria](../../references/testing-criteria.md).
-2. In Verify Master use ordinary test and gate evidence with the source
+2. In Verify Master use ordinary test and gate results with the source
    assessment. A standalone review with expressly selected coverage assesses
    the supplied measurement and its limits using the shared coverage criteria.
    Report missing measurement inputs for that standalone scope.
-3. Check required gates, actual commands, exit status, output scope and freshness
-   against this candidate. Failed, missing, interrupted or unrun checks cannot
-   establish readiness. Identify conclusions that still need a result or
-   depend on a check that has to run again. Update those conclusions as results
-   arrive. Check any required approvals for protected changes and assess
-   whether the evidence covers the combined change.
+3. Check the required gates against the actual commands, exit status and output
+   scope. To reuse an earlier result, compare the code, tests, fixtures, relevant
+   build and gate settings, and test selection for that run with this candidate.
+   Record why any differences leave the result applicable. For any required
+   check without an applicable pass, name the check, its actual status and the
+   conclusion that awaits its result. Update those conclusions as results
+   arrive. Check the required approvals for protected changes and whether the
+   results cover the combined change.
 4. When a behavior lacks test protection, explain the consequence and propose
    a meaningful scenario. Give the expected observation and assertion, and
    show what supports that expectation independently of the code under test.
    Say whether the scenario fits the approved task. Propose a
    test only when it adds meaningful protection.
 5. Return the scope you inspected, scenario assessments, stable finding IDs,
-   actual evidence, limits and unresolved decisions. When the evidence supports
-   an origin, classify the finding as an implementation defect, a missing
-   planned scenario, a repair regression or an integration-only issue.
+   observations, check results, limits and unresolved decisions. When the sources
+   or results establish where a problem comes from, classify the finding as an
+   implementation defect, a missing planned scenario, a repair regression or
+   an integration-only issue.
 
 Stop after assessment. Do not collect coverage, add tests, repair source, dispatch
 work or claim approval from a completed audit alone. Preserve supplied finding

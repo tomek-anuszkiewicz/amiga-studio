@@ -36,8 +36,8 @@ and that active callers have stopped invoking removed commands.
 Assess the procedure for the user-selected operation and its shared result
 format. Transition matrices, fixed review lists and lifecycle records are
 optional. Check whether the change requires any diary, roadmap or milestone
-work. If changed criteria or evidence affect another reviewer, describe the
-effect in your findings.
+work. If changed criteria, sources or results affect another reviewer,
+describe the effect in your findings.
 
 Report needed additions and repairs. Document edits, indexing, unrelated
 audits and other skills require their own selection.

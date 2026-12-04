@@ -9,8 +9,8 @@ Apply [the result contract](../../references/workflow-contract.md) and
 [independent review contract](../../references/review-common.md).
 A `TA-code-reviewer` performs the `architecture` review. The main session
 supplies the exact baseline and candidate, assigned scope, relevant requirements
-and available evidence. For batch preparation, it also supplies the proposed
-grouping of changes.
+and available sources or check results. For batch preparation, it also
+supplies the proposed grouping of changes.
 
 1. Confirm the exact inputs and that the reviewer has a fresh context. Read only
    the [architecture review criteria](references/architecture.md) and the relevant requirements.
@@ -23,14 +23,16 @@ grouping of changes.
    Use the shared [prose criteria](../../references/narrative-criteria.md) when
    assessing necessary architecture documentation, within this lane's scope.
 2. Independently inspect the selected candidate and affected interactions.
-   Record actionable findings and gaps in the evidence. Leave repairs to a
-   separate assignment.
+   For each finding, name the affected component or interface and identify
+   the code and requirement that support the claim. If a necessary source or
+   result is missing, report which part of the assessment it prevents. Leave
+   repairs to a separate assignment.
 3. In text and JSON, report the verdict for the assigned scope, the paths and
-   inputs inspected, findings, actual evidence and limitations. Identify issues
+   inputs inspected, findings, observations and limits. Identify issues
    that affect another review lane without delegating them.
 
 Stop after the assigned assessment. Do not select another lane, dispatch reviewers,
 edit source/tests/documents, start a verification profile or treat findings as
-repair authorization. Retain earlier evidence when it still applies under the
+repair authorization. Retain earlier observations and results when they still apply under the
 common contract.
 Approve only when the assigned assessment is complete.

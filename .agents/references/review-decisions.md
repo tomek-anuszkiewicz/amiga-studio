@@ -1,10 +1,10 @@
 # Review decisions
 
-Use this register for reusable decisions about reviewer claims that need no
-repair. Give each entry a stable ID and a searchable subject. In one short
-paragraph, state the claim, the conditions under which it can be ignored and
-the reason. Link the owning requirement where useful. Omit dates, conversation
-history and review verdicts.
+Use this register for decisions that apply to a recurring review claim. Give
+each entry a stable ID and a searchable subject. State the claim, the facts
+that must be true before dismissing it, and why those facts settle it. Link
+the owning requirement where useful. Omit dates, conversation history and
+verdicts on individual findings.
 
 Use the shared [criteria for reporting findings](review-common.md#which-findings-to-report)
 for general questions about future changes, external file edits and test gaps.
@@ -23,33 +23,35 @@ revision correctly, Git already provides the configuration.
 
 ## RD-002 Uncommitted changes during final verification
 
-Pending edits are normal input to final verification. Ignore findings that
-reject otherwise valid results solely because the working tree contains pending
-edits. The full commit profile uses the same command selection in any Git state.
-In a full English scan, also ignore findings that demand an incomplete result
-solely because an ordinary directory occupies the working-tree path of a regular file still in the Git index. Scan
-the eligible files in the replacement directory and validate vocabulary removals
-against the current working tree. Restoring the file changes the scan inputs.
+Pending edits are normal input to final verification. The full commit profile
+uses the same command selection in any Git state. To use its results for a
+specific commit, compare the inputs each result depended on with that commit.
+Pending edits that do not affect a result leave it applicable. If an edit
+affects a result, verify it on inputs that support the commit. In a full English
+scan, if an ordinary directory occupies the working-tree path of a regular file
+in the Git index, scan the files in the replacement directory that meet the
+scanner's selection rules. Validate vocabulary removals against that working
+tree. Restoring the file changes the scan inputs.
 
 ## RD-003 Prepared and unchanged workflow environment
 
-Task capture assumes that its service configuration exists and is available.
-Archive operations assume that Git ignore rules and tracking status stay
-unchanged and that each destination in the archive is ignored and untracked,
-including an existing file reused for an identical copy. Assess claims about
-capture and copying under those conditions. For ordinary
+Assess task capture with its service configuration present and available.
+If the configuration is unavailable for a capture operation, identify the
+missing input. Assess archive copies with stable Git ignore rules and tracking
+status and with each destination ignored and untracked, including an existing
+file reused for an identical copy. Ordinary
 [file preservation](../skills/TA-WF-Step-collect-task-records/SKILL.md)
-the service configuration is optional.
+can use the selected archive without capture service configuration.
 
 ## RD-004 Effects of changing workflow tools
 
-In changed-input diagnostics, ignore gaps in automatic test selection caused
-by changes to workflow programs, their shared functions or the `.graphifyignore`
-filter. This includes omitted tests of tools using the changed code and tests
-of later use of a generated report. The `commit` and `milestone` profiles still
-require their defined suites. Also ignore obsolete columns, descriptions and
-links that these changes leave in report templates. This exclusion
-includes effects that appear during a later invocation.
+When reviewing the automatic selection in `verify.py test python`, ignore
+omitted tests caused by changes to workflow programs, their shared functions
+or `.graphifyignore`. This includes tests of affected tools and later use of
+their generated reports. The `commit` and `milestone` profiles still require
+their defined suites. Also ignore obsolete columns, descriptions and links
+that these changes leave in report templates, including those that appear in
+a later invocation.
 
 ## RD-005 Filesystem links and path redirection
 

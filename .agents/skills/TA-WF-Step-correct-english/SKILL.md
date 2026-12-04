@@ -1,6 +1,6 @@
 ---
 name: TA-WF-Step-correct-english
-description: Scan the full eligible working tree, correct authorized English text, assess vocabulary in context and apply validated dictionary maintenance, or report findings only.
+description: Scan every working-tree file the English checker includes, correct authorized English text, assess vocabulary in context and apply validated dictionary maintenance, or report findings only.
 ---
 
 # Check English and maintain the vocabulary
@@ -10,7 +10,8 @@ Apply the [result contract](../../references/workflow-contract.md).
 The main session uses this procedure for a requested or due English check.
 A request to run `verify.py check all` includes this procedure as part of the
 aggregate check. A named file can set the editing focus. Every workflow scan
-uses the full eligible working tree, even when the task has no changed eligible text.
+reads all working-tree files the English checker includes, even when the task
+changes none of those files.
 Direct [vocabulary additions](../../references/workflow-contract.md#vocabulary-only-maintenance)
 can proceed without a scan.
 
@@ -49,7 +50,8 @@ Check unfamiliar technical terms against local definitions and API usage or
 authoritative sources before deciding whether to correct them. Use the
 [prose criteria](../../references/narrative-criteria.md) and preserve meaning
 and document structure. For an explicit report-only request, return contextual
-findings and candidate removals with locations and evidence limits, then stop.
+findings and candidate removals with their locations. Say what the scan and
+inspection could establish, then stop.
 Leave the working files and Git index untouched.
 
 For corrective work, edit authorized text and preserve other authors' working
@@ -73,19 +75,18 @@ outside the authorized edit scope.
 
 Resolve clear cases directly. Bring the programmer unresolved questions about
 meaning, terms you could not verify and choices that would alter behavior or an
-external contract. Give the file, line, context, evidence and concrete options
-for each. Report file read and scanner errors separately from vocabulary
-findings.
+external contract. For each issue, give the file, line, context, supporting
+sources or observations and concrete options. Report file read and scanner
+errors separately from vocabulary findings.
 
 ## Finish the language operation
 
-Repeat the full scan after correcting authored text. When vocabulary additions
-changed scanner inputs and removals are under consideration, obtain a current
-full report before validating them. When the only work is a justified addition,
-retain the original result and apply the shared maintenance rule without
-another scan, checks or review.
+Repeat the full scan after correcting authored text. If you need to assess
+removals after editing the vocabulary, obtain a full report on the current
+inputs before validating the batch. When the work ends with justified additions
+alone, retain the original result and apply the shared maintenance rule.
 
-If the current report contains removal candidates, use
+If the current report contains removal candidates during corrective work, use
 [Validate and apply removals](../TA-WF-Step-optimize-english-vocabulary/SKILL.md#validate-and-apply-removals)
 in this operation. Report which entries you added, removed, kept or will
 assess later. Include unresolved findings, including occurrences in unrelated files. An

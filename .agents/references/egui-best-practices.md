@@ -65,5 +65,5 @@ component owns each part of the view](architecture-criteria.md#gui-layout-owners
   Keep detailed tooltip layout inside the hover callback.
 - Cover interactions with headless integration tests. Reproduce an interaction
   defect before editing. Inspect captured images for layout and resize changes
-  and verify the affected interaction. Report automated and visual evidence
-  separately.
+  and verify the affected interaction. Report automated test results and visual
+  observations separately.

@@ -1,4 +1,4 @@
-# Structural refresh
+# Refresh the selected code graph
 
 The project and reference datasets have separate source roots and outputs.
 The [Graphify tool README](../../../../tools/graphify/README.md) explains how
@@ -17,9 +17,9 @@ Refresh the reference graph manually when the user requests it. Bootstrap
 `-Graphify` and the Graphify stage of `-All` produce both datasets. A query
 or ordinary preparation does not authorize creating reference data.
 
-A project refresh updates supported source and package manifests and removes
-older records from excluded inputs. Search the documentation in Obsidian or
-the Amiga RAG.
+A project refresh updates the graph from supported code and package manifests
+and removes older graph records from excluded inputs. Search documentation in
+Obsidian or the Amiga RAG.
 Do not add a merged graph, watch service, labeling backend or optional upstream
 pipeline. Preserve tracked `ref_src/.graphifyignore` during worktree provisioning
 and the repository-owned skill when the installed package changes.

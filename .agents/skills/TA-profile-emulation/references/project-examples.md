@@ -22,12 +22,14 @@ excluded.
 Inspect how the queue initializes storage, copies its results and passes them
 to consumers that scan them. Processing the results can cost more than the queue
 operation itself. The change preserved capacity, issue order, all entries due
-for delivery and the phases in which receivers process them. Low observed
-occupancy was insufficient evidence for reducing capacity or changing overflow
-behavior. After normalizing only empty queue slots, the comparison found that
+for delivery and the phases in which receivers process them. Reducing capacity
+or changing overflow behavior would require checking maximum occupancy and
+what happens when the queue fills. The low observed occupancy answered neither
+question. After normalizing only empty queue slots, the comparison found that
 all 28 complete machine-state checkpoints across PAL and NTSC matched the
 starting implementation. All 317 affected component and integration tests
-passed. Hardware timing acceptance requires separate evidence.
+passed. Confirm hardware timing separately against manuals or physical
+measurements.
 
 ## Move Stable Decoding Out of the Pixel Loop
 
@@ -76,7 +78,7 @@ Breakpoint checks still ran live. The inspectors refreshed when execution
 stopped or the user made edits while paused. In the recorded 60-field
 live_stripes comparison, Developer execution time fell from 36.772 to 25.042 ms
 with pacing waits excluded. The result applies to that local scenario, so a
-broader claim about display FPS needs more evidence.
+broader claim about display FPS needs measurements of display FPS.
 
 Work repeated during continuous execution may only need to run in a different
 mode or when the user next needs fresh data. Determine when each consumer

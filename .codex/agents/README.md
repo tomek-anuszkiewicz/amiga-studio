@@ -26,8 +26,10 @@ assignment.
 The implementer turns approved scenarios into executable tests. The test runner
 collects the selected outcomes and measurements. During implementation, the
 implementer checks coverage and assertions against changed behavior. On master,
-the tests reviewer starts with scenarios, fixtures and assertions, then checks
-ordinary test outcomes, gates and whether the evidence applies to the candidate.
+the tests reviewer starts with scenarios, fixtures and assertions. When test
+and checker results arrive, the reviewer checks which tests and checkers ran
+and whether the candidate changes any inputs that can affect those results.
+Name the required runs that are missing or need to be repeated.
 An assignment to correct a finding can add tests for already approved behavior.
 New behavior or scope still requires the applicable decision.
 
@@ -59,14 +61,14 @@ Before each launch, the coordinator announces the role, model, reasoning effort
 and reason for the selection. It gives the subagent the selected skill, checkout,
 requirements, plan and findings, scope of permitted edits and expected result.
 The role instructions and assignment describe the work. Sandbox restrictions
-come from the runtime. Check runtime evidence to confirm that an independent
-agent started and used the selected model.
+come from the runtime. Check what the runtime records about the launch to
+confirm that an independent agent started and used the selected model.
 
 The coordinator interprets each agent's assignment to determine which policy
 rules apply. The runtime may need a new session to load new role or
-configuration metadata. When runtime evidence is available, use it to confirm
-the effective settings. State when a launch failed or the runtime provided too
-little evidence to confirm the result. If a role or setting is unavailable,
+configuration metadata. Confirm the effective settings from the runtime's
+records when it provides them. State when a launch failed or the runtime
+records leave the result unconfirmed. If a role or setting is unavailable,
 report which assignment could not launch as specified and leave the work for
 the selected role and settings.
 

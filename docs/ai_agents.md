@@ -22,10 +22,11 @@ reporting.
 
 Authorize stages one at a time or as a sequence. After a stage ends, the main
 session can start the next one if you authorized it, the required steps passed
-and their evidence is available.
+and their results are available.
 
 The [result contract](../.agents/references/workflow-contract.md#inputs-and-outputs)
 asks the main session to explain what changed, which checks ran, what they found
-and what remains. The agent backs those claims with evidence and can link a saved
-result when useful. The [result schema](../.agents/references/result.schema.json)
+and what remains. The agent points to the changes and results that support the
+summary and can link a saved result when useful. The
+[result schema](../.agents/references/result.schema.json)
 defines the format agents use to hand back or save results.

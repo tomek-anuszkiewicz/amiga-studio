@@ -2,7 +2,8 @@
 
 This reference defines the standards for manual architecture and code-quality
 review. Apply them to the assigned source and the interactions it affects. Use
-existing Clippy and architecture check results within the review's scope.
+existing Clippy and architecture check results where their source, build
+configuration and checker policy cover the review.
 Report findings and leave repairs to a separate assignment. The
 [Rust best practices](rust-best-practices.md) and
 [workspace layout](../../Obsidian/Amiga/Design/General%20Architecture.md#workspace-layout)
@@ -94,7 +95,7 @@ candidates you rejected.
   string inputs use `&str`, not `&String`. Assess actual semantics before applying
   scanner suggestions.
 
-## Readability, inlining and mechanical evidence
+## Readability, inlining and automated checks
 
 Assess whether names convey meaning, responsibilities fit together and the
 control flow is clear. This assessment uses no operator count. Preserve lazy
@@ -108,10 +109,11 @@ for cold exception/trap handlers. Do not force-inline large control-flow functio
 (roughly over 15–20 lines) or indirect dispatch-table targets. Preserve configured
 ALU/CCR/exception checks; performance conclusions require comparable measurement.
 
-The compiler, configured Clippy permissions and architecture checker determine
-which code passes their checks. Inspect which constraints the checks enforce and
-where they leave gaps. Preserve the fatal-helper exception,
+For claims about enforcement, identify the compiler, Clippy rule or architecture
+check and what it checks in the selected build or checkout. Use source review
+to assess requirements the checks leave unverified. Preserve the fatal-helper exception,
 host threading permissions, macro/const-generic prohibitions, external test layout,
 path privacy and current dependency/line-limit data. No passing gate grants approval
-to change protected policy. Consume existing diagnostics without rerunning them
-solely for this assessment.
+to change protected policy. Use applicable diagnostics already available. If a
+result is missing or its inputs changed, report the gap rather than rerunning
+checks solely for this assessment.

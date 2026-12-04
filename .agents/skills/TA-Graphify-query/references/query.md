@@ -1,4 +1,4 @@
-# Read-only graph provenance
+# Choose and read a graph
 
 Choose the project or reference graph with `--graph`. The project graph is `graphify-out/graph.json`
 under the repository and covers project source and package manifests. Search
@@ -8,13 +8,15 @@ results, select an operation for each graph and identify the source of each
 result. Keep the graph data separate.
 
 For ambiguous symbols, use labels or IDs that identify their source and confirm
-their definitions. Resolve graph paths against the intended checkout when
-running the tool from elsewhere. Use graph relationships to locate evidence
-in source files and substantiate hardware claims with hardware evidence.
-Check how current the selected graph is. Report missing, stale or truncated data
-and relationships the parser omitted. The parser supports imported C/C++ and
-Verilog and may omit some relationships. vAmigaTS assembly and JSON vectors are
-excluded.
+their definitions. `read.py` resolves relative graph paths from the checkout
+that contains the script. To read a graph from another checkout, pass an
+absolute graph path or select that checkout with `--root`. Use graph
+relationships to locate the relevant source definitions. Support claims about
+physical hardware with manuals or physical measurements.
+Check [which sources the saved graph represents](../../../../tools/graphify/README.md#check-which-sources-the-saved-graph-represents).
+Report missing, stale or truncated data and relationships the parser omitted.
+The parser supports imported C/C++ and Verilog and may omit some relationships.
+vAmigaTS assembly and JSON vectors are excluded.
 
 Use the repository `tools/graphify/read.py` adapter. Its native traversal suppresses
 bytecode, query logging and the pinned raw CLI's query-stamp writer in-process.
@@ -29,7 +31,8 @@ direct read succeeds.
 
 When asked to limit a query to a directory, the existing
 `tools/graphify/query.py "<query>" --graph <project|reference> --scope <directory>`
-creates a disposable filtered view under `.agent/tmp/`. The command writes that
-view for diagnosis and leaves the stored graphs intact.
+keeps nodes and links from that directory in a disposable view under
+`.agent/tmp/`, then queries that view. It also writes a temporary view when
+you omit `--scope`. The stored graphs stay intact.
 Use `read.py` when writes are prohibited. Never refresh, install,
 reflect, or write feedback/vocabulary as part of a graph read.

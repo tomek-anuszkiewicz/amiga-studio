@@ -7,10 +7,12 @@ Include diary content only when it belongs to the selected work or the user
 explicitly requests it. An ordinary commit needs no diary entry.
 
 Carry the selected scope, actual implementation test outcomes and coverage
-assessment, evidence locations and remaining gaps into the commit result.
-Identify the inputs covered by the implementation results and record the
-resulting master SHA and integration outcome. Leave missing or failed checks
-visible. Run additional checks or reviews only within the assignment.
+assessment, paths to the supporting logs and reports, and remaining gaps
+into the commit result.
+Record the inputs covered by the implementation results and the resulting
+master SHA and integration outcome. Report missing or failed checks and which
+conclusions they leave open. Run additional checks or reviews only within the
+assignment.
 
 [Verify Master](../../TA-WF-Main-verify-master/SKILL.md) assesses the integrated
 candidate through ordinary tests, gates and independent review.

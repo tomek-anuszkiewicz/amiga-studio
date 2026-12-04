@@ -31,22 +31,25 @@ to close and keep any unfinished requirements.
    `python tools/verify/verify.py milestone`, adding `--results-dir <path>` when
    selected. Wait for Verify to exit, check its status and inspect the reports.
    If any required check fails, is interrupted or cannot run, leave the roadmap
-   and diary in place and report what happened. For each candidate unused
+   and diary in place. Report the check, the actual outcome or missing input,
+   and which milestone work the failure leaves open. For each candidate unused
    public function, report the package, function, source location and report
    path. Tell the engineer to check callers and re-exports and remove confirmed
    unused code. For a failed probe, report the reason and any available log.
    The engineer directs repairs and commits. Rerun the full milestone profile
    after repairs before removing the roadmap item.
-3. After all required checks pass, remove the selected completed section under the
-   criteria below, update affected numbering and references, and run
-   `python tools/skills/check_roadmap.py`.
+3. After all required checks pass for the selected work, remove its completed
+   section under the criteria below, update affected numbering and references,
+   and run `python tools/skills/check_roadmap.py`. Record its actual result and
+   check the affected numbering and references separately.
 4. Once verification succeeds and the selected scope is complete, consolidate
    the milestone's settled history using
    [TA-WF-Step-compact-diary](../TA-WF-Step-compact-diary/SKILL.md). The request
    to close the milestone also authorizes this step. Preserve unrelated and unfinished
-   entries, unique decisions and their evidence. Report if you find no
-   applicable history. If compaction or its checks fail, report which steps
-   finished and what still needs work.
+   entries, unique decisions and the sources and results that support them.
+   Report if you find no applicable history. If compaction or its checks fail,
+   report which roadmap and diary edits and checks finished and where work
+   remains.
 5. After editing the roadmap and diary, use
    [TA-WF-Step-report-word-usage](../TA-WF-Step-report-word-usage/SKILL.md).
    Show the 20 highest-ranked words, assess their use in context and suggest
@@ -73,9 +76,9 @@ in place.
 Remove verified completed scope completely, without completed tags, checkboxes,
 strikethrough or historical capability summaries. Preserve distinct unfinished
 requirements with concrete gates, priorities and dependencies. Update numbering,
-references and assigned checkpoints. Record removed/retained scope and its
-supporting evidence. Report the stage as closed only after the requested work
-finishes. Include the checks that ran and any work still open.
+references and assigned checkpoints. Record which work you removed or kept and
+what supports that decision. Report the stage as closed only after the requested
+work finishes. Include the checks that ran and any work still open.
 
 The roadmap check verifies only that the root roadmap exists and contains no completed
 `[x]` task checkboxes. Check any numbering and links affected by the removal.

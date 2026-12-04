@@ -1,4 +1,4 @@
-# Optimization evidence and acceptance
+# Optimization measurement and acceptance criteria
 
 An optimization explains why less work is needed and why the remainder is sufficient.
 A speedup does not justify obscure control flow, special-case hacks or extra coupling.
@@ -16,8 +16,9 @@ permission to apply every technique.
 
 ## Baseline and frequency
 
-Tie the evidence to the actual source, including local changes, and to the
-compiler, features, settings, executable and matching symbols. Include local
+Identify the exact source used in each measurement or diagnostic, including
+local changes. Record the compiler, features, settings, executable and matching
+symbols. Include local
 changes when using a commit ID to identify the source. Preserve baseline
 artifacts before rebuilding and leave other contributors' source and index
 entries intact. Before reusing an old disposable diagnostic, check its workload,
@@ -42,10 +43,10 @@ Use bounded counters only to resolve questions about unknown calls, changed
 inputs, occupied entries, active channels or writes. Compare output and state
 from the diagnostic run with the unmodified path. Measure speed without
 instrumentation. An idle observation shows occupancy at the time of observation.
-Establishing maximum occupancy requires evidence beyond that observation.
+To establish maximum occupancy, check when and how many entries can be occupied.
 Use frequency times estimated cost to help prioritize candidates. Rank them
-by likely total savings, evidence, complexity and risk, without applying a
-minimum percentage. Use measurements to establish savings.
+by likely total savings, how well measurements or diagnostics support the
+estimate, complexity and risk, without applying a minimum percentage. Use measurements to establish savings.
 
 ## Timing and correctness
 
@@ -68,8 +69,8 @@ and retain results that complicate the comparison. Include idle and active
 cases, transitions and frequent invalidation.
 For core changes measure whole-machine execution when available; a small focused
 gain may be useful while whole-machine effect remains below noise.
-Native evidence does not establish browser performance. Preserve native/Wasm builds
-and measure the browser path when that is the claimed outcome.
+Preserve native/Wasm builds. Measure the browser path when the proposed change
+claims to improve browser performance.
 
 Report absolute time and relative change with units and scope. Frame-time reduction
 and throughput increase use different denominators. A higher sampled share after
@@ -80,16 +81,17 @@ acceptance criteria intact.
 
 Follow the selected behavioral scenarios and meaningful focused checks.
 Refresh profiling only when changed code/workloads invalidate cost ranking or a
-specific next decision lacks evidence. Tiny edits do not require broad audits,
-reference surveys or all-workload campaigns. Uncertain results require a bounded,
+specific next decision needs more data to assess the cost. Tiny edits do not
+require broad audits, reference surveys or all-workload campaigns. Uncertain results require a bounded,
 concrete next approach; the operation cannot repeat indefinitely or silently accept
 a new tradeoff. Final retained changes compare directly with the original baseline,
 including any correctness correction. Do not add independent percentage gains.
 
 ## Required candidate report
 
-Create/update `micro-optimizations.md` under the task evidence directory unless the
-user explicitly chose another destination or conversation-only delivery. Link it
+Create or update `micro-optimizations.md` in the directory for the task's reports
+and measurements unless the user explicitly chose another destination or
+conversation-only delivery. Link it
 from the invocation result. Scale detail to the assigned scope, with no candidate quota.
 
 For each stable candidate ID, record status, priority and the file or function.
@@ -101,11 +103,13 @@ Explain what remains after previous improvements. Include independently expected
 correctness checks and a bounded comparison that can decide the proposal.
 Algebraic identity proves neither full device behavior nor speed.
 
-Separate current measurements, historical evidence and hypotheses. Keep source/build
-identity, workloads, limits, profiles, diagnostics/disassembly and missing evidence.
-Record rejected ideas (compiler already removed the work, slower guard/table,
-missing evidence or excessive complexity), actual checks, before/after spread,
-active/idle results and remaining opportunities. Unmeasured candidates have no
+Identify what the current run established, which results come from earlier
+work and which ideas are hypotheses. Record the source and build, workloads, limits,
+profiles, diagnostics, disassembly and any missing results.
+Record rejected ideas and the reasons, such as work already eliminated by the
+compiler, a slower guard or table, insufficient measurements or diagnostics,
+or excessive complexity. Record actual checks, before/after spread, active/idle
+results and remaining opportunities. Unmeasured candidates have no
 invented percentage. Refresh statuses against final source and do not recommend
 already completed work. Plans remain under `.agent/tasks/`; durable lessons belong
 in a few supported project examples rather than a copy of every run.
