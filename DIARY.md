@@ -228,15 +228,15 @@ After the project removed redundant phase tracking, the CPU core settled on the 
 - **Historical SingleStepTests Result.** The early baseline recorded passing all 127 selected suites, covering approximately 300,000 software-generated vectors. Physical hardware validation was outside the scope of those suites.
 
 ### 5. Stage 5 — Micro-Step Footprint Compaction & Dual Staging (`addr1`, `addr2`)
-*Timeframe: September 9, 00:00 – September 10, 00:09 (commits `139b1016`, `cb463a66`, `3c6d4c9f`, `1d7998dd`)*
+*Timeframe: September 9, 00:00 – September 10, 00:09.*
 
-The next stage reduced work in the micro-step state machine and made the timing of dual-memory addresses explicit.
+The next stage reduced work in the micro-step state machine and made the timing of dual-memory addresses explicit. The earlier diary (`6e2c17c`) cites `139b1016`, `cb463a66`, `3c6d4c9f` and `1d7998dd` for this stage. Those four revisions could not be inspected in the current repository.
 
 - **Aggressive Micro-Step Compaction:** Eliminated redundant dispatch steps and zero-clock transitions across all opcode handlers.
 - **The Dual Staging Architecture (`addr1`, `addr2`).** For dual-memory instructions (`CMPM`, `ABCD`, `SBCD`, `ADDX`, `SUBX`), the CPU began holding each address in a dedicated staging register (`state.micro.addr1` for source, `state.micro.addr2` for destination). These registers replaced temporary scratch register handling, pointer swapping and bit shifting (`destination >>= 16`).
 - **Address calculation and alignment errors**
   - For byte operations (`CMPM.b`, `ABCD`, `SBCD`, `ADDX.b`, `SUBX.b`), the CPU calculates both `addr1` and `addr2` up front (`ea_calc_dual_pi_b` / `ea_calc_dual_pd_b`). Byte accesses never fault on alignment.
-  - For word and long operations (`CMPM.w/l`, `ADDX.w/l`, `SUBX.w/l`), the CPU calculates the source address in Step 0 and the destination address during the **CCK2 idle phase of the source read**. If the source address is unaligned (odd), the CPU immediately triggers Vector 3 Address Error and leaves the destination register ($Ax$, USP/SSP) untouched. This behavior matches physical 68000 silicon.
+  - For word and long operations (`CMPM.w/l`, `ADDX.w/l`, `SUBX.w/l`), the earlier diary describes calculating the source address in Step 0 and the destination address during the **CCK2 idle phase of the source read**. It records that an odd source address sent the model to Vector 3 Address Error before applying the destination operand's address-register update ($Ax$, or USP/SSP for the stack pointer). Section 6.3.10 of Motorola's *M68000 8-/16-/32-Bit Microprocessors User's Manual* confirms that an odd word or long-word access causes an address error. The register-update order on a physical 68000 remains unverified.
 - **ALU timing.** The CPU ran ALU calculations in their corresponding Color Clock phases (`MicroStep.alu_fn`).
 
 ### 6. Stage 6 — Systematic Batch Implementation, Cartesian DMA Contention & Real Program Execution
@@ -526,7 +526,7 @@ Roadmap 2.6 owns the remaining native-suite acceptance.
 
 The diary appender arrived in `12eb591` on September 12. Policy briefly limited entries to verified roadmap/milestone closures (`a1e3fc3`, September 25); `4a986fc` restored concise per-commit entries on October 5, with compaction at verified roadmap closures. The November 12 change `0969545` added completed-stage chapters and a stable, final unnumbered Rolling Changelog. Its commit profile and focused diary/roadmap/skill checks passed, with independent approval; it closed no implementation stage.
 
-The project later used the changelog for work that still needed resolution or a place in a chapter. The chapters retain lasting decisions, evidence, historical failures, user-directed closures and unresolved limits. Routine changes, merges and compaction statistics remain in Git. Keep detailed investigation in the changelog only while someone needs it to continue unfinished work. A settled tooling change can move into a chapter even if it mentions an open roadmap stage.
+On November 22, `6b24e2f` clarified that the changelog holds completed work before it moves into a chapter. The chapters retain lasting decisions, evidence, historical failures, user-directed closures and limits of past checks. Routine changes, merges and compaction statistics stay in Git. A completed tooling change can move into a chapter while the roadmap stage it supports remains open. Plans and the roadmap hold the next actions.
 
 ### November 13-16: Selecting Work, Reusing Evidence and Simplifying Ownership
 
@@ -622,8 +622,9 @@ roots and outputs, explicit query selection, provenance and host-agent semantic
 extraction. Bootstrap could build both; ordinary preparation refreshed project code.
 The user excluded vAmigaTS. Real-corpus separation/read-only traversal checks, the
 commit profile and four reviews passed. This superseded the frozen-reference
-prototype; unchanged-project preflight remained future work, without an acceptance
-result.
+prototype, which lacked complete dependency invalidation. The measurements covered
+the delivered refresh. At the November 21 compaction, the proposed preflight for
+skipping an unchanged project graph still lacked acceptance evidence.
 
 Later provisioning copied available local sources and both graphs, preserving
 existing destinations and paths tracked by either checkout. Only source-ignored
@@ -655,23 +656,33 @@ approvals to selected versions and acceptance scenarios; ordinary drafts could s
 in one working file while retaining selected approved/handed-off versions. Fewer
 routine copies did not make stale evidence reusable.
 
-WORKFLOW-CORRECTIONS-20261118 integrated as `ccc20ab` after twenty canonical groups
-passed, while reviewers requested changes and fresh VS Code capture proof remained
-outstanding. The user authorized a one-time local publication exception for that
-tree. PLAN-DESIGN-APPROVALS-INTEGRATION-20261119 (`d6426fc`, acceptance record
-`3057547`) also delivered under acceptance of all nine round-five observations:
-fifteen groups passed while four primary reports requested changes. These were
-accepted delivery limits, not repaired findings.
+WORKFLOW-CORRECTIONS-20261118 integrated its working commit `002f75c` as recorded
+in `ccc20ab`. Twenty canonical groups passed. Reviewers requested changes, and
+fresh VS Code capture proof remained outstanding. The user authorized a one-time
+local publication exception for that tree.
+
+For PLAN-DESIGN-APPROVALS-INTEGRATION-20261119, the user accepted all nine
+round-five observations without repair and selected local delivery (`d6426fc`,
+acceptance record `3057547`). Fifteen groups passed. Four primary reports requested
+changes. Recorded offline runs covered Python tests, delegated Book Review and
+the mixed scene benchmark. Other launch routes lacked offline evidence. A shortened
+benchmark ended before the guest made progress, and an enclosing snapshot check
+failed while files changed.
+
+<a id="2026-11-21-cet--version-findings-and-the-workflow-revision-in-progress"></a>
+<a id="2026-11-21-cet--version-findings-and-the-delivered-workflow-simplification"></a>
 
 WF-VERSION-CHECKS-20261120 (`954ac9f`) simplified draft handoffs, exposed model/effort
-choices and restored overview/recovery maps. Eighty-three focused cases passed;
-maps were rendered at 1,180 pixels and 107 destinations checked. MR-02/MR-03 were
-procedure walkthroughs, without actual alternate launches. Four first-round reports
-requested changes and seven challenged findings were upheld. The owner accepted
-all seven without repair under D-OWNER-ACCEPT-REVIEW-01. Four fresh final reviews
-approved within that exception; fourteen integration groups passed. Vocabulary
-follow-up `b99c2af` preserved the nineteen original content files and passed fifteen
-groups. Those records do not establish a later full-English/publication outcome.
+choices and restored overview/recovery maps. Eighty-three focused cases passed.
+The maps rendered at 1,180 pixels. The checks covered 107 destinations. MR-02/MR-03
+were procedure walkthroughs. Alternate launches remained untested. Four first-round
+reports requested changes and seven challenged findings were upheld. The user accepted
+ARCH-01, BEH-01, BEH-02, DOC-WV-01, DOC-WV-02, DOC-WV-03 and TEST-EV-01 without
+repair under D-OWNER-ACCEPT-REVIEW-01. The original reports and challenge verdicts
+record the findings. Four fresh final reviews approved within that exception and
+fourteen integration groups passed. Vocabulary follow-up `b99c2af` preserved the
+nineteen original content files and passed fifteen groups. A later full English scan
+and publication remained unverified in those records.
 
 ### November 18-21: Execution Capture and Retained Artifacts
 
@@ -686,20 +697,25 @@ planned end-to-end scenario.
 WORKFLOW-ARTIFACTS-20261118 preserved approved inputs and selected reports apart
 from authored Git content. Later corrections supplied durable services, narrow
 Collector output isolation, authenticated local registration and upgrade/rollback.
-CLI capture survived Docker restart and isolated installation recovery passed.
-Book Review retained disposable editor data across recreation with separate writable
-diagnostics; shared RAG retained its database/index and limited MCP reader scope.
-Service recovery and a CLI event left capture from the initiating VS Code client
-unverified. A later planning task recorded such an event for its own execution,
-and WF-VERSION-CHECKS continuation obtained fresh active-client OTLP confirmation.
-The initiating VS Code client for the earlier task remained unverified.
+A real CLI event reached the execution archive. CLI capture survived Docker restart,
+and isolated installation recovery, upgrade and rollback checks passed. Book Review
+retained disposable editor data across recreation with separate writable diagnostics.
+Shared RAG retained its database/index and limited MCP reader scope. Capture from
+the initiating VS Code client remained
+unverified for WORKFLOW-CORRECTIONS-20261118. A later planning task recorded its
+own client event. The WF-VERSION-CHECKS-20261120 continuation (`delivery-20261121-02`)
+obtained fresh OpenTelemetry Protocol (OTLP) confirmation from the active client.
 
 A read-only artifact report introduced on November 13 exposed sizes/date groups
 and suggested scoped cleanup commands without deleting data. The November 21
-workflow simplification (`ac3963d`) separated copying task outputs from the former
-publication process. Per-invocation reports stayed in the primary checkout, and
-task closure preserved additional local outputs before removing a worktree.
-The capture results above retain their recorded execution boundaries.
+workflow simplification (`ac3963d`) introduced user-selected Main and Step operations,
+simplified skill results and adopted ordinary Git integration. It retired the
+skill matrix and tools for routing and publication transactions. Copying task
+outputs became a separate operation. Per-invocation reports stayed in the primary
+checkout, and task closure preserved additional local outputs before removing a
+worktree. The November 21 diary consolidation (`7da7fc3`) brought the earlier results
+into thematic chapters. The accepted findings and their verification limits still
+applied to the deliveries recorded above.
 
 ---
 
@@ -1080,60 +1096,16 @@ metadata did not implement them.
 
 ## Rolling Changelog
 
-This final, unnumbered section retains unresolved work needed for continuation.
-Settled history through November 21, 2026 is integrated into the thematic chapters.
-Historical tests apply only to their recorded inputs. ROADMAP.md and active plans
-own future behavior; compaction does not close their acceptance gates.
+This section holds completed work awaiting integration into a thematic chapter.
+Past checks apply to their recorded inputs. The [roadmap](ROADMAP.md) tracks
+pending work, and primary task plans hold the steps needed to resume a task.
 
 ### Entry Format
 
-Ordinary commits do not require an entry. When the user explicitly requests an entry, explain what the selected committed work completed, why it was done and which checks actually ran, including failures and limits of the evidence. Keep pending edits and instructions for continuing work in task plans. The [history criteria](.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria) govern how entries are written and condensed. During [milestone closure](.agents/skills/TA-WF-Main-close-milestone/SKILL.md), [diary compaction](.agents/skills/TA-WF-Step-compact-diary/SKILL.md) moves lasting decisions and evidence into the chapter they belong to and leaves routine details in Git.
-
-### [2026-11-16 09:47 CET] — Graphify work outside the delivered optimizations
-
-- GRAPHIFY-REFRESH-PERFORMANCE-20261116 delivered memoization; the subsequent
-  GRAPHIFY-TWO-GRAPHS-20261116 delivered separate corpora (`de52e8e`).
-- Unchanged-project preflight remained unfinished. The frozen-reference prototype
-  lacked complete dependency invalidation; measurements did not establish a
-  production-ready incremental skip mechanism.
-- No later acceptance evidence for preflight was found during compaction.
-  Chapter 14 retains delivered mechanisms and their verification limits.
-
-### [2026-11-19 22:29 CET] — Workflow correction delivery retained an exception
-
-- WORKFLOW-CORRECTIONS-20261118: `002f75c` was the working commit; `ccc20ab` records
-  twenty passing integration groups and a one-time local-publication exception
-  despite changes-requested reviews and missing fresh VS Code capture proof.
-- Isolated recovery, upgrade/rollback and a real CLI archive event passed. The later
-  client proof applies to the task that obtained it. The original reports and
-  pending observations still apply here, with no retrospective repair claimed.
-
-### [2026-11-20 00:20 CET] — Planning and delivery findings accepted without repair
-
-- For PLAN-DESIGN-APPROVALS-INTEGRATION-20261119, the owner accepted all nine
-  round-five observations and selected local delivery (`d6426fc`, `3057547`).
-  Fifteen groups passed. Four primary reports requested changes.
-- Offline checks covered Python tests, delegated Book Review and the mixed benchmark.
-  Other launch routes had no recorded offline execution. A shortened benchmark ended
-  before guest progress; an enclosing snapshot check failed while files changed.
-  Those attempts do not supply the missing route evidence.
-
-<a id="2026-11-21-cet--version-findings-and-the-workflow-revision-in-progress"></a>
-
-### [2026-11-21 CET] — Version findings and the delivered workflow simplification
-
-- WF-VERSION-CHECKS-20261120: D-OWNER-ACCEPT-REVIEW-01 accepted ARCH-01, BEH-01,
-  BEH-02, DOC-WV-01, DOC-WV-02, DOC-WV-03 and TEST-EV-01 without repair. Original
-  reports/challenge verdicts remain authoritative for those findings.
-- `954ac9f` records fourteen integration groups and four final approvals within that
-  exception. `b99c2af` records fifteen passing groups after vocabulary corrections,
-  preserving original content files. Neither repairs the seven findings or proves
-  a later full-English/publication outcome.
-- Continuation delivery-20261121-02 obtained fresh active-client OTLP confirmation;
-  MR-02/MR-03 remain walkthroughs, without alternate-launch evidence.
-- `ac3963d` delivered user-selected Main/Step operations, a simpler skill result
-  contract and ordinary Git integration. It retired the skill matrix and the
-  routing/publication transaction tools. `7da7fc3` consolidated the engineering
-  history into thematic chapters. These commits identify the delivered changes;
-  they do not establish that the earlier accepted findings were repaired or that
-  any unrecorded verification was performed.
+Ordinary commits do not require an entry. When the user requests one, explain
+what the selected committed work completed, why it was done and which checks
+ran. Include failures and limits of the evidence. The
+[history criteria](.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
+govern entries. During [milestone closure](.agents/skills/TA-WF-Main-close-milestone/SKILL.md),
+[diary compaction](.agents/skills/TA-WF-Step-compact-diary/SKILL.md) moves lasting
+decisions and evidence into their chapters and leaves routine details in Git.

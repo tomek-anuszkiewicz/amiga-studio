@@ -81,7 +81,7 @@ flowchart TD
     subgraph AutoHarness["3. Agent-Authored Test Spectrum"]
         D["Multi-Chip Bus Handshakes & Integration"]
         E["Headless GUI Integration (egui_kittest + wgpu)"]
-        F["Automated Architecture Gates (File limits, zero panics)"]
+        F["Automated Architecture Gates (Rust file length and core source checks)"]
         G["Demonstrated Defect Before Repair"]
     end
     External --> HostPerf --> AutoHarness
@@ -91,7 +91,7 @@ flowchart TD
 - **1 Million+ Generated CPU Vectors.** We imported 124 SingleStep suites generated from a software 68000 implementation. The harness compares final CPU state, instruction clocks and timed bus transactions against the reference records. A mismatch identifies a case to investigate. A match establishes agreement with the software reference for that case. A claim about a physical 68000 requires separate evidence.
 - **Hardware Timing Evidence.** External Amiga tests provide reference behavior for chipset synchronization, beam timing, bus priority and timers. We retired the earlier capture/execution harness. The roadmap has separate open items for bringing up native guest execution and establishing current automated acceptance. Verifying the present chipset requires current evidence.
 
-### B. Micro-Benchmarking Every Instruction
+### B. Whole-Program CPU Benchmarks
 The earlier benchmark engine classified spikes in the cost of instruction
 families, differences by addressing mode and variation between runs. We retired
 that runner and its Type A/B/C classification. The current
@@ -103,9 +103,14 @@ jitter.
 
 ### C. Autonomous Testing Spectrum
 The agent authored and maintained the unit tests, multi-chip integration tests,
-headless GUI tests and architecture checks. **Repro-First** means demonstrating
-the defect before repair, using a focused test, trace or measurement suited to
-the question. Regression tests protect meaningful behavior and identified risks.
+headless GUI tests and architecture checks. The architecture checks enforce an
+800-line limit on production Rust files, with listed exceptions. A separate
+check scans core emulator source for the literal patterns `.unwrap()` and
+`.expect(`. Runtime tests show what happened on the paths they exercised.
+
+**Repro-First** means demonstrating the defect before repair, using a focused
+test, trace or measurement suited to the question. Regression tests protect
+meaningful behavior and identified risks.
 
 ---
 

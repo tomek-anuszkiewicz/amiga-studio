@@ -13,8 +13,8 @@
   - [3.5: Deterministic Session Recording and Replay](#task-3-5)
   - [3.6: Checkpoint and Replay Rewind in Game and Debug Views](#task-3-6)
 - [Step 4: vAmigaTS Silicon Verification Sub-Suites & Contention Track (After Chipset Bring-Up)](#step-4)
-  - [4.1: Test Suite Categorization, Filtering & Deferred Execution Matrix (609 Deferred Tests)](#task-4-1)
-  - [4.2: Targeted Subsystem Verification Sub-Suites Execution Track (1,468 Active Baseline Tests)](#task-4-2)
+  - [4.1: Test Suite Categorization, Filtering & Deferred Execution Matrix](#task-4-1)
+  - [4.2: Targeted Subsystem Verification Sub-Suites Execution Track](#task-4-2)
   - [4.3: Dynamic Agnus DMA Slot Arbitration Optimization (Deferred Performance Track)](#task-4-3)
   - [4.4: Display Modes, Color Fidelity and Dynamic Borders](#task-4-4)
 - [Step 5: Custom Chipset Debugger & Deep Architectural Observability (Developer Studio Extension)](#step-5)
@@ -87,13 +87,13 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
     - Start each selected disk-based vAmigaTS case as intended and let it perform the operation it was written to test. Record the source and revision, applicable OCS configuration, ROM and image, observation point, and expected result. Compare what the emulator produces with the applicable reference captures or data.
     - **Hear and verify audio during the disk tests:** Compare the digital sample sequences for the selected audio cases with independent expectations. Complete basic host playback from 6.1 before or during 2.6 so the engineer can listen to the audio as well as check it automatically. Preserve the native/WASM frontend audio boundaries. The tests can run before the later presentation shaders are ready.
     - **Use host controls in the disk tests:** Complete the basic keyboard, mouse, and joystick/gamepad routing from 6.2 before or during 2.6, in time for the tests that require those inputs. Identify the controls each selected test requires. Verify that host key presses and releases, mouse motion and buttons, and joystick directions and fire reach the emulated devices through the frontend and produce guest-visible effects. Follow the native/WASM and core ownership boundaries in the [GUI specification](Obsidian/Amiga/Design/Application/GUI.md). Ordinary input tests can run before the advanced controller features and the deferred peripherals in 12.2.
-    - **Retire the old CPU examples:** Remove `examples/m68k/` together with the generator in `crates/debugger/tests/test_sample_binaries.rs` and the collection-specific consumers in `crates/debugger/tests/test_instruction_trace.rs`. Review what the demos cover in the algorithms and debugger. Keep useful focused checks without recreating all five demos. Update the README launch examples, testing documentation and path-specific verification configuration. Verify that tests no longer recreate the directory. Use a verified runnable program in the replacement instructions. This work can proceed without a new standalone-program catalog.
+    - **CPU example retirement.** Commit `ca953a6` removed `examples/m68k/`, its generator in `crates/debugger/tests/test_sample_binaries.rs` and its consumers in `crates/debugger/tests/test_instruction_trace.rs`. It added a focused debugger test in `test_stepping_and_session.rs` and updated the launch and testing documentation and path-specific verification configuration. The replacement launch instructions use the Mixed Game Scene disk. Verify the retirement using the gate below. This verification can proceed without a standalone-program catalog. [Mixed Game Scene launch instructions](tests/mixed_scene/README.md#run-in-the-gui)
     - For maximum throughput, run headless and let the emulator advance as fast as the host CPU permits, without wall-clock rate limiting.
   - **Verification Gate:**
     - Automated reports identify the cases and configurations actually run, their expected outputs, and the comparison results. The runs must have zero unexpected halts. Identify unsupported cases and unrun coverage explicitly.
     - Audio scenarios require functioning emulated sample generation, digital output checks and a verified host playback path.
     - For scenarios that depend on input, verify the host-to-guest keyboard, mouse, and joystick paths, including releases and returns to neutral. Follow the required inputs beyond UI event capture and confirm that the guest receives and reacts to them.
-    - Confirm that no active generator, consumer or runnable instruction points to `examples/m68k/`. Confirm that the affected debugger checks pass and that the replacement launch example works.
+    - Confirm that no active generator, consumer or launch instruction points to `examples/m68k/`. Run the affected debugger checks, including the focused replacement test, and confirm that they pass and leave the directory absent. Follow the replacement launch instructions with the Mixed Game Scene disk and confirm that it boots and `F12` opens Developer Studio.
 
 <a id="task-2-7"></a>
 
@@ -101,8 +101,8 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Trigger:** Consider this contingency after native program execution only if native disk verification (2.6), focused regression tests and execution traces fail to isolate a difference from the reference. Disk bring-up can proceed without it.
   - **Objective:** Build a cycle-exact harness that runs this emulator and vAmiga in lockstep with the same ROM/ADF. Capture the full machine state of each emulator at every CCK boundary. At the first divergence, report where it occurred and show the differences in a structured format.
   - **Actionable Scope:**
-    - Add a `StepTracer` trait (or feature-gated callback) to `MachineLoop`. At each `step_cck()`, serialize `CpuState` and all chip register banks into a compact binary or JSON snapshot. All state structs already implement `serde::Serialize`, so the JSON snapshot is essentially `serde_json::to_string(&machine.snapshot())`.
-    - Use vAmiga's existing headless state-dump mode (`ref_src/vAmiga`) to produce equivalent snapshots at the same CCK boundaries.
+    - Add a `StepTracer` trait or feature-gated callback at the machine's `step_cck()` boundary. Use `A500Machine::save_state()` as the local snapshot source and serialize it as compact binary or JSON. Define a shared field mapping for full machine state, including CPU execution, chip registers and pending operations, memory, media state and timing.
+    - Check whether the selected vAmiga revision can capture the mapped state at each matching CCK boundary. Its headless launcher runs scripts and its debugger offers requested text reports such as `? cpu` and instruction-level `step`. Reuse scripting for setup and the reports to inspect individual states. Before comparing streams, plan any reference instrumentation needed for per-CCK capture and demonstrate that both sides report the same phase of the same numbered CCK from the same initial hardware and media state.
     - Have the harness (`tools/verify/lockstep_diff.py`) load both snapshot streams and compare them one CCK at a time. At the first CCK with a differing field, stop and report `CCK #N | field | expected (vAmiga) | actual (ours)`.
     - Enable the tracer only with the feature flag (`--features tracer`) so it adds zero overhead in production builds.
   - **Verification Gate:**
@@ -136,7 +136,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Actionable Scope:**
     - Add an in-app keyboard shortcuts dialog that opens with `?`, `F1` or **Help > Shortcuts** in the top menu.
     - Show the corresponding shortcut in a button's hover tooltip where it applies.
-    - Surface all shortcuts: View Modes (`F12`/`F2`, `Escape`), Stepping Controls (`F5`/`Space`, `F10`, `Shift + F10`, `F11`), Tooling & Machine Controls (`F8`, `Alt + T`, `Ctrl + R`, `Ctrl + O`), Save States (`F6`, `F9`, `Ctrl + S`, `Ctrl + L`), Display Zoom (`Ctrl + +/=`, `Ctrl + -`, `Ctrl + 0`), and Hex/Disassembly editing navigation.
+    - Show the application's fixed shortcuts, active configuration bindings and context-specific editing and navigation keys. Include `F12` for switching views, the debugger's instruction, CCK and field steps (`F10`, `F11` and `Shift+F11`), microcode and history recording, state import/export, display zoom and Hex/Disassembly navigation. In paused Developer Studio, **Rewind** (`Shift+F10`) lets the user inspect an earlier recorded CPU state without advancing the machine. Show pause/resume and quick save/load with the user's bindings (`F5`, `F6` and `F9` by default). Account for the active view and whether the machine is paused. On desktop, `Escape` goes to the Amiga while the mouse is captured. In a browser, it can release the pointer. Use the [fixed shortcut table](crates/gui/src/shortcuts.rs), [configurable bindings](crates/gui/src/player_config.rs), [Developer Studio guide](docs/debugger.md) and [Game View guide](docs/player.md).
   - **Verification Gate:**
     - Headless integration test in `crates/gui/tests/` verifying modal dialog trigger and shortcut handling.
 
@@ -180,25 +180,27 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 
 <a id="task-4-1"></a>
 
-- **4.1: Test Suite Categorization, Filtering & Deferred Execution Matrix (609 Deferred Tests)**
+- **4.1: Test Suite Categorization, Filtering & Deferred Execution Matrix**
   - **Objective:** Categorize tests that require hardware beyond the baseline A500 OCS configuration and strictly enforce those categories when selecting tests to run.
   - **Actionable Scope:**
-    - Maintain and audit formal gate categories: FPU Coprocessors (206 tests deferred to the scope decision in Step 10.2), ECS & AGA Silicon (112 tests deferred to Steps 10.1 and 10.2), 68010 CPU Architecture (91 tests deferred to Step 10.2), AmigaOS Floppy MFM Bootblock (7 tests deferred to Step 8.1), and Non-Visual Register Assertions (193 tests deferred to Step 4.2.6).
-    - The previous runner was removed. A future entry point for capture-based tests must classify tests as supported or deferred before it runs the baseline OCS suites.
+    - The previous runner's catalog (`c7b100d`) counted one test per directory containing an ADF in `ref_src/vAmigaTS/`. It recorded 2,077 directories, with 1,468 active baseline cases and 609 deferred. Treat those counts and the category figures below as historical until a new inventory identifies the upstream revision, counting unit and exact case lists for the current runner.
+    - Keep the existing deferrals. The historical catalog assigned 206 FPU cases and 91 M68010 cases to [10.2](#task-10-2), 112 ECS and AGA cases to [10.1](#task-10-1) and [10.2](#task-10-2), seven non-standard bootblock cases to [8.1](#task-8-1), and 193 cases without a suitable visual reference capture to non-visual verification in [4.2.6](#task-4-2).
+    - Restore an entry point for capture-based testing. Have it list eligible and deferred cases before it runs the baseline OCS suites. Count single test cases once even when they exercise several subsystems.
   - **Verification Gate:**
     - Before running the baseline, use the future capture entry point to show which tests it selects and which it defers. The current Cargo suites cannot verify that selection.
 
 <a id="task-4-2"></a>
 
-- **4.2: Targeted Subsystem Verification Sub-Suites Execution Track (1,468 Active Baseline Tests)**
-  - **Objective:** Run and pass the 1,468 active baseline vAmigaTS tests in strict order, starting with the shared hardware behavior that the later tests depend on (Layer 0 $\to$ Layer 4). Re-establish the reporting format when this verification track resumes.
+- **4.2: Targeted Subsystem Verification Sub-Suites Execution Track**
+  - **Objective:** Run and pass all eligible baseline OCS vAmigaTS cases in strict order, starting with the shared hardware behavior that later tests depend on (Layer 0 $\to$ Layer 4). Re-establish the report when this track resumes.
   - **Actionable Scope:**
+    - Reconcile the historical subtotals below with the new case inventory from [4.1](#task-4-1). The listed active subtotals add up to 1,467 before the unnumbered CIA category. Inventory the CIA cases and determine overlap between categories before using the old active total to assess coverage.
     - **Sub-Suite 4.2.1: Agnus Master DMA Contention & Bus Arbitration (Layer 0 Substrate, 225 tests):** `Agnus/` (`DMACON/`, `BplDma/`, `DIW/`, `DDF/`, `bususage/`), verifying Color Clock phase allocation (odd/even), refresh cycles, CPU wait-state generation, and Blitter Nasty (`BLTPRI`).
     - **Sub-Suite 4.2.2: Agnus Blitter & Copper Coprocessor Engines (Layer 1 Coprocessors, 364 tests):** `Agnus/Blitter/` (250 tests: `line/`, `fill/`, `sblit/`, `timing/`, `bbusy/`, `bltint/`) and `Agnus/Copper/` (114 tests: `Wait/`, `Skip/`, `coptim/`, `coprace/`, `copvbl/`), verifying autonomous bus master operations, 256-minterm ALU, barrel shifts, modulos, and Copper 4-CCK timing.
     - **Sub-Suite 4.2.3: Denise Video, Bitplanes & Sprites (Layer 2 Video Serializer, 210 tests):** `Denise/` (`Registers/`, `Modes/`, `DIW/`, `Sprites/`), verifying pixel serialization, palette translation, display window clipping, and sprite multiplexing.
     - **Sub-Suite 4.2.4: Paula Audio & Floppy Subsystem (Layer 3 Peripherals, 107 tests):** `Paula/` (`Audio/`, `Interrupts/basicint/`), verifying PCM sample streaming, period clock division, and Level 1–4 interrupt requests.
     - **Sub-Suite 4.2.5: Complex CIA-A / CIA-B & Timers (Layer 3 Peripherals):** Timers A & B, TOD clock 50/60 Hz synchronization, serial shift register (SDR), and port handshake lines.
-    - **Sub-Suite 4.2.6: Mainboard, Memory & Peripheral Assertions (Layer 4 System, 58 visual + 193 non-visual tests):** `Mainboard/`, `Memory/`, `Misc/`, verifying address decoding, port registers, and RAM expansion configurations.
+    - **Sub-Suite 4.2.6: Mainboard, Memory & Peripheral Assertions (Layer 4 System).** Verify address decoding, port registers and RAM expansion configurations with cases from `Mainboard/`, `Memory/` and `Misc/`. The roadmap listed 58 visual cases for baseline capture comparison. It also tracks the 193 non-visual cases deferred in 4.1 for separate register assertions. Keep those cases out of the active capture total and record their applicable non-visual observations separately.
     - **Sub-Suite 4.2.7: M68000 CPU Silicon Pipeline (Layer 4 System Integration, 503 tests):** `CPU/` (ALU, bitwise, shifts, exceptions, traps, IPL autovectors).
   - **Verification Gate:**
     - Restore the entry point for running capture-based tests. Compare the results for each selected vAmigaTS category with its hardware reference captures.
@@ -206,14 +208,14 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 <a id="task-4-3"></a>
 
 - **4.3: Dynamic Agnus DMA Slot Arbitration Optimization (Deferred Performance Track)**
-  - **Objective:** Replace repeated DMA slot priority evaluation at each CCK with a straightforward lookup table of precomputed scanline slots (`[DmaSlot; 227]`).
+  - **Objective:** Reduce repeated DMA priority work at each CCK in the Agnus scheduler.
   - **Actionable Scope:**
-    - Keep the optimization entirely within the Agnus DMA scheduler (`crates/agnus/src/dma.rs`).
-    - Keep the code simple and readable. Preserve all timing steps and avoid complex asynchronous event wheels.
+    - Keep the optimization within the [Agnus DMA scheduler](crates/agnus/src/dma.rs). It already uses a table for fixed opportunities early in the scanline and places the last refresh according to line length. Determine which remaining decisions can be precomputed and choose a simple representation during planning.
+    - Preserve all timing steps, including the final refresh on the 227-CCK PAL line and each of the alternating 227- and 228-CCK NTSC lines. The scheduler must still decide bus grants at runtime from pending requests, channel eligibility and priority. Follow the [Agnus timing specification](Obsidian/Amiga/Design/Agnus.md#motherboard-transport-boundary) and avoid complex asynchronous event wheels.
     - Once a representative whole-machine workload can run, measure its throughput before and after the optimization. Use fresh measurements from both versions. A CPU-only benchmark leaves Agnus scheduling unmeasured.
   - **Verification Gate:**
     - Verify that all active baseline OCS vAmigaTS suites pass without regressions.
-    - Run DMA, Agnus, and production memory_bus regression tests, including contention and arbitration of pending CPU requests. CPU-only waiting tests cannot validate scheduler changes on their own.
+    - Run DMA, Agnus, and production memory_bus regression tests, including contention and arbitration of pending CPU requests. Check PAL and both alternating NTSC line lengths, including the last refresh and scanline transition. Use production-path tests to verify scheduler behavior beyond CPU-only waiting.
 
 <a id="task-4-4"></a>
 
@@ -260,8 +262,8 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 - **5.3: Copper Coprocessor Inspector & Real-Time Execution Tracker**
   - **Objective:** Add a dedicated panel that reads and disassembles Copper instruction lists directly from Chip RAM. Show where the Copper is in the list as it executes.
   - **Actionable Scope:**
-    - Decode instruction streams (`MOVE`, `WAIT`, `SKIP`) from Chip RAM pointers (`COP1LC`, `COP2LC`, `COPJMP1`, `COPJMP2`).
-    - Track the execution pointer live. Highlight the current Copper instruction, any pending wait condition ($VPOS$/$HPOS$ comparison), and CDANG danger mode status.
+    - For each debugger update, read the two list addresses (`COP1LC` and `COP2LC`) and the current Copper execution pointer from one read-only view of Agnus state. Decode `MOVE`, `WAIT` and `SKIP` from Chip RAM using read-only debugger access. Use that state to highlight the current instruction, the pending wait condition ($VPOS$/$HPOS$ comparison), and CDANG danger mode status as execution advances.
+    - If the panel shows `COPJMP1` and `COPJMP2`, label them as jump triggers. A live CPU read or write restarts the Copper from the corresponding list address. The inspector observes the Copper through Agnus state so opening the panel leaves execution untouched. [Register access specification](Obsidian/Amiga/Design/Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
     - Show the beam position where Copper interrupts or register changes trigger palette swaps or start Blitter operations.
   - **Verification Gate:**
     - Headless integration tests in `crates/gui/tests/` verifying Copper disassembler panel.
@@ -366,7 +368,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **WASM sequencing:** Retain explicit save-file import/export and session quick slots for current manual setup. Implement a persistent browser save catalog with export/import alongside future bundle support, including storage-failure reporting and separation from the supplied initial state. Browser configuration persistence in 7.1 does not depend on this later catalog.
   - Make existing quick save/load readily accessible in both views and define their persistence alongside the catalog. Keep manual saves and quick slots distinct from automatic rewind history; filenames or internal identifiers need not become mandatory display names.
   - Restore the saved hardware and execution state with the verified source ROM and ADFs. Prepare the mounted tracks from the ADFs and preserve the frontend's game and mounted-disk identities. Preserve the active CPU micro-execution path during branches, exceptions and interrupted transfers; opcode-only reconstruction is insufficient. Saved machine state takes precedence over later edits to a named configuration; resolve incompatible host bindings without silently replacing saved hardware.
-  - During pre-release development, saves use the current schema. The later [compatibility requirement](#task-7-11) covers released versions.
+  - Development builds use the current save schema. The catalog must open valid saves from earlier releases under the [compatibility requirement in 7.11](#task-7-11).
   - **Gate:** Save multiple unnamed states, verify correct thumbnails and real creation times, reopen the application/page and restore the selected state. Check both views, quick save/load, required media and identical continued execution on native and WASM when the mounted tracks match the source ADFs; verify that a new user save does not replace the bundled starting state.
 
 <a id="task-7-4"></a>
@@ -424,8 +426,9 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 <a id="task-7-11"></a>
 
 - **7.11: Backward Compatibility for Save States**
-  - Every new emulator version must load valid save states created by any earlier version and resume the saved machine state, even when the file format or internal state representation changes. Users can open their original save files directly in the current version.
-  - **Gate:** Keep representative saves from every historical file layout, including distinct layouts that used the same version number. Verify that the current emulator loads each file and correctly resumes execution.
+  - Each new release must open valid original save files from every earlier release and resume the saved machine state across changes to the file format or internal state representation.
+  - The project has yet to release a version. Alpha and beta builds are development builds and use the current save schema.
+  - **Gate:** Starting with the first release, keep representative saves from every distinct file layout shipped in a release, including layouts that shared a version identifier. Verify that each new release opens every retained save from earlier releases and correctly resumes execution.
 
 <a id="task-7-12"></a>
 
@@ -443,7 +446,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 - **8.1: Deferred Full-OS & MFM Floppy vAmigaTS Test Suites Verification Gate**
   - **Objective:** Verify physical floppy track MFM streaming and full Kickstart 1.3 bootstrap test suites.
   - **Actionable Scope:**
-    - Execute the 9 non-standard test ADFs using physical floppy MFM track streaming via `crates/floppy`.
+    - Execute the non-standard test ADFs using physical floppy MFM track streaming via `crates/floppy`. Before the run, identify the seven bootblock cases deferred in [4.1](#task-4-1) and reconcile their case IDs with the nine test ADFs specified for this step. Record how each case maps to an image and resolve any difference before using either count for acceptance.
     - Enable every vAmigaTS test that needs the full Kickstart 1.3 startup (`dos.library`, `intuition.library`, and filesystem calls) and confirm that all pass.
   - **Verification Gate:**
     - vAmigaTS test runner passing all MFM and OS-level tests.
@@ -451,15 +454,15 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 <a id="task-8-2"></a>
 
 - **8.2: End-to-End Bootable ADF Integration Testing**
-  - **Objective:** Boot and execute genuine Amiga benchmarks and diagnostic suites directly from floppy disk images (`python tools/verify/verify.py test rust crate test_runner suite test_boot_adf`).
+  - **Objective:** Boot and run genuine Amiga benchmarks and diagnostic suites directly from floppy disk images. The existing Windows Workbench check can establish the boot prerequisite when the private ROM and disk are available. Use the programs below to verify their guest-visible results. [Workbench test and prerequisites](tests/apps/README.md#run-on-windows)
   - **Input diagnostic trigger:** Run the interactive hardware-diagnostic checks below as soon as Workbench boots and basic host input from 6.2 is available. These checks can run before the rest of Step 8 and before advanced input mappings are ready.
   - **Actionable Scope:**
     - Load and execute `AmigaTestKit.adf`, `SysInfo.adf`, and Dhrystone on the authentic Kickstart / Amiga chipset stack.
     - Use suitable Amiga hardware-diagnostic programs, including the existing AmigaTestKit candidate, to exercise the whole path from physical host input to the guest. Cover keyboard keys, modifiers, and press/release combinations. Exercise mouse motion and buttons, joystick directions, diagonals, and fire, and routing from gamepad to joystick. Check selected mappings as they become available. Use the diagnostic tests each program supports for these input checks and record any gaps separately.
-    - Use address guards, breakpoint traps, and instruction bounds as parameters for when execution stops.
+    - Add the planned `test_boot_adf` integration suite to `test_runner`. Use address guards, breakpoint traps, and instruction bounds as parameters for when execution stops. Record cases blocked by unavailable private ROMs or disk images as unrun and name the missing inputs.
     - Assert functional correctness and deterministic numerical results. Measure baseline throughput (MIPS, host CPU cycle cost per emulated CCK).
   - **Verification Gate:**
-    - `python tools/verify/verify.py test rust crate test_runner suite test_boot_adf` passing cleanly.
+    - Once the suite exists, run `python tools/verify/verify.py test rust crate test_runner suite test_boot_adf` with the required media and verify that it passes.
     - Record the diagnostic program and version, ROM and image, machine configuration, host platform, physical devices, selected mappings, exercised controls, and results observed by the guest. Exercise delivery on native and WASM and report unrun cases explicitly. Use physical controls to verify interactive delivery from the host to the guest. A successful Workbench boot shows that Workbench starts, and synthetic events exercise only the part of the input path after injection.
 
 <a id="task-8-3"></a>
@@ -541,9 +544,12 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 <a id="task-11-1"></a>
 
 - **11.1: Convert Four Source PDFs to Reviewed `book.json` Recipes**
-  - Prepare the A500/A2000 Technical Reference Manual, Amiga Hardware Reference Manual (second edition), M68000 Programmer's Reference Manual, and M68000 User's Manual (Revision 8). Keep a separate source identity and preparation profile for each PDF.
-  - Follow the [book authoring workflow](tools/bootstrap/book-to-markdown/README.md#book-authoring-sequence) to import each prepared PDF into Book-to-Markdown. Consult the source when adjusting chapter organization, source selections, formatting and graphics. Accept the intended revision to produce each manual's `book.json`.
-  - **Gate:** Review and commit all four accepted `book.json` recipes with their matching full source hashes in `source.json`. Reaching the prepared PDF or an unaccepted Working bundle leaves this gate pending.
+  - Git tracks four `book.json` recipes with matching `source.json` identity records. Keep each PDF's source identity and preparation profile separate. To resume an existing review, open the book with its Working and Accepted versions. When the user requests reconstruction, use `import-book` to rebuild the review from the tracked `book.json` and matching `source.pdf`. The variant's `working`, `accepted` and `pdf/pages` directories must all be absent. Run `import` only when the user explicitly requests a fresh import. It replaces Working, Accepted and the copied PDF pages. Check chapter organization, source selections, formatting and graphics against the matching PDF. [Reconstructing a cloned book](tools/bootstrap/book-to-markdown/README.md#reconstructing-a-cloned-book)
+  - **A500/A2000 Technical Reference Manual.** The tracked recipe matches the Accepted revision the user chose to keep in `3d54d55`, with source-occurrence exceptions on pages 149, 150, 183 and 242. The audit still reported 107 fields with literal content or unsupported math. Carry forward the approved exceptions for this recipe and determine which other source findings still need correction or a decision. [Recipe](tools/bootstrap/books/amiga-a500-a2000-technical-reference-manual/01972997a09b/book.json), [source identity](tools/bootstrap/books/amiga-a500-a2000-technical-reference-manual/01972997a09b/source.json)
+  - **Amiga Hardware Reference Manual (second edition).** Review the reported literal content and math commands that lacked source references despite the recorded match between Working and Accepted. [Recipe](tools/bootstrap/books/amiga-hardware-reference-manual-2nd-edition/69bbdd2f8cfc/book.json), [source identity](tools/bootstrap/books/amiga-hardware-reference-manual-2nd-edition/69bbdd2f8cfc/source.json)
+  - **M68000 Programmer's Reference Manual** and **M68000 User's Manual (Revision 8).** Confirm the editorial acceptance of the tracked recipes against their respective source PDFs. The diary records an import and rendering result for the programmer's manual and a matching Accepted artifact for the user's manual. [Programmer's manual recipe](tools/bootstrap/books/m68000-programmers-reference-manual/06e4864b78da/book.json), [source identity](tools/bootstrap/books/m68000-programmers-reference-manual/06e4864b78da/source.json), [user's manual recipe](tools/bootstrap/books/m68000-users-manual-rev8/e41cbe7e14dc/book.json), [source identity](tools/bootstrap/books/m68000-users-manual-rev8/e41cbe7e14dc/source.json)
+  - See the diary's [recipe history](DIARY.md#portable-reconstruction-and-the-remaining-manual-recipes) and [later manual results](DIARY.md#november-13-16-manual-artifacts-math-provenance-and-a-shared-catalog) for the recorded evidence and its limits.
+  - **Gate:** Review and commit all four accepted `book.json` recipes with their matching full source hashes in `source.json`. Confirm that the tracked recipe is the accepted revision for each manual. Use the recorded A500/A2000 decision for that recipe and resolve the remaining source findings and editorial decisions. A prepared PDF or Working bundle alone leaves the gate open. Reconstruction and publication have separate checks.
 
 <a id="deferred-bus-and-peripherals"></a>
 
