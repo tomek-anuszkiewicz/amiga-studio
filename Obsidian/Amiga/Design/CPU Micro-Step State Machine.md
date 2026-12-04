@@ -17,10 +17,10 @@ tracked_paths:
 # Architecture Specification: M68000 Cycle-Exact Micro-Step State Machine
 
 The Motorola 68000 is a CISC processor that uses microcode for internal control.
-In the emulator, an ordered sequence of `MicroStep` actions controls
-computation, bus access and elapsed time. The scope is the timing and observable
-order of execution. Motorola's actual microcode ROM and electrical pin waveform
-are outside that scope.
+The emulator uses an ordered sequence of `MicroStep` actions to control
+computation, bus access and elapsed time. The model describes execution timing
+and observable ordering. Motorola's actual microcode ROM and electrical pin
+waveform are outside its scope.
 
 The [CPU specification](CPU%20Motorola%20M68000.md) describes the processor's
 external contract. This note looks inside the emulator's execution engine.
@@ -32,8 +32,7 @@ external contract. This note looks inside the emulator's execution engine.
 At instruction entry, the CPU uses the opcode to select a static descriptor
 from the 65,536-entry [dispatch table](../../../crates/cpu/src/micro/dispatch_table.rs).
 The descriptor supplies decoded register indices and an ordered slice of
-`MicroStep` values for the CPU to cache. Each step has three parts.
-[Microstep descriptor](../../../crates/cpu/src/micro/types.rs)
+[`MicroStep` values](../../../crates/cpu/src/micro/types.rs) for the CPU to cache. Each step has three parts.
 
 | Part | Role |
 | --- | --- |
@@ -168,8 +167,8 @@ Absolute hardware timing requires separate verification.
 
 ## Reference Documentation & Upstream Ground Truth
 
-- The physical bus cycles that give context for the callback model are described in [Motorola User's Manual Section 5](../Reference/68000%20User's%20Manual/05%20-%20Section%205%20-%2016-Bit%20Bus%20Operations%20%28Read,%20Write,%20RMW%29.md).
-- Aggregate clocks and transfer counts appear in [Motorola User's Manual Section 8](../Reference/68000%20User's%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md).
-- The generated-vector timing and callback comparisons and their evidence limits are described in [CPU SingleStep verification](Verification/CPU%20SingleStepTests.md).
-- The model is implemented in the [descriptors](../../../crates/cpu/src/micro/types.rs), [micro-state](../../../crates/cpu/src/micro/engine.rs) and [stepping code](../../../crates/cpu/src/cpu.rs).
-- Tests with a synthetic bus provide evidence for CCK transfers and waits. [Bus phase tests](../../../crates/cpu/tests/test_cck_bus.rs)
+- [Motorola User's Manual Section 5](../Reference/68000%20User's%20Manual/05%20-%20Section%205%20-%2016-Bit%20Bus%20Operations%20%28Read,%20Write,%20RMW%29.md) describes the physical bus cycles that give context for the callback model.
+- [Motorola User's Manual Section 8](../Reference/68000%20User's%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md) lists aggregate clocks and transfer counts.
+- [CPU SingleStep verification](Verification/CPU%20SingleStepTests.md) explains the generated vectors, timing and callback comparisons, and their evidence limits.
+- The [descriptors](../../../crates/cpu/src/micro/types.rs), [micro-state](../../../crates/cpu/src/micro/engine.rs) and [stepping code](../../../crates/cpu/src/cpu.rs) implement the model.
+- The [bus phase tests](../../../crates/cpu/tests/test_cck_bus.rs) use a synthetic bus to check CCK transfers and waits.

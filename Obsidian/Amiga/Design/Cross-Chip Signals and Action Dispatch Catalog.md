@@ -14,36 +14,26 @@ related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md
 
 The Amiga 500 uses shared buses and dedicated electrical lines to pass signals
 between chips and peripherals. This catalog traces those connections from the
-source to the receiver. It uses the vector redraw of the Commodore A500 Rev.
-6A/7 schematic to identify the pins connected by each net. The catalog checks
-those connections against the custom-chip pin list and the hardware manuals,
-which explain how the receiving chips respond. These sources leave general
-propagation delays and the emulator's full order of events unresolved.
+source to the receiver. The vector redraw of the Commodore A500 Rev. 6A/7
+schematic identifies the pins connected by each net. The custom-chip pin list
+and hardware manuals provide a cross-check for the connections and describe how the chips respond. The sources leave general propagation delays and the emulator's full
+order of events unresolved.
 
 The tables trace requests, buses, strobes, and the paths that carry results on
-the board. The implementation sections show how the emulator represents those
-connections and where the representation is incomplete. [Machine coordinator](Machine%20Loop.md)
-
-The DMA specification defines how the machine allocates bus slots and decides
-which request to grant. [DMA](DMA.md)
-
-The custom-register matrix lists the addresses selected on `RGA`.
-[Custom-register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
+the board. The implementation sections show how the [machine coordinator](Machine%20Loop.md)
+represents those connections and where coverage is incomplete. The
+[DMA specification](DMA.md) defines how the machine allocates bus slots and
+decides which request to grant. The [custom-register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
+lists the addresses selected on `RGA`.
 
 A name with an initial `_` in the schematic or a trailing `*` in the manuals
 denotes an active-low signal unless specified otherwise. `DMAL` is explicitly
 active high. The reference section links the evidence keys used in the tables.
 
-Each of the chips and peripherals linked below keeps its own signal state in
-`pins.rs` and exposes it through its `pins` field. Their specifications
-describe the current boundaries for signal delivery.
-[Agnus](Agnus.md#motherboard-transport-boundary),
-[Denise](Denise.md#delivered-timing-and-controller-inputs),
-[Paula](Paula.md#pin-transport-and-deferred-receiver-work),
-[CIA](CIA.md#motherboard-pin-boundary),
-[keyboard](Keyboard.md#transport-contract-and-reconstruction-boundary),
-[floppy](Floppy.md#drive-control-and-deterministic-connector-boundary) and
-[game port](Game%20Ports.md#connector-delivery).
+[Agnus](Agnus.md#motherboard-transport-boundary), [Denise](Denise.md#delivered-timing-and-controller-inputs), [Paula](Paula.md#pin-transport-and-deferred-receiver-work), [the CIAs](CIA.md#motherboard-pin-boundary), the [keyboard](Keyboard.md#transport-contract-and-reconstruction-boundary), the [floppy controller](Floppy.md#drive-control-and-deterministic-connector-boundary)
+and the [game ports](Game%20Ports.md#connector-delivery) each keep their own signal state in `pins.rs`
+and expose it through `pins`. The linked sections describe where the
+motherboard delivers each component's signals.
 
 The motherboard controls when it captures and delivers chip signals and device
 responses. The modules add no propagation stage. During the current CCK input
@@ -101,14 +91,12 @@ sequenceDiagram
 
 The emulator calculates when the selected CIA can accept an access. The
 runtime has no VPA/VMA nets or independent U37 gate model. When the CPU tries
-to access a CIA, the memory bus uses the decoded CIA selection and calls the
-CIA's synchronization method. The CIA represents E with a five-phase CCK
-divider and uses the divider phase on the first attempt to calculate how long
-to wait for an allowed acceptance phase. While the wait is pending, CPU
-retries receive `BusResult::WaitState`. The CPU stays on its active micro-step
-while the other chips continue stepping.
-[`MemoryBus::cia_access_ready`](../../../crates/memory_bus/src/cia_registers.rs),
-[`Cia::synchronize_bus_access`](../../../crates/cia/src/cia.rs)
+to access a CIA, the memory bus uses the decoded CIA selection to check readiness with
+[`MemoryBus::cia_access_ready`](../../../crates/memory_bus/src/cia_registers.rs) and calls [`Cia::synchronize_bus_access`](../../../crates/cia/src/cia.rs). The CIA represents E with a
+five-phase CCK divider. On the first attempt, it uses the divider phase to
+calculate how long to wait for an allowed acceptance phase. While the wait is
+pending, CPU retries receive `BusResult::WaitState`. The CPU stays on its
+active micro-step while the other chips continue stepping.
 
 | Modeled E phase | Meaning in the current implementation |
 | --- | --- |
@@ -132,16 +120,15 @@ and its timing state untouched. Once the CIA accepts a write at phase 1, it
 commits the write at the next phase 2. The calculated bus wait gets the CPU to
 the acceptance phase. The capture boundary is separate from that wait and must
 be excluded from any additional wire delay. The emulator serializes pending
-countdowns and divider phases. Reset cancels them. The CIA specification gives
-the full software contract and the existing tests. [CIA](CIA.md#runtime-register-capture-and-bus-synchronization)
+countdowns and divider phases. Reset cancels them. The [CIA specification](CIA.md#runtime-register-capture-and-bus-synchronization)
+gives the full software contract and the existing tests.
 
 Verification covers the ordering at CCK resolution. The hardware requirements
 still govern timing. Full production timing remains unverified, including all
 ten CPU-clock entry positions, half-clock VPA/VMA transitions, Gary propagation,
 and the complete physical best/worst bus-cycle durations in Motorola's
-diagrams. Selected native test cases can expose integration faults. Finer
-silicon calibration remains scheduled separately.
-[Native test cases](../../../ROADMAP.md#native-disk-verification)
+diagrams. Selected [native test cases](../../../ROADMAP.md#native-disk-verification) can expose integration
+faults. Finer silicon calibration remains scheduled separately.
 
 Minimig's Gary uses synchronized `ecpu`/`cpuok` gating in place of the original
 handshake pins. The replacement-project Gary exposes `nVPA` and its separate
@@ -174,21 +161,20 @@ sync strobe on `RGA`. The Hardware Reference Manual lists `STRHOR`
 register-address bus and use it with the shared clocks to synchronize its
 request sequence without a separate `HSYNC*` input.
 
-The reconstructed Paula circuit decodes a horizontal strobe, resets its
-`DMAL` shift counter, and loads the pending disk and audio requests for that
-line. The reconstruction also treats `STREQU` and `STRVBL` as horizontal
-strobes. Appendix B explicitly lists Paula only for `STRHOR`. The circuit
-provides an implementation model. Paula's internal sampling edge still lacks
-direct confirmation. [Reconstructed Paula circuit](https://github.com/nonarkitten/amiga_replacement_project/blob/master/paula/Paula.v)
+The [reconstructed Paula circuit](https://github.com/nonarkitten/amiga_replacement_project/blob/master/paula/Paula.v) decodes a
+horizontal strobe, resets its `DMAL` shift counter, and loads the pending disk
+and audio requests for that line. It also treats `STREQU` and `STRVBL` as
+horizontal strobes. Appendix B explicitly lists Paula only for `STRHOR`.
+The circuit provides an implementation model. Paula's internal sampling edge
+still lacks direct confirmation.
 
-A logic-analyzer capture from a physical A500 shows Paula sending a fixed
-16-position frame at the start of each line. Paula sends one bit per CCK
-(`$00`–`$0F`) on the single active-high `DMAL` wire. Pending work in Paula's
-disk word queue or audio state machines supplies the bits. The request carries
-no address or channel number on `DMAL`. Agnus uses each bit's position to
-identify the kind of request, then decides whether and when to grant the
-transfer. The word moves only after a grant.
-[Logic-analyzer capture](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/)
+A [logic-analyzer capture](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/) from a physical A500 shows
+Paula sending a fixed 16-position frame at the start of each line. Paula sends
+one bit per CCK (`$00`–`$0F`) on the single active-high `DMAL` wire.
+Pending work in Paula's disk word queue or audio state machines supplies the
+bits. The request carries no address or channel number on `DMAL`. Agnus uses
+each bit's position to identify the kind of request, then decides whether and
+when to grant the transfer. The word moves only after a grant.
 
 | `DMAL` position | Meaning | Corresponding transfer opportunity |
 | :--- | :--- | :--- |
@@ -241,33 +227,32 @@ destination), **sampled inputs** (CIA ports, Denise movement, Paula `POT`,
 disk read data), and **continuous timing** (clocks, sync, TOD). A pending
 request signals that work is waiting. A DMA transfer moves a word after a grant.
 
-The manual names per-channel requests such as `AUDxDR` and `AUDxDSR`.
-The board drawing shows a single Paula-to-Agnus `DMAL` line, so keep those
-per-channel requests off the modeled motherboard wiring.
-[Audio state-machine description](../Reference/Hardware%20Reference%20Manual/05%20-%20Chapter%205%20-%20Audio%20Hardware.md#state-machine-signal-summary)
+The manual's [audio state-machine description](../Reference/Hardware%20Reference%20Manual/05%20-%20Chapter%205%20-%20Audio%20Hardware.md#state-machine-signal-summary)
+names per-channel requests such as `AUDxDR` and `AUDxDSR`. The board drawing
+shows a single Paula-to-Agnus `DMAL` line, so keep those per-channel requests
+off the modeled motherboard wiring.
 
 Paula can generate an interrupt internally and expose it to software through
 `INTREQ` without a synthetic motherboard wire. More than one source can drive
 a shared interrupt line. The evidence here leaves open whether a dedicated
-Agnus-to-Paula vertical-blank wire exists. The subsystem specifications define
-receiver behavior. [Interrupts](Interrupts.md), [CIA](CIA.md),
-[Floppy](Floppy.md), and [Game Ports](Game%20Ports.md).
+Agnus-to-Paula vertical-blank wire exists. The [interrupt](Interrupts.md), [CIA](CIA.md),
+[floppy](Floppy.md), and [game-port](Game%20Ports.md) specifications define receiver
+behavior.
 
-The comparison below records the timing and board revision limits. Complete
-production CPU timing validation remains outside the coverage of the selected
-native test cases. [Native test cases](../../../ROADMAP.md#native-disk-verification)
+The comparison below records the timing and board revision limits. The selected
+[native test cases](../../../ROADMAP.md#native-disk-verification) do not establish full production CPU
+timing.
 
 ## Three-reference comparison and selected transport
 
-The comparison established the transport boundary before the device engines
-were reconstructed. It examined which components connect, where protocols
-cross between them, and when signals are captured. Observing delivery of a
-deterministic output establishes the signal's route independently of the
-engine that generated it. The linked subsystem specifications describe the
-reconstructed behavior. Evidence for the routes alone leaves the device
-algorithms unverified. The DMA and machine loop specifications distinguish
-the evidence for signal transport from the evidence for device behavior.
-[DMA exchange](DMA.md), [Machine phase contract](Machine%20Loop.md)
+The comparison established where signals cross between components and when
+the machine captures them, before work began on reconstructing the device
+engines. Observing delivery of a deterministic output establishes the signal's
+route independently of the engine that generated it. The linked subsystem
+specifications describe the reconstructed behavior. Evidence for the routes
+alone leaves the device algorithms unverified. The [DMA exchange](DMA.md)
+and [machine loop](Machine%20Loop.md) specifications distinguish evidence
+for delivery from evidence for device behavior.
 
 The inspected vAmiga tree identifies itself as **4.5.0** in `Core/config.h`.
 
@@ -318,15 +303,13 @@ Original-board edges, Gary delays, capacitor thresholds, reset pulse width,
 and details of the audio pairs remain unmeasured. Use evidence independent of
 the early Rust device engines to establish expected behavior.
 
-The floppy drive generates connector pulses from prepared magnetic tracks.
-The disk-image adapter prepares those tracks when the host loads the image.
-[Floppy drive](Floppy.md#autonomous-adf-reads-and-continuation)
+The [floppy drive](Floppy.md#autonomous-adf-reads-and-continuation) generates connector pulses from magnetic tracks
+that the disk-image adapter prepares when the host loads the image.
 
-Selected native test cases check interactions visible to guest software.
-[Native test cases](../../../ROADMAP.md#native-disk-verification)
+Selected [native test cases](../../../ROADMAP.md#native-disk-verification) check interactions visible to
+guest software.
 
-Support for attached serial and parallel devices remains deferred.
-[Serial and parallel device support](../../../ROADMAP.md#serial-parallel-device-support)
+The roadmap defers [support for attached serial and parallel devices](../../../ROADMAP.md#serial-parallel-device-support).
 
 ## Inspected source identity
 
@@ -399,39 +382,36 @@ and hardware equivalence remain outside its scope.
 
 ## Reference Documentation & Upstream Ground Truth
 
-- Appendix B defines E, VPA/VMA synchronization, the phases of a synchronous
-  transfer, and autovector use. Figures B-4/B-5 distinguish best- and worst-case
-  timing. [Motorola M68000 User's Manual, Appendix B](../Reference/68000%20User's%20Manual/13%20-%20Appendix%20B%20-%20M6800%20Peripheral%20Interface.md)
-- The implementation calculates the bus wait and captures the access at the
-  specified phase. These sources explain how that works and where the physical
-  handshake is abstracted. [CIA bus router](../../../crates/memory_bus/src/cia_registers.rs),
-  [CIA divider and countdown](../../../crates/cia/src/cia.rs), and
-  [CIA specification](CIA.md)
-- The FPGA implementations show alternative ways to control the bus. They
-  provide no delay measurements for the original board.
-  [Minimig Gary](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v)
-  and [replacement-project Gary](../../../ref_src/amiga_replacement_project/gary/Gary.v)
+- [Appendix B of the Motorola M68000 User's Manual](../Reference/68000%20User's%20Manual/13%20-%20Appendix%20B%20-%20M6800%20Peripheral%20Interface.md)
+  defines E, VPA/VMA synchronization, the phases of a synchronous transfer,
+  and autovector use. Figures B-4/B-5 distinguish best- and worst-case timing.
+- The [CIA bus router](../../../crates/memory_bus/src/cia_registers.rs) and [CIA divider and countdown code](../../../crates/cia/src/cia.rs)
+  calculate the bus wait and capture the access at the phase described in
+  the [CIA specification](CIA.md). The code models the handshake through these phases.
+- The [Minimig Gary](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v) and [replacement-project Gary](../../../ref_src/amiga_replacement_project/gary/Gary.v) show alternative FPGA
+  approaches to bus control. They provide no delay measurements for the
+  original board.
 
-The `S` keys identify schematic sheets that show the board nets, pins, and
-intermediate logic for this revision.
-[Commodore A500 Rev. 6A/7 schematic, vector redraw](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf)
+The `S` keys identify sheets of the
+[Commodore A500 Rev. 6A/7 schematic redraw](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf)
+that show the board nets, pins, and intermediate logic for this revision.
 
-- **S2** shows bus, DMA, clock, sync, and CPU interrupt connections. [Processor, Gary, and Agnus (PDF page 3)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=3)
-- **S4** shows the DMA request line, interrupts, disk data, potentiometers, and audio output. [Paula, Gary floppy logic, and audio (PDF page 5)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=5)
-- **S5** shows the movement input multiplexer, buses, sync, and video output. [Denise, game ports, and video (PDF page 6)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=6)
-- **S6** shows port pins, interrupts, TOD input, and peripherals. [CIA-A/B, keyboard, parallel, and serial (PDF page 7)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=7)
-- **S7** shows drive wiring, expansion lines, and the reset network. [Floppy and reset connectors (PDF page 8)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=8)
-- **P** lists chip pin names and directions and explains the active-low convention. [Hardware Reference Manual, Appendix C](../Reference/Hardware%20Reference%20Manual/11%20-%20Appendix%20C%20-%20Custom%20Chip%20Pin%20Allocation%20List.md)
-- **F** explains DMA request direction, memory control, RGA, and sync behavior. [A500/A2000 Technical Reference, Fat Agnus](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
-- **A** lists the refresh-time sync strobes and identifies their documented receivers. [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
-- **B** includes register-bus addresses with more than one listed receiving chip. [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md)
-- **H7** explains interrupt sources, levels, and masking. [Hardware Reference Manual, Chapter 7](../Reference/Hardware%20Reference%20Manual/07%20-%20Chapter%207%20-%20System%20Control%20Hardware.md)
-- **H2** explains Copper fetches, WAIT/SKIP, and how the Copper depends on the Blitter. [Hardware Reference Manual, Chapter 2](../Reference/Hardware%20Reference%20Manual/02%20-%20Chapter%202%20-%20Coprocessor%20Hardware.md)
-- **H3** explains bitplane DMA windows and how fetched words become pixels. [Hardware Reference Manual, Chapter 3](../Reference/Hardware%20Reference%20Manual/03%20-%20Chapter%203%20-%20Playfield%20Hardware.md)
-- **H4** describes sprite control/data pairs and the stages of sprite DMA. [Hardware Reference Manual, Chapter 4](../Reference/Hardware%20Reference%20Manual/04%20-%20Chapter%204%20-%20Sprite%20Hardware.md)
-- **H5** describes audio requests, restart, count, and sample state. [Hardware Reference Manual, Chapter 5](../Reference/Hardware%20Reference%20Manual/05%20-%20Chapter%205%20-%20Audio%20Hardware.md)
-- **H6** explains DMA priority, CPU bus sharing, and Blitter completion. [Hardware Reference Manual, Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md)
-- **H8** describes game-controller and disk/serial interface behavior. [Hardware Reference Manual, Chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md)
-- **AF** describes CIA ports, TOD, serial pins, and interrupts. [Hardware Reference Manual, Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md)
-- **DI** lists drive line names and directions. [Hardware Reference Manual, Appendix I](../Reference/Hardware%20Reference%20Manual/17%20-%20Appendix%20I%20-%20External%20Disk%20Connector%20Interface%20Specification.md)
-- **H** describes the keyboard serial and reset lines. [Hardware Reference Manual, Appendix H](../Reference/Hardware%20Reference%20Manual/16%20-%20Appendix%20H%20-%20Keyboard.md)
+- [Processor, Gary, and Agnus (PDF page 3)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=3) (**S2**) shows bus, DMA, clock, sync, and CPU interrupt connections.
+- [Paula, Gary floppy logic, and audio (PDF page 5)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=5) (**S4**) shows the DMA request line, interrupts, disk data, potentiometers, and audio output.
+- [Denise, game ports, and video (PDF page 6)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=6) (**S5**) shows the movement input multiplexer, buses, sync, and video output.
+- [CIA-A/B, keyboard, parallel, and serial (PDF page 7)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=7) (**S6**) shows port pins, interrupts, TOD input, and peripherals.
+- [Floppy and reset connectors (PDF page 8)](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=8) (**S7**) shows drive wiring, expansion lines, and the reset network.
+- [Hardware Reference Manual, Appendix C](../Reference/Hardware%20Reference%20Manual/11%20-%20Appendix%20C%20-%20Custom%20Chip%20Pin%20Allocation%20List.md) (**P**) lists chip pin names and directions and explains the active-low convention.
+- [A500/A2000 Technical Reference, Fat Agnus](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md) (**F**) explains DMA request direction, memory control, RGA, and sync behavior.
+- [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md) (**A**) lists the refresh-time sync strobes and identifies their documented receivers.
+- [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md) (**B**) includes register-bus addresses with more than one listed receiving chip.
+- [Hardware Reference Manual, Chapter 7](../Reference/Hardware%20Reference%20Manual/07%20-%20Chapter%207%20-%20System%20Control%20Hardware.md) (**H7**) explains interrupt sources, levels, and masking.
+- [Hardware Reference Manual, Chapter 2](../Reference/Hardware%20Reference%20Manual/02%20-%20Chapter%202%20-%20Coprocessor%20Hardware.md) (**H2**) explains Copper fetches, WAIT/SKIP, and how the Copper depends on the Blitter.
+- [Hardware Reference Manual, Chapter 3](../Reference/Hardware%20Reference%20Manual/03%20-%20Chapter%203%20-%20Playfield%20Hardware.md) (**H3**) explains bitplane DMA windows and how fetched words become pixels.
+- [Hardware Reference Manual, Chapter 4](../Reference/Hardware%20Reference%20Manual/04%20-%20Chapter%204%20-%20Sprite%20Hardware.md) (**H4**) describes sprite control/data pairs and the stages of sprite DMA.
+- [Hardware Reference Manual, Chapter 5](../Reference/Hardware%20Reference%20Manual/05%20-%20Chapter%205%20-%20Audio%20Hardware.md) (**H5**) describes audio requests, restart, count, and sample state.
+- [Hardware Reference Manual, Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md) (**H6**) explains DMA priority, CPU bus sharing, and Blitter completion.
+- [Hardware Reference Manual, Chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md) (**H8**) describes game-controller and disk/serial interface behavior.
+- [Hardware Reference Manual, Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md) (**AF**) describes CIA ports, TOD, serial pins, and interrupts.
+- [Hardware Reference Manual, Appendix I](../Reference/Hardware%20Reference%20Manual/17%20-%20Appendix%20I%20-%20External%20Disk%20Connector%20Interface%20Specification.md) (**DI**) lists drive line names and directions.
+- [Hardware Reference Manual, Appendix H](../Reference/Hardware%20Reference%20Manual/16%20-%20Appendix%20H%20-%20Keyboard.md) (**H**) describes the keyboard serial and reset lines.

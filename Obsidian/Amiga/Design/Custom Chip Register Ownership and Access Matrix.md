@@ -14,11 +14,11 @@ related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md
 
 To find a 68000 address in the original custom-chip register block, add the
 three-digit offset in the address map to `$DFF000`. The map shows the register
-names, access directions, chips and brief functions documented in the manual.
-[Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md)
+names, access directions, chips and functions documented in
+[Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md).
 
-The manual also defines the register fields and describes access cautions and
-exceptions. [Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
+[Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
+defines the register fields and describes access cautions and exceptions.
 
 The accompanying text explains how the current emulator delivers each access to
 its owner and identifies functional effects outside the model.
@@ -59,30 +59,28 @@ its owner and identifies functional effects outside the model.
 ## Modeled interfaces and timing
 
 The map covers the supported PAL 8371 and NTSC 8370 Agnus, with OCS 8362 Denise
-and 8364 Paula. ECS/AGA registers are outside its scope. The current MemoryBus
-map selects bank `$DF` and uses the low nine address bits to mirror register
+and 8364 Paula. ECS/AGA registers are outside its scope. The [current MemoryBus map](MemoryBus.md#a-cpu-access-through-the-router)
+selects bank `$DF` and uses the low nine address bits to mirror register
 offsets across the bank. A0 selects the byte lane within the register for a
 byte read. A word access uses one aligned offset. On a byte write to either
 lane, the router copies the byte into both halves of the word.
-[MemoryBus map](MemoryBus.md#a-cpu-access-through-the-router)
 
 The router acknowledges writes to reserved or unlisted offsets without queuing
 an event. Dummy early reads, reads without a modeled response and `NO-OP(NULL)`
 return the fixed `$FFFF` placeholder. These emulator responses leave the safety
-of the corresponding hardware access unverified. MemoryBus also describes Gary
-bank selection, CIA aliases, dual selection and lane behavior.
-[MemoryBus](MemoryBus.md#cia-and-boot-overlay)
+of the corresponding hardware access unverified. The [MemoryBus specification](MemoryBus.md#cia-and-boot-overlay)
+also describes Gary bank selection, CIA aliases, dual selection and lane behavior.
 
 The production router dispatches accesses through
 [`custom_registers.rs`](../../../crates/memory_bus/src/custom_registers.rs).
-The MemoryBus specification defines each recipient's delay, Pipeline mode,
+The [MemoryBus specification](MemoryBus.md#custom-registers-and-specialized-chips)
+defines each recipient's delay, Pipeline mode,
 how a write reaches multiple recipients as one operation, and when the machine
 issues an access. These rules are the user-approved emulator model policy of
 2026-11-11. Hardware propagation measurements fall outside the policy's scope.
 An address strobe acts as soon as the router accepts its selection, without a
 queue entry. An engine may consume a committed data write later. Agnus handles
 register delivery for its Copper and Blitter engines.
-[MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips)
 
 The production router dispatches both CPU writes and legal Copper MOVE writes.
 Before the Copper emits its retained request, it checks the destination under
@@ -93,8 +91,8 @@ Direct CPU writes are exempt from these Copper restrictions.
 Arbitration retains requests while they wait. If a receiver queue would
 overflow, the owner stops before delivering any part of the write. Reset
 cancels unaccepted Copper output and queued events. Changes to DMA enables
-control whether the engine can run. Writes the router has already accepted
-still reach their recipients. [Copper](Copper.md)
+control whether the [Copper](Copper.md) can run. Writes the router has already
+accepted still reach their recipients.
 
 The CPU performs live reads in CCK1 and writes in CCK2. The chips that own the
 registers take their steps before the CPU issues an access. The Copper issues
@@ -125,7 +123,7 @@ details.
 | `CLXCON/CLXDAT` | Denise collision selection and accumulated pair results. CLXCON selects plane values/enables and sprite grouping; a live CLXDAT read returns then clears accumulated collisions. Debug reads retain them. | [`clxcon`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#clxcon), [`clxdat`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#clxdat) |
 | `JOY0DAT/JOY1DAT`, `JOYTEST` | Denise game-port counter read interface; each read contains an X and Y byte. JOYTEST should write bits 7–2 of both bytes of both ports, preserving the low two bits. | [`joy0dat / joy1dat`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#joy0dat-joy1dat), [`joytest`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#joytest) |
 | `STREQU/STRVBL/STRHOR/STRLONG` | Address strobes for equalization/vertical blank, vertical blank, horizontal sync and long-line identification. HRM lists Denise for all four and Paula for STRHOR. The approved [Paula model](Paula.md#rga-synchronization-and-vertb) receives all four, with STRLONG leaving its state unchanged. They carry actions, not stored bits. | [`strequ / strhor / strlong / strvbl`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl) |
-| `DSKPT`, `DSKLEN`, `DSKDAT/DSKDATR`, `DSKSYNC/DSKBYTR` | Agnus owns the disk pointer pair. Paula owns length/direction/arming, disk data, sync comparison, byte availability and DMA/write/sync status; live DSKBYTR acknowledges byte availability. DSKDATR is an early-read dummy. [Floppy](Floppy.md) owns the drive-side stream; media transfers are outside the current closure. | [`dskpth / dskptl`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dskpth-dskptl), [`dsklen`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dsklen), [`dskdat / dskdatr`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dskdat-dskdatr), [`dsksync`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dsksync), [`dskbytr`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dskbytr) |
+| `DSKPT`, `DSKLEN`, `DSKDAT/DSKDATR`, `DSKSYNC/DSKBYTR` | Agnus owns the disk pointer pair. Paula owns length/direction/arming, disk data, sync comparison, byte availability and DMA/write/sync status; live DSKBYTR acknowledges byte availability. DSKDATR is an early-read dummy. This row covers register access. For the drive-side data stream and media transfers, see [Floppy](Floppy.md). | [`dskpth / dskptl`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dskpth-dskptl), [`dsklen`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dsklen), [`dskdat / dskdatr`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dskdat-dskdatr), [`dsksync`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dsksync), [`dskbytr`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#dskbytr) |
 | `AUD0LC` through `AUD3LC`, `AUD0LEN/PER/VOL/DAT` through `AUD3LEN/PER/VOL/DAT` | Agnus owns four location pairs. Paula's [Audio](Audio.md) children own length reload, period, six-bit volume plus full-volume selection and two signed sample bytes per data word. Transport does not certify playback or the relation between programmed reload and active counters. | [`audxlch / audxlcl`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#audxlch-audxlcl), [`audxlen`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#audxlen), [`audxper`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#audxper), [`audxvol`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#audxvol), [`audxdat`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#audxdat) |
 | `ADKCON/ADKCONR` | Paula owns audio modulation and disk/UART control; bit 15 selects set/clear on writes. The separate readable address returns active controls. | [`adkcon / adkconr`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#adkcon-adkconr) |
 | `INTENA/INTENAR`, `INTREQ/INTREQR` | Paula's [Interrupts](Interrupts.md) child owns source enables, master enable and pending requests. Bit 15 selects set/clear on writes. Read addresses expose active enable/request bits; they do not acknowledge by reading. Delivered INT2/INT3/INT6 levels are sampled after due register writes without a queue entry. | [`intena / intenar`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#intena-intenar), [`intreq / intreqr`](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#intreq-intreqr) |
@@ -134,10 +132,10 @@ details.
 
 ### Read interfaces and current limits
 
-For registers with a reader, `read_custom_word` calls the lowercase
-register-named reader on the chip in the read column. Two entries use
-different calls. `DSKBYTR` uses `Paula::read_dskbytr` and `COPJMP1/2` use
-`Agnus::strobe_copjmp1/2`. `DMACONR` reads Agnus alone.
+For registers with a reader, `read_custom_word` selects the chip in the read
+column and calls the method named after the register in lowercase. The disk
+status and Copper jump entries use different method names. `DSKBYTR` uses
+`Paula::read_dskbytr` and `COPJMP1/2` use `Agnus::strobe_copjmp1/2`. `DMACONR` reads Agnus alone.
 `BLTDDAT/DSKDATR` return the placeholder.
 
 Debug dispatch uses the corresponding `_debug` reader. For `DSKBYTR`, it
@@ -148,9 +146,9 @@ write queue entry. Other addresses use the fallback. Silicon disturbances
 from opposite-direction accesses are outside the emulator model.
 
 The owning chip specifications describe the reconstructed register effects.
-The native disk verification checks the observable effects exercised by
-selected programs. A full account of register accesses and observable effects
-requires broader coverage. [Native disk verification](../../../ROADMAP.md#native-disk-verification)
+[Native disk verification](../../../ROADMAP.md#native-disk-verification) checks
+the observable effects exercised by selected programs. A full account of
+register accesses and their observable effects requires broader coverage.
 
 ## Address map
 
@@ -425,10 +423,10 @@ The tests below use production interfaces to exercise register delivery.
 | [`test_custom_dispatch.rs`](../../../crates/machine_loop/tests/test_custom_dispatch.rs) | Production-machine CPU/Copper issue boundaries, fatal shared overflow atomicity, queue order and snapshot continuation, strobe delivery, interrupt-input versus CPU ordering, DMA competition and pending-state serialization. |
 | [`test_cia_propagation.rs`](../../../crates/machine_loop/tests/test_cia_propagation.rs) and [`test_register_propagation.rs`](../../../crates/machine_loop/tests/test_register_propagation.rs) | CPU CIA retries/read acknowledgment, pending capture/output restore, reset cancellation, and committed CIA-A PRA/DDRA polarity and overlay mapping using synthetic ROM bytes. No firmware boot is required. |
 
-Task `REGISTER-ACCESS-CLOSE-20261111` records the completed documentation and
-register-delivery work. The emulator uses the configured numerical delays.
-The tests establish delivery to the owner. The effects in the engine and on
-silicon require separate evidence. [DIARY.md](../../../DIARY.md)
+The [diary](../../../DIARY.md) records the completed documentation and
+register-delivery work for `REGISTER-ACCESS-CLOSE-20261111`. The emulator uses
+the configured numerical delays. The tests establish delivery to the owner.
+Effects in the engine and on silicon require separate evidence.
 
 ## Reference Documentation & Upstream Ground Truth
 

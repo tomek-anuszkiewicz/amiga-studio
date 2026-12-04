@@ -17,42 +17,37 @@ tracked_paths:
 
 # M68000 Instruction Benchmarking
 
-The CPU performance tests time complete programs on the host. The runner
-executes each program with the cycle-stepped CPU and mapped memory. The
-reported nanoseconds per target give the cost of the whole workload, including
-guest helper instructions and the host stepping loop. Isolated opcode latency
-falls outside the scope of this measurement.
-[CPU performance test catalog](../../../../benchmarks/m68k/README.md)
+The [CPU performance tests](../../../../benchmarks/m68k/README.md) time complete
+programs on the host. The runner executes each program with the cycle-stepped
+CPU and mapped memory. The reported nanoseconds per target give the cost of the
+whole workload, including guest helper instructions and the host stepping loop.
+Isolated opcode latency falls outside the scope of this measurement.
 
-SingleStep verification checks CPU state, clocks, and timed bus callbacks
+[SingleStep verification](../Verification/CPU%20SingleStepTests.md) checks CPU state, clocks, and timed bus callbacks
 against reference vectors. Both activities stop at the CPU workload boundary.
 Complete Amiga throughput is outside their scope.
-[SingleStep verification](../Verification/CPU%20SingleStepTests.md)
 
 ## Workload and measurement
 
-Each case has `program.s` and `case.json`. All cases use the shared settings
-in `config.json`. The runner checks the pinned assembler, substitutes the
-configured target count, and assembles the complete image. It initializes the
-CPU and memory and runs the program to the declared end marker, checking
+Each case has `program.s` and `case.json`. All cases use the shared settings in
+`config.json`. The [runner](../../../../crates/test_runner/benches/bench_instructions/runner.rs) checks the pinned assembler, substitutes
+the configured target count, and assembles the complete image. It initializes
+the CPU and memory and runs the program to the declared end marker, checking
 execution bounds and instruction count. The first timed execution establishes
 the observed total instructions and CPU clocks. Every later execution in the
-same attempt must match both totals. The runner resets CPU and memory outside
-the timed interval for each complete program.
-[Runner](../../../../crates/test_runner/benches/bench_instructions/runner.rs)
+same attempt must match both totals. For each program execution, the runner
+resets CPU and memory outside the timed interval.
 
-The command selects all cases by default. A filter selects every match for
-one exact case ID, mnemonic, or declared four-digit primary opcode. The filter
-uses the opcode solely as a catalog identifier. The contents of the assembled
-image are outside the scope of that identifier. The image contains the whole
-program, including its helper instructions. The default is three
-series per case, each accumulating at least 400 ms of timed whole-program
+The [command](../../../../tools/verify/cpu_performance_tests.py) selects all cases by default. A filter selects
+every match for one exact case ID, mnemonic, or declared four-digit primary
+opcode. The opcode serves only as a catalog identifier. The assembled image
+contains the whole program, including its helper instructions. The default is
+three series per case, each accumulating at least 400 ms of timed whole-program
 execution. The report retains every series and uses the minimum nanoseconds
 per target as the result. For focused development, the caller can supply
 positive duration and series overrides. Timing begins with the first
 whole-program execution and includes no pilot, NOP control, warm-up, or
 separate guest inspection pass. A failed timed execution fails the case.
-[Command layer](../../../../tools/verify/cpu_performance_tests.py)
 
 While each series runs, the host monitor measures busy time from outside the
 benchmark process. It samples the CPU core to which the runner is pinned or
@@ -103,15 +98,13 @@ skipped cases. The 5% timing and 10% series-spread limits flag results for
 review. Correctness gates are independent of these thresholds. Whole-program
 timing includes helpers, and the reported raw changes carry no NOP adjustment.
 
-The approved baseline records the latest snapshot the user approved. It
-covers 2,257 cases, three series of at least 400 ms, and the minimum
-whole-program nanoseconds per target. The JSON identifies the base full
-run and the source run of each refreshed case. Manifests remain only on the
-measuring host under the ignored `benchmarks/results/`. Earlier baselines
-remain in Git history. The former decoder-derived baseline used an
-incompatible catalog and NOP control policy.
-[JSON](../../../../benchmarks/m68k_benchmark_baseline.json) and
-[CSV](../../../../benchmarks/m68k_benchmark_baseline.csv)
+The [approved baseline JSON](../../../../benchmarks/m68k_benchmark_baseline.json) and [CSV](../../../../benchmarks/m68k_benchmark_baseline.csv) record the latest snapshot the
+user approved. It covers 2,257 cases, three series of at least 400 ms, and the
+minimum whole-program nanoseconds per target. The JSON identifies the base
+full run and the source run of each refreshed case. Manifests remain only on
+the measuring host under the ignored `benchmarks/results/`. Earlier baselines
+remain in Git history. The former decoder-derived baseline used an incompatible
+catalog and NOP control policy.
 
 A successful complete run with default settings writes trackable
 `m68k_benchmark_current.json` and `.csv`, four machine-readable anomaly
@@ -129,12 +122,11 @@ the next baseline, including documented filtered-run refreshes. Follow the
 [reference-artifact approval procedure](../../../../.agents/references/spec-compliance.md)
 to promote the baseline and retain the provenance of each case.
 
-The separate coverage audit can use the decoder inventory. Timing runs use
-the assembly case catalog.
-[Decoder inventory](../../../../crates/test_runner/benches/bench_instructions/inventory.rs)
+The separate coverage audit can use the [decoder inventory](../../../../crates/test_runner/benches/bench_instructions/inventory.rs).
+Timing runs use the assembly case catalog.
 
 ## References
 
-- Case format and whole-program execution. [Assembly case catalog](../../../../benchmarks/m68k/README.md)
-- Measurement and analysis entry points. [Verification commands](../../../../tools/verify/README.md)
-- Hardware timing context, separate from host wall time. [Motorola 68000 timing tables](../../Reference/68000%20User%27s%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md)
+- The [assembly case catalog](../../../../benchmarks/m68k/README.md) describes the case format and whole-program execution.
+- The [verification commands](../../../../tools/verify/README.md) explain how to run measurements and analyze results.
+- The [Motorola 68000 timing tables](../../Reference/68000%20User%27s%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md) describe hardware timing, separate from host wall time.

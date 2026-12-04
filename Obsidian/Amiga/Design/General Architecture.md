@@ -37,14 +37,13 @@ graph TD
     BUS <--> CPU
 ```
 
-- **Top-Level Machine (A500)** controls stepping for a single CCK, multiple cycles or a full video frame. It also controls reset lines and resolves interrupt priorities (IPL 1–6).
-- **Decoupled Modules** exchange signals and bus requests through the main machine loop and MemoryBus. Subsystems hold no references or callbacks to one another.
-- **Register Timing & Signal Propagation** keeps motherboard signal delivery
-  and downstream engine work in separate phases. [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips)
-  defines delays derived from reference models and the fallback for data writes
-  whose timing remains unresolved. It handles accepted reads and address strobes
-  immediately. [CIA](CIA.md#runtime-register-capture-and-bus-synchronization)
-  keeps its E-clock boundary. Some physical propagation delays remain
+- The **top-level machine** (A500) can step one CCK, multiple cycles or a full video frame. It also controls reset lines and resolves interrupt priorities (IPL 1–6).
+- The **machine loop and MemoryBus** carry signals and bus requests between subsystems. Subsystems hold no references or callbacks to one another.
+- **Register timing and signal delivery** use separate phases for motherboard
+  signals and downstream engine work. [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips) defines delays derived from
+  reference models and the fallback for data writes whose timing remains
+  unresolved. It handles accepted reads and address strobes immediately.
+  [CIA](CIA.md#runtime-register-capture-and-bus-synchronization) keeps its E-clock boundary. Some physical propagation delays remain
   unestablished under these model policies.
 
 ### 1.1 Physical Bus Topology & Inter-Chip Isolation Invariant
@@ -97,25 +96,20 @@ flowchart TD
     DATA_BUS -->|Latched by Strobe| PAULA
 ```
 
-1. **Strict Prohibition of Direct Cross-Chip Signal Smuggling:**
+1. **Keep the chips isolated**
    - Custom chips (`Agnus`, `Denise`, `Paula`, `CIAs`, `CPU`) **must never** hold direct pointers to one another or call one another's mutating methods directly.
    - The machine loop and `MemoryBus` coordinate all inter-chip interactions, including DMA requests, interrupt lines, blanking and strobes. These interactions represent physical copper traces on the motherboard.
-2. **Agnus as the Exclusive DMA Address Master:**
+2. **Generate DMA addresses in Agnus**
    - Agnus is the **sole bus master and address generator** for all autonomous Chip RAM DMA channels (Bitplanes, Sprites, Audio, Floppy Disk, Copper, and Blitter).
-   - The supported 8370 and 8371 models address the lower 512 KB for DMA. The
-     [Agnus specification](Agnus.md) defines the 18-bit OCS word addresses,
-     their shared mask and the rules for the two register halves.
+   - The supported 8370 and 8371 models address the lower 512 KB for DMA. The [Agnus specification](Agnus.md) defines the 18-bit OCS word addresses, their shared mask and the rules for the two register halves.
    - Agnus places the memory address on the Chip RAM address bus. At the same time, it asserts the target custom register offset on the internal Register Address (`RGA`) bus.
-3. **Specialized Custom Chips as Passive Bus Latchers (Zero Direct Memory Reads):**
-   - Denise and Paula own their receiving latches. Their implementations
-     must not hold direct Chip RAM views or `PhysicalMemory` references. For
-     [disk DMA](DMA.md), Agnus supplies the address in both directions. Paula
-     supplies or receives the holding-register word.
+3. **Receive DMA data in the owning chip's latch**
+   - Denise and Paula own their receiving latches. Their implementations must not hold direct Chip RAM views or `PhysicalMemory` references. For [disk DMA](DMA.md), Agnus supplies the address in both directions. Paula supplies or receives the holding-register word.
    - Specialized chips **never initiate autonomous memory reads**. In an assigned DMA slot, the memory system reads a 16-bit word from Chip RAM and places it on the shared data bus. When the receiving chip sees a matching `RGA` strobe, it latches the word into its internal holding register (`BPLxDAT`, `SPRxDAT`, `AUDxDAT`, `DSKDAT`).
-4. **`MachineLoop` as Motherboard PCB Simulator:**
+4. **Route motherboard signals through `MachineLoop`**
    - After producers finish their work, the top-level `A500Machine` resolves the wired signals. Each recipient owns its incoming inputs and samples them at the explicit [Machine Loop phases](Machine%20Loop.md#connections-advanced-within-the-step).
    - CIA IRQ, Agnus INT3, TOD, connector controls and status, and RGA synchronization all cross that boundary. The receiver detects edges or samples input levels. The motherboard delivers the physical pin signal without substituting a register write.
-   - Granted RGA/data words travel through the existing MemoryBus and register queues. The output is held until acceptance. Disk and audio requests travel through DMAL, and the target chip accepts the register data. Chips may neither notify peers directly nor mutate them directly.
+   - Granted RGA/data words travel through the existing MemoryBus and register queues. The sender holds the output until acceptance. Disk and audio requests travel through DMAL, and the target chip accepts the register data. Chips may neither notify peers directly nor mutate them directly.
 
 ---
 
@@ -133,11 +127,11 @@ aliases and optional dependencies. Verification requires an explicit rule
 for a new crate or dependency. Re-exports count as dependencies. If you remove
 an unused dependency, you may also remove its declaration.
 
-The [save format](Application/SaveState.md) uses the
-[Machine Loop](Machine%20Loop.md) at a higher level. The save format handles JSON and PNG previews. Frontends handle file
-access, and the core provides pure snapshots and transports signals. Subsystems have no dependency on the save
-format. Agnus owns the beam counters. Receivers synchronize through RGA
-events without receiving a projection of those counters.
+The [save-state layer](Application/SaveState.md) uses the [machine loop](Machine%20Loop.md).
+It handles JSON and PNG previews, frontends handle file access, and the core
+provides pure snapshots and transports signals. Subsystems have no dependency
+on the save format. Agnus owns the beam counters. Receivers synchronize
+through RGA events without receiving a projection of those counters.
 
 ```mermaid
 graph TD
@@ -294,15 +288,15 @@ the design. Its `tracked_paths` point to files and tests in the owning crate.
 
 ## 3. External Interfaces & Data Flow
 
-- **ROM and disk insertion** supplies Kickstart ROM images as raw bytes. The
-  disk-image adapter converts raw image bytes to prepared magnetic tracks
-  before supplying the medium to the emulated drive. The drive reports
-  magnetic write observations. The adapter converts those observations to
-  image bytes and the host writes the bound file.
-- **Decoupled Host I/O**
+- The frontend supplies Kickstart ROM images as raw bytes. The disk-image
+  adapter converts raw disk image bytes to prepared magnetic tracks before
+  the emulated drive receives the medium. When the drive reports a magnetic write,
+  the adapter converts the observation to image bytes and the host writes the
+  bound file.
+- **Host I/O** uses separate paths for video, audio and state.
   - The video renderer writes to a dedicated frame buffer.
   - Audio output goes to separate sample ring buffers.
-  - Save states serialize machine state to JSON and restore it from JSON. They exclude the live [RTC](RTC.md) and its separately persisted battery offset. See [SaveState.md](Application/SaveState.md).
+  - [Save states](Application/SaveState.md) serialize machine state to JSON and restore it from JSON. They exclude the live [RTC](RTC.md) and its separately persisted battery offset.
 
 ---
 
@@ -334,7 +328,7 @@ conclusions about a hardware path described here.
 - [Keyboard.md](Keyboard.md): Independent keyboard controller, CIA-A serial reading, A500 reset, and the power LED's audio-filter connection.
 - [Floppy.md](Floppy.md): Drive behavior integrated with disk-related registers and signals from CIA-A, CIA-B, Paula, and Agnus.
 - [RTC.md](RTC.md): OKI MSM6242B real-time clock, battery-backed registers, BCD calendar, and 24/12h timing.
-- [Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md): Centralized master catalog of hardware idiosyncrasies, silicon timing traps, and anti-tamper invariants across CPU, chipset, and memory bus.
-- [Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md): Closed silicon signal space, inter-chip bus propagation latencies, conflict resolution, and action dispatch matrix.
+- [Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md) collects hardware quirks, timing cases, and invariants for the CPU, chipset, and memory bus.
+- [Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md) documents which signals connect the chips, how they propagate, and how the emulator resolves conflicts and dispatches actions.
 - [Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md): Column definitions and table format for documenting custom register ownership, access, propagation, and timing.
 - [Testing Strategy and Quality Assurance.md](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md): 3-Tier Testing Architecture, external tests/ architecture, and verification tooling.

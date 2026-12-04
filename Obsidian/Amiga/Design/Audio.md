@@ -19,21 +19,20 @@ tracked_paths:
 ---
 # Paula Audio Module
 
-Paula's audio module implements its four audio channels. It takes incoming
-sample data, times and scales the stereo output, and buffers the resulting
-samples for playback. [`audio.rs`](../../../crates/paula/src/audio.rs)
-
+Paula's audio module ([`audio.rs`](../../../crates/paula/src/audio.rs)) runs all four audio channels. It
+receives sample data, times and scales the stereo output, and buffers the
+resulting samples for playback.
 
 ## Playback and DMA cycle
 
 Each of Paula's four channels plays signed eight-bit samples from Chip RAM.
 At the start of a block, it takes the block's starting location and length.
-The channel requests a 16-bit word when it needs more sample data. Agnus
-grants an audio DMA opportunity, generates the memory address, and delivers
-the word over the shared bus. Paula holds the word and plays its high and low
-sample bytes in succession. A period counter sets the time between samples,
-and volume control scales each output value. Two channels feed the left output
-and two feed the right. [Agnus](Agnus.md)
+The channel requests a 16-bit word when it needs more sample data. [Agnus](Agnus.md)
+grants an audio DMA slot, generates the memory address, and delivers the word
+over the shared bus. Paula holds the word and plays its high and low sample
+bytes in succession. A period counter sets the time between samples, and
+volume control scales each output value. Two channels feed the left output
+and two feed the right.
 
 At the start of a block, the hardware copies its location and length into
 active playback state and signals the CPU. Software can then supply the next
@@ -42,22 +41,22 @@ ends, the channel restarts with the configured location and length. It repeats
 the same block if both values stay the same. If the configured values change,
 the channel continues with the next block without a gap. A channel can also
 use its data to modulate the following channel's volume or period in place of
-generating its own sound. The machine loop carries the restart and interrupt
-signals between Paula, Agnus, and the CPU. DMA supplies the shared-bus transfer path.
-[machine loop](Machine%20Loop.md), [DMA](DMA.md)
+generating its own sound. The [machine loop](Machine%20Loop.md) carries the restart and interrupt
+signals between Paula, Agnus, and the CPU. [DMA](DMA.md) supplies the shared-bus
+transfer path.
 
-Location-register writes enter Agnus's propagation queue. The audio engine has
-no custom-bus pointer setter, and its serializable playback state stays separate
-from the hardware address generator. [Agnus's propagation queue](Agnus.md#register-propagation)
+Location-register writes enter [Agnus's propagation queue](Agnus.md#register-propagation). The audio engine
+has no custom-bus pointer setter, and its serializable playback state stays
+separate from the hardware address generator.
 
-Paula queues writes to the audio length, period, volume and data before they
-update the audio engine. [Paula](Paula.md#register-propagation)
+[Paula's propagation queue](Paula.md#register-propagation) holds writes to the audio length, period,
+volume and data until they update the audio engine.
 
 ## Reconstructed channel contract
 
-The original Hardware Reference Manual's audio-state explanation supplements
-the local conversion, which shows a missing-diagram notice for Figure 5-8.
-[HRM audio-state explanation](https://www.amigascene.nl/AmigaDevDocs/Hardware_Manual/Hardware_Manual_guide/node00F2.html)
+The [original Hardware Reference Manual's audio-state explanation](https://www.amigascene.nl/AmigaDevDocs/Hardware_Manual/Hardware_Manual_guide/node00F2.html)
+supplements the local conversion, which shows a missing-diagram notice for
+Figure 5-8.
 
 The channel has idle, first-word, second-word, high-byte and low-byte states.
 At DMA startup, the channel discards the first supplied word and starts output
@@ -90,14 +89,14 @@ time and amplitude. It keeps the full precision of each channel product until
 PCM conversion. Two full-volume channels use the signed 16-bit range. Overshoot
 clips to that range after filtering and mixing.
 
-The BLEP generator supplies static A500 correction tables for PAL and NTSC,
+The [BLEP generator](../../../tools/blep_generator/README.md) supplies static A500 correction tables for PAL and NTSC,
 with the LED filter enabled or disabled. Each table spans 2,048 CCKs at its
-corresponding clock rate. A PCM sample is the current stereo level minus
-the sum of recent steps multiplied by their table corrections. Integer phase
-accumulation determines when to emit a sample without long-term drift. Linear
-interpolation evaluates fractional table positions. The renderer keeps enough
-history for a change every CCK, merges changes at the same boundary and
-discards steps only after their correction ends. [BLEP generator](../../../tools/blep_generator/README.md)
+corresponding clock rate. A PCM sample is the current stereo level minus the
+sum of recent steps, each multiplied by its table correction. The renderer uses
+integer phase accumulation to time sample output without long-term drift and
+linear interpolation to evaluate fractional positions in the table. It keeps
+enough history for a change every CCK, merges changes at the same boundary
+and discards steps only after their correction ends.
 
 The machine uses the effective active-low CIA-A PA1 output to select the
 filter. When the renderer emits its next output sample, it uses the selected
@@ -124,10 +123,9 @@ deferred.
 
 ## Reference documentation and source
 
-- [`audio.rs`](../../../crates/paula/src/audio.rs) is the living implementation of the audio engine.
-- [`audio_output.rs`](../../../crates/paula/src/audio_output.rs) owns timed BLEP synthesis and the rolling PCM ring.
-- [BLEP generator](../../../tools/blep_generator/README.md): Produces the runtime tables; numerical regression against these tables is not original-hardware validation.
-- [Amiga Hardware Reference Manual, Chapter 5](../Reference/Hardware%20Reference%20Manual/05%20-%20Chapter%205%20-%20Audio%20Hardware.md): Explains audio block playback, sample timing, DMA requests, and channel modulation.
-- [Paula.md](Paula.md) describes Paula's role in the machine.
-
-- [Original HRM audio-state explanation](https://www.amigascene.nl/AmigaDevDocs/Hardware_Manual/Hardware_Manual_guide/node00F2.html): Startup, manual playback and attachment transitions omitted from the local prose.
+- [`audio.rs`](../../../crates/paula/src/audio.rs) implements the audio engine.
+- [`audio_output.rs`](../../../crates/paula/src/audio_output.rs) implements timed BLEP synthesis and the rolling PCM ring.
+- The [BLEP generator](../../../tools/blep_generator/README.md) produces the runtime tables. Numerical regression against these tables does not validate the results against original hardware.
+- [Amiga Hardware Reference Manual, Chapter 5](../Reference/Hardware%20Reference%20Manual/05%20-%20Chapter%205%20-%20Audio%20Hardware.md) explains audio block playback, sample timing, DMA requests, and channel modulation.
+- [The Paula specification](Paula.md) describes Paula's role in the machine.
+- The [original HRM audio-state explanation](https://www.amigascene.nl/AmigaDevDocs/Hardware_Manual/Hardware_Manual_guide/node00F2.html) covers startup, manual playback and attachment transitions omitted from the local prose.

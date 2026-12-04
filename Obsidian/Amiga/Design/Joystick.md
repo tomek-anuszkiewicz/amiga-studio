@@ -20,11 +20,13 @@ the [`game_ports::joystick` module](../../../crates/game_ports/src/joystick.rs)
 models the device, and the [`game_ports` crate](../../../crates/game_ports/src/game_ports.rs)
 connects it to a port.
 
-A digital joystick reports which directional switches are closed over four
-active-low contacts. A separate line carries the fire button state. The
-Amiga can read several directional contacts at once, including diagonals. Denise supplies the JOY register view. Bits 9/1 expose LEFT/RIGHT. Taking the XOR of the two low bits of each
-axis gives FORWARD/BACK, including when a diagonal is held. The device itself supplies only the switch signals.
-[Game Ports](Game%20Ports.md) explains how they reach the chips.
+Four active-low contacts report which directional switches the player has
+closed. A separate line carries the fire button state. The Amiga can read
+multiple contacts at once, so it can detect diagonals. Denise exposes
+LEFT/RIGHT in JOY bits 9/1. Taking the XOR of the two low bits of each axis
+gives FORWARD/BACK, including when the player holds a diagonal. The joystick
+supplies the switch signals that the [game ports](Game%20Ports.md) route to
+the chips.
 
 
 ## References

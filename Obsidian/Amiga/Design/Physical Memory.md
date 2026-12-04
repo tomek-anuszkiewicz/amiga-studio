@@ -13,24 +13,22 @@ tracked_paths:
 ---
 # Physical Memory
 
-The physical-memory component owns the Amiga 500's RAM and Kickstart ROM
-buffers, the 24-bit bank table, the low-memory boot overlay, and the current
+The [physical-memory component, `PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs),
+owns the Amiga 500's RAM and Kickstart ROM buffers, the 24-bit bank table, the low-memory boot overlay, and the current
 CPU memory-contention flag. It provides byte and big-endian word storage
-operations. [`PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs)
+operations.
 
-The machine loop owns the storage component and coordinates its use by the
-CPU and Agnus. The motherboard router handles live CIA, RTC, and
-custom-register access. Physical memory holds no direct device references.
-[Motherboard router](MemoryBus.md) and [machine loop](Machine%20Loop.md)
+The [machine loop](Machine%20Loop.md) owns the storage component and coordinates
+its use by the CPU and Agnus. The [motherboard router](MemoryBus.md) handles
+live CIA, RTC, and custom-register access. Physical memory holds no direct
+device references.
 
 ## Installed storage and address decoding
 
-Each configuration preset defines a 256-entry table of 64 KB banks covering
-the 16 MB CPU address space. Each bank handler supplies byte and word reads
-and writes, with separate operations for the debugger.
-[`presets.rs`](../../../crates/physical_memory/src/presets.rs),
-[configuration preset](Configuration.md), and
-[`BankHandler`](../../../crates/physical_memory/src/map.rs)
+For each [configuration preset](Configuration.md), the [memory preset code in `presets.rs`](../../../crates/physical_memory/src/presets.rs)
+defines a 256-entry table of 64 KB banks covering the 16 MB CPU address space.
+Each [`BankHandler`](../../../crates/physical_memory/src/map.rs) supplies byte
+and word reads and writes, with separate operations for the debugger.
 
 Bank selection uses `(addr >> 16) & $FF`. For a CPU access, `MemoryBus`
 first masks the address to 24 bits and routes device banks. For storage and
@@ -54,7 +52,8 @@ device untouched.
 | `$E00000-$F7FFFF` | Open bus; expansion and diagnostic ROM regions are not installed by these presets. |
 | `$F80000-$FFFFFF` | Kickstart ROM. The fixed 256 KiB image repeats across this 512 KiB window. CPU writes do not modify ROM. |
 
-The table describes the handlers installed by the emulator. The manual
+The table describes the handlers installed by the emulator. The
+[Hardware Reference Manual's system map](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md)
 describes hardware address-space reservations. The layout of allocations
 made by AmigaOS is outside the manual map's scope. The manual identifies an
 8 MB primary Auto-config area (`$200000-$9FFFFF`) and places a 256 KB system
@@ -62,7 +61,6 @@ ROM at `$FC0000-$FFFFFF`.
 The current expanded preset populates only the first 4 MB of that expansion
 area. The emulator also decodes Kickstart from `$F80000` as a mirror of
 the same 256 KiB image.
-[Hardware Reference Manual's system map](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md)
 
 ## Boot overlay and reset
 
@@ -72,12 +70,11 @@ reset vectors at `$000000` and `$000004` from ROM.
 
 Until a queued CIA-A `PRA` or `DDRA` write commits, the previous overlay
 mapping stays in effect. On commitment, CIA-A reports a generic port change
-and the machine loop passes it through the motherboard router. The router
-applies the PA0 level in that same phase, with no extra propagation stage.
-The pull-up keeps PA0 high when it is an input. A high OVL level selects
-Kickstart ROM, and a low level selects Chip RAM.
-[Machine loop](Machine%20Loop.md) and
-[`MemoryBus`](MemoryBus.md#cia-and-boot-overlay)
+and the [machine loop](Machine%20Loop.md) passes it through the motherboard
+router. [`MemoryBus`](MemoryBus.md#cia-and-boot-overlay) applies the PA0 level in
+that same phase, with no extra propagation stage. The pull-up keeps PA0 high
+when it is an input. A high OVL level selects Kickstart ROM, and a low level
+selects Chip RAM.
 
 Switching handlers leaves the contents of Chip RAM intact. Agnus bypasses
 the CPU overlay for direct DMA reads and writes by using the counted
@@ -108,8 +105,8 @@ Physical memory compares that value with the CCK of the last actual access
 and requires at least one CCK between transfers. The check stores only the
 last access time. It needs no per-cycle clearing or history of producers
 or addresses. If it rejects a transfer, the diagnostic reports the previous
-and current CCKs. The CPU also checks its bus-cycle spacing independently.
-[CPU cycle-spacing guard](CPU%20Micro-Step%20State%20Machine.md#bus-admission-guard)
+and current CCKs. The CPU also [checks its bus-cycle spacing](CPU%20Micro-Step%20State%20Machine.md#bus-admission-guard)
+independently.
 
 A subsystem-only step also advances the master CCK. Cloning and serialization
 preserve the access timestamp, so restoration still enforces the budget for
@@ -131,9 +128,9 @@ machine-coordinated DMA bypasses this CPU wait state through direct Chip RAM
 word operations. [Machine loop](Machine%20Loop.md) and [DMA](DMA.md)
 
 RAM word handlers store the high byte at the lower address and the low byte
-at the next address. Unmapped byte reads return the fixed `OPEN_BUS_BYTE`
-placeholder (`$FF`). Unmapped word reads return `OPEN_BUS_WORD` (`$FFFF`).
-[Open-bus hardware limits](Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access)
+at the next address. For [unmapped reads](Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access),
+the emulator returns the fixed `OPEN_BUS_BYTE` placeholder (`$FF`) for a byte
+or `OPEN_BUS_WORD` (`$FFFF`) for a word.
 
 Unmapped writes complete without storing data. ROM writes through the normal
 CPU path also complete and leave the image intact.
@@ -149,9 +146,8 @@ the low-memory overlay. The private buffer remains fixed in length,
 and deserialization rejects snapshots containing a different ROM size.
 
 A direct debug access to `$A0-$BF`, `$DC`, or `$DE-$DF` uses the physical
-bank's placeholder behavior. Use the motherboard router's debug interface
-when inspection needs to decode live peripheral registers.
-[Router's debug interface](MemoryBus.md)
+bank's placeholder behavior. Use the [motherboard router's debug interface](MemoryBus.md)
+to inspect live peripheral registers.
 
 ## Reference Documentation & Upstream Ground Truth
 

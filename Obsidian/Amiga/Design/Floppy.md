@@ -42,22 +42,23 @@ the encoding, locates the AmigaDOS sectors and checks their contents. It may
 use the Blitter to help process the encoded data.
 
 For each eligible disk DMA transfer, Paula supplies a ready word and
-[Agnus](Agnus.md) grants a bus opportunity and generates the Chip RAM address.
-After the write, Agnus advances the transfer position. Paula signals
-completion when the input count has expired and the read FIFO is empty.
+[Agnus](Agnus.md) grants a bus opportunity and generates the Chip RAM address. After
+the write, Agnus advances the transfer position. The [Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
+signals completion when the input count has expired and the read FIFO is empty.
 The final input word can be lost, leaving the last destination untouched.
-[Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
+
 A matching sync pattern can signal the CPU separately. If synchronization
 is enabled, the match can also determine when read DMA starts. When writing
 a track, Agnus fetches raw encoded words from Chip RAM and Paula sends them
-to the drive as a serial stream. [DMA](DMA.md) describes the shared grant and
-transfer process. [CIA](CIA.md) describes the drive-control and status pins.
+to the drive as a serial stream. The [DMA specification](DMA.md) describes the
+shared grant and transfer process. The [CIA specification](CIA.md) describes the
+drive-control and status pins.
 
 ## Drive control and deterministic connector boundary
 
-The serializable `FloppyPins` state in [pins.rs](../../../crates/floppy/src/pins.rs)
-is exposed as `floppy.pins`. It groups the raw data, write gate and INDEX
-levels separately from drive mechanics and host-supplied image buffers.
+The serializable [`FloppyPins` state](../../../crates/floppy/src/pins.rs), exposed as `floppy.pins`,
+holds raw data, write gate and INDEX levels separately from drive mechanics
+and host-supplied image buffers.
 
 CIA-B's committed PB7/SEL3-0/PB2/PB1/PB0 levels control the motor, drive
 selection, side, direction and STEP. The motherboard captures the effective
@@ -70,8 +71,8 @@ PA5-PA2, separately from data bytes and DMA. On selection, the drive latches the
 Software sets direction before driving STEP low. When the delivered STEP
 level rises from low to high on CIA-B PB0, the selected drive acknowledges
 CHANGE if a disk is present and starts head travel in the delivered direction
-if it can move. [Service manual, Interface Signals, p. 2-4](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=78),
-[head positioning timing, p. 2-8](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=82)
+if it can move. The service manual describes the [STEP and CHANGE signals on page 2-4](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=78)
+and gives [head-positioning timing on page 2-8](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=82).
 
 SIDE selects the surface. A low level from a
 selected sense output takes precedence over a high level. The motherboard
@@ -136,8 +137,9 @@ An empty raw entry represents an unformatted surface. The drive receives
 prepared magnetic tracks for surfaces 0 through 159. Each track represents
 transition positions relative to INDEX, with the timing needed for the drive
 to reproduce them.
-The older UAE--ADF signature and unsupported track representations produce an
-error. [Extended ADF format](https://github.com/dirkwhoffmann/vAmiga/issues/440)
+The disk-image adapter rejects the older UAE--ADF signature and unsupported
+track representations. The [Extended ADF format reference](https://github.com/dirkwhoffmann/vAmiga/issues/440)
+describes the format.
 
 On a sector-backed track, each sector has four preamble bytes, two $4489 sync words, odd/even header and
 label data, masked XOR checksums and odd/even payload. Clock bits carry the
@@ -147,25 +149,21 @@ The HRM FAST setting specifies two microseconds per cell.
 
 ## Spindle, heads and magnetic recording
 
-The standard drive models the Chinon F-354E DD mechanism. Commodore's A500
-parts list identifies the F-354E eject button as part 604130-18 and a Chinon
-3.5-inch drive assembly as part 312554-01. The F-354E service data specifies
-300 RPM, 0.5 s from power-on to
-ready, 3 ms track-to-track and 15 ms settling. The model uses nominal values.
-The exact acceleration curve, stopping time and transient head signals have
-no physical measurement here. [1991 Commodore parts list, A500](https://de.scribd.com/document/853133254/Commodore-ersatzteilliste-91),
-[F-354E service data](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=120)
+The standard drive models the Chinon F-354E DD mechanism. The [1991 Commodore parts list](https://de.scribd.com/document/853133254/Commodore-ersatzteilliste-91) identifies the
+A500 F-354E eject button as part 604130-18 and a Chinon 3.5-inch drive assembly
+as part 312554-01. The [F-354E service data](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=120) specifies 300 RPM, 0.5 s
+from power-on to ready, 3 ms track-to-track and 15 ms settling. The model
+uses nominal values. The exact acceleration curve, stopping time and transient
+head signals have no physical measurement here.
 
-A stationary empty drive latches MOTOR on and waits for a disk. Inserting
-a disk with MOTOR on, or latching MOTOR on with a disk already present,
-starts the same linear acceleration from rest to operating speed in 500 ms.
-With MOTOR off, insertion leaves a stationary drive at rest. The rule for
-starting an empty drive follows the generic Commodore interface description.
-[Service manual, Interface Signals, p. 2-4](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=78)
+A stationary empty drive latches MOTOR on and waits for a disk. Inserting a
+disk with MOTOR on, or latching MOTOR on with a disk already present, starts
+the same linear acceleration from rest to operating speed in 500 ms. With
+MOTOR off, insertion leaves a stationary drive at rest. The rule for starting
+an empty drive follows the [generic Commodore interface description on page 2-4](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=78).
 
-Motor-off decelerates the spindle linearly to rest in
-80 ms from full speed. The stopping time follows the
-[vAmiga comparison model](../../../ref_src/vAmiga/Core/Peripherals/Drive/FloppyDrive.cpp).
+Turning the motor off decelerates the spindle linearly to rest in 80 ms
+from full speed. The stopping time follows the [vAmiga comparison model](../../../ref_src/vAmiga/Core/Peripherals/Drive/FloppyDrive.cpp).
 Reversing the motor command starts from the current speed. Inserting a disk preserves the current speed and
 angle. A deselected drive continues moving. Selecting a drive with media at
 operating speed can return READY immediately. Ejection releases media signals
@@ -204,10 +202,9 @@ During acceleration the head reads the medium at its current angular speed.
 
 SIDE selects the other surface at the current cylinder. The model allows
 100 us for read data after a side change and 1.2 ms after a write ends.
-These are conservative read-recovery times from the generic timing diagram.
-Software keeps SIDE stable for 100 us before writing and for 1.3 ms after
-writing. [Drive read recovery](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=82),
-[HRM disk signals](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem)
+These are conservative read-recovery times from the [generic timing diagram](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=82).
+Under the [HRM disk signal rules](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem), software keeps SIDE stable
+for 100 us before writing and for 1.3 ms after writing.
 
 An asserted write gate overwrites the angular interval swept by a selected,
 settled head on writable media. Each active-low write pulse records a
@@ -221,8 +218,9 @@ protected. Paula can finish disk DMA before the drive consumes the last write
 signal. The controller's optional recording observer captures the drive, surface and
 angular samples that the head writes, including erasures and repeated values.
 It closes an observation when the physical write ends or before the drive's
-medium or protection changes. Reset closes all open observations. The controller queues every closed gate in closure order. Each
-entry preserves the samples written and the magnetic surface at that closure,
+medium or protection changes. Reset closes all open observations. The controller
+queues the observations in the order the write gates close. Each entry preserves
+the samples written and the magnetic surface as it was when that gate closed,
 including when a later gate overwrites the same positions. A head change and
 a subsequent reset can each close a gate on every selected drive in one CCK.
 
@@ -237,7 +235,7 @@ drive, plus one descriptor and one byte per drive per clock in the interval.
 
 Collection returns closed gates in order with the old and new values at each
 visited position, including erasures and unchanged values, and the track as it
-stood at closure. It clears both buffers
+was when each gate closed. It clears both buffers
 for reuse and leaves open gates active. When playback adopts an observing
 session, it detaches already completed gates before running the first frame.
 Those observations remain first in collection order and the full buffer
@@ -279,23 +277,21 @@ come from the current files. It rebuilds observation against these current
 surfaces and preserves the receiving session's observer setting. Completed
 observations and pending host writes belong to the live session.
 
-The host settles live file updates before replacing any drive. Installation
-restores drive mechanics, clock domain, sampled connector levels and queued
-deliveries without stepping the machine. File loads continue from the rebuilt
-medium. Manual Quick Load continues from the overlaid medium. The next
-scheduled signal reaches the drive normally under current write protection.
-[Save state](Application/SaveState.md#4-file-loading-and-restoration)
+The host settles live file updates before replacing any drive. Under the
+[save state restore rules](Application/SaveState.md#4-file-loading-and-restoration), installation restores drive mechanics,
+clock domain, sampled connector levels and queued deliveries without stepping
+the machine. File loads continue from the rebuilt medium. Manual Quick Load
+continues from the overlaid medium. The next scheduled signal reaches the drive
+normally under current write protection.
 
-[Paula](Paula.md#reconstructed-disk-engine-contract) owns data separation,
-the FIFO, synchronization and write serialization.
+[Paula](Paula.md#reconstructed-disk-engine-contract) owns data separation, the FIFO, synchronization and write serialization.
 
-The ADF integration tests check successive DMA words, wrap at INDEX and the
-completion clock after a mid-transfer restore. The machine tests check RAM
-contention and reset with prepared tracks. [ADF integration](../../../crates/save_state/tests/test_adf_dma.rs)
-and [machine DMA](../../../crates/machine_loop/tests/test_floppy_media_dma.rs).
-The plan for native verification calls for booting the original disk programs
-through Kickstart and comparing guest output with reference results.
-[Native disk verification](../../../ROADMAP.md#native-disk-verification)
+The [ADF integration tests](../../../crates/save_state/tests/test_adf_dma.rs) check successive DMA words, wrap
+at INDEX and the completion clock after a mid-transfer restore. The [machine DMA tests](../../../crates/machine_loop/tests/test_floppy_media_dma.rs)
+check RAM contention and reset with prepared tracks. The plan for
+[native disk verification](../../../ROADMAP.md#native-disk-verification) calls for booting original
+disk programs through Kickstart and comparing guest output with reference
+results.
 
 ## References
 

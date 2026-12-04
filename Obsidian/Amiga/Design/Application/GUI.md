@@ -30,13 +30,13 @@ Both offer two views of the same emulated machine.
 
 The desktop opens the game library at startup. In Configurations, the player
 chooses a library directory under Application settings and commits it with Save.
-Cancel in either the directory picker or the editor preserves the committed
-directory. The desktop requires a selected, accessible library for library
-operations. When it cannot open that directory, it directs the player to
-Configurations. It stores the selected root, remembered picker directories,
+Cancel in the directory picker or the editor preserves the committed
+directory. The desktop needs a selected, accessible library for library
+operations. If the directory is unavailable, the desktop directs the player
+to Configurations. It stores the chosen root, remembered picker directories,
 applicable history and presentation preferences in the current user's native
-application storage. The browser opens manual setup and keeps its named
-settings in browser storage. [Named configurations](../Configuration.md#named-frontend-configurations)
+application storage. The browser opens manual setup and keeps its
+[named configurations](../Configuration.md#named-frontend-configurations) in browser storage.
 
 A game references one configuration in its library and owns its ordered disks,
 description, artwork, initial state and player saves. If a launch needs a
@@ -80,9 +80,9 @@ and media ownership. The desktop releases the watcher at shutdown.
 The configuration editor opens on its own screen and keeps a separate draft
 of the complete catalog, including profile creation, selection and reusable
 mappings. Switching profiles in that screen keeps all draft edits. When the
-user selects Save, the editor first validates the edited scope. With execution
-stopped, the machine owner applies the active session's controls. The editor
-then publishes the committed settings. If Save fails, the draft stays
+user selects Save, the editor first validates the changes. While the machine
+is paused, the component that runs it applies the controls for the active
+session. The editor then makes the saved settings visible. If Save fails, the draft stays
 available and the committed catalog keeps its previous settings. Cancel
 discards the draft, including invalid edits, and returns to the screen that
 opened the editor. Leaving with unsaved edits offers Save, Discard and Keep
@@ -96,15 +96,15 @@ still exists there. Selecting another profile or library affects future
 launches. The live machine retains the original library, saves, media and
 committed controls, including after deletion or reassignment of its profile.
 The machine remains paused until resumed. RAM, ROM, video and drive choices
-take effect on explicit launch only.
+take effect only when the player launches a machine.
 
 When port devices change, the machine installs neutral devices only at the
 changed endpoints. Unchanged mice keep their quadrature phase. Before execution
 resumes, old input is released and invalidated while chip-side JOY/POT and CIA
 state are preserved. Every user load uses the same policy for releasing controls
 and attaching devices, including Developer Studio file loads and quick loads.
-Capturing a save observes the machine without releasing controls or changing the
-input generation.
+Capturing a save reads machine state and leaves the current controls and queued
+input in place.
 
 The desktop library provides Add game and Edit game forms. The user enters a
 name, an optional description and a named configuration. The disk picker
@@ -114,17 +114,17 @@ directory across restarts, independently of the library and ROM locations.
 Cancel keeps that directory. If it is unavailable, the picker uses an existing
 parent or the system default.
 
-The host reads regular ADF members of archives and preserves their basenames.
+The host reads regular ADF members of archives and keeps their basenames.
 The disk-image adapter checks each image for the UAE-1ADF signature and
 validates its single-revolution DD track table or the standard 880 KiB sector
-layout. The host reports unusable inputs while keeping valid disks in the
-draft. Identical image bytes
-are already added when a pending or stored disk in the same game has them.
-Different images with a conflicting destination filename require the player
-to choose which file to keep. Save copies each accepted ADF to
-`<game>/disks/<filename>`. Each entry in the ordered `disks` array contains
-exactly `id` and `filename`. The filename is a single ADF basename and supplies
-the displayed name. Startup and save associations use stable IDs.
+layout. The host reports unusable inputs and keeps valid disks in the draft.
+If a pending or stored disk in the same game already contains identical image
+bytes, the host treats that image as already added. If different images would
+use the same destination filename, the player chooses which file to keep.
+Save copies each accepted ADF to `<game>/disks/<filename>`. Each entry in the
+ordered `disks` array contains exactly `id` and `filename`. The filename
+is a single ADF basename and supplies the displayed name. Startup and save
+associations use stable IDs.
 
 **Startup disks** lets the user choose a game disk, pending import or Empty for
 each drive from DF0 through DF3. All four choices start empty for a new game.
@@ -166,7 +166,8 @@ extracts ADF bytes from archives. The disk-image adapter validates those bytes
 and prepares the magnetic tracks that the machine mounts.
 Each **Start**, **Start game** or **Boot normally without initial state** action
 validates the required assets and launches the requested machine. The app
-publishes the new game, title and media after the machine owner reports success.
+shows the new game, title and disks after the component running the machine
+confirms that the launch succeeded.
 Returning to setup or the library pauses the machine and releases capture.
 Library, Manual setup and Configurations form the setup navigation group.
 Selecting a game or configuration prepares the next launch. The separate
@@ -176,8 +177,9 @@ The player panel aligns the DF0 through DF3 labels, drive status and disk
 selectors. Connected drives share the available selector width. Hover over a
 selector to read its full filename. Disconnected drives show their status in
 the same column. The panel offers the session's **Pause** or **Resume** action,
-Reset, save/load and desktop Library access. The execution action waits for
-pending owner operations. Drag the vertical divider to resize the side panel.
+Reset, save/load and desktop Library access. Pause or Resume stays unavailable
+while the current machine operation finishes. Drag the vertical divider to
+resize the side panel.
 The frontend remembers its width in host UI storage and bounds it to the
 available space. Narrow windows put the same controls in a collapsible panel
 below the display. The image keeps the aspect ratio of the complete
@@ -210,17 +212,17 @@ existing hardware behavior.
 The native library shows each game's named **Start states**. Choose **Add to
 start states** on an available save or current quicksave, enter a name and
 confirm. Cancel leaves the collection as it was. Choose **Load** on a named
-row to restore the recorded machine and mounted disks using the library's
-configuration recovery and restore controls. A missing, unreadable or
-incompatible snapshot disables **Load** and shows the reason. If the
-snapshot is valid and its matching Kickstart is missing, **Load** remains
-available and the app reports the missing Kickstart when the player tries
-to load it. The other rows remain usable. **Rename** changes the label.
+row to [restore the recorded machine and mounted disks](SaveState.md#player-progress)
+using the library's configuration recovery and restore controls. A missing,
+unreadable or incompatible snapshot disables **Load** and shows the reason.
+If the snapshot is valid and its matching Kickstart is missing, **Load**
+remains available and the app reports the missing Kickstart when the player
+tries to load it. The other rows remain usable. **Rename** changes the label.
 **Delete** starts a ten-second host-time countdown with **Undo**, which remains
 available as the player navigates. The app removes the selected entry and its
 owned file once the deadline expires. Closing before the deadline cancels
 the deletion and keeps the entry and its file. Normal boot and Reset continue
-to use startup assignments. [Save state ownership and restore](SaveState.md#player-progress)
+to use startup assignments.
 
 Manual setup displays a fixed, checked **Read only** box for each drive. Every
 manual start and library start protects all four drives before guest execution,
@@ -248,15 +250,14 @@ and keeps the existing assignments and settings.
 
 For a standard ADF, the host publishes valid recorded sectors. For Extended
 ADF, it publishes the recorded span as raw track bits, including custom sync
-patterns. The host applies each recording in order to the current authorized
-file, preserving unrelated tracks and edits outside the recording. The host
-finishes pending file updates before a change to protection or media, a
-launch, reset or restore can replace the binding. If an update fails, the
-player reports the drive and file and keeps the update available for retry
-or explicit discard. The last valid ADF stays available. Ejection releases
-the mounted track buffer, and reinsertion prepares tracks from the current
-ADF. [Floppy recording](../Floppy.md#spindle-heads-and-magnetic-recording) ·
-[Save state restoration](SaveState.md#player-progress)
+patterns. The host applies each [floppy recording](../Floppy.md#spindle-heads-and-magnetic-recording) in order
+to the current authorized file, preserving unrelated tracks and edits outside
+the recording. The host finishes pending file updates before a change to
+protection or media, a launch, reset or [save state restore](SaveState.md#player-progress)
+can replace the binding. If an update fails, the player reports the drive
+and file and keeps the update so the player can retry it or discard it.
+The last valid ADF stays available. Ejection releases the mounted track
+buffer, and reinsertion prepares tracks from the current ADF.
 
 In a native library session, click **Screenshot** in the player panel to save
 the Amiga image displayed at the time of the click.
@@ -284,9 +285,10 @@ PNG but could not select it. The session remains usable and the player can
 retry. Cover is available only in the native library player.
 
 Each connected drive has a fixed-position activity light beside its DF label.
-A drive lights when its head begins a seek, emits a READ pulse, or accepts a
-write sample on its surface. A seek can start with the drive empty and its
-motor off. Writing includes erasing a pulse and writing the existing value.
+The light comes on when the [floppy drive](../Floppy.md#autonomous-adf-reads-and-continuation) starts a seek, emits a READ
+pulse or accepts a write sample on its surface. A seek can start with the drive
+empty and its motor off. Writing includes erasing a pulse and writing the
+existing value.
 
 The machine owner collects activity from all four drives when a receiver
 field completes, even if the GUI skips the picture. It also collects when
@@ -296,7 +298,6 @@ the last sequence available to a delayed GUI. The GUI lights the drive for
 120 ms each time it observes a new sequence. Reset and successful load
 clear prior activity and the visible hold. The first event after either
 boundary starts a new hold even if the GUI missed the initial idle report.
-[Floppy](../Floppy.md#autonomous-adf-reads-and-continuation)
 
 Game and Developer Studio each own their layout, controls, dialogs, screen
 drawing and display texture. The application routes window events and supplies
@@ -388,11 +389,11 @@ width-to-height ratio without forcing 4:3.
 The execution trace lists recent instructions. The history bar lets the
 developer browse CPU states from optional snapshot recording. Recording starts
 disabled, and browsing a snapshot leaves memory and the rest of the machine at
-their current state. Stops triggered by watchpoints remain incomplete.
-[debugger work](../../../../ROADMAP.md#debugger-execution-control)
+their current state. Stops triggered by watchpoints remain part of the pending
+[debugger work](../../../../ROADMAP.md#debugger-execution-control).
 
-The debugger specification describes these behavior limits, and the guide
-lists the shortcuts. [Debugger](Debugger.md), [Debugger Guide](../../../../docs/debugger.md)
+The [debugger specification](Debugger.md) describes these limits, and the
+[debugger guide](../../../../docs/debugger.md) lists the shortcuts.
 
 The application starts guest programs from bootable media or restores a saved
 session. Its desktop and browser controls do not inject standalone programs
@@ -437,11 +438,10 @@ independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing
 parent or its default.
 
-A file restore verifies its recorded ROM and opens the current source for
-each recorded disk. Browser selection and download occur outside machine execution.
-[Firmware catalog](../Configuration.md#named-frontend-configurations) ·
-[File restoration](SaveState.md#4-file-loading-and-restoration) ·
-[Host file actions](../../../../crates/gui/src/file_actions.rs)
+For a [file restore](SaveState.md#4-file-loading-and-restoration), the app verifies the recorded ROM
+and opens the current source for each recorded disk. The [firmware catalog specification](../Configuration.md#named-frontend-configurations)
+describes recorded ROM choices. In the browser, the [host file actions](../../../../crates/gui/src/file_actions.rs)
+handle selection and download outside machine execution.
 
 ## Edit input bindings
 
@@ -494,9 +494,9 @@ action and retain the description and any disabled reason.
 
 ## Input and output
 
-Host physical key positions map to Amiga keys. Relative mouse movement and
-buttons reach the mouse and game port. A host gamepad supplies digital
-joystick directions and two fire buttons. [Amiga keyboard](../Keyboard.md), [mouse and game port](../Mouse.md), [joystick](../Joystick.md)
+The frontend maps host physical key positions to [Amiga keys](../Keyboard.md)
+and sends relative movement and buttons to the [mouse and game port](../Mouse.md). A host
+gamepad supplies digital [joystick directions](../Joystick.md) and two fire buttons.
 
 On desktop, the frontend receives keyboard events through eframe's public
 external-event-loop API before egui simplifies the key identities. Pointer
@@ -508,8 +508,8 @@ global keyboard or mouse listener.
 Browser DOM callbacks and standard-gamepad sampling run on the main thread.
 The gamepad timer targets three samples per field independently of repaint.
 The basic adapter forwards transitions reported by the host. Reconstructing
-missing host events or A500 matrix ghosting is outside its scope. Fidelity for
-original keyboard combinations remains pending. [6.2 work](../../../../ROADMAP.md#task-6-2)
+missing host events or A500 matrix ghosting is outside its scope.
+[Roadmap item 6.2](../../../../ROADMAP.md#task-6-2) tracks support for original keyboard combinations.
 
 Game and Developer Studio sessions accept physical gameplay keys during
 continuous Run in an active window. On the web, the document must have
@@ -546,8 +546,9 @@ Each event carries its destination port.
 A configuration selects mouse, joystick or disconnected independently for
 each port. The source is one system pointer, a reusable keyboard mapping or
 a selected individual gamepad. The frontend supports only one system mouse.
-The user explicitly assigns controllers and must reassign them if the identity
-is unavailable or ambiguous. Reconnecting a controller must avoid replaying
+The user chooses which controller each port uses. If the frontend cannot
+identify the original controller or finds more than one match, the user
+must choose again. Reconnecting a controller must avoid replaying
 stale held input. Changes to the configuration or source, disconnect, focus
 loss, pause, reset and load release the affected controls.
 
@@ -630,7 +631,7 @@ older than controller activation. Fresh controller events re-establish state
 after resume. Host queues and listeners are runtime handles outside serialized
 machine state.
 
-Denise builds the rendered frame in the frame buffer. [Denise](../Denise.md), [frame buffer](../Frame%20Buffer.md)
+[Denise](../Denise.md) writes the rendered frame to the [frame buffer](../Frame%20Buffer.md).
 
 At 1x, Run follows the configured PAL or NTSC color clock using elapsed host
 time. Time spent emulating and rendering counts toward each deadline. The
@@ -664,34 +665,30 @@ logical image at the exact CCK, including a field between two halves of a
 pair. This inspection does not complete a pair. The frontend owns host
 timing, texture allocation and upload.
 
-The emulation core generates audio samples. Before admitting playback on
-resume, the owner drops buffered samples from the preceding interval. A paused
-save or restore retains the unread PCM ring in
-the machine snapshot. Delivery to the native and browser playback devices
-is pending. [audio subsystem](../Audio.md)
+The [emulation core's audio subsystem](../Audio.md) generates samples.
+Before admitting playback on resume, the owner drops buffered samples from
+the preceding interval. A paused save or restore retains the unread PCM ring
+in the machine snapshot. The roadmap tracks [native and browser playback](../../../../ROADMAP.md#task-6-1)
+and [advanced input mappings](../../../../ROADMAP.md#task-6-2) as pending work.
 
-Host audio and advanced input mappings remain incomplete.
-[Host audio roadmap](../../../../ROADMAP.md#task-6-1) · [Host input roadmap](../../../../ROADMAP.md#task-6-2)
+The [host runtime](../../../../crates/gui/src/host_runtime.rs) moves the complete session to one native
+thread or browser Web Worker. The [machine owner](../../../../crates/gui/src/host_runtime/worker.rs) executes
+all CPU, chip and peripheral work in the existing CCK order. GUI updates run
+outside guest execution. Commands and owned replies use bounded queues. The
+GUI tries to acquire shared locks without waiting and retains a rejected
+command for retry. The owner still services commands and continues emulation
+while the GUI holds an older image. Reset and successful loads advance a
+runtime generation. Before showing pixels, the GUI waits for the reset or
+load reply and validates the current generation.
 
-The host runtime moves the complete session to one native thread or browser
-Web Worker. This owner executes all CPU, chip and peripheral work in the
-existing CCK order. GUI updates run outside guest execution. Commands and
-owned replies use bounded queues. GUI operations try to acquire shared locks
-without waiting and retain a rejected command for retry. The owner still
-services commands and continues emulation while the GUI holds an older image.
-Reset and successful loads advance a runtime generation. Before showing
-pixels, the GUI waits for the reset/load reply and validates the current
-generation. [Host runtime](../../../../crates/gui/src/host_runtime.rs) ·
-[Worker scheduling](../../../../crates/gui/src/host_runtime/worker.rs)
-
-Desktop and shared-memory browser playback use three fixed raw allocations.
-The owner draws into one and can replace an unread picture after claiming
-its storage exclusively. During conversion the GUI holds one immutable
-allocation. The selected pixels, geometry, completed field number and parity,
-completion CCK, generation and publication sequence become visible with the
-matching owner status. Image-ready notifications announce new publications.
-The browser worker keeps raw pixels in shared memory.
-[video exchange](../../../../crates/gui/src/host_video.rs), [frame builder](../Frame%20Buffer.md)
+The [video exchange](../../../../crates/gui/src/host_video.rs) uses three fixed raw allocations for desktop and
+shared-memory browser playback. The owner draws into one [frame buffer](../Frame%20Buffer.md)
+and can replace an unread picture after claiming its storage exclusively.
+During conversion the GUI holds one immutable allocation. The selected
+pixels, geometry, completed field number and parity, completion CCK,
+generation and publication sequence become visible with the matching owner
+status. Image-ready notifications announce new publications. The browser
+worker keeps raw pixels in shared memory.
 
 The GUI first reads the status and releases its lock. It then converts the
 immutable pixels into its own `ColorImage` and releases the image slot before
@@ -703,8 +700,8 @@ Image publication, command replies and shutdown wake the native GUI through
 `request_repaint`. In the browser, worker messages request the corresponding
 GUI repaint.
 
-When the emulator detects a fatal violation of an internal invariant, it uses
-the shared helper. [`config::fatal_emulation_error`](../../../../crates/config/src/fatal.rs)
+When the emulator detects a fatal violation of an internal invariant, it
+calls the shared [`config::fatal_emulation_error`](../../../../crates/config/src/fatal.rs) helper.
 
 On native hosts, one outer unwind boundary covers the complete owner loop,
 including Run, commands, manual steps and replay. It preserves the first
@@ -755,26 +752,26 @@ browser, the page keeps the selected file handles and reports read and write
 results to the worker. The owner reports a media change after the pending file
 updates complete.
 
-The browser explicitly initializes one main Wasm instance. One worker instance
-shares its memory. The launcher rebuilds the Rust standard library with
+The browser initializes one main Wasm instance and one worker instance that
+shares its memory. [The launcher](../../../../tools/web.py) rebuilds the Rust standard library with
 atomics and exports thread-local initialization data. Trunk provides the
 required isolation headers and disables its automatic second initializer.
 Work signaled by early wake messages remains pending in the shared queues until
-the worker finishes its single initialization. [The launcher](../../../../tools/web.py)
+the worker finishes its single initialization.
 
 Worker shutdown drops the owner and releases its stack and thread-local
-storage before acknowledging completion. On native close, the application
+storage before sending its shutdown acknowledgement. On native close, the application
 waits asynchronously for the owner's final battery data before normal
 persistence.
 
-The frontend refreshes the RTC's UTC seconds on the first UI pass when its
-latest coherent sample changes. The same rule applies during paused inspection
-and when execution resumes. The frontend keeps one outstanding clock command
-at a time. Native uses the system UTC clock, and the browser uses `Date.now()`.
-Both round down to whole Unix seconds, including fractional timestamps before
-the epoch. The application loads and saves the RTC battery offset as part of
-its normal persistence lifecycle, under the independent `rtc_battery` storage
-key. The offset is stored outside machine snapshots. [RTC](../RTC.md)
+On the first UI pass after its latest coherent UTC sample changes, the
+frontend refreshes the [RTC's](../RTC.md) UTC seconds. The same rule applies during
+paused inspection and when execution resumes. The frontend keeps one
+outstanding clock command at a time. Native uses the system UTC clock, and
+the browser uses `Date.now()`. Both round down to whole Unix seconds, including
+fractional timestamps before the epoch. The application stores the RTC
+battery offset under the independent `rtc_battery` storage key during normal
+load and save. Machine snapshots exclude the offset.
 
 ## Contextual help
 
@@ -827,7 +824,7 @@ image.
 
 The GUI offers dark, light and Classic Amiga Workbench 1.3 palettes. Dark is
 the default palette. The interface honors the framework's host style at
-startup under the default setting, and an explicit palette choice takes
+startup under the default setting. If the player chooses a palette, it takes
 precedence. Session manager uses Game's saved appearance settings through
 its own theme path. Palette changes take effect during use. The machine keeps
 its current emulation state. The same scaling and appearance rules apply on

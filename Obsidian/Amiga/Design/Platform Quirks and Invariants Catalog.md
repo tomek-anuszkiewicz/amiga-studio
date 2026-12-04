@@ -25,14 +25,14 @@ sources leave open.
 
 ## 1. Scope
 
-CPU verification checks instruction semantics against SingleStep and the
-Motorola references. [SingleStep contract](Verification/CPU%20SingleStepTests.md)
+The [SingleStep contract](Verification/CPU%20SingleStepTests.md) describes how CPU verification
+checks instruction semantics against SingleStep and the Motorola references.
 
-The CPU specification describes the external interface. The subsystem
+The [CPU specification](CPU%20Motorola%20M68000.md) describes the external interface. The subsystem
 specifications define DMA scheduling, address decoding, and the ROM overlay.
 This catalog records ordering and fault effects that an instruction-level
 model can miss, the Amiga-specific TAS write exception, refresh sync strobes,
-and the limits of fixed open-bus values. [CPU specification](CPU%20Motorola%20M68000.md)
+and the limits of fixed open-bus values.
 
 ---
 
@@ -58,27 +58,25 @@ and the limits of fixed open-bus values. [CPU specification](CPU%20Motorola%20M6
 
 `STREQU`, `STRVBL`, `STRHOR`, and `STRLONG` are address strobes that Agnus
 normally presents during refresh slots to synchronize Denise. The manual also
-lists Paula for `STRHOR`. The register matrix records the documented function
-of these strobes and the prohibition on Copper writes.
-[Register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
+lists Paula for `STRHOR`. The [register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md) records the
+documented function of these strobes and the prohibition on Copper writes.
 
-A CPU write can select the same offsets, so treating them as unused storage
-would discard a possible synchronization effect. [MemoryBus](MemoryBus.md)
+A CPU write through [MemoryBus](MemoryBus.md) can select the same offsets, so treating them
+as unused storage would discard a possible synchronization effect.
 
-The manual establishes the refresh-time strobes. The precise effect on Denise
-or Paula of an extra CPU-initiated strobe remains unverified here.
-[Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl)
+[Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl) establishes the refresh-time strobes.
+The precise effect on Denise or Paula of an extra CPU-initiated strobe remains
+unverified here.
 
-The current router delivers all four addresses to Denise and Paula.
-[Denise](../../../crates/denise/src/registers.rs) and [Paula](../../../crates/paula/src/registers.rs)
+The current router delivers all four addresses to [Denise](../../../crates/denise/src/registers.rs) and [Paula](../../../crates/paula/src/registers.rs).
 
-Paula handles these addresses through `strobe_sync(address)`. It captures
-DMAL on the three line markers, requests VERTB on entry into STREQU, and
-leaves its state unchanged on STRLONG. When the CPU selects an address, the
-strobe takes effect immediately with no queue entry, even when the data
-queues are full. The tests establish these effects in the model. The physical
-effect and exact edge timing of an extra CPU strobe remain open.
-[Approved receiver model](Paula.md#rga-synchronization-and-vertb)
+In the [approved receiver model](Paula.md#rga-synchronization-and-vertb), Paula handles these
+addresses through `strobe_sync(address)`. It captures DMAL on the three line
+markers, requests VERTB on entry into STREQU, and leaves its state unchanged
+on STRLONG. When the CPU selects an address, the strobe takes effect
+immediately with no queue entry, even when the data queues are full. The tests
+establish these effects in the model. The physical effect and exact edge
+timing of an extra CPU strobe remain open.
 
 ### Open bus and opposite-direction register access
 
@@ -100,33 +98,32 @@ or retained during a physical CPU read cycle remains open.
 [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md)
 and [Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#bltddat)
 
-The custom-register ownership matrix lists the documented directions for
-access. The manual warns that access in the opposite direction can affect
-the device. Reading a write-only register can disturb its contents, and
-writing a read-only register can produce unexpected results. The manual
-gives no universal value for unused register addresses.
-[Custom-register ownership matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
-and [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
+The [custom-register ownership matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md) lists
+the documented directions for access. [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
+warns that access in the opposite direction can affect the device. Reading a
+write-only register can disturb its contents, and writing a read-only register
+can produce unexpected results. The manual gives no universal value for unused
+register addresses.
 
 The emulator reproduces only explicitly handled side effects. A fixed
 `$FFFF` response leaves open whether the corresponding physical read would
-disturb the device. Investigation of exact values and other side effects is
-deferred. [Deferred bus fidelity work](../../../ROADMAP.md#deferred-bus-and-peripherals)
+disturb the device. The [roadmap's bus fidelity work](../../../ROADMAP.md#deferred-bus-and-peripherals)
+defers investigation of exact values and other side effects.
 
 ---
 
 ### Gary aliases and inactive CIA lanes
 
-The motherboard decoder uses independent active-low A12/A13 selects for CIA
-banks `$A0-$BF` and also routes both `$DE/$DF` custom banks. Inactive CIA
-read lanes and unconnected selector B return fixed `$FF`, independent of the
-data word last driven on the motherboard. Byte writes reach every selected
-CIA regardless of address parity. These rules describe address selection.
-The effects of an accepted transfer and queued register capture follow
-separate rules. [Motherboard decoder](MemoryBus.md#cia-and-boot-overlay)
+The [motherboard decoder](MemoryBus.md#cia-and-boot-overlay) uses independent active-low
+A12/A13 selects for CIA banks `$A0-$BF` and also routes both `$DE/$DF` custom
+banks. Inactive CIA read lanes and unconnected selector B return fixed `$FF`,
+independent of the data word last driven on the motherboard. Byte writes reach
+every selected CIA regardless of address parity. These rules describe address
+selection. The effects of an accepted transfer and queued register capture
+follow separate rules.
 
-Additional model-dependent mirrors, data retention and decay, and external
-bus-error behavior remain deferred. [Roadmap 12.1](../../../ROADMAP.md)
+[Roadmap 12.1](../../../ROADMAP.md) defers additional model-dependent mirrors, data retention and
+decay, and external bus-error behavior.
 
 ### Final word of a disk read
 
@@ -138,19 +135,19 @@ is pending and the FIFO has space, both words reach RAM before Paula
 signals completion. [Paula](Paula.md#reconstructed-disk-engine-contract)
 and [DMA](DMA.md#paula-request-framing-and-state-ownership)
 
-Commodore documents the possible missing word. A logic-analyzer capture on
-a PAL A500 with a Gotek recorded 7,357 consecutive transfers for a request
-of 7,358, followed by the block interrupt. The capture locates the loss at
-the end. Keith Monahan's analysis of the 8364R7 circuit explains how the
-final count and the earlier words in the FIFO determine the outcome.
-[Hardware Reference Manual, chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#disk-dma-channel-control),
-[physical capture, steps 14–15](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/)
-and [circuit analysis, section 6.3](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=39)
+Commodore documents the possible missing word in
+[Chapter 8 of the Hardware Reference Manual](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#disk-dma-channel-control).
+A [logic-analyzer capture (steps 14–15)](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/) on a PAL A500 with a
+Gotek recorded 7,357 consecutive transfers for a request of 7,358, followed
+by the block interrupt. The capture locates the loss at the end. Keith
+Monahan's [analysis of the 8364R7 circuit (section 6.3)](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=39)
+explains how the final count and the earlier words in the FIFO determine the
+outcome.
 
-With the corrected native controller, a four-word PAL read of the same
-ordinary ADF header delivered three words when the FIFO was empty and
-four when one word was pending. The disk pointer advanced six and eight
-bytes respectively. [Mounted-drive test](../../../crates/machine_loop/tests/test_floppy_media_dma.rs)
+In the [mounted-drive test](../../../crates/machine_loop/tests/test_floppy_media_dma.rs) with the corrected native
+controller, a four-word PAL read of the same ordinary ADF header delivered
+three words when the FIFO was empty and four when one word was pending.
+The disk pointer advanced six and eight bytes respectively.
 
 ## 4. Reference Documentation & Evidence
 

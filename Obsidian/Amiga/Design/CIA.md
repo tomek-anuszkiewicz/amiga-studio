@@ -37,8 +37,7 @@ All the bytes then represent the same instant, even if the live counter
 carries into another byte during the read.
 
 The CIA serial circuit uses a clock signal to shift one byte at a time over
-a data line.
-On the A500, CIA-A receives the serial stream from the separate
+a data line. On the A500, CIA-A receives the serial stream from the separate
 [keyboard](Keyboard.md) controller and can request an interrupt after receiving
 a byte. This synchronous link operates separately from Paula's external serial
 interface. Each CIA also drives or samples its individual port pins. The
@@ -50,19 +49,20 @@ machine routes through [Paula](Paula.md).
 
 Both 8520s use the same 16 register selectors on different byte addresses and
 with different port wiring. Address bits 11–8 select the internal register.
-CIA-A uses the odd-byte lane at `$BFE001–$BFEF01` and CIA-B uses the even-byte
-lane at `$BFD000–$BFDF00`. [Appendix D](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md)
+The [system memory map in Appendix D](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md)
+puts CIA-A on the odd-byte lane at `$BFE001–$BFEF01` and CIA-B on the even-byte
+lane at `$BFD000–$BFDF00`.
 These addresses are separate from the [Agnus, Denise, and Paula register block](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md).
-The tables follow the documented register map. The TOD high-byte entries
-include the alarm-mode rule described below. [8520 register and port maps in Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md)
+The tables follow the [8520 register and port maps in Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md).
+The TOD high-byte entries also include the alarm-mode rule described below.
 
-The tables give canonical software addresses. The motherboard also routes
-`$A0-$BF` aliases and can select both chips at once. A word read from both
+The tables give canonical software addresses. The [motherboard router](MemoryBus.md#cia-and-boot-overlay)
+also routes `$A0-$BF` aliases and can select both chips at once. A word read from both
 chips takes its high byte from CIA-B and its low byte from CIA-A. A byte
 write reaches every selected chip regardless of address parity. A word write
 sends each selected chip the byte from its own lane. The router retains the
 full canonical register identities and calls named methods on the selected
-chip instances. [Gary selection contract](MemoryBus.md#cia-and-boot-overlay)
+chip instances.
 
 Each row shows what a read returns and what a write changes. `RW` means both
 directions are documented. A read and a write at one address can still use
@@ -128,9 +128,9 @@ reads back as zero. When enabled, timer output can replace PB6 or PB7.
 ## Reconstructed engine contract
 
 Both instances follow the timer, SDR, port and TOD descriptions in HRM
-Appendix F, with an exception for TOD latch acquisition. An accepted TODHI
-read can acquire a new latch only when committed CRB bit 7 is clear.
-[Evidence for the TOD latch rule](#reference-documentation-and-source)
+Appendix F, with an exception supported by the [TOD latch evidence](#reference-documentation-and-source).
+An accepted TODHI read can capture a new snapshot only when committed CRB bit
+7 is clear.
 
 Timer A counts either E or positive CNT edges. Timer B counts E,
 CNT, Timer A underflows, or Timer A underflows while CNT is high. A counter
@@ -165,11 +165,11 @@ for writes that halt and restart the count.
 ## Named interfaces, fields and functional limits
 
 Both supported PAL/NTSC OCS machines use the same pair of 8520 interfaces.
-For each connected register, its lowercase name gives the reader and the
-`set_` prefix gives the queued writer. For example, the Timer A high-byte
-methods are `tahi()` and `set_tahi(value)`. [`registers.rs`](../../../crates/cia/src/registers.rs)
-The motherboard router selects the CIA instance and calls its named methods.
-[`cia_registers.rs`](../../../crates/memory_bus/src/cia_registers.rs)
+The [CIA register interface in `registers.rs`](../../../crates/cia/src/registers.rs) uses each
+connected register's lowercase name for its reader and adds `set_` for its
+queued writer. Timer A uses `tahi()` and `set_tahi(value)` for its high byte.
+The motherboard router's [CIA dispatch code, `cia_registers.rs`](../../../crates/memory_bus/src/cia_registers.rs),
+selects the CIA instance and calls the corresponding method.
 
 The queue identifies each register by its chip-local selector `0..15`. A
 write to a connected register uses `OverwritePending` until the next falling-E
@@ -188,8 +188,8 @@ the visible low byte and schedules release. An accepted high-byte read
 schedules capture of the visible count only when committed CRB bit 7 is
 clear. Pending capture and release take effect at falling E.
 A live ICR read acknowledges the interrupt only after the bus accepts the
-access. These access rules provide
-no certification of electrical pin or engine correctness.
+access. Verifying electrical pin behavior and engine operation requires separate
+evidence.
 
 The register-family sections in
 [Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md#register-functional-description)
@@ -219,9 +219,9 @@ addresses retain their named access and capture paths.
 
 ## Motherboard pin boundary
 
-The CIA keeps SP/CNT input levels, released or driven output levels, PC, FLAG
-and the last delivered TOD clock level separate from serial shift and timer
-state. [`pins.rs`](../../../crates/cia/src/pins.rs)
+The CIA's [pin state in `pins.rs`](../../../crates/cia/src/pins.rs) holds SP/CNT input levels,
+released or driven output levels, PC, FLAG and the last delivered TOD clock
+level separately from serial shift and timer state.
 During the [machine input phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words),
 each CIA samples its retained `pins.incoming` before the engines step.
 
@@ -231,8 +231,8 @@ parallel connector model. CIA-A PB and FLAG and CIA-B external PA0..5 stay
 released high. The serial connector is also unconnected, leaving CTS/DSR/CD
 inactive. PRA/PRB, the direction registers and output drivers remain available,
 and chip-side port, PC strobe and FLAG interrupt logic still runs. An attached
-device's ACK/status responses and full serial/parallel exchanges remain
-deferred. [12.4](../../../ROADMAP.md#serial-parallel-device-support)
+device's ACK/status responses and full serial/parallel exchanges remain in
+[roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support).
 
 Disk INDEX drives CIA-B FLAG. Serial carrier detect is a separate signal.
 CIA-B PA0/PA1 share the BUSY/POUT lines with its SP/CNT pins. To determine the
@@ -248,8 +248,8 @@ synchronizer latency uncalibrated.
 CIA-A TOD receives the captured vertical timing source. CIA-B TOD receives
 the horizontal source. Each delivered low-to-high transition counts once,
 and a held high level adds no count. The CIA retains the input level so a
-snapshot restore cannot produce an extra edge. The source pulse widths are
-provisional CCK markers. [Agnus](Agnus.md#motherboard-transport-boundary)
+snapshot restore cannot produce an extra edge. [Agnus supplies provisional CCK
+markers](Agnus.md#motherboard-transport-boundary) for the source pulse widths.
 
 Pending ICR status drives the active-low CIA IRQ output. The machine captures
 that level in Paula's own incoming INT2 or INT6 state. Paula samples the stored
@@ -292,8 +292,8 @@ and register capture.
 | `2` | Falling edge; pending register writes and TOD latch acquire/release take effect. |
 | `3`, `4` | Remaining low portion of E. |
 
-This represents the duty cycle of six CPU clocks low and four high.
-[Motorola Appendix B, B.1](../Reference/68000%20User's%20Manual/13%20-%20Appendix%20B%20-%20M6800%20Peripheral%20Interface.md)
+This represents the duty cycle of six CPU clocks low and four high described
+in [Motorola Appendix B, B.1](../Reference/68000%20User's%20Manual/13%20-%20Appendix%20B%20-%20M6800%20Peripheral%20Interface.md).
 The starting phase is a model convention. The CPU invokes reads in CCK1 and
 writes in CCK2. If the bus returns `WaitState`, the CPU holds the active
 micro-step and its inputs stable.

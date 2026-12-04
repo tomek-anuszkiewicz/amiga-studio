@@ -41,15 +41,15 @@ Before combining words, the Blitter can shift source bits across word
 boundaries and mask the rectangle's edges. It can also fill areas between
 edge bits. In line mode it uses the same memory and logic circuitry, and an
 error accumulator guides pixel placement along the line. The Blitter runs
-asynchronously with the CPU and uses granted Chip RAM cycles. [Agnus DMA](DMA.md)
+asynchronously with the CPU and uses Chip RAM cycles granted by [Agnus's DMA scheduler](DMA.md).
 
-The result is ready once the operation finishes. At that point the Blitter
-exposes completion status and can request an interrupt through [Paula](Paula.md).
+When the operation finishes, the Blitter reports completion and can request
+an interrupt through [Paula](Paula.md).
 
 ## Transfer and operation contract
 
-The reconstruction follows the manual's DMA Channels, Shifts and Masks, Area
-Fill Mode, Pipeline Register and Line Mode sections. [HRM Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md)
+The reconstruction follows the DMA Channels, Shifts and Masks, Area Fill
+Mode, Pipeline Register and Line Mode sections of [HRM Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md).
 
 The Blitter consumes one Agnus grant for each source fetch or destination
 write. Internal startup, computation and idle phases advance without claiming
@@ -86,11 +86,11 @@ ones. Exact silicon pipeline offsets and the behavior of undocumented
 line-mode configurations remain uncalibrated.
 
 Reset and snapshot handling for the Blitter cover source carry, the pending
-destination word, the current phase and line state. DMA and Agnus handle the
-bus and register delivery phases. [DMA](DMA.md), [Agnus](Agnus.md)
+destination word, the current phase and line state. The [DMA specification](DMA.md) describes bus delivery, and the [Agnus specification](Agnus.md)
+describes register delivery.
 
 ## Reference documentation and source
 
 - [`blitter.rs`](../../../crates/agnus/src/blitter.rs) holds Blitter state and advances execution. [`blitter_control.rs`](../../../crates/agnus/src/blitter_control.rs) starts an operation when Agnus commits BLTSIZE.
-- [Amiga Hardware Reference Manual, Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md): Describes word-based block operations, logic, shifts, fill, line mode, and completion.
-- [Agnus.md](Agnus.md) describes Agnus and its components.
+- [Amiga Hardware Reference Manual, Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md) describes word-based block operations, logic, shifts, fill, line mode, and completion.
+- [The Agnus specification](Agnus.md) describes the chip and its components.

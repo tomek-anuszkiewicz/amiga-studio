@@ -17,42 +17,41 @@ tracked_paths:
 > [!NOTE]
 > The system's ownership and component isolation rules are defined in [AGENTS.md](../../../../AGENTS.md) and [General Architecture.md](../General%20Architecture.md).
 > The master clock synchronization rules are described in [Machine Loop.md](../Machine%20Loop.md).
-> The memory layout and low-memory overlay rules are defined in [MemoryBus.md](../MemoryBus.md). The machine loop drives machine state serialization. [Machine Loop.md](../Machine%20Loop.md)
-> The subsystem notes define their state schemas. [CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md), [Agnus.md](../Agnus.md), [Denise.md](../Denise.md), [Paula.md](../Paula.md), [CIA.md](../CIA.md), [RTC.md](../RTC.md)
+> [The memory bus specification](../MemoryBus.md) defines memory layout and low-memory overlay rules. The [machine loop](../Machine%20Loop.md) drives machine state serialization.
+> The [Motorola 68000 CPU](../CPU%20Motorola%20M68000.md), [Agnus](../Agnus.md), [Denise](../Denise.md), [Paula](../Paula.md), [CIA](../CIA.md) and [RTC](../RTC.md) notes define their state schemas.
 
 ---
 
 ## 1. State ownership and persistence
 
-The machine owns the data-only, serializable `A500State` that it captures and
-restores on both native and WASM. Capture and restoration operate directly on
-machine data, without file access, JSON encoding or PNG conversion. The
-machine and the original subsystems retain ownership of chip values, CPU
-state, memory, configuration, master CCK and motherboard deliveries.
-Restoration preserves pending events without creating signal edges.
-[state.rs](../../../../crates/machine_loop/src/state.rs)
+The [machine's state code](../../../../crates/machine_loop/src/state.rs) captures and restores the data-only,
+serializable `A500State` on native and WASM. It operates directly on machine
+data, without file access, JSON encoding or PNG conversion. The machine and
+the original subsystems retain ownership of chip values, CPU state, memory,
+configuration, master CCK and motherboard deliveries. Restoration preserves
+pending events without creating signal edges.
 
-The higher-level save_state crate depends on `machine_loop`. The dependency
-is one-way. The save_state crate owns the `SaveState` file envelope,
-`SaveStateHeader`, JSON conversion and PNG preview encoding.
-[save_state crate](../../../../crates/save_state)
+The [`save_state` crate](../../../../crates/save_state) packages the machine snapshot and
+its header for saving, converts them to and from JSON, and encodes preview
+images as PNG. The dependency goes from `save_state` to `machine_loop`, which captures and
+restores state on its own. The file and header types are `SaveState` and `SaveStateHeader`.
 
-The machine owner encodes or decodes JSON. The frontend owns file I/O, so
-the GUI reads and writes those documents.
-[frontend](GUI.md#input-and-output)
+The machine owner encodes or decodes JSON. The [frontend](GUI.md#input-and-output) reads and writes
+the resulting documents.
 
 The JSON envelope has a `header` and a `state` object. Frontends and the
 debugger use the same file codec. The loader validates the required fields
 and checks the state against its hardware configuration before restoring it.
 A full internal machine snapshot keeps prepared tracks and the actual ROM bytes.
-The Manual quicksave retains the actual ROM bytes and the saved drive state
-with disk references. Player loads prepare their tracks from the current sources.
-[Internal migration contract](../../../../.agents/references/internal-migrations.md)
+The Manual quicksave retains the actual ROM bytes and saved drive state with
+disk references. Player loads prepare tracks from the current sources. The
+[internal migration contract](../../../../.agents/references/internal-migrations.md) governs changes to
+the saved format.
 
 For a disk read, the saved DMA count includes words already queued for RAM.
-Subtracting the saved count of queued words gives the number of input words
-Paula still needs to assemble. This identifies a block whose input has ended
-while the last words await RAM service. [Paula disk engine](../Paula.md#reconstructed-disk-engine-contract)
+Subtracting the queued word count gives the number of input words the
+[Paula disk engine](../Paula.md#reconstructed-disk-engine-contract) still needs to assemble. This identifies a block whose
+input has ended while the last words await RAM service.
 
 The state uses access timestamps in place of CPU admission countdowns
 and shared Chip RAM transfer descriptions. It retains the active CPU sequence
@@ -63,19 +62,18 @@ type-ahead queue, preserving release delivery through another capture and exact
 restoration.
 
 The snapshot records attached drives, their mechanics, pending connector
-delivery and the machine reset generation. Player activity bits, publication
-sequences and visible hold times belong to the live session. Restoration
+delivery and the machine reset generation. The [live session](GUI.md) owns player
+activity bits, publication sequences and visible hold times. Restoration
 starts their values at zero. The decoder accepts older files containing
 Paula's former activity counters and recipient flags. Current exports omit
-those members and the live machine's run and instruction tracking. [GUI](GUI.md)
+those members and the live machine's run and instruction tracking.
 
 The snapshot excludes the live RTC and its independent battery offset. It
-stores Denise's frame cursor with the frame buffer, preserving the write
+stores Denise's frame cursor with the [frame buffer](../Frame%20Buffer.md), preserving the write
 position across visible and blanking boundaries. The buffer uses a fixed
 720-sample row stride and the selected PAL/NTSC presentation profile. It also
 keeps destination addresses for pending line output. PNG previews use exactly
 the same 720 x 568 PAL or 720 x 480 NTSC rectangle as the host image.
-[frame buffer](../Frame%20Buffer.md)
 
 Chipset engines stay in their owning crates. The only values for DMACON,
 BPLCON0, DDFSTRT and DDFSTOP are in `state.agnus.dma`. The snapshot groups
@@ -113,15 +111,14 @@ routing phase. The saved pending byte still arrives at its original input phase.
 Resuming a snapshot at CCK T must produce the same subsequent state as
 uninterrupted execution. This includes signals captured but awaiting delivery
 and register words awaiting acceptance. The CPU preserves redirected sequences
-and partial bus transfers independently of the current instruction register.
-[CPU execution identity](../CPU%20Micro-Step%20State%20Machine.md#internal-registers-and-execution-state)
+and partial bus transfers using the saved [execution identity](../CPU%20Micro-Step%20State%20Machine.md#internal-registers-and-execution-state) and
+transfer state, independently of the current instruction register.
 
 Construction and reset establish released levels. Current snapshots require
 all state fields and contain no host handles. There are no legacy defaults.
-The saved configuration determines whether the RTC is present. Its live clock
+The saved configuration determines whether the [RTC](../RTC.md) is present. Its live clock
 continues from current host UTC and its independently persisted offset.
-Capture and restore omit its time, battery offset, calendar latches and
-controls. [RTC](../RTC.md)
+Capture and restore omit its time, battery offset, calendar latches and controls.
 
 ---
 
@@ -187,9 +184,11 @@ neither completed recordings nor pending file updates.
 
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
-recording against the newly prepared source. At gate closure, the owner can
-publish an eligible sector or raw track change once through the restored
-binding. Current effective protection governs subsequent physical writes.
+recording against the newly prepared source. When the drive's write gate closes,
+the component that manages the machine can save an eligible sector or raw track
+change once through the restored connection to the disk image. The drive's
+current effective write protection governs
+subsequent physical writes.
 A file load starts with the complete current source and continues its saved
 transfer normally. File saves and full internal snapshots exclude recording
 observations.
@@ -250,12 +249,11 @@ An inserted drive stores a reference object in `track_data` with a single
 `locator` property. The locator is null for anonymous media supplied by drive.
 An empty or disconnected drive stores null in `track_data`. Capture checks
 source availability, the ADF layout and the mounted drive's track count.
-The frontend resolves the current source before requesting prepared tracks
-from the disk-image adapter. The adapter recognizes an Extended ADF
-signature before checking the ordinary 901,120-byte ADF size. It rejects
-malformed or unsupported images before the frontend installs the prepared
-medium. Source selection uses the locator.
-[Floppy](../Floppy.md)
+The frontend uses the locator to resolve the current source, then requests
+[prepared tracks](../Floppy.md) from the disk-image adapter. The adapter recognizes
+an Extended ADF signature before checking the ordinary 901,120-byte ADF size.
+It rejects malformed or unsupported images before the frontend installs the
+prepared medium.
 
 The frontend validates the selected state, required images and committed
 controls before replacing the live machine and publishing the updated input

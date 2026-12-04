@@ -31,9 +31,9 @@ describe the two devices in more detail. Their signals pass through the
 machine's connector routing. Denise retains its JOY counters, and Paula
 retains its chip-side POT state.
 
-[MachineLoop](Machine%20Loop.md) owns the game ports alongside the chips. It
-samples the port signals and delivers them to the receiving chips, which
-communicate with the devices without holding direct references to them.
+The [machine loop](Machine%20Loop.md) owns the game ports and the chips. It
+samples port signals and delivers them to the receiving chips. Those chips
+hold no direct references to the devices.
 
 ## Host destinations
 
@@ -47,8 +47,9 @@ Serialized controller state holds no host handles for them.
 
 The frontend uses the current committed controls to select each port's device
 after exact core restoration and whenever it updates controls while stopped.
-If a port keeps the same device type, the device retains its phase, its
-contacts release and any queued motion clears. If the type changes, the replacement starts in a neutral state.
+If the port keeps the same device type, the device releases its contacts and
+clears queued motion while retaining its phase. If the type changes,
+the replacement starts in a neutral state.
 Denise, Paula and CIA keep their receiver state. When execution resumes, the
 normal CCK connector phases deliver the new levels with no machine reset or
 immediate chip-register write.
@@ -72,17 +73,16 @@ movement queues quadrature transitions. Each axis advances by at most one
 transition per CCK. Joystick contacts supply static active-low levels. Denise decodes the four wrapping byte counters
 and keeps their low two bits consistent with the delivered pins. JOYTEST
 changes only bits 7..2 of each axis on both ports. The former device-side
-JOY register helpers are removed. The per-CCK waveform rate belongs to the
-functional model. It provides neither a calibrated physical mouse speed
-nor a half-CCK input multiplexer.
+JOY register helpers are removed. The per-CCK transition rate serves the functional model. Physical mouse speed
+and half-CCK input multiplexing remain outside that model.
 
 At the same input phase, the machine samples the pin 6 fire level directly
 into CIA-A PA6/PA7. Drive-status bits on that CIA port are captured
 independently. CIA direction and output levels travel back through
 `pins.fire_output_mask`/`pins.fire_output_high`, including when software
 sets a pin as an output. Additional buttons on pins 5/9 use Paula's POT
-input boundary. The model retains the existing decoded POT endpoint, whose
-conversion algorithm remains unverified here. The machine samples raw return
+input boundary. The model retains the endpoint for decoded POT counters. Its conversion
+algorithm remains unverified here. The machine samples raw return
 levels from the endpoint using its delivered drive state and passes them
 directly into `paula.pins.pot_input_high`. The existing decoded POT counters
 stay in `paula.pins.incoming` for next-CCK delivery and provide no evidence of
@@ -104,7 +104,8 @@ the decoded JOY value from what it receives. The motherboard does not write
 zero for a disconnected port. Serialization includes device selection,
 neutral and release events, and state for each port. External levels must
 hold through the input phase. Later changes appear at the next input phase.
-The interface leaves sub-CCK pulses and analog capacitor charging unmodeled.
+The interface models input at CCK boundaries. Sub-CCK pulses and analog
+capacitor charging remain unmodeled.
 Proportional devices and four-player adapters remain 12.2 work. The
 [frontend](Application/GUI.md#input-and-output) now supplies physical mouse
 and gamepad events through named host configurations. Physical-controller

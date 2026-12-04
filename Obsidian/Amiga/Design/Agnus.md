@@ -35,20 +35,20 @@ registers retains three bits from the high word and 15 bits from the low word.
 The low byte-address bit is always zero. The emulator represents these
 locations as even byte addresses from `$000000` through `$07FFFE`. A write to
 either half discards the unused bits, and subsequent pointer arithmetic wraps
-within this range. The same mask bounds Chip RAM DMA accesses. The limit
-applies to Agnus DMA pointers. In Blitter line mode, `BLTAPT` becomes an error
-accumulator after loading. [`MASK_OCS_DMA_ADDRESS`](../../../crates/config/src/chip_ram.rs)
+within this range. The same [address mask, `MASK_OCS_DMA_ADDRESS`](../../../crates/config/src/chip_ram.rs),
+bounds Chip RAM DMA accesses and Agnus DMA pointers. In Blitter line mode,
+`BLTAPT` becomes an error accumulator after loading.
 
 Agnus uses the vertical fields of `DIWSTRT` and `DIWSTOP` to allow bitplane
 DMA only on lines inside the display window. Its scheduler uses `DDFSTRT` and
-`DDFSTOP` to determine when to fetch words on each line. Denise uses the
-horizontal DIW fields to clip the pixels produced from those words. [Denise](Denise.md)
+`DDFSTOP` to determine when to fetch words on each line. [Denise](Denise.md) uses the
+horizontal DIW fields to clip the resulting pixels.
 
 ## Component structure
 
-The Agnus crate owns the beam counters and contains the DMA, Copper and
-Blitter modules. Each module has its own design chapter.
-[`agnus` crate](../../../crates/agnus/src/agnus.rs)
+The [`agnus` crate](../../../crates/agnus/src/agnus.rs) owns the beam counters
+and contains the DMA, Copper and Blitter modules. Each module has its own
+design chapter.
 
 - [`dma`](../../../crates/agnus/src/dma.rs) schedules DMA slots; `dma_audio.rs`, `dma_disk.rs` and `dma_sprite.rs` implement the granted transfers and request capture. See [DMA.md](DMA.md).
 - [`blitter`](../../../crates/agnus/src/blitter.rs) performs block and line operations. See [Blitter.md](Blitter.md).
@@ -64,24 +64,25 @@ stores these four values under `state.agnus.dma`.
 
 ## Register propagation
 
-For custom bus data writes routed to Agnus, register-specific setters add the
-writes to the shared Agnus queue. Agnus owns the single register propagation
-queue used by the child modules.
-[registers.rs](../../../crates/agnus/src/registers.rs), [blitter_registers.rs](../../../crates/agnus/src/blitter_registers.rs), [copper_registers.rs](../../../crates/agnus/src/copper_registers.rs)
+When the custom bus routes a data write to Agnus, the selected register setter
+adds the write to Agnus's queue. The [Agnus](../../../crates/agnus/src/registers.rs),
+[Blitter](../../../crates/agnus/src/blitter_registers.rs) and
+[Copper](../../../crates/agnus/src/copper_registers.rs) register interfaces use
+that same queue.
 
-Register reads remain in `registers.rs`. When a queued write becomes due,
-the write handler applies DMA set/clear bits, pointer masks and changes to
-the Copper or Blitter as appropriate. Active DMA requests follow the
+Agnus keeps register reads in `registers.rs`. When a queued write becomes due,
+the [write handler](../../../crates/agnus/src/register_apply.rs) applies DMA
+set/clear bits, pointer masks and changes to the Copper or Blitter as appropriate. Active DMA requests follow the
 existing scheduling rules while a configuration write waits. Committing the
 write updates enables before later engine steps. The engines themselves
-reload and increment their pointers. [register_apply.rs](../../../crates/agnus/src/register_apply.rs)
+reload and increment their pointers.
 
-MemoryBus defines the shared propagation contract and provisional delays.
+The [MemoryBus specification](MemoryBus.md#custom-registers-and-specialized-chips)
+defines the shared propagation rules and provisional delays.
 The 64-entry queue has room for two accepted CPU/Copper writes per CCK over
 the maximum four-CCK delay (eight entries). An attempted overflow stops the
 owner before any write can be applied early. The owner applies and returns
 all due events, including batches larger than eight events.
-[MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips)
 
 Committed VPOSW writes update V8 and LOF; VHPOSW updates V7-V0 and the
 horizontal counter, preserving the other vertical bit. These follow HRM 7,
@@ -94,18 +95,18 @@ no additional software-visible operation.
 
 ## Motherboard transport boundary
 
-The coordinator exposes the serializable `AgnusPins` state as `agnus.pins`.
+The coordinator exposes the serializable [`AgnusPins` state](../../../crates/agnus/src/pins.rs)
+as `agnus.pins`.
 It holds the captured DMAL input, timed RGA output, active-low INT3 completion
 output and horizontal and vertical timing outputs. The routed DMAL level
 waits in `pins.incoming_dmal_high` until Agnus samples its inputs at the next
 input phase. The coordinator retains the DMA engines, beam counters,
-registers and pending bus words. [pins.rs](../../../crates/agnus/src/pins.rs)
+registers and pending bus words.
 
-Before Agnus steps, the machine input phase drives `pins.dmal_input_high`
-from Paula's captured active-high output. Agnus decodes the request frame
+Before Agnus steps, the [machine input phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words)
+drives `pins.dmal_input_high` from Paula's captured active-high output. Agnus decodes the request frame
 and retains each channel's request for scheduling. An eligible transfer
 proceeds when the scheduler grants it a slot.
-[machine input phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words)
 
 After a grant, `pending_dma_write` holds the audio, sprite or disk RGA/data
 word until MemoryBus accepts it for every recipient in the common issue
@@ -115,17 +116,18 @@ until delivery, and reset cancels them. A receiver queue overflow stops the
 owner without retrying the pending output. The address, pointer, count and
 request completion rules are defined in [DMA](DMA.md).
 
-The beam engine selects 312/313 PAL or 262/263 NTSC lines according to LOF.
+The [beam engine](../../../crates/agnus/src/beam.rs) selects 312/313 PAL or
+262/263 NTSC lines according to LOF.
 With BPLCON0 LACE enabled, it toggles LOF when a field completes. With LACE
 disabled, the current field length stays selected, including a software
 VPOSW choice. PAL lines last 227 CCK. NTSC alternates 227/228 CCK across
 field boundaries. This follows HRM 2, Vertical Beam Position. The CPU readout
 keeps its existing five-CCK lead and one-CCK vertical settling model, and
 uses the active field length when wrapping. Half-line/sub-CCK calibration
-is provisional. [The beam engine](../../../crates/agnus/src/beam.rs)
+is provisional.
 
-Image weaving and interpretation of field timing at the receiver belong to
-Denise's display pipeline. [Denise](Denise.md)
+[Denise's display pipeline](Denise.md) interprets the received field timing and
+weaves the image.
 
 The limit of 226 allocatable memory cycles applies to the DMA allocation
 budget. HRM 2 gives the NTSC beam-counter line lengths as alternating
@@ -134,15 +136,14 @@ period. [HRM 6, Blitter Operations and System DMA](../Reference/Hardware%20Refer
 
 At refresh time, the motherboard capture phase receives STREQU/STRVBL/STRHOR
 and the optional STRLONG address through `pins.rga_strobe`. It delivers the
-complete address set to both Denise and Paula. Paula derives VERTB from
-the received addresses. Agnus has no separate vertical-blank interrupt event.
+complete address set to both Denise and Paula. [Paula derives VERTB](Paula.md#rga-synchronization-and-vertb)
+from the received addresses. Agnus has no separate vertical-blank interrupt event.
 The modeled first and second refresh slots use HPOS 1 and 3. The current
 classification follows the alternate reference Agnus model, with NTSC
 10 equalization/21 blank lines and PAL 8 or 9 equalization/26 blank lines.
 Exact original-chip calibration remains open. The transport uses no peer
 pointer or Denise return request. Transport checks by themselves cannot
 establish that the reconstructed engine algorithms are correct.
-[Paula](Paula.md#rga-synchronization-and-vertb)
 
 The retained Blitter engine sends an active-low INT3 pulse through Agnus.
 The motherboard captures the pulse and delivers Paula INT3 before Paula's

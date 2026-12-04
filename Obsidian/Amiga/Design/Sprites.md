@@ -15,9 +15,9 @@ tracked_paths:
 # Hardware Sprites
 
 The Amiga 500 has eight hardware sprite channels for graphics objects that
-software can position independently in the video image. Agnus supplies the
-sprite data through DMA, and Denise displays the sprites.
-[Denise](Denise.md), [Agnus](Agnus.md), [DMA](DMA.md)
+software can position independently in the video image. [Agnus](Agnus.md)
+supplies sprite data through [DMA](DMA.md), and [Denise](Denise.md) displays
+the sprites.
 
 The internal [`denise::sprites` module](../../../crates/denise/src/sprites.rs)
 models the channels. Sprite component tests are under `crates/denise/tests/`.
@@ -27,11 +27,11 @@ This chapter is part of the [Denise specification](Denise.md).
 
 Each sprite channel has a position and a stream of image data in Chip RAM.
 The first words fetched determine where the sprite starts and stops. For each
-active line, Agnus uses DMA to fetch two image words during horizontal
-blanking, before the line becomes visible. Denise latches both words. When the
-beam reaches the sprite's horizontal position, Denise shifts out their bits
-as sixteen pixels. Each pixel selects one of three sprite colors or
-transparency. [Agnus DMA](DMA.md), [Denise](Denise.md)
+active line, [Agnus DMA](DMA.md) fetches two image words during horizontal
+blanking, before the line becomes visible. [Denise](Denise.md) latches both
+words. When the beam reaches the sprite's horizontal position, Denise shifts
+out their bits as sixteen pixels. Each pixel selects one of three sprite
+colors or transparency.
 
 At the stopping line, the next pair of words can define another use of the same
 sprite channel later in the field. When objects overlap, the display priority
@@ -68,9 +68,8 @@ The sprite engine stores channel state and gives inspectors read-only access.
 When Denise commits a POS or CTL write, it refreshes the cached horizontal start.
 A CTL write for an odd channel also refreshes its attachment state. Denise
 keeps the raw CLXCON value alongside the decoded odd-channel collision enables.
-The derived values change when the queued write commits, so pixels before
-that point use the previous values.
-[Denise register propagation](Denise.md#register-propagation)
+The derived values change when [Denise applies the queued write](Denise.md#register-propagation),
+so earlier pixels use the previous values.
 
 A derived line buffer stores the winning palette index and pair at each
 horizontal position, along with potential sprite/sprite and sprite/playfield
@@ -80,8 +79,8 @@ tables decode the spans occupied by sprites. Hidden pairs still contribute to
 collision detection. Rendering reads one entry per low-resolution pixel and
 uses the current palette and playfield priority.
 
-When a sprite write takes effect, the engine first updates channel state
-through the consumed pixel, then invalidates future output. A change to an
+When a sprite write takes effect, the engine updates channel state through
+the last consumed pixel and marks the remaining buffered output for rebuilding. A change to an
 odd-channel collision enable also causes the engine to rebuild the buffer the
 next time it uses it. CTL prevents future reloads while the current word
 finishes, including transparent pixels. The line boundary stops the shifters
@@ -106,8 +105,7 @@ Reset clears both the stored sprite state and the derived state.
 
 - The hardware manual describes the Amiga's sprites.
   [Amiga Hardware Reference Manual, Chapter 4: Sprite Hardware](../Reference/Hardware%20Reference%20Manual/04%20-%20Chapter%204%20-%20Sprite%20Hardware.md)
-- The video chip specification describes where sprite display fits in Denise.
-  [Denise](Denise.md)
-- The DMA specification describes how Agnus supplies sprite data. [DMA](DMA.md)
+- The [Denise specification](Denise.md) explains how sprites fit into the display pipeline.
+- The [DMA specification](DMA.md) explains how Agnus supplies sprite data.
 - The sprite implementation handles channel state, derived controls, pixel
   selection and collision groups. [`sprites.rs`](../../../crates/denise/src/sprites.rs)

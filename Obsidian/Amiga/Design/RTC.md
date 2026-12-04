@@ -18,10 +18,9 @@ the Amiga is off so the machine can read the current time at startup.
 
 The original Amiga 500 motherboard has no built-in RTC. The Commodore A501
 trapdoor memory expansion and compatible third-party expansions could add one.
-An installed clock responds at `$DC0000–$DC003F`. The bus specification explains
-how accesses reach the clock. The configuration specification lists the emulator
-presets that include it.
-[MemoryBus.md](MemoryBus.md), [Configuration.md](Configuration.md)
+An installed clock responds at `$DC0000–$DC003F`. The [bus specification](MemoryBus.md)
+explains how accesses reach the clock, and the [configuration specification](Configuration.md)
+lists the presets that include it.
 
 ## Host time and battery data
 
@@ -33,10 +32,9 @@ caller supplies UTC explicitly. The core answers clock reads using the most
 recent sample and performs no wall-clock I/O.
 
 At startup, HOLD and STOP are clear. This lets the seconds register follow the
-supplied UTC before guest software initializes the controls. The technical
-reference describes how `SetClock` detects an installed clock by checking whether
-its seconds register ticks.
-[A500/A2000 technical reference](../Reference/A500%20A2000%20Technical%20Reference%20Manual/13%20-%20Section%207.1%20Clock%20calendar%20registers.md)
+supplied UTC before guest software initializes the controls. The [A500/A2000 technical reference](../Reference/A500%20A2000%20Technical%20Reference%20Manual/13%20-%20Section%207.1%20Clock%20calendar%20registers.md)
+describes how `SetClock` detects an installed clock by checking whether its
+seconds register ticks.
 
 Guest calendar writes and the 30-second adjustment change the offset. HOLD
 keeps the values that guest software reads in the calendar latches while the
@@ -48,22 +46,21 @@ same second leave guest-written latches intact.
 
 The frontend saves only the signed offset as independent battery data under a
 separate storage key. At startup the emulator applies it to current host UTC.
-Snapshots exclude RTC time, offset, latches and controls. When the emulator
+[Snapshots](Application/SaveState.md) exclude RTC time, offset, latches and controls. When the emulator
 restores a snapshot, the restored machine configuration determines whether the
 machine has RTC hardware. Restoration and machine resets both retain the live
-clock. [snapshots](Application/SaveState.md)
+clock.
 
 ## Workbench 1.3 dates after 1999
 
 Year registers store two BCD digits. The original Workbench 1.2 and 1.3
 `SetClock` miscalculates dates after 1999. It can display 1978 even after it
-detects the clock. Amiga's update replaces `C:SetClock` to correct the guest
-software. Startup can still use `SetClock LOAD`.
-[SetClock 34.3 update](https://www.amigaforever.com/classic/download/)
+detects the clock. Amiga's [SetClock 34.3 update](https://www.amigaforever.com/classic/download/)
+replaces `C:SetClock` to correct the guest software. Startup can still use
+`SetClock LOAD`.
 
-Amiga's disclosure documents the defect and identifies the affected operating
-system versions.
-[Amiga year 2000 disclosure](https://amiga.com/diary/developers/y2k.html)
+Amiga's [year 2000 disclosure](https://amiga.com/diary/developers/y2k.html)
+documents the defect and identifies the affected operating system versions.
 
 ## References
 

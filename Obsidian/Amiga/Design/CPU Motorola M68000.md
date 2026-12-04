@@ -39,10 +39,10 @@ The internal scheduling of instruction phases is defined in the
 | PC | 32 bits | Address of the instruction stream. The external address bus uses only its low 24 bits. |
 | SR | 16 bits | Trace, privilege, interrupt mask and condition codes. |
 
-The emulator keeps a prefetched instruction word, stopped and halted state,
-interrupt input and execution state in the running CPU state and records
-them in snapshots. These internal fields are outside the programmer-visible
-register set. [CPU state](../../../crates/cpu/src/state.rs)
+The emulator's [CPU state](../../../crates/cpu/src/state.rs) also holds a
+prefetched instruction word, stop and halt flags, the interrupt input and
+execution state. Snapshots include these internal fields, which are outside
+the programmer-visible register set.
 
 MC68000 exception vectors start at physical address $000000. The MC68000 has no
 vector base register.
@@ -77,9 +77,9 @@ The AddressBus callbacks expose selected parts of that interface. Verifying
 the full sequence of electrical pin transitions requires other evidence.
 
 An ordinary byte or word bus cycle takes four CPU clocks, or two CCKs. In the
-emulator, a read callback occurs in CCK1 and a write callback in CCK2. A read
-selects an address and lane, then receives a byte or word from the selected
-device. A write presents an address, lane and value for the selected device to
+emulator, a read callback occurs in CCK1 and a write callback in CCK2. On a
+read, the CPU presents an address and lane and receives a byte or word from
+the selected device. A write presents an address, lane and value for the selected device to
 accept. A blocked access returns `WaitState`. The CPU then holds that bus phase
 pending while the machine continues to advance. Physical S0-S7 timing and DTACK
 pin edges are outside the callback model.
@@ -194,9 +194,8 @@ the saved SR and return PC, including stack-bank selection.
 The CPU samples T at instruction entry. An instruction-generated exception
 completes before a pending trace, and trace precedes a pending interrupt.
 Reset, Address Error, Illegal and privilege rejection cancel the pending
-trace. A T bit restored by RTE applies to the following instruction. The local
-converted text has conflicting wording about Illegal, privilege rejection and
-the saved T bit. Section 6.3.8 of the original
+trace. A T bit restored by RTE applies to the following instruction. The local conversion contains conflicting descriptions of Illegal, privilege
+rejection and the saved T bit. Section 6.3.8 of the original
 [Motorola manual](https://www.nxp.com/docs/en/reference-manual/MC68000UM.pdf)
 governs these cases.
 
@@ -273,8 +272,8 @@ SSP and PC. The model assigns the instruction a 132-clock duration and a
 124-clock output pulse. The supplied vectors constrain aggregate timing and
 leave electrical pin edges unverified. Re-engaging the overlay can change
 what a later fetch at a low address sees. Words already fetched follow the
-queue's rules. The model handles the fatal halted state and STOP separately,
-with no independent input for the physical HALT pin.
+queue's rules. The model tracks a fatal halt separately from STOP. It has no independent
+input for the physical HALT pin.
 
 ## Amiga-specific TAS bus behavior
 

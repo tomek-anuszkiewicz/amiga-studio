@@ -38,8 +38,9 @@ Copper can change display or other chip settings at chosen beam positions.
 - **SKIP** tests the same kind of beam condition. If the condition is satisfied,
   the Copper discards the next instruction and continues execution.
 
-The Copper restarts its first list during each vertical blank. How its memory
-accesses share the bus with other channels is described in [DMA](DMA.md).
+The Copper restarts its first list during each vertical blank. The
+[DMA specification](DMA.md) explains how the Copper shares the memory bus with
+other channels.
 
 ## Fetch and suspension contract
 
@@ -55,21 +56,21 @@ In the retained horizontal coordinate convention, odd HPOS values identify
 fixed peripheral slots and even HPOS values identify Copper opportunities.
 Bitplane transfers can use those Copper opportunities. This mapping agrees
 with the local [reference Copper event model](../../../ref_src/vAmiga/Core/Components/Agnus/Copper/CopperEvents.cpp).
-When comparing the two, keep the book's numbered memory cycles distinct from
-HPOS parity. The existing end-of-line `$E0` exclusion comes from a model
-constraint and carries no new silicon measurement.
+Compare the model with the manual using each source's own coordinates. The
+manual numbers memory cycles, while the model uses HPOS parity. The `$E0`
+exclusion at the end of the line comes from a model constraint. This comparison
+adds no silicon measurements.
 
 Disabling Copper DMA suspends execution and preserves the current instruction
 and pointer. Re-enabling Copper DMA resumes execution from that state. A jump
 strobe or vertical restart explicitly selects a list.
 The WAIT comparator uses the masked eight-bit vertical and horizontal positions
 as an ordered pair, with vertical mask bit 7 always enabled. It waits for Blitter
-completion when BFD is clear. The masked comparison and line geometry are
-sufficient to make the `$FFFF/$FFFE` wait impossible to satisfy. This case needs
-no special terminal opcode. SKIP suppresses exactly the following two-word
+completion when BFD is clear. The masked comparison and line geometry alone prevent the `$FFFF/$FFFE`
+wait from completing, so the Copper needs no special terminal opcode. SKIP suppresses exactly the following two-word
 instruction. Agnus holds a MOVE at the existing common point for issuing
-register operations until the operation is accepted. The existing reset
-lifecycle clears instruction state, enables and pending operations.
+register operations until the operation is accepted. Reset clears instruction state,
+enables and pending operations.
 
 The functional reconstruction requires mid-line execution and bus exclusion.
 Exact comparator wake-up edges, instruction pipeline transients and silicon

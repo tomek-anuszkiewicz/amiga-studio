@@ -18,8 +18,8 @@ tracked_paths:
 ---
 # Agnus DMA Scheduling
 
-The DMA scheduler in Agnus decides which requester can use each available
-slot on the Chip RAM bus it shares with the CPU. [Agnus](Agnus.md)
+The DMA scheduler in [Agnus](Agnus.md) decides which requester can use each
+available slot on the Chip RAM bus that Agnus shares with the CPU.
 
 For a DMA transfer, Agnus drives the memory address on the Chip RAM address
 bus and selects the destination register on its internal register address
@@ -27,11 +27,9 @@ bus and selects the destination register on its internal register address
 over modeled electrical connections. The selected chip recognizes its signal
 and latches or supplies the word on the shared data bus.
 
-MemoryBus describes what happens when the CPU and DMA compete for the bus.
-[MemoryBus.md](MemoryBus.md)
-
-The signal catalog describes the connections between chips.
-[Cross-chip signal catalog](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)
+The [MemoryBus specification](MemoryBus.md) explains how the CPU waits when
+DMA uses the bus. The [cross-chip signal catalog](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)
+describes the connections between chips.
 
 ## From an opportunity to a transfer
 
@@ -42,7 +40,8 @@ schedule independently of device requests. An allocated slot gives a channel a
 chance to transfer a word. If the channel has no work, another eligible bus
 user can take the slot.
 
-Paula and Agnus use the shared register write and the audio request as follows.
+An audio request depends on the DMA enables that Paula and Agnus each retain
+from a shared `DMACON` write.
 
 | Stage | Paula | Agnus |
 | :--- | :--- | :--- |
@@ -78,14 +77,14 @@ uses a memory slot without delivering a word to a peripheral.
 The reconstructed engines must follow the hardware and protocol requirements
 below. Conformance requires evidence beyond the presence of earlier engine
 code. Chapters 2-5 of the Hardware Reference Manual (HRM) describe when each
-requester qualifies for a slot and what completes a transfer. Chapter 6
+requester qualifies for a slot and what completes a transfer. The section on
+[Blitter Operations and System DMA in HRM Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md)
 explains priority and bus sharing.
-[HRM Chapter 6, Blitter Operations and System DMA](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md)
 
 The reference-model slot coordinates below use the same horizontal CCK
-convention as the existing scheduler. Sub-CCK bus edge measurements fall outside
-the scope of these coordinates, which also leave the scheduler's eligibility
-algorithm unverified.
+convention as the existing scheduler. These coordinates locate transfer
+opportunities. Separate evidence is needed to verify bus edges within a CCK
+or the rules that decide which components can use each opportunity.
 
 | User | Eligibility / opportunity | Transfer and advancement | Retention / competing work |
 | --- | --- | --- | --- |
@@ -142,38 +141,37 @@ output until the receiver accepts it, preventing a later grant from replacing
 the pending output. A missed slot leaves the pointer unchanged. Bitplane
 fetches take priority where the slots overlap.
 
-The HRM defines the stream of sprite control and data words and the blank
-line needed for reuse. [HRM 4](../Reference/Hardware%20Reference%20Manual/04%20-%20Chapter%204%20-%20Sprite%20Hardware.md)
-The initial control fetch uses PAL line 25 and NTSC line 19. These are
-provisional timing coordinates from the local vAmiga model. [vAmiga Agnus model](../../../ref_src/vAmiga/Core/Components/Agnus/Agnus.cpp)
+[HRM Chapter 4](../Reference/Hardware%20Reference%20Manual/04%20-%20Chapter%204%20-%20Sprite%20Hardware.md)
+defines the stream of sprite control and data words and the blank line needed
+for reuse. The initial control fetch uses PAL line 25 and NTSC line 19, both
+provisional timing coordinates from the [local vAmiga Agnus model](../../../ref_src/vAmiga/Core/Components/Agnus/Agnus.cpp).
 Sprite fetching is disabled on earlier vertical-blank lines. Software owns
 the pointer reload values. A new field does not automatically restore an old
 address. Subsequent comparisons use a mid-line POS/CTL change once it commits.
 The receiver still gets each pending word once.
 
-The implementation holds the vertical latches and uses an eight-channel mask
-to track requests. It reuses the comparison result while the vertical
+The [sprite DMA implementation](../../../crates/agnus/src/dma_sprite.rs) holds
+the vertical latches and uses an eight-channel mask to track requests. It reuses the comparison result while the vertical
 position, model control line and committed POS/CTL values stay the same.
 An effective write invalidates the result. Reset and restore
 rebuild it. The vertical latches update even when DMA is disabled or the
 output is occupied. The current DMA enables and output availability gate the
 mask independently. If the mask is empty, the implementation can return early
 while preserving the fixed transfer opportunities.
-[Sprite DMA implementation](../../../crates/agnus/src/dma_sprite.rs)
 
 ## Paula request framing and state ownership
 
 The reconstructed arbitration selects one bus owner before any Copper fetch.
-When higher-priority work denies a CPU request, the production MemoryBus
+When higher-priority work denies a CPU request, the production [MemoryBus](MemoryBus.md)
 records the refusal and clears it when it accepts the access. The first
 refusal starts the count. Later arbitration steps count the held request once
 per CCK. A CPU grant or a cycle without a request clears the count. BLTPRI
 lets the Blitter keep using eligible cycles without yielding to the CPU, while
-the other DMA priorities still apply. [MemoryBus](MemoryBus.md)
+the other DMA priorities still apply.
 
-Paula generates the audio and disk requests. Its disk read count follows
-word assembly, so it can expire before the final RAM grant.
-[Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
+Paula generates the audio and disk requests. The [disk engine](Paula.md#reconstructed-disk-engine-contract)
+counts words as it assembles them, so its read count can reach zero before the
+final RAM grant.
 
 Bitplane allocation follows HRM Figures 6-11 and 6-12. Each eight-CCK group
 fetches one word per low-resolution plane or two per high-resolution plane.
@@ -187,9 +185,8 @@ Workbench 1.3 also uses `$3C/$D0`. Ending the fetch with the group containing
 the stop comparison gives each plane only 38 words. Each row then advances by
 76 bytes instead of 80, and the image shifts farther on successive rows.
 The final-group rule restores the native Workbench image and preserves the
-`$38/$D0` Kickstart disk prompt. The rule follows the vAmiga model's stop
-request and tracking of the last fetch unit.
-[vAmiga's stop-request and last-unit state](../../../ref_src/vAmiga/Core/Components/Agnus/Sequencer/SequencerBpl.cpp)
+`$38/$D0` Kickstart disk prompt. The rule follows [vAmiga's stop request and
+tracking of the final fetch unit](../../../ref_src/vAmiga/Core/Components/Agnus/Sequencer/SequencerBpl.cpp).
 
 The comparison establishes these reproduced firmware cases. The silicon phase
 for unusual DDF combinations still needs hardware verification. The Chapter 3
@@ -197,8 +194,8 @@ register summary says H3 is respected only in hires. The selected reference
 model handles a mid-group stop in both modes. That difference limits the
 hardware claim, and the source manual is unchanged.
 
-The Copper has its own alternate opportunities. It cannot fetch a word in a
-slot awarded to bitplanes. [Copper](Copper.md#fetch-and-suspension-contract)
+The [Copper](Copper.md#fetch-and-suspension-contract) has its own alternate
+opportunities. It cannot fetch a word in a slot awarded to bitplanes.
 
 On the board, the channels share an active-high **single DMAL wire** for DMA
 requests. Addresses and data travel over other connections. RGA horizontal
@@ -207,8 +204,8 @@ frame. The first two frame positions are unused. Positions 2-7 form three
 disk direction/request pairs, and positions 8-15 form four audio
 restart/request pairs. The physical disk capture shows requests at 3/5/7 and
 transfers four CCK later at 7/9/11. The analogous audio timing and restart
-qualifiers come from reference models. The catalog records the evidence for
-each. [Catalog request-position table](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md#paula-agnus-dma-request-timing)
+qualifiers come from reference models. The [request-position table](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md#paula-agnus-dma-request-timing)
+records the evidence for each.
 
 The reconstructed protocol must follow the full sequence below.
 
@@ -257,9 +254,9 @@ sample state when the receiver commits AUDxDAT.
 
 STREQU, STRVBL and STRHOR each capture a new request frame, so audio and
 disk DMA continue during vertical blanking. STRLONG leaves the active frame
-and phase unchanged. The approved Paula receiver model also derives VERTB on
-entry into STREQU. The motherboard route carries no decoded vertical event.
-[Paula receiver model](Paula.md#rga-synchronization-and-vertb)
+and phase unchanged. The approved [Paula receiver model](Paula.md#rga-synchronization-and-vertb)
+also derives VERTB on entry into STREQU. The motherboard route carries no
+decoded vertical event.
 
 Disk requests encode FIFO availability and direction in the same frame. A read
 of one, two or three words requests the last one, two or three slots,
@@ -270,16 +267,16 @@ and sprite tests and deterministic disk exchange tests cover the corresponding
 paths and continuation from snapshots. The working bitplane and Copper paths
 use their existing queues.
 
-The floppy drive reads timed transitions from its prepared magnetic tracks and
-supplies them through the same connector. [Floppy](Floppy.md#autonomous-adf-reads-and-continuation)
-The native verification plan calls for booting original disk programs, observing
-the exchanges they initiate and comparing their output with reference results.
-[Native disk verification](../../../ROADMAP.md#native-disk-verification)
+The [floppy drive](Floppy.md#autonomous-adf-reads-and-continuation) reads timed
+transitions from its prepared magnetic tracks and supplies them through the same
+connector. The [native disk verification plan](../../../ROADMAP.md#native-disk-verification)
+calls for booting original disk programs, observing the exchanges they initiate,
+and comparing their output with reference results.
 
 ## Reference Documentation & Upstream Ground Truth
 
-- The signal comparison accounts for revisions and records physical DMAL encoding, source identities and missing internal reactions. [Three-reference signal comparison](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md#three-reference-comparison-and-selected-transport)
-- The machine phases describe how the machine carries signals and handles pending transfers across save and restore. This page describes the engine protocols. [Machine input and register-delivery phases](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words)
+- The [three-reference signal comparison](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md#three-reference-comparison-and-selected-transport) accounts for revisions and records physical DMAL encoding, source identities and missing internal reactions.
+- The [machine input and register-delivery phases](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words) explain how the machine carries signals and handles pending transfers across save and restore. This page describes the engine protocols.
 - The technical reference describes Agnus address generation and DMA signals. [Fat Agnus technical reference](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
 - The playfield chapter describes bitplane DMA and display data fetch. [Amiga Hardware Reference Manual, Chapter 3](../Reference/Hardware%20Reference%20Manual/03%20-%20Chapter%203%20-%20Playfield%20Hardware.md)
 - The sprite chapter describes DMA channels and automatic fetches. [Amiga Hardware Reference Manual, Chapter 4](../Reference/Hardware%20Reference%20Manual/04%20-%20Chapter%204%20-%20Sprite%20Hardware.md)

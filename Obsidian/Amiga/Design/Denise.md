@@ -13,11 +13,10 @@ tracked_paths:
 ---
 # Denise
 
-Denise is the Amiga display chip. [Agnus](Agnus.md) delivers bitplane and
-sprite data over the custom-chip bus. Denise turns that data into pixels,
-combines the layers using the display controls and color palette, and records
-collisions. Denise also exposes controller input state. The input connections
-are described in [Game Ports](Game%20Ports.md).
+Denise is the Amiga display chip. [Agnus](Agnus.md) delivers bitplane and sprite data
+over the custom-chip bus. Denise turns that data into pixels, combines the
+layers using the display controls and color palette, and records collisions.
+It also exposes controller input state from the [game ports](Game%20Ports.md).
 
 ## From Chip RAM to a pixel
 
@@ -69,15 +68,14 @@ bitplane output for the next line. Denise continues shifting pending bitplane
 data at the start of the new count. While vertical blanking is inactive, the
 pending pixels finish the previous visible row. If vertical blanking starts
 at the field boundary, the shifters still advance and Denise skips the
-remaining pixel writes. The frame builder clears the unwritten row tail.
-[Frame Buffer](Frame%20Buffer.md#field-assembly-and-snapshots)
+remaining pixel writes. The [frame builder](Frame%20Buffer.md#field-assembly-and-snapshots) clears the unwritten
+row tail.
 
 A `BPL1DAT` write that commits between the wrap and horizontal blanking can
 enable output for the new line. At the start of horizontal blanking, the
 emulator initializes the held HAM color from `COLOR00` as part of its display
-timing model. The hardware manual specifies that no data is displayed during
-vertical blanking.
-[Hardware Reference Manual, Chapter 3](../Reference/Hardware%20Reference%20Manual/03%20-%20Chapter%203%20-%20Playfield%20Hardware.md#maximum-display-window-size)
+timing model. [Chapter 3 of the Hardware Reference Manual](../Reference/Hardware%20Reference%20Manual/03%20-%20Chapter%203%20-%20Playfield%20Hardware.md#maximum-display-window-size)
+specifies that no data is displayed during vertical blanking.
 
 Denise decodes the current pixel using the committed mode, whether palette,
 dual-playfield, HAM6 or Extra Half-Brite. HAM modifies one component of the
@@ -134,16 +132,15 @@ does not add to CLXDAT or select a future palette color.
 
 ## Register propagation
 
-The queued setters in [registers.rs](../../../crates/denise/src/registers.rs)
-deliver controls, palette, bitplane data and sprite latches with
-**1 CCK Pipeline** timing. Accepted address strobes act immediately, with no
-queue entry. CPU and DMA BPLxDAT writes use the same private operation to
-apply a latch value. Committing BPL1DAT transfers the holding latches and
-arms serialization. [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips)
-defines the common issue boundary. The fixed 64-entry queue holds more than
-the CPU/Copper writes and one bitplane DMA word per CCK that can arrive
-during its one-CCK delay. Denise applies each due event once. Shifter
-movement and port input sampling remain separate operations.
+The queued setters in [`registers.rs`](../../../crates/denise/src/registers.rs) deliver controls,
+palette, bitplane data and sprite latches with **1 CCK Pipeline** timing.
+Accepted address strobes act immediately, with no queue entry. CPU and DMA
+BPLxDAT writes use the same private operation to apply a latch value.
+Committing BPL1DAT transfers the holding latches and arms serialization.
+[MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips) defines the common issue boundary. The fixed 64-entry queue can
+hold more than the CPU/Copper writes and one bitplane DMA word per CCK that
+can arrive during its one-CCK delay. Denise applies each due event once.
+Shifter movement and port input sampling remain separate operations.
 
 JOYTEST updates both counter pairs as described under [Digital controller counters](#digital-controller-counters).
 Live `CLXDAT` reads clear collision state; `clxdat_debug` inspects it without
@@ -157,12 +154,12 @@ synchronization, field lock and the existing horizontal blanking boundary.
 It adds no chip state or timing. The frontend uses it to align the first input
 delivery grid.
 
-The serializable `DenisePins` state, exposed as `denise.pins`, keeps delivered
-RGA strobes and game-port levels separate from registers, sprite state and
-the pixel pipeline. Its `incoming` values retain the RGA event until the next
-input sampling phase. Denise samples independent game-port levels directly
-before engine work in the current CCK, with no additional pending copy.
-See [pins.rs](../../../crates/denise/src/pins.rs).
+The serializable [`DenisePins` state](../../../crates/denise/src/pins.rs), exposed as `denise.pins`,
+keeps delivered RGA strobes and game-port levels separate from registers,
+sprite state and the pixel pipeline. Its `incoming` values retain the RGA
+event until the next input sampling phase. Denise samples independent
+game-port levels directly before engine work in the current CCK, with no
+additional pending copy.
 
 `pins.rga_strobe` holds a synchronization event until Denise consumes it.
 The [Machine Loop](Machine%20Loop.md#rga-synchronization-transport) delivers
@@ -187,17 +184,16 @@ The separate [frame cursor](../../../crates/denise/src/frame_cursor.rs) maps
 those receiver phases to final visible coordinates in the [frame buffer](Frame%20Buffer.md).
 Its position and pending line survive snapshots with the pixel pipeline.
 
-`pins.game_port_inputs` holds the raw direction and quadrature levels
-delivered from both [game ports](Game%20Ports.md#connector-delivery). The
-motherboard carries the levels. Denise decodes and counts them instead of
-receiving JOY register values copied from device counters. Each sprite DMA
-register write pairs a register address on RGA with its data word. The address
-selects the same named queued setter used by a bus write, and the data word
-supplies its value. The receiver delay starts after the common issue phase. If
-the queue is full, the owner stops before admitting the word. Delivery is neither
-deferred nor retried after the machine fails. Distinct words at the endpoint
-confirm latch delivery. The old sprite scheduler and pixel pipeline fall outside
-the scope of this observation.
+`pins.game_port_inputs` holds the raw direction and quadrature levels that
+the motherboard delivers from both [game ports](Game%20Ports.md#connector-delivery). Denise decodes and counts
+those levels instead of receiving JOY register values copied from device
+counters. Each sprite DMA write pairs a register address on RGA with its
+data word. The address selects the same named queued setter used by a bus
+write, and the data word supplies its value. The receiver delay starts after
+the common issue phase. If the queue is full, the owner stops before admitting
+the word. The failed machine neither defers nor retries delivery. Distinct
+words at the endpoint confirm latch delivery. The old sprite scheduler and pixel
+pipeline fall outside the scope of this observation.
 
 ## Digital controller counters
 

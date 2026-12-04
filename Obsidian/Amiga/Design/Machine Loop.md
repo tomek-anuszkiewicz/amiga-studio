@@ -13,22 +13,21 @@ tracked_paths:
 ---
 # Machine Loop
 
-The machine loop advances the emulated Amiga 500 one Color Clock (CCK) at a
-time. It also decides when to sample and deliver bus data, interrupt
-requests, reset and peripheral pin levels, and other modeled signals.
-Components exchange these signals through the machine loop and handle their
-effects locally. Each component keeps ownership of its own behavior, and
-the loop connects components without direct calls between them.
-[`A500Machine`](../../../crates/machine_loop/src/machine_loop.rs)
+The [machine loop, `A500Machine`](../../../crates/machine_loop/src/machine_loop.rs),
+advances the emulated Amiga 500 one Color Clock (CCK) at a time. It determines
+when to sample and deliver bus data, interrupt requests, reset signals,
+peripheral pin levels and other modeled signals. It routes signals between
+components without direct calls between them. Each component handles the
+effects locally.
 
 The machine owns the CPU, physical memory, Agnus, Denise, Paula, both CIAs,
 the RTC, floppy controller, keyboard, and game ports. Its `cck` field counts
 executed Color Clock steps. It creates a temporary router over the owned
-components for CPU accesses and Copper custom-register writes.
-[`MemoryBus`](MemoryBus.md)
+components for CPU accesses and Copper custom-register writes. That router
+is [`MemoryBus`](MemoryBus.md).
 
-Agnus determines Chip RAM contention and DMA activity. The DMA specification
-defines its slot schedule and arbitration. [Agnus](Agnus.md) and [DMA.md](DMA.md)
+[Agnus](Agnus.md) determines Chip RAM contention and DMA activity. The
+[DMA specification](DMA.md) defines its slot schedule and arbitration.
 
 ## One Color Clock
 
@@ -77,33 +76,32 @@ That event and its reserved queue slot have been removed, and sampling
 uses no additional one-CCK input queue. This order defines the CCK model.
 Silicon timing for the race remains uncalibrated.
 
-The CIA time-of-day counter (TOD) counts a delivered positive edge instead
-of receiving a direct tick_tod call from the coordinator. The existing beam
-engine provides CCK edge markers. Synchronization goes low at the final CCK
-of a line or frame and returns high at the boundary. The same boundary
+The CIA advances its time-of-day counter (TOD) when it receives a rising edge.
+The machine loop delivers the signal and the CIA updates its own counter.
+The beam engine marks the edges on the relevant Color Clocks. Synchronization
+goes low at the final CCK of a line or frame and returns high at the boundary. The same boundary
 events still drive the counter, with the wire level and edge history now
 represented explicitly. The marker widths describe digital events and omit
 the analog video sync waveform. Full source timing and receiver synchronization
 remain reconstruction work.
 
-The Fat Agnus pin description defines INT3* as the completion output.
-[Fat Agnus pin description](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
+The [Fat Agnus pin description](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
+defines INT3* as the completion output.
 
-The vAmiga slow Blitter schedules its BLIT request one DMA cycle later.
-This supports an explicit model boundary and leaves the original board's
-wire delay unmeasured.
-[vAmiga slow Blitter](../../../ref_src/vAmiga/Core/Components/Agnus/Blitter/SlowBlitter.cpp)
+The [vAmiga slow Blitter](../../../ref_src/vAmiga/Core/Components/Agnus/Blitter/SlowBlitter.cpp)
+schedules its BLIT request one DMA cycle later. That scheduling supports an
+explicit boundary in the model. The original board's wire delay remains
+unmeasured.
 
-The reconstructed Paula samples external interrupt inputs on its own clock
-phases. Those phases describe that model. They do not establish silicon latency.
-[Reconstructed Paula](../../../ref_src/amiga_replacement_project/paula/Paula.v)
+The [reconstructed Paula](../../../ref_src/amiga_replacement_project/paula/Paula.v)
+samples external interrupt inputs on its own clock phases. Those phases describe
+the model, leaving silicon latency unverified.
 
-The drive latches MTR when SEL activates, so the hardware manual requires
-motor data before select. Tests therefore set MTR in a separate earlier
+The drive latches MTR when SEL activates, so [HRM Table 8-5](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem)
+requires motor data before select. Tests therefore set MTR in a separate earlier
 write and distinguish CIA commitment from connector reception. The one-CCK
 sampling boundary defines the order in this model. The manuals give no
 such constant for both wires.
-[HRM Table 8-5](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#table-8-5-disk-subsystem)
 
 Each connection follows its specified delivery phase.
 
@@ -179,10 +177,9 @@ sequenceDiagram
     Input->>Engine: Apply levels and detect local edges
 ```
 
-The transport phase defines when a recipient samples a value within the CCK
-model. The phase specifies a model boundary. Wire delay
-measurements and FPGA synchronization are outside what it represents. The receiver engine has its own
-latency. Captured events must hold through routing, and independent
+The transport phase specifies when a recipient samples a value within the CCK
+model. The receiver engine has its own latency. Wire delay measurements and
+FPGA synchronization fall outside what this phase represents. Captured events must hold through routing, and independent
 game-port levels must hold through the input phase. Sub-CCK transitions
 are below this resolution. CIA-B FLAG detects an INDEX falling edge once.
 Acknowledging ICR while INDEX remains low does not trigger another event.
@@ -191,12 +188,12 @@ The serial connector is unconnected and has no serial pin state or
 transport. Paula retains idle-high RXD in SERDATR, and CIA-B receives
 inactive CTS/DSR/CD. UART registers and CIA-B port logic remain available.
 The keyboard, CIA, UART, and quadrature engines handle their inputs locally.
-Native disk verification checks selected interactions visible to guest
-software. [Native disk verification](../../../ROADMAP.md#native-disk-verification)
+[Native disk verification](../../../ROADMAP.md#native-disk-verification) checks
+selected interactions visible to guest software.
 
-Attached serial and parallel devices, connector transport, and full
-communication verification remain deferred.
-[12.4](../../../ROADMAP.md#serial-parallel-device-support)
+Attached serial and parallel devices, connector transport and full
+communication verification remain in
+[roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support).
 
 The Copper, bitplane, and audio/sprite RGA outputs stay at their sources
 until every required receiver accepts the delivery by inserting its queue
@@ -207,11 +204,10 @@ stops immediately. The failed delivery leaves the source and every recipient
 unchanged. Work already done in that CCK stands, and the failure stops
 subsequent CCK work and publication of a completed field.
 
-CPU and Copper writes still share fan-out, and the motherboard router
-continues to protect live reads on retry. When a DMA producer has yet to be
+The [motherboard router](MemoryBus.md) uses the same path to deliver CPU and
+Copper writes to their recipients and protects live reads on retry. When a DMA producer has yet to be
 reconstructed, tests supply distinct granted words. That establishes the
 bus route and leaves the producer's scheduling algorithm unverified.
-[MemoryBus](MemoryBus.md)
 
 Snapshots preserve each receiver's incoming inputs, sampled levels,
 edge history, and queues. They also preserve board reset state and
@@ -225,8 +221,9 @@ reset initialize released levels. The decoder has no compatibility fallback
 for missing fields. The snapshot stores no host handles.
 
 The physical controls reach the drives on their scheduled CCK. The floppy
-controller retains per-drive activity for the machine owner to collect at a
-receiver field or stopped execution boundary. [GUI](Application/GUI.md)
+controller retains each drive's activity. The machine owner collects it at a
+receiver field boundary or when execution stops so the [GUI](Application/GUI.md)
+can show it.
 
 The live machine owns Run, a pending field pause, the partial instruction
 and the saturating count of retired instructions. A slice accounts for the
@@ -244,18 +241,19 @@ long-line marker can occupy the second slot. The motherboard captures the
 event after producers step and delivers it before the next receiver step,
 at the existing provisional CCK phase.
 
-Both Denise and Paula receive all four sync addresses. The approved Paula
-model extends the manual's explicit STRHOR recipient listing. STRLONG
+Both Denise and Paula receive all four sync addresses. The
+[approved Paula model](Paula.md#rga-synchronization-and-vertb) extends the
+manual's explicit STRHOR recipient listing. STRLONG
 leaves Paula's line phase unchanged. The addresses trigger events. The
 receivers get no position structure, persistent sync register values, or
-dedicated horizontal-sync wire. [Approved Paula model](Paula.md#rga-synchronization-and-vertb)
+dedicated horizontal-sync wire.
 
-Each receiver owns its synchronization state. Denise tracks its display
-phase. Paula tracks the horizontal phase and equalization entry for DMAL
+Each receiver owns its synchronization state. [Denise tracks its display
+phase](Denise.md#delivered-timing-and-controller-inputs). Paula tracks the horizontal phase and equalization entry for DMAL
 and VERTB. The strobe sequence drives those state changes. Instantaneous
 beam coordinates would omit that sequence, and the model has no second
 automatic beam-counter projection. Exact silicon edge calibration remains
-open. [Denise](Denise.md#delivered-timing-and-controller-inputs)
+open.
 
 CPU writes use the receiving chip's strobe interface. At accepted selection
 they apply the same synchronization operations without a register queue
@@ -278,27 +276,26 @@ restores the Kickstart overlay and resets external chips and devices
 while preserving RAM and CPU execution state.
 [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs)
 
-All three reset paths stop drive motors while retaining mounted disks,
-write protection, and mechanical head and rotation state. The floppy
-subsystem owns that lifecycle. All three paths also retain the live RTC,
-whose host UTC clock runs independently of CCK stepping.
-[Floppy](Floppy.md#autonomous-adf-reads-and-continuation) and [RTC](RTC.md)
+On all three reset paths, the [floppy subsystem](Floppy.md#autonomous-adf-reads-and-continuation)
+stops drive motors while retaining mounted disks, write protection, and
+mechanical head and rotation state. All three paths also keep the live
+[RTC](RTC.md), which uses host UTC independently of CCK stepping.
 
-The machine owns the snapshots that `save_state()` creates. The snapshot
+The machine owns the snapshots it creates with `save_state()`. The snapshot
 holds the master CCK, configuration, CPU, memory, chips, and peripherals as
 pure values, except for the live RTC. `load_state()` restores those values,
 including serialized pin levels and unconsumed output changes. The saved
 events stay pending until routing resumes on the next modeled CCK.
 Loading neither consumes pending events nor creates duplicates. The
-restored configuration determines whether RTC hardware is present. RTC
-time, battery offset, calendar latches, and controls remain independent.
-[RTC](RTC.md)
+restored configuration determines whether [RTC hardware](RTC.md) is present.
+RTC time, battery offset, calendar latches and controls remain independent.
 
-The higher-level save_state crate validates file contents and handles JSON and PNG
-previews. Frontends handle file access. [SaveState.md](Application/SaveState.md)
+The [`save_state` crate](Application/SaveState.md) validates save files, converts
+save data to and from JSON and encodes PNG previews. Frontends read and write
+the files.
 
-Denise and the frame buffer component define how video buffers are produced.
-[Denise.md](Denise.md) and [Frame Buffer.md](Frame%20Buffer.md)
+The [Denise](Denise.md) and [frame buffer](Frame%20Buffer.md) specifications
+explain how the emulator produces video buffers.
 
 ## Reference Documentation & Upstream Ground Truth
 

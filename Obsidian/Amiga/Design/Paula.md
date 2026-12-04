@@ -16,28 +16,27 @@ tracked_paths:
 Paula handles four-channel sound, system interrupts, serial communication,
 disk data and control, and the proportional inputs of the game ports. Audio
 and disk data reach Paula through the machine's custom-chip bus. Paula encodes
-requests for that data on DMAL, and Agnus controls the corresponding DMA
-transfers and owns their memory addresses. [Agnus](Agnus.md)
+requests for that data on DMAL, and [Agnus](Agnus.md) controls the corresponding
+DMA transfers and owns their memory addresses.
 
-The audio and interrupt chapters specify those circuits. The floppy chapter
-explains the drive-side stream, and the game ports chapter specifies controller
-connections. [Audio](Audio.md), [Interrupts](Interrupts.md),
-[Floppy](Floppy.md), and [Game Ports](Game%20Ports.md)
+The [audio](Audio.md) and [interrupt](Interrupts.md) chapters specify their
+respective circuits. The [floppy](Floppy.md) chapter explains the drive-side
+stream, and the [game ports](Game%20Ports.md) chapter specifies controller
+connections.
 
 ## Register propagation
 
-Paula's register setters queue writes for interrupt, DMA, audio, disk,
-serial, and port registers. Each write takes effect when Paula applies its
+Paula's [register setters](../../../crates/paula/src/registers.rs) queue writes
+for interrupt, DMA, audio, disk, serial and port registers. Each write takes effect when Paula applies its
 queue entry. Direct application is private to Paula. DMACON retains its
 **2 CCK** reference-model delay. Other data writes use **1 CCK**. All use
 `Pipeline` mode. Paula applies a sync address strobe immediately when the
 bus router accepts the selection, bypassing the queue. The strobe's effects
 are described below.
-[registers.rs](../../../crates/paula/src/registers.rs)
 
-Agnus alone owns the audio pointer registers. Paula's audio children retain
+[Agnus](Agnus.md) alone owns the audio pointer registers. Paula's audio children retain
 their existing engine state. Autonomous audio transitions and disk counters
-keep their separate engine interfaces. [Agnus](Agnus.md)
+keep their separate engine interfaces.
 
 Paula queues CPU writes to INTREQ. During its step, Paula applies due
 writes and then samples the delivered INT2/INT3/INT6 levels. If a write
@@ -48,12 +47,12 @@ register writes. Paula samples inputs regardless of queue capacity. The
 design has no synthetic interrupt selector or reserved input slot.
 
 Attempting to insert an entry beyond capacity stops the owner without early
-application or retry. Queue replay applies and returns every matured register
-entry. The motherboard router defines modes, provisional timing, and
-acceptance. [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips)
+application or retry. Paula applies and returns every due register write. The [motherboard router](MemoryBus.md#custom-registers-and-specialized-chips)
+defines modes, provisional timing and acceptance.
 
-The register matrix identifies the register families, children, and
-accessors. [Register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md#state-owners-and-hardware-meaning)
+The [register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md#state-owners-and-hardware-meaning)
+identifies the register families, the parts of Paula that own them, and the
+methods for accessing them.
 
 A live `read_dskbytr` acknowledges byte availability. Inspection through
 `peek_dskbytr` leaves state unchanged, and reading interrupt registers
@@ -62,11 +61,10 @@ leaves requests pending.
 ## RGA synchronization and VERTB
 
 The approved model delivers STREQU, STRVBL, STRHOR, and STRLONG to Paula
-through the shared RGA path. The hardware manual explicitly lists Paula for
-STRHOR. The additional decoding and VERTB edge follow the replacement Paula
-model. Original-chip timing remains unmeasured by these sources.
-[HRM Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl)
-and [replacement Paula model](../../../ref_src/amiga_replacement_project/paula/Paula.v)
+through the shared RGA path. [HRM Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl)
+explicitly lists Paula for STRHOR. The additional decoding and VERTB edge follow
+the [replacement Paula model](../../../ref_src/amiga_replacement_project/paula/Paula.v).
+Original-chip timing remains unmeasured by these sources.
 
 STREQU, STRVBL, and STRHOR reset Paula's horizontal phase and capture the
 pending audio and disk request frame, including during vertical blanking.
@@ -79,13 +77,12 @@ interlaced fields. A CPU write that selects a sync address uses
 the same decoder immediately through `strobe_sync(address)`, regardless of
 data-queue capacity.
 
-The machine loop delivers a captured Agnus strobe address before Paula
-steps. Paula updates its line state before audio and DMAL work and applies
+The [machine loop](Machine%20Loop.md#rga-synchronization-transport) delivers a
+captured Agnus strobe address before Paula steps. Paula updates its line state before audio and DMAL work and applies
 the VERTB request after due register writes. Under this CCK model, a new
 request therefore wins a coincident INTREQ clear. Paula derives the VERTB
 request from the address. The model has no decoded Agnus VBlank event or
 additional VERTB wire.
-[Machine Loop](Machine%20Loop.md#rga-synchronization-transport)
 
 Snapshots preserve pending RGA delivery, the local phase, the captured
 request frame, and the equalization latch. Reset clears them. Restoration
@@ -120,10 +117,9 @@ CCK boundaries. Analog timing remains uncalibrated.
 
 ## Pin transport and deferred receiver work
 
-Paula exposes its serializable `PaulaPins` state as `paula.pins`. The same
-module provides the pin input methods. Registers, mutation queues, and UART
-engine state remain in their existing modules.
-[pins.rs](../../../crates/paula/src/pins.rs)
+Paula exposes its serializable [`PaulaPins` state](../../../crates/paula/src/pins.rs)
+as `paula.pins`. The same module provides the pin input methods. Registers,
+mutation queues and UART engine state belong to their own modules.
 
 `pins.incoming` holds routed values until `sample_input_pins()` applies them
 at the next input phase. Delivered active-low INT2/INT3/INT6 levels default
@@ -132,16 +128,15 @@ due register writes, without inserting synthetic register mutations.
 The decoded POT counters still use a separate model bridge that adds no
 physical pins.
 
-The coordinator captures `pins.dmal_output_high` and drives Agnus's DMAL
-input before the next subsystem step. `pins.rga_strobe` receives all four
-sync addresses at the same capture phase. Paula's RGA receiver handles
-their local effects. A held RGA/data output enters its named AUDxDAT or
-DSKDAT queue only after acceptance, with no further motherboard delay.
-[`Machine Loop`](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words)
-and [RGA receiver](#rga-synchronization-and-vertb)
+In the [machine loop's connector phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words),
+the coordinator captures `pins.dmal_output_high` and drives Agnus's DMAL input
+before the next subsystem step. `pins.rga_strobe` receives all four
+sync addresses at the same capture phase. [Paula's RGA receiver](#rga-synchronization-and-vertb)
+handles their local effects. A held RGA/data output enters its named AUDxDAT
+or DSKDAT queue only after acceptance, with no further motherboard delay.
 
-The DMA protocol describes how Paula generates the request frame and how
-Agnus decodes it. [DMA protocol](DMA.md#paula-request-framing-and-state-ownership)
+The [DMA protocol](DMA.md#paula-request-framing-and-state-ownership) explains
+how Paula generates the request frame and how Agnus decodes it.
 
 The serial connector is unconnected. RXD stays idle high, as reported by
 SERDATR bit 11, and CIA-B receives inactive external CTS/DSR/CD. The
@@ -157,8 +152,8 @@ unverified by disconnected production operation. See HRM Chapter 8, Serial Inter
 
 UART transmission advances with the connector disconnected and no receiver.
 Deterministic component inputs can verify receive logic separately. An attached
-device, connector transport, and full communication verification remain deferred.
-[12.4](../../../ROADMAP.md#serial-parallel-device-support)
+device, connector transport and full communication verification remain in
+[roadmap section 12.4](../../../ROADMAP.md#serial-parallel-device-support).
 
 `pins.disk_read_high` receives the drive's raw read line.
 `pins.disk_write_high` and `pins.disk_write_enable` drive the modeled
@@ -197,7 +192,8 @@ disk-block interrupt (DSKBLK) immediately. If earlier words are still
 queued, it accepts the last word and closes input to the block. Paula
 continues to request slots until RAM has accepted every queued word in
 order, then requests DSKBLK. In either case, byte and sync detection continue.
-[Disk-read evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#final-word-of-a-disk-read)
+The [evidence on the final word of a disk read](Platform%20Quirks%20and%20Invariants%20Catalog.md#final-word-of-a-disk-read)
+describes the two cases.
 
 Agnus advances the pointer for each word actually written to RAM from
 DSKDATR. During a disk write, Agnus fetches the word from RAM and delivers
@@ -229,12 +225,12 @@ the precompensation control bits. The model provides no measurement of pulse shi
 Paula handles raw MFM words and does not decode them into sectors. The
 autonomous floppy read stream delivers nominal two-microsecond cells
 through the existing connector. The separator re-anchors on transitions
-despite seven/eight-CCK cell quantization. These read-boot observations
+despite seven/eight-CCK cell quantization. The
+[floppy boot observations](Floppy.md#autonomous-adf-reads-and-continuation)
 leave analog PLL calibration and media writes unverified.
-[Floppy](Floppy.md#autonomous-adf-reads-and-continuation)
 
-The drive observes the physical READ and write samples for the player's
-activity light. [Floppy](Floppy.md#spindle-heads-and-magnetic-recording)
+The [floppy drive](Floppy.md#spindle-heads-and-magnetic-recording) observes the
+physical READ and write samples for the player's activity light.
 
 ## References
 

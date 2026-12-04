@@ -18,10 +18,9 @@ The frame buffer holds rendered video pixels for display by the
 timing. [Denise](Denise.md) uses them to build the image and stores it in
 its `FrameBuilder` component.
 
-`frame_builder` remains a separate Cargo crate. Denise's
-[renderer](../../../crates/denise/src/render.rs) selects pixel colors, gates display
-output and records collisions. The frame builder's role is to store the
-completed ARGB pixels in the appropriate field rows.
+`frame_builder` is a separate Cargo crate. Denise's [renderer](../../../crates/denise/src/render.rs) selects pixel
+colors, gates display output and records collisions. The frame builder stores
+the completed ARGB pixels in the appropriate field rows.
 
 ## Host color conversion
 
@@ -39,12 +38,13 @@ rectangle matches the measured WinUAE viewport, and the NTSC rectangle uses
 the separately selected 720 x 480 WinUAE configuration. The analog standards
 do not require these digital raster dimensions.
 
-The rectangle starts at receiver CCK 49. It starts at receiver line 28 for PAL
-and receiver line 21 for NTSC. With OCS NTSC, hires/double-line output and
-centering disabled, the rectangle matches WinUAE 6.0.3's unfiltered Kickstart
-1.3 image exactly. The matching region is 720 x 480 samples starting at (16, 0)
-in the 752 x 484 native capture and needs no resizing. These coordinates describe the receiver model. Their relationship to the
-physical beam remains uncalibrated. Chip pipelines and
+The rectangle starts at receiver CCK 49 and at receiver line 28 for PAL or
+line 21 for NTSC. With OCS NTSC, hires/double-line output and centering
+disabled, the rectangle matches WinUAE 6.0.3's unfiltered Kickstart 1.3 image
+exactly. The matching region covers 720 x 480 samples starting at (16, 0) in
+the 752 x 484 native capture and needs no resizing. These coordinates describe
+the receiver model. Their relationship to the physical beam remains
+uncalibrated. Chip pipelines and
 collision detection continue to advance outside the rectangle. Blanked parts
 inside it appear black. The right edge crosses the horizontal counter wrap.
 With visible output, the row finishes two CCKs after a short line and one
@@ -66,18 +66,18 @@ storage and the geometry exposed to the host. It writes completed ARGB
 samples directly to their final columns. With interlace off, it writes each
 sample to both destination rows.
 Finished rows stay where they were written. The builder clears missing row
-tails and rows a shorter field did not paint in the current parity. The
+tails and any rows a shorter field left unpainted in the current parity. The
 opposite interlaced field stays intact.
 
 Denise collects the four high-resolution output samples of each CCK before
 storing them together. Pixel composition and the two-sample pipeline still
-advance in their original order. At the visible edge, only complete pairs within the row are stored.
+advance in their original order. At the visible edge, Denise stores only
+complete pairs that fit within the row.
 
-The [GUI](Application/GUI.md#scaling-and-appearance) reads the visible prefix of
-each stored row for texture upload and applies the selected uniform scale.
-Saved previews use the same rectangle. A fixed scale may clip the centered image at the viewport edges. Fit shows
-the whole image. The GUI does not infer a crop
-from DIW or colors.
+To upload the texture, the [GUI](Application/GUI.md#scaling-and-appearance) reads the visible prefix of each stored row
+and applies the selected uniform scale. Saved previews use the same rectangle.
+A fixed scale may clip the centered image at the viewport edges. Fit shows the
+whole image. The GUI does not infer a crop from DIW or colors.
 
 ## Field assembly and snapshots
 
@@ -98,8 +98,9 @@ The machine owner and GUI share three fixed raw pixel allocations. Once a
 picture is complete, the owner can give its allocation to the GUI and continue
 drawing in a spare. The preceding pixels stay available until the writer has
 replaced them. A complete progressive raster or woven pair covers all visible
-rows, including black row tails and missing lines. Ordinary handoff requires
-no full-image seed. Partial inspection and exceptional gaps can read or copy
+rows, including black row tails and missing lines. The writer can start drawing
+the next complete picture in the spare buffer without copying the old picture.
+Partial inspection and exceptional gaps can read or copy
 the untouched portions of the preceding image. The reader keeps immutable
 access to its picture throughout conversion.
 
@@ -111,5 +112,5 @@ compatibility is required.
 
 ## References
 
-- [`crates/frame_builder`](../../../crates/frame_builder): Buffer implementation.
-- [`crates/denise`](../../../crates/denise): Component that owns and fills the buffer.
+- [`crates/frame_builder`](../../../crates/frame_builder) implements the buffer.
+- [`crates/denise`](../../../crates/denise) owns and fills the buffer.

@@ -13,20 +13,21 @@ tracked_paths:
 ---
 # MemoryBus
 
-The M68000 requests a read or write through the address-bus interface.
-The motherboard router decodes the address and sends the access to
-physical memory, a custom-chip register, a CIA, or the RTC.
-[`MemoryBus<'a>`](../../../crates/memory_bus/src/memory_bus.rs),
-[`AddressBus`](../../../crates/physical_memory/src/address_bus.rs), and
-[`PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs)
+The M68000 requests a read or write through the address-bus interface
+([`AddressBus`](../../../crates/physical_memory/src/address_bus.rs)).
+The motherboard router ([`MemoryBus<'a>`](../../../crates/memory_bus/src/memory_bus.rs)) decodes the address and sends the
+access to physical memory ([`PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs)), a custom-chip register, a CIA,
+or the RTC.
 
-The machine owns RAM, the chips, and the machine clock. When it needs the
-router, it creates it from temporary mutable references to the components.
-[`A500Machine`](../../../crates/machine_loop/src/machine_loop.rs)
+The machine ([`A500Machine`](../../../crates/machine_loop/src/machine_loop.rs)) owns RAM, the chips, and the machine clock.
+When it needs the router, it creates it from temporary mutable references to
+the components.
 
-Through `AddressBus`, a CPU access returns `BusResult::Ready(value)` or
-`BusResult::WaitState`. `PhysicalMemory` implements the same interface for
-direct or synthetic use. During production stepping,
+The bus interface tells the CPU whether an access completed or
+must wait. These outcomes are `BusResult::Ready(value)` and
+`BusResult::WaitState` in `AddressBus`. `PhysicalMemory` implements the same
+interface so it can also serve direct accesses or test workloads.
+During normal emulator execution,
 `A500Machine::step_cck()` supplies `MemoryBus`. The CPU handles instruction
 sequencing and address errors. The router only dispatches accesses. The
 machine loop advances time.
@@ -40,11 +41,11 @@ RAM and the machine copies `agnus.chip_ram_blocked` into
 from mutable references to physical memory, Agnus, Denise, Paula,
 CIA-A, CIA-B, and RTC, and passes it to `cpu.step_cck()`.
 
-A CPU access to Chip or Slow RAM therefore sees the contention state for
-that step. A `WaitState` keeps the CPU bus micro-step pending while the
-rest of the machine continues to advance on subsequent CCKs. The machine
-loop specifies the complete step order. The DMA specification defines the
-Agnus slot schedule. [Machine Loop](Machine%20Loop.md) and [DMA](DMA.md)
+A CPU access to Chip or Slow RAM therefore sees the contention state for that
+step. A `WaitState` keeps the CPU bus micro-step pending while the rest of the
+machine continues to advance on subsequent CCKs. The [machine loop specification](Machine%20Loop.md)
+defines the complete step order, and the [DMA specification](DMA.md) defines the
+Agnus slot schedule.
 
 When the production CPU path refuses a Chip or Slow RAM access or a
 custom-register access, it records a shared-bus wait in Agnus. The first
@@ -61,13 +62,13 @@ chipset holds no second copy of its address or write data. These rules
 define functional request and retry behavior. Sub-CCK calibration of
 Gary and CPU edges remains outside reconstruction acceptance. [DMA](DMA.md)
 
-On an A500 motherboard, Gary decodes the CPU address to select RAM, ROM,
-or a device. It also controls the connection between the CPU data bus
-and the shared Chip RAM data bus. Agnus schedules access to the shared
-bus, including which DMA channel runs, and generates the DRAM addresses
-and timing. When Agnus requests the bus, Gary delays the CPU transfer
-acknowledgment until the bus is available. The pending CPU access is what
-the Chip or Slow RAM wait state models. [Agnus](Agnus.md)
+On an A500 motherboard, Gary decodes the CPU address to select RAM, ROM, or a
+device. It also controls the connection between the CPU data bus and the
+shared Chip RAM data bus. [Agnus](Agnus.md) schedules access to the shared bus,
+including which DMA channel runs, and generates the DRAM addresses and
+timing. When Agnus requests the bus, Gary delays the CPU transfer acknowledgment
+until the bus is available. The Chip or Slow RAM wait state models that pending
+CPU access.
 
 A bidirectional, tri-state data latch connects the CPU and shared data
 buses. While enabled it passes the input word. When closed it retains the
@@ -82,14 +83,13 @@ Agnus selects the corresponding register. The emulator reproduces the
 resulting address routing and CPU wait state. It has no separate Gary
 component or motherboard latch state.
 
-For every byte or word access, `MemoryBus` masks the address to 24 bits
-and uses the upper eight bits (`addr >> 16`) to select the bank. It routes
-banks `$A0-$BF` to the CIA decoder, `$DC` to RTC, and `$DE-$DF` to the
-shared custom-register decoder. It sends other banks to `PhysicalMemory`.
-Shared bank bounds keep production routing and physical classification
-consistent. The physical bank table uses device classes for placeholder
-responses. Live chip access goes through the router.
-[`address_map.rs`](../../../crates/config/src/address_map.rs)
+For every byte or word access, `MemoryBus` masks the address to 24 bits and
+uses the upper eight bits (`addr >> 16`) to select the bank. It routes banks
+`$A0-$BF` to the CIA decoder, `$DC` to RTC, and `$DE-$DF` to the shared
+custom-register decoder. It sends other banks to `PhysicalMemory`. The
+shared bank bounds in [`address_map.rs`](../../../crates/config/src/address_map.rs) keep production routing and physical
+classification consistent. The physical bank table uses device classes for
+placeholder responses. Live chip access goes through the router.
 
 | Address selected by the implementation | CPU access destination and behavior |
 | --- | --- |
@@ -103,13 +103,13 @@ responses. Live chip access goes through the router.
 
 The map lists the emulator's implemented dispatch. Hardware address
 reservations have a separate scope. The preset table and installed storage
-come from the preset definitions and `PhysicalMemory::from_config()`.
-[`presets.rs`](../../../crates/physical_memory/src/presets.rs)
+come from the preset definitions in [`presets.rs`](../../../crates/physical_memory/src/presets.rs) and
+`PhysicalMemory::from_config()`.
 
-Unmapped byte reads in physical memory return the fixed `OPEN_BUS_BYTE`
-placeholder (`$FF`). Word reads return `OPEN_BUS_WORD` (`$FFFF`).
-Inactive CIA lanes and absent RTC responses use the same placeholder.
-[Open-bus quirk](Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access)
+In physical memory, unmapped reads use [fixed open-bus values](Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access).
+Byte reads return `OPEN_BUS_BYTE` (`$FF`), and word reads return
+`OPEN_BUS_WORD` (`$FFFF`). Inactive CIA lanes and absent RTC responses use
+the same placeholder.
 
 ### CIA and boot overlay
 
@@ -125,9 +125,9 @@ low selects CIA-B.
 | `11` | Neither | `$FFFF` |
 
 A11..A8 select the register. A20..A14 and A7..A1 are mirrors. For each
-selected chip, the decoder finds the full named canonical address and
-calls that instance's concrete register method. It passes no motherboard
-address to the CIA. [`cia_reg`](../../../crates/config/src/registers.rs)
+selected chip, the decoder resolves the full named canonical address using
+[`cia_reg`](../../../crates/config/src/registers.rs) and calls that instance's concrete register method. It passes no
+motherboard address to the CIA.
 
 Selector B reads `$FF`, ignores writes, and does not synchronize. Byte
 reads reach only the selected chip on the addressed lane. Inactive lanes
@@ -154,32 +154,28 @@ transfer has a single acceptance across its byte lanes. Debug reads use
 the same selection and canonical register identities without clocking,
 synchronization, or read effects.
 
-The A500 Rev. 6A/7 CIA sheet shows U37 combining `VMA*` with A12/A13
-for the two independent active-low selects. It also shows A11..A8 feeding
-RS3..RS0 and CIA-A/B wired to D7..D0/D15..D8.
-[CIA sheet](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=7)
+The [CIA sheet of the A500 Rev. 6A/7 schematic](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=7) shows U37 combining
+`VMA*` with A12/A13 for the two independent active-low selects. It also shows
+A11..A8 feeding RS3..RS0 and CIA-A/B wired to D7..D0/D15..D8.
 
-The processor sheet shows Gary's VPA and the latches between the CPU and
-shared buses. [Processor sheet](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=3)
+The [processor sheet](https://www.amigawiki.org/dnl/schematics/A500_R6.pdf#page=3) shows Gary's VPA and the latches between
+the CPU and shared buses.
 
-The address-decode paragraph in HRM Appendix F prescribes canonical
-addresses for software. Its binary and parity examples are inconsistent
-and leave the full set of electrical aliases unspecified. The approved
-model decodes `$A0-$BF` by qualifying the upper three bits as `101`, in
-line with the Minimig CIA equations.
-[Minimig CIA equations](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v)
+The address-decode paragraph in HRM Appendix F prescribes canonical addresses
+for software. Its binary and parity examples are inconsistent and leave the
+full set of electrical aliases unspecified. The approved model decodes
+`$A0-$BF` by qualifying the upper three bits as `101`, in line with the
+[Minimig CIA equations](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v).
 
-vAmiga's memory decoder corroborates CIA selection, write fan-out, and
+[vAmiga's memory decoder](../../../ref_src/vAmiga/Core/Components/Memory/Memory.cpp) corroborates CIA selection, write fan-out, and
 `$DE/$DF` custom routing. vAmiga sometimes uses the CPU instruction register
 for inactive read lanes. This emulator uses fixed `$FF`.
-[vAmiga's memory decoder](../../../ref_src/vAmiga/Core/Components/Memory/Memory.cpp)
 
-The replacement Gary at revision `143ad5f1b5acae093ea66186e832a8ab4fb1bc0f`
-qualifies CIA with A23..A20=`1011`. It also decodes RTC, ROM, and custom
-mirrors outside this task. Those differences remain outside the implemented
-map. The models describe their own decoding and leave measured silicon
-timing and other board revisions unverified.
-[Replacement Gary](../../../ref_src/amiga_replacement_project/gary/Gary.v)
+The [replacement Gary](../../../ref_src/amiga_replacement_project/gary/Gary.v) at revision
+`143ad5f1b5acae093ea66186e832a8ab4fb1bc0f` qualifies CIA with A23..A20=`1011`.
+It also decodes RTC, ROM, and custom mirrors outside this task. Those
+differences remain outside the implemented map. The models describe their own
+decoding and leave measured silicon timing and other board revisions unverified.
 
 The contract covers the supported OCS 8371 PAL and 8370 NTSC presets.
 Installed RAM and RTC use their specified ranges. Additional
@@ -197,16 +193,11 @@ pin level takes effect without an additional CCK propagation stage. The
 CIA specification defines the separate synchronization, acceptance, and
 capture boundaries. [CIA](CIA.md#runtime-register-capture-and-bus-synchronization)
 
-The 8520 port specification defines direction control and pull-ups.
-[8520 port specification](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md#io-ports-pra-prb-ddra-ddrb)
-
-vAmiga changes memory selection when PA0 changes. The Minimig and Amiga
-Replacement Project Gary decoders use OVL directly in their address
-equations. These models support omitting an additional clocked stage.
-Physical propagation time remains unmeasured by this evidence.
-[vAmiga](../../../ref_src/vAmiga/Core/Components/CIA/CIA.cpp),
-[Minimig Gary decoder](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v),
-and [Amiga Replacement Project Gary decoder](../../../ref_src/amiga_replacement_project/gary/Gary.v)
+The [8520 port specification](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md#io-ports-pra-prb-ddra-ddrb) defines direction control and pull-ups.
+[vAmiga](../../../ref_src/vAmiga/Core/Components/CIA/CIA.cpp) changes memory selection when PA0 changes. The [Minimig Gary decoder](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v)
+and [Amiga Replacement Project Gary decoder](../../../ref_src/amiga_replacement_project/gary/Gary.v) use OVL directly in their address
+equations. These models support omitting an additional clocked stage. Physical
+propagation time remains unmeasured by this evidence.
 
 `PhysicalMemory` switches banks `$00-$07` between ROM and Chip RAM
 handlers. At construction and reset, it engages the ROM overlay so the
@@ -248,9 +239,9 @@ in Denise. The router sends the other listed display, sprite data, color,
 and input registers to Denise. It sends listed interrupt, disk, serial,
 potentiometer, and audio registers to Paula and the explicitly listed
 Agnus registers to Agnus. Unmatched offsets stage no chip mutation.
-This dispatch is the implemented CPU and Copper write path. The ownership
-matrix provides the broader register context.
-[Register ownership matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
+This dispatch is the implemented CPU and Copper write path. The
+[register ownership matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md) provides the broader
+register context.
 
 The custom chips hold accepted writes in ordered queues with fixed
 capacity. Each setter reports whether it accepted the write. For a
@@ -281,10 +272,9 @@ schedules subsequent work separately. Paula samples electrical
 INT2/INT3/INT6 levels after applying due writes and uses no register
 queue slot for them. [Paula](Paula.md#register-propagation)
 
-These `delay_cck` values and per-register `MutationMode` choices
-describe the current implementation. The one-CCK fallback and the
-concrete reference-model delays are both provisional.
-[Register mutation parameter policy](../../../.agents/references/register-mutation-modeling.md#provisional-register-mutation-parameters)
+These `delay_cck` values and per-register `MutationMode` choices describe
+the current implementation. Under the [register mutation policy](../../../.agents/references/register-mutation-modeling.md#provisional-register-mutation-parameters),
+the one-CCK fallback and the concrete reference-model delays are provisional.
 
 A write issued after a chip step starts counting its delay on the chip's
 next step. After all three custom chips step, the machine issues Copper
@@ -314,19 +304,17 @@ without going through general CPU address reads in `MemoryBus`.
 
 #### Owner delivery and functional reconstruction
 
-The register matrix identifies the documented hardware registers and the
-corresponding modeled dispatch. The live router supplies the named
-interfaces under the timing and acceptance rules above.
-[Register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md#modeled-interfaces-and-timing)
-and [router](../../../crates/memory_bus/src/custom_registers.rs)
+The [register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md#modeled-interfaces-and-timing) identifies the documented hardware
+registers and the corresponding modeled dispatch. The live [router](../../../crates/memory_bus/src/custom_registers.rs) supplies
+the named interfaces under the timing and acceptance rules above.
 
 Agnus owns Copper and Blitter register delivery. A due `(offset, value)`
 returned by the owner shows that it consumed its event. Checking functional
 correctness also requires observing the engine.
 
-Guest programs exercise selected reconstructed register and receiver
-effects. Other register behavior falls outside what these cases establish.
-[Native disk verification](../../../ROADMAP.md#native-disk-verification)
+Guest programs in [native disk verification](../../../ROADMAP.md#native-disk-verification) exercise
+selected reconstructed register and receiver effects. Other register behavior
+falls outside what these cases establish.
 
 Serializable chip state retains every pending custom event and any Copper
 or bitplane output still waiting to enter a destination queue. Reset cancels
@@ -341,23 +329,21 @@ slots. Agnus and Denise each have 64. Interrupt input levels use no
 register slot.
 
 Each custom chip step returns every matured entry in retained order as a
-borrowed slice. The shared queue owns occupied storage, the lifetime of
-due results, and serialization. Acceptance, commitment, and pin sampling
-keep their existing phases if the queue representation changes.
-[Shared queue](Configuration.md#shared-propagation-state)
+borrowed slice. The [shared queue](Configuration.md#shared-propagation-state) owns occupied storage, the
+lifetime of due results, and serialization. Acceptance, commitment, and pin
+sampling keep their existing phases if the queue representation changes.
 
 ### RTC and exceptional access paths
 
-The router forwards addresses `$DC0000-$DC003F` to the RTC. Word
-operations split into two byte lanes in big-endian order. On even bytes
+The router forwards addresses `$DC0000-$DC003F` to the RTC ([`RtcMsm6242b`](../../../crates/rtc/src/rtc.rs)).
+Word operations split into two byte lanes in big-endian order. On even bytes
 or when its model is `None`, the RTC returns `$FF` and ignores writes.
 For an odd byte with a clock installed, it selects one of 16 four-bit
 registers using `(addr >> 2) & $0F`.
-[`RtcMsm6242b`](../../../crates/rtc/src/rtc.rs)
 
-The RTC calendar uses the latest supplied host UTC sample and its
+The [RTC calendar](RTC.md) uses the latest supplied host UTC sample and its
 independent battery offset. The router handles mapped register accesses
-without advancing the clock or reading host time. [RTC calendar](RTC.md)
+without advancing the clock or reading host time.
 
 `write_tas_byte()` checks the bank classification for the write phase
 of a TAS read-modify-write operation. For Chip or Slow RAM, it waits if

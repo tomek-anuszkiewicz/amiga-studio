@@ -15,8 +15,8 @@ tracked_paths:
 
 > [!NOTE]
 > The core receives all ROM binaries, disk images and memory configurations from outside the core as raw byte slices (`&[u8]`). This keeps the core portable to WASM and independent of the host system. See [AGENTS.md](../../../AGENTS.md).
-> The dedicated foundational crate [`crates/config`](../../../crates/config) implements configuration.
-> The components that apply the configuration handle physical memory layout in [Physical Memory.md](Physical%20Memory.md), motherboard routing in [MemoryBus.md](MemoryBus.md), RTC models in [RTC.md](RTC.md), chipset variants in [Agnus.md](Agnus.md) and [Denise.md](Denise.md), and system coordinator setup in [Machine Loop.md](Machine%20Loop.md).
+> The [`crates/config`](../../../crates/config) crate implements configuration.
+> The components apply the configuration to [physical memory](Physical%20Memory.md), [motherboard routing](MemoryBus.md), the [RTC](RTC.md), the [Agnus](Agnus.md) and [Denise](Denise.md) models, and [machine setup](Machine%20Loop.md).
 
 All presets use the same CIA banks `$A0-$BF` and custom banks `$DE-$DF`.
 The physical memory code and the production router both import the same
@@ -77,7 +77,7 @@ connection choices and two independent game-port devices. The user chooses
 peripheral attachments separately from memory and chipset. Each named
 configuration has a stable ID, an editable name and references to reusable
 keyboard and controller mappings. Renaming the configuration preserves its game
-associations. The scope excludes per-game inheritance and hardware overrides.
+associations. Configurations have no per-game inheritance or hardware overrides.
 
 On desktop, each library's root contains its catalog of named configurations
 and mappings. A library configuration keeps the path of its selected Kickstart
@@ -86,8 +86,9 @@ The current user's application storage holds the selected root,
 active editor selection and other host preferences. An accessible library
 without a catalog starts with the built-in profile and keyboard joystick
 presets. If the desktop cannot read or validate an existing catalog, it reports
-the problem and protects its contents. On first upgrade, the desktop transfers the previous
-native catalog into its previously selected library, preserving all IDs. It
+the problem and protects its contents. On first upgrade, the desktop transfers
+the previous native catalog into its previously selected library and preserves
+all IDs. It
 keeps an exact backup of the old settings and reports any conflict or
 unavailable Kickstart that prevents the transfer.
 
@@ -96,8 +97,8 @@ original filename and extension. Both an existing destination and a recorded
 path reserve the name. A collision leaves the library and picker history
 intact and asks the player to rename the source and retry. The library's
 `kickstarts.json` records the relative path, release recognition, support
-status and SHA-256 of the imported bytes. The desktop publishes the choice
-and remembers the source directory after saving both the file and its record.
+status and SHA-256 of the imported bytes. The desktop makes the new firmware available to select and remembers the source
+directory after saving both the file and its record.
 If either save fails, it preserves the preceding inventory and releases the
 new name for retry.
 
@@ -143,7 +144,7 @@ outside the machine snapshot.
 
 ## 5. Deferred Peripheral Extension
 
-Extended peripherals remain deferred. See the [deferred peripheral work](../../../ROADMAP.md#deferred-bus-and-peripherals).
+The roadmap tracks the [remaining work on extended peripherals](../../../ROADMAP.md#deferred-bus-and-peripherals).
 
 ---
 
@@ -169,5 +170,5 @@ and cloning must avoid delivering committed observations again.
 
 - The address boundaries for 512 KB Chip, 512 KB Slow and the 8 MB Auto-Config address space are documented in the [Amiga Hardware Reference Manual: Appendix D (System Memory Map)](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md).
 - Motherboard revision differences, video timing selection and expansion bus options are described in the [A500/A2000 Technical Reference Manual: Section 1 (Summary of Differences)](../Reference/A500%20A2000%20Technical%20Reference%20Manual/01%20-%20Section%201%20Summary%20of%20Differences.md).
-- The Rust source implements `A500Config`, the hardware presets `Bare512k`, `Standard1Mb` and `ExpandedPowerUser`, and the video standards. [Configuration Subsystem Implementation Source](../../../crates/config/src/config.rs)
-- The queue used by custom chips and CIA provides fixed storage, issue ordering, due observations and pending-state serialization. [Mutation queue](../../../crates/config/src/mutation.rs)
+- The [configuration source](../../../crates/config/src/config.rs) implements `A500Config`, the hardware presets `Bare512k`, `Standard1Mb` and `ExpandedPowerUser`, and the video standards.
+- Custom chips and CIAs use the [mutation queue](../../../crates/config/src/mutation.rs) for fixed storage, issue ordering, observations of due writes, and serialization of pending writes.

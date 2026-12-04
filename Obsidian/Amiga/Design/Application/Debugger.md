@@ -15,16 +15,15 @@ tracked_paths:
 # Amiga 500 Debugger
 
 Use the debugger to pause the emulated machine, inspect its state, and follow a
-small M68000 program as it executes. In the application, the resident owner
-keeps the live machine across Game and Developer Studio. Studio attaches its
-execution controls and inspection data to that machine. A headless debugger
-session owns its own machine and uses the same Studio execution controls.
-Inspection reads the machine's state without advancing emulation. [machine](../Machine%20Loop.md)
+small M68000 program as it executes. When you switch between Game View and
+Developer Studio, the application continues to use the same [emulated machine](../Machine%20Loop.md).
+Studio sends execution commands to that machine and reads its state. A debugger session
+without a window keeps a separate machine and uses the same execution controls.
+Inspection reads the machine's state without advancing emulation.
 
-The GUI presents the session's registers, memory, disassembly, breakpoints,
-and history. Standalone program injection is available to headless diagnostic
+The [Developer Studio GUI](GUI.md) presents the session's registers, memory,
+disassembly, breakpoints and history. Standalone program injection is available to headless diagnostic
 sessions and test fixtures. The application boots media with Kickstart.
-[Developer Studio GUI](GUI.md)
 
 ## Controlling execution
 
@@ -41,14 +40,14 @@ address. A CPU halt also stops execution. Both stops take precedence over
 completing a field or line step. Pause cancels a pending line step between
 bounded slices.
 
-The application applies this pause while the outgoing view still controls the
-machine. The owner opens the new view after the pause completes, or immediately
+When the player [switches views](GUI.md), the application pauses while the
+outgoing view still controls the machine. It opens the new view after the pause completes, or immediately
 if the machine is already paused. The player starts execution again with Run
-in Studio or Resume in Game. [Developer Studio GUI](GUI.md)
+in Studio or Resume in Game.
 
 Run, Step Frame and Step Line keep chip clocks, video and interrupts advancing during CPU
-STOP. While the CPU waits, the debugger records no instructions and cannot
-trigger a breakpoint at the following instruction until the CPU resumes. An
+STOP. While the CPU waits, the debugger records no instructions. It can stop at a
+breakpoint on the following instruction only after the CPU resumes. An
 explicit instruction step executes the next M68000 instruction even if a
 breakpoint is set at its address. A Color Clock step advances one Color Clock.
 The Microcode Inspector shows the resulting progress within the instruction.
@@ -56,8 +55,9 @@ Explicit steps ignore guest input and produce no host sound.
 
 The host runtime applies the GUI's selected speed and paces execution against
 wall-clock time. The headless session advances emulated CCKs. A motherboard
-keyboard reset ends the current slice, clears field-boundary and instruction
-tracking, and lets the host owner begin a new input generation. Shortcuts are
+keyboard reset ends the current slice and clears field-boundary and instruction
+tracking. The application releases held controls and discards queued input from
+before the reset. Shortcuts are
 listed in the [Debugger Guide](../../../../docs/debugger.md).
 
 ## Inspecting code and memory
@@ -82,9 +82,9 @@ regions, watchpoints and execution or history controls. Use the
 [micro-step specification](../CPU%20Micro-Step%20State%20Machine.md) and the
 [memory map](../Physical%20Memory.md#installed-storage-and-address-decoding)
 to interpret fields and addresses. The Microcode Inspector describes the
-emulator's transfer phases. Agnus schedules Chip RAM access and a blocked CPU
-transfer waits while the other chips continue.
-[MemoryBus](../MemoryBus.md#a-cpu-access-through-the-router)
+emulator's transfer phases. Agnus schedules Chip RAM access. The
+[CPU's transfer through the router](../MemoryBus.md#a-cpu-access-through-the-router)
+waits for a free slot while the other chips continue.
 
 The disassembly listing decodes words at the selected address as M68000
 instructions and highlights the current instruction. The developer can browse
@@ -103,8 +103,9 @@ Run, the debugger checks the breakpoint before executing the instruction.
 Add a breakpoint from a disassembly row or from the breakpoint panel. The
 breakpoint targets a program-counter address and can require a CPU register
 condition. Use the panel to enable, disable, or remove it. Developers can
-configure and highlight read/write watchpoint ranges in memory. Stopping at
-those watchpoints remains incomplete. [debugger work](../../../../ROADMAP.md#debugger-execution-control)
+configure and highlight read/write watchpoint ranges in memory. The roadmap
+tracks [stopping at a watchpoint](../../../../ROADMAP.md#debugger-execution-control)
+as unfinished work.
 
 ## Following earlier execution
 
