@@ -28,14 +28,19 @@ in the selected checkout.
 python tools/verify/verify.py check english
 ```
 
-The scanner reads the current contents of eligible tracked and nonignored
-new files and applies its exclusions, including `.agent/tasks/`.
+The scanner reads the current contents of tracked files and new files Git does
+not ignore, subject to the scanner's exclusions such as `.agent/tasks/`.
 
-Open the JSON report named by the current invocation's `English scan report`
-line, including on exit zero. Read unknown occurrences, removal candidates,
-deferred owners, completeness and errors. Attribute observations to that
-invocation. A missing or invalid report or scanner error leaves the language
-assessment incomplete. [English scan report contract](../../../tools/verify/README.md#english-vocabulary)
+Open the JSON report listed on the current run's `English scan report` line,
+even if the command exits with code zero. Check whether the scan completed and
+review any errors. Review the words the scanner did not recognize and the
+dictionary entries it flags for possible removal. Check which files the scanner
+could not assess for unused spelling exceptions and why. The report lists those
+files and reasons under `deferred_owners`.
+
+Use the [English scan report reference](../../../tools/verify/README.md#english-vocabulary)
+to interpret the result. If the report is missing or invalid, or the scanner
+reports an error, record the language assessment as incomplete.
 
 ## Assess findings in context
 
@@ -59,17 +64,18 @@ outside the authorized edit scope.
   identifier may update its callers only when behavior remains unchanged.
 - Add verified reusable terms to the appropriate configured list under
   `tools/verify/check/english_words/`: programming, hardware, software or
-  names. Include any required inflections explicitly. Keep valid technical wording
+  names. Include any required inflections. Keep valid technical wording
   instead of replacing it with an unnatural dictionary-friendly phrase.
 - Use the scanner configuration's exact-file `file_words` entry for a necessary
   literal or deliberately invalid example confined to that file. Correct typos
   in ordinary prose. Assess each finding in context before deciding whether an
   exception is warranted, even when the scanner would accept a bulk addition.
 
-Resolve clear cases without asking the programmer. Report only unresolved meaning,
-unverifiable terms or choices that would alter behavior or an external contract.
-For each, give the file, line, context, evidence and concrete options. Report read
-or scanner errors separately from vocabulary findings.
+Resolve clear cases directly. Bring the programmer unresolved questions about
+meaning, terms you could not verify and choices that would alter behavior or an
+external contract. Give the file, line, context, evidence and concrete options
+for each. Report file read and scanner errors separately from vocabulary
+findings.
 
 ## Finish the language operation
 
@@ -81,8 +87,8 @@ another scan, checks or review.
 
 If the current report contains removal candidates, use
 [Validate and apply removals](../TA-WF-Step-optimize-english-vocabulary/SKILL.md#validate-and-apply-removals)
-in this operation. Report additions, removals, retained or deferred candidates
-and unresolved findings, including occurrences in unrelated files. An
+in this operation. Report which entries you added, removed, kept or will
+assess later. Include unresolved findings, including occurrences in unrelated files. An
 unresolved word or a scan error leaves the language result incomplete. Describe
 partial application or a post-edit mismatch using the actual edits and results.
 Leave the edits unstaged. Changes to scanner logic, discovery, exclusions or

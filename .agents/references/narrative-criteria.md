@@ -38,8 +38,8 @@ presentation when both use the same source.
 
 ## Narrative articles
 
-Apply to the selected methodology article, essay, retrospective or case study,
-not to every specification or task plan. Lead with the central conclusion or
+Use this section when writing or reviewing a methodology article, essay,
+retrospective or case study. Lead with the central conclusion or
 architectural choice, normally in the opening 20–50 lines. Adapt section boundaries
 to the article instead of mechanically imposing an outline.
 
@@ -52,10 +52,10 @@ to the article instead of mechanically imposing an outline.
 | Tactical workflow | Relevant procedures, evidence boundaries and operational requirements, linking their owners |
 | Synthesis and references | Connections and useful sources without repeating the article |
 
-Place new findings where they advance the argument. Put a changed thesis near
-the opening, explain an essential methodology step with the solution and put
-an operational command with the procedure that uses it. Inspect trailing sections and appendices for misplaced
-high-impact conclusions.
+Place new findings where they advance the argument. Put a revised main
+conclusion near the opening. Explain any essential method
+alongside the solution, and put commands with the procedure that uses them.
+Check the final sections and appendices for conclusions that belong earlier.
 
 Preserve substantive mechanisms, evidence, caveats, formulas, timing tables,
 diagrams and useful links when restructuring. Remove duplication and, when

@@ -5,7 +5,7 @@ the authoritative standards for the assessment. Read the shared Rust and egui
 practices and the workspace and domain requirements that apply to the change.
 Limit checklist reading to this review lane.
 
-Inspect changed production numeric literals explicitly, including hardware
+Check each changed numeric literal in production code, including hardware
 addresses, flags, masks, shifts, encodings, timing values, limits and table entries.
 Verify which definitions own the values and the exact meanings of REGISTER_,
 BIT_ and MASK_. Preserve the exceptions for ordinary indices, zero and increments,
@@ -13,9 +13,10 @@ and independent test encodings.
 
 Assess boundaries, minimum visibility, re-exports, cohesion, duplicate mechanisms,
 complete internal migrations, accessors, hot-path constraints and prohibited
-constructs. Confirm dead-code candidates against actual identity, callers,
-conditional compilation and Host I/O contracts. Report confirmed issues and
-rejected scanner candidates; do not prune during review.
+constructs. For each suspected piece of dead code, identify the exact symbol and check
+its callers, conditional compilation and Host I/O contracts. Report confirmed
+issues and any scanner candidates you rejected. Leave removal to a later
+operation.
 
 Use the existing Clippy, architecture and code quality results without
 rerunning those checks. If a result is missing or stale, explain what that

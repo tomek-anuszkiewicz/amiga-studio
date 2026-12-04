@@ -16,11 +16,11 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    Inspect the current Git checkout, branch and existing worktrees. Establish
    the intended checkout and branch before writing. For a resume, use the
    recorded checkout and branch unless the engineer selected another location.
-   Check approved inputs, reconcile plan copies and record the last completed
-   and next unfinished steps in the primary plan.
-   Reuse approved scenarios, including attachments of older plans. Resolve
+   Check the approved inputs and reconcile the plan copies. Follow the
+   [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+   to record the last completed step and the next unfinished one in the primary
+   plan. Reuse approved scenarios, including attachments of older plans. Resolve
    material ambiguities and missing behavior decisions before dependent work.
-   [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
 2. Use [TA-WF-Step-register-execution](../TA-WF-Step-register-execution/SKILL.md)
    against the primary checkout, including when implementation will run
    elsewhere. Keep the plan's task ID and identify the actual initiating VS Code
@@ -37,9 +37,9 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    use the governing plan in place. Transfer only missing required inputs
    and resolve conflicting copies before writing. On Windows, perform the
    [compiler cache step](../TA-WF-Step-start-plan/references/provisioning.md#prepare-the-windows-compiler-cache)
-   in an existing checkout before handoff, including on resume. Start Plan
+   in an existing checkout before assigning the work, including on resume. Start Plan
    performs this step for a newly provisioned checkout. Check the working
-   plan against the approved inputs before handoff. If preparation fails,
+   plan against the approved inputs before sending it to the implementer. If preparation fails,
    report the obstacle and preserve any partial checkout.
 4. In that checkout, assign [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md)
    to `TA-implementer` with the plan, agreed scenarios, baseline, candidate,
@@ -54,8 +54,8 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    applicable tests from the approved plan and give their commands to
    `TA-test-runner`. Coordinate with the implementer to run each selected
    suite once on the same inputs. For a selected browser interaction test,
-   have the runner use a distribution built on those inputs. Include
-   `python tools/web.py build` in the assignment if the runner needs to build it.
+   have the runner use a distribution built on those inputs. If the runner
+   needs to build it, ask them to run `python tools/web.py build`.
    Run the interaction test to establish the browser outcome. For a whole
    ordinary Rust package with measurable changed behavior or a planned workspace
    run, use `python tools/verify/verify.py test coverage crate <name>` or
@@ -64,22 +64,23 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    selected harness, Python suite or expressly filtered test. Explain when no
    executable test applies.
 2. Collect the command, checkout, material inputs, test scope and actual test
-   outcomes. For coverage, collect the packages, build target, test and export
-   statuses and paths inside the run directory under the
-   [coverage handoff](../TA-WF-Step-measure-coverage/SKILL.md#return-the-run-evidence).
-   Report interruptions, unrun cases and compiler diagnostics that prevented
-   cases from starting. Record a test pass separately from a failed export.
-   That measurement remains incomplete until a usable report from matching
-   inputs is available. If the missing or stale report can be recovered within
-   the assignment, assign the runner the affected selection on stable inputs.
-   Attribute reruns and recoveries to their own inputs.
+   outcomes. From the
+   [test runner's coverage results](../TA-WF-Step-measure-coverage/SKILL.md#return-the-run-evidence),
+   record which packages and build target it measured, whether tests and export
+   succeeded, and where the reports are in the run directory. Report
+   interruptions, unrun cases and compiler diagnostics that prevented cases from
+   starting. The measurement is complete when a usable report from matching
+   inputs is available. If the approved scope allows recovery of a missing or
+   stale report, ask the runner to repeat the affected selection on stable
+   inputs. Report the inputs used for each rerun or recovery.
 3. Give the implementer the named coverage run, relevant outcomes and any
    failing observation with its expected result. The implementer compares the
    report with the requirements, changed behavior, callers and assertions under
    the [coverage criteria](../../references/testing-criteria.md#coverage-and-adequacy-assessment).
-   They document existing protection and genuine gaps, including what the
-   suite should observe after a behavior deletion. Record findings, required
-   gaps and repair outcomes in the primary plan as they become known.
+   The implementer records what the tests already protect and where they fall
+   short, including what the suite should observe after removing behavior. As
+   findings and repair results arrive, record them in the primary plan along
+   with the gaps the task must address.
 4. Group in-scope test failures and coverage-guided changes into at most two
    corrective passes. The implementer repairs the behavior or improves its
    tests, formats Rust edits and inspects the diff. The runner repeats the

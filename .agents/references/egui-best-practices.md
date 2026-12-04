@@ -18,8 +18,9 @@ Game and Studio each own their toolbar, dialogs, screen renderer, display
 texture and palette, including when those elements look alike. The application
 coordinates host input and polling and supplies the current image to the active
 view. Preserve the order of per-view input, dialogs, capture and presentation.
-Keep machine commands, drafts, launch preparation and file operations with
-their behavioral owners. [Architecture review criteria](architecture-criteria.md#gui-layout-ownership)
+Keep machine commands, drafts, launch preparation and file operations in the
+components that carry out those actions. The [architecture review checks which
+component owns each part of the view](architecture-criteria.md#gui-layout-ownership).
 
 ## Host execution and presentation
 
@@ -28,15 +29,17 @@ their behavioral owners. [Architecture review criteria](architecture-criteria.md
   channels, async runtimes and shared threading handles out of core chips.
   Host synchronization follows the approved
   [Clippy permissions](../../tools/verify/check/clippy_permissions.json).
-- Try shared locks without waiting. Claim at most one video publication per UI
+- Try shared locks without waiting. Take at most one published image per UI
   frame. Convert its pixels to owned presentation data and release the image
   before uploading the active texture. Reuse that data on repeated layout
-  passes. Leave the owner free to process controls while the GUI holds an image.
+  passes. Keep the component running the emulated machine free to process
+  controls while the GUI holds an image.
 - Wake the GUI for images, replies and shutdown. Park the native worker when
   work is idle and yield to browser messages between slices. Keep an idle GUI
   from repeatedly sending clock commands and requesting repaints.
-- Send mutations as typed commands to the machine owner in order. Process the
-  owned replies asynchronously and discard replies from obsolete generations.
+- Send changes to the running machine as typed commands, in order. Each reply
+  carries its own data. Process replies asynchronously and discard replies
+  tagged for an older generation.
   Update file history and success feedback after the corresponding operation
   succeeds.
 - Prepare coherent inspector data when stopped. Keep using the prepared values,

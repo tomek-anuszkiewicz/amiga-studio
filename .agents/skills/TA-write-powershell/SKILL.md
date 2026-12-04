@@ -36,9 +36,9 @@ Return results using the [result contract](../../references/workflow-contract.md
    invocation and invalid input where each is safe and within scope. Use
    temporary outputs. Keep help inspection read-only if a default outside the
    assignment can change data.
-5. Return the changes, observed parsing and invocation results, and remaining
-   work in text and JSON. Address assigned review findings using the criteria
-   they cite.
+5. Report what changed, what happened when you parsed the script and ran the
+   selected commands, and any remaining work. Return the report in text and
+   JSON. Address assigned review findings using the criteria they cite.
 
 The assignment ends after implementation and its checks. Keep script execution
 within that scope and leave installation and commits outside the assignment.

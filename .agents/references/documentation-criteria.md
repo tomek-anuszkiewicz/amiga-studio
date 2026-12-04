@@ -37,18 +37,19 @@ rationale from inference and leave unknown reasons unknown.
 
 The owning specification explains hardware behavior with links to manual sections,
 book passages or authoritative observations. Scoped review compares affected
-behavior with those sources. Source-confirmed behavior missing its explanation
-requires compatible enrichment at the owning specification, even when code makes
-it obvious. Report-only review identifies that work and any resulting readiness
-gap. The user selects any subsequent documentation update.
+behavior with those sources. If sources confirm behavior that the owning
+specification leaves unexplained, the specification needs a compatible explanation
+even when the code makes the behavior obvious.
+In a report-only review, identify the missing explanation and say if it blocks
+readiness. The user selects any subsequent documentation update.
 
 Hardware correctness requires evidence beyond code agreement. Distinguish what
 sources establish about the hardware from choices made in the emulator model,
-assumptions and questions the evidence leaves open. Report contrary
-behavior, code, specification and source passages under
-[specification compliance](spec-compliance.md); never remove a requirement to match
-incorrect code. Preserve source books, imported references, conversion prompts and
-generated artifacts. This editorial policy applies to project-authored explanations,
+assumptions and questions the evidence leaves open. Use the
+[specification compliance rules](spec-compliance.md) to report conflicts. Identify
+the behavior, code, specification and relevant source passages. Never remove a
+requirement to match incorrect code. Preserve source books, imported references,
+conversion prompts and generated artifacts. This editorial policy applies to project-authored explanations,
 not rewriting their sources or executable instructions.
 
 ## Mermaid diagrams
@@ -102,14 +103,14 @@ hardware requirements. Accurate documents and dates stay unchanged. Substantive
 corrections update metadata; no synchronization hashes, periodic stamps or
 review-only dates. Design specifications have no line-count ceiling.
 
-Keep the review within the selected scope, including at roadmap or milestone
-closure. When the engineer explicitly selects a stage-wide assessment, assess
-the modified subsystems and their interactions across that stage, including
-unchanged code. Static semantic
-checks establish only their configured comparisons. A matching broader audit can
-satisfy scoped compliance when snapshot, requirements and evidence overlap;
-record that coverage instead of repeating it. Unresolved conflicts, valuable
-knowledge gaps or required implementation/evidence gaps block readiness.
+Keep the review within the selected scope, including when the engineer asks to
+close a roadmap item or milestone. When the engineer explicitly selects a review
+of a whole stage, assess the modified subsystems and their interactions across
+it, including unchanged code. Static semantic checks establish only what they
+are configured to compare. Reuse a broader audit where its snapshot, requirements
+and evidence cover this review, and record what it covers. Unresolved conflicts,
+valuable knowledge gaps or missing required implementation or evidence block
+readiness.
 
 ## Instructions and procedures
 
@@ -120,18 +121,19 @@ it and confirm that its rules come from the sources that own them. Check which
 scope and inputs it uses, which evidence it requires, what happens on failure
 and where it stops. Look for duplicate readers, contradictory transitions,
 unreachable steps and examples that still direct readers to retired mechanisms.
-For task status and combined closure, trace whether a later reader can recover
-the remaining blockers, selected verified commit, confirmed remote result and
-cleanup progress from the surviving plans and reports.
-[Task status](workflow-contract.md#task-status-in-the-primary-plan) ·
-[Close Task](../skills/TA-WF-Main-close-task/SKILL.md)
+When [reporting task status](workflow-contract.md#task-status-in-the-primary-plan)
+or [closing and publishing a task](../skills/TA-WF-Main-close-task/SKILL.md), check
+that the surviving plans and reports tell the next reader what still blocks the
+task, which commit was verified, what the agent confirmed on the remote and
+which cleanup steps finished.
 Shortening the root instructions preserves selective reading only if the linked
 references do not introduce a compulsory reading chain. Check runtime isolation
 from actual behavior. Review labels and filenames cannot establish it.
 
 For instruction/role/skill/verification changes, identify affected reviewer criteria
-and update their routing together. Other lane assessment belongs to the caller;
-this review never dispatches it. No cosmetic changes are required to unaffected
+and update their routing together. The caller handles any other review areas.
+This reviewer reports issues for those areas without assigning them. No cosmetic
+changes are required to unaffected
 checklists. Assess script/function ownership by actual responsibilities, including
 switches in mixed scripts; reference counts alone do not decide placement.
 

@@ -52,28 +52,28 @@ explicit approval and an update to this specification.
 The ordinary workspace tests include the desktop Kickstart catalog case. It
 checks the displayed recognition and support labels and the bytes loaded at
 startup. The case requires an authorized local `tests/kickstarts/kickstart-1.3.rom`
-matching the tracked fixture manifest. A missing or unreadable image fails the
-test. The Mixed Scene engine measurements run without a Kickstart ROM.
-[Kickstart manifest](../../../../tests/kickstarts/manifest.json)
+matching the [tracked fixture manifest](../../../../tests/kickstarts/manifest.json).
+A missing or unreadable image fails the test. The Mixed Scene engine
+measurements run without a Kickstart ROM.
 
 The milestone profile starts with the workspace scan for potentially unused
 public Rust functions. If the scan passes, it runs the full SingleStep CPU tests.
 It then runs Bootstrap contracts, Graphify contracts, Conversion contracts, HTML
 conversion contracts, PDF conversion contracts, Book review contracts and RAG
 MCP contracts once each in that order. On Windows, Workbench, X-Copy DOSCOPY with
-Verify, and Vigilante follow in that order. The Windows floppy test guide lists
-the required media and the approved Vigilante reference.
-[Windows floppy test guide](../../../../tests/apps/README.md)
+Verify, and Vigilante follow in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
+lists the required media and the approved Vigilante reference.
 The profile then builds the production browser application and uses it for
 the save exchange, disk write-back and worker runtime tests in headless Chromium.
-The worker test serves that application and checks ordinary and delayed
-startup, shared memory and idle notifications.
-[Browser worker tests](../../../../crates/gui/tests/browser_worker_runtime.py)
+The [browser worker test](../../../../crates/gui/tests/browser_worker_runtime.py)
+serves that application and checks ordinary and delayed startup, shared memory
+and idle notifications.
 
 The profile ends with the two foreground Mixed Scene Game FPS cases.
-The engineer can also request the full vectors for diagnosis or run benchmarks as explicit
-measurements. Commit, publication and plan closure each require authorization.
-The engineer can select closure and publication together.
+The engineer can also request all vectors to diagnose a problem or run
+benchmarks to measure performance. The engineer must authorize the commit,
+publication and plan completion. They can ask to complete and publish the
+work in the same request.
 The whole-machine capture comparator is unavailable to either profile.
 Verify Master includes a full English operation. Select a standalone scan
 through `python tools/verify/verify.py check english`.
@@ -82,13 +82,13 @@ Each profile uses the same command selection across Git states, including clean
 checkouts. A missing Python suite directory fails selection for its owning
 profile. A failed Python suite fails that profile. The verifier still runs later
 independent checks. Use `--plan` with either profile to preview its commands
-without running checks, preparing media or writing reports. The verification
-reference defines the commands, environment requirements and failure handling.
-The engineer can select any of the ten Python suites explicitly. A bare
-`test python` selects from the same ten suites using staged changes, unstaged
-changes, new nonignored files and both paths of a rename.
-[Verification reference](../../../../tools/verify/README.md#completion-verification),
-[input-selection contract](../../../../tools/verify/README.md#selection-from-changed-inputs)
+without running checks, preparing media or writing reports. The
+[verification reference](../../../../tools/verify/README.md#completion-verification)
+defines the commands, environment requirements and failure handling.
+The engineer can name any of the ten Python suites to run it. A bare
+`test python` [selects from the same ten suites based on changed inputs](../../../../tools/verify/README.md#selection-from-changed-inputs),
+including staged changes, unstaged changes, new nonignored files and both
+paths of a rename.
 
 - During implementation, the verifier runs the selected whole ordinary
   packages once under coverage to produce both test results and execution
@@ -98,16 +98,14 @@ changes, new nonignored files and both paths of a rename.
   programs and uses each program's own counters and mappings for its LLVM
   export. The final report combines source-level results from those exports,
   counts each execution once and retains uncovered regions and source columns.
-  The implementer uses the report
-  with the changed code and test assertions to assess which required behavior
-  the tests protect. Execution counts show which code the run reached. The
+  The implementer reads the report alongside the changed code and test
+  assertions to assess which required behavior the tests protect. Execution counts show which code the run reached. The
   expected result and assertions show which wrong behavior the test would catch.
   Coverage has no percentage gate. Verify Master uses ordinary tests and
-  independent review of scenarios and assertions. The coverage criteria govern
-  implementation assessment, and the verification reference defines the
-  diagnostic measurements and artifacts.
-  [Coverage criteria](../../../../.agents/references/testing-criteria.md#coverage-and-adequacy-assessment),
-  [coverage reference](../../../../tools/verify/README.md#coverage-guided-testing)
+  independent review of scenarios and assertions. The
+  [coverage criteria](../../../../.agents/references/testing-criteria.md#coverage-and-adequacy-assessment)
+  govern implementation assessment. The [coverage reference](../../../../tools/verify/README.md#coverage-guided-testing)
+  defines the diagnostic measurements and artifacts.
 - Failed, missing, interrupted or invalidated groups cannot count as passed.
   Each invocation reruns every selected check, even if a saved result shows
   that a group passed earlier. The caller keeps the tested source and execution
@@ -131,37 +129,36 @@ changes, new nonignored files and both paths of a rename.
   separate instrumented build target. The caller isolates shared writable
   build outputs across concurrent runs. After an interruption, the caller
   confirms that earlier processes have ended before reusing the build target.
-  The operation uses no lifecycle or Git hooks. The execution reference
+  The operation uses no lifecycle or Git hooks. The
+  [execution reference](../../../../tools/verify/README.md#bounded-parallel-execution)
   defines scheduling and failure handling.
-  [Execution reference](../../../../tools/verify/README.md#bounded-parallel-execution)
 
-When selected, behavior review checks specification compliance within its
+When selected, [behavior review](../../../../.agents/skills/TA-WF-Step-review-behavior/SKILL.md)
+checks specification compliance within its
 assigned scope. A whole-stage parity assignment also covers affected code
 and interactions that the change left untouched. It includes a static
 comparison of semantics across the full workspace. Evidence from the broader
 assignment can satisfy overlapping scoped requirements if it checks the same
 requirements. A static pass alone cannot establish semantic parity.
-[Behavior review](../../../../.agents/skills/TA-WF-Step-review-behavior/SKILL.md)
 
-When selected, documentation review checks whether documents retain
-source-backed knowledge and respect the authority of requirements. It also
-performs the full recursive audit of Design links and metadata.
-[Documentation review](../../../../.agents/skills/TA-WF-Step-review-docs/SKILL.md)
+When selected, [documentation review](../../../../.agents/skills/TA-WF-Step-review-docs/SKILL.md)
+checks whether documents retain source-backed knowledge and respect approved
+requirements. It also audits links and metadata throughout the Design vault.
 
-The mechanical verifier leaves these assessments to independent reviewers
-working within the selected scope. They report findings. Repairs, subsequent
-stages, and diary and roadmap closure are separate duties. Required gaps still
-block readiness even if the caller did not select repairs.
-[Independent review](../../../../.agents/references/review-common.md)
+The verifier runs the automated checks. [Independent reviewers](../../../../.agents/references/review-common.md)
+perform these assessments and report findings within the selected scope.
+Repairs, later workflow stages, and diary and roadmap completion are separate
+operations. Gaps in required evidence still block readiness even if the
+caller did not select repairs.
 
 The commit profile measures the native machine loop and the headless browser
 worker without a speed limit. The milestone profile measures the desktop and
 browser Game views at 4x. `test fps` runs all four cases. The Game cases require
 `tests/kickstarts/kickstart-1.3.rom` in the checkout. Before measuring Game, the
-runner checks the ROM size and SHA-256 against the tracked manifest. A missing,
+runner checks the ROM size and SHA-256 against the [tracked manifest](../../../../tests/kickstarts/manifest.json).
+A missing,
 unreadable, wrong-size or wrong-checksum file fails a selection that requires
 Game. The desktop floppy application tests use the same ROM check.
-[Kickstart manifest](../../../../tests/kickstarts/manifest.json)
 All four cases count completed emulated fields per host second. The Game cases
 boot the same workload from DF0 with the local ROM and confirm guest progress.
 The report records three samples per case and compares each median with its
@@ -173,14 +170,14 @@ Keep the desktop window and browser tab in the foreground during the Game
 measurements. The Game view, speed, session generation, focus, viewport and
 scale must stay valid through warmup and timing. Final guest observations
 must confirm continued progress without faults.
-A difference of up to 5% in either direction
-passes, including both endpoints. Any valid Game sample of at least 190 FPS
+The [Mixed Scene benchmark](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+accepts a difference of up to 5% in either direction, including both endpoints.
+Any valid Game sample of at least 190 FPS
 fails its case before reference comparison because it approaches the 4x PAL
 playback limit. Engineers continue to assess graphical output and other
 pacing behavior manually. Independent CPU, chip, bus, input, host-lifecycle,
 display-state and continuation tests remain available. Audio captures still
 have spectral and attachment acceptance limits.
-[Mixed Scene benchmark](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 
 Input freshness with physical controllers and execution on Linux and macOS
 remain unverified. The roadmap places broader display comparisons under native
@@ -189,8 +186,8 @@ disk verification and the later subsystem suites.
 
 ### Roadmap and milestone completion
 
-The engineer chooses the scope and verification for milestone closure. The
-report identifies completed and unfinished behavior and records the tests,
+The engineer chooses which milestone work to close and what verification it
+requires. The report identifies completed and unfinished behavior and records the tests,
 semantic assessments, documentation, diary and roadmap work actually done.
 A passing test profile alone cannot establish that all intended behavior is
 complete. Keep unfinished requirements when removing completed roadmap work.
@@ -201,12 +198,13 @@ Choose review lanes for the delivered change. Start applicable independent
 source reviews as inputs become available on local master. Reconcile them with
 ordinary test and gate outcomes. After either corrective pass, refresh affected
 checks and review and account for retained evidence. Record the exact master
-commit the evidence covers in the task plan when required results and finding
-dispositions apply to the whole candidate. Failed or incomplete required
-evidence blocks closure. Selected closure preserves the
-results and plan, removes eligible task resources and refreshes the project
-Graphify structure on final local master. When publication is selected too,
-closure confirms the remote outcome for the verified commit before cleanup.
+commit the evidence covers in the task plan once the required results and
+decisions about findings cover all delivered changes. Wait for all required
+checks and reviews to pass before closing the task. When the engineer asks to
+close it, the agent archives its results and plan, removes eligible task resources
+and refreshes the project graph on final local master. If publication was requested,
+the agent confirms that the verified commit reached the selected remote branch
+before cleanup.
 A later refresh failure leaves completed cleanup and publication standing.
 The report identifies the structural refresh source and the freshness of
 document semantics.
@@ -222,9 +220,8 @@ context and suggest vocabulary exclusions. This editorial report does not change
 the test profile or set a word-frequency threshold for completion. The standalone
 `verify.py milestone` command runs tests; the milestone skill includes the report.
 Ordinary task commits require neither changelog entries nor diary compaction.
-Use the artifact tool to preserve useful test reports and other local outputs
-before removing the task worktree.
-[Artifact tool](../../../../tools/artifacts/README.md)
+Use the [artifact tool](../../../../tools/artifacts/README.md) to preserve useful
+test reports and other local outputs before removing the task worktree.
 
 ## 1. Architectural Purpose & Testing Pyramid
 
@@ -272,8 +269,8 @@ graph TD
 Ordinary CPU tests use PhysicalMemory and a small wrapper that records transfers.
 They check the phase in which the CPU waits, stable retries, the delay it counts
 and transfer side effects. Their scope excludes SingleStep vectors and DMA
-schedules. Separate tests cover production arbitration.
-[CPU wait coverage](CPU%20SingleStepTests.md#8-ordinary-cpu-wait-state-tests)
+schedules. The [CPU wait-state tests](CPU%20SingleStepTests.md#8-ordinary-cpu-wait-state-tests)
+run with the ordinary CPU crate tests. Separate tests cover production arbitration.
 
 ### Tier 1: Isolated Unit Tests (L1 — Fast, Unit Scope)
 - **Scope**: Single crate, single module in complete isolation. Zero multi-chip machine state.
@@ -288,20 +285,18 @@ schedules. Separate tests cover production arbitration.
 Custom-chip and peripheral tests should use isolated fixtures to check
 register behavior, algorithms and boundary conditions against expectations
 drawn from the HRM. Production-machine integration tests establish only the
-cross-chip interactions they assert. The native disk work extends component
-coverage by checking machine outputs for selected original ADF programs
-against independent expectations.
-[Native disk verification](../../../../ROADMAP.md#native-disk-verification)
+cross-chip interactions they assert. [Native disk verification](../../../../ROADMAP.md#native-disk-verification)
+extends component coverage by checking machine outputs for selected original
+ADF programs against independent expectations.
 
-The BLEP generator tests cover the numerical helpers and regenerate all four
-PAL curves in an isolated directory. They compare every CSV sample with the
+The [BLEP generator tests](../../../../tools/blep_generator/tests/) cover the
+numerical helpers and regenerate all four PAL curves in an isolated directory. They compare every CSV sample with the
 accepted files under [`tools/blep_generator/output/`](../../../../tools/blep_generator/output/).
 This regression check preserves the accepted curves without network access
 or WinUAE sources. It supplies no independent evidence of hardware accuracy.
-[BLEP generator tests](../../../../tools/blep_generator/tests/)
 
-The generator can also produce an optional comparison chart when the caller
-explicitly supplies a WinUAE table. [Generator reference](../../../../tools/blep_generator/README.md)
+To produce a comparison chart, supply a WinUAE table to the
+[generator](../../../../tools/blep_generator/README.md).
 
 ### Tier 2: Headless Multi-Crate Integration Tests (L2 — Subsystem Orchestration)
 - **Scope**: Multi-crate interaction, bus routing, and system loop orchestration.
@@ -376,9 +371,10 @@ it for the specified number of frames. It should then extract the rendered
 716 x 285 RGB24 viewport and compare it with the vAmigaTS reference images
 using a validated method.
 
-Whole-machine capture execution and comparison are still unavailable. Both
-completion profiles exclude captures and chipset throughput measurements.
-[External hardware verification work](../../../../ROADMAP.md#external-hardware-verification)
+Whole-machine capture execution and comparison are still unavailable. The
+roadmap tracks them under [external hardware verification](../../../../ROADMAP.md#external-hardware-verification).
+The `commit` and `milestone` profiles exclude captures and chipset throughput
+measurements.
 
 A requested integration sweep uses the available production machine tests.
 Classify failures by observed mechanism, repair demonstrated causes, and rerun
@@ -420,18 +416,18 @@ triggers above for commit and milestone profiles.
 
 ## 6. Structural Conventions & Invariants
 
-The testing criteria govern where external suites go and which behavior they
-must protect. Use `test_` names for test files and subdirectories for shared
-helpers. [Testing criteria](../../../../.agents/references/testing-criteria.md)
+The [testing criteria](../../../../.agents/references/testing-criteria.md) govern
+where external suites go and which behavior they must protect. Use `test_`
+names for test files and subdirectories for shared helpers.
 
-The architecture checker enforces naming and configured production file limits
-and requires existing suites to be executable. The architecture criteria govern
-review of semantic cohesion. The architecture gate's required suite filenames
+The [architecture checker](../../../../tools/verify/check/check_architecture.py)
+enforces naming and configured production file limits and requires existing
+suites to be executable. The [architecture criteria](../../../../.agents/references/architecture-criteria.md)
+guide reviewers in checking whether each component's responsibilities belong
+together. The architecture gate's required suite filenames
 are a structural check and do not require a new file for every module. To assess
 behavioral coverage, evaluate each fixture's independently expected behavior
 and failure modes.
-[Architecture checker](../../../../tools/verify/check/check_architecture.py),
-[architecture criteria](../../../../.agents/references/architecture-criteria.md)
 
 ---
 

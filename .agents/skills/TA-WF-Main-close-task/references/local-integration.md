@@ -23,7 +23,7 @@ invent a different target. Resolve assigned conflicts under this procedure and r
 unresolved decisions or failed commands. Record the actual Git and check
 outcomes in the primary plan where applicable.
 
-When explicitly asked to merge local master into a task branch, run
+When the user asks to merge local master into a task branch, run
 `git merge master` in that task worktree. This ordinary operation is not a
 prerequisite for implementation, review or delivery.
 
@@ -31,11 +31,11 @@ prerequisite for implementation, review or delivery.
 
 Confirm the pending merge parents and assigned conflict paths. Read the common
 ancestor, both versions and affected approved requirements. Resolve the combined
-intended behavior while preserving unrelated index entries. Apply the shared
-[internal migration contract](../../../references/internal-migrations.md) to
-changed API/schema consumers and
-[specification authority](../../../references/spec-compliance.md) to requirement
-conflicts. Documentation resolutions retain unique reasoning under
+intended behavior while preserving unrelated index entries. Use the
+[internal migration contract](../../../references/internal-migrations.md) for
+callers of changed APIs or schemas. Follow the
+[specification authority rules](../../../references/spec-compliance.md) if
+requirements conflict. Documentation resolutions retain unique reasoning under
 [document ownership](../../../references/information-hierarchy.md) and the
 [prose criteria](../../../references/narrative-criteria.md).
 
@@ -50,8 +50,8 @@ across the combined change require evidence that covers that scope.
 ## Publish the selected verified commit
 
 1. Use the full verified master SHA P and scope authorized for publication.
-   Confirm P is still reachable from local master. Resolve the intended
-   remote and its actual push destination for `refs/heads/master`. For a
+   Confirm P is still reachable from local master. Identify the intended
+   remote and the URL it pushes to for `refs/heads/master`. For a
    named remote use `git remote get-url --push --all <remote>`. Its fetch
    URL can differ. Select a single destination explicitly if the remote
    lists several. Use that same endpoint for both observations and the
@@ -67,8 +67,7 @@ across the combined change require evidence that covers that scope.
 3. If R equals P, record confirmed presence and the evidence that applies.
    Check any still-uncertain scope from an earlier attempt before confirming
    the publication cutoff. If the remote is ahead of P or divergent, leave it
-   in place and report
-   its actual relation to P. Otherwise require R to be an ancestor of P
+   in place and report how it relates to P. Otherwise require R to be an ancestor of P
    using `git merge-base --is-ancestor R P`. Inspect every commit in
    `git rev-list R..P` and the integrated difference in `git diff R P`.
    Include commits reached through every merge parent. A rewind can put
@@ -92,8 +91,8 @@ across the combined change require evidence that covers that scope.
    confirmed presence separately from a push performed in this session.
    Preserve a rejection or failed observation as evidence. When the result
    is uncertain, keep the plans and retry the same authorized P against
-   fresh remote state. Finding P only as an ancestor of a later remote
-   tip cannot confirm an unobserved exact update or advance the cutoff.
+   fresh remote state. Finding P only as an ancestor of a later remote tip leaves the exact update
+   unconfirmed and the cutoff unchanged.
    If a recorded exact publication is followed by a later remote advance,
    keep P as the confirmed cutoff and record the new observation separately.
 

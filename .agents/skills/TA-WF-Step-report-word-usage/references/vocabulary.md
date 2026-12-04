@@ -20,11 +20,11 @@ letters to lowercase and sorted the result.
 - [NGSL 1.2 lemmatized for research](https://www.newgeneralservicelist.com/s/NGSL_12_lemmatized_for_research.csv).
 - [NGSL supplementary words](https://www.newgeneralservicelist.com/s/SUP_lemmatized.csv).
 
-The NGSL project publishes the source material under Creative Commons
-Attribution-ShareAlike 4.0. The derived common-word list retains that license
-and attribution. The steps above changed its format. Reports use the stored
-list and skip downloads. [NGSL project](https://www.newgeneralservicelist.com/new-general-service-list),
+The [NGSL project](https://www.newgeneralservicelist.com/new-general-service-list)
+publishes the source material under
 [Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The reformatted common-word list retains that license and attribution.
+Reports use the stored list without downloading it again.
 
 ## Project vocabulary
 
@@ -40,8 +40,7 @@ and consider what it names. Frequent use in instructions alone gives
 insufficient evidence. `closure` and `explicit` remain candidates for review
 because a reader may need the actual action or condition spelled out.
 
-During a report, suggest additions and leave both lists unchanged. Say
-whether each suggestion is ordinary English or an established project term and
-explain it using the examples you read. Update the appropriate list when the
-user selects that maintenance. Continue to assess each word in context, even
-when repetition makes it familiar.
+In the report, suggest additions. For each, say whether it is ordinary English
+or an established project term and explain your judgment using the examples
+you read. Update the appropriate list only when the user requests that
+maintenance. Assess each word in context every time, including familiar words.

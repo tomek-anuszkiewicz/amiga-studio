@@ -18,11 +18,12 @@ the same language operation.
 ## Validate and apply removals
 
 Use the current full report after any text or vocabulary edits. A report
-with no removal candidates needs no validation. For each candidate, check its
-source, owner, remaining uses and overlapping allowances. Prefer a sufficient
-exact-file allowance for confined uses and an appropriately categorized
-global declaration when uses outside those owners require it. Explain why
-uncertain entries are retained or deferred.
+with no entries flagged for removal needs no validation. For each flagged entry,
+find where it is declared, check whether it applies to a particular file, and
+look for uses of the word and other exceptions that already cover it. Prefer
+an exception for a specific file when that covers all uses. When the word needs
+a repository-wide exception, use the appropriate word list. Explain why each
+retained entry is needed or why its removal needs further assessment.
 
 1. Write a disposable JSON array under `.agent/tmp/` containing the exact `entry`
    objects you propose to remove. Run the read-only check on the entire batch.
@@ -32,9 +33,10 @@ uncertain entries are retained or deferred.
    ```
 
    Require a complete repository report with `validation.accepted` set to
-   `true` and `validation.entries` matching the proposal. Exit one can accompany
-   acceptance when the same unresolved occurrences survive. If entries mask one
-   another, use the affected occurrences to narrow the batch. Retain the narrower
+   `true` and `validation.entries` matching the proposal. The command can exit
+   with status 1 and still accept the proposal when the same unresolved
+   occurrences remain. If entries mask one another, use the affected occurrences
+   to narrow the batch. Retain the narrower
    sufficient allowance and prefer configured source order among equally suitable
    declarations. Keep groups whose support you cannot establish. Validate the
    resulting batch together. Wait for complete evidence before applying any batch.
@@ -51,7 +53,8 @@ uncertain entries are retained or deferred.
    and rebuild the evidence from the current checkout before continuing.
 3. Run one full check on the edited repository and compare the unknown words
    and source occurrences with the validated outcome, accounting for line
-   shifts. Report removed, retained and deferred entries and unresolved
-   findings. Investigate any difference and report actual edits with cleanup
-   unconfirmed. This comparison ends the batch within the language operation.
+   shifts. Report which entries you removed, kept or will assess later, and
+   which findings remain open. If the results differ, investigate, report the
+   edits you made and say that the cleanup still needs confirmation. This
+   comparison ends the batch within the language operation.
    Leave the edits unstaged.

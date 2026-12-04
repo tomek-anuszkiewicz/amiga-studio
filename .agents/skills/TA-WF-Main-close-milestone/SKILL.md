@@ -6,16 +6,16 @@ description: Run milestone verification, remove completed roadmap work, compact 
 # Close the selected verified roadmap milestone
 
 Apply the [result contract](../../references/workflow-contract.md).
-Inputs: selected checkout, exact completed heading/item in
-[ROADMAP.md](../../../ROADMAP.md) and its completion scope. Do not choose another
-milestone or remove an unfinished requirement implicitly.
+Use the checkout and exact heading or item the user selected in
+[ROADMAP.md](../../../ROADMAP.md). Confirm which requirements the user wants
+to close and keep any unfinished requirements.
 
-1. Read the selected roadmap section and the supplied information about its
-   completion. Identify which items nested under that section are complete and
-   preserve any distinct unfinished work. Ask the user to resolve an ambiguous
-   item or unclear completion scope.
-2. Confirm the required local tools/fixtures and avoid concurrent writers to
-   shared outputs. Run `python tools/verify/verify.py milestone`, adding
+1. Read the selected roadmap section and the information about which work
+   has finished. Identify any nested items that are ready to close and keep
+   distinct unfinished work. Ask the user to clarify any ambiguous item or
+   which work they intend to close.
+2. Confirm that the local tools and fixtures are available. Keep concurrent
+   processes from writing to the same output paths. Run `python tools/verify/verify.py milestone`, adding
    `--results-dir <path>` when selected, under the existing
    [verification command contract](../../../tools/verify/README.md#completion-verification).
    Verify first scans every Cargo workspace package for candidate unused public
@@ -30,26 +30,28 @@ milestone or remove an unfinished requirement implicitly.
    location and report path. Tell the engineer to check callers and re-exports
    and remove confirmed unused code. For a failed probe, report the reason and
    any available log. The engineer directs repairs and commits. Rerun the full
-   milestone profile after repairs before continuing with closure.
+   milestone profile after repairs before removing the roadmap item.
 3. After all required checks pass, remove the selected completed section under the
    criteria below, update affected numbering and references, and run
    `python tools/skills/check_roadmap.py`.
 4. Once verification succeeds and the selected scope is complete, consolidate
    the milestone's settled history using
-   [TA-WF-Step-compact-diary](../TA-WF-Step-compact-diary/SKILL.md). Selecting
-   milestone closure also authorizes this step. Preserve unrelated and unfinished
+   [TA-WF-Step-compact-diary](../TA-WF-Step-compact-diary/SKILL.md). The request
+   to close the milestone also authorizes this step. Preserve unrelated and unfinished
    entries, unique decisions and their evidence. Report if you find no
-   applicable history. If compaction or its checks fail, report partial closure.
-5. Apply [TA-WF-Step-report-word-usage](../TA-WF-Step-report-word-usage/SKILL.md) after the roadmap and
-   diary edits. Show the 20 highest-ranked words, assess their use in context and
-   suggest additions to the report's static vocabulary exclusions. This step
-   reports possible wording problems; it does not rewrite documentation, update
-   word lists or introduce a word-frequency pass/fail threshold. If the report
-   cannot be completed, identify the unfinished reporting and preserve the actual
-   test, roadmap and diary outcomes.
-6. Return the removed scope, retained work, verification and roadmap-check results,
-   diary changes/structure checks, word-usage assessment, proposed exclusions,
-   newly discovered documentation directories and remaining issues.
+   applicable history. If compaction or its checks fail, report which steps
+   finished and what still needs work.
+5. After editing the roadmap and diary, use
+   [TA-WF-Step-report-word-usage](../TA-WF-Step-report-word-usage/SKILL.md).
+   Show the 20 highest-ranked words, assess their use in context and suggest
+   words the report's static list could exclude. Report possible wording problems
+   without rewriting documentation, updating word lists or setting a pass/fail
+   threshold for word frequency. If the report is incomplete, say what remains
+   and record the actual test, roadmap and diary outcomes.
+6. Report which work you removed or kept and what verification and the roadmap
+   check found. Include the diary changes and structure check results, the
+   word-usage assessment and proposed exclusions, any newly discovered
+   documentation directories and remaining issues.
 
 Stop after verification, the roadmap edit, diary compaction and the word-usage
 report. Do not add code review, implementation, commits, merge, push or worktree
@@ -57,8 +59,8 @@ cleanup to this stage.
 
 ## Roadmap removal criteria
 
-Remove only the exact verified completed scope. Routine documentation synchronization
-does not perform completion-based pruning. A source edit or prepared artifact alone
+Remove only the selected work that passed verification. Keep roadmap items in
+place during ordinary documentation updates. A source edit or prepared artifact alone
 is not a passing milestone test. Failed or unavailable tests leave the selected item
 in place.
 
@@ -66,9 +68,9 @@ Remove verified completed scope completely, without completed tags, checkboxes,
 strikethrough or historical capability summaries. Preserve distinct unfinished
 requirements with concrete gates, priorities and dependencies. Update numbering,
 references and assigned checkpoints. Record removed/retained scope and its
-supporting evidence. Do not claim stage closure until its selected completion work
-is finished. Report actual checks and unfinished scope.
+supporting evidence. Report the stage as closed only after the requested work
+finishes. Include the checks that ran and any work still open.
 
-The roadmap check verifies that the root roadmap exists and contains no completed
-`[x]` task checkboxes. It leaves numbering, links, completion evidence and milestone
-readiness outside its checks. Inspect affected numbering and references separately.
+The roadmap check verifies only that the root roadmap exists and contains no completed
+`[x]` task checkboxes. Check any numbering and links affected by the removal.
+Use the required verification results to decide whether the work can be closed.

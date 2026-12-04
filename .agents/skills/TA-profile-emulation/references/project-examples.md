@@ -5,18 +5,19 @@ and what could go wrong with them. Use them to form hypotheses about the current
 workload. Measure the current source and workload before claiming a gain.
 The November 14 examples drawn from source include pending implementations.
 Where an example gives no timings, the speedup and completion of verification
-remain unconfirmed. Git commits and [DIARY.md](../../../../DIARY.md) record
-the historical results.
+remain unconfirmed. See the Git commits and [diary](../../../../DIARY.md) for
+the original results.
 
 ## Scan Occupied Entries and Reuse Results
 
 Commit `eb4c408f5400515560e41b08b34578455855183a` packed occupied entries at
-the start of each queue so scans could stop at the last occupied entry. It
+the start of each [register mutation queue](../../../../crates/config/src/mutation.rs)
+so scans could stop at the last occupied entry. It
 also reused storage for entries due for delivery and tracked the length of
 the result, replacing full result arrays. Almost all slots were empty in the
 warm ROM diagnostic. In matched release measurements, core frame time fell
 from 23.890 to 10.017 ms with pixel generation enabled and GUI work
-excluded. [Register mutation queues](../../../../crates/config/src/mutation.rs)
+excluded.
 
 Inspect how the queue initializes storage, copies its results and passes them
 to consumers that scan them. Processing the results can cost more than the queue
@@ -28,12 +29,13 @@ change preserved the model. Hardware timing acceptance requires separate evidenc
 
 ## Move Stable Decoding Out of the Pixel Loop
 
-Commit `bbcbcdf9ad87e4105ffee26b33e5cea824a6be9d` cached horizontal starts,
-attachment and collision controls, skipped inactive pairs and used small
-tables to decode colors and collisions. Disarmed serializers could still
-finish emitting their output. Compared with the preceding idle-sprite guard,
+Commit `bbcbcdf9ad87e4105ffee26b33e5cea824a6be9d` changed the
+[sprite engine](../../../../crates/denise/src/sprites.rs). The engine cached
+horizontal starts, attachment and collision controls, skipped inactive pairs
+and used small tables to decode colors and collisions. Disarmed serializers
+could still finish emitting their output. Compared with the preceding idle-sprite guard,
 measured throughput increased about 3.6-4.9% across the recorded ROM and
-active scenes. [Sprite engine](../../../../crates/denise/src/sprites.rs)
+active scenes.
 
 Compare how often a value changes with how often the code decodes it. Update
 derived values when register writes take effect, including mid-line changes,
@@ -81,9 +83,9 @@ explicit stepping and live controls.
 An earlier November 14 RTC experiment kept the last machine CCK and the
 fractional second. It applied elapsed time when software accessed a register
 or changed the time or control settings, replacing per-CCK stepping. The
-experiment was rolled back. Under the explicitly approved functional contract,
-the current clock uses host UTC plus an independent battery offset. Machine
-snapshots exclude the clock. [Current RTC](../../../../Obsidian/Amiga/Design/RTC.md)
+experiment was rolled back. Under the approved contract, the
+[current real-time clock](../../../../Obsidian/Amiga/Design/RTC.md) uses host UTC
+plus an independent battery offset. Machine snapshots exclude the clock.
 
 Defer a result only if every consumer can wait for the update. Preserve the
 device's specified clock, the order of control writes and the observable
@@ -92,17 +94,17 @@ needs a separate decision.
 
 ## Update Derived Results Only When Their Inputs Change
 
-Commit `2451f6c` uses a 16-entry table to map input pins to phases. The
+In commit `2451f6c`, the [Denise game ports](../../../../crates/denise/src/game_ports.rs)
+use a 16-entry table to map input pins to phases. The
 counter's existing low bits record the last phase the counter consumed, so
 unchanged inputs require neither counter arithmetic nor a separate dirty
 flag. The ports still sample inputs every CCK.
-[Denise game ports](../../../../crates/denise/src/game_ports.rs)
 
 An earlier November 14 audio-mixer experiment rebuilt stereo levels only when
 a contributing channel changed or the stored levels became invalid. Those
 conditions show what a candidate that reuses levels must check. The trial was
-rejected and removed, and the current mixer runs unconditionally.
-[Current mixer](../../../../crates/paula/src/audio.rs)
+rejected and removed. The [current mixer](../../../../crates/paula/src/audio.rs)
+runs unconditionally.
 
 Reuse existing state before adding a cache. If you need a validity flag, keep
 changes to inputs in code that also updates the flag so callers cannot leave
@@ -111,14 +113,13 @@ advancing the device clock or processing pending output.
 
 ## Guard the Inactive Helper, Preserve the Device Clock
 
-The November 14 CIA timers return early when there is no E/CNT edge and
-neither timer has a live pulse. If neither timer drives the Port B pins, the
+The November 14 [CIA timers](../../../../crates/cia/src/timers.rs) return early
+when there is no E/CNT edge and neither timer has a live pulse. If neither timer drives the Port B pins, the
 code skips resolving those pins while the hidden waveforms continue to evolve.
-[CIA timers](../../../../crates/cia/src/timers.rs)
 
-The Paula serial port checks for stable idle state locally. The check includes
+The [Paula serial port](../../../../crates/paula/src/serial.rs) checks its own
+state for a stable idle condition. The check includes
 empty transmit storage and the current pin and status levels.
-[Paula serial port](../../../../crates/paula/src/serial.rs)
 
 Put the guard at the point where you can establish that no work is due.
 Skipping an entire CIA because its timers are idle would also skip input,
@@ -128,16 +129,14 @@ in the common idle case.
 
 ## Replace Repeated Decoding with Explicit Immutable Tables
 
-The November 14 dual-playfield decoder uses 64 input-code pairs and two
-64-entry priority mappings, totaling 256 bytes.
-[Dual-playfield decoder](../../../../crates/denise/src/decode.rs)
+The November 14 [dual-playfield decoder](../../../../crates/denise/src/decode.rs)
+uses 64 input-code pairs and two 64-entry priority mappings, totaling 256 bytes.
 
-The DMA scheduler looks up fixed horizontal slots in a compile-time table.
-It still checks live requests and enables, and the final refresh depends on
-line length. [DMA scheduler](../../../../crates/agnus/src/dma.rs)
+The [DMA scheduler](../../../../crates/agnus/src/dma.rs) looks up fixed horizontal
+slots in a compile-time table. It still checks live requests and enables, and
+the final refresh depends on line length.
 
-Commit `a1d9b55` also introduced the RGB444 conversion table.
-[RGB444 conversion table](../../../../crates/frame_builder/src/frame_builder.rs)
+Commit `a1d9b55` also introduced the [RGB444 conversion table](../../../../crates/frame_builder/src/frame_builder.rs).
 
 These tables replace bounded, deterministic calculations and need no mutable
 cache invalidation. Each index retains its meaning as plane bits, a horizontal
@@ -148,17 +147,17 @@ then measure lookup cost and memory footprint.
 
 ## Reuse a Local Result and Expose Constant Arithmetic
 
-November 14 signal routing uses the Port B value returned by CIA-B polling.
-Previously, it discarded that value and resolved the same pins separately.
-[Signal routing](../../../../crates/machine_loop/src/signals.rs)
+The November 14 [signal routing code](../../../../crates/machine_loop/src/signals.rs)
+uses the Port B value returned by CIA-B polling. Previously, it discarded that
+value and resolved the same pins separately.
 
-The Blitter reuses the phase it already selected when executing area work.
-[Blitter](../../../../crates/agnus/src/blitter.rs)
+During area operations, the [Blitter](../../../../crates/agnus/src/blitter.rs)
+reuses the phase it already selected.
 
-The disk engine picks a remainder expression whose period is a named constant,
-so the compiler can simplify each expression. The code retains remainder
-semantics when FAST changes mid-cell. Compare-and-reset would need a separate
-proof. [Disk engine](../../../../crates/paula/src/disk.rs)
+The [disk engine](../../../../crates/paula/src/disk.rs) picks a remainder
+expression whose period is a named constant, so the compiler can simplify each
+expression. The code retains remainder semantics when FAST changes mid-cell.
+A compare-and-reset approach would need a separate proof.
 
 Keep these changes to data flow and arithmetic local to the component. Private
 execution hints remain private. Inspect optimized instructions before
@@ -167,10 +166,11 @@ attributing a gain to fewer source expressions.
 ## Write to Final Storage and Clear Only Invalid Regions
 
 Commit `a1d9b55` used a fixed row stride and wrote pixels in pairs so the
-frame buffer could leave rows in place when visible width changed. At the end
+[frame buffer](../../../../crates/frame_builder/src/frame_builder.rs) could
+leave rows in place when visible width changed. At the end
 of a row it clears the invalid tail, while incoming pixel writes replace the
 previous visible data. Reset and layout changes still clear the required
-regions. [Frame buffer](../../../../crates/frame_builder/src/frame_builder.rs)
+regions.
 
 Choose a storage layout that avoids moving data. Keep visible geometry, field
 pairing, pipeline order and the stride consumers use explicit. Treat a shorter
@@ -181,8 +181,8 @@ frame or missing pixels as a change in output when assessing any timing gain.
 The November 12 BCD investigation considered alternative ABCD/SBCD/NBCD
 arithmetic. The exhaustive arithmetic identity left full CCR equivalence
 and speed unverified. The investigation ended with a plan for further work.
-The current implementations are in the CPU instructions directory.
-[CPU instructions](../../../../crates/cpu/src/instructions)
+The [CPU instructions directory](../../../../crates/cpu/src/instructions)
+contains the current implementations.
 
 Include input X, cumulative Z, the other flags and invalid packed digits when
 checking equivalence. When measuring an alternative, include operand

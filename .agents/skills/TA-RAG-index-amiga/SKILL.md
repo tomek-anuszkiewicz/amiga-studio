@@ -6,10 +6,9 @@ description: Incrementally index explicitly accepted Amiga documentation through
 # Index the accepted documentation
 
 Apply [the result contract](../../references/workflow-contract.md).
-Executor: main session.
-Inputs: explicit indexing authorization, accepted validated supported roots,
-configured shared state path and a retrieval probe. Editing/auditing alone does not
-authorize publishing content to the shared index.
+The main session needs explicit authorization to write to the shared index,
+validated roots the user accepted, the configured shared state path and a search
+query to test retrieval. Editing or auditing documents does not authorize indexing.
 
 1. Confirm `rag_qdrant` and authorized `RAG_INDEX_JSON` configuration. Missing
    configuration is a gap; do not invent private paths, install tools or repair
@@ -21,7 +20,8 @@ authorize publishing content to the shared index.
 3. Verify with `rag_qdrant --status --index-json <state> --json`,
    `rag_qdrant --list-sources --index-json <state> --json`, and
    `rag_qdrant search "<probe>" --source amiga --limit 2 --index-json <state> --json`.
-4. Return actual indexing/skipped counts, health/retrieval evidence and limitations.
+4. Report how many documents the tool indexed or skipped, what the status and
+   retrieval checks showed and any limits.
 
 The index identifies each `amiga` document by its repository-relative path,
 so worktrees share one indexed version of that document. The most recent content

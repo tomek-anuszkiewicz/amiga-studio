@@ -4,8 +4,10 @@ Apply the shared [testing criteria](../../../references/testing-criteria.md),
 [verification change authorization](../../../references/protected-verification.md#protected-verification)
 and [command reference](../../../../tools/verify/README.md).
 
-- Map selected behavior and interactions to independently expected assertions.
-  Executed lines and percentages alone do not establish meaningful protection.
+- Identify which assertions check each selected behavior and interaction, and
+  what supports the expected results independently of the code under test.
+  Use the assertions to assess what a test protects. Executed lines and
+  coverage percentages show what ran.
   Distinguish fixtures, production integration and hardware observations.
 - Start with the requirements, scenarios, fixtures and assertions. Identify the
   wrong outcome that each relevant assertion would catch. Include existing
@@ -30,11 +32,11 @@ and [command reference](../../../../tools/verify/README.md).
   outputs before the worktree is removed. Check that a failed copy leaves the
   source work intact.
 
-For Graphify changes, assess whether the relevant corpora stay isolated,
-whether ignore settings and semantics are preserved, and where query results
-come from. Assess read-only behavior and actual graph outputs. Production of
-reference graphs requires explicit selection. Selected task closure includes
-refreshing the project graph after successful final master checks.
+For Graphify changes, check that the project and reference corpora stay
+separate. Check whether the tool preserves ignore settings and semantic data,
+and which graph supplies the query results. Assess read-only behavior and actual graph outputs. Production of
+reference graphs requires explicit selection. When the engineer asks to close a
+task, refresh the project graph after the final checks on master pass.
 For PowerShell changes, use the focused
 [result criteria](../../TA-write-powershell/references/acceptance.md).
 

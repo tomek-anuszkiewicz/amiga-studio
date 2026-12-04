@@ -19,10 +19,11 @@ sources relevant to your question and keep their provenance separate.
 - [TA-Graphify-find-path](../skills/TA-Graphify-find-path/SKILL.md) finds a relationship
   path between two supplied symbols.
 - [TA-Graphify-refresh](../skills/TA-Graphify-refresh/SKILL.md) refreshes one selected
-  graph's structure. Task closure includes the project refresh after cleanup on
-  final local master, which can be newer than the published cutoff.
+  graph's structure. When closing a task, refresh the project graph after cleanup
+  using final local master. That branch may contain commits beyond the last one
+  published.
 - [TA-Graphify-extract-semantics](../skills/TA-Graphify-extract-semantics/SKILL.md)
-  updates selected project document semantics when separately selected.
+  updates the relationships extracted from project documents when the user asks.
 
 Planners can trace affected callers and dependencies. Test designers can find
 where components interact. Implementers and reviewers can find consumers and
@@ -33,10 +34,11 @@ Verify relevant source definitions before drawing conclusions. A parser that
 supports a source format can still miss definitions or relationships. An edge
 shows a stored relationship. Assess coverage and hardware behavior using the
 relevant sources. When the graph is absent, stale or insufficient, use `rg`
-and inspect the source directly. A read-only question
-alone is no reason to refresh the graph. Assess how current the graph structure
-is separately from how current its document semantics are. Commands and
-dataset mechanics are in the [tool reference](../../tools/graphify/README.md).
+and inspect the source directly. Leave the graph untouched when answering a
+read-only question. Report how current its structure is and whether the
+relationships extracted from documents still apply.
+The [Graphify tool reference](../../tools/graphify/README.md) explains the
+commands and how each dataset is built.
 
 ## RAG and hardware sources
 
@@ -51,10 +53,10 @@ especially when a result came from another checkout or contains mixed sources.
 manuals, original physical measurements and emulator/FPGA models. Project Design
 notes and active implementation are not independent proof of physical behavior.
 
-[TA-RAG-index-amiga](../skills/TA-RAG-index-amiga/SKILL.md) publishes explicitly
-accepted documentation to the shared index. It is different from searching that
-index. Knowing about this operation does not authorize publication; writing,
-planning or reviewing documents alone does not select indexing.
+[TA-RAG-index-amiga](../skills/TA-RAG-index-amiga/SKILL.md) publishes documentation
+the user has accepted to the shared index. Searching the index only retrieves
+documents. Indexing requires its own request, including after writing, planning
+or reviewing documentation.
 
 ## GUI screenshots
 
@@ -62,13 +64,12 @@ For assigned GUI work, use
 [TA-capture-gui-screenshot](../skills/TA-capture-gui-screenshot/SKILL.md) when an
 image helps establish the current layout, design observable scenarios, implement
 a visual change or assess its result. This supporting capture is available to
-the planner, test designer, implementer, test runner and reviewer; it does not
-require a separate task stage. Choose a scenario supported by the existing
+the planner, test designer, implementer, test runner and reviewer as part of
+their current assignment. Choose a scenario supported by the existing
 inspector and inspect the produced image when making a visual claim.
 
 A successful capture establishes that the tool produced an image. Report the
 scenario, dimensions and limits of what you observed. Evidence of interaction
 correctness, complete GUI coverage or arbitrary runtime state requires more
-than the success of a capture. For visual fixes,
-compare the relevant original and corrected scenario under the shared
-[GUI criteria](gui-criteria.md).
+than the success of a capture. For a visual fix, apply the [GUI criteria](gui-criteria.md)
+to compare the same scenario before and after the fix.

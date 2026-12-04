@@ -13,12 +13,12 @@ and available evidence. For batch preparation, it also supplies the proposed
 grouping of changes.
 
 1. Confirm the exact inputs and that the reviewer has a fresh context. Read only
-   [this lane's criteria](references/architecture.md) plus relevant requirements.
+   the [architecture review criteria](references/architecture.md) and the relevant requirements.
    For Rust changes, assess the shared [Rust best practices](../../references/rust-best-practices.md).
    For GUI changes, also assess [egui best practices](../../references/egui-best-practices.md),
    focusing on ownership, data preparation, allocation and host/core boundaries.
    When an API, schema or format is replaced, check that the migration covers
-   all consumers and necessary documentation. Use the shared
+   all consumers and necessary documentation under the shared
    [internal migration contract](../../references/internal-migrations.md).
    Use the shared [prose criteria](../../references/narrative-criteria.md) when
    assessing necessary architecture documentation, within this lane's scope.
@@ -31,5 +31,6 @@ grouping of changes.
 
 Stop after the assigned assessment. Do not select another lane, dispatch reviewers,
 edit source/tests/documents, start a verification profile or treat findings as
-repair authorization. Matching prior evidence can be retained under the common
-contract; an incomplete assessment cannot approve.
+repair authorization. Retain earlier evidence when it still applies under the
+common contract.
+Approve only when the assigned assessment is complete.

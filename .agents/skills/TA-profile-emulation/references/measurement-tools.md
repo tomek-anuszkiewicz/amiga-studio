@@ -45,9 +45,9 @@ python tools/verify/verify.py test runner singlestep case test_abcd sample 50
 ```
 
 Select the actual affected instructions and appropriate correctness coverage.
-The commands above demonstrate distinct measurement and reference checks;
-50 vectors are not a universal acceptance threshold. Use `--plan` to inspect
-selection without running a measurement or test.
+The first command measures execution time. The second checks 50 reference
+vectors for correctness. Choose a sample suited to the change. Use `--plan`
+to see the selection before running either command.
 
 The CPU benchmark measures whole guest programs, including their helpers and
 stepping. Isolated arithmetic latency, chipset contention and whole
@@ -68,9 +68,10 @@ For combined CPU/chipset activity, use the maintained
 [mixed game scene](../../../../tests/mixed_scene/README.md).
 The GUI boots its ADF with an external Kickstart 1.3 ROM. The native example
 separates an activity audit from repeatable timed series, including synthetic
-input and audio draining. The on-demand suite measures both uncapped machine
-loops and Game playback on desktop and in the browser.
-[Commands and counting boundaries](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+input and audio draining. The
+[FPS regression cases](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+show how to run and interpret measurements of uncapped machine loops and Game
+playback on desktop and in the browser.
 
 Inspect the current public machine stepping API and existing harness before
 building a diagnostic. Historical `machine_bench.rs` experiments called the
@@ -86,7 +87,8 @@ affinity, power settings and competing load consistently; include process CPU
 time when wall-time variation needs explanation. Never combine results from
 different baseline snapshots into one before/after pair.
 
-Use active scenes that exercise the proposed saving and its maintenance cost.
+Use active scenes that exercise both the work the change would save and the
+work it would still have to do to keep any derived state current.
 Depending on the proposed change, enable DMA and output or exercise collisions,
 register changes or active inputs. Confirm that the intended activity occurs.
 Identify which evidence comes from a ROM, a synthetic workload or a real guest. For GUI or browser

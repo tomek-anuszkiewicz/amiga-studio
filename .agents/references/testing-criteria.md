@@ -15,8 +15,9 @@ Design tests to run in parallel. Isolate writable files and state so execution
 order and overlap cannot affect another case. Read-only inputs may be shared.
 If full isolation is impossible or disproportionately complex or costly, mark
 the case for serial execution and record why it needs exclusive execution.
-The [runner contract](../../tools/verify/README.md#bounded-parallel-execution)
-owns process isolation, bounded scheduling and exclusive serial execution.
+The [test runner contract](../../tools/verify/README.md#bounded-parallel-execution)
+explains how the runner isolates processes, limits concurrency and runs tests
+that need exclusive access.
 
 ## Scenario design
 
@@ -40,14 +41,14 @@ Add coverage for a future use when the change introducing it is in scope.
 
 Expected results come from a contract, specification, external reference or explicit
 invariant. An implementation-generated baseline can establish stability or a
-relative property such as invariance under waiting; it cannot independently prove
-absolute correctness. Preserve independent literal encodings when sharing a
-production constant would hide an incorrect definition.
+relative property, such as a result that stays the same when execution waits.
+Absolute correctness needs independent evidence. Preserve independent literal
+encodings when sharing a production constant would hide an incorrect definition.
 
 Use existing host APIs or snapshots for observations. A new runtime API solely for
-a test needs a demonstrated observation gap and an intentional interface. Test-only
-code may be an intentional Host I/O or debugger control; do not delete it merely
-because production callers are absent. Shared setup belongs in local test helpers.
+a test needs a demonstrated observation gap and an intentional interface. Keep
+intentional Host I/O or debugger controls even when only tests call them. Shared
+setup belongs in local test helpers.
 
 ## Behavior and domain boundaries
 
@@ -64,15 +65,15 @@ harness compares final state, instruction clocks and timed bus transactions
 with the JSON reference. Sampling changes only how many vectors the harness
 runs. Report harness limits explicitly. All comparison modes must retain the
 required checks, and any skipped case without verification cannot count as a
-success. The
-[CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md)
-owns vector fields, observation boundaries and documented harness limits.
+success. The [CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md)
+defines the vector fields and explains what the harness observes and what its
+results leave unverified.
 
 For a CPU execution path absent from supplied vectors, design a handwritten
 regression in `crates/cpu/tests/` with independent expectations. Check resulting
 state and side effects, total CPU clocks and each observable bus access's CCK,
 address, direction and value. Include wait-state retries when bus behavior changes.
-Report missing reference-vector coverage; neighboring passes do not verify that path.
+Report any path the reference vectors leave unverified, even if related paths pass.
 
 GUI tests distinguish behavior/integration assertions from visual confirmation.
 Apply the [GUI criteria](gui-criteria.md) and reproduce the original interaction
@@ -98,11 +99,12 @@ the observable effect at a surviving caller, or explain why none survives.
 
 Check measured suites, excluded harness cases, targets, conditional compilation,
 instrumentation and stale object mappings before identifying a gap. Evidence
-from another target can explain a missing span when supplied. Full executable-code coverage is
-the goal, not a global percentage gate. Uncovered reachable changed behavior or
-affected interactions require meaningful protection before readiness. Report
-pre-existing out-of-scope gaps separately; never hide them with exclusions,
-allowlists, reduced measurement scope or meaningless assertions.
+from another target can explain a missing span when supplied. Aim to cover all
+executable code. There is no global percentage gate. Before declaring readiness,
+make sure tests protect reachable changed behavior and affected interactions
+that the existing tests miss. Report pre-existing gaps outside the selected scope
+separately. Keep them visible without adding exclusions or allowlists, narrowing
+measurement or adding assertions that cannot catch a defect.
 
 The Implementer may add meaningful cases, adjust fixtures and strengthen
 assertions for approved behavior within the selected write scope, including gaps
@@ -144,8 +146,8 @@ when it supplies the required starting state.
 Match actual commands, exit statuses, acceptance criteria and output artifacts to
 the selected scope. Distinguish executed checks from inspected older reports.
 Failed, missing, interrupted or unrun checks are not passes. Report what was
-actually tested; do not infer coverage of other commits, hardware, platforms or
-performance. Keep shared writable targets isolated during tests.
+actually tested. Limit claims about commits, hardware, platforms and performance
+to what the evidence covers. Keep shared writable targets isolated during tests.
 
 The verifier selects commands but does not freeze inputs, cache acceptance or
 require lifecycle transitions. Preserve useful local outputs before worktree

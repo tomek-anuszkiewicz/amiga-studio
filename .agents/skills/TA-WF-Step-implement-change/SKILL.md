@@ -22,7 +22,8 @@ authored text or other verification configuration keep their normal requirements
 1. Read the shared [Rust best practices](../../references/rust-best-practices.md)
    for Rust changes and [egui best practices](../../references/egui-best-practices.md)
    for GUI changes. Read affected specifications, nearby implementations and agreed test
-   scenarios. Applicable review standards remain binding without loading all lanes.
+   scenarios. The applicable review standards still govern the change. Read the
+   criteria needed for your assignment.
    Apply [specification compliance](../../references/spec-compliance.md) to code and
    requirement changes. Record approved requirement changes before implementing
    them. For internal APIs, schemas or formats, apply
@@ -38,10 +39,10 @@ authored text or other verification configuration keep their normal requirements
    For a defect, load [defect resolution](references/defect-resolution.md)
    and establish the original failure before changing behavior.
    For selected repairs or optimizations, apply the corresponding requirements
-   below before mutation, including any required baseline preservation.
+   below before editing, including any requirement to preserve the baseline.
 2. Implement the assigned behavior and agreed tests, migrating affected internal
-   callers completely. Preserve unrelated source/index versions and protected
-   references. Choose fixtures and assertions, and add meaningful cases for the
+   callers completely. Preserve unrelated source files and staged versions, as
+   well as protected references. Choose fixtures and assertions, and add meaningful cases for the
    approved behavior where needed. Selected review or coverage findings may
    justify filling gaps without approval for each test. Changes to behavior,
    acceptance criteria or write scope still need the applicable decision.
@@ -56,8 +57,9 @@ authored text or other verification configuration keep their normal requirements
    appropriate to each updated document's genre.
    Apply the shared [Mermaid diagram criteria](../../references/documentation-criteria.md#mermaid-diagrams)
    to new or edited Mermaid diagrams.
-   A code edit alone does not require more prose. Preserve independent requirements
-   and source-backed knowledge; update necessary links, examples and metadata.
+   Add prose only when the change makes it necessary. Preserve independent
+   requirements and source-backed knowledge. Update affected links, examples
+   and metadata as needed.
    Honor an explicit documentation-preservation boundary and report required
    out-of-scope updates.
    When adding or extending a suite, check how its normal runner actually
@@ -96,7 +98,8 @@ authored text or other verification configuration keep their normal requirements
    coverage run under the
    [coverage criteria](../../references/testing-criteria.md#coverage-and-adequacy-assessment).
    Identify existing protection, affected assertions, meaningful gaps and any
-   measurement limits. Report test and export outcomes separately.
+   measurement limits. Report whether the tests passed and whether the
+   coverage export succeeded.
    For an assigned test or coverage-guided repair, make the scoped change,
    format Rust edits and inspect the diff. The runner repeats the failed and
    affected selection. Assess the assertions and any final report on those inputs.
@@ -113,7 +116,7 @@ authored text or other verification configuration keep their normal requirements
    `commit --no-coverage` when the full profile is due. Coordinate the checks
    with the main session so verification evidence applies after the round's
    English operation and scoped commits.
-   Explicit directory selection serves diagnostics. For GUI, workspace-manifest
+   To diagnose one Python test suite, name its directory. For GUI, workspace-manifest
    or browser-pipeline changes, include `python tools/verify/verify.py check web`.
    Coordinate with any designated runner to keep the candidate stable, avoid
    duplicate runs on the same inputs and isolate concurrent writable targets.
@@ -151,14 +154,16 @@ preserves behavior. Reject hidden backchannels,
 scattered invalidation and parallel sources of truth.
 
 Run focused correctness checks before comparable repeated unprofiled A/B timing.
-Include active, idle and transitional cases and maintenance costs. Keep a change
-when evidence supports its benefit, behavior and simplicity; report regressions,
-tradeoffs and inconclusive results. Remove only this experiment's rejected edits,
-preserving unrelated and previously accepted work. Honor an explicit no-measurement
+Include active, idle and transitional cases and maintenance costs. Keep a
+change when evidence supports its benefit, confirms that it preserves behavior
+and supports the case for its simplicity. Report regressions, tradeoffs and
+inconclusive results. Remove only this experiment's rejected edits, preserving
+unrelated and previously accepted work. Honor an explicit no-measurement
 boundary and report the performance benefit as unverified.
 
 Update the selected `micro-optimizations.md` report. Compare the final accepted
-combination directly with the original baseline; never sum individual percentages.
+combination directly with the original baseline.
+Never add up the percentages from individual comparisons.
 Further investigation needs a concrete approach within the existing scope and
 any user-supplied limit. Do not select another candidate or launch broad profiling outside
 the assignment. Ordinary implementation and repairs do not start performance measurements.

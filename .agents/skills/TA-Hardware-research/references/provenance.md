@@ -16,11 +16,11 @@ relevant section or diagram and report gaps. When retrieval is unavailable or
 insufficient, inspect local sources of the selected type and state in your
 report that you inspected them directly.
 
-Use measured hardware or a reference emulator/FPGA model when selected by the
-assignment; a combined investigation may cover several named source families.
-Missing evidence does not authorize expanding to another family. Draw claims
-about physical behavior from manuals or measurements
-and identify supporting passages or observed signals. Attribute modeled behavior
+Use physical measurements or a reference emulator or FPGA model when the
+assignment selects those sources. A combined investigation may cover several
+named source types. If the evidence falls short, report the gap within the
+selected scope. Support claims about physical behavior with manual passages or
+measured signals and identify the specific evidence. Attribute modeled behavior
 to the source revision. Project code, tests, Design and DevNotes can inform
 implementation or engineering decisions. Repository instructions govern conduct
 during research.
@@ -28,8 +28,9 @@ during research.
 Use the [developer retrieval reference](../../../references/developer-setup.md#5-domain-hardware-knowledge-local-vector-rag-amiga-rag)
 for the CLI, optional MCP adapter, source scopes and status checks. Use the
 [selected graph query](../../TA-Graphify-query/SKILL.md) for source relationships.
-Bind the project or independent reference graph explicitly, verify definitions
-and use `rg` or direct inspection when graph data is missing or stale. Select
+Specify the project or independent reference graph and verify definitions in
+its sources. Use `rg` or inspect the sources directly when the graph is missing
+or stale. Select
 indexing or graph refresh independently.
 
 When permitted, write only research results. If the runtime prevents those

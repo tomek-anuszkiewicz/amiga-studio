@@ -49,9 +49,11 @@ minimum percentage. Use measurements to establish savings.
 
 ## Timing and correctness
 
-For skipped/cached work identify applied writes, DMA, reset, clone, restore,
-inspection and mid-line changes. Price cache construction/invalidation and active
-costs. Derive an inactivity condition from existing state when sufficient.
+When proposing to skip work or cache a result, trace applied writes, DMA, reset,
+clone, restore, inspection and mid-line changes. Account for the cost of
+building and invalidating the cache and the work that still runs when the
+device is active. Use existing state to identify inactivity when it gives
+enough information.
 Preserve observable phases, write ordering, bus waits, read side effects, interrupts,
 collisions and snapshot continuation. Precomputed output must not apply future
 effects early. Stable levels may skip redundant delivery; repeated strobes/writes
@@ -71,9 +73,9 @@ and measure the browser path when that is the claimed outcome.
 
 Report absolute time and relative change with units and scope. Frame-time reduction
 and throughput increase use different denominators. A higher sampled share after
-other work shrinks is not itself a regression. Differential output/state equality
-preserves the starting model, not independent silicon truth. CPU benchmarks do not
-replace reference vectors. Keep goldens, timing references, comparison masks and
+other work shrinks is not itself a regression. Comparing output and state with the original shows whether the change preserves
+the starting model. Establish hardware behavior independently, and check CPU
+behavior against reference vectors. Keep goldens, timing references, comparison masks and
 acceptance criteria intact.
 
 Follow the selected behavioral scenarios and meaningful focused checks.
@@ -90,9 +92,11 @@ Create/update `micro-optimizations.md` under the task evidence directory unless 
 user explicitly chose another destination or conversation-only delivery. Link it
 from the invocation result. Scale detail to the assigned scope, with no candidate quota.
 
-For each stable candidate ID, retain status, priority, file/function, unnecessary
-work, observed cost/frequency, proposed formula/guard/data flow, why it is valid,
-dependencies/update points, memory/maintenance cost and behavior at risk.
+For each stable candidate ID, record status, priority and the file or function.
+Describe the unnecessary work, its observed cost and frequency, and the proposed
+formula, guard or data flow. Explain why the change is valid, what it depends on,
+when it needs updates, what it costs in memory and maintenance and which behavior
+it could affect.
 Explain what remains after previous improvements. Include independently expected
 correctness checks and a bounded comparison that can decide the proposal.
 Algebraic identity proves neither full device behavior nor speed.

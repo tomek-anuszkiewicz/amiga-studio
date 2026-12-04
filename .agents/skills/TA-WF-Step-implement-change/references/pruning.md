@@ -2,8 +2,8 @@
 
 Before deleting code or changing its visibility, identify the exact symbol
 and check its callers, re-exports, conditional compilation, specification
-obligations and external API use. Use text scanner hits to identify candidates.
-Confirm reachability with evidence beyond the text match.
+obligations and external API use. Use text scanner hits to identify candidates. Check which callers can reach
+the code and under which build configurations.
 Retain host input APIs such as keyboard injection, game-port attachment and
 disk insertion even when they have no current production callers. Keep their
 Host I/O documentation clear.
@@ -15,6 +15,6 @@ exercise it. Follow the ordinary approval rules for protected architecture
 changes or weaker verification.
 
 Run `python tools/verify/verify.py check build` for affected production
-callers and the selected external tests that may need public API. Production build
-success alone leaves test validity open. Report the evidence from the checks
-you ran. Full completion verification belongs to a separately selected operation.
+callers and the selected external tests that may need public API. A successful
+production build leaves test callers unverified. Report the evidence from the
+checks you ran. Run the full verification procedure only when the user selects it.

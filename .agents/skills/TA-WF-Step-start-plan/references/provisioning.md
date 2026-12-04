@@ -24,7 +24,9 @@ If the selected revision lacks the script, invoke the updated primary
 checkout's script by its full path and keep the selected worktree as the
 working directory. Report the cache status from the command, including any
 deferred refresh or unavailable activation. Use direct compilation if the
-cache is unavailable. See the [developer guide](../../../../docs/developers.md#reuse-windows-compiler-results).
+cache is unavailable. The
+[guide to reusing Windows compiler results](../../../../docs/developers.md#reuse-windows-compiler-results)
+describes the cache setup.
 
 ## Run detached diagnostics
 
@@ -40,4 +42,4 @@ Before removing a real task worktree, preserve useful local outputs using
 [TA-WF-Main-close-task](../../TA-WF-Main-close-task/SKILL.md). The existing worktree script
 continues to own removal and its own safeguards. Never force removal, prune
 unrelated registrations or recursively delete leftovers after Git failure.
-Confirm the physical directory and Git registration separately.
+Check whether the directory exists and whether Git lists it as a worktree.

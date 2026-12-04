@@ -14,9 +14,11 @@ unavailable, use retained evidence or the delivered Git changes and report any
 missing inputs. Use the [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
 for each assignment, including repairs.
 
-[Direct vocabulary additions](../../references/workflow-contract.md#vocabulary-only-maintenance)
-alone start no scan, checks, review or corrective pass. Follow the steps below
-for the assessment independently required by the delivered change.
+Use the
+[direct vocabulary addition rules](../../references/workflow-contract.md#vocabulary-only-maintenance)
+when adding words. Follow the steps below for the verification already required
+by the delivered change. A vocabulary addition alone triggers no scan, check,
+review or corrective pass.
 
 ## Select the master scope
 
@@ -57,9 +59,11 @@ That range scopes review. Run full checks where required.
    expressly selected. The verifier's Python regression tests may exercise
    their isolated coverage fixtures. Master readiness uses ordinary test
    outcomes, gates and source assessment. Keep implementation coverage reports
-   with the implementation results. Master reviews use the ordinary evidence.
-   [Verifier profiles](../../../tools/verify/README.md#completion-verification) ·
-   [Working-tree decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
+   with the implementation results. Use the
+   [verifier profiles](../../../tools/verify/README.md#completion-verification)
+   for command details and
+   [decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
+   to decide whether pending working files affect the evidence.
 4. For each round, collect the attributable results of the due checks after
    the English operation and scoped commits. Coordinate with the implementer
    and runner to avoid duplicate checks on matching inputs. Keep required
@@ -71,15 +75,16 @@ That range scopes review. Run full checks where required.
 In each round, send reviewer findings and reported check failures with their
 evidence to a fresh independent `TA-code-reviewer` using
 [TA-WF-Step-challenge-findings](../TA-WF-Step-challenge-findings/SKILL.md).
-Record problems in the primary plan when the main session receives them, and
-record dispositions as evidence or decisions settle them. Keep finding IDs,
+Record problems in the primary plan as the main session receives them. For
+each finding, record the decision and what supports it. Keep finding IDs,
 failed checks and earlier attempts. Name the confirming check or review for
 each fixed issue and name the scope and basis of accepted evidence, dismissals
 and deferrals. A challenge verdict leaves actual check results as recorded.
-For shared verification, update each affected plan before reporting.
-[Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+For shared verification, follow the
+[task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+to update each affected plan before reporting.
 
-When the evidence settles the whole candidate, record the verified cutoff.
+When the evidence covers all delivered changes, record the exact verified commit.
 Otherwise, group supported in-scope fixes into at most two corrective passes
 using [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md).
 Send the implementer the finding IDs, failures, approved behavior and write
@@ -105,25 +110,27 @@ After either pass, including the second:
 3. Give fresh reviewers the repaired finding IDs, changes since the prior
    assessment and affected interactions. Reopen tests review when protection
    changes, including where the test source stayed the same. Use checks alone
-   when all independent assessments remain applicable. Challenge the new
-   findings and reported failures. [Review after correction](../../references/review-common.md#review-after-correction)
+   when all independent assessments remain applicable. Follow the
+   [review procedure after a correction](../../references/review-common.md#review-after-correction)
+   and challenge the new findings and reported failures.
 
 Return required failures, unresolved findings and missing evidence when a
 decision or work beyond the remaining allowance is needed.
 
 ## Record the verified cutoff
 
-As soon as all required evidence and finding dispositions apply to the whole
-candidate, record the exact master commit P they cover. Recording the verdict
+Once all required test and review evidence and decisions about the findings
+apply to the delivered changes, record the exact master commit P they cover. Recording it
 starts no additional scan, test or review round.
 In the primary plans, give its full SHA, included changes, required checks
 and reviews, evidence locations, restrictions and findings resolved or
 explicitly accepted for that scope. Compare the actual evidence inputs with
 P, including applicable pending files. Identify differences in source,
 tests, reference data, build inputs and policy inputs, and record which
-results apply and why. Verify a result on inputs that support P where a
-difference affects it. Unrelated pending files alone leave applicable
-evidence usable. [Working-tree decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
+results apply and why. If a difference affects a result, verify it on inputs
+that support P.
+[Decision RD-002](../../references/review-decisions.md#rd-002-uncommitted-changes-during-final-verification)
+allows evidence to remain usable when the pending files are unrelated to it.
 
 Later unrelated commits leave P's results in place. If a later commit fixes
 a required issue, refresh affected checks and complete the applicable review
@@ -137,6 +144,7 @@ P cannot close a task that requires that later fix.
 Report scans, ordinary tests, gates, review rounds, findings and challenge
 decisions, corrective commits, report locations and remaining work. A required
 failure or missing evidence leaves readiness unverified for the affected scope.
-Record a scoped conclusion before reporting, with closure eligibility and
-publication status shown separately. Closure and publication follow their
-selected scope. [Close Task](../TA-WF-Main-close-task/SKILL.md)
+Before reporting, record which changes the evidence covers, whether the task can
+be closed and whether publication has been confirmed. Use
+[Close Task](../TA-WF-Main-close-task/SKILL.md) to close or publish only the work
+the engineer selected.

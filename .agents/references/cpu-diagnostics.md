@@ -2,19 +2,18 @@
 
 Read the [CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md)
 and the requirements for the affected behavior. Reuse an isolated failing vector
-if it provides enough evidence. Otherwise, use the command below to reproduce
-only the selected group or sample.
-[Verification frontend](../../tools/verify/README.md)
+if it provides enough evidence. Otherwise, use the [verification command](../../tools/verify/README.md)
+below to reproduce the failure in the selected group or sample.
 
 ```text
 python tools/verify/verify.py test runner singlestep case <filter> sample <count>
 ```
 
-Use `full` only when the assignment explicitly covers an entire group or
-suite. Report final-state differences, total instruction clocks and timed bus
-callbacks separately. The final state records the result at the end of execution.
-The exact clock of each change remains undetermined from the final state alone. Trace relevant micro-steps, prefetch,
-effective-address updates and condition codes. Distinguish CPU defects, harness
+Use `full` only when the requested diagnosis covers the entire group or suite.
+Report differences in final state, total instruction clocks and timed bus
+callbacks separately. The final state records the results at the end of
+execution. To determine when changes occurred, trace the relevant micro-steps,
+prefetch, effective-address updates and condition codes. Distinguish CPU defects, harness
 limits, approved overrides and specification conflicts. Report possible causes
 that lack supporting evidence as hypotheses.
 

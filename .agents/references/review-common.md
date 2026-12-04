@@ -14,8 +14,8 @@ consequences.
 For each finding, identify the delivered change that introduced, made reachable
 or worsened the issue, or the approved requirement assigned to that change that
 remains unmet. Keep unrelated pre-existing defects in separate optional
-observations; they do not expand the assigned review or repair scope. A broader
-stage or repository assessment requires an explicit assignment.
+observations; they do not expand the assigned review or repair scope. Assess an
+entire stage or the repository only if the requested review includes that scope.
 
 Run required checks and audits at their prescribed scope and report their actual
 failures even when they concern unchanged files. The finding-scope rule does not
@@ -53,17 +53,17 @@ A probe establishes what happens under the conditions it supplies. Omit a
 claim that depends solely on a future code change, an unsupported call or a
 departure from the normal procedure. This includes a user manually changing
 files or directories outside the application during an active operation,
-unless handling that change is required. When a future edit or skipped maintenance step
-would already cause the required checks to fail visibly, that failure is the
-expected protection. Report a present gap if those checks could accept a
-wrong result for supported use.
+unless handling that change is required. When a future edit or missed
+maintenance would already cause a required check to fail visibly, the check
+provides the expected protection. Report a present gap if the required checks
+could accept a wrong result for supported use.
 
 ## Review after correction
 
 [Vocabulary-only maintenance](workflow-contract.md#vocabulary-only-maintenance)
-does not reopen a review or consume a corrective pass. Continue the existing
-assessment of other changes; no new review, challenge or check is needed solely
-because a justified dictionary entry was added.
+leaves the current review and corrective pass in place. Continue the assessment
+of other changes without starting another review, challenge or check solely for
+the dictionary addition.
 
 Recheck selected findings against the actual correction and its affected callers.
 Use applicable existing test results and say what they cover and where their
@@ -75,8 +75,10 @@ differences and why the evidence still applies. Recover the missing scope or
 select a wider reassessment if earlier review boundaries cannot be established.
 The [master procedure](../skills/TA-WF-Main-verify-master/SKILL.md#review-challenge-and-repair)
 applies this to either corrective pass.
-Identify parts of the scope you did not inspect and any remaining uncertainty. No report hashes, reservations, candidate seals, round
-manifests or human-checkpoint tokens are required.
+Identify parts of the scope you did not inspect and explain what remains
+uncertain.
+The review requires no report hashes, reservations, candidate seals, round manifests
+or human-checkpoint tokens.
 
 Return the scoped verdict, findings and actual checks in text and JSON under the
 [result contract](workflow-contract.md). A completed review may request changes;

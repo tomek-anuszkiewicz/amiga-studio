@@ -27,9 +27,9 @@ including additions made during ordinary work. They need no separate approval or
 follow-up checks. This exception does not cover scanner logic, discovery,
 exclusions or other verification policy changes.
 
-A due corrective English scan, including standalone vocabulary cleanup,
-authorizes exactly the removal batch accepted on fresh, complete repository
-evidence under the [vocabulary removal procedure](workflow-contract.md#validated-vocabulary-removals).
+When a corrective English scan is due, including during standalone vocabulary
+cleanup, apply only the batch accepted on fresh, complete repository evidence
+under the [vocabulary removal procedure](workflow-contract.md#validated-vocabulary-removals).
 Confirm the result with the full post-edit comparison. A report-only request
 supplies findings. Other vocabulary removals require approval of their concrete
 diff.
@@ -39,8 +39,8 @@ diff.
 Reference traces, CSV baselines, cycle totals and SingleStep vectors are protected.
 Never change them to make a failure pass. To justify a correction, show evidence
 of the root cause, propose the change and obtain explicit approval. For a
-hardware-derived reference, also provide precise hardware evidence. For relevant review consult
-[platform invariants](../../Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md)
+hardware-derived reference, also provide precise hardware evidence. When
+reviewing relevant claims, consult the [platform invariants](../../Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md)
 and validated test evidence.
 
 For normalization or comparison masks in the harness, provide precise evidence

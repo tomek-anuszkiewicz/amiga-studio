@@ -37,21 +37,21 @@ Design folders. For a note directly under Design, sibling links use `File.md`,
 manual links `../Reference/<book>/<file>.md`, and repository paths
 `../../../crates/<crate>/...`. A note one directory deeper needs an extra
 `../` to reach those roots. Preserve relative paths on document moves and encode
-spaces correctly. Inline and final references are complementary, not duplicate
-mandatory inventories.
+spaces correctly. Use inline links to explain a relationship in context and the
+final references to guide the reader to supporting sources.
 
 Reference books use the [book metadata schema](../../tools/bootstrap/book-to-markdown/reference-book-metadata.md).
 Preserve source-note metadata while editing. Raw conversion follows the
 [nested bootstrap instructions](../../tools/bootstrap/AGENTS.md).
 
-The recursive Design audit checks that each note's frontmatter yields at least
-one parsed `tags` entry and that the local file paths it extracts from Markdown
-links exist. [Design audit](../skills/TA-WF-Step-review-docs/scripts/audit_vault.py)
+The [recursive Design audit](../skills/TA-WF-Step-review-docs/scripts/audit_vault.py)
+checks that it can read at least one `tags` entry from each note's frontmatter and
+that the local file paths it extracts from Markdown links exist.
 
-The canonical frontmatter check scans every local Amiga Markdown file, including
-ignored books. It looks for opening and closing delimiters, text after `title:`,
-and a `tags` property, and applies additional rules to reference book notes.
-[Canonical frontmatter check](../../tools/verify/check/check_obsidian_frontmatter.py)
+The [canonical frontmatter check](../../tools/verify/check/check_obsidian_frontmatter.py)
+scans every local Amiga Markdown file, including ignored books. It looks for
+opening and closing delimiters, text after `title:`, and a `tags` property, and
+applies additional rules to reference book notes.
 
 During review, check YAML syntax and assess the meaning of metadata and links,
 including blank tag entries and link fragments. Record each check's scope and

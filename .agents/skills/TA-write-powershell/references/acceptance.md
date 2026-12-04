@@ -25,10 +25,9 @@ move or deletion, check that each resolved absolute target stays within the
 intended directory. Make sure the script propagates failure status from
 external tools.
 
-The tests reviewer checks the parser results and whether the declared
-parameters match the usage text. The reviewer also looks for evidence of
-representative no-argument, valid and invalid calls made safely within scope.
-The parser can inspect a script without running a default that changes data. Authorization to read usage
-covers help inspection alone. Use existing tool tests when they already
-supply the required evidence. Do not require another run to reproduce evidence
-that is already available.
+The tests reviewer checks that the script parses and that its usage text
+matches the declared parameters. Look for evidence of representative
+no-argument, valid and invalid calls made safely within scope. The parser can
+inspect a script without running a default that changes data. Permission to
+read usage covers help inspection alone. Use existing tool tests when their
+results already supply the required evidence.

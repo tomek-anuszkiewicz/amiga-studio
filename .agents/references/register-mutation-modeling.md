@@ -1,7 +1,7 @@
 # Register mutation modeling
 
-Apply within the selected implementation or assessment; this guidance does not
-expand its write scope.
+Use this guidance for the selected implementation or assessment within its
+assigned write scope.
 
 ## Provisional Register Mutation Parameters
 
@@ -10,6 +10,5 @@ including when the values come from reference emulators or already appear in the
 implementation, tests or prose. During authorized implementation or debugging,
 a correction supported by test results, traces or timing analysis can proceed
 without separate approval to change a requirement. Update the affected code,
-tests and design together. This exception
-never extends to hardware requirements or
-[protected references](protected-verification.md#reference-artifact-integrity).
+tests and design together. Changes to hardware requirements or [protected references](protected-verification.md#reference-artifact-integrity)
+still follow the rules that govern those changes.

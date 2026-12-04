@@ -6,8 +6,8 @@ description: Rank uncommon words in project-authored Markdown, assess vague word
 # Report words that may hide an unclear explanation
 
 The main session prepares this editorial report to help the user find recurring
-vague wording. The report assesses how words are used in context. Spelling and
-milestone completion have their own checks. Follow the
+vague wording. Read each use in context to judge the wording. Spelling and
+milestone completion have separate checks. Follow the
 [result contract](../../references/workflow-contract.md) and
 [communication rules](../../../AGENTS.md#communication).
 
@@ -34,16 +34,17 @@ outside the scan and the word counts. Include these notices so the user can
 decide whether each directory belongs in a future scan or in the ignore rules.
 
 The report runs offline after installation and uses bundled lists of excluded
-words. It ignores letter case and counts different word forms separately.
+words. It treats upper- and lowercase as equivalent and counts different word
+forms separately.
 It includes backtick-fenced bodies, including in quotes and lists, and skips
 their fence markers and language labels. It counts visible link labels and
 excludes link destinations, titles, frontmatter, comments in ordinary Markdown,
 tilde-fenced blocks and paths. In ordinary Markdown, emphasis, strong emphasis,
 and paired double tildes for strikethrough can appear within a word.
 Samples show the original line where the visible word begins.
-[Common words](assets/common-words.txt),
-[project vocabulary](assets/project-words.txt),
-[sources and maintenance guidance](references/vocabulary.md).
+See the bundled lists of [common words](assets/common-words.txt) and
+[project vocabulary](assets/project-words.txt) and the guidance on
+[where they come from and how to maintain them](references/vocabulary.md).
 
 Read the report and inspect its source examples. For each of the top 20 words,
 decide from its context whether it names something useful, is a candidate for

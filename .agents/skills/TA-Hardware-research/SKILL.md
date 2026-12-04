@@ -7,13 +7,12 @@ description: Research a hardware question using selected manuals, original physi
 
 Apply the [result contract](../../references/workflow-contract.md) and
 [hardware provenance](references/provenance.md).
-Role: `TA-hardware-researcher`.
-Inputs: concrete question, selected source families and locations/revisions,
-existing evidence, output scope and any supplied limit.
+The `TA-hardware-researcher` receives the question, selected types and locations
+or revisions of sources, available evidence, expected output and any limit.
 
 Use existing evidence when it resolves the question. Otherwise start with
-manuals unless the assignment selects another type of source. A combined
-assignment can cover several source types. For each type, identify what it
+manuals unless the requested research specifies another type of source. When
+asked to use several source types, identify what each
 supports and where evidence is missing. Stay within the selected investigation
 even if one source is insufficient.
 
@@ -41,9 +40,10 @@ Limit claims about internal details to what the evidence supports.
 Inspect the selected `ref_src/` sources and record revisions. For pinned
 `minimig/` and `amiga_replacement_project/`, read `_bootstrap_source.json`.
 Missing sources are input gaps, not permission to provision them. Use the
-selected existing reference graph read-only for navigation, then verify source
-definitions; use `rg` when graph data is missing or stale. C/C++/Verilog parsing
-can omit relationships; vAmigaTS assembly and JSON vectors are excluded.
+selected existing reference graph in read-only mode to locate definitions,
+then verify them in the source. Use `rg` when the graph is missing or stale.
+The C/C++ and Verilog parsers can omit relationships. The graph excludes
+vAmigaTS assembly and JSON vectors.
 Attribute modeled behavior to its implementation and revision.
 
 Return supported claims, source paths/URLs and passages, model revisions,

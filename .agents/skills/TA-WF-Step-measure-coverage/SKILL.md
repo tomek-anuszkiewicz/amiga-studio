@@ -16,14 +16,14 @@ execution conditions.
    The ordinary coverage population excludes `test_runner`. Implement Task
    uses a whole-package or workspace coverage command for both test outcomes
    and measurement. Verify Master uses ordinary test commands.
-   Collect a separate measurement only for the selected request or preparation scope. Wait
+   Keep separate measurements within the selected request or preparation scope. Wait
    until the implementation is stable unless the user expressly requests an
    earlier measurement or there is a diagnostic reason for one. Keep the
    candidate and execution conditions stable.
 2. Execute the supplied selection using
    `python tools/verify/verify.py test coverage crate <name>` or the
    already selected `test coverage workspace` scope. Both choices use the same
-   measurement operation. Audit and repair require separate selection.
+   measurement operation. Audit and repair each require their own selection.
 3. Return the run evidence below.
 
 ## Return the run evidence
@@ -32,8 +32,9 @@ Give the caller the exact command and exit status, checkout and candidate,
 material working inputs, measured packages and suites, build target and
 separate test and export outcomes. Point to the run directory and its
 `coverage.json`, `summary.json` and `gaps.md` when complete. Identify partial
-outputs and their failure or interruption, exclusions and limits. Attribute
-retained results to the original run and explain why they still apply.
+outputs and explain what failed or interrupted the run. Report any exclusions
+and limits. Attribute retained results to the original run and explain why they
+still apply.
 
 In Implement Task, pass this evidence to the implementer for assessment of
 changed behavior and assertions. The implementer opens that run's reports

@@ -1,9 +1,8 @@
 ﻿# Book recipes and reconstruction
 
-Use this contract and the applicable bootstrap instructions when authoring a
-recipe, importing a book or reconstructing it. Apply the source and editorial
-requirements before you change a recipe. They also apply during review.
-[Bootstrap instructions](../AGENTS.md)
+Use this contract and the applicable [bootstrap instructions](../AGENTS.md)
+when authoring a recipe, importing a book or reconstructing it. Apply the source
+and editorial requirements before changing or reviewing a recipe.
 
 ## Authoritative model
 
@@ -21,8 +20,8 @@ requirements before you change a recipe. They also apply during review.
   serve local review.
 - The publication target is reviewed recipes that identify their sources. With a
   matching PDF, reconstruction can rebuild Markdown without repeating model
-  inference. Keep acquisition, identity and extraction explicit. Restore the
-  editor with `book_review.py import-book` under the
+  inference. Record how the PDF was obtained and identified and how its content
+  was extracted. Restore the editor with `book_review.py import-book` under the
   [roadmap](../../../ROADMAP.md#step-11-four-manual-pdf-to-book-json-conversion)
   and [recipe contract](README.md#editing-and-publication).
 - The explicit Codex editor command takes the current authored text, including
@@ -42,10 +41,10 @@ requirements before you change a recipe. They also apply during review.
 
 ## Scope
 
-The parent contract governs current-format-only behavior, generated artifacts,
-import timing and the boundaries of technical testing and editorial work. The
+The [converter-development contract](../AGENTS.md#converter-development)
+governs which formats are supported, when imports run, how the converter treats
+generated artifacts and the scope of technical tests and editorial work. The
 editor still supports its ordinary actions and current-format validation.
-[Converter-development contract](../AGENTS.md#converter-development)
 
 Publish, stage or commit recipes or source artifacts only at the requested time
 and under the repository commit policy. The intended publication workflow alone

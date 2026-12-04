@@ -19,11 +19,11 @@ unfinished work to the engineer in plain language, using their language.
 Keep the reply consistent with the structured result and omit serialized JSON
 from every engineer-facing reply. Link to an existing saved result for the
 round when requested or useful. Include at most one clickable result link.
-Save a result file only when the assignment calls for one.
+Save a result file only when the requested operation calls for one.
 
 Required fields:
 
-- `skill`: the selected skill name; this is not an executable registry.
+- `skill`: the name of the selected skill, for reporting only.
 - `status`: `completed`, `partial`, `blocked` or `failed`.
 - `summary`: what actually happened.
 - `changed_paths`: repository-relative files changed by this operation.
@@ -43,8 +43,8 @@ The structured result needs no matching Markdown file, automatic renderer,
 validation command, round ledger or guidance record.
 The schema defines the format and leaves verification of claims and selection
 of the next step to the authorized work. Report missing inputs and stop the
-work that depends on them. Respect a round limit only when the assignment
-supplies one.
+work that depends on them. Apply a limit on rounds only if the requested
+operation specifies one.
 
 ## Task status in the primary plan
 
@@ -71,7 +71,7 @@ the relevant evidence in the common report.
 - A confirmed fix names the correction and the check or review confirming it.
   Until then, record the correction as pending confirmation.
 - A dismissal gives its basis. A deferral records the engineer's decision and
-  remaining work. An explicit acceptance of retained evidence names the
+  remaining work. Record any decision to accept earlier evidence. Name the
   result, why it applies and what remains unverified.
 - A skipped required check remains an evidence gap. Silence and a reviewer's
   completed status cannot settle an issue. Dismissing a finding leaves the
@@ -79,26 +79,28 @@ the relevant evidence in the common report.
 
 When concluding that no in-scope changes remain, including in response to a
 status question, reconcile the plan with the latest Git state, results and
-decisions, then record the scoped conclusion before answering. Report open
-corrections, required checks and reviews, eligibility for closure and confirmed
-publication separately. Identify missing evidence. The plan must answer these
-questions without prior chat, temporary logs or JSON handoffs. That update
+decisions, then record the conclusion for the selected work before answering.
+Report which corrections remain, what the required checks and reviews found,
+which are still due, whether the task can be closed and whether publication was
+confirmed. Identify missing evidence. The plan must answer these questions
+without prior chat, temporary logs or JSON passed between agents. That update
 belongs to the status request itself and grants no new delivery authority.
 
 ## Independent operations
 
 ### Vocabulary-only maintenance
 
-Contextually justified additions to the configured English word lists and
-exact-file `file_words` allowances are ordinary maintenance within authorized work.
+Within authorized work, additions to the configured English word lists and
+exact-file `file_words` allowances count as ordinary maintenance when the text
+justifies them.
 The current assignee may make them directly without a separate permission request
 or a new assignment. This applies during ordinary work as well as a selected
 language operation.
 
 The change must consist only of adding valid words, required inflections or
-necessary literal exceptions. Resolve their meaning in the existing context
-before adding them; dictionary absence alone is not a language defect. Keep
-ordinary prose errors out of the lists. Changes to scanner logic, file discovery,
+necessary literal exceptions. Check what each entry means in the existing text
+before adding it. A word can be correct even when the dictionary omits it.
+Keep ordinary prose errors out of the lists. Changes to scanner logic, file discovery,
 exclusions, patterns, gates, code or authored text are outside this exception.
 
 After adding the entries, continue from the current selected stage. Do not start
@@ -109,15 +111,17 @@ maintenance as a corrective pass or trigger another review round.
 
 Accepting a word in context can resolve an unknown-word finding from a completed
 scan. Keep the original scan outcome and report the added entry. State that the
-scan did not run again. Existing checks of unchanged code or text still apply. When the assignment includes other changes, continue the work those
-changes independently require. Run an extra scan only when the user
-explicitly requests one or a separate authored-text change requires it.
+scan did not run again. Existing checks of unchanged code or text still apply.
+If the work also includes other changes, continue the steps those changes
+require. Run an extra scan only if the user asks for one or a separate
+authored-text change requires it.
 
 Planning, implementation, review, verification and Git operations remain available
 when selected. A selected compound skill includes its stated internal steps and
-component operations. It does not invoke the next task stage automatically. A broader
-assignment may explicitly include several stages. State actual checks and
-outstanding work at the end; do not impose an automatic transition.
+component operations. It does not invoke the next task stage automatically.
+The user can authorize several stages in one request. At the end, record the
+checks that ran and the work still due. Start a later stage only when the user
+selected it.
 Run selected checks with [Verify](../../tools/verify/README.md).
 The [capture tools](../../tools/telemetry/README.md) support telemetry and
 preservation of selected files in task archives.
@@ -130,9 +134,8 @@ checks. The main session uses the full report from that
 invocation, including on exit zero, and completes the English operation
 without a separate request. The operation corrects authorized text in context,
 adds justified words or exact-file literal allowances, and applies validated
-removals in the same round. An explicit report-only request returns findings
-and candidate removals and leaves the inputs untouched.
-[Correct English](../skills/TA-WF-Step-correct-english/SKILL.md).
+removals in the same round. Use the [Correct English procedure](../skills/TA-WF-Step-correct-english/SKILL.md). If the user asks for a report only, return findings and
+entries that might be removable, leaving the inputs untouched.
 
 ### Validated vocabulary removals
 

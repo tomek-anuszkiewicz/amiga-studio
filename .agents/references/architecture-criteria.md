@@ -18,14 +18,14 @@ set the shared constraints.
   input-mode mask and avoid `MASK_03`. Reuse authoritative definitions in the
   nearest owning module. Equal numbers with different meanings can use distinct
   constants.
-- Prefix addresses, offsets and selectors with `REGISTER_`; individual flags and
-  bit positions with `BIT_`; field/group selection, clearing and preservation masks
-  with `MASK_`. Use these prefixes even inside a dedicated namespace, for example
+- Use `REGISTER_` for addresses, offsets and selectors. Use `BIT_` for individual
+  flags and bit positions. Use `MASK_` for masks that select, clear or preserve
+  fields or groups. Use these prefixes even inside a dedicated namespace, such as
   `REGISTER_CRA`, `BIT_CONTROL_START`, `BIT_CRB_INPUT_MODE_SHIFT` and
-  `MASK_CRB_INPUT_MODE`. Encoded modes, timing values and limits keep their own
-  semantic names; choose by meaning, not the numeric value.
-- Clear operational literals remain valid: zero comparisons, unit increments,
-  ordinary indexing and explicit byte/word width truncation. A register flag or
+  `MASK_CRB_INPUT_MODE`. For encoded modes, timing values and limits, choose a
+  name that explains what the value represents.
+- Use literals for comparisons with zero, increments by one, ordinary indexing
+  and explicit truncation to a byte or word. A register flag or
   encoded mode valued `0` or `1` is not covered by this exception.
 - Test inputs and expected values may use literal hardware encodings to verify
   the contract independently. Never replace an independent expected encoding with
@@ -51,9 +51,9 @@ limits do not apply to documentation or reference manuals.
 
 Inspect affected callers, exports and tests for replaced mechanisms, stale aliases,
 forwarders, wrappers, duplicate definitions and hypothetical compatibility paths.
-Apply the [internal migration contract](internal-migrations.md).
-Prefer simpler local mechanisms; unnecessary abstractions or duplicate ownership
-need a concrete requirement, not a speculative future consumer.
+Use the [internal migration contract](internal-migrations.md) to check that the
+migration is complete. Prefer simple local mechanisms. Require a concrete need
+before adding an abstraction or duplicating ownership.
 
 ## GUI layout ownership
 
@@ -65,8 +65,8 @@ or performs a non-rendering operation for its behavioral owner.
 
 Check any common widget against its actual callers and the presentation and
 interaction they share. Game and Developer Studio each own their screen,
-texture, toolbar and palette. Their independent presentation remains appropriate
-when their outputs look alike. [egui practices](egui-best-practices.md#visible-view-ownership)
+texture, toolbar and palette. The [egui rules for view ownership](egui-best-practices.md#visible-view-ownership)
+apply even when their outputs look alike.
 
 ## Visibility, reachability and accessors
 
@@ -82,7 +82,8 @@ Test-only references do not establish obsolete code. Retain intentional Host I/O
 and debugger boundaries, such as input injection and disk insertion, and document
 their purpose. Propose removal only for confirmed superseded scaffolding and its
 orphaned tests. A successful production build alone does not check integration-test
-callers. Review reports confirmed issues and rejected scanner candidates separately.
+callers. In the review report, distinguish confirmed issues from scanner
+candidates you rejected.
 
 - Ordinary getters match the field name without `get_`, using `const fn` where
   supported and returning the value or a borrow for non-Copy state.

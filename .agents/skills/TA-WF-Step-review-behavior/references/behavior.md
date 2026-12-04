@@ -5,17 +5,16 @@
   paths, including interactions beyond edited lines.
 - For defects, assess the original reproduction and mechanism under
   [defect resolution](../../TA-WF-Step-implement-change/references/defect-resolution.md). For refactors,
-  follow migrated consumers and remaining obsolete paths.
+  check which callers have migrated and which paths still use the old mechanism.
 - Derive expectations from approved requirements and hardware and reference
   contracts. Apply those expectations even when the implementation and its tests
   agree and the tests pass.
 - Select affected specifications through the shared exact `tracked_paths`
   boundaries and explicit requirement changes. Include unchanged affected callers
   and tests. For selected whole-stage parity, inspect all assigned subsystems and
-  interactions and retain the full workspace static comparison. Use the
-  behavior assessment to establish whether the candidate meets the
-  requirements, even if the static comparison passes. Report unmet
-  requirements and conflicts.
+  interactions and retain the full workspace static comparison. Assess whether
+  the candidate meets the requirements even if the static comparison passes.
+  Report unmet requirements and conflicts.
 - Inspect concurrency, process lifetime, publication and recovery where affected.
   Processes can survive a successful parent command and continue writing. For
   local integration, trace the selected branch

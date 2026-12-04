@@ -8,15 +8,16 @@ description: Independently assess assertions, missing scenarios, test outcomes, 
 Apply the [result contract](../../references/workflow-contract.md),
 [independent review contract](../../references/review-common.md) and
 [tests and evidence criteria](references/tests-and-evidence.md).
-The coordinating session assigns the `tests` review to `TA-code-reviewer`,
-which assesses test protection in its own independent context. The assignment
-includes approved requirements and scenarios, the exact baseline and candidate,
-the production and test diff, affected interactions and material pending inputs.
-It also includes the selected test scope and proposed grouping of changes when
-relevant. Begin source assessment on those inputs. In Verify Master, use ordinary
-outcomes and gate results as they arrive. For a focused reassessment, include
-the repaired finding IDs, changes and affected interactions, even when the
-original finding came from another reviewer.
+The coordinating session assigns the `tests` review to `TA-code-reviewer`.
+The reviewer assesses the tests in a fresh context independent of the author.
+Give the reviewer the approved
+requirements and scenarios, the exact before and after versions, the production
+and test diff, affected interactions and any relevant uncommitted inputs.
+Include the selected tests and proposed grouping of changes when relevant.
+The reviewer starts with those inputs and, during Verify Master, uses ordinary
+test and gate results as they arrive. For a focused reassessment, include
+the repaired finding IDs, changes and affected interactions even when another
+reviewer raised the original finding.
 
 1. Trace independent expectations and observable assertions to the behavior and
    interactions they protect. Inspect selected tests, fixture limits, missing
@@ -28,12 +29,14 @@ original finding came from another reviewer.
    Report missing measurement inputs for that standalone scope.
 3. Check required gates, actual commands, exit status, output scope and freshness
    against this candidate. Failed, missing, interrupted or unrun checks cannot
-   establish readiness. Identify conclusions that need pending or refreshed
-   evidence, and reconcile them with actual outcomes. Check applicable protected
-   change approvals and assess whether evidence covers the combined change.
+   establish readiness. Identify conclusions that still need a result or
+   depend on a check that has to run again. Update those conclusions as results
+   arrive. Check any required approvals for protected changes and assess
+   whether the evidence covers the combined change.
 4. When a behavior lacks test protection, explain the consequence and propose
-   a meaningful scenario. State the independently expected observation and
-   assertion, and say whether the scenario fits the approved task. Propose a
+   a meaningful scenario. Give the expected observation and assertion, and
+   show what supports that expectation independently of the code under test.
+   Say whether the scenario fits the approved task. Propose a
    test only when it adds meaningful protection.
 5. Return the scope you inspected, scenario assessments, stable finding IDs,
    actual evidence, limits and unresolved decisions. When the evidence supports

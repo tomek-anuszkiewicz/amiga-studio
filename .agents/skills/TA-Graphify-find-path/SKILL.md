@@ -5,9 +5,9 @@ description: Find a relationship path between two supplied symbols in one explic
 
 # Find the selected relationship path
 
-Apply [the result contract](../../references/workflow-contract.md).
-Executor: main session or assigned specialist.
-Inputs: explicit graph file and source-qualified start/end identities.
+The main session or assigned specialist needs the explicit graph file and the
+starting and ending symbols, each identified by its source. Use the
+[result contract](../../references/workflow-contract.md) to report the outcome.
 
 1. Read [graph provenance](../TA-Graphify-query/references/query.md). Confirm the
    requested graph and the identities of both symbols. Report missing or
@@ -18,5 +18,5 @@ Inputs: explicit graph file and source-qualified start/end identities.
 3. Return the path or report that the search found none. Identify the graph and
    candidate symbols and state what limited the search.
 
-Stop after path discovery. Do not change graph, switch to another graph or another
-read operation, refresh data, install tools or dispatch research.
+Stop after the path search. Keep the selected graph untouched. Do not switch
+graphs or read operations, refresh data, install tools or assign research.

@@ -21,8 +21,9 @@ grouping of changes.
    inspection state, responsiveness, framebuffer scaling and visual evidence.
    Apply the shared [specification compliance guidance](../../references/spec-compliance.md)
    to requirement conflicts and approved behavior changes.
-2. Independently inspect the selected candidate and affected interactions. Record
-   actionable findings and evidence gaps; do not repair them.
+2. Independently inspect the selected candidate and affected interactions.
+   Record findings that can be acted on and gaps in the evidence. Leave repairs
+   to the operation that owns them.
    Select affected specifications through Design `tracked_paths`, explicit
    requirement changes and the exact path-boundary rules in the shared
    [documentation criteria](../../references/documentation-criteria.md#select-the-complete-intended-scope).
@@ -39,13 +40,12 @@ grouping of changes.
    assessment of an entire subsystem, establish the full scope and its
    interactions, including unchanged code. If stage scope is missing, report
    the missing input and leave the choice of chip open.
-   Run the existing workspace-wide static comparison without narrowing it:
-   `python tools/skills/audit_semantic_sync.py --semantic-sync`.
-   Retain supplied evidence when it matches the current candidate. Also assess
-   behavior, timing, ownership and interactions across the stage against the
-   approved specifications. This assessment is needed even if the script
-   passes. Identify documentation and provenance gaps for the documentation
-   lane and record overlap with any scoped compliance assessment.
+   Run `python tools/skills/audit_semantic_sync.py --semantic-sync` without
+   narrowing its workspace scope. Retain supplied evidence when it matches
+   the current candidate. Compare behavior, timing, ownership and interactions
+   across the stage with the approved specifications even if the script passes.
+   Identify gaps in the docs or the evidence behind them for the documentation
+   reviewer, and record any overlap with a scoped compliance assessment.
 3. In text and JSON, report the verdict for the assigned scope, the paths and
    inputs inspected, findings, actual evidence and limitations. Identify issues
    that affect other review lanes without delegating them.

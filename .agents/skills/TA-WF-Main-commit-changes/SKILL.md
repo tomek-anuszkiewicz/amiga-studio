@@ -24,14 +24,14 @@ integration. A push or cleanup requires separate authorization.
    entries. When a commit is created or replaced in an authorized rewrite,
    record its full SHA, selected scope, any replaced SHA and the finding or
    check it addresses in the primary plan at that point. Keep a successful
-   commit and pending integration visible if interrupted. Keep the plan
-   status current without amending a commit just to put its SHA inside it.
-   [Task status](../../references/workflow-contract.md#task-status-in-the-primary-plan)
-   A commit does not require a diary entry. Include diary changes only when they
-   are already part of the selected work or explicitly requested.
+   commit and pending integration visible if interrupted. Follow the
+   [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
+   to keep the plan current without amending a commit just to put its SHA
+   inside it. Include diary changes only when they are already part of the
+   selected work or explicitly requested.
 3. In the primary checkout on local `master`, integrate the selected task branch
-   using [the Git procedure](../TA-WF-Main-close-task/references/local-integration.md#authorization-and-preparation):
-   fast-forward when possible, otherwise merge the diverged histories.
+   by following [the Git procedure](../TA-WF-Main-close-task/references/local-integration.md#authorization-and-preparation).
+   Fast-forward when possible. Merge if the histories have diverged.
    Do not merge master into the task branch to run tests first, build
    an assembly branch or freeze a source version. Use
    [the merge procedure](../TA-WF-Main-close-task/references/local-integration.md#merge-conflicts)

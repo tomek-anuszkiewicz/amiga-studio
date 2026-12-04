@@ -10,13 +10,14 @@ The main session or an assigned specialist runs the capture. Supply a scenario
 and output path, with width and height if requested. Use only scenarios the
 current inspector supports. The default is `baseline`.
 
-1. Run the existing tool with the supplied capture inputs:
+1. Pass the selected scenario and output path to
    `python tools/verify/verify.py runner gui -- --scenario <scenario> --output <path>`.
-   Forward optional `--width`, `--height` and assigned `--json-metadata` paths.
+   Forward optional `--width` and `--height` values and any assigned
+   `--json-metadata` path.
 2. Check the command's exit status and confirm that it produced the requested
-   image. Return the image, its repository-relative path, the command evidence
-   and any actual error or limit. Include the dimensions and scenario when
-   the tool exposes them.
+   image. Return the image and its repository-relative path. Report the
+   command, its result and any error or limit. Include the dimensions and
+   scenario when the tool reports them.
 3. Return the matching text/JSON result and stop.
 
 Capture has no mandatory interpretation, visual-quality checklist, diagnosis,

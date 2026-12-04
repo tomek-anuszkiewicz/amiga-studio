@@ -5,20 +5,20 @@ description: Extract and apply semantics for the selected project documents thro
 
 # Extract the selected project semantics
 
-Apply [the result contract](../../references/workflow-contract.md).
-Executor: main session.
-Inputs: explicit project semantic-extraction scope/trigger, source snapshot and
-output permission. Reference graphs are ineligible.
+The main session performs this operation on the project graph. Confirm what
+prompted the extraction, which project sources and versions it covers, and
+which outputs the caller authorized. Use the
+[result contract](../../references/workflow-contract.md) to report the outcome.
+Reference graphs are ineligible.
 
-1. Follow [the fixed prepare/extract/apply procedure](references/procedure.md).
+1. Follow the [procedure to prepare, extract and apply fragments](references/procedure.md).
    Read the extraction schema only for the selected pending sources.
-2. The main session performs this operation directly using only this public
-   skill. Extract fragments from source evidence and stay within the selected
-   scope and any supplied limit.
+2. The main session uses only this public skill to extract fragments directly
+   from the source evidence, within the selected scope and any supplied limit.
 3. Apply the fragments with the existing tool and inspect what it accepted.
    Report which sources the operation covered, what the evidence says about
    cache use and fragment origins, which files the tool generated and any
    limits on how current the semantic data is.
 
-Stop after extraction/apply or a concrete blocker. Do not install a backend,
+Stop after applying the extracted fragments or identifying what blocks the work. Do not install a backend,
 switch corpora, rewrite source documents or begin RAG indexing.

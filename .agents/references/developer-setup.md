@@ -8,20 +8,21 @@ For a map of the project and an overview of what verification covers, see the
 [developer overview](../../docs/developers.md) and [testing overview](../../docs/testing.md).
 
 TA role definitions live in `.codex/agents/`. Before reporting that a role is
-active, confirm that the runtime loaded it. Specialists send text and JSON to
-the main session, which reports to the engineer in plain language.
-[Result contract](workflow-contract.md#inputs-and-outputs)
+active, confirm that the runtime loaded it. Under the
+[result contract](workflow-contract.md#inputs-and-outputs), specialists send
+text and JSON to the main session, which reports to the engineer in plain language.
 
 The result contract requires neither a renderer nor a workflow Python
-dependency. Treat missing setup as a missing input, and install dependencies
-only when the assignment authorizes it.
+dependency. If the requested work needs an unavailable tool or dependency,
+name it in the report. Install dependencies only if the user has authorized
+the installation.
 
 > [!IMPORTANT]
-> Before modifying or extending an emulator subsystem, read the architecture
-> overview. It explains how the emulator models cycle-exact Color Clock phases
-> (`CCK1`/`CCK2`), contention on the shared bus and Gary's arbitration. It also
-> explains Big-Endian invariance and independent subsystem ownership.
-> [**Core Architecture & Hardware Execution Model**](../../docs/architecture.md)
+> Before modifying or extending an emulator subsystem, read the
+> [architecture overview](../../docs/architecture.md). It explains how the
+> emulator models cycle-exact Color Clock phases (`CCK1`/`CCK2`), contention on
+> the shared bus and Gary's arbitration. It also explains Big-Endian invariance
+> and independent subsystem ownership.
 >
 > For detailed silicon specifications, register allocations and circuit schematics,
 > see [`Obsidian/Amiga/Design/`](../../Obsidian/Amiga/Design).
@@ -35,7 +36,10 @@ only when the assignment authorizes it.
 For runnable exports with Docker, see
 [Run the Emulator](../../README.md#run-the-emulator).
 
-Native builds use the standard Stable Rust toolchain ([rustup.rs](https://rustup.rs)). The shared-memory browser build requires Python, Nightly with `rust-src`, the Wasm target and Trunk. Neither frontend requires the documentation database services.
+For native builds, use the standard Stable Rust toolchain from
+[rustup.rs](https://rustup.rs). For the shared-memory browser build, use Python,
+Nightly with `rust-src`, the Wasm target and Trunk. Both frontends run without
+the documentation database services.
 
 <a id="standalone-native-gui-release"></a>
 ### Standalone Native GUI (Release)
@@ -53,8 +57,9 @@ cargo run --release -p gui
 <a id="webassembly-browser-canvas-trunk"></a>
 ### WebAssembly Browser Canvas (Trunk)
 
-Run the emulator directly inside a web browser using WebAssembly and Trunk.
+To run the emulator in a browser with WebAssembly, follow the
 [Trunk installation guide](https://trunk-rs.github.io/trunk/guide/getting-started/installation.html)
+and use the commands below.
 
 ```powershell
 # Install Trunk (first-time only):
@@ -92,7 +97,12 @@ observations.
 - **[Techtravels.org](https://www.techtravels.org/):** Amiga hardware investigations, including logic-analyzer measurements and Paula circuit analysis; distinguish measured pins from inferred internal behavior.
 
 > [!NOTE]
-> **Graphify navigation:** Use independent project and reference datasets, then verify source definitions. Bootstrap creates or refreshes both graphs. Worktree creation copies existing graph directories. Task closure refreshes the project graph on final local `master` after successful final tests/review and any corrective commits. See [Chapter 6](#6-code-structure-relationships-graphify).
+> Use the separate [Graphify datasets](#6-code-structure-relationships-graphify)
+> for project and reference navigation, then verify the source definitions.
+> Bootstrap creates or refreshes both graphs. Worktree creation copies the
+> existing graph directories. When closing a task, refresh the project graph on
+> final local `master` after the final tests and review pass and any corrective
+> commits are in place.
 
 The test assets amount to ~6.5 GB uncompressed. To keep data of that size out
 of Git history, the project stores the assets locally in `ref_src/` and `tools/`.
@@ -121,7 +131,8 @@ Missing evidence in the manuals does not itself start that investigation.
 Web pages stay outside the documentation RAG index.
 
 > [!TIP]
-> Information and automated scripts for downloading, decompressing, and provisioning these reference test sources are provided in **[Chapter 4: Bootstrapping & External Reference Provisioning](#sources-provisioning-sources)** (`./tools/bootstrap/bootstrap.ps1 -Sources`).
+> Follow the [test source provisioning instructions](#sources-provisioning-sources)
+> to download and unpack these sources with `./tools/bootstrap/bootstrap.ps1 -Sources`.
 
 ---
 
@@ -136,14 +147,18 @@ boundaries.
 <a id="why-documentation-is-critical-human-ai-rag"></a><a id="why-ingested-documentation-is-critical"></a>
 ### Why Documentation is Critical (Human, AI & RAG)
 
-1. **Direct Human Exploration & Research:**
-   - Provides instant, friction-free access to Commodore and Motorola engineering specifications directly inside your IDE or Obsidian vault.
-   - Eliminates the need to search through 400+ page unindexed PDF scans or hunt down defunct retro-computing websites.
+Developers can open Commodore and Motorola specifications in their IDE or
+Obsidian without searching unindexed PDF scans of more than 400 pages or
+tracking down defunct sites. Coding agents use the structured Markdown,
+circuit diagrams and register tables to implement cycle-exact micro-operations
+and check ALU behavior.
 
-2. **Autonomous AI Pair-Programming (Direct & via RAG):**
-   - **Direct Consumption:** AI coding agents inspect structured Markdown specifications, circuit diagrams, and register tables to implement cycle-exact micro-operations and verify ALU behaviors.
-   - **Local Vector RAG Retrieval (`amiga-rag`):** The reference library and project Design notes are indexed in Qdrant with distinct retrieval scopes. Agents retrieve relevant material when the selected question needs it; existing evidence may already resolve the question. Retrieved passages support source-based review but do not alone establish hardware correctness.
-   - **Interactive Consultation & Change Review:** Developers can query the RAG system directly through CLI or FastMCP tools (`rag_search`) to clarify complex hardware quirks, verify register behavior, or evaluate architectural changes before editing production code.
+The local `amiga-rag` service indexes reference manuals and project Design notes
+in separate Qdrant retrieval scopes. Use the CLI or FastMCP's `rag_search` to
+find evidence about hardware quirks, register behavior or a proposed architecture
+change before editing production code. Agents retrieve passages when the existing
+evidence leaves a question open. Verify the passages against their sources and
+assess what the sources establish about the hardware.
 
 <a id="in-repository-specifications-committed-to-git"></a><a id="external-reference-documentation-bootstrapped-git-ignored"></a><a id="ingested-reference-documents-available-in-repository"></a>
 ### External Reference Documentation (Bootstrapped / Git-Ignored)
@@ -187,16 +202,18 @@ converted into structured Markdown.
    - **Scope:** 16-chapter investigation into silicon quirks: Copper hazards, sprite demultiplexing, DMA slot arbitration, UHRES display modes, and video beam timing anomalies.
 
 > [!TIP]
-> Information and automated scripts for downloading, bootstrapping, and converting these external reference materials into Markdown are provided in **[Chapter 4: Archival Reference Documentation Provisioning (`-Documentation`)](#archival-documentation-provisioning-documentation)** (`./tools/bootstrap/bootstrap.ps1 -Documentation`).
+> Follow the [reference documentation provisioning instructions](#archival-documentation-provisioning-documentation)
+> to download and convert these materials. Run
+> `./tools/bootstrap/bootstrap.ps1 -Documentation` to provision the sources.
 
 ---
 
 <a id="4-bootstrapping-overview-toolsbootstrapbootstrapps1"></a><a id="4-bootstrapping-overview--toolsbootstrapbootstrapps1"></a><a id="5-bootstrapping-overview-toolsbootstrapbootstrapps1"></a><a id="5-bootstrapping-overview--toolsbootstrapbootstrapps1"></a><a id="4-external-reference-downloads-provisioning"></a><a id="4-external-reference-downloads--provisioning"></a><a id="4-archival-documentation-reference-downloads"></a><a id="4-archival-documentation--reference-downloads"></a><a id="2-optional-bootstrapping-overview"></a><a id="bootstrapping-overview"></a>
 ## 4. Bootstrapping & External Reference Provisioning (`tools/bootstrap/bootstrap.ps1`)
 
-Reference provisioning is **optional** for running the emulator. The desktop
-GUI uses Stable Rust. The shared-memory browser build requires Python, Nightly
-with `rust-src`, the Wasm target and Trunk. [Build & Run](#1-build-run)
+The [native and browser builds](#1-build-run) can run without the reference
+assets. The desktop GUI uses Stable Rust. The shared-memory browser build
+requires Python, Nightly with `rust-src`, the Wasm target and Trunk.
 
 Specialized development and verification work requires external reference
 assets, technical literature or tooling services. Examples include running
@@ -210,7 +227,7 @@ provisioning workflows.
 <a id="full-development-setup-all"></a><a id="bootstrapper-commands"></a>
 ### Complete Development Setup (`-All`)
 
-Use `-All` to provision reference assets and development tools in one run. Configure the shared Compose backend in [RAG Setup](#domain-hardware-rag-setup-rag) first. The RAG tier starts the shared service and reports its status. Indexing requires an explicit `-Rag` selection.
+Use `-All` to provision reference assets and development tools in one run. Configure the shared Compose backend in [RAG Setup](#domain-hardware-rag-setup-rag) first. The RAG tier starts the shared service and reports its status. To index documentation through Bootstrap, select `-Rag`.
 
 ```powershell
 ./tools/bootstrap/bootstrap.ps1 -All
@@ -221,19 +238,20 @@ Use `-All` to provision reference assets and development tools in one run. Confi
 | **Full Setup** | `-All` | Provision repository-managed development assets | Runs **Sources**, **Graphify**, **Documentation**, **RAG service and status**, and **Assembler** in order. |
 | **Verification Testbeds** | `-Sources` | Provision local test and research references | Downloads external test suites, software-generated M68000 vectors (`SingleStepTests-680x0`), vAmiga/vAmigaTS, Amiga Test Kit, MiniMig, and Amiga Replacement Project |
 | **External Reference Scans** | `-Documentation` | External reference scans and manual archives | Downloads original archival PDF scans and OEM technical reference manuals (HRM, TRM, PRM, UM, and technical articles) |
-| **Documentation & RAG** | `-Rag` | Explicit Amiga documentation indexing | Starts the shared RAG service and updates the Amiga scopes in the shared index through `rag_qdrant`. |
+| **Documentation & RAG** | `-Rag` | Index Amiga documentation | Starts the shared RAG service and updates the Amiga scopes in the shared index through `rag_qdrant`. |
 | **Code Knowledge Graph** | `-Graphify` | Codebase structural navigation, call hierarchy, and symbol dependency analysis | Creates or refreshes independent project and reference code graphs; project document semantics use TA-Graphify-extract-semantics |
 
 ---
 
 ### Granular Provisioning Workflows
 
-Each provisioning phase can also be executed independently on demand:
+Run each provisioning phase independently when you need only its assets.
 
 <a id="automated-provisioning-toolsbootstrapbootstrap_sourcesps1"></a><a id="sources-provisioning-sources"></a><a id="reference-sources-lifecycle-steps"></a><a id="automation-lifecycle-steps"></a>
 #### 1. Verification Testbeds Provisioning (`-Sources`)
 
-Automates downloading, unpacking, decompressing, and validating external test assets and reference code:
+This phase downloads, unpacks, decompresses and validates external test assets
+and reference code.
 
 ```powershell
 ./tools/bootstrap/bootstrap.ps1 -Sources
@@ -252,7 +270,8 @@ prepares and checks the reference sources.
 4. **Presence & Completeness Validation:** Verifies the 124 SingleStep suites, Amiga Test Kit, vAmiga, and vAmigaTS. For the FPGA references, it checks the pinned archive SHA-256 before extraction and verifies the per-file manifest on repeat runs.
 
 > [!TIP]
-> **Fine-Grained Execution:** When you need direct execution, testing, or pipeline debugging without invoking the coordinator wrapper, invoke the dedicated sources bootstrapper directly:
+> To run, test or debug source provisioning on its own, invoke the sources
+> bootstrapper directly.
 > ```powershell
 > ./tools/bootstrap/bootstrap_sources.ps1 -List
 > ```
@@ -301,11 +320,12 @@ pages automatically.
 ##### Processing Raw Documents into Markdown
 
 The bootstrap converters prepare the initial reference library from raw scans
-and downloaded HTML. PDF preparation, HTML conversion and book review have
-separate entry points. [Bootstrap instructions](../../tools/bootstrap/AGENTS.md)
+and downloaded HTML. The [bootstrap instructions](../../tools/bootstrap/AGENTS.md)
+cover PDF preparation, HTML conversion and book review, each with its own
+entry point.
 
-The converters share Codex authentication, requests and caching.
-[Conversion client README](../../tools/bootstrap/conversion/README.md)
+The converters use the same [conversion client for Codex authentication,
+requests and caching](../../tools/bootstrap/conversion/README.md).
 
 Run only the part requested by the user, who assesses the generated content.
 Automatic tests follow the
@@ -331,12 +351,12 @@ rag_qdrant service mode
 ./tools/bootstrap/bootstrap_rag.ps1 -CheckOnly
 ```
 
-The check starts the shared RAG service if needed and prints its status. For an explicitly authorized indexing job, set `RAG_INDEX_JSON` to the canonical host path configured by the shared backend. After documentation validation, run `./tools/bootstrap/bootstrap.ps1 -Rag` or `./tools/bootstrap/bootstrap_rag.ps1 -Index` from the Amiga checkout. See [Chapter 5](#5-domain-hardware-knowledge-local-vector-rag-amiga-rag) for the source scopes and indexing workflow.
+The check starts the shared RAG service if needed and prints its status. When the user asks to index documentation, set `RAG_INDEX_JSON` to the canonical host path configured by the shared backend. After documentation validation, run `./tools/bootstrap/bootstrap.ps1 -Rag` or `./tools/bootstrap/bootstrap_rag.ps1 -Index` from the Amiga checkout. See [Chapter 5](#5-domain-hardware-knowledge-local-vector-rag-amiga-rag) for the source scopes and indexing workflow.
 
 <a id="code-knowledge-graph-setup-graphify"></a>
 #### 4. Code Knowledge Graph Setup (`-Graphify`)
 
-Creates or refreshes both independent code graphs:
+This command creates or refreshes both independent code graphs.
 
 ```powershell
 ./tools/bootstrap/bootstrap.ps1 -Graphify
@@ -355,7 +375,7 @@ work.
 - **Knowledge Base Scope:** Connects to local Qdrant database (`http://localhost:6333`, collection: `projects_docs`), indexing Commodore Hardware Reference Manuals, M68000 PRMs, technical specs, and design specs under `Obsidian/Amiga/`.
 - **Vector Database Architecture:**
   - Local Qdrant instance on `http://localhost:6333`.
-  - Unified `projects_docs` collection partitioned by source tags: `amiga` for this repository's manuals and design specifications, `devnotes` for separately maintained developer notes.
+  - Unified `projects_docs` collection partitioned by source tags: `amiga` for this repository's manuals and design specifications, `devnotes` for the developer notes maintained in their own project.
   - Local FastEmbed (`BAAI/bge-small-en-v1.5`), 100% offline with zero external cloud API keys required.
   - The CLI state file named by `RAG_INDEX_JSON` tracks SHA-256 hashes of individual files, reindexing modified documents while skipping unchanged files.
   - **Indexing trigger:** [TA-RAG-index-amiga](../skills/TA-RAG-index-amiga/SKILL.md) requires an explicit indexing request; editing or auditing documentation alone does not publish it to the shared index. There is no file-save watcher.
@@ -385,7 +405,15 @@ work.
 <a id="7-code-structure-relationships-graphify"></a><a id="7-code-structure--relationships-graphify"></a><a id="6-code-structure-relationships-graphify"></a><a id="6-code-structure--relationships-graphify"></a><a id="b-code-structure-relationships-ast-knowledge-graph-graphify"></a>
 ## 6. Code Structure & Relationships: Graphify
 - **Datasets:** `project` stores code and allowed project documents in `graphify-out/graph.json`; it honors Git exclusions and excludes imported sources. `reference` stores supported code throughout `ref_src/` in `ref_src/graphify-out/graph.json`, with Git exclusions disabled and Graphify exclusions retained. JSON vectors, generated data and vAmigaTS assembly are excluded; parser errors can leave partial symbols.
-- **Production:** `./tools/bootstrap/bootstrap.ps1 -Graphify` and the Graphify stage of `-All` create or refresh both graphs. Task closure refreshes the project graph on final local `master` after successful final tests/review and any corrective commits. The dedicated manual reference operation is `python tools/graphify/refresh.py --graph reference`. Structural refresh preserves valid project semantic content; initial or needed document semantics use the host-agent procedure in the [semantic extraction skill](../skills/TA-Graphify-extract-semantics/SKILL.md). Keep the repository-owned TA graph skills when installing/upgrading Graphify.
+- **Build or refresh:** `./tools/bootstrap/bootstrap.ps1 -Graphify` and the Graphify
+  stage of `-All` create or refresh both graphs. When closing a task, refresh the
+  project graph on final local `master` after the final tests and review pass and any
+  corrective commits are in place. To refresh the reference graph manually, run
+  `python tools/graphify/refresh.py --graph reference`. A structural refresh keeps
+  previously extracted project content when it still applies. To extract what
+  documents say about code or update those results, use the
+  [semantic extraction skill](../skills/TA-Graphify-extract-semantics/SKILL.md).
+  Keep the repository's graph skills when installing or upgrading Graphify.
 - **Queries:** Use the read-only repository entry point with an explicit native graph selector, such as `python tools/graphify/read.py query "Cpu BusResult" --graph graphify-out/graph.json` or `python tools/graphify/read.py explain "Paula" --graph ref_src/graphify-out/graph.json`. The same `--graph` selection applies to `path`. Compare graphs separately and verify source definitions; reference paths resolve under `ref_src/`.
 - **Optional filtering:** `python tools/graphify/query.py "Paula" --graph reference --scope minimig` filters nodes and edges before traversal using a disposable view under `.agent/tmp/`. Scopes are directories within the selected root. Missing graphs are reported without substitution or automatic builds. See the [tool README](../../tools/graphify/README.md) for roots, creation, caching and freshness.
 

@@ -12,5 +12,5 @@ Identify the inputs covered by the implementation results and record the
 resulting master SHA and integration outcome. Leave missing or failed checks
 visible. Run additional checks or reviews only within the assignment.
 
-Verify Master assesses the integrated candidate through ordinary tests, gates
-and independent review. [Verify Master](../../TA-WF-Main-verify-master/SKILL.md)
+[Verify Master](../../TA-WF-Main-verify-master/SKILL.md) assesses the integrated
+candidate through ordinary tests, gates and independent review.
