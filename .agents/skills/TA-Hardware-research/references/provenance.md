@@ -11,7 +11,7 @@ behavior.
 Use existing evidence when it resolves the hardware question. Otherwise, start
 with [manual research](../SKILL.md#manuals) unless the assignment selects another
 type of source. Retrieve a focused passage before searching large manuals. Use the
-Reference corpus under `Obsidian/Amiga/Reference/` for manual evidence. Verify the
+manuals under `Obsidian/Amiga/Reference/` for manual evidence. Verify the
 relevant section or diagram and report gaps. When retrieval is unavailable or
 insufficient, inspect local sources of the selected type and state in your
 report that you inspected them directly.

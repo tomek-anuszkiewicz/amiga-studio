@@ -37,8 +37,8 @@ affect this report's filter only when the report's list is updated.
 
 To decide whether a word belongs in the project vocabulary, read its uses
 and consider what it names. Frequent use in instructions alone gives
-insufficient evidence. `closure` and `explicit` remain candidates for review
-because a reader may need the actual action or condition spelled out.
+insufficient evidence. Review wording that leaves the reader to infer an action
+or condition.
 
 In the report, suggest additions. For each, say whether it is ordinary English
 or an established project term and explain your judgment using the examples

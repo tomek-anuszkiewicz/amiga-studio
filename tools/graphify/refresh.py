@@ -70,7 +70,7 @@ def code_only_detector(detector, *, project_root=None):
         if project_root is not None:
             result["files"]["code"] = [path for path in result["files"]["code"] if eligible(Path(path))]
             # The pinned detector lists lock files here even when ignored.
-            # Its extractors do not read them and they are outside this corpus.
+            # Graphify's extractors do not read them, so the project scan skips them.
             result["resolution_inputs"] = []
         return result
 

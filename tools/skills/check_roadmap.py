@@ -21,7 +21,7 @@ def check_roadmap_zero_retention():
 
     issues = []
     if completed:
-        issues.append({"message": f"ROADMAP.md contains {len(completed)} completed task(s) (`[x]`). Remove completed work as part of the selected milestone closure."})
+        issues.append({"message": f"ROADMAP.md contains {len(completed)} completed task(s) (`[x]`). Remove the completed roadmap item after the milestone checks pass."})
 
     return {"issues": issues}
 

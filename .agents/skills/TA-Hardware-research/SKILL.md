@@ -18,12 +18,13 @@ even if one source is insufficient.
 
 ## Manuals
 
-Retrieve focused passages through `rag_search_reference`. The general
-`rag_search` corpus mixes source types and is unsuitable for hardware manual
-evidence. Verify that returned paths remain under `Obsidian/Amiga/Reference/`
-and inspect the supporting sections or diagrams. If retrieval is unavailable or
-insufficient, search the same local Reference corpus and report how you found
-the passages. Preserve exact book paths, sections and conflicts.
+For hardware manual evidence, use `rag_search_reference` or read the manual
+directly. The general `rag_search` searches several document types. Retrieve
+focused passages, verify that returned paths remain under
+`Obsidian/Amiga/Reference/` and inspect the supporting sections or diagrams.
+If retrieval is unavailable or insufficient, search the same local manuals
+directly and report how you found the passages. Preserve exact book paths,
+sections and conflicts.
 
 ## Original physical measurements
 

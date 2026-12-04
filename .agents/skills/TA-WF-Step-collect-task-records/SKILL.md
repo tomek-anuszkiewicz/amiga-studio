@@ -16,7 +16,7 @@ Use the task and execution names to locate the archive. You can copy files
 without a telemetry registration or time window.
 
 For selected whole files outside the checkout, such as completed session logs,
-use the [capture guide](../../../tools/telemetry/README.md#preserve-selected-files-at-task-closure).
+use the [capture guide](../../../tools/telemetry/README.md#copy-selected-files-to-the-task-archive).
 If a copy fails, keep its source and all earlier copies. When retrying, use the
 archive paths already reported. Report the destinations and any paths you could
 not copy.

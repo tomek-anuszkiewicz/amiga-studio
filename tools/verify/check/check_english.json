@@ -133,7 +133,7 @@
     "tools/dependency_updates/tests/test_check_updates.py": ["aa", "aaaaaaaaaaaa", "aabbcc", "aahelp", "abc", "bbbbbbbbbbbb", "ddeeff", "fwidget", "globalconfig", "npmrc", "tgz", "toomanyrequests", "userconfig", "vers", "vnd", "yml", "zzlate"],
     "tools/graphify/README.md": ["pyproject"],
     "tools/graphify/refresh.py": ["csproj", "dmi", "dmm", "fsproj", "psd", "sln", "slnx", "tfvars", "vbproj", "yml"],
-    "tools/graphify/tests/test_corpora.py": ["apm", "yml"],
+    "tools/graphify/tests/test_graph_refresh.py": ["apm", "yml"],
     "crates/gui/src/configuration_bindings.rs": ["nr"],
     "crates/gui/src/game_library.rs": [],
     "crates/gui/src/library_catalog.rs": [],

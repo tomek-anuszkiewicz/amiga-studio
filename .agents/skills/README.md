@@ -33,7 +33,7 @@ flowchart TD
     Commit --> Integrated["Selected changes on local master with the resulting SHA and applicable evidence"]
     Integrated -->|Final verification authorized| Verify["TA-WF-Main-verify-master"]
     Verify --> Passed{"Required evidence and reviews pass?"}
-    Passed -->|Yes, closure authorized| Close["TA-WF-Main-close-task"]
+    Passed -->|Yes, the engineer asked to close the task| Close["TA-WF-Main-close-task"]
     Passed -->|Required issue remains| Decision["Report the issue and retain task resources"]
 ```
 
@@ -198,8 +198,8 @@ The graph can cover later local files and commits beyond the published cutoff.
 ### Close milestone
 
 [TA-WF-Main-close-milestone](TA-WF-Main-close-milestone/SKILL.md) verifies and removes
-the selected completed roadmap item. The item can include work from several tasks,
-each with its own task closure.
+the selected completed roadmap item. The item can include work from several tasks.
+The engineer can ask to close each task separately.
 
 ```mermaid
 flowchart TD

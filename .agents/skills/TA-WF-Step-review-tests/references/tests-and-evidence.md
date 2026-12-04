@@ -32,12 +32,13 @@ and [command reference](../../../../tools/verify/README.md).
   outputs before the worktree is removed. Check that a failed copy leaves the
   source work intact.
 
-For Graphify changes, check that the project and reference corpora stay
-separate. Check which ignore settings apply, which graph supplies the query
-results, and whether the project refresh removes older records from excluded
-inputs. Assess read-only behavior and actual graph outputs. Production of
-reference graphs requires explicit selection. When the engineer asks to close a
-task, refresh the project graph after the final checks on master pass.
+For Graphify changes, check that the project and reference graphs stay separate
+and that each uses only its own sources. Check which ignore settings apply,
+which graph supplies the query results, and whether the project refresh removes
+older records from excluded inputs. Assess read-only behavior and actual graph
+outputs. Production of reference graphs requires explicit selection. When the
+engineer asks to close a task, refresh the project graph after the final checks
+on master pass.
 For PowerShell changes, use the focused
 [result criteria](../../TA-write-powershell/references/acceptance.md).
 

@@ -1,6 +1,7 @@
 """Exit-status contract for evidence-based quality findings."""
 
 import contextlib
+import importlib.util
 import io
 from pathlib import Path
 import sys
@@ -40,6 +41,9 @@ class CodeQualityExitStatus(unittest.TestCase):
         self.assertEqual(result, 1)
 
     def test_javascript_production_and_test_references_remain_distinct(self):
+        spec = importlib.util.spec_from_file_location(audit.__name__, audit.__file__)
+        fixture_audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixture_audit)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             crate = root / "crates/example"
@@ -51,9 +55,8 @@ class CodeQualityExitStatus(unittest.TestCase):
                 encoding="utf-8")
             (crate / "worker.js").write_text("browser_entry();\n", encoding="utf-8")
             (crate / "tests/worker.js").write_text("test_entry();\n", encoding="utf-8")
-            with patch.object(audit, "REPO_ROOT", root), patch.object(audit, "CRATES_DIR", root / "crates"), \
-                 patch.object(audit, "_CORPUS_CACHE", {}), patch.object(audit, "_INVERTED_INDEX_CACHE", {}):
-                dead, zombies = audit.scan_dead_and_zombie_code()
+            with patch.multiple(fixture_audit, REPO_ROOT=root, CRATES_DIR=root / "crates"):
+                dead, zombies = fixture_audit.scan_dead_and_zombie_code()
             self.assertEqual([item["name"] for item in dead], ["unused_entry"])
             self.assertEqual([item["name"] for item in zombies], ["test_entry"])
             self.assertEqual(zombies[0]["prod_callers_count"], 0)

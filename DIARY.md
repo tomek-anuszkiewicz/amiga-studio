@@ -275,7 +275,7 @@ CPU-CONTINUE-01 (`c53eb76`) then added fifteen continuation cases for reset, exc
 
 ### October 23-25: DBcc and Opcode-Legality Boundaries
 
-DBcc expiry was corrected to fourteen CPU clocks with three timed reads and wait-state regressions (`2505924`). Motorola PRM review removed six unsupported PC-relative CMPI primary words and aligned disassembly and the local opcode inventory (`9e7efe6`). The software-generated map agreed with dispatch and disassembly across 65,536 words; that agreement was not an independent Motorola-derived inventory. The user closed opcode-legality work without the complete primary-source inventory. Focused CPU, disassembler and architecture checks passed, while the then-current commit profile failed Book Review UI/assets; physical captures and milestone verification were not run for that closure.
+DBcc expiry was corrected to fourteen CPU clocks with three timed reads and wait-state regressions (`2505924`). Motorola PRM review removed six unsupported PC-relative CMPI primary words and aligned disassembly and the local opcode inventory (`9e7efe6`). The software-generated map agreed with dispatch and disassembly across 65,536 words; that agreement was not an independent Motorola-derived inventory. The user closed opcode-legality work without the complete primary-source inventory. Focused CPU, disassembler and architecture checks passed, while the then-current commit profile failed Book Review UI/assets. The project did not run physical captures or milestone verification for this work.
 
 ---
 
@@ -348,15 +348,15 @@ The original proposal asked whether an AI agent could rebuild the complete cycle
 
 ## 10. Accepted-Recipe Reconstruction and Reference Publication
 
-On October 29, 2026, `ebc99c8` enabled Book Review to reconstruct a book from an accepted `book.json` recipe and its matching source PDF. It also enabled publication of reviewed Markdown with stable chapter links and image descriptions. Test Book certification and closure of the four-manual conversion stage required separate acceptance. In September and October the project replaced several earlier mechanisms so that preparing sources, running the pipeline and accepting the result each had its own boundary.
+On October 29, 2026, `ebc99c8` enabled Book Review to reconstruct a book from an accepted `book.json` recipe and its matching source PDF. It also enabled publication of reviewed Markdown with stable chapter links and image descriptions. Certifying the Test Book and closing the four-manual conversion stage required separate acceptance. In September and October the project replaced several earlier mechanisms so that preparing sources, running the pipeline and accepting the result each had its own boundary.
 
 ### Source Preparation and the Rejected Pipeline Assumptions
 
 The September 15-16 converter began as a fourteen-stage multimodal pipeline with Gemini OCR, normalized page boxes, table reconstruction and text descriptions for diagrams. The project recorded a trial on twenty selected pages. Full-book quality still required its own assessment. On October 5-6, the project changed how the converter sent model requests. It used subscription-authenticated Codex requests with explicit model and reasoning effort settings. The converter reused cached responses for identical inputs. Editors still had to check the output against the source before accepting it.
 
-PDF-TEXT-1.1 (`5a9add8`, October 6) made the reopened native/OCR PDF the source for Stage 01. It replaced cached OCR JSON as the text-layer artifact. The change tied physical page IDs to text geometry and PNG transforms. PyMuPDF's q/Q wrappers were permitted only around unchanged source streams, with identical selected-page renders. The user closed the task using page-64 evidence corresponding to source-manual page 5: the source hash and all 160 page geometries were preserved, and Stage 01 extracted twenty blocks without inference. The OCR result came from one live request before cache reuse. Focused PDF/shared suites passed nineteen tests each, but the milestone profile failed 62 existing reference links and 22 unchanged Rust conditions. Native-copy, mixed, blank and real rotated/cropped categories remained unverified. This was user-directed scope closure, not a passing repository milestone.
+PDF-TEXT-1.1 (`5a9add8`, October 6) made the reopened native/OCR PDF the source for Stage 01. It replaced cached OCR JSON as the text-layer artifact. The change tied physical page IDs to text geometry and PNG transforms. PyMuPDF's q/Q wrappers were permitted only around unchanged source streams, with identical selected-page renders. The checks confirmed that the source hash and all 160 page geometries were preserved. On page 64, corresponding to source-manual page 5, Stage 01 extracted twenty blocks without inference. The OCR result came from one live request before cache reuse. Focused PDF and shared suites passed nineteen tests each. Native-copy, mixed, blank and real rotated/cropped categories remained unverified. The user ended the task with these results. The milestone checks still failed on 62 existing reference links and 22 unchanged Rust conditions.
 
-Later preparation moved to local Tesseract through PyMuPDF, retaining source geometry over graphics. PDF-STATE-1 replaced manifests, lineage validators, snapshots and manual handoffs with stage-owned artifacts and atomic execution status; those earlier safeguards were removed by user direction rather than retained as a compatibility layer. Named attempts preserved their configuration, restart cleared the chosen stage and successors, and downstream selection retained physical page identity. Historical closure checks passed PDF/shared/publication suites at 25/21/10 tests and architecture at 19/19; migration retained 645 result files without OCR or model calls. Publication was explicit, protected working sources and accepted only absent or empty destinations. None of this proved whole-book reconstruction or bulk publication.
+Later preparation moved to local Tesseract through PyMuPDF, retaining source geometry over graphics. PDF-STATE-1 replaced manifests, lineage validators, snapshots and manual handoffs with stage-owned artifacts and atomic execution status; those earlier safeguards were removed by user direction rather than retained as a compatibility layer. Named attempts preserved their configuration, restart cleared the chosen stage and successors, and downstream selection retained physical page identity. The PDF, shared and publication suites passed 25, 21 and 10 tests, respectively. All 19 architecture checks passed. Migration retained 645 result files without OCR or model calls. Publication was explicit, protected working sources and accepted only absent or empty destinations. None of this proved whole-book reconstruction or bulk publication.
 
 ### Page Objects, Ordering and Cache Identity
 
@@ -452,7 +452,7 @@ Banks A0-BF route through independent A12/A13 CIA selection using full canonical
 
 By explicit user decision, the redundant CIA bus capacity preflight was removed while sixteen mutation slots and direct-setter overflow rejection remained. Named CCK constants express the existing wait schedule, an optional countdown was simplified and an obsolete CIA debug-byte helper was replaced by the production word-debug API. The source review distinguished canonical HRM addresses, A500 Rev. 6A/7 wiring and differing reference-emulator equations. Extra mirrors and measured timing calibration were deferred. Full CIA CPU-cycle timing in this CCK model, including the hardware 10-19-clock range, remained unverified. The project left it for later signal and guest verification.
 
-Historical focused checks passed 47 CIA/MemoryBus tests and twelve production CIA/Gary integration tests across PAL/NTSC and all three memory presets, plus strict Clippy and machine WASM compilation. The user specifically authorized nine existing production-machine ADF/action regressions with a stop on errors; they passed, including disk DMA, while the floppy crate itself contained no tests. This exception did not authorize new media or firmware work. Static checks covered 196 offsets, twelve map boundaries and 26 crate relationships, with no signal/quirk sentinel coverage. The closing commit records passing commit/milestone profiles, 128/128 SingleStep groups and independent extended approval. Complete hardware timing and attached-device behavior were not established by decoder closure.
+Historical focused checks passed 47 CIA/MemoryBus tests and twelve production CIA/Gary integration tests across PAL/NTSC and all three memory presets, plus strict Clippy and machine WASM compilation. The user specifically authorized nine existing production-machine ADF/action regressions with a stop on errors; they passed, including disk DMA, while the floppy crate itself contained no tests. This exception did not authorize new media or firmware work. Static checks covered 196 offsets, twelve map boundaries and 26 crate relationships, with no signal/quirk sentinel coverage. The closing commit records passing commit/milestone profiles, 128/128 SingleStep groups and independent extended approval. The decoder checks left complete hardware timing and attached-device behavior unverified.
 
 ---
 
@@ -462,9 +462,9 @@ On November 11, 2026, `e3ca26c` closed Roadmap 2.3 (`SIGNAL-THREE-REFERENCE-2026
 
 Agnus retains beam-counter ownership and sends RGA synchronization events into receiver-owned state. Register contracts distinguish immediate address strobes from queued data writes. Pending delivery can be serialized and restored without polling. Pure machine snapshots were separated from the higher-level save-file and preview format. CIA-B PA0/SP and PA1/CNT wiring was completed in both directions after a regression reproduced the missing reverse route. Obsolete direct SDR-byte injection and unused pin helpers were retired with their callers.
 
-Twenty focused machine transport and pin-propagation tests passed across PAL and NTSC. The recorded checks also passed workspace all-target Clippy with denied warnings, machine_loop/save_state WASM builds, configured semantic checks and a 35-note vault audit with 999 links before closure edits. Thirteen baseline RAG contracts passed in isolation from a separately staged adapter repair. The closing commit records passing commit/milestone profiles, 1,002,737 SingleStep executions with two existing reviewed overrides and independent extended approval of the exact committed snapshot. Those CPU vectors do not certify electrical pins or complete peripheral exchanges.
+Twenty focused machine transport and pin-propagation tests passed across PAL and NTSC. The recorded checks also passed workspace all-target Clippy with denied warnings, machine_loop/save_state WASM builds, configured semantic checks and a 35-note vault audit with 999 links before later edits to close the task. Thirteen baseline RAG contracts passed in isolation from a separately staged adapter repair. The closing commit records passing commit/milestone profiles, 1,002,737 SingleStep executions with two existing reviewed overrides and independent extended approval of the exact committed snapshot. Those CPU vectors do not certify electrical pins or complete peripheral exchanges.
 
-Device-engine reconstruction remained in 2.4 and functional guest verification in 2.5. Serial and parallel ports remained disconnected; deterministic pin tests did not prove communication with attached devices. Firmware, media execution, vAmigaTS and measured silicon timing remained outside this closure. The separately closed timing research was not reopened. Chapter 14 records the later decision to remove a separate pre-reconstruction propagation gate; transport closure did not establish that proposed audit's result.
+Device-engine reconstruction remained in 2.4 and functional guest verification in 2.5. Serial and parallel ports remained disconnected; deterministic pin tests did not prove communication with attached devices. Firmware, media execution, vAmigaTS and measured silicon timing remained outside the transport work. The separately closed timing research was not reopened. Chapter 14 records the later decision to remove a separate pre-reconstruction propagation gate. The transport checks did not establish the proposed audit's result.
 
 ---
 
@@ -510,7 +510,7 @@ Three screening rounds supported individual instruction replacements. The third 
 
 ### Roadmap Ownership and the Reconstruction Verification Order
 
-Roadmap consolidation `9206fae` on November 11 moved diagnostics, remaining implementation and acceptance evidence into their owning stages. Specifications retained hardware contracts and concise caveats rather than duplicate task lists. The review passed 35 design notes, 832 links and changed-document roadmap anchors without executable changes or milestone closure. The resulting scope separated 2.4 engine reconstruction, 2.5 guest/propagation acceptance, later firmware/media/native suites, and deferred peripheral/bus work.
+Roadmap consolidation `9206fae` on November 11 moved diagnostics, remaining implementation and acceptance evidence into their owning stages. Specifications retained hardware contracts and concise caveats rather than duplicate task lists. The review passed 35 design notes, 832 links and changed-document roadmap anchors. The project changed documentation and closed no milestone. The resulting scope separated 2.4 engine reconstruction, 2.5 guest/propagation acceptance, later firmware/media/native suites, and deferred peripheral/bus work.
 
 On November 12, `0dc9126` scheduled REGISTER-PROPAGATION-VERIFY-20261111 as a separate gate before reconstruction, while BOOK-GUEST-PROGRAM-TESTS-20261111 remained after it. The same change excluded local .agent/tasks plans from language scans, including explicit-file scans; 87 verification-tool tests and the repository English scan passed. The scanner change did not execute either chipset task. The user then approved removing that separate propagation prerequisite in `0969545`: component unit tests accompany reconstruction in 2.4, and functional propagation/guest acceptance stays in 2.5. Access/Gary/signal foundations remained established, but no removed gate was declared passed and no new hardware milestone was closed.
 
@@ -609,8 +609,10 @@ Original durations were retained rather than rerunning tests solely to time them
 
 ### November 16-18: Independent Graphs and Local Worktree Inputs
 
-GRAPHIFY-REFRESH-PERFORMANCE-20261116 memoized paths within Graphify 0.9.74 refreshes
-without reducing the corpus/resolver context or modifying the installed package.
+GRAPHIFY-REFRESH-PERFORMANCE-20261116 cached path lookups during Graphify 0.9.74
+refreshes. The repository's refresh command kept the full set of scanned files
+and all the information Graphify used to resolve their paths. It supplied the
+cache without modifying the installed package files.
 Comparable four-worker pairs fell from 42.155 to 34.367 seconds unchanged and
 54.128 to 46.910 after one Rust-function edit; complete graphs, attributes and
 communities matched. Earlier sequential/parallel mixtures were invalid comparisons.
@@ -620,8 +622,10 @@ a typical speedup.
 GRAPHIFY-TWO-GRAPHS-20261116 (`de52e8e`) delivered independent project/reference
 roots and outputs, explicit query selection, provenance and host-agent semantic
 extraction. Bootstrap could build both; ordinary preparation refreshed project code.
-The user excluded vAmigaTS. Real-corpus separation/read-only traversal checks, the
-commit profile and four reviews passed. This superseded the frozen-reference
+The user excluded vAmigaTS. Checks with real project and reference inputs verified
+that the graphs stayed separate and that read commands left their output files
+unchanged.
+The commit profile and four reviews passed. This superseded the frozen-reference
 prototype, which lacked complete dependency invalidation. The measurements covered
 the delivered refresh. At the November 21 compaction, the proposed preflight for
 skipping an unchanged project graph still lacked acceptance evidence.
@@ -712,10 +716,10 @@ workflow simplification (`ac3963d`) introduced user-selected Main and Step opera
 simplified skill results and adopted ordinary Git integration. It retired the
 skill matrix and tools for routing and publication transactions. Copying task
 outputs became a separate operation. Per-invocation reports stayed in the primary
-checkout, and task closure preserved additional local outputs before removing a
-worktree. The November 21 diary consolidation (`7da7fc3`) brought the earlier results
-into thematic chapters. The accepted findings and their verification limits still
-applied to the deliveries recorded above.
+checkout. When closing a task, the agent preserved additional local outputs
+before removing its worktree. The November 21 diary consolidation (`7da7fc3`)
+brought the earlier results into thematic chapters. The accepted findings and
+their verification limits still applied to the deliveries recorded above.
 
 ---
 
@@ -727,9 +731,9 @@ The reconstruction made arbitration govern the transfers themselves. Agnus keeps
 
 Denise reconstructs bitplane, palette, sprite and collision behavior and assembles PAL/NTSC fields, including alternating interlaced rows. The existing GUI uploads that frame buffer. The former directly loaded live_stripes ASM/BIN fixture produced recognizable red/green stripes in a fresh headless GUI capture after two completed fields. CIA timers, TOD, serial and port handshakes, the keyboard protocol, digital game ports, JOYTEST and disconnected UART behavior have component coverage and current-format continuation checks. Analog inputs, attached external devices and host audio/input routing retain later owners.
 
-Snapshot format 4 removes duplicate outer Agnus DMA registers and preserves active engine state, pending delivery and rendered pixels. The user approved replacing the old format without migration or deleting saved files. Completion cleanup removed unused helpers, corrected Clippy visibility findings and stale JOYTEST documentation, and added six approved dictionary terms. Three approved quality exceptions retain the sector encoder used to prepare DMA test input and read-only disk FIFO/UART output observations used by behavior and continuation tests. The isolated closure check initially found two unused GUI parameters on WASM. Target-specific parameter use restored the build without altering native file dialogs.
+Snapshot format 4 removes duplicate outer Agnus DMA registers and preserves active engine state, pending delivery and rendered pixels. The user approved replacing the old format without migration or deleting saved files. Completion cleanup removed unused helpers, corrected Clippy visibility findings and stale JOYTEST documentation, and added six approved dictionary terms. Three approved quality exceptions retain the sector encoder used to prepare DMA test input and read-only disk FIFO/UART output observations used by behavior and continuation tests. An initial check of the work in isolation found two unused GUI parameters in the WASM build. Target-specific parameter use restored the build without altering native file dialogs.
 
-To close the work, the project ran the commit and milestone profiles, compiled for native and WASM, captured the live GUI and obtained an independent extended review. At that point SingleStep completed 128 groups and 1,002,737 vectors. Static semantic checks covered 196 register offsets, twelve memory boundaries and nineteen crate mappings. Those checks left functional signal coverage to separate verification. Component and production-path regressions established the modeled transitions. Complete guest acceptance and measured silicon edge timing required their own evidence. At reconstruction closure, BOOK-GUEST-PROGRAM-TESTS-20261111 held the full register/engine inventory and independent guest/output checks in Roadmap 2.5. Firmware, media, external suites and physical timing calibration remained separate work.
+To close the work, the project ran the commit and milestone profiles, compiled for native and WASM, captured the live GUI and obtained an independent extended review. At that point SingleStep completed 128 groups and 1,002,737 vectors. Static semantic checks covered 196 register offsets, twelve memory boundaries and nineteen crate mappings. Those checks left functional signal coverage to separate verification. Component and production-path regressions established the modeled transitions. Complete guest acceptance and measured silicon edge timing required their own evidence. When the project closed reconstruction work, BOOK-GUEST-PROGRAM-TESTS-20261111 held the full register/engine inventory and independent guest/output checks in Roadmap 2.5. Firmware, media, external suites and physical timing calibration remained separate work.
 
 ---
 
@@ -1106,6 +1110,7 @@ Ordinary commits do not require an entry. When the user requests one, explain
 what the selected committed work completed, why it was done and which checks
 ran. Include failures and limits of the evidence. The
 [history criteria](.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
-govern entries. During [milestone closure](.agents/skills/TA-WF-Main-close-milestone/SKILL.md),
+govern entries. When the engineer asks to
+[verify a milestone and remove its roadmap item](.agents/skills/TA-WF-Main-close-milestone/SKILL.md),
 [diary compaction](.agents/skills/TA-WF-Step-compact-diary/SKILL.md) moves lasting
 decisions and evidence into their chapters and leaves routine details in Git.

@@ -425,7 +425,9 @@ work.
 
 <a id="7-code-structure-relationships-graphify"></a><a id="7-code-structure--relationships-graphify"></a><a id="6-code-structure-relationships-graphify"></a><a id="6-code-structure--relationships-graphify"></a><a id="b-code-structure-relationships-ast-knowledge-graph-graphify"></a>
 ## 6. Code Structure & Relationships: Graphify
-- **Datasets** — `project` stores supported project code and package manifests in `graphify-out/graph.json`. It honors Git exclusions and excludes imported sources. `reference` stores supported code throughout `ref_src/` in `ref_src/graphify-out/graph.json`, with Git exclusions disabled and Graphify exclusions retained. Graphify skips JSON vectors, generated data and vAmigaTS assembly during the reference scan. Parser errors can leave partial symbols.
+- **Datasets** — `project` stores supported project code and package manifests in `graphify-out/graph.json`. It honors Git exclusions and excludes imported sources.
+  The project scan excludes Markdown files, including those beside source code.
+  `reference` stores supported code throughout `ref_src/` in `ref_src/graphify-out/graph.json`, with Git exclusions disabled and Graphify exclusions retained. Graphify skips JSON vectors, generated data and vAmigaTS assembly during the reference scan. Parser errors can leave partial symbols.
 - **Build or refresh:** `./tools/bootstrap/bootstrap.ps1 -Graphify` and the Graphify
   stage of `-All` create or refresh both graphs. When closing a task, refresh the
   project graph on final local `master` after the final tests and review pass and any

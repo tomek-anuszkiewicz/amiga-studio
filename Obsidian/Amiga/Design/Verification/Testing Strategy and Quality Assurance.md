@@ -202,23 +202,25 @@ commit in the task plan once all applicable required checks have passed and
 the required review evidence and decisions about findings apply to that commit.
 Include any findings explicitly accepted for that scope.
 
-Closure requires this verified commit. When the engineer asks to close the task,
-the agent archives its results and plan, removes eligible task resources and
-refreshes the project graph on final local master. If publication was requested,
-the agent confirms that the verified commit reached the selected remote branch
-before cleanup.
-A later refresh failure leaves completed cleanup and publication standing.
+Before archiving the task, confirm that the verified commit on local master
+includes the task's changes and fixes. When the engineer asks to close the
+task, the agent archives its results and plan, removes eligible task resources
+and refreshes the project graph on final local master. If publication was
+requested, the agent confirms that the verified commit reached the selected
+remote branch before cleanup.
+If the graph refresh fails later, the cleanup and publication that already took place are not undone.
 The report identifies the checkout, commit and working files the project
 graph used, along with any limits on its freshness or parser coverage. The
 project graph covers supported project source and package manifests that
 Graphify parses for dependencies. Use Obsidian or the Amiga RAG for documents.
 [Verify Master](../../../../.agents/skills/TA-WF-Main-verify-master/SKILL.md) ·
-[Task closure](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md)
-[Milestone closure](../../../../.agents/skills/TA-WF-Main-close-milestone/SKILL.md) runs the
-full milestone profile, removes the selected completed roadmap item after
-success and compacts its settled diary history through
+[Close a task](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md)
+
+Use [Verify a milestone and remove its roadmap item](../../../../.agents/skills/TA-WF-Main-close-milestone/SKILL.md)
+to run the full milestone profile, remove the selected completed roadmap item
+after the checks pass and compact its settled diary history through
 [diary compaction](../../../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md).
-It then uses [Report Word Usage](../../../../.agents/skills/TA-WF-Step-report-word-usage/SKILL.md)
+The agent then uses [Report Word Usage](../../../../.agents/skills/TA-WF-Step-report-word-usage/SKILL.md)
 to rank unusual words in the final project documentation, assess their use in
 context and suggest vocabulary exclusions. This editorial report does not change
 the test profile or set a word-frequency threshold for completion. The standalone

@@ -74,8 +74,8 @@ the selected delivery operation.
 ## Organizing pending roadmap work
 
 [ROADMAP.md](../../../ROADMAP.md) holds prioritized pending and active work. History
-belongs in diary/Git. Organization does not infer completion or authorize milestone
-closure.
+belongs in diary/Git. Use evidence to determine whether work is complete. Close a
+milestone only when the engineer selects that operation.
 
 Read the assigned sections, user priorities and known dependencies. Distinguish
 pending requirements from descriptions, methods and history. Keep work pending

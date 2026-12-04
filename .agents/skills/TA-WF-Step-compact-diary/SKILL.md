@@ -41,8 +41,8 @@ Apply these criteria when authoring an entry as well as when compacting history.
 Record performed work, its reason, outcome and actual checks. For code changes,
 use the selected committed scope as the source of the historical account. Link
 relevant commits where useful. Completed investigations may retain their observed
-results and limitations. Claim implementation or verified closure only when its
-own evidence supports the claim.
+results and limitations. State what was implemented and which checks passed.
+Describe the task as closed only when the record shows that it was.
 Record pending edits, commit status and instructions for continuing a task in
 its plan. The diary covers completed work.
 

@@ -13,7 +13,7 @@ close a task, save the selected records, remove eligible task resources and
 refresh the project graph. Publish the verified commit only if the engineer
 also requests publication.
 
-## Confirm closure eligibility
+## Check the verified commit, evidence and task resources
 
 In each primary plan, record the selected tasks, the full SHA of the
 [verified master commit](../TA-WF-Main-verify-master/SKILL.md#record-the-verified-cutoff)

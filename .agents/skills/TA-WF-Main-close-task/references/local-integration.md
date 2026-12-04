@@ -108,11 +108,12 @@ branch ref for a branch worktree. Record Git registration and physical
 directory outcomes separately. Never force removal or recursively delete
 leftovers after a failed Git operation.
 
-Before deleting a selected branch, confirm it is not checked out anywhere,
-its tip is the one inspected for closure and it is an ancestor of P. A
-moved or reused branch survives. Before a tracked plan deletion, check the
-working and staged plan versions. Keep independently changed versions for
-reconciliation. Use a path-limited housekeeping commit such as `git commit
+Before deleting a selected branch, confirm that no worktree has it checked out,
+that its tip still matches the commit you inspected before cleanup and that the
+commit is an ancestor of P. A moved or reused branch survives. Before a tracked
+plan deletion, check the working and staged plan versions. Keep independently
+changed versions for reconciliation. Use a path-limited housekeeping commit
+such as `git commit
 --only -m "<English housekeeping message>" -- <selected-plan-path>` after
 checking the scoped deletion. Check that unrelated staged versions and
 working files survive.

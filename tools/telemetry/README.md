@@ -482,7 +482,7 @@ write and restore a file within one command, leaving an empty stage diff.
 If the script never emits those contents, the history cannot show the internal
 writes.
 
-## Preserve selected files at task closure
+## Copy selected files to the task archive
 
 Use the [artifact tool](../artifacts/README.md#preserve-task-outputs) to gather
 the task's usual test results and logs. Use `records.py preserve` for selected

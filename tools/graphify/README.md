@@ -2,7 +2,7 @@
 
 A single installation of Graphify 0.9.105 handles both independent datasets.
 
-| Selection | Scan root | Output | Corpus |
+| Selection | Scan root | Output | Files scanned |
 | --- | --- | --- | --- |
 | `project` (default) | Checkout root | `graphify-out/` | Supported project code and package manifests such as `Cargo.toml` and `pyproject.toml`. Git exclusions apply. |
 | `reference` | `ref_src/` | `ref_src/graphify-out/` | Supported code only; Git exclusions are disabled |
@@ -31,9 +31,9 @@ definitions. Refreshing the reference graph is a separate operation that require
 explicit selection. If reference sources are missing, provision them with
 bootstrap `-Sources`. The reference graph excludes `vAmigaTS/` because its
 assembly formats are unsupported. It also excludes JSON vectors, generated
-directories and binary formats. Other supported code in `ref_src/`, including
-C/C++ and Verilog, is eligible. A parser error can leave missing symbols even
-in a file with a supported extension.
+directories and binary formats. The reference scan includes other supported
+code in `ref_src/`, such as C/C++ and Verilog. A parser error can leave missing
+symbols even in a file with a supported extension.
 
 `--root <checkout>` selects the target checkout. Use it when targeting an older
 checkout with the script from the invoking checkout. Without this option, the
@@ -55,8 +55,9 @@ It reports an explicit failure on unsupported versions. When it relaunches,
 it preserves the arguments and status, sets `PYTHONHASHSEED=0` only when absent,
 and uses UTF-8 output. `GRAPHIFY_MAX_WORKERS` keeps its usual worker-limit behavior.
 
-A project refresh updates symbols and relationships from eligible source files
-and package manifests. It removes older records sourced from documents, media
+When you refresh the project graph, Graphify updates the symbols and relationships
+it finds in the code and package manifests it scans.
+It removes older records sourced from documents, media
 and ordinary configuration, including links between code symbols that came from
 those files. Use Obsidian or the [Amiga RAG](../../.agents/references/developer-setup.md#5-domain-hardware-knowledge-local-vector-rag-amiga-rag)
 to search documentation.

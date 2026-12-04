@@ -19,5 +19,6 @@ outcome under the [result contract](../../references/workflow-contract.md).
    explanation. Identify the graph and sources used. Report any limits due
    to stale data or parser omissions.
 
-Stop after explanation. Do not query another operation, switch corpora, refresh
-or write graph/query state.
+Stop after explaining the symbol. Do not switch between the project and
+reference graphs, run another graph read operation, refresh a graph or write
+graph or query state.

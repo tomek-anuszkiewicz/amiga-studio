@@ -37,12 +37,13 @@ def find_repo_root() -> Path:
 REPO_ROOT = find_repo_root()
 CRATES_DIR = REPO_ROOT / "crates"
 
-# Module-level corpus cache: avoids re-scanning the repository on every pillar call.
-# Populated once on first call to get_file_corpus_cached().
-_CORPUS_CACHE: dict = {}
+# Caches the production and test file lists to avoid scanning the repository again.
+# The first call to get_source_files_cached() fills the cache.
+_SOURCE_FILES_CACHE: dict = {}
 
 # Module-level inverted index cache: built once across all files in a single pass.
-# Maps identifier -> [(file_path, line_num, is_reexport)] for prod and test corpora.
+# For each identifier in production and test files, the index records
+# (file_path, line_num, is_reexport) for each occurrence.
 # Turns symbol reference counting from O(symbols x files) -> O(files + symbols).
 _INVERTED_INDEX_CACHE: dict = {}
 
@@ -112,7 +113,7 @@ RE_PUB_MOD = re.compile(r"^\s*pub\s+mod\s+([a-zA-Z0-9_]+)\s*;")
 RE_IDENTIFIER = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]+)\b")
 
 
-def build_file_corpus():
+def collect_source_files():
     """Indexes all production (.rs in crates/*/src/) and test (.rs in crates/*/tests/) files."""
     prod_files = []
     test_files = []
@@ -130,16 +131,16 @@ def build_file_corpus():
     return prod_files, test_files
 
 
-def get_file_corpus_cached():
+def get_source_files_cached():
     """Returns (prod_files, test_files) from cache; builds once on first call."""
-    if not _CORPUS_CACHE:
-        prod_files, test_files = build_file_corpus()
-        _CORPUS_CACHE["prod"] = prod_files
-        _CORPUS_CACHE["test"] = test_files
-    return _CORPUS_CACHE["prod"], _CORPUS_CACHE["test"]
+    if not _SOURCE_FILES_CACHE:
+        prod_files, test_files = collect_source_files()
+        _SOURCE_FILES_CACHE["prod"] = prod_files
+        _SOURCE_FILES_CACHE["test"] = test_files
+    return _SOURCE_FILES_CACHE["prod"], _SOURCE_FILES_CACHE["test"]
 
 
-def _build_index_for_corpus(file_list: list) -> dict:
+def _build_file_index(file_list: list) -> dict:
     """Scans files once, returning identifier -> [(file_path, line_num, is_reexport)]."""
     index: dict = {}
     for file_path in file_list:
@@ -160,8 +161,8 @@ def _build_index_for_corpus(file_list: list) -> dict:
 def build_inverted_index_cached(prod_files: list, test_files: list) -> tuple:
     """Builds prod/test inverted indexes in a single file-system pass; cached for the process lifetime."""
     if not _INVERTED_INDEX_CACHE:
-        _INVERTED_INDEX_CACHE["prod"] = _build_index_for_corpus(prod_files)
-        _INVERTED_INDEX_CACHE["test"] = _build_index_for_corpus(test_files)
+        _INVERTED_INDEX_CACHE["prod"] = _build_file_index(prod_files)
+        _INVERTED_INDEX_CACHE["test"] = _build_file_index(test_files)
     return _INVERTED_INDEX_CACHE["prod"], _INVERTED_INDEX_CACHE["test"]
 
 
@@ -253,7 +254,7 @@ def collect_declared_symbols(crate_dir):
 
 def scan_dead_and_zombie_code():
     """Detects completely dead code (0 callers) and test-only zombie code."""
-    prod_files, test_files = get_file_corpus_cached()
+    prod_files, test_files = get_source_files_cached()
     all_declared = []
 
     for crate_dir in sorted(CRATES_DIR.iterdir()):
@@ -300,7 +301,7 @@ def scan_dead_and_zombie_code():
 
 def scan_least_visibility():
     """Suggests narrower visibility from observed callers without judging public API intent."""
-    prod_files, test_files = get_file_corpus_cached()
+    prod_files, test_files = get_source_files_cached()
     all_declared = []
 
     for crate_dir in sorted(CRATES_DIR.iterdir()):

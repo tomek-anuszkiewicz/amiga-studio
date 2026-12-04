@@ -1,4 +1,4 @@
-"""Exercise real Graphify reconciliation on two small independent corpora."""
+"""Test how Graphify rebuilds project and reference graphs in small test checkouts."""
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import unittest
 from tools.graphify import refresh
 
 
-class CorpusTests(unittest.TestCase):
+class GraphRefreshTests(unittest.TestCase):
     def setUp(self):
         self.environment = dict(os.environ, GRAPHIFY_MAX_WORKERS="1")
         self.environment.pop("GRAPHIFY_FORCE", None)
@@ -34,12 +34,12 @@ class CorpusTests(unittest.TestCase):
     def read_json(path):
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def assert_sources(self, graph, eligible):
+    def assert_sources(self, graph, expected_sources):
         groups = graph["hyperedges"] + graph["graph"].get("hyperedges", [])
         records = graph["nodes"] + graph["links"] + groups
         sources = {item["source_file"] for record in records
                    for item in (record, *record.get("also_seen", [])) if item.get("source_file")}
-        self.assertEqual(sources, eligible)
+        self.assertEqual(sources, expected_sources)
 
     def node_id(self, graph, source, label):
         matches = [node["id"] for node in graph["nodes"]
@@ -85,11 +85,13 @@ class CorpusTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
-            eligible = {"crates/producer/src/lib.rs", "crates/consumer/src/lib.rs", "crates/producer/Cargo.toml",
-                        "crates/consumer/Cargo.toml", "docs/examples.js", "docs/apm.yml"}
+            expected_sources = {
+                "crates/producer/src/lib.rs", "crates/consumer/src/lib.rs", "crates/producer/Cargo.toml",
+                "crates/consumer/Cargo.toml", "docs/examples.js", "docs/apm.yml",
+            }
 
             graph = self.build(root)
-            self.assert_sources(graph, eligible)
+            self.assert_sources(graph, expected_sources)
             caller = self.node_id(graph, "crates/producer/src/lib.rs", "read_clock()")
             callee = self.node_id(graph, "crates/producer/src/lib.rs", "source_clock()")
             self.node_id(graph, "crates/consumer/src/lib.rs", "consumer_clock()")
@@ -99,7 +101,7 @@ class CorpusTests(unittest.TestCase):
             producer = self.node_id(graph, "crates/producer/Cargo.toml", "producer")
             consumer = self.node_id(graph, "crates/consumer/Cargo.toml", "consumer")
             self.assert_link(graph, producer, consumer, "depends_on", "crates/producer/Cargo.toml")
-            self.assertEqual(set(self.read_json(root / "graphify-out/manifest.json")), eligible)
+            self.assertEqual(set(self.read_json(root / "graphify-out/manifest.json")), expected_sources)
 
     def test_ordinary_project_refresh_evicts_legacy_documents_and_their_relationships(self):
         with tempfile.TemporaryDirectory() as directory:
