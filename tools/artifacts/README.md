@@ -8,15 +8,15 @@ engineering diary entries.
 When the user explicitly requests an entry, the caller supplies its content to
 `diary.py`. The script formats the entry and appends it to the final Rolling
 Changelog in the checkout's `DIARY.md`. An ordinary commit can proceed without
-a diary entry. At milestone closure, diary compaction retains settled knowledge
-in the chapters that cover it.
-[Diary compaction](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md)
+a diary entry. When closing a milestone, the agent follows the
+[diary compaction procedure](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md)
+to move lasting decisions and evidence from the changelog into the chapters
+that cover those topics.
 
-Write the entry using the skill's history criteria. Use the selected committed
-changes as evidence for what was completed, why and with what results. Keep
-pending edits and commit status in the task plan. The appender formats your text.
-The evidence for its claims comes from the selected work.
-[History criteria](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
+Use the [history criteria](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
+to write the entry. Use the selected committed changes as evidence for what was
+completed, why and with what results. Keep pending edits and commit status in
+the task plan.
 
 Preview an entry before writing it.
 
@@ -67,7 +67,7 @@ necessary conclusions and evidence first. Resolve each exact candidate inside
 `.agent/tmp` and exclude active work, unresolved evidence and uncertain ownership.
 Provide commands only for reviewed paths, such as
 `Remove-Item -LiteralPath '<verified repository-relative directory>' -Recurse -Force`.
-Do not run them merely because a storage report or task closure was requested.
+Run removal commands only when the user has authorized removal of those paths.
 Keep the assessment in the conversation. It needs no report files, scheduled
 jobs or hooks. If a scan fails, report the resulting limit on storage evidence.
 Verification of the code change still stands if it was independently established.
@@ -104,11 +104,10 @@ To preserve one coverage run, pass `--include .agent/tmp/coverage/<run>` with
 the directory name printed by the verifier. When `--results-dir` routed
 command logs elsewhere, include the selected logs as well.
 
-Reports written directly to an archive in the primary checkout stay at their
-existing paths. Include an individual archived report to record its path in the
-result. The tool skips archive directories in the primary checkout during
-discovery.
-It keeps the source files, checks copied content and refuses linked paths. When
+The tool skips archive directories in the primary checkout during discovery.
+Reports already written to an archive stay at their existing paths. Include
+an individual archived report to record its path in the result. The tool
+keeps the source files, checks copied content and refuses linked paths. When
 a destination exists, it can reuse an identical file or keep both versions at
 separate paths. Inspect the reported destinations and include any missing custom
 outputs. If a copy fails, keep the source and earlier copies, and resolve the

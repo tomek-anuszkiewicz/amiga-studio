@@ -72,10 +72,9 @@ independent evidence. Changes to the baseline curves require separate review.
 ### One-Time Reference Comparison
 
 On 2026-11-08, all four generated tables matched the committed CSVs exactly.
-The table records the differences observed against WinUAE's implementation
-tables. Measurements of original hardware would provide a separate source of
-evidence.
-[WinUAE sinctable.cpp at revision f4e416cf973393c317ab02c012285fcda62a9a1f](https://github.com/tonioni/WinUAE/blob/f4e416cf973393c317ab02c012285fcda62a9a1f/sinctable.cpp)
+The table shows how the generated results differed from the implementation
+tables in [WinUAE's `sinctable.cpp` at revision `f4e416cf973393c317ab02c012285fcda62a9a1f`](https://github.com/tonioni/WinUAE/blob/f4e416cf973393c317ab02c012285fcda62a9a1f/sinctable.cpp).
+Measurements of original hardware would provide separate evidence.
 
 | Hardware Target | Filter Switch | Generated CSV File | Max Error vs WinUAE | Relative Error (% FS) |
 |---|---|---|---|---|
@@ -93,8 +92,8 @@ level. Its 44.1 kHz PCM clock is independent of the table spacing. The generator
 uses the A1200 curves for comparison only.
 
 The regression test also compares the complete generated Rust module, including
-the NTSC tables. The module Paula reads directly replaces the former
-`output/blep_tables.rs` artifact.
+the NTSC tables. Paula reads the generated module directly. That module replaced
+`output/blep_tables.rs`.
 
 ### Optional WinUAE Comparison Chart
 

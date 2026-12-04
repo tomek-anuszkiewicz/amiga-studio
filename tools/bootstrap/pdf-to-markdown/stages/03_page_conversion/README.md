@@ -6,10 +6,9 @@ the attempt. The [prompt](prompt.md) provides all inference instructions and
 defines the response format. The stage sends no separate output schema or type
 list.
 
-The program assigns `segment_id` values within each page, in the order Codex
-returns the objects. It saves the response to
-`03_page_conversion/page_XXXX_segments.json`. The shared component that writes
-the file omits empty fields and fields with default values.
+The program assigns `segment_id` values within each page in the order Codex
+returns the objects, then saves them to `03_page_conversion/page_XXXX_segments.json`.
+The shared writer leaves out empty fields and fields with default values.
 
 The configured `llm.concurrency` limits how many pages can run at once. Each
 worker uses a separate Codex client, and the coordinator saves each completed

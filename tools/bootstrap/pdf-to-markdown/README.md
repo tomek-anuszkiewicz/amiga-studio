@@ -49,14 +49,14 @@ signal interrupts request delays, retry waits and active transports. The
 coordinator may still save responses that finish before cancellation.
 HTTP 429/503, `rateLimitExceeded` and `serverOverloaded` pause and retry the same
 request with exponential backoff, which increases the wait between retries.
-Usage and session-budget limits still stop the stage. See the
+Usage and session-budget limits still stop the stage under the
 [shared client retry policy](../conversion/README.md#execution).
 
-The concurrency limit applies to one pipeline invocation. Other Codex sessions
-and concurrent pipeline processes can issue their own requests. The default is
-a conservative starting value and carries no provider guarantee for account
-usage. Edit the attempt's local `config.yaml` to change an existing workspace's
-limit.
+The concurrency limit applies to one pipeline run. Other Codex sessions and
+pipeline processes can issue requests at the same time. The default limits
+concurrency for that run alone. The provider makes no guarantee about account
+usage at that setting. To change the limit for an existing workspace, edit its
+local `config.yaml`.
 For a rate-limited attempt, set `llm.concurrency: 1` and
 `llm.post_request_delay_seconds` in its local `config.yaml`. This delays each
 new model request until the configured time has elapsed after the previous
@@ -76,9 +76,9 @@ the selected stages, including request delays and retry backoff. It uses
 [`SetThreadExecutionState`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate)
 with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` and restores the previous thread state
 on success, failure or Ctrl+C. The display may still turn off, and manual sleep
-remains available. The pipeline leaves the power plan unchanged and requests
-this behavior only on Windows when running stages. A status-only invocation
-makes no such request.
+remains available. The pipeline requests this behavior only while running stages on Windows.
+A status-only invocation does not make the request. The power plan stays
+unchanged.
 
 ## Stages and outputs
 
@@ -103,7 +103,7 @@ their results.
 Stage 06 reads Stages 05, 04 and 03 and extracts graphic crops from Stage 02 PNGs.
 Stage 07 uses the same page collection to repair callouts. Stage 08 reads
 Stages 07, 05, 04 and 03 and reviews text-only ambiguities against Stage 02 page
-images when needed. The book-processing handoff consists of Stage 02 images/text,
+images when needed. Book-to-Markdown uses the Stage 02 images and text,
 Stage 06 graphic assets and pages resolved in order from Stages 08, 07, 05, 04 and 03.
 
 ### Physical-page selection
@@ -203,5 +203,5 @@ Shared conversion transport tests live in `tools/bootstrap/conversion/tests/`.
 A successful stage confirms execution and leaves transcription quality unverified.
 Stages 03 and 05 parse JSON without local response-schema enforcement. Stage 08
 validates patch fields and target segment IDs before applying text replacements.
-Shared execution and cache behavior are documented in the
-[conversion client README](../conversion/README.md).
+The [conversion client README](../conversion/README.md) explains how the
+shared client runs requests and caches responses.

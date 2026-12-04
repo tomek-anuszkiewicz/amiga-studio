@@ -5,18 +5,15 @@ Word exports, vintage web pages and downloaded multi-page manuals, to Markdown
 for Obsidian and GitHub documentation. The generated Markdown and assets form
 the initial reference knowledge base that subsequent project work uses.
 
-`pipeline.py` processes files and calls Codex through the shared conversion
-client. LLM transcription results can vary between runs. The transcription
-prompt contains the conversion instructions.
-[Conversion client](../conversion/client.py)
-[`references/llm-transcription-prompt.md`](references/llm-transcription-prompt.md)
+`pipeline.py` processes files and calls Codex through the
+[shared conversion client](../conversion/client.py), which authenticates, sends
+requests, handles completion, caches responses and records metrics. The model
+follows the [transcription prompt](references/llm-transcription-prompt.md).
+Transcription results can vary between runs.
 
-The HTML support code loads YAML strictly, checks configuration and model
-settings, validates text requests and protects publication.
-[HTML support code](support/__init__.py)
-
-The shared conversion layer authenticates, sends requests, handles completion,
-caches responses and records metrics.
+The [HTML support code](support/__init__.py) loads YAML strictly, checks
+configuration and model settings, validates text requests and protects
+publication.
 
 Agent development guidance is in the [bootstrap instructions](../AGENTS.md#converter-development).
 
@@ -42,15 +39,19 @@ python tools/bootstrap/html-to-markdown/pipeline.py `
   --document-name "<DOCUMENT_TITLE>"
 ```
 
-The input is a local HTML file or an already downloaded crawl directory. Markdown
-and referenced images stay in `<source-directory>/workspace/html_to_markdown/`.
-Relative links to local `.s` assembly sources are expanded into named code listings
-before transcription, for both single articles and crawls. Keep these files
-beside the referring HTML or in its subdirectories. Conversion stops if a file
-is missing or its path is outside that source directory. The prompt requires complete `m68k` listings
-inside the referring Markdown section, so no separate `.s` output link is needed.
-For a bootstrap crawl under `<book>-tmp/live/`, this workspace belongs to `<book>-tmp/`.
-The pipeline no longer accepts `--output-dir` or mirrors Markdown into `Reference`.
+Give the converter a local HTML file or a directory that already contains the
+crawled pages. It writes Markdown and referenced images to
+`<source-directory>/workspace/html_to_markdown/`.
+For a bootstrap crawl under `<book>-tmp/live/`, the workspace belongs to
+`<book>-tmp/`. The current pipeline has no `--output-dir` option and leaves
+`Reference` untouched.
+
+For both single articles and crawls, the converter expands relative links to
+local `.s` assembly files into named code listings before transcription. Keep
+each file beside its referring HTML file or in one of that file's subdirectories.
+Conversion stops if the assembly file is missing or its path leaves that source
+directory. The prompt requires the complete `m68k` listing in the referring
+Markdown section, so the output needs no separate `.s` link.
 Add `--publish` to copy finished Markdown and assets into the sibling book
 directory without `-tmp`. The converter requires an absent or empty destination.
 It checks before inference and again before copying, rejecting occupied
@@ -63,7 +64,10 @@ Invalid configuration, authentication failures and inference failures stop
 conversion. The converter never falls back to PDF configuration or a DOM
 result in place of Codex.
 
-The shared client caches only completed, validated responses under `tools/bootstrap/.cache/codex` and writes `.conversion-metrics.json` beside the output. Cached usage belongs to the original request. See the [conversion client README](../conversion/README.md) for execution and cache behavior.
+The [shared conversion client](../conversion/README.md) caches only completed,
+validated responses under `tools/bootstrap/.cache/codex` and writes
+`.conversion-metrics.json` beside the output. Cached usage belongs to the
+original request.
 
 Optional page rendering requires Chrome, Chromium, or Edge and PyMuPDF. Install
 PyMuPDF through the [PDF-to-Markdown requirements](../pdf-to-markdown/README.md#run-an-attempt).
@@ -119,10 +123,10 @@ python tools/bootstrap/html-to-markdown/scripts/html_to_pages.py `
 ```
 
 ### Phase 2: LLM Transcription
-The pipeline sends the transcription prompt with the selected HTML and title
-or the rendered pages. The prompt defines the resulting Markdown, including
-metadata, code, tables, callouts, contents and image placeholders.
-[Transcription prompt](references/llm-transcription-prompt.md)
+The pipeline sends the [transcription prompt](references/llm-transcription-prompt.md)
+with the selected HTML and title or the rendered pages. The prompt defines the
+resulting Markdown, including metadata, code, tables, callouts, contents and
+image placeholders.
 
 ### Phase 3: Resolve Image Placeholders
 Run `replace_placeholders.py` to verify assets, update image links and ensure

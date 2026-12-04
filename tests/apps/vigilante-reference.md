@@ -1,9 +1,9 @@
 # Vigilante native regression
 
-The Vigilante test compares SHA-256 digests of the ordered disk DMA writes
-and both physical RAM banks at the recorded checkpoints with the approved
-native baseline. It compares the title image pixel by pixel. Each cold boot
-uses a fresh protected disk copy.
+The Vigilante test cold-boots from a fresh protected disk copy. It compares
+the SHA-256 digests of the ordered disk DMA writes and of both physical RAM banks
+at the recorded checkpoints with the approved native baseline. It compares
+the title screen with the baseline pixel by pixel.
 
 ## Boot and checkpoints
 
@@ -50,8 +50,8 @@ the capture name and both digests. If the captured title differs from the
 reference image, it prints the location and RGB values of the first differing
 pixel.
 
-To generate the digest report and title image for diagnosis, run the capture
-case. It saves these in a new evidence directory.
+To diagnose a difference, run the capture case. It saves the digest report
+and title image in a new evidence directory.
 
 ```powershell
 $env:AMIGA_VIGILANTE_TITLE_FIELDS = '8'

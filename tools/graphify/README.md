@@ -17,34 +17,32 @@ These commands create missing graphs and refresh existing ones for their
 selections. Bootstrap runs both selections and fails if either fails. With
 `-All`, it provisions the sources before refreshing the graphs.
 
-During task closure, the
-[TA-WF-Main-close-task](../../.agents/skills/TA-WF-Main-close-task/SKILL.md) skill
-invokes [TA-Graphify-refresh](../../.agents/skills/TA-Graphify-refresh/SKILL.md).
-That skill runs `python tools/graphify/refresh.py --graph project` once in the
-primary checkout on final local `master` after cleanup. Closure records the
-actual checkout, SHA including any plan-removal commit, and working inputs
-used. The source can be newer than the verified commit selected for closure
-and publication.
+When closing a task, the main session [refreshes the project graph](../../.agents/skills/TA-Graphify-refresh/SKILL.md)
+once on the final local `master` in the primary checkout, after
+[task cleanup](../../.agents/skills/TA-WF-Main-close-task/SKILL.md). It runs
+`python tools/graphify/refresh.py --graph project` and records the checkout,
+the commit SHA including any plan-removal commit, and the working files the
+graph used. Those inputs can be newer than the verified commit selected for
+closing or publishing the task.
 
 Worktree creation copies both existing graph directories from the primary
 checkout. If a copy is missing or stale, use `rg` and inspect the source
 definitions. Refreshing the reference graph is a separate operation that requires
 explicit selection. If reference sources are missing, provision them with
 bootstrap `-Sources`. The reference graph excludes `vAmigaTS/` because its
-assembly formats are unsupported. It also excludes
-JSON vectors, generated directories and binary formats. Other supported code
-throughout `ref_src/` is eligible, including C/C++ and Verilog. Even with a
-supported extension, a parser error can leave incomplete symbol information.
-Extension support alone cannot establish complete coverage.
+assembly formats are unsupported. It also excludes JSON vectors, generated
+directories and binary formats. Other supported code in `ref_src/`, including
+C/C++ and Verilog, is eligible. A parser error can leave missing symbols even
+in a file with a supported extension.
 
 `--root <checkout>` selects the target checkout. Use it when targeting an older
 checkout with the script from the invoking checkout. Without this option, the
 script selects the checkout it belongs to, regardless of the current
 directory. Project paths are relative to the checkout, and reference paths are
-relative to `ref_src/`. The command fixes
-`GRAPHIFY_OUT` to `graphify-out` before importing Graphify, binds saved Git-ignore
-settings explicitly, and anchors copied root sidecars locally. All cache,
-manifest, label, report, HTML, lock and extraction state belongs to that output.
+relative to `ref_src/`. Before importing Graphify, the command sets `GRAPHIFY_OUT` to `graphify-out`,
+applies the saved Git-ignore settings explicitly and resolves copied root sidecars
+in the selected checkout. Graphify keeps its cache, manifests, labels, reports,
+HTML, locks and extraction state within that output directory.
 Never share mutable graph state across worktrees. The nested reference output is
 copied with `ref_src/`, without overwriting tracked `ref_src/.graphifyignore`.
 
@@ -58,14 +56,15 @@ it preserves the arguments and status, sets `PYTHONHASHSEED=0` only when absent,
 and uses UTF-8 output. `GRAPHIFY_MAX_WORKERS` keeps its usual worker-limit behavior.
 
 A structural refresh updates the graph's structure, removes excluded or deleted
-sources and retains valid project semantics. Updating document meaning requires
-semantic extraction. For initial or requested extraction, the host agent uses
+sources and retains the relationships previously extracted from project documents
+when they still apply. To extract those relationships from documents for the first
+time or update them on request, the host agent uses
 the [semantic extraction skill](../../.agents/skills/TA-Graphify-extract-semantics/SKILL.md).
 The procedure uses `semantic.py prepare --graph project` and `apply --graph project --run`
 to stage batches for the host agent and check whether they still match the source
 and prompt. It requires no new API service, API key or background semantic
-process. Report the freshness of document semantics separately. Reference
-extraction never processes documents.
+process. Report whether the extracted document relationships still match the
+current files. Reference extraction processes code only.
 
 For native traversal without query-stamp, query-log or bytecode writes, use
 `python tools/graphify/read.py query "<question>" --graph graphify-out/graph.json`.

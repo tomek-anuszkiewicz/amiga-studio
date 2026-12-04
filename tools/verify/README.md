@@ -32,7 +32,7 @@ for associating a report with a task execution.
 | `test python` | Tool contracts affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
 | `test runner [standard|silicon]` | Standard harness by default (transaction checker regressions), or full SingleStep |
-| `test runner singlestep [case FILTER] [full|sample N]` | Full vectors by default; explicit positive sampling limit overrides inherited environment |
+| `test runner singlestep [case FILTER] [full|sample N]` | Run all vectors by default. A positive `N` in `sample N` overrides the inherited setting. |
 | `check all` | All commit quality gates without crate coverage or ordinary tests |
 | `check architecture [case FILTER]` | Python repository architecture checks; no Rust compilation |
 | `check english [files PATH...]` | Full or selected-file English scan with a vocabulary report |
@@ -50,7 +50,7 @@ for associating a report with a task execution.
 
 `--plan` previews child commands and their environment. A coverage preview shows
 where the verifier will pass the fresh run directory at execution. `--log-level
-full|warn|error` controls output. Both options may appear among the command's
+full|warn|error` controls output. You can put either option among the command's
 selectors. `--results-dir PATH` puts verifier logs in `PATH/verify/`, SingleStep
 reports and history in `PATH/singlestep/`, Mixed Scene FPS reports in
 `PATH/mixed-scene-fps/`, and public probe reports and build logs
@@ -88,13 +88,14 @@ python tools/verify/verify.py runner bench inventory --plan
 ```
 
 The generic Rust path preserves the selected Cargo test's normal environment.
-An explicit `test_singlestep` target uses the launcher with the unoptimized
+Selecting `test_singlestep` as the target uses the launcher with the unoptimized
 `test` profile. Dedicated SingleStep commands and milestone execution use
 `verification`: release optimization with debug symbols, debug assertions and
 overflow checks enabled. The launcher checks the CPU library and selected Cargo artifact's
 settings and rejects configuration overrides that disable these checks.
 Ordinary crate tests and coverage retain their existing profiles.
-The dedicated SingleStep sentence explicitly chooses full or sampled execution.
+In the dedicated SingleStep command, use `full` or `sample N` to choose how
+many vectors to run.
 Skill-owned scripts remain owned by their skills. Bootstrap, conversion,
 indexing, worktree management, diary appending, tool installation and baseline
 recording remain workflow operations with their own entry points.
@@ -107,9 +108,8 @@ status and inspect the reports from that invocation. Identify any failed,
 interrupted, missing or unrun work. Authorization covers the selected check.
 Get separate authorization for repairs, broader tests or coverage.
 Use the [CPU diagnostic guidance](../../.agents/references/cpu-diagnostics.md)
-when investigating an isolated instruction mismatch. Full standalone SingleStep
-requires its explicitly selected complete scope; do not expand a diagnostic
-sample into the full suite.
+when investigating an isolated instruction mismatch. Run the full standalone
+SingleStep suite only when the user requests it.
 
 ## Unused Rust dependencies and public functions
 
@@ -125,7 +125,7 @@ Cargo reports an unused dependency in a selected package. Each finding names
 the dependency and gives its manifest path and line. Both forms of `commit` and
 the focused coverage commands read Cargo's build diagnostics for the selected
 packages from their existing Nextest invocation, including on a warm build.
-The test outcomes are recorded separately from the dependency verdict.
+The verifier records the test results and whether the dependency check passed.
 Cargo determines which dependency tables and targets this check covers. See
 [Cargo's unused dependency lint](https://doc.rust-lang.org/stable/cargo/reference/lints.html#unused_dependencies).
 
@@ -160,9 +160,9 @@ as a group.
 
 ## English vocabulary
 
-`check english` scans eligible tracked and nonignored new files. `check english
-files PATH...` uses the specified files for diagnostics. A workflow English
-scan always uses the full eligible working tree. Both modes skip
+`check english` scans eligible tracked files and new files Git does not ignore.
+`check english files PATH...` limits a diagnostic scan to the specified files.
+A workflow English scan always uses the full eligible working tree. Both modes skip
 `.agent/tasks/` and the two Report Word Usage word lists. Each completed scan prints an `[INFO] English scan
 report` line naming its UTF-8 JSON report under `.agent/tmp/english/`. The path
 identifies this invocation and also appears in its command log. Use that path
@@ -176,28 +176,31 @@ when reading results from concurrent runs.
 
 `check all` runs the full English scan and records its pass or failure.
 A request to run `check all` includes the English operation in the main
-session. The session uses that invocation's scan report even on exit zero.
-[Workflow English checks](../../.agents/references/workflow-contract.md#workflow-english-checks)
+session. Under the
+[workflow English rules](../../.agents/references/workflow-contract.md#workflow-english-checks),
+the session uses that invocation's scan report even on exit zero.
 
 The report gives the scan `scope`, `requested_files`, `target_count`, `scanned_count`,
 `complete` and `exit_code`. Read all entries in `findings` together.
 
 - `unknown_word` gives the source path, line, word and preview.
-- `unused_entry_candidate` gives the declaration identity and the reason it might
-  be removable. Only a complete repository scan establishes absence across the
-  selected corpus. A file scan can assess allowances for the owners it read.
+- `unused_entry_candidate` identifies an entry that might be safe to remove and
+  explains why. Only a complete repository scan can show that a word is absent
+  throughout the scan's scope. A file scan can assess spelling exceptions for
+  the files it reads.
 - `scan_error` identifies the failed phase, affected path when known and
   diagnostic. The report retains observations from inputs already processed.
 
-`deferred_owners` records allowances whose owners could not supply sufficient
-evidence for removal. `inputs` records the eligible paths and input byte digests
-for the current scan, along with the Git commits that establish owner deletions.
+When the scanner cannot assess a file's spelling exceptions for removal, it lists
+the file and the reason under `deferred_owners`. The `inputs` field records the
+eligible paths and checksums for this scan. It also lists the Git commits that
+confirm the removal of files with their own spelling exceptions.
 
 `check english removals PATH` reads a JSON array of the exact `entry` objects
 from current removal candidates. A `word_list` entry identifies its list path
 and one-based line. A `file_word` entry identifies the configuration path, the
-exact owner and the zero-based array position. Both include the stored spelling
-and normalized term. The check simulates removing all proposed declarations
+file the exception applies to and the zero-based array position. Both include
+the stored spelling and normalized term. The check simulates removing all proposed declarations
 together, including changes to the scanned list text. It compares unknown words
 at their source occurrences. The report includes the checked entries, the
 differences, any deferred entries and `validation.accepted`. Acceptance requires
@@ -205,10 +208,10 @@ complete evidence.
 An accepted batch can return 1 if it preserves unresolved unknowns.
 
 The checker and validator leave source files unchanged. Reports capture one
-invocation's inputs and remain disposable. The main session applies validated
-removals within the corrective English operation.
-[Correct English](../../.agents/skills/TA-WF-Step-correct-english/SKILL.md) ·
-[Validate and apply removals](../../.agents/skills/TA-WF-Step-optimize-english-vocabulary/SKILL.md#validate-and-apply-removals)
+invocation's inputs and remain disposable. During
+[Correct English](../../.agents/skills/TA-WF-Step-correct-english/SKILL.md), the
+main session follows the
+[procedure to validate and apply removals](../../.agents/skills/TA-WF-Step-optimize-english-vocabulary/SKILL.md#validate-and-apply-removals).
 
 ## Browser build verification
 
@@ -231,10 +234,11 @@ This does not change the centrally reviewed Clippy permissions. Non-lint Cargo
 warnings are outside this Cargo setting's scope.
 
 The browser build requires Python, Trunk and nightly Rust with `rust-src` and
-the `wasm32-unknown-unknown` target. Trunk must be on the executable search
-path. [Browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk)
-Missing tools or a failed build fail the selected verification. Every invocation
-executes its selected build/check commands in the current environment.
+the `wasm32-unknown-unknown` target. Follow the
+[browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk)
+and put Trunk on the executable search path. The verifier runs the selected
+build and check commands in the current environment and reports failure if a
+tool is missing or the build fails.
 
 ## Case reports
 
@@ -309,10 +313,11 @@ the suites and cases for comparison.
 Open the generated Markdown files directly after a SingleStep run. The reports
 show the current run's status, report count and vector count separately. Saved
 totals can span multiple runs because each suite retains its latest and previous
-result. The invocation fails as incomplete if Rust completion or report metadata
-is missing, the selection did not finish or zero groups match. If finalization
-also fails after a test failure, the invocation retains the test failure status.
-If the test process succeeds but reporting fails, the invocation still fails.
+result. The launcher marks the run incomplete if the Rust test results or their
+report metadata are missing, the selected groups did not finish or no groups
+matched. If the test fails and report finalization also fails, the launcher
+keeps the test failure status. If the test passes but reporting fails, the
+launcher still returns a failure.
 
 Full CMP and filtered CMPM have distinct report identities, for example
 `Real68k::CMP.b` and `Real68k::CMP.b::CMPM`. Diffs require matching selection
@@ -382,8 +387,8 @@ runner executes complete guest programs and resets CPU and memory outside each t
 The default is three series of at least 400 ms of timed execution per case.
 The runner selects the lowest nanoseconds per target among the series as the
 whole-workload cost. For an assigned task, the case report retains all series.
-The measurement runs
-the guest only as part of the workload, without a separate inspection run.
+The runner executes the guest only as part of the measured workload, without a
+separate inspection run.
 Assembly sources and binaries stay under `.agent/tmp/benchmarks/cpu_performance_tests/`.
 
 During each measured series, the external monitor samples the pinned host core.
@@ -433,7 +438,7 @@ and `m68k_benchmark_anomaly_report.md`
 beside them in `benchmarks/`. When committing the current snapshot, include these
 reports for review. The run directory retains its own detailed copies.
 Filtered runs and shortened development runs receive reports only in their run
-directories. `runner refresh RUN_DIRECTORY` explicitly replaces matching cases in
+directories. `runner refresh RUN_DIRECTORY` replaces matching cases in
 the current snapshot from one completed, undisturbed filtered run made with the
 current host, settings, workload fingerprint, target count and CPU clocks. The
 current CSV and JSON remain paired by SHA-256; `case_sources` in the JSON records
@@ -490,15 +495,16 @@ The ordinary workspace tests include a desktop GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
 authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the
 checkout before running `commit`. A missing or unreadable ROM fails the test.
-The test checks the image size and SHA-256 against the tracked fixture manifest.
-[Kickstart manifest](../../tests/kickstarts/manifest.json)
+The test checks the image size and SHA-256 against the tracked
+[Kickstart manifest](../../tests/kickstarts/manifest.json).
 
 The engine cases use the embedded Mixed Scene program and run without a
 Kickstart ROM. They require a compatible host, release toolchain and browser
-runtime. Run `test fps engine` to measure them separately. The verifier shows
-each selected case verdict and the report path.
-Every selected comparison must pass in the current invocation.
+runtime. See the
 [Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+before running `test fps engine` to measure just those cases. The verifier
+shows each selected verdict and the report path. Every selected comparison
+must pass in the current invocation.
 
 The milestone profile first scans for candidate unused public functions in every
 Cargo workspace package. It starts full SingleStepTests only after every probe
@@ -549,13 +555,15 @@ suites select Playwright Chromium or fall back to Google Chrome.
 
 The final phase runs and compares FPS-03 in desktop Game and FPS-04 in browser
 Game at 4×. These cases require the verified local Kickstart 1.3 ROM and
-foreground access with a compatible renderer, viewport and scale.
-Run `test fps game` to measure just these two cases or `test fps` to run all
-four Mixed Scene benchmarks.
-[Kickstart manifest](../../tests/kickstarts/manifest.json) · [Game measurement requirements](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+foreground access with a compatible renderer, viewport and scale. Check the
+[Kickstart manifest](../../tests/kickstarts/manifest.json) for the ROM and the
+[Game measurement requirements](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+for the run conditions. Use `test fps game` to measure just these two cases,
+or `test fps` to measure all four Mixed Scene benchmarks.
 
-`milestone` and `milestone singlestep` run the same profile.
-[Desktop prerequisites and individual reruns](../../tests/apps/README.md)
+`milestone` and `milestone singlestep` run the same profile. The
+[Windows floppy application guide](../../tests/apps/README.md) lists the
+desktop prerequisites and commands to rerun individual cases.
 
 The caller chooses the checkout and isolates shared build outputs between
 competing invocations. Each invocation executes its selected checks and reports
@@ -618,10 +626,10 @@ Packages that depend on it are outside that selection. Use the workspace command
 for an explicitly requested broad audit. Neither command accepts a suite or case
 filter that could present a partial run as complete package coverage.
 
-Coverage requires `cargo-nextest` 0.9.123 or later. That release added the
-option that streams Cargo's build records while Nextest collects the test binary
-inventory. The verifier saves both.
+Coverage requires `cargo-nextest` 0.9.123 or later. The
 [Nextest 0.9.123 release notes](https://github.com/nextest-rs/nextest/releases/tag/cargo-nextest-0.9.123)
+describe the option that streams Cargo's build records while Nextest collects
+the test binary inventory. The verifier saves both.
 
 Each measurement allocates a fresh `.agent/tmp/coverage/run-<timestamp>-<suffix>/`
 directory. The verifier prints the exact path and passes it to each coverage
@@ -666,8 +674,8 @@ percent signs. The test log records the temporary path for counter recovery
 after interruption or a failed transfer.
 
 If a test, export or report write fails, the verifier identifies the step and
-keeps its available inputs and logs. It announces completion only after all
-three reports are written. A failed coverage step still lets independent
+keeps its available inputs and logs. It reports a successful coverage run only
+after writing all three reports. A failed coverage step still lets independent
 commit groups run. After an interruption, wait for that invocation's processes
 to stop before retrying. A retry allocates a fresh run directory and can reuse
 the build cache. To archive just the selected run, use the
@@ -699,7 +707,8 @@ Assertions, complete hardware scenarios and performance need their own evidence.
 Without a directory selector, `test python` uses Python tool ownership in
 `commands.py` to select suites affected by staged changes, unstaged changes,
 new nonignored files and both paths of a rename. A clean checkout selects no
-suites. An explicit directory runs that suite regardless of pending changes.
+suites. If you name a directory, the verifier runs its suite regardless of
+pending changes.
 Use `file PATTERN` and `case FILTER` to narrow the directory's tests.
 
 Scoped documentation review and metadata/link, semantic, language and diary work

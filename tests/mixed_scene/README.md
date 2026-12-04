@@ -93,21 +93,22 @@ python tools/verify/verify.py test fps game
 
 For `test fps` and `test fps game`, place your own 256 KiB (262144-byte)
 Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the checkout.
-Git ignores the ROM and tracks its expected size and SHA-256 in the manifest.
+Git ignores the ROM and tracks its expected size and SHA-256 in the
+[Kickstart manifest](../kickstarts/manifest.json).
 When creating a task or test worktree, `tools/worktree.ps1` copies the ROM
 from the primary checkout if Git ignores the file in both checkouts. The
 verifier checks the ROM before building or measuring the selected cases and
 reports the required path and manifest if the file is missing, unreadable or
 has the wrong size or checksum. The engine-only selection uses the embedded
 program and requires no ROM.
-[Kickstart manifest](../kickstarts/manifest.json)
 
 The verifier builds release targets and runs the cases serially. It uses
 Playwright and runs `tools/web.py build` with the verifier's Python interpreter.
 The browser build needs Trunk and the nightly Rust toolchain. Playwright's
-Chromium is the default, with Google Chrome as a fallback.
-[Browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk)
-To select a local Chromium, Chrome or Edge, set `AMIGA_FPS_BROWSER_EXECUTABLE`.
+Chromium is the default, with Google Chrome as a fallback. Follow the
+[browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk)
+to prepare the toolchain. To select a local Chromium, Chrome or Edge, set
+`AMIGA_FPS_BROWSER_EXECUTABLE`.
 
 ```powershell
 $env:AMIGA_FPS_BROWSER_EXECUTABLE = '<path to a Chromium, Chrome or Edge executable>'
@@ -134,12 +135,13 @@ progress and emulated clock counts. Each Game case runs three fresh sessions
 using Manual Setup with the verified ROM and `mixed_scene.adf` in DF0.
 The desktop process reads a temporary copy. The browser receives the same
 verified bytes through a private page route at runtime.
-Each session confirms guest progress and uses the ordinary Faster command
-to reach 4×. Once the owner confirms 4×, the benchmark lets at least 32
-more fields complete. It divides the change in the owner's completed-field
-count by the actual elapsed time at the first sampling opportunity at or
-after ten seconds. Host waits count toward elapsed time. The screen continues
-to show the latest completed image at its normal presentation rate.
+The benchmark confirms guest progress in each session and uses the ordinary
+Faster command to reach 4×. Once the component running the session confirms
+4×, the benchmark lets at least 32 more fields complete. At the first
+sampling opportunity at or after ten seconds, it divides the number of fields
+the component completed during timing by the elapsed time. Host waits count
+toward elapsed time. The screen continues to show the latest completed image
+at its normal presentation rate.
 
 A valid Game sample of 190 FPS or higher fails that case before reference
 comparison, even if its median is lower. The warning identifies the case,

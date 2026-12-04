@@ -3,16 +3,17 @@
 The Windows milestone runs three cases with Kickstart 1.3. The first two
 use the native desktop player.
 
-- APP-01 Workbench exercises a protected copy attempt, a writable recursive
-  copy, and a fresh process that reads the copied text.
+- APP-01 Workbench attempts to copy files to a write-protected disk, then copies
+  files and subdirectories to a writable disk. A fresh player process reads the
+  copied text.
 - APP-02 X-Copy uses DOSCOPY with Verify to copy both sides of cylinders 00–79
   from protected DF1 to writable DF2. The source is a standard 880 KiB ADF
   with deterministic data in all 1,760 sectors and no AmigaDOS filesystem
   (NDOS). The guest must show 80 green zeroes per side.
-- EXT-06 Vigilante cold-boots the game from an Extended ADF and compares the
-  SHA-256 digests of disk DMA writes and physical RAM with the approved native
-  baseline. It compares the title image pixel by pixel.
-  [Vigilante native regression](vigilante-reference.md)
+- EXT-06 uses the [Vigilante native regression](vigilante-reference.md) to
+  cold-boot the game from an Extended ADF. The test compares SHA-256 digests of
+  disk DMA writes and physical RAM against the approved native baseline. It
+  also compares the title image pixel by pixel.
 
 ## Set up the run
 
@@ -23,11 +24,12 @@ Supply the matching private files from your collection in this checkout.
 - `tests/apps/x-copy-1.2-19881001.adf`
 - `tests/apps/vigilante.adf`
 
-Before each case boots, the helper checks the ROM and disk images against
-the sizes and SHA-256 hashes in their manifests. The private files are ignored
-by Git. Each case boots from checked copies of the ROM and boot disk and keeps
-its own output directory. Vigilante also needs the approved read-only baseline.
-[Kickstart manifest](../kickstarts/manifest.json) · [Disk image manifest](manifest.json) · [Vigilante prerequisites](vigilante-reference.md#run-the-regression)
+Before each case boots, the helper checks file sizes and SHA-256 hashes against
+the [Kickstart manifest](../kickstarts/manifest.json) and
+[disk image manifest](manifest.json). Git ignores the private files. Each case
+boots from checked copies of the ROM and boot disk and keeps its own output
+directory. The [Vigilante prerequisites](vigilante-reference.md#run-the-regression)
+also include the approved read-only baseline.
 
 From the repository root in PowerShell, install the pinned version of
 `amitools` into a local dependency directory if needed. Workbench uses it to
@@ -54,14 +56,14 @@ cargo test --release --locked -p gui --features desktop-app-tests --test test_de
 cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante
 ```
 
-The Windows milestone runs the three commands in the order above after the
-workspace public function scan and full SingleStepTests.
-[Milestone verification](../../tools/verify/README.md#completion-verification)
+[Windows milestone verification](../../tools/verify/README.md#completion-verification)
+runs the three commands in the order above after the workspace public function
+scan and full SingleStepTests.
 
 ## Inspect the evidence
 
-Vigilante prints the cold-boot time and the path to its digest report
-and title image. [Vigilante evidence](vigilante-reference.md#run-the-regression)
+Vigilante prints the cold-boot time and the location of its
+[digest report and title image](vigilante-reference.md#run-the-regression).
 
 Workbench and X-Copy print the case directory under `.agent/tmp/desktop-floppy-apps/`,
 the result and the elapsed time. The directory keeps the summary in `case.txt`

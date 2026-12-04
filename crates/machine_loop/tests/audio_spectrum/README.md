@@ -10,11 +10,12 @@ The [integration test](../test_audio_spectrum.rs) writes signed eight-bit period
 waveforms into Chip RAM, programs AUD0/1, and enables DMA. Agnus fetches the words
 and passes them to Paula, which plays them and reconstructs 44.1 kHz stereo PCM.
 The host test drains the audio ring buffer after each video field. It saves the
-samples as WAV files and analyzes the samples it decodes from those files. All
-input samples come from DMA fetches, with no AUDxDAT sample injection. The test
-calculates the expected output independently of the BLEP tables. The CPU stays
-stopped throughout. The test itself initializes the audio path, so guest
-application initialization falls outside its scope.
+samples as WAV files, then reads them back for analysis. All input samples
+come from DMA fetches, with no AUDxDAT sample injection. The test calculates
+the expected output independently of the BLEP tables. The CPU stays stopped
+throughout. The test sets up the audio path directly, so the results cover
+playback from this setup. Guest application initialization falls outside the
+test.
 
 Each run overwrites these disposable outputs.
 
@@ -99,12 +100,12 @@ writes. The two tests check volume and period independently.
 - Period attachment: 256 -> 512 -> 256 CCK, with frequency ratio 2 within 0.2%
   and return to the initial frequency within 0.2%.
 
-Each interval of constant control values contains 16 words at a 4096-CCK source
-period. The three plateaus cover both directions of change and the control block's
-DMA restart. The test uses the known stimulus clock to place each 1024-sample
-analysis window one sixth of a plateau after its expected start, independent of
-the observed channel state. This gives DMA time to start, the destination time
-to latch the new value, and the filter time to settle.
+Each interval of constant volume or period contains 16 control words at a
+4096-CCK source period. The three intervals cover both directions of change and
+the control block's DMA restart. Each 1024-sample analysis window starts one
+sixth of the way into the expected interval, using the test input's timing
+independently of the observed channel state. This gives DMA time to start, the
+destination channel time to latch the new value and the filter time to settle.
 
 The tests measure volume by RMS and frequency by interpolating positive-going
 zero crossings. The existing Hann Fourier projection checks that the expected

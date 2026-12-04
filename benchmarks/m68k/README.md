@@ -33,14 +33,15 @@ For selectors, shortened runs, analysis, and snapshot refresh commands, see the
 By default, the runner measures each case in three series with at least 400 ms
 of timed execution per series. It resets the CPU and memory outside the timer.
 All executed instructions, including helpers, contribute to the measured time.
-Use nanoseconds per target to compare whole-program cost per target instruction.
-Measuring an individual instruction's latency requires separate evidence.
+The nanoseconds per target metric divides the whole program's time by the number
+of target instructions it ran. Measuring one instruction's latency requires
+separate evidence.
 
 The runner checks execution bounds and the consistency of instruction and
-CPU-clock counts. Establishing CPU correctness also calls for checks of final
-registers, flags, and memory, which the runner leaves unverified. The selected
-CPU workloads run without the chipset and Chip RAM contention, so full Amiga
-throughput requires separate measurements.
+CPU-clock counts. A CPU correctness check also needs the final registers, flags
+and memory, which the benchmark leaves unverified. The benchmarks run CPU
+workloads without the chipset or competition for Chip RAM, so measuring full
+Amiga throughput requires a separate run.
 
 Reports go to `benchmarks/results/<run-id>/`. The runner puts disposable
 assembled files under `.agent/tmp/benchmarks/cpu_performance_tests/`. A successful
@@ -48,7 +49,7 @@ complete run with default settings updates the current snapshot under
 `benchmarks/`. After a filtered run, updating that snapshot requires an explicit
 refresh. Changes to the approved baseline require user approval. The baseline
 consists of [`m68k_benchmark_baseline.json`](../m68k_benchmark_baseline.json) and
-[`.csv`](../m68k_benchmark_baseline.csv).
+[`m68k_benchmark_baseline.csv`](../m68k_benchmark_baseline.csv).
 
 See the [benchmark specification](../../Obsidian/Amiga/Design/Performance/CPU%20Instruction%20Benchmarking.md)
 for measurement policy, comparisons, and baseline approval. For case format and

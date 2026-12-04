@@ -15,12 +15,12 @@ added by the transcription, such as `<br>`, remain markup when they are absent
 from the PDF text.
 An `unconverted` result retains the original table content.
 
-The stage writes a full page JSON to `05_transform_page_tables/` only when the
-page data changes. Pages without tables and unchanged pages remain in Stage 04
-or Stage 03. The stage preserves other source objects and their IDs, geometry
-and order. After execution, it removes the temporary request crops. The console
-reports each table's start, format and elapsed time, then whether the coordinator
-saved or skipped the page.
+The stage writes a complete page JSON file to `05_transform_page_tables/` only
+when the page data changes. Pages without tables and other unchanged pages stay
+in Stage 04 or Stage 03. The stage preserves other objects and their IDs,
+geometry and order. When the run ends, it removes temporary request crops.
+The console reports when each table starts, its format and elapsed time, and
+whether the coordinator saved or skipped the page.
 
 The configured `llm.concurrency` limits how many table requests can run at
 once, even when the tables share a page. Each worker uses a separate Codex

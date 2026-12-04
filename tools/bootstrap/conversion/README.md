@@ -1,18 +1,17 @@
 # Shared Conversion Client
 
-The PDF, HTML and explicit Book Review Codex commands use `CodexClient` to
-authenticate, run requests, cache completed responses and record metrics. To
-configure or run a program, use its README. To find the rules for what the
+The PDF and HTML converters and the Book Review commands that explicitly call
+Codex use the same client. It signs in, sends requests, saves completed responses
+for reuse and records metrics. The client is `CodexClient`. Use each program's
+README to configure or run it. To find the rules for what the
 model should produce, use its prompt.
 
 ## Execution
 
-The transport sends model requests through the pinned Codex SDK/app-server
-runtime using ChatGPT authentication. It has no fallback to API-key billing.
-[Transport](transport.py)
-
-Each request starts
-a fresh read-only thread with the explicitly selected model and reasoning effort.
+The client uses your ChatGPT sign-in to send requests through the project's
+pinned Codex SDK and app server. The [transport code](transport.py) requires
+ChatGPT authentication and starts each request in a fresh read-only thread
+with the selected model and reasoning effort.
 Base/developer instructions are empty, repository instructions are disabled, and
 shell, web, MCP, app and agent tools are disabled.
 
@@ -37,9 +36,9 @@ Other failures, including usage and session-budget limits, still stop conversion
 The converter stops runtime retries for capacity notifications immediately and
 controls the timing of each retry itself. In parallel PDF stages, each worker
 has its own transport and calculates its retry waits independently.
-In parallel PDF stages, coordinator interruption or a worker failure signals
-all clients to cancel active transports and interrupt request delays and retry
-waits before the coordinator drains its workers.
+If you interrupt a parallel PDF stage or one worker fails, the coordinator
+signals every client to close the connections used by active requests and stop
+waiting to send or retry them. It then waits for the workers to finish.
 `llm.post_request_delay_seconds` optionally delays a new request to the same
 client until the specified time has elapsed since the previous model response.
 The delay excludes response generation time. A cache hit neither waits nor
@@ -62,11 +61,10 @@ requires a separate assessment.
 
 ## Cache and metrics
 
-The default location is `tools/bootstrap/.cache/codex`. The cache identifies
-a request by its stable operation ID, model and effort, pinned runtime,
-contract version, execution settings, prompt, ordered image-byte hashes and
-image detail. Stage names and numbers label execution only.
-[Response cache](cache.py)
+The [response cache](cache.py) uses `tools/bootstrap/.cache/codex` by default.
+It identifies each request by its stable operation ID, model and effort, pinned
+runtime, contract version, execution settings, prompt, ordered image-byte
+hashes and image detail. Stage names and numbers label execution only.
 
 The cache stores only completed responses. It excludes invalid JSON, invalid
 HTML-converter Markdown and JSON rejected by an explicitly supplied application

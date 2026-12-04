@@ -38,8 +38,8 @@ data.
 | 1583 | `$2E5E4304` / `$2713` | `$CDFB7FF8` / `$270A` |
 | 1761 | `$6461D390` / `$271B` | `$417C7EF4` / `$271B` |
 
-The upstream issue proposes the same corrections. See the
-[upstream report](https://github.com/SingleStepTests/680x0/issues/4).
+The [upstream issue](https://github.com/SingleStepTests/680x0/issues/4) proposes
+the same corrections.
 The independent [MAME-generated ASL.b dataset](https://github.com/SingleStepTests/m68000/blob/64b253116a3de04aaac4346c43680960dc9b67e5/v1/ASL.b.json.bin)
 contains similar `ASL.b #2,D7` cases. Record 625 maps `$A370CDBE` to `$A370CDF8`,
 with CCR `$0A`. Record 695 maps `$104DA87D` to `$104DA8F4`, with CCR `$1B`. Both
@@ -55,8 +55,9 @@ transactions, and clock totals.
 Investigate the conflict in the reference, record supporting evidence, and obtain
 user approval under [spec-compliance.md](../../../../../.agents/references/spec-compliance.md).
 Then add the entry to `corrections.json` with the exact record identity, its
-digest, the corrected fields, the reason, and the evidence. The digest identifies
-the original record. The reason and supporting evidence justify the correction.
+digest, the corrected fields, the reason, and the evidence. Use the digest to identify
+the original record and the reason and evidence to explain why it needs
+correction.
 Run the affected full-input instruction suite and the loader contract tests.
 Preserve the reference files and report overrides separately from unmodified
 inputs.

@@ -1,12 +1,12 @@
 # Capture a selected task execution
 
 The primary checkout keeps private evidence in `.agent/task-archives/<task>/<execution>/`.
-Each execution groups the turns explicitly selected for capture and their
-verified descendant threads. The task, work item, run and round identify the
-workflow assignment within the execution. Codex's thread ID links the rollout
-to the OTLP `conversation.id`. The CLI pilot also observed `turn.id` on
-selected spans. Keep these fields separate in the evidence.
-
+Each execution records the selected conversation turns and any threads the tools
+trace back to those turns, directly or through other threads. The task, work item, run and round
+identify the assigned work within the execution. Match the Codex conversation
+log to its telemetry using the thread ID and the OTLP field `conversation.id`.
+The CLI pilot also observed `turn.id` on selected spans. Record these fields
+separately.
 
 ## Case reports
 
@@ -22,17 +22,17 @@ discards case reporting and runs the command as usual. Task context comes
 solely from the supplied IDs.
 
 Open the Markdown report at the printed path for links to the native journal,
-logs and child reports. The journal records case events as they happen. The
-invocation's final outcome is unavailable if its finish event is missing. If
-the journal records a case start without a result, the duration and outcome of that case are
-unavailable. Each verification invocation runs its selected groups afresh. Its
-report aggregates the child reports from that invocation; earlier passing
-results do not replace current execution.
+logs and child reports. The journal records case events as they happen. If the
+journal has no finish event, the invocation's outcome is unavailable. If a
+case start has no result, the case's duration and outcome are unavailable.
+Each verification invocation reruns its selected groups and collects the child
+reports from that run.
 
 ## Starting inputs
 
-Use `TA-WF-Step-capture-environment` to record the actual environment before implementation.
-From the task checkout, save the JSON inventory in the primary checkout at
+Before implementation, use `TA-WF-Step-capture-environment` to record the
+environment where the work will run. From the task checkout, save the JSON
+inventory in the primary checkout at
 `.agent/task-archives/<task>/<execution>/logs/environment.json`, using the task's
 existing IDs. Create the parent directory first. If that filename exists, use a
 fresh name in the same directory and preserve the earlier inventory. Without
@@ -58,10 +58,10 @@ python tools/telemetry/environment.py compare <saved-inventory.json> <fresh-inve
 
 Keep approved task-specific plans, test designs, acceptance criteria, decisions
 and attachments under `.agent/tasks/` or another selected ignored location.
-Use a version map under `.agent/tmp/task-inputs/<task>/` for approved inputs,
-selected handoffs and versions explicitly retained for history. Include each
-attachment the decision or recipient actually depends on. Working draft edits
-need no intermediate versions.
+Keep a version map under `.agent/tmp/task-inputs/<task>/` for approved inputs,
+files selected for handoff to another agent, and versions explicitly retained
+for history. Include each attachment the decision or recipient depends on.
+Draft edits need no intermediate copies.
 
 At approval, record how to recover the exact bytes of each selected input. Use
 the path at an immutable Git commit if it contains those bytes. For ignored or
@@ -72,12 +72,14 @@ accepted versions and existing archive records. If the recipient needs a worktre
 copy, reference the existing provisioning copy when it contains the selected bytes.
 
 For each selected version, record the task, original relative path, version,
-approval or handoff identity, SHA-256 and where to find the copy or Git object.
+which approval or transfer it belongs to, SHA-256 and where to find the copy
+or Git object.
 When a decision depends on an earlier version, compare the selected inputs
 once when making that decision. Report any required version you cannot recover
 as a gap. A recorded hash alone cannot replace the saved bytes.
-When asked what changed since approval, compare the approved input with the
+To answer what changed since approval, compare the approved input with the
 current working file.
+
 ### Explicit starting input commits
 
 An explicitly selected starting input commit may retain named ignored paths
@@ -122,13 +124,13 @@ stores private Compose settings, deployed service files, the host's Git
 validation, Receiver state in `receiver/` and Collector writes in `collector/spool/`.
 
 The command scripts `register.py`, `upgrade.py`, `records.py` and
-`environment.py` run on the host. The new saved revision includes the Compose
-manifest, the Collector configuration, the Receiver package and the modules
-the host and Receiver share. It preserves those relative paths from the source
-tree. Compose starts the Receiver as a Python module from the saved directory.
-Host command code stays in the checkout, so edits limited to that code leave
-the published revision ID intact. [Receiver](receiver/) · [Shared modules](common/)
-· [Collector configuration](collector/collector.yaml)
+`environment.py` run on the host. The saved service revision keeps the source
+tree's relative paths for the Compose manifest, the
+[Collector configuration](collector/collector.yaml), the [Receiver package](receiver/)
+and the [shared modules](common/) used by the host and Receiver. Compose starts
+the Receiver as a Python module from the saved directory. Host command code
+stays in the checkout, so edits limited to that code leave the published
+revision ID intact.
 
 The host reads the directory selected by the private settings file and checks
 its file list and revision ID before using it. It also recognizes the two
@@ -253,9 +255,10 @@ Include `--update-collector` alongside `--rollback` if the interrupted upgrade
 used that option. It identifies the revision being replaced so the command can
 verify that any partially replaced containers belong to this cutover.
 
-Record the rollback outcome. [Confirm a fresh event](#confirm-telemetry-for-maintenance-or-diagnostics)
-from the restored revision and close the proof interval. For a restored
-pre-REST revision, use its matching saved controller during the agreed window.
+Record the rollback outcome, then [confirm a fresh event](#confirm-telemetry-for-maintenance-or-diagnostics)
+from the restored revision and close the proof interval. If you restored a
+revision that predates the REST API, use its matching saved controller during
+the agreed window.
 
 A terminated controller can leave an empty `receiver/control-mutation`
 directory in the private service root. Capture control and upgrades report
@@ -290,12 +293,12 @@ recreates the services with their new mounts. It retains the Compose project,
 port, credentials and existing task archives. The archive directories for
 individual tasks and executions keep their existing paths.
 
-The upgrade writes each runtime copy to an ignored temporary file on the same
-filesystem, outside the destination runtime directory. It closes the file, then
-publishes it under its final name with an atomic rename that refuses to overwrite
-an existing entry. If a write is interrupted, the original stays intact and any
-incomplete temporary file stays outside the queue. If the platform or filesystem
-lacks the required publication operation, the upgrade fails and leaves existing
+For each runtime copy, the upgrade writes an ignored temporary file on the
+same filesystem outside the destination runtime directory. After closing the
+file, it uses an atomic rename to give it its final name and refuses to replace
+an existing entry. If a write is interrupted, the original stays intact and
+any incomplete copy stays outside the queue. If the platform or filesystem
+cannot perform the atomic rename, the upgrade fails and leaves existing
 entries intact.
 
 After the new services are ready, the old `_receiver/` directory moves to
@@ -424,8 +427,8 @@ python tools/telemetry/register.py status --project <primary>
 ```
 
 A stop closes only the selected registration. Both services continue to handle
-other open registrations and eligible delayed events. The [task closure
-procedure](../../.agents/skills/TA-WF-Main-close-task/SKILL.md#end-capture-for-the-selected-tasks)
+other open registrations and eligible delayed events. The [procedure for closing
+a task](../../.agents/skills/TA-WF-Main-close-task/SKILL.md#end-capture-for-the-selected-tasks)
 uses this operation for each selected execution that still has an open interval.
 For maintenance, follow the [upgrade procedure](#update-a-host-side-capture-installation)
 for the installed runtime paths.
@@ -500,14 +503,13 @@ to the execution directory can continue at the same path.
 }
 ```
 
-The command prints the actual archive path for each copied or retained file. If
-the requested name is occupied, use the alternate path it prints. The copy
-operation performs no payload comparison. Keep the source if a write fails or
-an external producer has yet to finish. Resolve the specific condition and retry
-with the same selected IDs. Reuse the reported paths for earlier completed copies,
-which remain available. The command generates no archive revision, manifest or
-closure report. Archive analysis and assessment are separate operations that
-require their own selection.
+The command prints the archive path for each copied or retained file. If the
+requested name is occupied, use the alternate path it prints. The command
+copies files without comparing their contents. If a write fails or the
+producer is still writing, keep the source. Fix the problem or wait for the
+producer to finish, then retry with the same IDs and reuse the reported paths
+for completed copies. The command creates no archive revision, manifest or
+report when closing the task. Select archive analysis and assessment separately.
 
 ## Inspect an existing archive revision
 

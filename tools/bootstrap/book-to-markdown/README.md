@@ -3,9 +3,8 @@
 Book-to-Markdown imports the results of completed PDF preparation into a
 local book editor and exports Markdown chapters. In the editor, you can view
 the source PDF alongside Working, the version you edit, and Accepted, the
-version you compare it with. PDF acquisition and preparation are separate
-steps from import and review.
-[PDF-to-Markdown](../pdf-to-markdown/README.md)
+version you compare it with. Obtain the PDF and prepare it with
+[PDF-to-Markdown](../pdf-to-markdown/README.md) before import and review.
 
 Run the commands below in PowerShell from the repository root.
 
@@ -13,8 +12,8 @@ Run the commands below in PowerShell from the repository root.
 
 ### Background server on Windows
 
-Use the server controller to review an imported book while keeping the console
-free.
+Start the background server to review an imported book without tying up your
+console.
 
 ```powershell
 ./tools/bootstrap/book-to-markdown/review-server.ps1 start
@@ -42,11 +41,10 @@ use explicitly selected paths. Use an existing, dedicated directory for an
 explicit diagnostics path, separate from workflow evidence, session archives
 and controller files. Keep the configuration outside the writable library and
 diagnostics roots. Existing source PDFs, identity files, preparation directories and
-copied PDF pages are read-only mounts. The library catalog is read-only. Existing imported variant directories are
-writable so the editor can replace
-Working, Accepted and the root `book.json` atomically. Assets stay in those
-host-backed directories. Restart with a fresh mount override after importing
-another variant or changing its source layout.
+copied PDF pages are read-only mounts. The library catalog is read-only. The
+editor can write to existing imported variant directories so it can replace
+Working, Accepted and the root `book.json` atomically. Assets stay in those directories on the host. Restart with a fresh
+mount override after importing another variant or changing its source layout.
 
 The image combines the pinned Python and JavaScript dependencies with bundled
 Chromium. Host `book_review.py` continues to default to Edge.
@@ -55,11 +53,11 @@ Before switching an existing default-port installation to `amiga`, stop it
 with its original controller and settings. Use the same checkout and mount
 settings for subsequent lifecycle commands. Stop any old native server before
 using Compose. Foreground servers, Compose servers and explicit book-writing
-jobs share the variant's
-`.book-review-writer` directory. Ownership starts before a selected book is
-opened and ends after its writers finish. An interrupted process can leave
-an empty claim directory. Confirm that every writer for the exact variant has
-exited before removing that claim.
+jobs all use the variant's `.book-review-writer` directory to claim it for
+writing. The process claims the variant before opening it and releases the
+claim after its writers finish. An interrupted process can leave an empty claim
+directory. Confirm that every writer for that variant has exited before removing
+the directory.
 
 The list finds imported books at `tools/bootstrap/books/<book-id>/<variant>/working/book.json`.
 It takes names from the book directories and includes variant names when a book
@@ -71,9 +69,10 @@ Each book has its own URL, Working/Accepted data, render queue, task state, last
 PDF page and PDF pane width. Switching books reloads the editor, clearing open
 dialogs and temporary selections. Reopening the catalog restores the last
 selected book when it is still available. Separate browser tabs can edit
-different books without changing each other's selection. The server settings control the render viewport and browser channel. The
-shared `config.yaml` still holds the Codex model settings. TOC settings are stored in each book's recipe. Use only one
-server or standalone renderer for a book at a time.
+different books without changing each other's selection. The server settings
+control the render viewport and browser channel. The shared `config.yaml` holds
+the Codex model settings, and each book's recipe holds its table of contents
+settings. Use only one server or standalone renderer for a book at a time.
 
 Working updates refresh changed chapters while retaining unchanged elements and
 their expanded details. Images and document styles are reused by content hash
@@ -111,10 +110,10 @@ Check Codex with a small edit on a disposable imported book.
 For service development, use a separate port and a disposable, independent
 library. For example, select that library with `BOOK_REVIEW_LIBRARY` and run
 `./tools/bootstrap/book-to-markdown/review-server.ps1 start -Port 18765`
-from the task checkout. Stop that instance from its task checkout when finished.
-To try the default-port service
-against the usual library, stop the existing instance before starting the
-worktree instance. Book ownership allows only one writer for each variant.
+from the task checkout. Stop that instance from the task checkout when you finish.
+To try the service from the worktree on the default port with the usual library,
+stop the existing instance before you start the worktree instance. Each
+variant allows one writer at a time.
 
 After merging changes to the installed service, check its current checkout.
 Run `docker compose ls` or inspect the container's
@@ -193,7 +192,7 @@ width is separate.
 ### Reconstructing a cloned book
 
 After restoring the variant's matching `source.pdf`, use the accepted recipe at
-the variant root to rebuild local editor inputs:
+the variant root to rebuild the local editor files.
 
 ```powershell
 $Book = "tools/bootstrap/books/test-book-example-4567/78e52f075e17"
@@ -207,13 +206,13 @@ PDF, positioned text and page PNGs. It copies the page PNGs into the editor,
 extracts image crops from `book.json` PDF regions, copies the accepted recipe to
 `working/book.json`, and exports Markdown. It does not run model conversion,
 proofreading or the draft-generating `import` command. The first render creates
-Accepted from the restored Working recipe; the root `book.json` stays intact.
+Accepted from the restored Working recipe and leaves the root `book.json` intact.
 
 The command checks `source.json` when present and compares a tracked
 `source-ocr.json` with the OCR profile and processed page selection. OCR PDF
-bytes may differ across preparation runs; `import-book` reports that difference
-and validates that the saved text ranges still resolve. A matching source PDF
-and stable positioned text are required for reliable source references.
+bytes may differ across preparation runs. If they do, `import-book` reports the
+difference and checks that the saved text ranges still resolve. Reliable source
+references require a matching source PDF and stable positioned text.
 It refuses to replace an existing Working or Accepted review. If a recipe
 uses an edited image that requires more than a single PDF crop, it needs the
 edited asset or an explicit image transformation recipe. `import-book` reports
@@ -240,11 +239,10 @@ on checking the source.
 Use **Book Actions → List unmatched book text** to find text without a PDF
 source reference, including accepted literals, chapter titles and hidden
 elements. Each listed fragment includes its PDF page, element and context.
-The list omits HTML tags and math command names but includes words and
-numbers inside formulas. This action is read-only and applies no matches.
-The statistics count all fragments and report how many contain at least three
-letters. The list displays only those fragments. It counts only letters
-toward the threshold, excluding digits and punctuation.
+The list includes words and numbers inside formulas and omits HTML tags and math
+command names. This is a read-only action. The statistics count all fragments
+and report how many contain at least three letters. Only those fragments appear
+in the list. Digits and punctuation do not count toward the threshold.
 Use **Go to Book** beside a fragment to navigate to its element and highlight
 the text. Navigation also reveals a hidden element when necessary.
 
@@ -257,14 +255,14 @@ Filenames must be unique `.md` names within the bundle. Saving a rename updates
 the Working Markdown exports and contents links and removes the old generated
 filenames. Accept Changes publishes the renamed recipe and files.
 
-Refresh a complete Working Markdown export after the current revision renders:
+After the current revision renders, refresh the complete Working Markdown export.
 
 ```powershell
 python tools/bootstrap/book-to-markdown/book_review.py export --book $Book
 ```
 
 After accepting the final revision, copy its Markdown chapters and referenced
-images into `Obsidian/Amiga/Reference/<book-directory>/`:
+images into `Obsidian/Amiga/Reference/<book-directory>/`.
 
 ```powershell
 python tools/bootstrap/book-to-markdown/book_review.py publish --book $Book
@@ -277,10 +275,10 @@ anchors and Obsidian block IDs out of the published copy.
 Repeated heading text receives a numeric suffix in the published chapter and
 contents entry so every link names one heading. Publication also writes each
 visible image's `description` from the accepted root `book.json` to
-`assets/<image-name>.txt`. The command skips the sidecar when an image has no description. It omits
-hidden images. The command requires the root and Accepted recipes
-to match and refuses to replace an existing Reference directory. It leaves
-Working and Accepted intact.
+`assets/<image-name>.txt` when the image has a description. The command omits
+hidden images. It requires the root and Accepted recipes to match and refuses
+to replace an existing Reference directory. It leaves Working and Accepted
+intact.
 The published contents use relative Markdown links you can follow in
 Obsidian and a standard Markdown preview. The review exports still use Obsidian
 block links so identical headings retain distinct destinations during editing.
@@ -309,8 +307,8 @@ add descriptions, publish Markdown and index it for RAG.
 ## Documentation bootstrap from an accepted `book.json`
 
 Repeat this sequence for each reviewed book. The variant needs its accepted
-`book.json`, matching `source.pdf`, and `source.json`; check the full source
-SHA-256 as described in [source catalog](#source-catalog-and-variant-layout).
+`book.json`, matching `source.pdf`, and `source.json`. Check the full source
+SHA-256 as described in the [source catalog](#source-catalog-and-variant-layout).
 The RAG CLI and shared index state file are configured in the
 [developer setup](../../../.agents/references/developer-setup.md#5-domain-hardware-knowledge-local-vector-rag-amiga-rag).
 
@@ -324,13 +322,13 @@ The RAG CLI and shared index state file are configured in the
    chapter links, and PDF references. If image or table descriptions are still
    missing, use the Book Review Codex actions on Working, inspect the results
    against the PDF, and choose **Accept Changes**. This updates Accepted and
-   the variant-root `book.json`; descriptions already in the recipe need no
-   new model request. Review ASCII art in its source context.
+   the variant-root `book.json`. Reuse descriptions already in the recipe.
+   Review ASCII art in its source context.
 3. Run `book_review.py publish --book <variant-directory>` after acceptance.
    It writes Markdown, images, and accepted image-description sidecars to
-   `Obsidian/Amiga/Reference/<book-directory>/`. It refuses an occupied target;
-   inspect the existing publication before any replacement. Review the
-   published files and add the required [reference metadata](reference-book-metadata.md).
+   `Obsidian/Amiga/Reference/<book-directory>/`. If that directory is occupied,
+   the command stops. Inspect the existing publication before any replacement.
+   Review the published files and add the required [reference metadata](reference-book-metadata.md).
 4. After validating the published Markdown, follow the
    [RAG indexing procedure](../../../.agents/skills/TA-RAG-index-amiga/SKILL.md)
    for all three Amiga documentation scopes. The CLI skips unchanged files.
@@ -361,7 +359,7 @@ source PDFs and generated outputs stay local.
 
 When acquiring a source PDF, compare its **full** SHA-256 with the variant's
 `source.json`, copy the matching file to `source.pdf`, and verify the copied
-file's hash. For example:
+file's hash. Use this command to check a downloaded file.
 
 ```powershell
 Get-FileHash -LiteralPath './downloaded.pdf' -Algorithm SHA256
@@ -411,9 +409,10 @@ syntax.
 ## Codex Working task
 
 Use **Book Actions → Codex...** for tasks across Working, or the context menu
-to describe one selected image or table. The suggested tasks and description
-rules live in [`prompts/`](prompts/); the authored `description` field and its
-rendering are defined in [elements.md](elements.md#notes-legends-and-groups).
+to describe one selected image or table. Find the suggested tasks and
+description rules in [`prompts/`](prompts/). The
+[element reference](elements.md#notes-legends-and-groups) defines the authored
+`description` field and explains how the editor renders it.
 
 Codex edits Working at the current revision. Accepted and PDF sources are
 read-only. One-element transformations preserve source content by default and
@@ -426,8 +425,8 @@ already been saved. The model and effort are selected in
 Task and element-transform diagnostics use `book-codex-agent/<request-id>/`
 and `book-codex/<request-id>/` within the selected diagnostics directory.
 Foreground host runs use the current checkout's `.agent/tmp`.
-Shared authentication and cache behavior are in the
-[conversion client README](../conversion/README.md).
+The [shared conversion client guide](../conversion/README.md) explains
+authentication and response caching.
 
 ## Tests
 

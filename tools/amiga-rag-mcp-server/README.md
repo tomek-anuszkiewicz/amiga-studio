@@ -27,8 +27,8 @@ the indexing date.
 pip install -r requirements.txt
 ```
 
-Verify that `rag_qdrant` is on `PATH`. Use the checked-in Amiga project
-configuration to register the server. [`.codex/config.toml`](../../.codex/config.toml)
+Verify that `rag_qdrant` is on `PATH`. The Amiga project's
+[`.codex/config.toml`](../../.codex/config.toml) registers the server.
 
 ```toml
 [mcp_servers.amiga-rag]
@@ -43,10 +43,10 @@ Use the repository root as the Codex session's working directory. Omit `cwd`
 to let the server inherit that directory and resolve the script path and
 `PYTHONPATH` from it. In the tested Codex CLI 0.160.0, an explicit relative MCP
 `cwd` resolved from the host process directory. As a result, `cwd = ".."` could
-select a directory other than the repository root. Codex loads project
-configuration only for trusted projects.
-[Codex configuration](https://learn.chatgpt.com/docs/config-file/config-advanced)
-and [MCP setup](https://learn.chatgpt.com/docs/extend/mcp).
+select a directory other than the repository root. As described in the
+[Codex configuration guide](https://learn.chatgpt.com/docs/config-file/config-advanced),
+Codex loads project configuration only for trusted projects. For server options,
+see [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp).
 
 Check which registration Codex uses with `codex mcp get amiga-rag --json`. After
 you change the registration, restart the local Codex client. Use `/mcp` to inspect
@@ -93,8 +93,9 @@ following Amiga documentation directories.
 The CLI uses the `amiga` source tag, an explicit `--repo-root` and the absolute
 path to the directory it scans. It needs `RAG_INDEX_JSON` only for indexing.
 On each run, it hashes every Markdown file and processes only documents added
-or modified at repository-relative paths. Follow the indexing procedure.
-[Indexing procedure](../../.agents/skills/TA-RAG-index-amiga/SKILL.md)
+or modified at repository-relative paths. Follow the
+[indexing procedure](../../.agents/skills/TA-RAG-index-amiga/SKILL.md) to run the
+updates and verify retrieval.
 
 When the MCP `rag_search` tool receives multiple source tags, it passes the
 deduplicated tags as the CLI's supported comma-separated `--source` value.

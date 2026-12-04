@@ -1,10 +1,11 @@
 # Book Element Types and Roles
 
 An element's `type` describes how it is represented. Its independent `role`
-describes what it does in the source. For each page, PDF Stage 03 uses the
-page image and extracted text to choose both values in one request. Authors
-use those roles later when they decide which elements to group. The author
-records group membership separately. [Stage 03](../pdf-to-markdown/stages/03_page_conversion/prompt.md)
+describes what it does in the source. For each page,
+[PDF Stage 03](../pdf-to-markdown/stages/03_page_conversion/prompt.md) uses the
+page image and extracted text to choose both values in one request. Authors use
+the roles to decide which elements belong together, then record group membership
+separately.
 
 | Type | Meaning |
 | --- | --- |
@@ -83,11 +84,11 @@ remains `prose`, and a table's or graphic's formal name remains `caption`.
 These roles apply to separate source blocks. Leave text that is integrated
 into the artwork inside the `graphic`.
 
-The image and table description tasks use prepared groups as source context.
-They add generated descriptions alongside the source notes and legends.
-Grouping and description are book-processing steps. PDF Stage 05 replaces
-only table markup. [Image description prompt](prompts/describe-images.md)
-[Table description prompt](prompts/describe-tables.md)
+The [image description prompt](prompts/describe-images.md) and
+[table description prompt](prompts/describe-tables.md) use prepared groups as
+source context. The tasks add generated descriptions alongside the source
+notes and legends. Grouping and description happen during book processing.
+PDF Stage 05 replaces only table markup.
 
 A `table` or `graphic` can also carry an authored `description` string. The
 context action generates the selected element's description from the element
@@ -97,12 +98,11 @@ It uses that selection for the task only, without recording group membership.
 The editor stores the description as plain text. In rendered Working and
 exported Markdown, it appears below the element in a separate collapsed
 `<details>` block containing a fenced `text` block.
-Descriptions store text the model adds to explain a table or graphic.
-The PDF source recipe records how to reconstruct content from the source.
-Source-text alignment and
-**Clean direct book text** inspect chapter titles and `md_text`. The cleanup
-action also inspects the generated contents title when explicitly edited.
-It skips the `description` field of every table or graphic.
+The `description` contains the model's explanation of a table or graphic. The
+PDF source recipe records how to reconstruct the source content. Source-text
+alignment and **Clean direct book text** inspect chapter titles and `md_text`.
+The cleanup action also inspects the generated contents title when you explicitly
+edit it. It skips the `description` field of every table or graphic.
 
 ## Heading hierarchy
 
@@ -129,8 +129,9 @@ Each version has its own `book.json` with ordered `chapters` and
 `toc: {depth: 2}`. The generated table of contents is required and can have a
 depth of 1, 2 or 3. Its optional `title` and `markdown_file` properties control
 the generated heading and export filename. The defaults are `Table of Contents`
-and `table-of-contents.md`. The table of contents has its own entry in Rename
-Chapters.
+and `table-of-contents.md`. The table of contents has its own entry in **Rename
+Chapters**.
+
 A chapter has `id`, `title`, `markdown_file` and ordered `elements`. When the
 editor creates a chapter, it derives the title and a safe filename from the
 first heading. Rename Chapters lets you edit the title and filename independently

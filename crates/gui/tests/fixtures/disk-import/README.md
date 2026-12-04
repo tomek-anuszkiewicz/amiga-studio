@@ -1,7 +1,8 @@
 # Disk import fixtures
 
-The 7z member bytes consist of exactly 880 KiB of the given byte for each
-valid ADF. The native tests also generate ZIP archives in memory.
+Each valid ADF in a 7z archive contains exactly 880 KiB filled with a single
+repeated byte. The table shows each fill byte in hexadecimal. The native tests
+also generate ZIP archives in memory.
 
 | Archive | Members |
 | --- | --- |
