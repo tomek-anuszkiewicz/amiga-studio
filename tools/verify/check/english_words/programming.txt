@@ -39,7 +39,6 @@ cim
 classmethod
 cmdlet
 codebase
-codebases
 codec
 colgroup
 const

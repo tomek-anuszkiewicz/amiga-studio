@@ -1,5 +1,4 @@
 # Reviewed English technical forms, APIs and project abbreviations.
-attaches
 backends
 buildx
 dll
@@ -322,7 +321,6 @@ gui
 gzip
 hardcode
 hardcoded
-hardcoding
 hd
 hdivisor
 headerless
@@ -481,14 +479,12 @@ pagedown
 pageup
 parameterization
 parameterized
-parameterizing
 paren
 passthrough
 passthru
 patcher
 pathsep
 pc
-pcb
 pchi
 pclo
 pct
@@ -566,7 +562,6 @@ refactors
 refetched
 refptr
 regs
-reindexing
 rel
 rem
 renderers
@@ -720,7 +715,6 @@ undisplayed
 unencoded
 unescaped
 unexecuted
-unfilter
 unhide
 unignored
 unindexed
@@ -813,7 +807,6 @@ wav
 unimported
 ofs
 functools
-memoization
 memoized
 pythonhashseed
 setattr
@@ -830,7 +823,6 @@ backtrace
 cutover
 dockerfile
 dockerignore
-fsmonitor
 imagetools
 pyc
 rootfs
