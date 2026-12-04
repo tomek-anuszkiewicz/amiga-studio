@@ -208,8 +208,10 @@ refreshes the project graph on final local master. If publication was requested,
 the agent confirms that the verified commit reached the selected remote branch
 before cleanup.
 A later refresh failure leaves completed cleanup and publication standing.
-The report identifies the structural refresh source and the freshness of
-document semantics.
+The report identifies the checkout, commit and working files the project
+graph used, along with any limits on its freshness or parser coverage. The
+project graph covers supported project source and package manifests that
+Graphify parses for dependencies. Use Obsidian or the Amiga RAG for documents.
 [Verify Master](../../../../.agents/skills/TA-WF-Main-verify-master/SKILL.md) ·
 [Task closure](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md)
 [Milestone closure](../../../../.agents/skills/TA-WF-Main-close-milestone/SKILL.md) runs the

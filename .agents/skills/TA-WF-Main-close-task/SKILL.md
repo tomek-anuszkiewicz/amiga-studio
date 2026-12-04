@@ -100,8 +100,7 @@ Record the capture outcome in the task plan before archiving the plan.
    primary checkout on final local master with `python tools/graphify/refresh.py --graph project`.
    Record the actual checkout, master SHA including housekeeping, and
    applicable working inputs. This source can be newer than P. Await the
-   command result and describe structural freshness and the limits of
-   retained document semantics.
+   command result and report any limits on the freshness of the project code graph.
 
 ## Resume and report
 

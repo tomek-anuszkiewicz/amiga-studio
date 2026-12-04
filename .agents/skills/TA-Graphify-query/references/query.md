@@ -1,7 +1,8 @@
 # Read-only graph provenance
 
 Choose the project or reference graph with `--graph`. The project graph is `graphify-out/graph.json`
-under the repository. The reference graph is `ref_src/graphify-out/graph.json`
+under the repository and covers project source and package manifests. Search
+documentation in Obsidian or the Amiga RAG. The reference graph is `ref_src/graphify-out/graph.json`
 under the imported sources, and its paths resolve inside `ref_src/`. To compare
 results, select an operation for each corpus and attribute each result to its
 source. Keep the graph data separate.
@@ -10,8 +11,8 @@ For ambiguous symbols, use labels or IDs that identify their source and confirm
 their definitions. Resolve graph paths against the intended checkout when
 running the tool from elsewhere. Use graph relationships to locate evidence
 in source files and substantiate hardware claims with hardware evidence.
-Check the graph's structure and semantic data separately for freshness.
-Report missing, stale or truncated data and relationships the parser omitted. The parser supports imported C/C++ and
+Check how current the selected graph is. Report missing, stale or truncated data
+and relationships the parser omitted. The parser supports imported C/C++ and
 Verilog and may omit some relationships. vAmigaTS assembly and JSON vectors are
 excluded.
 
@@ -30,5 +31,5 @@ When asked to limit a query to a directory, the existing
 `tools/graphify/query.py "<query>" --graph <project|reference> --scope <directory>`
 creates a disposable filtered view under `.agent/tmp/`. The command writes that
 view for diagnosis and leaves the stored graphs intact.
-Use `read.py` when writes are prohibited. Never refresh, install, extract,
+Use `read.py` when writes are prohibited. Never refresh, install,
 reflect, or write feedback/vocabulary as part of a graph read.

@@ -1,6 +1,6 @@
 ---
 name: TA-Graphify-refresh
-description: Structurally refresh one explicitly selected graph using the existing producer without semantic extraction.
+description: Refresh the explicitly selected project or reference code graph.
 ---
 
 # Refresh the selected graph structure
@@ -17,9 +17,7 @@ Confirm the selected existing graph/configuration and source scope. Run
 `python tools/graphify/refresh.py --graph <selected-graph>`. Wait for it to
 finish, then inspect the resulting files and identify the inputs they describe.
 Report the command, the changed graph files and any limits on their freshness.
-If the refresh carries forward semantic data, report whether you have separate
-evidence that it reflects changes in meaning. The worktree provisioning script copies
-existing graphs when it prepares a worktree.
+The worktree provisioning script copies existing graphs when it prepares a worktree.
 
-Stop after structural refresh. Do not extract semantics, refresh another graph,
-install packages or start an indexing campaign without that scope.
+Stop after refreshing the selected graph. Refreshing another graph, installing
+packages or updating the Amiga RAG requires its own selection.

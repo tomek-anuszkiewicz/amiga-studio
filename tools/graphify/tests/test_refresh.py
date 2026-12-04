@@ -182,7 +182,11 @@ def _rebuild_code(*args, **kwargs):
     print(chr(0x3c0))
     return True
 ''', encoding="utf-8")
-            (package / "detect.py").write_text("", encoding="utf-8")
+            (package / "detect.py").write_text("def detect(*args, **kwargs): pass\n"
+                                               "def ignored_predicate(*args, **kwargs): pass\n",
+                                               encoding="utf-8")
+            (package / "manifest_ingest.py").write_text("def is_package_manifest_path(path): return False\n",
+                                                        encoding="utf-8")
             metadata = root / f"graphifyy-{refresh.GRAPHIFY_VERSION}.dist-info"
             metadata.mkdir()
             (metadata / "METADATA").write_text(

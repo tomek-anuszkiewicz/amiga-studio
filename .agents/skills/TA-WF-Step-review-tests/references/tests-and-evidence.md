@@ -33,8 +33,9 @@ and [command reference](../../../../tools/verify/README.md).
   source work intact.
 
 For Graphify changes, check that the project and reference corpora stay
-separate. Check whether the tool preserves ignore settings and semantic data,
-and which graph supplies the query results. Assess read-only behavior and actual graph outputs. Production of
+separate. Check which ignore settings apply, which graph supplies the query
+results, and whether the project refresh removes older records from excluded
+inputs. Assess read-only behavior and actual graph outputs. Production of
 reference graphs requires explicit selection. When the engineer asks to close a
 task, refresh the project graph after the final checks on master pass.
 For PowerShell changes, use the focused

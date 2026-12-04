@@ -37,10 +37,14 @@ class GraphifyQueryScopeTests(unittest.TestCase):
                 with self.subTest(scope=scope), self.assertRaises(ValueError):
                     query.filter_graph(graph, [scope], root)
 
-    def test_graph_selection_keeps_duplicate_names_separate_and_allows_project_docs(self):
+    def test_graph_selection_keeps_duplicate_symbol_names_in_their_own_graphs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for prefix, source in (("", "docs/Paula.md"), ("ref_src/", "vAmiga/Paula.cpp")):
+            for prefix, source, code in (("", "crates/paula/src/paula.rs", "pub struct Paula;\n"),
+                                         ("ref_src/", "vAmiga/Paula.cpp", "class Paula {};\n")):
+                path = root / prefix / source
+                path.parent.mkdir(parents=True)
+                path.write_text(code, encoding="utf-8")
                 out = root / prefix / "graphify-out"
                 out.mkdir(parents=True)
                 (out / "graph.json").write_text(json.dumps({"nodes": [{"id": prefix or "project",
@@ -57,7 +61,7 @@ class GraphifyQueryScopeTests(unittest.TestCase):
                      patch.object(query.subprocess, "run", side_effect=run), \
                      patch("sys.argv", ["query.py", "Paula", "--graph", graph]):
                     self.assertEqual(query.main(), 0)
-            self.assertEqual(observed, ["docs/Paula.md", "vAmiga/Paula.cpp"])
+            self.assertEqual(observed, ["crates/paula/src/paula.rs", "vAmiga/Paula.cpp"])
             self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("graph.json")})
 
     def test_missing_reference_is_reported_without_subprocess_or_creation(self):

@@ -4,7 +4,7 @@ A single installation of Graphify 0.9.105 handles both independent datasets.
 
 | Selection | Scan root | Output | Corpus |
 | --- | --- | --- | --- |
-| `project` (default) | Checkout root | `graphify-out/` | Code and allowed project documents; Git exclusions apply |
+| `project` (default) | Checkout root | `graphify-out/` | Supported project code and package manifests such as `Cargo.toml` and `pyproject.toml`. Git exclusions apply. |
 | `reference` | `ref_src/` | `ref_src/graphify-out/` | Supported code only; Git exclusions are disabled |
 
 ```powershell
@@ -55,18 +55,11 @@ It reports an explicit failure on unsupported versions. When it relaunches,
 it preserves the arguments and status, sets `PYTHONHASHSEED=0` only when absent,
 and uses UTF-8 output. `GRAPHIFY_MAX_WORKERS` keeps its usual worker-limit behavior.
 
-A structural refresh updates the graph's structure, removes excluded or deleted
-sources and retains the relationships previously extracted from project documents
-when they still apply. To extract those relationships from documents for the first
-time or update them on request, the host agent uses
-the [semantic extraction skill](../../.agents/skills/TA-Graphify-extract-semantics/SKILL.md).
-Preparation prints the run directory and lists the sources that still need
-extraction in `pending.txt`. The host agent writes the extracted batches in
-that directory, then passes the same directory to `--run` when applying them.
-The apply command checks that the sources and prompt still match the prepared
-run. The procedure requires no new API service, API key or background semantic
-process. Report whether the extracted document relationships still match the
-current files. Reference extraction processes code only.
+A project refresh updates symbols and relationships from eligible source files
+and package manifests. It removes older records sourced from documents, media
+and ordinary configuration, including links between code symbols that came from
+those files. Use Obsidian or the [Amiga RAG](../../.agents/references/developer-setup.md#5-domain-hardware-knowledge-local-vector-rag-amiga-rag)
+to search documentation.
 
 For native traversal without query-stamp, query-log or bytecode writes, use
 `python tools/graphify/read.py query "<question>" --graph graphify-out/graph.json`.
@@ -80,9 +73,7 @@ The query helper accepts an explicit `--graph` and an optional directory
 The helper filters nodes and edges before traversal using a disposable view under
 `.agent/tmp/`. See the [query procedure](../../.agents/skills/TA-Graphify-query/references/query.md)
 for provenance and write restrictions.
-The semantic tool disables the upstream CLI's automatic skill refresh during
-clustering. Do not install the upstream skill over the maintained repository
-procedure.
+Keep the repository's graph skills when installing or updating Graphify.
 
 Focused checks:
 

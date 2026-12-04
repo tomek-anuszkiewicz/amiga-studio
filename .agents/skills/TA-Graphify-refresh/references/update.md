@@ -17,9 +17,9 @@ Refresh the reference graph manually when the user requests it. Bootstrap
 `-Graphify` and the Graphify stage of `-All` produce both datasets. A query
 or ordinary preparation does not authorize creating reference data.
 
-Structural refresh carries forward valid project semantic content. If that
-content needs updating, select the extraction operation separately. Reference
-graphs are code-only, with no semantic extraction.
+A project refresh updates supported source and package manifests and removes
+older records from excluded inputs. Search the documentation in Obsidian or
+the Amiga RAG.
 Do not add a merged graph, watch service, labeling backend or optional upstream
 pipeline. Preserve tracked `ref_src/.graphifyignore` during worktree provisioning
 and the repository-owned skill when the installed package changes.

@@ -22,8 +22,8 @@
     Delegates to tools/bootstrap_sources.ps1 -All.
 
 .PARAMETER Graphify
-    Creates or refreshes project code in graphify-out/ and reference code in
-    ref_src/graphify-out/. Project document semantics use TA-Graphify-extract-semantics.
+    Creates or refreshes the project code and package manifest graph in graphify-out/
+    and the reference code graph in ref_src/graphify-out/.
     Delegates to tools/bootstrap_graphify.ps1.
 
 .PARAMETER Rag

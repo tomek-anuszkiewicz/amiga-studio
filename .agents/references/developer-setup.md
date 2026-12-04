@@ -242,7 +242,7 @@ Use `-All` to provision reference assets and development tools in one run. Confi
 | **Verification Testbeds** | `-Sources` | Provision local test and research references | Downloads external test suites, software-generated M68000 vectors (`SingleStepTests-680x0`), vAmiga/vAmigaTS, Amiga Test Kit, MiniMig, and Amiga Replacement Project |
 | **External Reference Scans** | `-Documentation` | External reference scans and manual archives | Downloads original archival PDF scans and OEM technical reference manuals (HRM, TRM, PRM, UM, and technical articles) |
 | **Documentation & RAG** | `-Rag` | Index Amiga documentation | Starts the shared RAG service and updates the Amiga scopes in the shared index through `rag_qdrant`. |
-| **Code Knowledge Graph** | `-Graphify` | Codebase structural navigation, call hierarchy, and symbol dependency analysis | Creates or refreshes independent project and reference code graphs; project document semantics use TA-Graphify-extract-semantics |
+| **Code Knowledge Graph** | `-Graphify` | Codebase structural navigation, call hierarchy, and symbol dependency analysis | Creates or refreshes independent project and reference code graphs |
 
 ---
 
@@ -425,16 +425,14 @@ work.
 
 <a id="7-code-structure-relationships-graphify"></a><a id="7-code-structure--relationships-graphify"></a><a id="6-code-structure-relationships-graphify"></a><a id="6-code-structure--relationships-graphify"></a><a id="b-code-structure-relationships-ast-knowledge-graph-graphify"></a>
 ## 6. Code Structure & Relationships: Graphify
-- **Datasets:** `project` stores code and allowed project documents in `graphify-out/graph.json`; it honors Git exclusions and excludes imported sources. `reference` stores supported code throughout `ref_src/` in `ref_src/graphify-out/graph.json`, with Git exclusions disabled and Graphify exclusions retained. JSON vectors, generated data and vAmigaTS assembly are excluded; parser errors can leave partial symbols.
+- **Datasets** — `project` stores supported project code and package manifests in `graphify-out/graph.json`. It honors Git exclusions and excludes imported sources. `reference` stores supported code throughout `ref_src/` in `ref_src/graphify-out/graph.json`, with Git exclusions disabled and Graphify exclusions retained. Graphify skips JSON vectors, generated data and vAmigaTS assembly during the reference scan. Parser errors can leave partial symbols.
 - **Build or refresh:** `./tools/bootstrap/bootstrap.ps1 -Graphify` and the Graphify
   stage of `-All` create or refresh both graphs. When closing a task, refresh the
   project graph on final local `master` after the final tests and review pass and any
   corrective commits are in place. To refresh the reference graph manually, run
-  `python tools/graphify/refresh.py --graph reference`. A structural refresh keeps
-  previously extracted project content when it still applies. To extract what
-  documents say about code or update those results, use the
-  [semantic extraction skill](../skills/TA-Graphify-extract-semantics/SKILL.md).
-  Keep the repository's graph skills when installing or upgrading Graphify.
+  `python tools/graphify/refresh.py --graph reference`. Keep the repository's
+  graph skills when installing or upgrading Graphify. Search documentation in
+  Obsidian or the Amiga RAG.
 - **Queries:** Use the read-only repository entry point with an explicit native graph selector, such as `python tools/graphify/read.py query "Cpu BusResult" --graph graphify-out/graph.json` or `python tools/graphify/read.py explain "Paula" --graph ref_src/graphify-out/graph.json`. The same `--graph` selection applies to `path`. Compare graphs separately and verify source definitions; reference paths resolve under `ref_src/`.
 - **Optional filtering:** `python tools/graphify/query.py "Paula" --graph reference --scope minimig` filters nodes and edges before traversal using a disposable view under `.agent/tmp/`. Scopes are directories within the selected root. Missing graphs are reported without substitution or automatic builds. See the [tool README](../../tools/graphify/README.md) for roots, creation, caching and freshness.
 

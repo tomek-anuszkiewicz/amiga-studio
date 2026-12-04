@@ -119,7 +119,6 @@ callouts
 cand
 canonicalization
 canonicalize
-canonicalizes
 cdac
 cdot
 cdtv
@@ -299,7 +298,6 @@ frontend
 frontends
 frontmatter
 ftp
-func
 fwd
 gamepad
 gamepads
@@ -340,7 +338,6 @@ htmls
 http
 https
 hw
-hyperedge
 hyperedges
 hypot
 ic
@@ -394,7 +391,6 @@ lookahead
 lookup
 lookups
 lossy
-lowercased
 lowpass
 lpen
 lte
@@ -707,7 +703,6 @@ unaries
 unary
 unassign
 unassigns
-uncached
 uncontended
 underflowed
 underflows
@@ -741,7 +736,6 @@ utc
 utils
 uv
 ux
-validatetoken
 validator
 validators
 vc

@@ -8,8 +8,8 @@ operation.
 
 ## Graphify
 
-The project graph (`graphify-out/graph.json`) covers project code and allowed
-documents. The independent reference graph (`ref_src/graphify-out/graph.json`)
+The project graph (`graphify-out/graph.json`) covers supported project code and
+package manifests. The independent reference graph (`ref_src/graphify-out/graph.json`)
 covers imported emulator and FPGA sources. Choose the graph that contains the
 sources relevant to your question and keep their provenance separate.
 
@@ -22,8 +22,6 @@ sources relevant to your question and keep their provenance separate.
   graph's structure. When closing a task, refresh the project graph after cleanup
   using final local master. That branch may contain commits beyond the last one
   published.
-- [TA-Graphify-extract-semantics](../skills/TA-Graphify-extract-semantics/SKILL.md)
-  updates the relationships extracted from project documents when the user asks.
 
 Planners can trace affected callers and dependencies. Test designers can find
 where components interact. Implementers and reviewers can find consumers and
@@ -35,8 +33,8 @@ supports a source format can still miss definitions or relationships. An edge
 shows a stored relationship. Assess coverage and hardware behavior using the
 relevant sources. When the graph is absent, stale or insufficient, use `rg`
 and inspect the source directly. Leave the graph untouched when answering a
-read-only question. Report how current its structure is and whether the
-relationships extracted from documents still apply.
+read-only question. Report how current the selected graph is. Search
+documentation in Obsidian or the Amiga RAG.
 The [Graphify tool reference](../../tools/graphify/README.md) explains the
 commands and how each dataset is built.
 

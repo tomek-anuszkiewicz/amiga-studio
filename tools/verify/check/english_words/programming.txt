@@ -119,7 +119,6 @@ getpid
 getpos
 gettempdir
 getters
-getuser
 getvalue
 guid
 gz

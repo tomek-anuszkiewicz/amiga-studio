@@ -5,8 +5,8 @@ description: Find a relationship path between two supplied symbols in one explic
 
 # Find the selected relationship path
 
-The main session or assigned specialist needs the explicit graph file and the
-starting and ending symbols, each identified by its source. Use the
+The main session or assigned specialist needs the selected project or reference
+graph file and the starting and ending symbols, each identified by its source. Use the
 [result contract](../../references/workflow-contract.md) to report the outcome.
 
 1. Read [graph provenance](../TA-Graphify-query/references/query.md). Confirm the

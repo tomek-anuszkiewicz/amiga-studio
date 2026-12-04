@@ -192,7 +192,7 @@ the task only when the required evidence is present and still applies.
 After a partial failure, continue independent authorized steps whose
 prerequisites are met. Report the completed steps so the next attempt picks
 up the remaining work.
-Report the actual local graph source and how current its document semantics are.
+Report which checkout, commit and working files the project graph used.
 The graph can cover later local files and commits beyond the published cutoff.
 
 ### Close milestone
@@ -269,7 +269,7 @@ These capabilities support an assigned task or run as selected standalone work:
 | Research manuals, physical measurements or reference models | [TA-Hardware-research](TA-Hardware-research/SKILL.md) |
 | Investigate emulation costs and optimization candidates | [TA-profile-emulation](TA-profile-emulation/SKILL.md) |
 | Navigate an explicitly selected existing graph | [TA-Graphify-query](TA-Graphify-query/SKILL.md), [explain-symbol](TA-Graphify-explain-symbol/SKILL.md), [find-path](TA-Graphify-find-path/SKILL.md) |
-| Refresh graph structure or extract selected document semantics | [TA-Graphify-refresh](TA-Graphify-refresh/SKILL.md), [extract-semantics](TA-Graphify-extract-semantics/SKILL.md) |
+| Refresh the selected code graph | [TA-Graphify-refresh](TA-Graphify-refresh/SKILL.md) |
 | Index explicitly accepted Amiga documentation | [TA-RAG-index-amiga](TA-RAG-index-amiga/SKILL.md) |
 | Capture an existing supported GUI scenario | [TA-capture-gui-screenshot](TA-capture-gui-screenshot/SKILL.md) |
 | Implement selected PowerShell tooling | [TA-write-powershell](TA-write-powershell/SKILL.md) |

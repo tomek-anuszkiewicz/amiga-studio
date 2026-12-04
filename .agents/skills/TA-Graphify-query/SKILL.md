@@ -20,5 +20,5 @@ Report the outcome under the [result contract](../../references/workflow-contrac
    and relationships, and evidence from the command. Explain what stale or
    truncated data or parser omissions prevented you from checking.
 
-Stop after the query. Do not select path/explain, refresh/extract, install tools or
+Stop after the query. Do not select path/explain, refresh, install tools or
 write feedback, vocabulary, query logs or graph data.

@@ -1,4 +1,4 @@
-"""Build or refresh one independent Graphify corpus (project by default)."""
+"""Build or refresh the project code graph or the independent reference code graph."""
 
 from __future__ import annotations
 
@@ -15,6 +15,12 @@ import sys
 
 
 GRAPHIFY_VERSION = "0.9.105"
+# Graphify routes these data and configuration formats through its code bucket.
+# Its supported package manifests take precedence over this suffix filter.
+PROJECT_DATA_SUFFIXES = frozenset({
+    ".json", ".yaml", ".yml", ".psd1", ".tfvars", ".toc", ".dmi", ".dmm",
+    ".sln", ".slnx", ".csproj", ".fsproj", ".vbproj",
+})
 
 
 def refresh(watch, root=Path("."), *, acquire_lock=True) -> bool:
@@ -37,20 +43,40 @@ def refresh(watch, root=Path("."), *, acquire_lock=True) -> bool:
 
 
 @contextmanager
-def reference_code_only(detector):
+def code_only_detector(detector, *, project_root=None):
     """Keep upstream extraction/reconciliation, limiting membership to code."""
     original_detect = detector.detect
     original_ignored = detector.ignored_predicate
+
+    if project_root is not None:
+        is_manifest = import_module("graphify.manifest_ingest").is_package_manifest_path
+        reference_root = project_root / "ref_src"
+
+        def eligible(path):
+            return not path.is_relative_to(reference_root) and (
+                is_manifest(path) or (
+                    path.suffix.lower() not in PROJECT_DATA_SUFFIXES
+                    and detector.classify_file(path) == "code"
+                )
+            )
+    else:
+        def eligible(path):
+            return detector.classify_file(path) == "code"
 
     def detect(*args, **kwargs):
         result = original_detect(*args, **kwargs)
         result["files"] = {kind: files if kind == "code" else []
                            for kind, files in result["files"].items()}
+        if project_root is not None:
+            result["files"]["code"] = [path for path in result["files"]["code"] if eligible(Path(path))]
+            # The pinned detector lists lock files here even when ignored.
+            # Its extractors do not read them and they are outside this corpus.
+            result["resolution_inputs"] = []
         return result
 
     def ignored(*args, **kwargs):
         predicate = original_ignored(*args, **kwargs)
-        return lambda path: predicate(path) or detector.classify_file(Path(path)) != "code"
+        return lambda path: predicate(path) or not eligible(Path(path))
 
     detector.detect = detect
     detector.ignored_predicate = ignored
@@ -68,14 +94,15 @@ def build(watch, root: Path, graph: str) -> bool:
         raise RuntimeError("Reference sources are missing; provision them with bootstrap -Sources.")
     detector = import_module("graphify.detect")
     if graph == "reference":
-        with reference_code_only(detector):
+        with code_only_detector(detector):
             if not detector.detect(scan_root, gitignore=False)["files"]["code"]:
                 raise RuntimeError("No supported reference code found; provision sources with bootstrap -Sources.")
             return rebuild_selected(watch, scan_root, gitignore=False)
-    return rebuild_selected(watch, scan_root, gitignore=True)
+    with code_only_detector(detector, project_root=root):
+        return rebuild_selected(watch, scan_root, gitignore=True, code_only=True)
 
 
-def rebuild_selected(watch, root: Path, *, gitignore: bool) -> bool:
+def rebuild_selected(watch, root: Path, *, gitignore: bool, code_only: bool = False) -> bool:
     out = root / "graphify-out"
     out.mkdir(parents=True, exist_ok=True)
     # Configure under the same lock as the rebuild. Never trust copied absolute
@@ -83,8 +110,10 @@ def rebuild_selected(watch, root: Path, *, gitignore: bool) -> bool:
     with watch._rebuild_lock(out, blocking=True) as acquired:
         if not acquired:
             return False
-        (out / ".graphify_build.json").write_text(
-            json.dumps({"gitignore": gitignore}), encoding="utf-8")
+        config = {"gitignore": gitignore}
+        if code_only:
+            config["code_only"] = True
+        (out / ".graphify_build.json").write_text(json.dumps(config), encoding="utf-8")
         (out / ".graphify_root").write_text(".", encoding="utf-8")
         previous = Path.cwd()
         os.chdir(root)
@@ -148,8 +177,7 @@ def main() -> int:
         if not build(watch, root, args.graph):
             return 1
         print(f"{args.graph}: code graph updated at "
-              f"{root / ('ref_src/' if args.graph == 'reference' else '') / 'graphify-out'}. "
-              "Semantic document extraction remains a separate project operation.")
+              f"{root / ('ref_src/' if args.graph == 'reference' else '') / 'graphify-out'}.")
         return 0
     except (OSError, RuntimeError, subprocess.CalledProcessError, metadata.PackageNotFoundError) as exc:
         print(f"Graphify refresh failed: {exc}", file=sys.stderr)

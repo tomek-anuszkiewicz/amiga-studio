@@ -129,8 +129,9 @@ remains in the [roadmap](../ROADMAP.md#step-11-four-manual-pdf-to-book-json-conv
 ## Navigate with RAG and Graphify
 
 RAG searches hardware and project documentation. Graphify follows symbols, calls
-and dependencies in source code. In Graphify, select the `project` graph for our
-code and allowed documents or `reference` for imported source code. Bootstrap
+and dependencies in source code. Select the Graphify `project` graph for our
+source code and package manifests or `reference` for imported source code.
+Search project documentation in Obsidian or the Amiga RAG. Bootstrap
 creates or refreshes both graphs. When creating a worktree, the tool copies the
 existing graph directories from the primary checkout. Either RAG or Graphify can
 help you find where a write takes effect or which tests attempt a blocked bus
