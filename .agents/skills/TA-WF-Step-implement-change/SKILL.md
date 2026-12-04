@@ -130,6 +130,13 @@ authored text or other verification configuration keep their normal requirements
 
 ## Selected repairs
 
+For an active task, the main session selects problems to fix from the agents'
+review reports. It assigns the repairs to `TA-implementer`. It gives the
+implementer the ID of each problem and the exact path to the existing plan.
+The plan is under `.agent/tasks/` in the main working copy of the Amiga
+repository. The main session gives the implementer permission to update the
+entries for those problems.
+
 Read the sources or check results behind the selected finding and read the
 criterion it cites. When there are no review IDs, use the directly assigned
 defect. Confirm the original failure and its mechanism before editing.
@@ -148,6 +155,16 @@ relevant focused regressions in coordination with the caller. Preserve
 supplied finding IDs and report `repaired_pending_verification` until the
 checks confirm the expected behavior. Keep unselected, deferred and unresolved
 findings visible.
+
+`TA-implementer` records its work on problems from the active task's review
+reports. Update the existing plan entry for each assigned problem before
+reporting back to the main session. Use that plan even if you changed the
+code in another working copy. Keep the original description and history of
+each problem. Record what changed and which checks ran. Include the results
+and any checks or reviews still needed. Mark fixes that still need
+confirmation as `repaired_pending_verification`. Reread the saved entries.
+Give the main session the plan path and the IDs of the problems whose entries
+you updated. The main session uses the entries to choose the next step.
 
 ## Selected optimizations
 
