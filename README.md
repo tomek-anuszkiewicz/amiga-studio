@@ -27,14 +27,14 @@ references.
 
 ## Hardware Configurations Supported
 
-- **Basic A500** has 512 KB Chip RAM, like the early stock model without memory
+The **Hardware** selector offers three presets.
+
+- **A500 512 KB** has 512 KB Chip RAM, like the early stock model without memory
   expansion.
-- **Classic A500 (Recommended)** has 512 KB Chip RAM + 512 KB Slow RAM
-  (1 MB total). This is the default configuration and suits the vast
-  majority of Amiga games.
-- **Expanded A500** has 1 MB base RAM + 4 MB Fast RAM. It represents a
-  configuration for power users and professionals running productivity
-  software, multitasking in Workbench or running demanding demos.
+- **A500 1 MB** (default) has 512 KB Chip RAM and 512 KB Slow RAM.
+- **A500 5 MB** has 512 KB Chip RAM, 512 KB Slow RAM and 4 MB Fast RAM. The extra
+  memory can support productivity software, multitasking in Workbench or
+  demanding demos.
 - **Target Platforms** are native desktop executables for Windows, Linux and
   macOS, and WebAssembly for play directly in the browser.
 

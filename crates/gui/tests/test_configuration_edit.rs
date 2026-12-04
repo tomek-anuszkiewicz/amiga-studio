@@ -54,17 +54,26 @@ fn cancel_discards_new_profile_shared_mapping_and_invalid_edits() {
     draft.configurations[0].name.clear();
     let pending = draft.clone();
     const TITLE: &str = "Configurations guide";
-    const PASSAGE: &str = "A profile stores the hardware and controls you can reuse";
+    let opening_passage = include_str!("../../../docs/configurations.md")
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| line.is_empty() || line.starts_with("# "))
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("**", "")
+        .replace('`', "");
+    assert!(!opening_passage.is_empty());
     h.set_size(egui::vec2(1280.0, 900.0));
     common::settle_harness(&mut h);
     let save_without_help = h.get_by_label("Save").rect();
     assert!(h.query_by_label(TITLE).is_none());
     h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
-    common::help::assert_start(&h, TITLE, PASSAGE);
+    common::help::assert_start(&h, TITLE, &opening_passage);
     h.set_size(egui::vec2(600.0, 720.0));
     common::settle_harness(&mut h);
-    let title = common::help::assert_start(&h, TITLE, PASSAGE);
+    let title = common::help::assert_start(&h, TITLE, &opening_passage);
     assert!(h
         .ctx
         .content_rect()

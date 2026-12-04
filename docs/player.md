@@ -39,11 +39,17 @@ During play you can choose from disks made available for this game. To
 add disks or change the startup assignments for a desktop library game,
 see Help in **Library**.
 
-Leave **Read only** checked to protect the disk image. Clear it on the
-mounted drive if the Amiga needs to write to the file. Manual play writes
-to the selected ADF. Library play writes to the game's copy. A browser
-needs permission to write to the selected file. Disks read directly from
-archives stay protected.
+Leave **Read only** checked to protect the mounted disk. If the Amiga needs to
+write and the app has write access, clear the box in Game View. Manual play
+writes to the selected ADF. Library play writes to the game's copy. Disks read
+directly from archives stay protected.
+
+For browser play that needs write access, choose **Select disk...** in
+**Manual setup** before you start. Select a plain `.adf` file and grant write
+access if the browser asks. To try again after denying access, select the
+file again in **Manual setup**. If the browser denies access or the picker
+only opens files for reading, Game View keeps **Read only** checked and
+disabled.
 
 Changing or ejecting a disk checks its **Read only** box again. If a disk
 write fails, the controls show the affected drive and file. Choose **Retry

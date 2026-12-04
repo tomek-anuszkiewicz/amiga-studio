@@ -3,10 +3,13 @@
 The desktop app opens to the Game Library. Type part of a name in
 **Filter games**, then select a game to see its launch options and saves.
 Clear the field to see all games. The list and covers refresh when the
-library files change. To choose a library folder or create a profile,
-see Help in **Configurations**.
+library files change.
 
 ## Add or edit a game
+
+To add a game, you need a writable library directory and at least one saved
+configuration in that library. Open **Help** in **Configurations** for
+instructions on choosing the directory or creating and saving a profile.
 
 1. Choose **Add game**, or select an existing game and choose **Edit game**. Enter a **Game name** and select a saved **Configuration**.
 2. Choose **Add disks...** and select one or more ADF, ZIP or 7z files. The editor lists the disk images it can use. Open the picker again to add more.

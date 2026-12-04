@@ -49,17 +49,22 @@ still needs that exact firmware.
 
 ## Choose a library directory on desktop
 
-In the desktop app, open **Application settings**, select **Choose library directory...**,
-then select **Save** to open the chosen folder.
-Finish or discard profile edits before switching directories. Choose
-**Keep current directory** to cancel the directory change.
+In the desktop app, choose **Configurations**. Finish or discard any profile
+edits before switching directories. Under **Application settings**, select
+**Choose library directory...**, choose an accessible folder, then select **Save**.
+When the library opens, profile controls such as **Create configuration** appear.
+Choose **Keep current directory** before saving to cancel the directory change.
 
 The next launch uses the profiles in the selected library. The current
 game keeps its original library, disks and saves. To transfer a library
 to another installation, copy the complete folder and select it there.
 
 To remove a profile, save your edits and choose **Delete configuration**.
-If any games use it, choose a **Replacement configuration** and confirm.
+If games use that profile and it is the library's only one, choose
+**Cancel deletion**. Create and save another profile, then select the original
+profile and choose **Delete configuration** again. If the dialog lists games
+that use the profile, choose a **Replacement configuration** with the drives
+those games use at startup. Select **Confirm deletion**.
 If an update fails, the old profile stays available. Reopen the deletion
 dialog to check which games still use it.
 
