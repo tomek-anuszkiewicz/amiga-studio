@@ -4,8 +4,8 @@ Stage 01 prepares `<source stem>-ocr.pdf` beside the original PDF and leaves the
 original PDF unchanged. The prepared PDF preserves every source page in order,
 regardless of which pages later stages use. The stage can reuse an earlier
 result only if the [preparation cache](../../README.md#preparation-cache) has
-a matching completed PDF and provenance record. The presence of an output file
-alone cannot establish a cache match.
+a matching completed PDF and its preparation record. The presence of an output
+file alone cannot establish a cache match.
 
 The stage retains existing text and uses PyMuPDF to run local Tesseract OCR
 on pages without text. The [pipeline configuration](../../config.yaml)
@@ -13,8 +13,9 @@ stores shared `rendering.dpi` (default 300) and the URL and SHA-256 of the exact
 `stages.01_text_layer`. The program uses repository defaults for omitted values
 and leaves the workspace configuration as written. OCR uses fixed English
 (`eng`), RGB without alpha, compressed OCR output, and PDF save settings
-`deflate=True, garbage=4`, defined in the preparation code and recorded in
-provenance. PyMuPDF detects the data directory or uses `TESSDATA_PREFIX`. Before
+`deflate=True, garbage=4`. The stage defines these settings in code and writes
+them to the preparation record. PyMuPDF detects the data directory or uses
+`TESSDATA_PREFIX`. Before
 new OCR, the model bytes must match the configured hash. The stage overlays the
 OCR text on the original page graphics and runs without a model request.
 

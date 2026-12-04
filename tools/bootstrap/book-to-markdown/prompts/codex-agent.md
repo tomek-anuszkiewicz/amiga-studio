@@ -42,7 +42,8 @@ Actions:
   arguments except `expected_revision`, which the application supplies. Text
   arguments describe the visible Markdown. If you include `{{text ...}}` source
   references in markdown, merge, or split text, the editor resolves them to PDF
-  text before saving and preserves their provenance in Working.
+  text before saving. Working keeps existing PDF references for text retained
+  in the edit.
 - `{"action":"patch","operations":[{"op":"replace","path":
   "/chapters/0/elements/0/md_text","value":"new Markdown"}]}` makes 1 to 20
   JSON Pointer edits to authored `chapters` or `toc`. `add`, `replace`, `remove`
@@ -51,11 +52,14 @@ Actions:
   covered by an editor command. Derived fields are not persisted.
 - `{"action":"source_replace","path":"/chapters/0/elements/0/md_text",
   "template":"{{text page=92 block=0 chars=0:10}}"}` replaces one authored
-  `md_text` or chapter title with a PDF text template. The editor resolves it
-  and rejects substantive content changes while permitting punctuation cleanup.
+  `md_text` or chapter title with a PDF text template. The editor resolves the
+  proposed template against the PDF text and compares the result with the
+  text currently displayed for that field in Working. It checks that words,
+  numbers and symbols keep their case, count and order. The check allows edits
+  to commas, periods, hyphens and dashes.
   Use the path from `read` or `source_audit`, then audit it again. For the
   source cleanup suggested task, this is the only write action. Do not repeat
-  the same read or search once the evidence and path are available.
+  the same read or search once you have the information needed for the cleanup and the element path.
 - `{"action":"element_transform","id":"id-1","instruction":"..."}`
   uses the existing one-element transformation, including table/graphic work.
 - `{"action":"finish","summary":"What changed, and what remains."}` ends.

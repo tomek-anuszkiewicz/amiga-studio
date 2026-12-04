@@ -374,7 +374,8 @@ class CodexCommandTests(unittest.TestCase):
                     self.assertEqual(page.locator('#codex-format-guidance').input_value(),
                                      self.state.status()['codex_format_guidance']['preserve'] + '\n\n'
                                      + self.state.status()['codex_order_guidance'][False] + '\n\n'
-                                     + 'Do not add new words, numbers or substantive symbols.')
+                                     + 'Do not add new words, numbers or symbols. '
+                                     'You may still make the punctuation edits allowed above.')
                     page.locator('#codex-format-mode').select_option('allow_change')
                     page.locator('#codex-allow-reorder').check()
                     page.locator('#codex-allow-additions').check()
@@ -382,7 +383,10 @@ class CodexCommandTests(unittest.TestCase):
                     self.assertEqual(page.locator('#codex-format-guidance').input_value(),
                                      self.state.status()['codex_format_guidance']['allow_change'] + '\n\n'
                                      + self.state.status()['codex_order_guidance'][True] + '\n\n'
-                                     + 'You may add only the following explicitly permitted content: x. You may repeat listed content where the user instruction requires it. Preserve all original content. Do not add any other words, numbers or substantive symbols.')
+                                     + 'You may add only the following explicitly permitted content: x. '
+                                     'You may repeat listed content where the user instruction requires it. '
+                                     'Preserve all original content. Do not add any other words, numbers or symbols. '
+                                     'You may still make the punctuation edits allowed above.')
                     self.response['text'] = (HTML.replace('Pin</th><th>Name', 'Name</th><th>Pin')
                                              .replace('</table>', '<tr><td>x</td></tr></table>'))
                     page.locator('#run-codex').click()

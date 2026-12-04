@@ -4,7 +4,7 @@ import re
 
 
 def selected_pages(page_ranges):
-    """CLI selection for this run only; omission selects all available pages."""
+    """Select pages for this run, or all available pages when no range is given."""
     return parse_page_ranges(page_ranges) if page_ranges is not None else None
 
 

@@ -2,8 +2,10 @@
 
 PDF-to-Markdown prepares PDF page images, positioned text, logical objects and
 transcribed tables for [book-to-markdown](../book-to-markdown/README.md).
-Preparation ends at Stage 08. The separate Book-to-Markdown program generates
-book chapters.
+Preparation ends at Stage 08, which proofreads page-object text. The separate
+Book-to-Markdown program assembles chapters for review. In Book Review, check
+the assembled chapters against the PDF, including source references, visual
+ambiguities and chapter formatting.
 
 ## Run an attempt
 
@@ -107,7 +109,8 @@ Stage 06 graphic assets and pages resolved in order from Stages 08, 07, 05, 04 a
 
 ### Physical-page selection
 
-Use `--page-ranges` to select physical pages for this invocation, counting from 1.
+Pass the original PDF to `--pdf` and use `--page-ranges` to select physical
+pages from that file for this invocation, counting from 1.
 For example, `"2-3,7"` selects the indicated pages. Stage 01 always prepares or
 reuses the complete PDF. Stages 02–08 process only the selected input pages.
 Omit the range to select all available pages.
@@ -132,9 +135,10 @@ Attempts using the previous stage numbering require a new named workspace.
 ### Preparation cache
 
 `tools/bootstrap/.cache/pdf/01_text_layer/<SHA-256>/` stores a completed prepared
-PDF and its provenance JSON. The key hashes the original PDF SHA-256, effective
-OCR profile (including language model hash and DPI), backend/runtime identity and
-preparation contract version. Stage 01 always covers the complete source PDF.
+PDF and a JSON record of how Stage 01 prepared it. The key hashes the original
+PDF SHA-256, effective OCR profile (including language model hash and DPI),
+backend/runtime identity and preparation contract version. Stage 01 always
+covers the complete source PDF.
 
 `tools/bootstrap/.cache/pdf/02_preprocess/<SHA-256>/` stores one PNG and positioned
 text JSON per page. Its key hashes the prepared PDF SHA-256, physical page number,
@@ -166,7 +170,9 @@ the pipeline removes records for the starting stage and all later stages, even
 for a partial restart. Records from earlier stages remain available for
 prerequisite checks.
 
-Check the retained output files to see which pages are available. Book import
+Check the retained output files to see which pages are available. A successful
+stage record covers execution for its recorded selection. To assess the
+transcription and layout, compare the selected outputs with the PDF. Book import
 reads all retained pages across Stages 03 through 08, regardless of the last
 invocation's range. Use the following command to inspect status.
 

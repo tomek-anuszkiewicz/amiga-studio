@@ -8,8 +8,8 @@ If the file uses `manual`, rename that field to `book` and keep its value.
 
 Include `reference`, `book` and `chapter` in the tags. Keep relevant existing
 tags and add topics supported by the content. Reuse lowercase, hyphenated
-tags and include `amiga` for Amiga content. The book title alone is
-insufficient evidence for a topic.
+tags and include `amiga` for Amiga content. Assign topics that the chapter
+covers.
 
 The repository verifier checks the metadata in every local Markdown file in
 the vault, including ignored books. It reports problems without editing source

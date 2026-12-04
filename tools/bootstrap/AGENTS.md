@@ -25,10 +25,13 @@ generation and reconstruction, also follow the
 [book contract](book-to-markdown/AGENTS.md).
 
 Make the requested change to code, configuration or a prompt. Run only the
-fragments or stages the user selected. Report the output paths and say which
-stages completed and which failed. The user assesses transcription and layout.
-Use technical checks and passing fragment runs as evidence within the scope of
-each run. Whole-book transcription and layout quality require the user's
+inputs and stages the user selected. For PDF conversion, use the selected
+source PDF and physical page range. Stage 01 prepares the full PDF for text
+extraction. For HTML conversion, pass the selected local HTML file or prepared
+crawl directory. Report the output paths and say which stages completed and
+which failed. The user assesses transcription and layout.
+Report what the technical checks and successful fragment runs established,
+within the scope of each run. Whole-book transcription and layout quality require the user's
 assessment. Extra samples, full-book or full-crawl work, scoring, model
 comparisons and prompt or effort tuning each require their own request.
 
@@ -93,14 +96,17 @@ control, yielding to the user and confirming completion and release.
 
 ## Manual chapter processing
 
-[PDF Stage 08](pdf-to-markdown/stages/08_proofreading/README.md) handles
-page-object proofreading before import. Post-assembly review handles visual
-ambiguities and chapter formatting. Table and image
-descriptions require a separate request.
+[PDF Stage 08](pdf-to-markdown/stages/08_proofreading/README.md) proofreads
+page-object text before import. During review, inspect the assembled chapters
+against the PDF to resolve remaining visual ambiguities and check chapter
+formatting. Table and image descriptions require a separate request.
 
-When the user requests a table or image description, provide one already
+For a manual description request, provide one already
 identified group in a `<details>` section. Include the name or caption, notes
 or legend, and the Markdown/HTML table or image reference. Keep that grouping
 and inspect the actual image when describing it. Use the [table description prompt](book-to-markdown/prompts/describe-tables.md)
 or [image description prompt](book-to-markdown/prompts/describe-images.md) for
-manual processing. Automated execution and insertion remain unimplemented.
+manual processing. Book Review also has explicit
+[Codex description actions](book-to-markdown/README.md#codex-working-task)
+that save descriptions in Working. PDF preparation and book import do not
+run these actions.

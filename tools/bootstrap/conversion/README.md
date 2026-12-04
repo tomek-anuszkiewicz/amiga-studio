@@ -33,9 +33,11 @@ Each attempt has its own request timeout. Time spent waiting to retry falls
 outside that timeout. The converter prints those waits even when tracing is
 off. You can interrupt them with Ctrl+C.
 Other failures, including usage and session-budget limits, still stop conversion.
-The converter stops runtime retries for capacity notifications immediately and
-controls the timing of each retry itself. In parallel PDF stages, each worker
-has its own transport and calculates its retry waits independently.
+When the Codex app server sends a capacity error notification, the converter
+closes that server connection immediately, even if Codex indicates an internal
+retry. For the retryable errors above, the wrapper (`CodexClient`) waits and
+starts a fresh transport. In parallel PDF stages, each worker has its own
+transport and calculates its retry waits independently.
 If you interrupt a parallel PDF stage or one worker fails, the coordinator
 signals every client to close the connections used by active requests and stop
 waiting to send or retry them. It then waits for the workers to finish.

@@ -37,10 +37,14 @@ override that Git ignores. It defaults to `tools/bootstrap/books` for the librar
 diagnostics. The controller creates that default diagnostics directory on start.
 Controller settings and logs stay in `.agent/tmp/book-review`.
 Set `BOOK_REVIEW_LIBRARY`, `BOOK_REVIEW_CONFIG` or `BOOK_REVIEW_DIAGNOSTICS` to
-use explicitly selected paths. Use an existing, dedicated directory for an
-explicit diagnostics path, separate from workflow evidence, session archives
-and controller files. Keep the configuration outside the writable library and
-diagnostics roots. Existing source PDFs, identity files, preparation directories and
+use explicitly selected paths. For explicit diagnostics, choose an existing
+directory that neither contains the library nor sits inside it. In the primary
+checkout and the checkout running the controller, the diagnostics directory
+cannot be `.agent/tmp` or one of its parents. It also cannot contain, equal, or
+sit inside `.agent/tmp/book-review`, `.agent/tmp/workflow-TA`,
+`.agent/tmp/integration` or `.agent/task-archives`. Keep the configuration and
+any authentication file outside the writable library and diagnostics roots.
+Existing source PDFs, identity files, preparation directories and
 copied PDF pages are read-only mounts. The library catalog is read-only. The
 editor can write to existing imported variant directories so it can replace
 Working, Accepted and the root `book.json` atomically. Assets stay in those directories on the host. Restart with a fresh
@@ -153,24 +157,32 @@ The renderer uses installed Microsoft Edge by default. To use bundled Chromium
 instead, run `python -m playwright install chromium` and pass `--channel=`
 to `book_review.py`.
 
-Prepare the selected PDF pages through Stage 08 and check that Stages 02, 06, 07
-and 08 succeeded.
+Prepare the selected PDF pages through [Stage 08](../pdf-to-markdown/stages/08_proofreading/README.md).
+Before importing, check the `success` records for Stages 02, 06, 07 and 08 in
+the variant's `pdf-to-markdown/stage_status.json`. Each record describes the
+last run of that stage. Check the files for the pages you intend to review.
 
-For each page, import looks for JSON from Stage 08, 07, 05, 04 and 03, in that
-order, and uses the first file it finds. Stages 04, 05, 07 and 08 write only
-changed pages, so their directories can be empty after successful preparation.
-An empty `segments` list in the selected page JSON excludes that page. Import
-keeps all retained pages in physical-page order, regardless of the last
-invocation's page range.
+Import reads `page_*_segments.json` from Stages 08, 07, 05, 04 and 03, using
+the first file it finds for each page in that order. Stages 04, 05, 07 and 08
+write only changed pages, so their directories can be empty after successful
+preparation. An empty `segments` list in the selected file excludes that page.
+Import uses every retained page in physical-page order, regardless of the last
+invocation's page range. It uses Stage 02 `page_*.json` for PDF text references
+and copies the Stage 02 `page_*.png` files for the PDF pane. Each graphic needs
+its Stage 06 crop at `06_extract_crops/assets/<segment_id>.png`.
 
 When import parses Markdown math, it decodes named and numeric HTML entities
 for angle brackets into `<` and `>` before creating PDF text references.
 This decoding is confined to angle-bracket entities in parsed math. It leaves
 code, preformatted text and ordinary HTML entities as written.
 
-**Import deletes and rebuilds Working, Accepted and the copied PDF pages.** It
-discards existing review edits and settings. Run these commands for a fresh
-review. To resume a review, open the existing book.
+Use `import` for a fresh review. After checking stage status, it deletes
+`working/`, `accepted/` and `pdf/pages/` before reading the page files.
+This discards the edits and settings in those bundles. A missing or unreadable
+input discovered after deletion can leave the review incomplete. A successful
+import writes a new Working recipe and Markdown, copies the PDF page PNGs and
+reports the number of imported elements. The variant-root `book.json` remains
+on disk. To resume an existing review, open it in the browser.
 
 ```powershell
 $Book = "tools/bootstrap/books/test-book-example-4567/78e52f075e17"
@@ -179,9 +191,11 @@ python tools/bootstrap/book-to-markdown/book_review.py render --book $Book
 ./tools/bootstrap/book-to-markdown/review-server.ps1 start
 ```
 
-The first render initializes Accepted from the new Working book.
+The first render initializes the Accepted comparison bundle from Working.
 Selecting a book also renders when needed, so the separate `render` command
 is optional. Choose the imported book in the browser after starting the server.
+Choose **Accept Changes** when you want to save the intended recipe at the
+variant root.
 
 For a foreground server, run
 `python tools/bootstrap/book-to-markdown/book_review.py serve`
@@ -191,8 +205,9 @@ width is separate.
 
 ### Reconstructing a cloned book
 
-After restoring the variant's matching `source.pdf`, use the accepted recipe at
-the variant root to rebuild the local editor files.
+Use the variant's matching `source.pdf` and accepted recipe at the variant root
+to rebuild the local editor files. `import-book` stops if `working`, `accepted`
+or `pdf/pages` already exists, even if it is empty.
 
 ```powershell
 $Book = "tools/bootstrap/books/test-book-example-4567/78e52f075e17"
@@ -213,21 +228,24 @@ The command checks `source.json` when present and compares a tracked
 bytes may differ across preparation runs. If they do, `import-book` reports the
 difference and checks that the saved text ranges still resolve. Reliable source
 references require a matching source PDF and stable positioned text.
-It refuses to replace an existing Working or Accepted review. If a recipe
-uses an edited image that requires more than a single PDF crop, it needs the
-edited asset or an explicit image transformation recipe. `import-book` reports
-this case without substituting another image. After reconstruction, run
+For each element with an asset, the recipe must use `assets/<element-id>.png`
+and exactly one PDF region. `import-book` rejects other paths, including those
+for rotated images, and assets that name zero or multiple regions. The current
+command has no input for supplying an edited asset or an image transformation
+to reconstruct these recipes. After reconstruction, run
 [source validation](#source-validation) and inspect the PDF. A range can pass
 validation while pointing to the wrong printed occurrence.
 
 ### Continuing a review
 
 Edit Working in the browser. Compare it with the original prepared pages in
-the PDF pane and with the Accepted baseline. **Accept Changes** publishes the
-completed Working revision to Accepted and the variant-root `book.json`.
+the PDF pane and with the Accepted baseline. After the latest Working revision
+renders successfully and any Codex task finishes, **Accept Changes** copies
+Working to Accepted and saves its recipe to the variant-root `book.json`.
+When the current rendered Working revision differs from Accepted,
 **Discard Changes** restores the complete Working bundle from Accepted. An
-element's **Discard** restores only that element's properties. These actions
-operate on local review files without committing or uploading them.
+element's **Discard** restores that element's properties if it has an Accepted
+version. These actions update local review files.
 
 Use **Book Actions → Clean direct book text** to preview possible PDF references
 for plain book text. Confirm each proposed occurrence against the PDF before
@@ -253,7 +271,8 @@ to PDF text blocks where possible. **Clean direct book text** checks title text
 that still has no reference, including an edited contents title.
 Filenames must be unique `.md` names within the bundle. Saving a rename updates
 the Working Markdown exports and contents links and removes the old generated
-filenames. Accept Changes publishes the renamed recipe and files.
+filenames. **Accept Changes** copies the renamed files to Accepted and saves
+the renamed recipe at the variant root.
 
 After the current revision renders, refresh the complete Working Markdown export.
 
@@ -261,8 +280,10 @@ After the current revision renders, refresh the complete Working Markdown export
 python tools/bootstrap/book-to-markdown/book_review.py export --book $Book
 ```
 
-After accepting the final revision, copy its Markdown chapters and referenced
-images into `Obsidian/Amiga/Reference/<book-directory>/`.
+After accepting the final revision, run `publish` to copy its Markdown chapters
+and referenced images into `Obsidian/Amiga/Reference/<book-directory>/`. The
+destination must be absent, the root and Accepted recipes must match, and all
+the named Markdown files and visible image assets must exist in Accepted.
 
 ```powershell
 python tools/bootstrap/book-to-markdown/book_review.py publish --book $Book
@@ -276,9 +297,8 @@ Repeated heading text receives a numeric suffix in the published chapter and
 contents entry so every link names one heading. Publication also writes each
 visible image's `description` from the accepted root `book.json` to
 `assets/<image-name>.txt` when the image has a description. The command omits
-hidden images. It requires the root and Accepted recipes to match and refuses
-to replace an existing Reference directory. It leaves Working and Accepted
-intact.
+hidden images. On success, the command prints the destination and the counts
+of images and descriptions.
 Each published contents link uses a relative chapter path and percent-encoded
 heading text after `#`, such as `#Horizontal%20Beam%20Position`. A preview
 jumps to the heading only if it resolves fragments in this format. The review
@@ -288,7 +308,8 @@ Before a commit, review each published Markdown file and add the `book`,
 `chapter`, and content-based tags described in
 [Reference Book Metadata](reference-book-metadata.md).
 The commit check reports missing structural metadata. An agent asks before
-editing frontmatter.
+editing frontmatter. Git delivery and [RAG indexing](../../../.agents/skills/TA-RAG-index-amiga/SKILL.md)
+require separate requests.
 
 ## Book authoring sequence
 
@@ -298,9 +319,9 @@ editing frontmatter.
    against the PDF. A valid address can still point to the wrong repeated text.
 4. Review page corrections, chapter organization, formatting, tables, graphics,
    and PDF source selections.
-5. Review the rendered book and exports, accept the intended revision, and
-   commit its `book.json` with the matching `source.json`. Preparing the four
-   manual recipes remains in the
+5. Review the rendered book and exports, then accept the intended revision.
+   When requested, commit its `book.json` with the matching `source.json`.
+   Preparing the four manual recipes remains in the
    [roadmap](../../../ROADMAP.md#step-11-four-manual-pdf-to-book-json-conversion).
 
 With a matching PDF and a committed recipe, you can reconstruct the book,
@@ -317,9 +338,8 @@ The RAG CLI and shared index state file are configured in the
 1. Run `book_review.py import-book --book <variant-directory>` to rebuild the
    editor from the accepted recipe and PDF. Then render and open the review
    server as in [reconstructing a cloned book](#reconstructing-a-cloned-book).
-   `import-book` refuses an existing Working or Accepted bundle. Use it to
-   reconstruct the book from the recipe and resume active reviews by opening
-   the existing book.
+   The Working, Accepted and copied PDF page paths must all be absent. Open
+   the existing book to resume an active review.
 2. Validate the reconstructed book and inspect its text, tables, graphics,
    chapter links, and PDF references. If image or table descriptions are still
    missing, use the Book Review Codex actions on Working, inspect the results
@@ -328,10 +348,11 @@ The RAG CLI and shared index state file are configured in the
    Review ASCII art in its source context.
 3. Run `book_review.py publish --book <variant-directory>` after acceptance.
    It writes Markdown, images, and accepted image-description sidecars to
-   `Obsidian/Amiga/Reference/<book-directory>/`. If that directory is occupied,
-   the command stops. Inspect the existing publication before any replacement.
+   `Obsidian/Amiga/Reference/<book-directory>/`. If that directory already
+   exists, the command stops. Inspect the existing publication before any
+   replacement.
    Review the published files and add the required [reference metadata](reference-book-metadata.md).
-4. After validating the published Markdown, follow the
+4. When indexing is requested after validating the published Markdown, follow the
    [RAG indexing procedure](../../../.agents/skills/TA-RAG-index-amiga/SKILL.md)
    for all three Amiga documentation scopes. The CLI skips unchanged files.
 
@@ -372,9 +393,11 @@ Changing an existing variant's hash cannot make a different PDF equivalent.
 
 ## Editing and publication
 
-`working/book.json` stores the authored review model. The variant-root
-`book.json` stores the accepted recipe for later publication. Generated
-Markdown, renders and assets are replaceable local outputs. The PDF supplies
+`working/book.json` stores the authored review model. `accepted/book.json`
+belongs to the local comparison bundle. **Accept Changes** also saves the
+accepted recipe to the variant-root `book.json` for reconstruction and
+publication. Generated Markdown, renders and assets are replaceable local
+outputs. The PDF supplies
 source text and graphics, and the recipe records chapter order, element roles
 and visibility, Markdown structure, source regions and explicit corrections.
 
@@ -410,9 +433,14 @@ syntax.
 
 ## Codex Working task
 
-Use **Book Actions → Codex...** for tasks across Working, or the context menu
-to describe one selected image or table. Find the suggested tasks and
-description rules in [`prompts/`](prompts/). The
+Use **Book Actions → Codex...** for a general task across Working. When you
+want descriptions, use **Book Actions → Describe images** for visible Working
+graphics that lack a description. To describe one Working graphic, open its
+context menu and choose **Describe image with Codex...**. For tables, use
+**Book Actions → Describe tables** or the context menu's
+**Describe table with Codex...**. Review the saved descriptions in Working
+before accepting them. Find
+the suggested tasks and description rules in [`prompts/`](prompts/). The
 [element reference](elements.md#notes-legends-and-groups) defines the authored
 `description` field and explains how the editor renders it.
 

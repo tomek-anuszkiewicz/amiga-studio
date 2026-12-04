@@ -17,9 +17,11 @@ publication.
 
 Agent development guidance is in the [bootstrap instructions](../AGENTS.md#converter-development).
 
-Model requests contain the transcription prompt and source HTML/title. All
-conversion instructions live in the prompt file; the shared transport clears
-base/developer instructions and sends no output schema or additional examples.
+Each model request contains the transcription prompt, document title and
+prepared HTML as text. For a crawl, the converter combines the page HTML into
+one input with filename markers. All conversion instructions live in the
+prompt file. The shared transport clears base and developer instructions and
+sends no output schema or additional examples.
 
 ## Quick Start
 
@@ -61,15 +63,18 @@ Markdown section, so the output needs no separate `.s` link.
 
 Before saving, the pipeline checks for YAML frontmatter containing a mapping
 and a body line that starts with `#`, a space and at least one more character.
-Matching lines in fenced code blocks count. To resolve placeholders and audit
-links, use the [separate helper commands](#7-operational-workflow).
+Matching lines in fenced code blocks count. Use `replace_placeholders.py` to
+resolve placeholders and `validate_links.py` to audit links as needed. For
+page PNGs or standalone asset extraction, use `html_to_pages.py` or
+`download_assets.py`. See the [helper commands](#7-operational-workflow).
 
-With `--publish`, `--input` must point to a staging directory named `<book>-tmp`
-or to a file or directory inside it. For example, `--input "manual-tmp/live" --publish`
-copies the Markdown and extracted assets from that run into the sibling
-`manual/` directory. The destination must be absent or an empty directory. The
-converter checks before inference and again during publication, rejecting
-occupied destinations and links.
+Use `--publish` to copy the Markdown and extracted assets from the run to
+the sibling of the nearest enclosing `<book>-tmp` staging directory. The
+sibling has the same name without `-tmp`. For example, use
+`--input "manual-tmp/live" --publish` to publish next to `manual-tmp/` in
+`manual/`. The destination must be absent or an empty directory. The converter
+checks this before inference and again during publication. It rejects occupied
+destinations and links.
 
 Metrics and downloaded sources remain in staging. The adjacent `config.yaml` selects
 `llm.stages.html_to_markdown.model` and `reasoning_effort`, with separate timeout and

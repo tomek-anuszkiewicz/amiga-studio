@@ -14,8 +14,9 @@ An interrupted run retains the pages already in the cache.
 The JSON records the source page number, page geometry, actual PNG dimensions,
 extracted text blocks and how to translate between text and image coordinates.
 Text boxes use PDF points relative to the displayed page. Later stages describe
-object boxes in pixels in the original PNG. The JSON records text provenance as
-`prepared` or `none`. Each block also stores
+object boxes in pixels in the original PNG. The page JSON marks text as
+`prepared` when the stage extracts blocks from the prepared PDF and `none`
+when it finds no blocks. Each block also stores
 `char_bboxes` with one rectangle in displayed-page coordinates per Unicode
 character in `text`. The rectangle for an extracted newline comes from the
 preceding line's last character, so selecting a region preserves line breaks.
