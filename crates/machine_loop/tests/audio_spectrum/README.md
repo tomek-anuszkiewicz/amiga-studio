@@ -77,7 +77,7 @@ and adds an alias at two percent of its source tone. The spectral checks must
 reject all four corruptions.
 
 This test validates the implemented signal path against a mathematical filter
-model. The evidence covers the exercised DMA workloads. Physical Amiga component
+model for the DMA workloads it runs. Physical Amiga component
 tolerances, exact hardware phase, filter-switching transients, and host playback
 remain outside its scope.
 
@@ -90,10 +90,12 @@ following command to run only those two scenarios.
 python tools/verify/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum attachment:: -- --nocapture
 ```
 
-Channel 0 uses DMA to read a looping block of big-endian control words from Chip
-RAM. Channel 1 uses DMA to read a quantized sine waveform. After the host starts
-playback, changes come through DMA attachment with no further host parameter
-writes. The two tests check volume and period independently.
+In attachment mode, Paula uses a source channel's audio words to change the
+volume or period of the next channel. In these tests, channel 0 reads a looping
+block of big-endian control words from Chip RAM through DMA. Channel 1 reads a
+quantized sine waveform. After setup, the host leaves both channel parameters
+alone while the control words change channel 1's playback. The two tests check
+volume and period independently.
 
 - Volume attachment: 16 -> 48 -> 16, with amplitude ratio 3 within 1% and return
   to the initial amplitude within 1%.

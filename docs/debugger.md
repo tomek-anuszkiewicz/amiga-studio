@@ -23,8 +23,11 @@ and refresh the inspectors.
 - Choose **Step Frame** (`Shift+F11`) to advance to the next video field boundary. In interlace, each step reaches one of the two fields that make up a complete image.
 
 A matching breakpoint or a CPU halt can end a line or frame step
-early. If an Amiga program issues RESET during Run or a line or frame step,
-the current execution slice ends and capture and held controls are released.
+early. If the Amiga program executes the 68000 `RESET` instruction during
+**Run** or a line or frame step, the custom chips and peripherals reset.
+The CPU continues from its current instruction stream and RAM is preserved.
+The Studio ends the current execution slice, releases mouse capture and clears
+held controls.
 While the CPU shows **STOPPED**, it is waiting for an interrupt. **Run**
 and **Step Frame** still advance the video and the rest of the machine.
 

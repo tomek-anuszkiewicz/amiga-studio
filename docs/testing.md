@@ -23,7 +23,7 @@ The emulator has to produce the right state at the right time. If a bus access
 happens in the wrong clock phase, the instruction can still finish with the
 expected value. Each kind of verification answers a different question.
 
-| Evidence | Question it helps answer |
+| Check or measurement | Question it helps answer |
 | --- | --- |
 | Crate tests | Does an individual component behave as expected? |
 | Integration tests | Do the CPU, bus, machine loop and peripherals coordinate correctly? |
@@ -32,8 +32,9 @@ expected value. Each kind of verification answers a different question.
 | Whole-machine captures | Does a selected hardware program produce the expected visible result? |
 | Performance measurements | How much host time does an emulated workload consume? |
 
-Architecture and quality checks enforce project constraints. Establishing
-hardware timing requires timing evidence as well.
+Architecture and quality checks enforce project constraints. Verifying hardware
+timing also requires comparing when events occur with reference traces or
+measurements.
 
 ## CPU Accuracy and Bus Waiting
 
@@ -93,9 +94,10 @@ In the
 verifier records whether the tests passed and whether it produced a coverage
 report.
 
-[Verify Master](../.agents/skills/TA-WF-Main-verify-master/SKILL.md) combines
-ordinary tests and required checks on local master with independent review.
-The ordinary `commit` profile runs workspace Rust tests, the standard test
+[Verify Master](../.agents/skills/TA-WF-Main-verify-master/SKILL.md) combines a
+full English scan, ordinary tests, required gates and independent review for
+the delivered changes on local `master`. It uses `commit --no-coverage` by
+default. The `commit` profile runs workspace Rust tests, the standard test
 harness, selected tool contracts and the required quality checks. It also builds
 the production browser application and compares engine frame rates with their
 references without opening a visible window.
@@ -121,7 +123,13 @@ inputs, and whether a failure or missing asset limited the run. A pass covers
 the cases and assertions that ran. Each verification run executes its selected
 checks afresh, even if they passed in an earlier run. The timing report records
 the wall times of the commands that ran.
-The official verdict still requires every final gate. The evidence applies only
-to the candidate as verified, with its changes taken together. The
+
+Before reporting readiness, Verify Master identifies the exact `master` commit
+and records which changes it covers. It matches the test and review inputs to
+that commit, including relevant pending files. When source, tests, reference
+data, build inputs or check policy differ, the coordinator records why earlier
+results still apply or obtains results for the changed inputs. A failed gate,
+missing required result or unresolved review finding leaves readiness
+unverified for the affected changes. The
 [testing specification](../Obsidian/Amiga/Design/Verification/Testing%20Strategy%20and%20Quality%20Assurance.md)
 describes the broader design and verification strategy.

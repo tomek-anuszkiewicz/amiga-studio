@@ -18,7 +18,9 @@ frequencies with minimal CPU overhead.
 ## 2. Mathematical Synthesis Pipeline
 
 The generator approximates the Amiga 500 and Amiga 1200 filtering paths in six
-stages. The circuit parameters and numerical comparison describe the model.
+stages. Both LED settings include the fixed low-pass filter for the selected
+model. **Filter ON** adds the switchable LED circuit to that path.
+The circuit parameters and numerical comparison describe the model.
 Measurements would be needed to establish the behavior of individual boards.
 
 ```
@@ -66,17 +68,18 @@ The four tracked CSV files are the accepted PAL regression baselines. Run
 regenerate all four curves in an isolated temporary directory and compare each
 sample with the corresponding baseline. The test keeps the baselines intact and
 runs without WinUAE sources or network access. The comparison establishes
-numerical stability against the accepted curves. Hardware accuracy requires
-independent evidence. Changes to the baseline curves require separate review.
+numerical stability against the accepted curves. To assess hardware accuracy,
+compare the results separately with measurements from original hardware. Changes to the baseline curves require separate review.
 
 ### One-Time Reference Comparison
 
 On 2026-11-08, all four generated tables matched the committed CSVs exactly.
 The table shows how the generated results differed from the implementation
 tables in [WinUAE's `sinctable.cpp` at revision `f4e416cf973393c317ab02c012285fcda62a9a1f`](https://github.com/tonioni/WinUAE/blob/f4e416cf973393c317ab02c012285fcda62a9a1f/sinctable.cpp).
-Measurements of original hardware would provide separate evidence.
+A comparison with measurements from original hardware would address accuracy
+on the physical machine.
 
-| Hardware Target | Filter Switch | Generated CSV File | Max Error vs WinUAE | Relative Error (% FS) |
+| Hardware Target | LED Filter Switch | Generated CSV File | Max Error vs WinUAE | Relative Error (% FS) |
 |---|---|---|---|---|
 | **Amiga 500** | Filter OFF | `blep_a500_filter_off.csv` | **109** / 131072 | **0.0832%** |
 | **Amiga 500** | Filter ON  | `blep_a500_filter_on.csv`  | **42** / 131072  | **0.0320%** |

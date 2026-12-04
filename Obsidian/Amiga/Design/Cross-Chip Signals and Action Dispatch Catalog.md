@@ -28,7 +28,7 @@ lists the addresses selected on `RGA`.
 
 A name with an initial `_` in the schematic or a trailing `*` in the manuals
 denotes an active-low signal unless specified otherwise. `DMAL` is explicitly
-active high. The reference section links the evidence keys used in the tables.
+active high. The reference section links the sources named in the tables.
 
 [Agnus](Agnus.md#motherboard-transport-boundary), [Denise](Denise.md#delivered-timing-and-controller-inputs), [Paula](Paula.md#pin-transport-and-deferred-receiver-work), [the CIAs](CIA.md#motherboard-pin-boundary), the [keyboard](Keyboard.md#transport-contract-and-reconstruction-boundary), the [floppy controller](Floppy.md#drive-control-and-deterministic-connector-boundary)
 and the [game ports](Game%20Ports.md#connector-delivery) each keep their own signal state in `pins.rs`
@@ -109,8 +109,8 @@ For the first-attempt phase `p`, the CIA calculates `d = (5 + 1 - p) mod 5`.
 If `d < 3`, it adds five CCK. Phases `0..4` therefore wait
 `6, 5, 4, 3, 7` CCK. The formula reproduces the even CPU-phase entries in
 [vAmiga's `Agnus::syncWithEClock`](../../../ref_src/vAmiga/Core/Components/Agnus/Agnus.cpp).
-The reference model supplies the three-CCK minimum and the phase origin. A
-measured Gary setup time remains outside that evidence.
+The reference model supplies the three-CCK minimum and the phase origin.
+It supplies no measurement of Gary's physical setup time.
 
 If the CPU selects both CIAs, the emulator waits until both are ready before
 consuming either synchronization. A denied attempt performs no live register
@@ -133,12 +133,12 @@ faults. Finer silicon calibration remains scheduled separately.
 Minimig's Gary uses synchronized `ecpu`/`cpuok` gating in place of the original
 handshake pins. The replacement-project Gary exposes `nVPA` and its separate
 CIA module models E edges. These examples describe how the FPGA projects handle
-synchronization. Whether the Rust countdown simulates the physical circuits
-remains outside the evidence they supply.
+synchronization. The comparison leaves open whether the Rust countdown matches
+the physical circuits.
 
 ## Shared buses, requests, and beam timing
 
-| Signal or bus | Source → receiver | Hardware role | Evidence |
+| Signal or bus | Source → receiver | Hardware role | References |
 | :--- | :--- | :--- | :--- |
 | `D[15:0]`, `DRD[15:0]` | CPU and motherboard latches ↔ Chip RAM and custom chips | Shared word path. DMA reads deliver RAM data to a selected chip; disk write DMA reverses direction. The CPU side is buffered from the chip-memory side. | S2, S4, S5; P, F |
 | `DRA/MA`, `RAS0/1*`, `CASU/L*`, `WE/RRW` | Agnus → DRAM | Address, row/column, byte-lane, and read/write control for CPU memory cycles, DMA, and refresh. Refresh does not deliver a peripheral word. | S2, F |
@@ -193,7 +193,7 @@ audio state machines. Paula encodes them on the shared `DMAL` wire.
 
 ## Interrupts and reset
 
-| Signal | Source → receiver | Hardware role | Evidence |
+| Signal | Source → receiver | Hardware role | References |
 | :--- | :--- | :--- | :--- |
 | `INT3*` | Agnus → Paula | Active-low Blitter-complete request enters Paula's interrupt controller. | S2, S4; P, F, H7 |
 | `INT2*` | CIA-A and expansion connector → Paula | Active-low CIA-A/external low-level request, represented by Paula's `PORTS` level-2 source. | S4, S6, S7; P, AF, H7 |
@@ -203,7 +203,7 @@ audio state machines. Paula encodes them on the shared `DMAL` wire.
 
 ## Peripheral connections
 
-| Signal family | Source → receiver | Hardware role | Evidence |
+| Signal family | Source → receiver | Hardware role | References |
 | :--- | :--- | :--- | :--- |
 | `MTR*`, `SEL[3:0]*`, `SIDE*`, `DIR`, `STEP*` | CIA-B port B → drive control, partly through Gary | Motor, drive select, head side, direction, and stepping. Gary participates in the internal motor/selection path on this revision. | S4, S6, S7; AF, DI |
 | `RDY*`, `TRK0*`, `WPROT*`, `CHNG*` | Drive → CIA-A port A | Drive ready, track zero, write protection, and disk change are separate from the serial disk bitstream. | S6, S7; AF, DI |
@@ -234,7 +234,7 @@ off the modeled motherboard wiring.
 
 Paula can generate an interrupt internally and expose it to software through
 `INTREQ` without a synthetic motherboard wire. More than one source can drive
-a shared interrupt line. The evidence here leaves open whether a dedicated
+a shared interrupt line. The sources cited here leave open whether a dedicated
 Agnus-to-Paula vertical-blank wire exists. The [interrupt](Interrupts.md), [CIA](CIA.md),
 [floppy](Floppy.md), and [game-port](Game%20Ports.md) specifications define receiver
 behavior.
@@ -249,10 +249,10 @@ The comparison established where signals cross between components and when
 the machine captures them, before work began on reconstructing the device
 engines. Observing delivery of a deterministic output establishes the signal's
 route independently of the engine that generated it. The linked subsystem
-specifications describe the reconstructed behavior. Evidence for the routes
-alone leaves the device algorithms unverified. The [DMA exchange](DMA.md)
-and [machine loop](Machine%20Loop.md) specifications distinguish evidence
-for delivery from evidence for device behavior.
+specifications describe the reconstructed behavior. Observing the routes alone
+leaves the device algorithms unverified. The [DMA exchange](DMA.md) and
+[machine loop](Machine%20Loop.md) specifications describe what each check
+establishes about signal delivery or device behavior.
 
 The inspected vAmiga tree identifies itself as **4.5.0** in `Core/config.h`.
 
@@ -276,11 +276,10 @@ Each prefix in the comparison identifies the inspected local reference tree.
   `tf/rtl/reagnus.v`, a pin stub that holds its address/BUSEN outputs constant.
   Other Makefile-relative RTL paths do not establish a working target.
   The much larger `agnus/ice/Agnus.v` is an alternate model. Its presence leaves
-  the stub's DMA implementation unestablished. Its clock-domain logic supplies
-  evidence about timing in the alternate model. Original-chip delays are
-  outside the scope of that evidence.
+  the stub's DMA implementation unestablished. Its clock-domain logic describes
+  timing in the alternate model. Original-chip delays remain unverified.
 
-| Path and hardware evidence | V model | M model | R model | Rust route / phase and conclusion |
+| Path and hardware references | V model | M model | R model | Rust route / phase and conclusion |
 | --- | --- | --- | --- | --- |
 | CPU/Gary/CIA selection and E synchronization: S2/S6, Motorola B.1, AF | `Agnus.cpp::syncWithEClock` calculates waiting; `CIARegs.cpp` applies accesses. | `Gary.v` gates `cpuok` with `ecpu`; CIA selection is separate. | `gary/Gary.v` drives `nVPA`; `cia8520_top.v` supplies ECLK/select; `cia8520.v` separates E edges. | Calculated bus wait and falling-E capture are retained. The preceding section records VPA/VMA as an intentionally abstracted protocol, not pending wire implementation. Full CPU-clock timing remains unverified. |
 | RGA and shared data, fan-out: S2/S4/S5, P/F/B | `AgnusEvents.cpp` dispatches delayed register changes to owners. | `Agnus.v` selects register/address/data outputs; `Minimig1.v` shares them. | `denise/src/top.v` captures RGA and data in different CPU-clock portions, then synchronizes to its FPGA clock; `paula/Paula.v` has its own bus decode. | Existing MemoryBus atomic fan-out and owner queues remain. Copper, bitplane and retained audio/sprite/disk RGA outputs issue after all custom-chip steps. Their positive queue delays are provisional receiver settings, not a second coordinator wire delay. |
@@ -290,7 +289,7 @@ Each prefix in the comparison identifies the inspected local reference tree.
 | Sprite pair/control/data: H4, F | `AgnusDma.cpp` owns read/increment, Agnus events select position/control/data writes. | Sprite DMA engine in `Agnus.v` owns pointer/state and RGA; `Sprites.v` consumes data. | Active Denise source decodes sprite registers; unused mouse modules do not establish sprite or DMA behavior. | The retained RGA/data route accepts all named sprite receivers, including fan-out of POS/CTL. Deterministic bus words verify delivery; old pointer-only sprite scheduling is not reconstructed or certified. |
 | Copper/Blitter/CPU contention and completion: H2/H6, F, S2/S4 | Copper comparator and Agnus bus allocation consult internal Blitter state; INT3 completion feeds Paula. | `reqdma/ackdma`, `bbusy` and Copper comparator are internal to `Agnus.v`; comments disclose different Blitter timing. | Agnus stub is insufficient; Gary's `nDBR/nBLS` and specification distinguish request from slowdown. | Existing internal Agnus engines and CPU WaitState contract are retained. No Copper-to-Blitter board wire. BLIT/DBR request and BLISS/BLS slowdown have matching roles/directions, not proven identical revision timing. Reconstruction/calibration must not treat M's choices as measurements. |
 | Denise beam/sync and CIA TOD: A/P/F/S2/S5/S6 | Agnus events and beam drive Denise/video/TOD at model phases. | `Beamcounter.v` exposes beam, `sol/sof/strhor` to consumers. | Active Denise source decodes RGA strobes; `CSYNC_n` is explicitly ignored by its top. `Paula.v` also decodes alternate horizontal strobes, beyond Appendix B's explicit STRHOR listing. | Agnus owns the current beam counters and field/line state directly. Its refresh-slot RGA strobe event is captured after producer work and delivered before receiver work: all four codes reach both Denise and Paula under the approved receiver model; the manual explicitly lists Paula only for STRHOR. Receiver-local synchronization state and pending events serialize separately. CPU sync address strobes apply the same local operations immediately at accepted selection, without a register queue entry. CIA TOD receives captured timing levels and counts positive edges in the receiver. The current one-CCK low line/frame marker is a provisional projection of old timing events, not the physical HSYNC/VSYNC pulse waveform. Receiver field/equalization state is implemented; exact silicon edges remain uncalibrated; no VERTB wire is invented. |
-| Keyboard data/clock, acknowledgment and reset: H, AF, S6/S7 | `KeyboardEvents.cpp` drives SP/CNT; `Keyboard.cpp` rotates/inverts codes and checks low-pulse handshakes. | `CIA8520.v` instantiates `PS2Keyboard.v`, which translates a host protocol rather than modeling an Amiga keyboard controller. | CIA top exposes SP/CNT; no complete keyboard controller endpoint was established. | KCLK/KDAT and CIA output release/drive reach input latches through the captured phase. Whole-byte SDR injection is removed from Machine Loop. CIA serial shifting and the reconstructed [keyboard protocol](Keyboard.md) consume those levels; their component tests are separate from transport evidence. Keyboard reset is captured and delivered to the motherboard reset input before the next CPU phase; no reset-warning algorithm is certified. |
+| Keyboard data/clock, acknowledgment and reset: H, AF, S6/S7 | `KeyboardEvents.cpp` drives SP/CNT; `Keyboard.cpp` rotates/inverts codes and checks low-pulse handshakes. | `CIA8520.v` instantiates `PS2Keyboard.v`, which translates a host protocol rather than modeling an Amiga keyboard controller. | CIA top exposes SP/CNT; no complete keyboard controller endpoint was established. | KCLK/KDAT and CIA output release/drive reach input latches through the captured phase. Whole-byte SDR injection is removed from Machine Loop. CIA serial shifting and the reconstructed [keyboard protocol](Keyboard.md) consume those levels. Their component tests check that behavior separately from signal delivery. Keyboard reset is captured and delivered to the motherboard reset input before the next CPU phase; no reset-warning algorithm is certified. |
 | Game connectors, directions and buttons: H8, AF, S5/S6 | `ControlPort.cpp`, Mouse/Joystick models and CIA expose counter/button abstractions. | `Userio.v` translates PS/2 mouse and joystick inputs; routing to JOY/POT/fire is partly outside its Denise module. | Active `quad.v` is instantiated from `src/denise.v`; the unused module is excluded. | Current direction/quadrature, FIRE and digital POT button levels reach Denise, CIA-A and Paula directly at the input phase, without a pending copy or a JOY register assignment. Legacy decoded POT counters retain captured delivery. Committed fire/POT drive direction retains its connector delivery phase before current buttons are sampled. Device quadrature, Denise counters and digital drive/button resolution are implemented in the [game-port path](Game%20Ports.md). Proportional devices/four-player adapters remain 12.2. |
 | Floppy control, sense and INDEX: AF/DI, S4/S6/S7 | Drive mechanics/selection and disk controller distinguish CIA control/status from Paula data. | CIA-B controls an SPI-backed `Floppy.v`; `Minimig1.v` synthesizes index, not a real drive rotation measurement. | CIA supplies generic ports/FLAG; Gary buffers motor/data/gate signals. No complete external drive model is established. | Committed PRB/direction -> captured drive control -> connector input, then captured drive sense -> CIA-A are separate hops. MOTOR setup precedes the select edge in separate writes, as HRM Chapter 8 Table 8-5 requires. Raw INDEX -> CIA-B FLAG is added; DKRD and write data/gate have deterministic connector boundaries. No disk is attached for those checks. Host-supplied standard ADFs now produce autonomous raw transitions and rotational INDEX through this boundary. The decoded media bridge remains removed; the drive owns track buffers and angular phase. |
 | External UART, separate from keyboard: H8, AF, S4/S6 | `UARTEvents.cpp` shifts TX/RX at scheduled bit times; `SerialPort.cpp` has connector/loopback endpoints. | UART in `Paula.v` implements divider, shift and status/interrupt logic, with explicit FPGA synchronization. | `Paula.v` declares RXD/TXD but serial interrupt sources are commented out; a declaration does not establish a complete UART. | The serial connector is unconnected, with no connector pin state or transport. RXD stays idle high in SERDATR; CIA-B CTS/DSR/CD stay inactive. UART registers and CIA-B RTS/DTR register/direction logic remain. Framing, holding/shift transitions, overrun and interrupts now advance in the [Paula UART](Paula.md). |
@@ -300,8 +299,8 @@ Each prefix in the comparison identifies the inspected local reference tree.
 The comparison establishes the required boundaries between connectors and
 receivers. Equivalence among the three models remains unverified.
 Original-board edges, Gary delays, capacitor thresholds, reset pulse width,
-and details of the audio pairs remain unmeasured. Use evidence independent of
-the early Rust device engines to establish expected behavior.
+and details of the audio pairs remain unmeasured. Establish expected behavior
+from sources independent of the early Rust device engines.
 
 The [floppy drive](Floppy.md#autonomous-adf-reads-and-continuation) generates connector pulses from magnetic tracks
 that the disk-image adapter prepares when the host loads the image.

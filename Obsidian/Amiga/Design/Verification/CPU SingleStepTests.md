@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-08-31
-updated: 2026-11-23
+updated: 2026-12-04
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)"]
 tracked_paths:
   - "crates/test_runner/tests"
@@ -75,10 +75,11 @@ For each successful read or write, the transaction comparison checks direction,
 address, size, data, order and callback time. The expected timeline includes
 internal `"n"` intervals, so the comparator can detect a transfer at the wrong
 point even when the total clock count matches. The comparator expands TAS into
-the expected read and write callbacks. Successful writes are recorded after
-the test bus commits them. The runner retains `final.ram` from the reference format.
-Comparing it with the same fixture would supply no independent evidence about
-the transfer, so it is outside the CPU assertions.
+the expected read and write callbacks. The test bus records each successful
+write after it commits the data. The runner compares the timed operations with
+`transactions` and keeps `final.ram` as reference data outside the assertions.
+A comparison of the fixture's final bytes with `final.ram` would check the
+resulting contents but could miss an earlier read or write at the wrong time.
 
 The [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md)
 lists reviewed corrections for specific reference records. The upstream JSON
@@ -163,7 +164,7 @@ Status flags and register differences help locate the mismatch. Standalone and
 milestone runs default to `.agent/tmp/singlestep/` when `SINGLESTEP_RESULTS_DIR`
 is unset. Pass `--results-dir PATH` to the verifier to save SingleStep reports
 in `PATH/singlestep/`. The [verification reference](../../../../tools/verify/README.md#saved-singlestep-reports)
-explains where to find archived evidence.
+explains where to find archived reports.
 
 The selected directory contains these artifacts.
 
@@ -215,6 +216,6 @@ the tests in that run observed and asserted.
 - [CPU design](../CPU%20Motorola%20M68000.md): Register, exception, and instruction semantics compared by the tests.
 - [CPU micro-step model](../CPU%20Micro-Step%20State%20Machine.md): CCK phases and bus timing represented by the callbacks.
 - [SingleStep integration target](../../../../crates/test_runner/tests/test_singlestep.rs): Living test entry point and instruction-group selection.
-- [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md): Reviewed record corrections and their evidence.
+- [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md): Reviewed record corrections and the sources behind them.
 - [Verification frontend](../../../../tools/verify/README.md): Commands, profiles, reports, and completion policy.
 - [CPU instruction benchmarking](../Performance/CPU%20Instruction%20Benchmarking.md): Separate host-performance measurement model.

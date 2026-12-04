@@ -149,7 +149,7 @@ The audio work used circuit-derived response curves to model the analog output o
 - **Analog RC Component Values.** The calculations use the exact resistance (resistors in ohms) and capacitance (capacitors in farads) of the Amiga motherboard's analog low-pass filter network to produce step response and frequency roll-off tables. They account for dynamic CIA-A LED filter switching.
 - The resulting curves model the selected circuit assumptions; they do not by themselves establish physical output accuracy or eliminate every aliasing source.
 
-The November 8 regression work protected the retained numerical curves. Physical audio output still required separate evidence. Chapter 14 records the offline reference checks and the optional WinUAE comparison.
+The November 8 regression work protected the retained numerical curves. The checks still left physical audio output unmeasured. Chapter 14 records the offline reference checks and the optional WinUAE comparison.
 
 ### November 14-16: Buffered Stereo Output and Independent Spectral Checks
 
@@ -168,8 +168,7 @@ scenarios passed. Checks included a silent source side, return to the initial
 plateau and negative controls. The expected results were independent of the runtime
 synthesis tables. The combined three-commit candidate passed 688 ordinary tests,
 nine harness tests, 131 Python contracts and the commit profile. Intermediate
-commits had no separate checks. Host playback and physical calibration of
-filter-switch transients still required evidence.
+commits had no separate checks. The runs left host playback untested and physical filter-switch transients uncalibrated.
 
 TEST-RUNTIME-AND-VALUE-20261116 later shortened captures to about 120 ms without
 widening amplitude, frequency, residual-alias or stereo tolerances. Three cases
@@ -269,7 +268,7 @@ Once the microcode execution patterns were stable, the project completed the ins
 
 The later CPU-CYCLE-01, CPU-PC-01 and CPU-DOCS-01 work reconciled timed reads, writes and internal CCK phases across arithmetic, logic, compare, transfer, branch, frame, return and system instructions. Predecrement calculation was separated from access, long read-modify-write sequences retained their supported word order, and Address Error began at the rejected transfer with phase-correct frame PCs. MOVE/MOVEM completion, CHK/TRAPV timing, STOP suspension, RESET ownership and TAS writes were corrected. Illegal and Line A/F exceptions used the rejected opcode PC; Trace sampled T at instruction entry before an accepted IRQ. External level-seven NMI was excluded by user direction.
 
-The project replaced the Cartesian DMA permutations with retry checks across 52 public CPU transfers (`6df6c3e`). The hardware-derived slot schedule stayed separate from runtime arbitration. The final-source comparison passed 1,000,060 vectors across 124 original files, including 178,087 Address Error entries. All original hashes remained unchanged. Commit and milestone profiles passed, with 128/128 SingleStep groups, 1,002,737 reported executions and two override controls. Existing reviewed ASL.b corrections remained explicit. Electrical pins, device IACK, external BERR and arbitrary in-flight restore required evidence beyond these software-generated vectors and synthetic bus fixtures.
+The project replaced the Cartesian DMA permutations with retry checks across 52 public CPU transfers (`6df6c3e`). The hardware-derived slot schedule stayed separate from runtime arbitration. The final-source comparison passed 1,000,060 vectors across 124 original files, including 178,087 Address Error entries. All original hashes remained unchanged. Commit and milestone profiles passed, with 128/128 SingleStep groups, 1,002,737 reported executions and two override controls. Existing reviewed ASL.b corrections remained explicit. The software-generated vectors and synthetic bus fixtures could not verify electrical pins, device IACK, external BERR or arbitrary in-flight restore. Those behaviors required separate checks.
 
 CPU-CONTINUE-01 (`c53eb76`) then added fifteen continuation cases for reset, exceptions, returns, waits, snapshots and following guest effects. SINGLESTEP-MUTATION-01 (`d5a3708`) required exact formal next PC, both prefetch words, timed callbacks and valid vector structure. Its eleven-seed pilot used 1,003 raw mutations: comparison rejected 748 observable changes, format validation rejected 165 invalid copies and 33 equivalent controls passed. Ten affected groups passed 80,650 executions. At user direction, SINGLESTEP-RAM-01 (`6663ab8`) removed final RAM comparison and its Address Error allowances because synthetic writes already followed the timed callbacks; initial RAM ranges stayed validated. Follow-up commit profiles and focused continuation tests passed, but full SingleStep and milestone profiles were not rerun for that follow-up. Physical keyboard timing, external BERR, level-seven NMI and arbitrary active-slice restore remained outside scope.
 
@@ -323,8 +322,8 @@ and replay remain on the roadmap.
 The embedded mini-assembler permits guest-memory patches. Conditional breakpoints
 inspect execution and memory activity. Extracting disassembly into its own crate
 made decoding reusable by the debugger, tracer and GUI and retired the former
-large-file exception. The separation and its rationale matter beyond the current
-file names or line counts.
+large-file exception. Keep that reason for separating disassembly when file
+names or line counts change.
 
 ---
 
@@ -332,7 +331,7 @@ file names or line counts.
 
 As the workspace grew, the project turned architecture decisions into written rules and executable checks. These required cohesive source files, flat CPU instruction ownership, named hardware operations and allocation-free hot paths. They prohibited custom macros, const-generic instruction handlers and runtime host panics. The rules protected vectors, timing references and benchmark baselines against changes made solely to pass a test. The September 19-21 compiler work made warnings fatal and removed artificial encapsulation requirements that obscured straightforward hardware state.
 
-The enforcement mechanisms changed with the project. Early Rust architecture tests, automatic coupling rules and merge-only guidance were later replaced or narrowed; their old lists are not the present contract. [Chapter 14](#14-sdlc-agent-workflows-and-development-harness) records that evolution and its evidence. [AGENTS.md](AGENTS.md), the owning rules and the verification README define the current obligations.
+The enforcement mechanisms changed with the project. Early Rust architecture tests, automatic coupling rules and merge-only guidance were later replaced or narrowed; their old lists are not the present contract. [Chapter 14](#14-sdlc-agent-workflows-and-development-harness) records how those rules changed and which checks ran. [AGENTS.md](AGENTS.md), the owning rules and the verification README define the current obligations.
 
 ---
 
@@ -388,11 +387,11 @@ The accepted recipe became the portable handoff between clones. Reconstruction u
 
 The recorded Test Book replay completed PDF stages 01-08 with 545 cache hits and zero new model calls, then imported 993 elements. Source validation still reported 56 invalid fields in that raw import. The user retained the fresh import. Source acceptance remained open. The closing commit records a passing commit profile, 35 design specifications with 691 resolving links, diary/roadmap checks and valid frontmatter in 104 local Markdown files. These are historical results for that delivery, not checks rerun during diary compaction.
 
-November 11-12 artifact commit `3d54d55` recorded the A500/A2000 accepted recipe and Hardware Reference Manual OCR provenance without tracking local PDFs or generated review bundles. The 2,000-element recipe matched Working and Accepted, and source/prepared hashes matched their identity records. An initial audit resolved 60,164 references but reported 112 literal-content or unsupported-math fields. Thirty edited fields raised the resolved-reference count to 60,546, with 107 such fields remaining. The user explicitly accepted known source-occurrence mismatches on pages 149, 150, 183 and 242 for this artifact; the general attribution requirement was unchanged. The commit profile and independent review passed with that exception. Valid addresses and matching hashes did not establish correct printed occurrences, transcription quality or clean reconstruction.
+November 11-12 artifact commit `3d54d55` recorded the accepted A500/A2000 recipe and the OCR settings, processed pages and PDF hashes for the Hardware Reference Manual. Local PDFs and generated review bundles stayed outside Git. The 2,000-element recipe matched Working and Accepted, and source/prepared hashes matched their identity records. An initial audit resolved 60,164 references but reported 112 literal-content or unsupported-math fields. Thirty edited fields raised the resolved-reference count to 60,546, with 107 such fields remaining. The user explicitly accepted known source-occurrence mismatches on pages 149, 150, 183 and 242 for this artifact; the general attribution requirement was unchanged. The commit profile and independent review passed with that exception. Valid addresses and matching hashes did not establish correct printed occurrences, transcription quality or clean reconstruction.
 
-The user directed removal of the roadmap pilot. The fresh Test Book still needed an Accepted bundle and evidence of a clean reconstruction. [Roadmap 11.1](ROADMAP.md#step-11-four-manual-pdf-to-book-json-conversion) tracks the remaining repository deliverable, four accepted manual recipes with matching source identities. Full-book quality, publication and RAG ingestion remained unverified after the tooling delivery. These limits apply to that historical delivery.
+The user directed removal of the roadmap pilot. The fresh Test Book still needed an Accepted bundle and a recorded clean reconstruction. [Roadmap 11.1](ROADMAP.md#step-11-four-manual-pdf-to-book-json-conversion) tracks the remaining repository deliverable, four accepted manual recipes with matching source identities. Full-book quality, publication and RAG ingestion remained unverified after the tooling delivery. These limits apply to that historical delivery.
 
-### November 13-16: Manual Artifacts, Math Provenance and a Shared Catalog
+### November 13-16: Manual Recipes, Math Source References and a Shared Catalog
 
 The Hardware Reference Manual recipe recorded 2,508 elements from 405 PDF pages.
 Working and Accepted matched, all eighty graphics loaded, and source/prepared
@@ -440,7 +439,7 @@ A regression reproduced unintended drive selection. The repair made effective Po
 
 Motorola's E-clock description, vAmiga's provisional waits and the replacement FPGA project's CIA capture/counting behavior informed the model. Queue delays, mutation modes and issue order remain model settings rather than measured silicon timing. Nine inert custom offsets, unresolved CIA PRA/PRB pin reads and missing engine effects were explicitly handed to later work; Gary decoding and board signal transport were separate stages.
 
-Historical delivery checks covered all 256 custom slots, all 180 writable offsets, word/both byte lanes, live/debug readers and PAL/NTSC. The final MemoryBus wiring suite passed 16 tests including 1,536 write transfers; preceding focused suites passed 168 tests before the last read-selection addition. CIA coverage included canonical addresses, five E phases, CPU retries, continuation and queue boundaries. The closing commit records passing commit/milestone profiles, 128/128 SingleStep groups with existing reviewed ASL.b corrections unchanged, strict Clippy, native/WASM checks, vault audits and independent approval of the exact staged snapshot. Static register/map checks covered no signal/quirk sentinels. Unknown hardware vocabulary was added only after explicit user approval. RAG retrieval was insufficient at that time, so targeted local references supplied evidence. No firmware, operating system, vAmigaTS execution or silicon calibration was claimed.
+Historical delivery checks covered all 256 custom slots, all 180 writable offsets, word/both byte lanes, live/debug readers and PAL/NTSC. The final MemoryBus wiring suite passed 16 tests including 1,536 write transfers; preceding focused suites passed 168 tests before the last read-selection addition. CIA coverage included canonical addresses, five E phases, CPU retries, continuation and queue boundaries. The closing commit records passing commit/milestone profiles, 128/128 SingleStep groups with existing reviewed ASL.b corrections unchanged, strict Clippy, native/WASM checks, vault audits and independent approval of the exact staged snapshot. Static register/map checks covered no signal/quirk sentinels. Unknown hardware vocabulary was added only after explicit user approval. RAG retrieval was insufficient at that time, so the review consulted specific local references directly. No firmware, operating system, vAmigaTS execution or silicon calibration was claimed.
 
 ---
 
@@ -470,47 +469,47 @@ Device-engine reconstruction remained in 2.4 and functional guest verification i
 
 ## 14. SDLC, Agent Workflows and Development Harness
 
-Between September 12 and November 21, 2026, the software development life cycle (SDLC) became a project in its own right. Rules and skills, agent configuration, reference retrieval, isolated worktrees, test orchestration and protection for verification evidence evolved alongside the emulator. The project assigned owners and set review requirements for the implementation and its verification criteria. Decisions to close chipset milestones required their own evidence. The linked rules and tool documentation govern current procedures.
+Between September 12 and November 21, 2026, the software development life cycle (SDLC) became a project in its own right. Rules and skills, agent configuration, reference retrieval, isolated worktrees, test orchestration and rules for protecting test references and verification records evolved alongside the emulator. The project assigned owners and set review requirements for the implementation and its verification criteria. Closing a chipset milestone required results specific to that milestone. The linked rules and tool documentation govern current procedures.
 
 ### From Implicit Guidance to Owned Rules and Skills
 
 September work split shared instructions into focused rules (`8ea3676`), introduced reproducible-defect investigation and the Platform Quirks Catalog (`3781b8f`), and added code, hardware and documentation audits. Compiler warnings became fatal, while rules that forced artificial encapsulation around hardware state were removed. These mechanisms made some invariants executable; passing their static checks never established all hardware behavior. Human-readable design and semantic review remained necessary.
 
-On October 5, `da87753` migrated agent roles and MCP registration to native Codex TOML. It removed hook wrappers, installation guidance and obsolete catalogs while retaining explicit verification commands. `66f642d` then clarified ownership. AGENTS.md explains which shared obligations apply. Rules state requirements and exceptions, skills describe procedures, and scripts and tests run the mechanical checks. Standalone HTML/PDF conversion programs replaced duplicated agent procedures. Scope control distinguished an inspection from permission to edit and a useful suggestion from an authorized feature. After committing a permanent record of completed work, the project could remove its execution plan and preserve unrelated or unfinished work.
+On October 5, `da87753` migrated agent roles and MCP registration to native Codex TOML. It removed hook wrappers, installation guidance and obsolete catalogs while retaining explicit verification commands. `66f642d` then clarified ownership. AGENTS.md explains which shared obligations apply. Rules state requirements and exceptions, skills describe procedures, and scripts and tests run the automated checks. Standalone HTML/PDF conversion programs replaced duplicated agent procedures. Scope control distinguished an inspection from permission to edit and a useful suggestion from an authorized feature. After committing a permanent record of completed work, the project could remove its execution plan and preserve unrelated or unfinished work.
 
-On November 8, `99c8e39` consolidated scoped specification compliance and independent review for every authorized commit, including documentation and tooling. The intended source snapshot, verification evidence and review verdict had to agree. Accurate specifications stayed unchanged; compatible implementation detail could be enriched, while conflicting requirements and protected references required user decisions. Obsolete instruction/CPU/test-runner skills were retired rather than retained as alternative command paths. HTML attachment tests moved to their owning tool and verification routing. Approved frontmatter repairs restored metadata in 66 ignored reference chapters per checkout without changing chapter text; metadata presence did not establish source fidelity.
+On November 8, `99c8e39` consolidated scoped specification compliance and independent review for every authorized commit, including documentation and tooling. The intended source snapshot, check results and review verdict had to agree. Accurate specifications stayed unchanged; compatible implementation detail could be enriched, while conflicting requirements and protected references required user decisions. Obsolete instruction/CPU/test-runner skills were retired rather than retained as alternative command paths. HTML attachment tests moved to their owning tool and verification routing. Approved frontmatter repairs restored metadata in 66 ignored reference chapters per checkout without changing chapter text; metadata presence did not establish source fidelity.
 
-### A Single Verification Harness and Explicit Evidence Boundaries
+### One Verification Harness and the Limits of Its Checks
 
-The first preflight script (`b334e13`, September 12) and the later tools/harness layout (`3a85b76`, September 15) combined compilation, architecture and quality checks. On October 5, the project removed rules that mechanically paired source files with tests and imposed assertion quotas. Changing a source file alone was insufficient reason to add a corresponding test. October 9 verification work introduced unconditional standard checks, separate selections for commits and milestones, independent diagnostic sets and execution before staging. On October 10, `8280791` centralized verification in tools/verification, with shared utilities under tools. Python architecture checks replaced the old Rust architecture suite.
+The first preflight script (`b334e13`, September 12) and the later tools/harness layout (`3a85b76`, September 15) combined compilation, architecture and quality checks. On October 5, the project removed rules that required a change to a crate's test files whenever its source changed and imposed assertion quotas. Changing a source file alone was insufficient reason to add a corresponding test. October 9 verification work introduced unconditional standard checks, separate selections for commits and milestones, independent diagnostic sets and execution before staging. On October 10, `8280791` centralized verification in tools/verification, with shared utilities under tools. Python architecture checks replaced the old Rust architecture suite.
 
-The resulting commit profile covered ordinary crate tests, coverage and standard quality/tool contracts; milestone verification selected full SingleStep rather than treating every routine commit as a full CPU run. Focused tests served development. The old vAmigaTS capture/execution infrastructure, chipset throughput workload and obsolete benchmark traces/hashes were removed; their recorded results were historical, and native external-suite execution required later firmware/media bring-up. Source comparison, software-generated vectors, synthetic bus tests and measured hardware each had different evidentiary limits. Chapter 5 records the CPU comparison and continuation decisions; Chapter 6 records the replacement performance protocol.
+The resulting commit profile covered ordinary crate tests, coverage and standard quality/tool contracts; milestone verification selected full SingleStep rather than treating every routine commit as a full CPU run. Focused tests served development. The old vAmigaTS capture/execution infrastructure, chipset throughput workload and obsolete benchmark traces/hashes were removed; their recorded results were historical, and native external-suite execution required later firmware/media bring-up. Source comparison, software-generated vectors, synthetic bus tests and hardware measurements each showed different parts of the behavior. Chapter 5 records the CPU comparison and continuation decisions; Chapter 6 records the replacement performance protocol.
 
 The October 10 final commit profile passed its selected Rust, quality, language and five Python contract suites; full SingleStep, new performance measurements and the milestone profile were not selected. The October 27 divergent bootstrap merge initially failed English, then passed the full selected profile after explicit vocabulary/literal decisions and a prompt correction. Those later passes did not retroactively turn earlier failed converter or milestone checks into passes. The November 8 workflow delivery records a passing full commit profile and independent extended approval, with no roadmap milestone closed.
 
 ### Environment Isolation, References and Retrieval
 
-Worktree automation initially linked ignored assets through NTFS junctions (`acb25d7`, September 14). A change in one checkout could therefore affect another. On September 17, `f4eb29e` replaced the links with physical directories and copies. Later provisioning seeded worktrees with Graphify state, and November work included pinned FPGA references. On October 14, `5cbbc02` made fast-forward reintegration the direct path. Divergent branches still needed conflict reconciliation and verification. The project later favored native Git and original logs for routine commit evidence, reducing reliance on helper scripts and copied manifests.
+Worktree automation initially linked ignored assets through NTFS junctions (`acb25d7`, September 14). A change in one checkout could therefore affect another. On September 17, `f4eb29e` replaced the links with physical directories and copies. Later provisioning seeded worktrees with Graphify state, and November work included pinned FPGA references. On October 14, `5cbbc02` made fast-forward reintegration the direct path. Divergent branches still needed conflict reconciliation and verification. The project later favored native Git and original logs to record routine commit checks, reducing reliance on helper scripts and copied manifests.
 
 September 16-22 retrieval work combined local documentation search with searchable diagram sidecars, then made the standalone CLI the indexing authority. Design and Reference had explicit scopes, .obsidian was excluded, and external DevNotes material stayed retrieval-only. The MCP adapter delegated rather than implementing another indexer; its reindex entry point was removed. October work separated service-owned read-only retrieval configuration from indexing state. Image descriptions belonged to conversion/publication rather than being regenerated for each query.
 
-Pinned MiniMig and Amiga Replacement Project sources and measured Techtravels evidence were added in `8ba6def` on October 28, replacing the duplicate ignored vAmiga tree with one canonical source. The research distinction was deliberate: measured signals, reconstructed FPGA circuitry and emulator models could inform one another but were not interchangeable proof. On November 11, `3a88406` repaired shared-reference retrieval across checkouts and explicitly decoded CLI output as UTF-8. Fifteen adapter/launch contracts passed, followed by recorded commit verification and independent review. A hit in the shared index still needed filtering by source and path. Retrieval quality and session activation required evidence beyond process success or MCP configuration.
+Pinned MiniMig and Amiga Replacement Project sources and Techtravels measurements were added in `8ba6def` on October 28, replacing the duplicate ignored vAmiga tree with one canonical source. The research distinction was deliberate: measured signals, reconstructed FPGA circuitry and emulator models could inform one another but were not interchangeable proof. On November 11, `3a88406` repaired shared-reference retrieval across checkouts and explicitly decoded CLI output as UTF-8. Fifteen adapter/launch contracts passed, followed by recorded commit verification and independent review. A hit in the shared index still needed filtering by source and path. Process success and MCP configuration left retrieval quality and session activation unverified. Both required separate checks.
 
 ### Protected Numerical References and Named Hardware Meaning
 
-The BLEP part of `99c8e39` on November 8 made numerical regression independent of optional WinUAE chart generation. Offline CSV tests protected the retained curves; moving eight numerical tests out of production source preserved their bodies and four production implementations. Four CSV hashes and the committed SVG stayed unchanged, and a one-time WinUAE comparison regenerated identical plotted paths using an explicit source input. Focused BLEP checks and all-target Clippy passed. This protected numerical evidence without establishing physical speaker output or measured board audio.
+The BLEP part of `99c8e39` on November 8 made numerical regression independent of optional WinUAE chart generation. Offline CSV tests protected the retained curves; moving eight numerical tests out of production source preserved their bodies and four production implementations. Four CSV hashes and the committed SVG stayed unchanged, and a one-time WinUAE comparison regenerated identical plotted paths using an explicit source input. Focused BLEP checks and all-target Clippy passed. The checks protected the numerical curves. They left physical speaker output and measured board audio unverified.
 
 On November 12, `d2a9f6d` required named REGISTER_ identities and BIT_/MASK_ encodings, and explicit approval for architecture-check changes or weakened verification gates. Implementation `2957128`, split from policy at user request, migrated unnamed encodings and their callers without changing runtime behavior. Shared disk/interrupt definitions used two approved configuration dependencies; four semantic-parser/source-selection changes and identifier corrections were also explicitly approved. The static audit covered 196 register rows, twelve memory boundaries and 27 crate names, with no signal/quirk sentinels. The first implementation profile failed English, followed by a passing focused scan after approved corrections; full SingleStep was not run for this refactor. Naming clarity and static agreement did not substitute for behavior tests or permit silent baseline changes.
 
 ### Simplifying Guidance Without Claiming Proven Equivalence
 
-November 10 changes `c1952f5` and `65da673` shortened approved Rust, API, documentation, testing and PowerShell guidance and simplified commit/review reporting. Git identified the source snapshot; existing tools and original logs supplied evidence. Verification and review could overlap only where their results still applied to the same final source. Mandatory gates, independent approval and limits of CPU observations remained.
+November 10 changes `c1952f5` and `65da673` shortened approved Rust, API, documentation, testing and PowerShell guidance and simplified commit/review reporting. Git identified the source snapshot; existing tools ran the checks and the original logs recorded their results. Verification and review could overlap only where their results still applied to the same final source. Mandatory gates, independent approval and limits of CPU observations remained.
 
-Three screening rounds supported individual instruction replacements. The third recorded nineteen correct results, one preserved arithmetic failure in a host fixture and matches for six approved replacements. Local link and whitespace checks passed. The project had yet to check the combined behavior. Establishing that shorter instructions reduced cost or preserved all possible agent behavior would have required broader evidence.
+Three screening rounds supported individual instruction replacements. The third recorded nineteen correct results, one preserved arithmetic failure in a host fixture and matches for six approved replacements. Local link and whitespace checks passed. The project had yet to check the combined behavior. Establishing that shorter instructions reduced cost or preserved all possible agent behavior would have required broader trials.
 
 ### Roadmap Ownership and the Reconstruction Verification Order
 
-Roadmap consolidation `9206fae` on November 11 moved diagnostics, remaining implementation and acceptance evidence into their owning stages. Specifications retained hardware contracts and concise caveats rather than duplicate task lists. The review passed 35 design notes, 832 links and changed-document roadmap anchors. The project changed documentation and closed no milestone. The resulting scope separated 2.4 engine reconstruction, 2.5 guest/propagation acceptance, later firmware/media/native suites, and deferred peripheral/bus work.
+Roadmap consolidation `9206fae` on November 11 moved diagnostics, remaining implementation and acceptance results into their owning stages. Specifications retained hardware contracts and concise caveats rather than duplicate task lists. The review passed 35 design notes, 832 links and changed-document roadmap anchors. The project changed documentation and closed no milestone. The resulting scope separated 2.4 engine reconstruction, 2.5 guest/propagation acceptance, later firmware/media/native suites, and deferred peripheral/bus work.
 
 On November 12, `0dc9126` scheduled REGISTER-PROPAGATION-VERIFY-20261111 as a separate gate before reconstruction, while BOOK-GUEST-PROGRAM-TESTS-20261111 remained after it. The same change excluded local .agent/tasks plans from language scans, including explicit-file scans; 87 verification-tool tests and the repository English scan passed. The scanner change did not execute either chipset task. The user then approved removing that separate propagation prerequisite in `0969545`: component unit tests accompany reconstruction in 2.4, and functional propagation/guest acceptance stays in 2.5. Access/Gary/signal foundations remained established, but no removed gate was declared passed and no new hardware milestone was closed.
 
@@ -526,9 +525,9 @@ Roadmap 2.6 owns the remaining native-suite acceptance.
 
 The diary appender arrived in `12eb591` on September 12. Policy briefly limited entries to verified roadmap/milestone closures (`a1e3fc3`, September 25); `4a986fc` restored concise per-commit entries on October 5, with compaction at verified roadmap closures. The November 12 change `0969545` added completed-stage chapters and a stable, final unnumbered Rolling Changelog. Its commit profile and focused diary/roadmap/skill checks passed, with independent approval; it closed no implementation stage.
 
-On November 22, `6b24e2f` clarified that the changelog holds completed work before it moves into a chapter. The chapters retain lasting decisions, evidence, historical failures, user-directed closures and limits of past checks. Routine changes, merges and compaction statistics stay in Git. A completed tooling change can move into a chapter while the roadmap stage it supports remains open. Plans and the roadmap hold the next actions.
+On November 22, `6b24e2f` clarified that the changelog holds completed work before it moves into a chapter. The chapters retain lasting decisions, verification results, historical failures, user-directed closures and limits of past checks. Routine changes, merges and compaction statistics stay in Git. A completed tooling change can move into a chapter while the roadmap stage it supports remains open. Plans and the roadmap hold the next actions.
 
-### November 13-16: Selecting Work, Reusing Evidence and Simplifying Ownership
+### November 13-16: Selecting Work, Reusing Check Results and Simplifying Ownership
 
 VERIFICATION-SELECTION-20261113 selected changed Cargo packages and their transitive
 consumers, with conservative full-workspace fallback for unknown/shared inputs.
@@ -541,9 +540,10 @@ without measuring a whole-emulator speedup.
 FAST-TURNS-BATCH-COMMITS-20261114 moved preparation ahead of expensive verification
 and reused successful independent groups only while their inputs matched. A real
 Cargo/LLVM probe ran three commands initially, zero after a diary edit and three
-after a source edit; corruption, build settings and HEAD changes still invalidated
-evidence. Independent review, graph refresh and verification could overlap on a
-stable candidate, while shared Cargo/coverage outputs stayed serialized. Three
+after a source edit. Corruption and changes to build settings or HEAD still
+invalidated prior check results. Independent review, graph refresh and verification
+could overlap on a stable candidate, while shared Cargo/coverage outputs stayed
+serialized. Three
 November 14 orchestration/guidance concerns were committed without tests, scans or
 review at explicit user direction. Language review moved between commit-only and
 per-round boundaries during this period; these superseded procedures are history.
@@ -563,8 +563,9 @@ MSVC telemetry exception. Empty readiness files exposed a race in the fixture.
 Publishing the complete PID atomically preserved the lifetime assertions.
 VERIFICATION-LOCK-SIMPLIFICATION-20261116 then removed command-tree tracking and its
 tests in favor of one nonblocking OS lock per checkout. It retained mutual exclusion
-and evidence reuse; surviving children were no longer detected or killed. Two hundred
-focused Windows contracts passed; POSIX execution was unrun at that boundary.
+and reuse of check results. It stopped detecting and killing surviving children.
+Two hundred focused Windows contracts passed. POSIX execution was still untested
+at that boundary.
 INTEGRATION-ALL-20261116 (`e3093cd`) subsequently passed the combined commit profile
 and four independent reviews for seven source branches, closing the selected memory,
 fixture, timing, locking and parallel-runner tasks.
@@ -616,19 +617,22 @@ cache without modifying the installed package files.
 Comparable four-worker pairs fell from 42.155 to 34.367 seconds unchanged and
 54.128 to 46.910 after one Rust-function edit; complete graphs, attributes and
 communities matched. Earlier sequential/parallel mixtures were invalid comparisons.
-Twenty-four parser omissions remained, and shared-host timings did not establish
-a typical speedup.
+The parser still missed twenty-four items. Timings on the shared host did not
+establish a typical speedup.
 
-GRAPHIFY-TWO-GRAPHS-20261116 (`de52e8e`) delivered independent project/reference
-roots and outputs, explicit query selection, provenance and host-agent semantic
-extraction. Bootstrap could build both; ordinary preparation refreshed project code.
+GRAPHIFY-TWO-GRAPHS-20261116 (`de52e8e`) gave the project and reference graphs
+separate roots and output files. Each query named the graph to read. Graphify
+recorded source paths relative to the checkout for the project graph and to
+`ref_src/` for the reference graph. The host agent could still extract
+relationships from documents. Bootstrap could build both graphs. Ordinary
+preparation refreshed project code.
 The user excluded vAmigaTS. Checks with real project and reference inputs verified
 that the graphs stayed separate and that read commands left their output files
 unchanged.
 The commit profile and four reviews passed. This superseded the frozen-reference
 prototype, which lacked complete dependency invalidation. The measurements covered
-the delivered refresh. At the November 21 compaction, the proposed preflight for
-skipping an unchanged project graph still lacked acceptance evidence.
+the delivered refresh. At the November 21 compaction, the project still lacked
+results to accept the proposed preflight for skipping an unchanged project graph.
 
 Later provisioning copied available local sources and both graphs, preserving
 existing destinations and paths tracked by either checkout. Only source-ignored
@@ -636,9 +640,10 @@ Reference assets were copied; visible drafts stayed with their owner. Provisioni
 stopped rebuilding/synchronizing graphs automatically and required no network
 download. Portable fixtures reduced repeated Git reads.
 DOCUMENTATION-KNOWLEDGE-PRUNING-20261116 (`7c34cd7`) established one value criterion:
-retain hardware contracts, rationale and costly findings, while removing copied
-procedures and code inventories. Its approved roadmap timing correction preserved
-hardware evidence limits and did not repair runtime behavior.
+retain hardware contracts, reasons for decisions and findings that take work to
+recover. The project removed copied procedures and code inventories. The approved
+timing correction was a roadmap edit that retained the stated limits of the
+hardware observations.
 
 ### November 17-21: Manual Workflow, Findings and Owner Decisions
 
@@ -652,13 +657,13 @@ outside the matrix and rejected it as an official recommendation. Integration `b
 passed nineteen groups. Bounded trials did not prove runtime model selection,
 technical permission isolation, every skill or interruption/exhaustion behavior.
 
-Four fresh review lanes separated behavior, architecture, tests/evidence and
-documentation. Later guidance required a supported sequence to a reported state
+Four independent reviewers covered behavior, architecture, tests and their
+results, and documentation. Later guidance required a supported sequence to a reported state
 and a concrete consequence: a forced probe established conditional behavior only.
 Findings did not authorize unrelated repairs or waived requirements. Planning bound
 approvals to selected versions and acceptance scenarios; ordinary drafts could stay
 in one working file while retaining selected approved/handed-off versions. Fewer
-routine copies did not make stale evidence reusable.
+routine copies did not make results from outdated inputs applicable again.
 
 WORKFLOW-CORRECTIONS-20261118 integrated its working commit `002f75c` as recorded
 in `ccc20ab`. Twenty canonical groups passed. Reviewers requested changes, and
@@ -669,8 +674,8 @@ For PLAN-DESIGN-APPROVALS-INTEGRATION-20261119, the user accepted all nine
 round-five observations without repair and selected local delivery (`d6426fc`,
 acceptance record `3057547`). Fifteen groups passed. Four primary reports requested
 changes. Recorded offline runs covered Python tests, delegated Book Review and
-the mixed scene benchmark. Other launch routes lacked offline evidence. A shortened
-benchmark ended before the guest made progress, and an enclosing snapshot check
+the mixed scene benchmark. The offline trials left other launch routes unchecked.
+A shortened benchmark ended before the guest made progress, and an enclosing snapshot check
 failed while files changed.
 
 <a id="2026-11-21-cet--version-findings-and-the-workflow-revision-in-progress"></a>
@@ -733,7 +738,7 @@ Denise reconstructs bitplane, palette, sprite and collision behavior and assembl
 
 Snapshot format 4 removes duplicate outer Agnus DMA registers and preserves active engine state, pending delivery and rendered pixels. The user approved replacing the old format without migration or deleting saved files. Completion cleanup removed unused helpers, corrected Clippy visibility findings and stale JOYTEST documentation, and added six approved dictionary terms. Three approved quality exceptions retain the sector encoder used to prepare DMA test input and read-only disk FIFO/UART output observations used by behavior and continuation tests. An initial check of the work in isolation found two unused GUI parameters in the WASM build. Target-specific parameter use restored the build without altering native file dialogs.
 
-To close the work, the project ran the commit and milestone profiles, compiled for native and WASM, captured the live GUI and obtained an independent extended review. At that point SingleStep completed 128 groups and 1,002,737 vectors. Static semantic checks covered 196 register offsets, twelve memory boundaries and nineteen crate mappings. Those checks left functional signal coverage to separate verification. Component and production-path regressions established the modeled transitions. Complete guest acceptance and measured silicon edge timing required their own evidence. When the project closed reconstruction work, BOOK-GUEST-PROGRAM-TESTS-20261111 held the full register/engine inventory and independent guest/output checks in Roadmap 2.5. Firmware, media, external suites and physical timing calibration remained separate work.
+To close the work, the project ran the commit and milestone profiles, compiled for native and WASM, captured the live GUI and obtained an independent extended review. At that point SingleStep completed 128 groups and 1,002,737 vectors. Static semantic checks covered 196 register offsets, twelve memory boundaries and nineteen crate mappings. Those checks left functional signal coverage to separate verification. Component and production-path regressions established the modeled transitions. Complete guest acceptance required separate guest tests. Silicon edge timing required physical measurements. When the project closed reconstruction work, BOOK-GUEST-PROGRAM-TESTS-20261111 held the full register/engine inventory and independent guest/output checks in Roadmap 2.5. Firmware, media, external suites and physical timing calibration remained separate work.
 
 ---
 
@@ -799,8 +804,8 @@ DDFSTOP and apply modulo only on its last word. The Workbench
 regression failed on the old code, while Kickstart passed. Agnus tests passed after
 the repair, including consecutive rows with zero or signed modulo. Native Workbench
 text and window borders became straight. Kickstart and cross1 captures stayed
-byte-identical. The selected rule followed vAmiga and still lacked measured hardware
-timing evidence. Chapter 18 records the separate delayed-DIW and image-rectangle
+byte-identical. The selected rule followed vAmiga. Its timing remained unmeasured
+on hardware. Chapter 18 records the separate delayed-DIW and image-rectangle
 correction.
 
 RTC-WB13-01 (`38f8fd6`, closed by `1cc643c`) reproduced Workbench's missing-clock
@@ -854,7 +859,7 @@ Each measurement below has its own baseline. Do not add together gains from
 different baselines. Core timings include pixel generation and exclude GUI work
 and pacing unless stated otherwise.
 
-| Date / task | Retained result | Measurement and evidence limit |
+| Date / task | Retained result | Measurement and its limits |
 | --- | --- | --- |
 | Nov 13, queue pass | 23.889839 to 10.017356 ms/frame, 58.07% less time | 5,000 release frames/version; queue tick profile share 22.75% to 0.59%; no general FPS guarantee |
 | Nov 13, sprite line cache | ROM 109.417 to 116.571 FPS; three active scenes +2.87% to +3.36% | ABBA, 300 warmup and 3,000 measured frames/version/scene, baseline `bbcbcdf9`; synthetic active scenes used a stopped CPU |
@@ -970,16 +975,17 @@ stayed outside snapshots. Selecting a missing file removed its history entry and
 showed feedback. Permission denial or cancellation retained the entry. Native
 pickers used an existing ancestor. Browser history stored handles and names in
 IndexedDB and relied on explicit selection. Actual picker and permission trials
-remained separate from the fixture evidence.
+required checks outside the fixtures.
 
 ### November 15-17: Deterministic Input and Window Routing
 
 HOST-INPUT-DELIVERY-20261113 (`387d079`) published ordered native/browser events to
 bounded queues and admitted them at three receiver-aligned boundaries per field,
 without per-CCK host synchronization. Generation numbers let the input path
-reject obsolete events. Reset, load and focus transitions released controls. Windows/Chrome probes and focused
-GUI/device tests supplied bounded evidence. Physical gamepad freshness, Linux/macOS
-execution and A500 key-combination fidelity were not established.
+reject obsolete events. Reset, load and focus transitions released controls.
+Windows/Chrome probes and focused GUI/device tests checked host input in those
+setups. Physical gamepad freshness, Linux/macOS execution and A500 key-combination
+fidelity were still unverified.
 
 Explicit capture (`bbdd32c`) reserved F12 for Game/Debug and the middle mouse button
 for pointer release. The optional keyboard release key started unassigned. Gamepads could
@@ -1108,9 +1114,9 @@ pending work, and primary task plans hold the steps needed to resume a task.
 
 Ordinary commits do not require an entry. When the user requests one, explain
 what the selected committed work completed, why it was done and which checks
-ran. Include failures and limits of the evidence. The
+ran. Include failures and what the checks left unverified. The
 [history criteria](.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
 govern entries. When the engineer asks to
 [verify a milestone and remove its roadmap item](.agents/skills/TA-WF-Main-close-milestone/SKILL.md),
 [diary compaction](.agents/skills/TA-WF-Step-compact-diary/SKILL.md) moves lasting
-decisions and evidence into their chapters and leaves routine details in Git.
+decisions and verification results into their chapters and leaves routine details in Git.

@@ -1,7 +1,7 @@
 //! Amiga Quadrature Mouse Subsystem
 //!
-//! Models the optical/mechanical 2-button and 3-button Amiga mouse,
-//! Quadrature phases and queued host movement; Denise owns position counters.
+//! Models quadrature phases and queues host movement for Amiga mice with two
+//! or three buttons. Denise owns the position counters.
 
 use serde::{Deserialize, Serialize};
 

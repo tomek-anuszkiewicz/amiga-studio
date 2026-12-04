@@ -34,8 +34,8 @@ By default, the runner measures each case in three series with at least 400 ms
 of timed execution per series. It resets the CPU and memory outside the timer.
 All executed instructions, including helpers, contribute to the measured time.
 The nanoseconds per target metric divides the whole program's time by the number
-of target instructions it ran. Measuring one instruction's latency requires
-separate evidence.
+of target instructions it ran. To measure one instruction's latency, use a
+method that isolates it from the surrounding program.
 
 The runner checks execution bounds and the consistency of instruction and
 CPU-clock counts. A CPU correctness check also needs the final registers, flags
@@ -45,10 +45,22 @@ Amiga throughput requires a separate run.
 
 Reports go to `benchmarks/results/<run-id>/`. The runner puts disposable
 assembled files under `.agent/tmp/benchmarks/cpu_performance_tests/`. A successful
-complete run with default settings updates the current snapshot under
-`benchmarks/`. After a filtered run, updating that snapshot requires an explicit
-refresh. Changes to the approved baseline require user approval. The baseline
-consists of [`m68k_benchmark_baseline.json`](../m68k_benchmark_baseline.json) and
+full-catalog run with default settings updates the current JSON and CSV snapshot
+and its anomaly reports under `benchmarks/`. A filtered run writes its own
+reports. To update matching cases in the current snapshot from a completed,
+undisturbed filtered run, use
+`python tools/verify/verify.py runner refresh benchmarks/results/<run-id>`.
+The tool checks the host, settings, workload fingerprint, target count and CPU
+clocks before replacing the selected rows. It records their source runs and
+regenerates the anomaly reports from the combined snapshot.
+
+Use the [current anomaly report](../m68k_benchmark_anomaly_report.md) to find
+measurements to investigate, including load disturbances, comparison gaps and
+large differences between series. Consult the corresponding case data before
+attributing a difference to the emulator or the host.
+To promote the current snapshot to the approved baseline, obtain approval for
+the complete JSON and CSV pair. The approved files are
+[`m68k_benchmark_baseline.json`](../m68k_benchmark_baseline.json) and
 [`m68k_benchmark_baseline.csv`](../m68k_benchmark_baseline.csv).
 
 See the [benchmark specification](../../Obsidian/Amiga/Design/Performance/CPU%20Instruction%20Benchmarking.md)

@@ -4,6 +4,12 @@ Game View shows the running Amiga. Use the controls beside the display to
 pause play, change disks and save progress. In a narrow window, expand
 **Game controls** below the display.
 
+To boot from a disk without creating a game entry, open **Manual setup**.
+Choose a configuration and a Kickstart ROM, use **Select disk...** beside
+**DF0:** to supply a boot disk, then choose **Start**. If the ROM selector
+is empty, add the firmware in **Configurations**.
+[Kickstart setup](configurations.md#kickstart)
+
 ## Play and pause
 
 Click the Amiga display to capture the mouse. Press the middle mouse button
@@ -19,9 +25,11 @@ from Game View Help and open Help there to set up a spare key.
 
 Choose **Pause** to stop at the end of the current video field, or
 **Resume** to continue. The default shortcut is `F5`. **Reset** reboots
-and starts running. A library game returns to its startup disks, and a
-manual game keeps the disks already inserted. If a library startup disk
-cannot be mounted, Game View reports why and keeps the current game.
+and starts running. A library game returns to its startup disks, and a game
+started from **Manual setup** keeps the disks already inserted. If a library
+startup disk cannot be mounted, Game View reports why and keeps the current
+game. In the desktop app and standard browser app, press `F12` to open
+Developer Studio. The Studio opens paused.
 
 ## Adjust the display
 
@@ -61,9 +69,10 @@ continue without that write.
 Use **Quick save** to capture your progress and **Quick load** to resume
 from it. The default shortcuts are `F6` and `F9`. When you quicksave a
 desktop library game, its previous quicksave stays in the saved progress
-list. For a manually launched game, the app keeps one quicksave in memory.
-Starting a new machine or closing the app clears it. Export a file to keep
-progress from a manual game after closing the app.
+list. **Quick load** opens the latest quicksave. For a game launched from
+**Manual setup**, the app keeps one quicksave in memory. Starting a new machine
+or closing the app clears it. Use **Export state…** to keep that progress in a
+file after closing the app.
 
 For a file you can keep or move, choose **Export state…**. Choose
 **Import state…** to open that file, then choose **Resume** to continue.

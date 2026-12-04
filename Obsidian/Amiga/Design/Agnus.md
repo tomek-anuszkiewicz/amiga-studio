@@ -105,8 +105,8 @@ DMAL output and stores the level in Agnus's `pins.incoming_dmal_high`. During th
 [next input phase](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words),
 the machine loop asks Agnus to sample the captured level. Agnus applies it to
 `pins.dmal_input_high` before stepping, decodes the request frame and retains
-each channel's request for scheduling. An eligible transfer proceeds when the
-scheduler grants it a slot.
+each channel's request. Agnus grants a slot when the request meets the
+[DMA scheduling rules](DMA.md#arbitration-and-complete-exchange-requirements).
 
 After a grant, `pending_dma_write` holds the audio, sprite or disk RGA/data
 word until MemoryBus accepts it for every recipient in the common issue

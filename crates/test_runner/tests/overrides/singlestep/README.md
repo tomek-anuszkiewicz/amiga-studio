@@ -45,19 +45,27 @@ contains similar `ASL.b #2,D7` cases. Record 625 maps `$A370CDBE` to `$A370CDF8`
 with CCR `$0A`. Record 695 maps `$104DA87D` to `$104DA8F4`, with CCR `$1B`. Both
 record a four-clock prefetch read followed by six internal clocks. The MAME cases
 use different registers and full states. They support the correction through
-similar cases from an independent implementation. The evidence here covers those
-cases, with no identical test copies or captures from physical hardware. Both
+similar cases from an independent implementation. Confirming the exact cases
+on a physical 68000 would require corresponding hardware captures. Both
 corrected records retain the upstream initial states, RAM, prefetch,
 transactions, and clock totals.
 
 ## Adding or retiring a correction
 
-Investigate the conflict in the reference, record supporting evidence, and obtain
-user approval under [spec-compliance.md](../../../../../.agents/references/spec-compliance.md).
+Investigate the conflict in the reference, record the sources or observations
+that support the correction, and obtain user approval under
+[spec-compliance.md](../../../../../.agents/references/spec-compliance.md).
 Then add the entry to `corrections.json` with the exact record identity, its
-digest, the corrected fields, the reason, and the evidence. Use the digest to identify
-the original record and the reason and evidence to explain why it needs
-correction.
+digest, the corrected fields, the reason, and the supporting references in
+`evidence`. The digest identifies the original record. The reason and the cited
+sources explain why it needs correction.
 Run the affected full-input instruction suite and the loader contract tests.
+For the two ASL.b records above, run these from the repository root.
+
+```powershell
+python tools/verify/verify.py test runner singlestep case test_asl_b --exact full
+python tools/verify/verify.py test rust crate test_runner suite test_singlestep_overrides
+```
+
 Preserve the reference files and report overrides separately from unmodified
 inputs.

@@ -33,12 +33,14 @@ describes the connections between chips.
 
 ## From an opportunity to a transfer
 
-An audio or disk channel can request a transfer when it needs data. Agnus
-schedules bitplane and sprite fetches in each line according to the beam
-position and the enabled display function. Memory refresh follows its own
-schedule independently of device requests. An allocated slot gives a channel a
-chance to transfer a word. If the channel has no work, another eligible bus
-user can take the slot.
+Paula signals pending audio and disk work on `DMAL`. Agnus identifies a
+channel's slot from the current Color Clock (CCK) position. For bitplanes and
+sprites, Agnus also checks the display state. Refresh follows its own schedule.
+At each CCK, Agnus samples the input from the preceding CCK and uses the
+committed `DMACON` bits, pending register deliveries and bus priority to choose
+one owner. The grant assigns the slot. The RAM read or write moves the word
+and determines when the DMA pointer advances. A slot without a grant to its
+scheduled channel can go to the next requester whose conditions are met.
 
 An audio request depends on the DMA enables that Paula and Agnus each retain
 from a shared `DMACON` write.
@@ -46,7 +48,7 @@ from a shared `DMACON` write.
 | Stage | Paula | Agnus |
 | :--- | :--- | :--- |
 | `DMACON` write | Retains only `DMAEN`, `DSKEN`, and `AUD0EN`–`AUD3EN` from the shared register bus for its audio and disk DMA control. | Latches the full `DMACON` state for DMA control. |
-| Audio DMA request | When a channel needs data, asserts its request on `DMAL` only if `DMAEN` and that channel's `AUDxEN` are enabled in Paula's retained control bits. | Responds only if `DMAEN` and the requested channel's `AUDxEN` are enabled in Agnus's copy of `DMACON`; then schedules the transfer in an eligible slot. |
+| Audio DMA request and grant | When a channel needs data, asserts its request on `DMAL` only if `DMAEN` and that channel's `AUDxEN` are enabled in Paula's retained control bits. | At the channel's assigned CCK, grants its decoded request if `DMAEN` and `AUDxEN` are set in Agnus's committed `DMACON` and no earlier DMA word awaits delivery through the shared register output. |
 
 For display DMA, Denise and Agnus use different fields of the same display
 window writes. Agnus schedules the fetch and sends the data to Denise.
@@ -77,27 +79,28 @@ peripheral.
 ## Arbitration and complete-exchange requirements
 
 The reconstructed engines must follow the hardware and protocol requirements
-below. Conformance requires evidence beyond the presence of earlier engine
-code. Chapters 2-5 of the Hardware Reference Manual (HRM) describe when each
-requester qualifies for a slot and what completes a transfer. The section on
+below. Verify that the engines meet these requirements even where earlier
+engine code exists. Chapters 2-5 of the Hardware Reference Manual (HRM)
+describe when each requester can use a slot and what completes a transfer.
+The section on
 [Blitter Operations and System DMA in HRM Chapter 6](../Reference/Hardware%20Reference%20Manual/06%20-%20Chapter%206%20-%20Blitter%20Hardware.md)
 explains priority and bus sharing.
 
 The reference-model slot coordinates below use the same horizontal CCK
 convention as the existing scheduler. These coordinates locate transfer
-opportunities. Separate evidence is needed to verify bus edges within a CCK
-or the rules that decide which components can use each opportunity.
+opportunities. The bus edges within a CCK and the rules that decide which
+components can use each opportunity need separate checks.
 
-| User | Eligibility / opportunity | Transfer and advancement | Retention / competing work |
+| User | When it can use a slot | Transfer and advancement | Retention / competing work |
 | --- | --- | --- | --- |
 | Refresh | Periodic four refresh opportunities, independent of software DMA enables. | Agnus supplies DRAM row strobes; no receiving peripheral word. | Highest reserved memory work. Null RGA and refresh strobes differ from data delivery. |
-| Disk | Master and DSKEN enabled, disk DMA active. A read requests service for queued words even after its input count reaches zero. A write requests words while the count and FIFO space permit. Reference positions `$07/$09/$0B`. | Agnus writes each word from DSKDATR to Chip RAM or fetches a word for DSKDAT. Each actual RAM transfer advances the pointer. Paula counts eligible incoming read words at assembly and write words on admission to its FIFO. | An unused opportunity is available to another eligible user. Mounted media supplies raw read transitions and records Paula's serialized writes. [Drive operation](Floppy.md#spindle-heads-and-magnetic-recording) |
-| Audio 0-3 | Master/channel enables plus the channel's retained data/restart request. Reference positions `$0D/$0F/$11/$13`, one word per channel opportunity. | Agnus chooses active or reload address, reads a word and selects AUDxDAT. Paula captures it and advances its local holding/count/reload state; later sample output is a separate operation. | A pending request survives until its matching transfer or a source-supported cancellation. Enabling alone must not fabricate a supplied word. Request snapshots and active-enable changes follow the channel transitions described in [Audio](Audio.md). |
+| Disk | `DMAEN` and `DSKEN` set in Agnus, a decoded disk request at `$07/$09/$0B`, and no pending `DSKDATR` slot or shared DMA register output. Paula requests read slots for words queued under its [read count and FIFO rules](Paula.md#reconstructed-disk-engine-contract), including while the FIFO drains after its input count reaches zero. It requests write slots while the remaining count and FIFO space permit. | Agnus writes each word from `DSKDATR` to Chip RAM or fetches a word for `DSKDAT`. Each RAM transfer advances the pointer. Paula's read count follows word assembly and FIFO admission. Its write count follows admission to the write FIFO. | Mounted media supplies raw read transitions and records Paula's serialized writes. [Drive operation](Floppy.md#spindle-heads-and-magnetic-recording) |
+| Audio 0-3 | A decoded request, `DMAEN` and `AUDxEN` set in Agnus, and no pending shared DMA register output at the channel's assigned CCK. Reference positions `$0D/$0F/$11/$13`, one word per channel. | Agnus reads the active address, or the reload address when the request includes the restart bit, and selects `AUDxDAT`. Paula captures the word and advances its holding/count/reload state. Later sample output uses Paula's local timing. | A pending request survives until its matching transfer or a source-supported cancellation. Enabling alone must not fabricate a supplied word. Request snapshots and active-enable changes follow the channel transitions described in [Audio](Audio.md). |
 | Sprites 0-7 | Master/SPREN plus sprite vertical/control state; two word opportunities per sprite, reference odd positions `$15-$33`. | Agnus selects pointer and POS/CTL or DATA/DATB destination; RAM supplies distinct words; Denise captures selected latches. Pointer/state advance follows each granted word. | Display fetches can preempt a sprite opportunity under the documented display overlap conditions. Whether a missed opportunity is retried follows sprite state, not a motherboard queue invented by the coordinator. |
 | Bitplanes | Master/BPLEN, vertical DIW state, horizontal DDF window, resolution and plane count. | Agnus fetches selected planes, advances their pointers and applies the appropriate odd/even modulo at the line's final block. BPLxDAT captures data in Denise; BPL1DAT's local load/arm sequence and pixel shifting occur later. | Display priority can steal CPU/Copper/Blitter slots, and under overlap can outrank sprites. No return request/grant wire from Denise. The reconstructed shifter and fetch engines retain distinct ownership. |
 | Copper | Master/COPEN, fetch state and beam/Blitter WAIT condition permit instruction words. | Chip RAM -> Copper instruction latches inside Agnus; a permitted MOVE emits retained RGA/data for common bus issue. PC advancement and WAIT/SKIP are engine state. | Below reserved display/peripheral work, above Blitter/CPU. WAIT retains state; BFD controls whether Blitter completion participates. SKIP decides the next instruction, rather than sending a motherboard cancellation signal. |
-| Blitter | Master/BLTEN and active operation with a channel needing a source/destination cycle. | Source RAM -> A/B/C latches -> local logic -> D word -> RAM, under Agnus address ownership. Each granted channel cycle advances its own pointer/count; completion produces INT3*. | Below fixed/display DMA and Copper. With BLTPRI clear, three unsatisfied CPU memory requests require a CPU opportunity; BLTPRI set permits the Blitter to keep eligible remaining cycles. Local idle/pipeline cycles are not fabricated RAM transfers. |
-| CPU | Pending memory cycle and a free eligible bus opportunity. | Production MemoryBus returns Ready only for the accepted access. A denied Chip RAM cycle returns WaitState without advancing the CPU's active bus micro-step or repeating a live-read effect. | Denial retains address, data and direction while the rest of the machine advances. Installed private RAM/ROM/peripheral timing is selected through MemoryBus, not indiscriminately blocked by Chip RAM ownership. |
+| Blitter | `DMAEN` and `BLTEN` set in Agnus, an active channel needs a RAM cycle, and fixed DMA, display DMA and Copper leave the slot free. With `BLTPRI` clear and a CPU request still waiting after three counted denials, the CPU takes the next such slot. With `BLTPRI` set, the Blitter keeps its priority over the CPU. | Source RAM → A/B/C latches → local logic → D word → RAM, under Agnus address ownership. Each granted channel cycle advances its own pointer and count. Completion produces `INT3*`. | Local idle and pipeline work can proceed without a RAM transfer. |
+| CPU | The CPU can access shared Chip RAM, Slow RAM or custom registers when DMA leaves the slot free. After a denial by DMA, Agnus considers the retained CPU request in later CCKs. | `MemoryBus` returns `Ready` for the accepted access. A shared-bus denial returns `WaitState` before any live-read effect or register write. The CPU holds its micro-step, address, data and direction while the rest of the machine advances. | A full custom-register write queue can also return `WaitState` without counting a DMA denial. Private RAM, ROM and peripheral accesses follow their own `MemoryBus` timing. |
 
 The HRM assigns the CPU even cycles and explains how display DMA takes some
 of them. Before matching an odd/even test from a source to an edge on the
@@ -111,24 +114,27 @@ timing and the slots available at the end of a line. Copper and Blitter
 dependencies stay within Agnus. Gary's BLIT/DBR memory-request role and
 BLISS/BLS slowdown role use different signal directions.
 
+This audio DMA example follows one word from Paula's request to the channel's
+data register.
+
 ```mermaid
 sequenceDiagram
-    participant Req as Device / scheduled engine
+    participant Paula
     participant Agnus
     participant RAM as Chip RAM
-    participant Bus as Machine RGA/data routing
-    participant Latch as Receiving chip
-    Req->>Agnus: Retained request or eligible scheduled opportunity
-    Note over Agnus: Evaluate enables, window, occupied slot and priority
-    alt Transfer selected
-        Agnus->>RAM: Address and read/write direction
-        RAM-->>Agnus: Read word, or accept supplied write word
-        Agnus->>Bus: Retain selected RGA and data output
-        Bus->>Latch: Accept into the named receiving interface
-        Latch-->>Bus: Accepted. Queue overflow stops the owner
-        Note over Latch: Existing capture delay, then local processing
-    else Higher-priority or ineligible
-        Note over Req,Agnus: No word/pointer completion merely from requesting
+    participant Bus as Machine bus routing
+    Paula->>Agnus: DMAL carries audio request and restart bit
+    Note over Agnus: Identify slot from CCK.<br/>Check DMAEN, AUDxEN and pending output.
+    alt Agnus grants the channel its slot
+        Agnus->>RAM: Read active or reload address
+        RAM-->>Agnus: Return one word
+        Note over Agnus: Advance pointer.<br/>Retain word and AUDxDAT selection.
+        Agnus->>Bus: Route retained RGA and data
+        Bus->>Paula: Queue AUDxDAT write
+        Paula-->>Bus: Accept the word
+        Note over Bus,Paula: Queue overflow stops the owner.<br/>Accepted word commits after its capture delay.
+    else No grant to the channel
+        Note over Agnus: The request alone moves no word.<br/>The pointer stays in place.
     end
 ```
 
@@ -168,8 +174,8 @@ When higher-priority work denies a CPU request, the production [MemoryBus](Memor
 records the refusal and clears it when it accepts the access. The first
 refusal starts the count. Later arbitration steps count the held request once
 per CCK. A CPU grant or a cycle without a request clears the count. BLTPRI
-lets the Blitter keep using eligible cycles without yielding to the CPU, while
-the other DMA priorities still apply.
+lets the Blitter keep the slots it can use without yielding to the CPU. The
+other DMA priorities still apply.
 
 Paula generates the audio and disk requests. The [disk engine](Paula.md#reconstructed-disk-engine-contract)
 counts words as it assembles them, so its read count can reach zero before the
@@ -207,7 +213,7 @@ disk direction/request pairs, and positions 8-15 form four audio
 restart/request pairs. The physical disk capture shows requests at 3/5/7 and
 transfers four CCK later at 7/9/11. The analogous audio timing and restart
 qualifiers come from reference models. The [request-position table](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md#paula-agnus-dma-request-timing)
-records the evidence for each.
+identifies the sources for these timings and qualifiers.
 
 The reconstructed protocol must follow the full sequence below.
 
@@ -217,7 +223,7 @@ The reconstructed protocol must follow the full sequence below.
 2. Machine Loop carries the DMAL level exposed by Paula to the Agnus input.
    The Agnus receiver uses the position relative to the line to identify the
    request. It retains the channel, direction and restart information until
-   the eligible transfer.
+   the matching transfer takes place.
 3. Agnus checks the enables and arbitration, selects the owning pointer and
    RAM direction, and then drives the matching RGA code. The matching
    register and data transfer show when the selected device accepts it.

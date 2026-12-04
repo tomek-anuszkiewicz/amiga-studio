@@ -172,8 +172,8 @@ data and direction back to the game connector at the existing phase.
 `receive_pot_inputs` accepts the current button levels before engine work
 without keeping a pending copy. The earlier decoded POT counters still use
 a separate captured bridge.
-Digital pin reaction, analog counting, and internal disk behavior remain
-outside the evidence from the POTGO output projection.
+The POTGO output projection leaves digital pin reaction, analog counting and
+internal disk behavior unverified.
 
 Snapshots preserve all delivered input and output levels and all pending
 receiver register events. Construction and reset initialize released
@@ -191,15 +191,33 @@ that clears on a read, sync comparison, two-write arming, and word count.
 It encodes three direction and request pairs on DMAL. Agnus supplies all
 memory addresses.
 
-During a read, Paula counts each complete incoming word once the DMA gates
-and synchronization permit it and the FIFO has room. If the FIFO is empty
-when the last word assembles, Paula omits that word and requests the
+During a read, the controller contract counts a complete incoming word when
+the two-write `DSKLEN` start is active, `DMAEN` and `DSKEN` are set in Paula's
+`DMACON` bits, the block still needs input, synchronization permits it and
+the FIFO has room. If the FIFO is empty when the last word assembles, Paula
+omits that word and requests the
 disk-block interrupt (DSKBLK) immediately. If earlier words are still
 queued, it accepts the last word and closes input to the block. Paula
 continues to request slots until RAM has accepted every queued word in
 order, then requests DSKBLK. In either case, byte and sync detection continue.
-The [evidence on the final word of a disk read](Platform%20Quirks%20and%20Invariants%20Catalog.md#final-word-of-a-disk-read)
-describes the two cases.
+The [final-word reference notes](Platform%20Quirks%20and%20Invariants%20Catalog.md#final-word-of-a-disk-read)
+describe the two cases.
+
+The current implementation stores an outstanding count that includes queued
+words. `queue_disk_read_word` subtracts the FIFO depth to find how many more
+words to admit, so the resulting input count falls as words enter the FIFO.
+`take_disk_dma_word` decrements the stored count and removes one queued word
+when RAM accepts it. This leaves the derived input count as it was. Dropping
+the final word with an empty FIFO decrements the stored count immediately.
+[Current disk engine](../../../crates/paula/src/disk.rs)
+
+Monahan's 8364R7 reconstruction identifies the signal that marks a zero DMA
+count and places zero count by the time the final word finishes assembling.
+To check the exact timing, align that signal with assembly of the final
+word and its later transfer to RAM in a read with earlier words still queued
+at assembly. `DSKLEN` is write-only. The measured RAM transfer and DSKBLK
+locate delivery and completion.
+[8364R7 analysis, section 6.3](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=39)
 
 Agnus advances the pointer for each word actually written to RAM from
 DSKDATR. During a disk write, Agnus fetches the word from RAM and delivers
@@ -211,7 +229,7 @@ read DMA with the following word. Each later match sets the boundary for
 the next word. A word completed by a later match follows the same DMA count and FIFO rules.
 If it ends between word boundaries, Paula discards the partial word.
 If a read starts on the first of two consecutive `$4489` sync marks,
-the second mark is the first eligible DMA word.
+the second mark is the first word that disk DMA can transfer.
 [HRM Chapter 8, DSKSYNC](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md#dsksync--disk-input-synchronizer)
 and [Inside Paula's Floppy Controller, Part I, section 4.9 and Figure 4-4](https://www.techtravels.org/wp-content/uploads/2026/08/Inside_Paulas_Floppy_Controller_Part_I.pdf?v=20260904#page=28)
 

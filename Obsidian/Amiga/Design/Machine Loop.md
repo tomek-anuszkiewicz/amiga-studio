@@ -289,9 +289,9 @@ while preserving RAM and CPU execution state.
 [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs)
 
 On all three reset paths, the [floppy subsystem](Floppy.md#autonomous-adf-reads-and-continuation)
-stops drive motors while retaining mounted disks, write protection, and
-mechanical head and rotation state. All three paths also keep the live
-[RTC](RTC.md), which uses host UTC independently of CCK stepping.
+stops drive motors while retaining mounted disks, write protection, the
+current head cylinder and the spindle angle. All three paths also keep the
+live [RTC](RTC.md), which uses host UTC independently of CCK stepping.
 
 The machine owns the snapshots it creates with `save_state()`. The snapshot
 holds the master CCK, configuration, CPU, memory, chips, and peripherals as

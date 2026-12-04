@@ -149,7 +149,7 @@ controller, a four-word PAL read of the same ordinary ADF header delivered
 three words when the FIFO was empty and four when one word was pending.
 The disk pointer advanced six and eight bytes respectively.
 
-## 4. Reference Documentation & Evidence
+## 4. Manuals and Other References
 
 - [Motorola 68000 instruction prefetch](../Reference/Instruction%20Prefetch%20on%20the%20Motorola%2068000%20Processor.md): Bus ordering and prefetch context.
 - [Motorola 68000 Programmer's Reference Manual](../Reference/68000%20Programmer's%20Reference%20Manual): Documented instruction and exception semantics.

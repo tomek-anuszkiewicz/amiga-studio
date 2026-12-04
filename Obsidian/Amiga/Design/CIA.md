@@ -129,9 +129,13 @@ output can replace PB6 or PB7.
 ## Reconstructed engine contract
 
 Both instances follow the timer, SDR, port and TOD descriptions in HRM
-Appendix F, with an exception supported by the [TOD latch evidence](#reference-documentation-and-source).
-An accepted TODHI read can capture a new snapshot only when committed CRB bit
-7 is clear.
+Appendix F. In the emulator, an accepted `TODHI` read can capture a new
+snapshot only when committed `CRB` bit 7 is clear, which selects time. The
+vAmigaTS documentation lists the expected A500 8A display as frozen in
+`latch6` after a high-byte read in time mode, and counting in `latch9` after
+a high-byte read in alarm mode followed by a switch back to time. Both
+programs restart the counter and display later middle-byte reads. Those
+displays distinguish the two latch outcomes. [vAmigaTS expected displays](../../../ref_src/vAmigaTS/CIA/TOD/tod/README.md#latch1-to-latch9)
 
 Timer A counts either E or positive CNT edges. Timer B counts E,
 CNT, Timer A underflows, or Timer A underflows while CNT is high. A counter
@@ -188,9 +192,10 @@ reads return its bytes in either mode. An accepted low-byte read returns
 the visible low byte and schedules release. An accepted high-byte read
 schedules capture of the visible count only when committed CRB bit 7 is
 clear. Pending capture and release take effect at falling E.
-A live ICR read acknowledges the interrupt only after the bus accepts the
-access. Verifying electrical pin behavior and engine operation requires separate
-evidence.
+When the bus accepts a live `ICR` read, the CIA returns and clears the active
+interrupt status. A pending `ICR` mask write still applies at falling E. A
+debug read returns the status without clearing it or consuming the pending
+write. [CIA register accessors](../../../crates/cia/src/registers.rs)
 
 The register-family sections in
 [Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md#register-functional-description)
@@ -321,13 +326,14 @@ a phase lookup table. The minimum interval comes from the reproduced
 reference-emulator timing model. Measured hardware delay and CPU-clock setup
 time fall outside what that interval establishes.
 
-Focused regression tests verify the wait counts at all five represented CCK
-phases, the effects of accepted reads and falling-edge write capture.
-Production CPU timing remains incompletely verified. Comparing complete CPU
-bus-cycle durations against Motorola Figures B-4/B-5 and resolving all ten
-CPU-clock positions within E require further evidence. Guest-visible
+Focused regression tests verify wait counts at the five represented CCK
+phases, the effects of accepted reads and falling-edge write capture. Complete
+CPU synchronous read timing still needs verification. Check the duration from
+S0 through S7 with `VPA*` recognized at each of the ten CPU-clock positions
+within E. Compare the `VMA*` assertion, S6 data sample and S7 strobe release
+with Motorola Figures B-4 and B-5. A hardware trace of the complete cycles
+would establish whether they span 10–19 CPU clocks on the A500. Guest-visible
 integration faults can emerge during [native disk verification](../../../ROADMAP.md#native-disk-verification).
-The hardware 10-19-clock range requires separate evidence.
 
 In the [replacement-project CIA](../../../ref_src/amiga_replacement_project/cia/cia8520.v)
 at revision `143ad5f1b5acae093ea66186e832a8ab4fb1bc0f`, timers count on rising
@@ -392,8 +398,8 @@ unspecified delays as unknown.
 - Serializable chip state, E-clock synchronization, queued named register access and capture are implemented in [`cia.rs`](../../../crates/cia/src/cia.rs) and [`registers.rs`](../../../crates/cia/src/registers.rs).
 - Synchronous peripheral transfer, VPA/VMA and E-clock duty cycle are described in the [Motorola M68000 User's Manual, Appendix B](../Reference/68000%20User's%20Manual/13%20-%20Appendix%20B%20-%20M6800%20Peripheral%20Interface.md).
 - The CCK model uses a reference-emulator synchronization countdown from [vAmiga Agnus](../../../ref_src/vAmiga/Core/Components/Agnus/Agnus.cpp).
-- The [replacement-project CIA](../../../ref_src/amiga_replacement_project/cia/cia8520.v) and its [TOD helper](../../../ref_src/amiga_replacement_project/cia/cia_tod.v) supply reconstructed edge ordering for writes, timer counts and TOD read latches. Measuring silicon delays requires separate evidence.
+- The [replacement-project CIA](../../../ref_src/amiga_replacement_project/cia/cia8520.v) and its [TOD helper](../../../ref_src/amiga_replacement_project/cia/cia_tod.v) supply reconstructed edge ordering for writes, timer counts and TOD read latches. Silicon delays still need separate measurements.
 - Timer modes, TOD latching, serial shifting, port pins and interrupt output are described in the [Amiga Hardware Reference Manual, Appendix F](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md).
-- Appendix F describes the high-byte latch without an alarm-mode exception. The vAmigaTS results reported for an A500 8A show a frozen middle byte in `latch6` and a counting middle byte in `latch9`, which selects the alarm for the high-byte read and then returns to time mode. The tests observe subsequent reads. The emulator adopts the vAmiga and WinUAE rule that checks CRB bit 7 at the high-byte read. [vAmigaTS results](../../../ref_src/vAmigaTS/CIA/TOD/tod/README.md#latch1-to-latch9), [vAmiga register reads](../../../ref_src/vAmiga/Core/Components/CIA/CIARegs.cpp), [WinUAE TOD reads](https://github.com/tonioni/WinUAE/blob/95462f58f85eca77541f777a708e441db274a98b/cia.cpp#L1601-L1612).
+- Appendix F describes the high-byte latch without an alarm-mode exception. The emulator adopts the vAmiga and WinUAE rule that checks `CRB` bit 7 at the high-byte read. [vAmiga register reads](../../../ref_src/vAmiga/Core/Components/CIA/CIARegs.cpp), [WinUAE TOD reads](https://github.com/tonioni/WinUAE/blob/95462f58f85eca77541f777a708e441db274a98b/cia.cpp#L1601-L1612)
 - The CIA byte lanes and addresses are mapped separately from the custom register block in the [Amiga Hardware Reference Manual, Appendix D](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md).
 - [Machine Loop.md](Machine%20Loop.md) describes how the two CIA instances connect to the machine.

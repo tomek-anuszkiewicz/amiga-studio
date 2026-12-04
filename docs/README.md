@@ -22,4 +22,4 @@ tests or agent skills and rules they apply to.
 
 When asking an agent about a specific behavior, use these guides to identify the
 components involved. Ask the agent to trace the behavior in the implementation
-and consult the relevant specifications and test evidence.
+and consult the relevant specifications and test results.

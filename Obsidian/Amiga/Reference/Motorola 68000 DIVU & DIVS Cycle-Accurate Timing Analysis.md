@@ -17,20 +17,20 @@ category: "Reference"
 subsystem: "m68000"
 status: "active"
 created: 2026-09-02
-updated: 2026-11-16
+updated: 2026-12-04
 related:
   - "[CPU Motorola M68000.md](../Design/CPU%20Motorola%20M68000.md)"
   - "[CPU Micro-Step State Machine.md](../Design/CPU%20Micro-Step%20State%20Machine.md)"
 properties:
   processor: "Motorola 68000 (NMOS)"
-  granularity: "Clock cycles (mcycles * 2)"
-  clock_relation: "1 micro-bus cycle (mcycle) = 2 CPU clock cycles"
+  granularity: "CPU clocks (mcycles * 2)"
+  clock_relation: "One unit of the C routines' mcycles tally equals two CPU clocks"
   instruction_types: ["DIVU.W", "DIVS.W"]
   original_author: "Jorge Cwik (Pasti Project)"
   original_artifact: "Raw C source routines (getDivu68kCycles, getDivs68kCycles)"
 ---
 
-> [!NOTE] Attribution, Provenance & Original Research
+> [!NOTE] Who wrote the original code and how this note uses it
 > **Original Reverse-Engineering & Code:** Jorge Cwik (*Pasti* project, Atari ST / M68000 hardware reverse-engineering)  
 > **Original Artifact:** Standalone C source implementation functions (`getDivu68kCycles()` and `getDivs68kCycles()`) circulated within the retrocomputing and emulator development community (e.g. Atari-Forum, Hatari, WinUAE, MAME).  
 > **Origin of This Document:** The original artifact provided raw C source code routines without comprehensive prose explanations, mathematical derivations, or microcode phase mappings. This document was authored for the Amiga 500 emulator project to expand those C routines into a complete architectural reference, detailing the internal 15-step micro-engine execution, sign-handling penalties, cycle extremes, and integration into cycle-exact emulation.  
@@ -39,27 +39,26 @@ properties:
 This document provides an in-depth breakdown and explanation of the cycle-counting routines for the Motorola 68000 `DIVU` (unsigned 32/16 division) and `DIVS` (signed 32/16 division) instructions, reverse-engineered by Jorge Cwik (author of Pasti).
 
 
-The C routines are the source artifact; their arithmetic and cycle tally can be
-inspected independently of the Rust implementation. The microcode phase labels
-and explanations below are interpretations of those routines, not a recovered
-Motorola control ROM or direct pin measurements. Preserve that distinction when
-using this note as evidence. Stated extrema require a demonstrated operand if
-they are to be treated as reachable hardware timings, rather than bounds from
-the tally formula.
+Running the C routines with the operands below reproduces the listed clock
+totals. The phase descriptions interpret the arithmetic and branches in their
+tallies. Establishing those times on a physical 68000 would require measuring
+an instruction with the same operands and addressing mode. A decoded control
+ROM or a trace of the internal control sequence could establish the proposed
+phase order.
 
 ---
 
 ## 1. Architectural Background & Terminology
 
 ### 1.1 Micro-Cycles (`mcycles`) vs. Master Clock Cycles
-* The internal execution unit of the Motorola 68000 operates on micro-machine steps / micro-bus cycles, referred to in the code as `mcycles`.
-* Each `mcycle` corresponds to **2 CPU clock cycles** ($f_{\text{master}}$).
-* Consequently, the code accumulates micro-cycles into an internal counter `mcycles` and performs `return mcycles * 2` at the end to return standard clock ticks (e.g., at 8 MHz, 1 cycle = 125 ns).
+The C code accumulates a timing tally in `mcycles` and uses `return mcycles * 2`
+to express it in CPU clocks. Each unit represents two CPU clocks. At 8 MHz,
+one CPU clock is 125 ns.
 
 ### 1.2 Operand Assumptions
 * The routines compute execution time for **register-to-register** division (`DIVU.W Dn, Dm` and `DIVS.W Dn, Dm`).
 * If a memory effective address (`<ea>`) mode is used, the effective address calculation and fetch cycles must be added to these baseline totals.
-* A return value of `0` denotes an exception case (Division by Zero, Vector #5).
+* A return value of `0` marks divide-by-zero (vector 5). Exception-entry timing is outside this tally.
 
 ---
 
@@ -111,34 +110,31 @@ unsigned getDivu68kCycles( DWORD dividend, WORD divisor)
 }
 ```
 
-### 2.2 Mathematical and Microcode Mechanism
-The 68000 micro-engine performs a non-restoring/restoring shift-and-subtract long division step over 15 iterations.
-1. **Division by Zero:**
-   * Checked immediately: if `divisor == 0`, it aborts returning `0` (the 68000 triggers exception trap processing).
-2. **Early Overflow Detection:**
-   * A 32-bit dividend divided by a 16-bit divisor produces a valid 16-bit quotient if and only if the high 16 bits of the dividend are strictly less than the divisor (`(dividend >> 16) < divisor`).
-   * If `(dividend >> 16) >= divisor`, an overflow condition occurs. The hardware aborts execution after **5 micro-cycles** (10 master clocks).
-3. **Base Cost Initialization:**
-   * If no overflow occurs, the instruction sets a base cost of `38` micro-cycles (instruction decode, microcode setup, final writeback of quotient/remainder).
-   * The divisor is aligned with the upper 16 bits of the 32-bit accumulator (`hdivisor = divisor << 16`).
-4. **15-Step Division Loop:**
-   * The division loop executes exactly 15 times (for the upper 15 quotient bits; the 16th bit resolution is handled during finalization).
-   * In each iteration, `dividend` is shifted left by 1 bit (`dividend <<= 1`).
-   * **Case A: Bit 31 was 1 (Carry generated from shift)**
-     * `(LONG)temp < 0` tests if the high bit was 1 prior to the shift.
-     * When a carry occurs, the partial remainder in the accumulator is guaranteed to be larger than the shifted divisor. Microcode performs an unconditional subtraction `dividend -= hdivisor`.
-     * Cost: **+0 extra mcycles** (fast path).
-   * **Case B: Bit 31 was 0 (No carry)**
-     * The hardware attempts a trial subtraction:
-     * First, it takes a penalty of **+2 mcycles** to perform the comparison/trial.
-     * If `dividend >= hdivisor`, the trial subtraction succeeds: `dividend -= hdivisor`, and **1 mcycle is refunded** (`mcycles--`), resulting in a net penalty of **+1 mcycle**.
-     * If `dividend < hdivisor`, subtraction does not occur, leaving the net penalty at **+2 mcycles**.
-5. **Cycle Extremes:**
-   * **Overflow:** $5 \times 2 = 10$ cycles.
-   * **Best Case:** When carry occurs or trial subtraction succeeds on every cycle:
-     $$\text{Base } 38 + 15 \times 0 = 38 \text{ mcycles} \implies 76 \text{ cycles}.$$
-   * **Worst Case:** When trial subtraction fails on every step ($+2$ per iteration):
-     $$\text{Base } 38 + 15 \times 2 = 68 \text{ mcycles} \implies 136 \text{ cycles}.$$
+### 2.2 Timing Mechanism
+
+For a nonzero divisor, an unsigned quotient fits in 16 bits exactly when
+`(dividend >> 16) < divisor`. The routine returns 10 CPU clocks for early
+overflow, for example, `65536 / 1`.
+
+For a quotient that fits, the routine starts with 38 `mcycles` and aligns the
+divisor with the upper 16 bits of the partial remainder. It then models 15
+shift-and-subtract steps. In the phase interpretation, the base tally covers
+fixed work such as decode, setup and final quotient and remainder writeback.
+The 15 iterations represent the upper 15 quotient bits, with the remaining
+bit resolved during finalization.
+
+Each step shifts the partial remainder left one bit. `temp` holds the value
+before the shift, so `(LONG)temp < 0` detects the bit shifted out of bit 31.
+
+| Shift result | What the C routine does | Added `mcycles` |
+| :--- | :--- | ---: |
+| Carry | The full shifted value exceeds any aligned 16-bit divisor. The routine subtracts `hdivisor` unconditionally from the wrapped value. | 0 |
+| No carry, shifted value at least `hdivisor` | The trial subtraction succeeds. The routine adds two units and then subtracts one. | 1 |
+| No carry, shifted value below `hdivisor` | It keeps the shifted remainder and adds two units. | 2 |
+
+The routine returns 76 CPU clocks for `$FFFE0000 / $FFFF`, with a carry on
+all 15 shifts. Its other extreme is 136 clocks for `1 / 2`, with no carry
+and no successful trial subtraction on any of the 15 steps.
 
 ---
 
@@ -192,57 +188,48 @@ unsigned getDivs68kCycles( LONG dividend, SHORT divisor)
 }
 ```
 
-### 3.2 Mathematical and Microcode Mechanism
-The 68000 executes `DIVS` by converting both dividend and divisor into their absolute values, executing the unsigned core division, adjusting signs, and checking for 16-bit signed range overflow ($-32768$ to $+32767$).
+### 3.2 Timing Mechanism
 
-1. **Division by Zero:**
-   * Returns `0` if `divisor == 0`.
-2. **Initial Sign Evaluation & Absolute Overflow:**
-   * Base microcode setup begins at `mcycles = 6`.
-   * **Dividend Negation Penalty:** If `dividend < 0`, hardware must complement it to positive, adding **+1 mcycle** (`mcycles++`).
-   * **Absolute Overflow Check:** If `|dividend| >> 16 >= |divisor|`, the operation exceeds 16-bit storage unconditionally.
-     * The hardware aborts after an additional 2 micro-cycles.
-     * Resulting cycle count:
-       * Positive dividend overflow: $(6 + 2) \times 2 = 16$ cycles.
-       * Negative dividend overflow: $(6 + 1 + 2) \times 2 = 18$ cycles.
-3. **Core Processing & Sign Correction Penalties:**
-   * If absolute overflow does not occur, execution continues by adding a base of **+55 mcycles**.
-   * Sign combination adjustment:
-     * If `divisor >= 0` and `dividend >= 0` (both positive): **$-1$ mcycle** (no post-negation needed).
-     * If `divisor >= 0` and `dividend < 0` (mixed sign): **$+1$ mcycle**.
-     * If `divisor < 0`: the branch leaves `mcycles` unchanged ($+0$).
-4. **Quotient Bit Inspection (Micro-loop):**
-   * Rather than simulating the non-restoring ALU state directly as in `DIVU`, Jorge Cwik's routine computes the mathematical absolute quotient:
-     ```c
-     aquot = (DWORD) abs(dividend) / (WORD) abs(divisor);
-     ```
-   * The 68000 micro-engine step penalty correlates directly to the individual bits of the absolute quotient.
-   * A 15-iteration loop shifts the absolute quotient left bit-by-bit:
-     ```c
-     if ((SHORT)aquot >= 0)
-         mcycles++;
-     aquot <<= 1;
-     ```
-   * Testing `(SHORT)aquot >= 0` checks whether bit 15 (sign bit of the 16-bit word) is `0`.
-   * For every `0` bit encountered among the 15 most significant quotient bits, an extra **+1 mcycle** penalty is incurred.
-5. **Cycle Extremes:**
-   * **Absolute Overflow:** $16$ or $18$ cycles.
-   * **Worst Case:** 15 zeroes in the quotient bits with worst-case sign penalties:
-     $$\text{Total} = 156 \text{ cycles}.$$
-   * **Best Case (without signed overflow):** $122$ cycles.
-   * **Best Case (with signed overflow):** $120$ cycles.
+The routine starts at six `mcycles` and adds one for a negative dividend.
+That increment is consistent with a phase that prepares the dividend's
+magnitude. If `(|dividend| >> 16) >= |divisor|`, the quotient's magnitude
+already exceeds 16 bits. The routine adds two units and returns 16 CPU
+clocks for `65536 / 1` or 18 for `-65536 / 1`.
+
+If the magnitude fits, the routine computes the absolute quotient, adds 55
+`mcycles`, and adjusts the tally for operand signs. With a positive divisor,
+it subtracts one unit for a nonnegative dividend or adds one for a negative
+dividend. A negative divisor leaves this part of the tally unchanged. These
+branches suggest setup, division and sign correction phases.
+
+The loop then inspects bits 15 through 1 of the absolute quotient. Each
+iteration tests bit 15 with `(SHORT)aquot >= 0`, adds one `mcycle` if the bit
+is zero, and shifts the next bit into position. A quotient magnitude that fits
+in 16 bits can still give a result outside the signed range of −32768 to 32767.
+The C routine applies the same tally through that later signed overflow.
+
+| Outcome | Dividend / divisor | CPU clocks returned |
+| :--- | :--- | ---: |
+| Minimum with a valid signed result | `32766 / 1` | 122 |
+| Minimum with later signed overflow | `65534 / 1` | 120 |
+| Maximum after the absolute overflow check | `-1 / 2` | 156 |
+
+The first example has a zero in bit 15 and ones in bits 14 through 1. The
+second has ones in all 15 tested bits. The third yields a zero quotient and
+combines 15 zero bits with the largest sign adjustment.
 
 ---
 
-## 4. Summary Comparison Table
+## 4. CPU Clocks Returned by the C Routines
 
 | Feature | `DIVU` (Unsigned) | `DIVS` (Signed) |
 | :--- | :--- | :--- |
 | **Overflow Detection** | Immediate 16-bit check | Checks absolute values first |
-| **Overflow Timing** | Strictly 10 cycles | 16 cycles (pos. dividend), 18 cycles (neg. dividend) |
+| **Early Overflow Timing** | 10 cycles | 16 cycles (positive dividend), 18 cycles (negative dividend) |
 | **Loop Iterations** | 15 iterations | 15 iterations |
 | **Loop Metric** | Accumulator carry & remainder vs divisor | Quotient bit pattern (`0` bits add cycle) |
-| **Minimum Cycles (Valid)**| 76 cycles | 122 cycles (120 with signed overflow) |
+| **Minimum Cycles (Valid Quotient)** | 76 cycles | 122 cycles |
+| **Minimum Cycles (Later Signed Overflow)** | — | 120 cycles |
 | **Maximum Cycles** | 136 cycles | 156 cycles |
 
 ---

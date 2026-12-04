@@ -13,7 +13,8 @@ use the native desktop player.
 - EXT-06 uses the [Vigilante native regression](vigilante-reference.md) to
   cold-boot the game from an Extended ADF. The test compares SHA-256 digests of
   disk DMA writes and physical RAM against the approved native baseline. It
-  also compares the title image pixel by pixel.
+  also compares the emulator's title framebuffer pixel by pixel, captured
+  eight completed fields after the final game disk read.
 
 ## Set up the run
 
@@ -60,7 +61,7 @@ cargo test --release --locked -p gui --features desktop-app-tests --test test_vi
 runs the three commands in the order above after the workspace public function
 scan and full SingleStepTests.
 
-## Inspect the evidence
+## Inspect the run results
 
 Vigilante prints the cold-boot time and the location of its
 [digest report and title image](vigilante-reference.md#run-the-regression).
@@ -87,7 +88,7 @@ offset, the expected and observed values, and the zero-based sector,
 cylinder, side and sector within the track. On a guest error, the case
 saves the last frame with the status message or track code.
 
-To repeat a disk comparison on saved evidence, run
+To repeat a disk comparison using the saved case files, run
 `python tests/apps/media.py verify CASE DIR`, with `workbench` or `xcopy-ndos`
 as `CASE` and the case directory as `DIR`. Add `--protected`
 to check a Workbench destination saved immediately after the protected

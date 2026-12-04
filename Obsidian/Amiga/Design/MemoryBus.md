@@ -198,8 +198,8 @@ capture boundaries. [CIA](CIA.md#runtime-register-capture-and-bus-synchronizatio
 The [8520 port specification](../Reference/Hardware%20Reference%20Manual/14%20-%20Appendix%20F%20-%20Complex%20Interface%20Adapters.md#io-ports-pra-prb-ddra-ddrb) defines direction control and pull-ups.
 [vAmiga](../../../ref_src/vAmiga/Core/Components/CIA/CIA.cpp) changes memory selection when PA0 changes. The [Minimig Gary decoder](../../../ref_src/minimig/software%20and%20firmware/old/source/fpga%20core/Gary.v)
 and [Amiga Replacement Project Gary decoder](../../../ref_src/amiga_replacement_project/gary/Gary.v) use OVL directly in their address
-equations. These models support omitting an additional clocked stage. Physical
-propagation time remains unmeasured by this evidence.
+equations. These models support omitting an additional clocked stage. Neither
+source supplies a measurement of physical propagation time.
 
 `PhysicalMemory` switches banks `$00-$07` between ROM and Chip RAM
 handlers. At construction and reset, it engages the ROM overlay so the

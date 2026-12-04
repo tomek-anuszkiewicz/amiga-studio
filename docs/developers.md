@@ -7,8 +7,11 @@ or ask an agent to make a change. Find project utilities in the
 
 ## Build and Run
 
-To export players with Docker, follow the
-[build and launch instructions](../README.md#run-the-emulator).
+To export the players, run the Docker Buildx command in the project README
+from the repository root. It writes the packaged Windows player under
+`dist/windows-x64/` and the browser build under `dist/web/`. The Linux player
+appears under `dist/linux-x64/` when its build and dependency check succeed.
+[Build and launch instructions](../README.md#run-the-emulator)
 
 ### Desktop application
 
@@ -109,8 +112,8 @@ under `Obsidian/Amiga/Reference/`, while reference emulator sources and generate
 instruction vectors live under `ref_src/`. Large external collections are provisioned
 separately and may be absent in a fresh checkout.
 
-A project specification defines the intended model. Use hardware manuals and
-silicon traces as evidence for the model. A reference emulator gives you another
+A project specification defines the intended model. Check it against hardware
+manuals and silicon traces. A reference emulator gives you another
 implementation to inspect. If the sources disagree, investigate before changing
 code or expected results.
 
@@ -131,11 +134,14 @@ remains in the [roadmap](../ROADMAP.md#step-11-four-manual-pdf-to-book-json-conv
 RAG searches hardware and project documentation. Graphify follows symbols, calls
 and dependencies in source code. Select the Graphify `project` graph for our
 source code and package manifests or `reference` for imported source code.
-Search project documentation in Obsidian or the Amiga RAG. Bootstrap
-creates or refreshes both graphs. When creating a worktree, the tool copies the
+Search project documentation in Obsidian or the Amiga RAG. Run
+`./tools/bootstrap/bootstrap.ps1 -Graphify` from the repository root to
+create or refresh both graphs. `-All` includes that operation along with
+the other Bootstrap stages. When creating a worktree, the tool copies the
 existing graph directories from the primary checkout. Either RAG or Graphify can
 help you find where a write takes effect or which tests attempt a blocked bus
-access. Check the answers against the relevant source and evidence.
+access. Check the answers against the relevant code, specifications and test
+results.
 
 For setup and commands, use the
 [RAG reference](../.agents/references/developer-setup.md#5-domain-hardware-knowledge-local-vector-rag-amiga-rag)

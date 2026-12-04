@@ -35,8 +35,16 @@ Kickstart is the Amiga's startup firmware. Supply your own complete
 3. Choose the added image in the **Kickstart** selector and select **Save**.
 4. Retry **Start game** from the desktop Library, or choose the profile and check the Kickstart choice in **Manual setup** before selecting **Start**.
 
-The selector identifies recognized releases and shows which ROM images have a
-verified PAL A500 boot. Other complete 256 KiB images appear as custom firmware.
+The selector shows two labels. **Recognized official release** means the image
+matches the size and SHA-1 digest of Kickstart 1.3 rev 34.5
+(A500/A1000/A2000). A different complete 256 KiB image appears as
+**Unrecognized / custom**. **Supported (PAL A500 boot)** means the image
+matches the SHA-256 digest of the ROM used to boot the original `cross1`
+disk on the PAL A500 OCS configuration with 512 KiB of Chip RAM and
+512 KiB of Slow RAM. Any other image shows **Emulator support unverified**.
+Other configurations and guest programs require their own checks.
+[Recorded boot](../DIARY.md#16-native-kickstart-and-disk-program-execution) · [Kickstart manifest](../tests/kickstarts/manifest.json)
+
 On desktop, **Add Kickstart** makes a library copy. If the name is already
 in use, rename the source file and try again. In the browser, add the
 image again after reopening or refreshing the page.

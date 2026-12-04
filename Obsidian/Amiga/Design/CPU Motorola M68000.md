@@ -73,8 +73,8 @@ Address lines A23-A1 select a word location. The upper and lower data strobes
 acknowledge (DTACK) distinguish the access and its completion. Function-code
 lines identify user or supervisor program or data space. Interrupt-priority
 inputs (IPL) and reset and handshake lines provide separate control paths.
-The AddressBus callbacks expose selected parts of that interface. Verifying
-the full sequence of electrical pin transitions requires other evidence.
+The AddressBus callbacks expose selected parts of that interface. The full
+sequence of electrical pin transitions still needs a separate check.
 
 An ordinary byte or word bus cycle takes four CPU clocks, or two CCKs. In the
 emulator, a read callback occurs in CCK1 and a write callback in CCK2. On a
@@ -106,8 +106,8 @@ flag. See [DMA](DMA.md) for slot ownership and [MemoryBus](MemoryBus.md) for rou
 
 The physical 68000 also has bus-request and bus-grant signals for other bus
 masters. In this emulator, bus results convey Agnus's Chip RAM contention.
-The complete BR/BG/BGACK pin protocol is outside the model, and SingleStep
-tests provide no evidence of expansion-bus arbitration.
+The complete BR/BG/BGACK pin protocol is outside the model. SingleStep tests
+leave expansion-bus arbitration unverified.
 
 ## Instruction source layout
 
@@ -163,7 +163,7 @@ transaction ordering.
 | 4, 10, 11 | Illegal opcode and Line A/F decode exceptions. |
 | 5-7 | Instruction-generated divide-by-zero, CHK and TRAPV exceptions. |
 | 8 | Privilege Violation before a prohibited operation proceeds. |
-| 9 | Trace after an eligible instruction. |
+| 9 | Trace at instruction completion if the trace request is still pending. |
 | 15, 24, 31 | Uninitialized interrupt, spurious interrupt and level-seven autovector are defined by MC68000; the current A500 interrupt input does not generate these cases. |
 | 25-30 | Implemented Amiga autovectors for interrupt levels 1-6. |
 | 32-47 | Software TRAP vectors. |
@@ -223,9 +223,9 @@ reset. External BERR is outside the current bus contract and is not simulated
 by this alignment path.
 
 STOP retains a continuation address and pauses instruction activity until a
-pending trace or eligible interrupt wakes the CPU. The rest of the machine,
-including DMA and its master CCK, continues to advance. Idle STOP stepping
-consumes no CPU clocks.
+pending trace or an interrupt at level 1-6 above SR.I wakes the CPU. The rest
+of the machine, including DMA and its master CCK, continues to advance. Idle
+STOP stepping consumes no CPU clocks.
 
 ## Startup and memory overlay
 
@@ -286,7 +286,7 @@ memory writes and the details of other instructions are outside this rule. The
 [platform catalog](Platform%20Quirks%20and%20Invariants%20Catalog.md) indexes
 other ordering and fault cases that need special attention.
 
-## Evidence and scope
+## CPU verification and its limits
 
 [SingleStepTests](Verification/CPU%20SingleStepTests.md) compare completed CPU
 state, instruction clocks and timed bus callbacks against generated reference

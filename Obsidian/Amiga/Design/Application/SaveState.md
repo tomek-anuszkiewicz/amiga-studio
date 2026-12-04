@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-02
+updated: 2026-12-04
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -170,10 +170,13 @@ no writable binding keeps its checkbox clear and reports effective protection.
 Paths and locators grant no file access on their own. Host handles, permissions
 and pending file updates stay with the frontend.
 
-Before replacing the drives, the owner settles eligible changes from a live
-recording against its bound file. A failed update preserves the machine and
-binding for retry or explicit discard. Installing prepared drives advances
-no CCK, creates no connector edge and leaves their files intact.
+Before replacing the drives, the frontend closes their open recordings and
+finishes pending updates to the files bound to the current session. A load can
+continue once those updates finish. If an update fails, the load stops and the
+frontend keeps the current machine, binding and pending update. The player
+can retry the update or discard it and keep the last valid ADF. Installing
+prepared drives advances no CCK, creates no connector edge and leaves their
+files intact.
 
 A Manual slot also retains the samples already written during each open
 recording, including erased pulses, equal-valued writes and samples on both
@@ -184,11 +187,13 @@ neither completed recordings nor pending file updates.
 
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
-recording against the newly prepared source. When the drive's write gate closes,
-the component that manages the machine can save an eligible sector or raw track
-change once through the restored connection to the disk image. The drive's
-current effective write protection governs
-subsequent physical writes.
+recording against the newly prepared source. The drive's current effective
+write protection governs subsequent physical writes. When the write gate
+closes, the frontend can apply the resumed recording once to the restored
+writable file. An ordinary ADF can keep changed, validated sector payloads.
+An Extended ADF can keep raw transitions from the recorded interval when they
+fit the track's bit grid. If the update cannot be saved, the frontend keeps the
+current file for retry or discard. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)
 A file load starts with the complete current source and continues its saved
 transfer normally. File saves and full internal snapshots exclude recording
 observations.

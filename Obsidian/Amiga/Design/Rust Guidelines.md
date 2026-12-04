@@ -10,7 +10,7 @@ updated: 2026-11-17
 related: ["[General Architecture.md](General%20Architecture.md)", "[egui best practices](../../../.agents/references/egui-best-practices.md)", "[PowerShell tooling skill](../../../.agents/skills/TA-write-powershell/SKILL.md)"]
 ---
 
-# Rust Engineering Rationale
+# Reasons for the Rust Guidelines
 
 This note explains why the project uses these engineering practices. For the
 maintained requirements, including limits, crate lists and verification
@@ -53,14 +53,14 @@ The [architecture](General%20Architecture.md) describes which subsystem owns eac
 Specifications and shared practices govern dependency permissions, required
 module layout, constraints on frequently executed code and when verification
 runs. Architecture review defines the detailed criteria for cohesion,
-visibility, numeric naming and inlining. The configured checkers enforce the
-mechanical limits. Each criterion still applies if it moves to another
-document.
+visibility, numeric naming and inlining. The configured checkers enforce
+rules they can verify automatically. Each criterion still applies if it
+moves to another document.
 
 ## References
 
 - [General Architecture](General%20Architecture.md) documents system boundaries and subsystem specifications.
-- The [architecture checker](../../../tools/verify/check/check_architecture.py) enforces mechanical limits.
+- The [architecture checker](../../../tools/verify/check/check_architecture.py) checks rules such as allowed crate dependencies and source file length.
   The owning policies and behavioral tests still apply after the checker passes.
 - For host presentation and interaction, see the
   [egui best practices](../../../.agents/references/egui-best-practices.md).

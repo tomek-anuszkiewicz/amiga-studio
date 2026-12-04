@@ -121,9 +121,9 @@ The host accepts only complete 262144-byte Kickstart files. Recognition uses the
 full image's size and SHA-1 digest. The recognized record is **Kickstart 1.3 rev
 34.5 (A500/A1000/A2000)**, part `315093-02`, SHA-1
 `891e9a547772fe0c6c19b610baf8bc4ea7fcb785` and reference CRC32 `c4f0f55f`.
-Recognition identifies an official release. Support requires project evidence
-of the claimed operation with the exact image. Other images of the required
-size remain selectable as custom firmware. The exact image with SHA-256
+Recognition identifies an official release. To claim support for an operation,
+the project must confirm that it works with the exact image. Other images of
+the required size remain selectable as custom firmware. The image with SHA-256
 `ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53` has
 recorded PAL A500 OCS boots with the original cross1 ADF. The support label
 applies to that boot operation. [WinUAE ROM database](https://github.com/tonioni/WinUAE/blob/ee784914c8d61bb503d137e358b22fcc4758a294/rommgr.cpp#L151) · [Recorded boots](../../../DIARY.md#16-native-kickstart-and-disk-program-execution)

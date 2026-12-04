@@ -11,8 +11,9 @@ raster line 40, leaving 14 lines above and 15 below in the current non-interlace
 PAL image. Copper bars also cover the surrounding border. The Copper writes the
 palette during horizontal blanking to keep each bar aligned. The native example
 reports which parts of the machine are active and whether runs reproduce the same
-state. Visual fidelity remains exploratory. Comparison with a physical Amiga and
-compatibility with real games require separate evidence.
+state. Visual fidelity remains exploratory. Compare the output with a physical
+Amiga to check hardware agreement and run the games themselves to check
+compatibility.
 
 ## Run in the GUI
 
@@ -131,8 +132,10 @@ measures the native machine loop by itself.
 
 The uncapped cases embed `program.bin`, replay deterministic connector input
 and drain digital audio after each line. They must produce matching guest
-progress and emulated clock counts. Each Game case runs three fresh sessions
-using Manual Setup with the verified ROM and `mixed_scene.adf` in DF0.
+progress and emulated clock counts. The engine cases run 32 warmup fields and
+restore that machine state before each of the three timed 120-field samples.
+Each Game case runs three fresh sessions using **Manual setup** with the
+verified ROM and `mixed_scene.adf` in DF0.
 The desktop process reads a temporary copy. The browser receives the same
 verified bytes through a private page route at runtime.
 The benchmark confirms guest progress in each session and uses the ordinary
@@ -156,18 +159,25 @@ reports under `.agent/tmp/mixed-scene-fps/` by default or under
 for all four cases, `engine.json` for the engine pair and `game.json` for the
 Game pair. With `--results-dir DIR` the verifier also writes command logs in
 `DIR/verify/`. Game reports record the field counts at warmup start and both
-timing boundaries. The command reads `benchmarks/mixed_scene_fps_reference.json`
-and succeeds when every selected case passes. A missing or incompatible
-reference leaves a measured row unverified. Headless launch is part of the
-browser settings, so a visible-browser reference leaves a headless result
-unverified.
+timing boundaries. The command reads the
+[approved reference](../../benchmarks/mixed_scene_fps_reference.json)
+and succeeds when every selected case passes. If a reference is missing or
+the recorded settings differ, the report retains the measured FPS and marks
+the row `unverified`. Compare the case's `compatibility` settings in the
+result with the reference to locate the mismatch.
 
 The reference is a JSON object with `schema` set to `2` and `cases` keyed
 by `FPS-01` through `FPS-04`. Each case records its approved
 `reference_fps`, fractional `tolerance` (0.05 for 5%) and `compatibility`
-settings from the result. Game compatibility includes the completed-field
-metric and 4× speed, the boot mode and the ADF SHA-256 digest. Earlier Game
-references recorded the ROM digest and monitor refresh rate. Current reports
+settings from the result. These cover the workload, host CPU, OS and power
+settings, build toolchain and flags, and sampling settings. Browser cases also
+record the Chromium and Playwright versions, window size and headless setting.
+Game compatibility includes the completed-field metric and 4× speed, the boot
+mode, the ADF SHA-256 digest, and the viewport and scale. The display's
+`renderer` value includes the graphics adapter. The approved Game cases specify
+an NVIDIA GeForce RTX 3060 Ti using Wgpu Vulkan on desktop and Glow WebGL
+through ANGLE in the browser. Earlier Game references recorded the ROM digest
+and monitor refresh rate. Current reports
 and references omit both values. Comparison ignores those historical fields.
 
 FPS-02 and FPS-04 record the generated WebAssembly module's SHA-256 digest

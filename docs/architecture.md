@@ -19,9 +19,11 @@ how the emulator schedules each phase.
 
 ## The CPU and Custom Chips Share Memory
 
-The CPU and the custom chipset share Chip RAM. Agnus schedules DMA activity for
-display data, sprites, audio, disk transfers, Copper and Blitter operations. The
-CPU can use Chip RAM when a bus slot is available to it.
+The CPU and the custom chipset share Chip RAM. Agnus schedules direct memory
+access (DMA), which lets custom chips transfer data to or from Chip RAM without
+the CPU moving each word. These transfers serve the display, sprites, audio,
+disk, Copper and Blitter. The CPU can use Chip RAM when a bus slot is available
+to it.
 
 When the CPU requests a Chip RAM access and the slot is unavailable, the bus
 returns a wait state. The CPU holds its current instruction micro-step and the
@@ -62,10 +64,15 @@ WebAssembly frontends use the same core. Guest memory is big-endian. If the
 guest makes an invalid access, the emulator must reproduce the modeled machine's
 response and keep the host process running.
 
-The core can serialize machine state independently of its runtime handles.
+The core can serialize machine state independently of host resources such as
+open files and threads. When a player exports a state file, the file records
+the exact Kickstart and mounted disks by reference. To reopen it, make the
+matching Kickstart and the disk images available to the app. The frontend
+prepares the drives from those sources. [Save state specification](../Obsidian/Amiga/Design/Application/SaveState.md#player-progress)
+
 Use the [debugger views and controls](debugger.md) to inspect machine state and
 execution history.
 
 For a source map, continue with the [developer orientation](developers.md).
-For the evidence used to verify these relationships, read
+For the tests and measurements that check these relationships, read
 [How the Emulator Is Verified](testing.md).

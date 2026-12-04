@@ -62,8 +62,8 @@ interfaces, use the
 [register ownership matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md),
 [cross-chip signal catalog](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)
 and [platform invariants](Platform%20Quirks%20and%20Invariants%20Catalog.md).
-For unresolved hardware questions, follow the
-[source provenance guide](../../../.agents/skills/TA-Hardware-research/references/provenance.md).
+For unresolved hardware questions, see
+[how to choose and cite hardware sources](../../../.agents/skills/TA-Hardware-research/references/hardware-sources.md).
 
 On the motherboard, shared address, data and control lines connect the chips.
 The machine loop and memory bus model when signals travel along those lines.

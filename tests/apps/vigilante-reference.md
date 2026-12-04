@@ -3,7 +3,8 @@
 The Vigilante test cold-boots from a fresh protected disk copy. It compares
 the SHA-256 digests of the ordered disk DMA writes and of both physical RAM banks
 at the recorded checkpoints with the approved native baseline. It compares
-the title screen with the baseline pixel by pixel.
+the 720 × 568 RGB image from the emulator's title framebuffer with
+`title.rgb`, pixel by pixel.
 
 ## Boot and checkpoints
 
@@ -27,19 +28,24 @@ and title captures in 19.24 and 19.25 host seconds.
 
 ## Run the regression
 
-Supply `tests/apps/vigilante.adf` and the Kickstart ROM listed in the
-manifests. The test reads the approved `manifest.json` and `title.rgb`
+Supply `tests/apps/vigilante.adf` and `tests/kickstarts/kickstart-1.3.rom`.
+The [disk manifest](manifest.json) and [ROM manifest](../kickstarts/manifest.json)
+give the required sizes and SHA-256 digests. The test reads the approved
+`manifest.json` and `title.rgb`
 under `.agent/tmp/vigilante/reference/` before launching. Set
 `AMIGA_VIGILANTE_BASELINE` if the read-only reference lives elsewhere.
 The manifest records the title field offset, the byte counts and SHA-256
 digests for the captures, and the media and checkpoint identities. The test
-checks the reference image against its manifest entry before booting.
+checks the reference image against its manifest entry before booting. A
+missing or invalid disk, ROM, reference manifest or reference image leaves
+the comparison unverified. Recover the approved inputs before rerunning.
 
 ```powershell
 cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante
 ```
 
-The test prints its elapsed time and the path to a fresh evidence directory.
+The test prints its elapsed time and the path to a new directory for the digest
+report and title image.
 The `digests.json` report records the byte count and SHA-256 of the DMA stream
 and the six RAM captures. Its keys match the original capture names in the
 reference manifest. For the `dma.bin` digest, the test hashes each eight-byte
@@ -51,7 +57,7 @@ reference image, it prints the location and RGB values of the first differing
 pixel.
 
 To diagnose a difference, run the capture case. It saves the digest report
-and title image in a new evidence directory.
+and title image in a new directory.
 
 ```powershell
 $env:AMIGA_VIGILANTE_TITLE_FIELDS = '8'

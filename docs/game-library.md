@@ -33,9 +33,11 @@ discards your unsaved changes.
 ## Start the game
 
 Select the game and choose **Start game**. Game View opens and runs with
-the startup disks. An older game with an initial state can resume that
-state instead. Choose **Boot normally without initial state** if you
-want to boot from disk or the old state is unavailable.
+the startup disks. If an older game has an initial state saved for automatic
+launch, **Start game** resumes that state. Choose **Boot normally without
+initial state** to boot from disk when the state is unavailable or you want
+a fresh boot. To resume your latest quicksave or a named start state, choose
+it in **Saved progress** or **Start states**.
 
 If you see **Configuration missing**, choose an existing profile and
 select **Save reference and continue** to save that choice and retry.

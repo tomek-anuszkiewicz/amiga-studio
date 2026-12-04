@@ -103,9 +103,9 @@ registers take their steps before the CPU issues an access. The Copper issues
 requests after all custom-chip steps. When the router accepts a data write,
 it puts the word into each recipient's queue without an additional motherboard
 delay. Each recipient applies the write after its configured delay, so the
-same write can take effect in different chips on different steps. Propagation
-time on the original A500 motherboard remains unmeasured by the evidence cited
-here.
+same write can take effect in different chips on different steps. The cited
+sources supply no measurement of propagation time on the original A500
+motherboard.
 
 ### State owners and hardware meaning
 
@@ -419,11 +419,11 @@ register accesses and their observable effects requires broader coverage.
 | `$1FC` | — | — | Reserved | Not specified | Unknown | Appendix B labels the enclosing address range reserved. |
 | `$1FE` | — | — | Unspecified | Not specified | Unknown | `NO-OP(NULL)`: No-operation; Appendix B gives no access direction or chip. |
 
-## Owner-delivery evidence
+## Tests of register delivery to the owners
 
 The tests below use production interfaces to exercise register delivery.
 
-| Evidence | Established boundary and limits |
+| Test | What it checks |
 | --- | --- |
 | [`test_register_wiring.rs`](../../../crates/memory_bus/tests/test_register_wiring.rs), `every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due` | All 256 aligned slots, including 174 queued data-write offsets and six immediate address strobes; word and both byte writes on PAL and NTSC (1,536 transfers). Checks every recipient's offset, payload, mode and remaining delay, no early due event, exactly one due event and no later duplicate. Uses real router and owner steps, without claiming later engine behavior. |
 | Same suite, `custom_live_and_debug_reads_select_the_owner_or_explicit_fallback` | All 256 slots use the intended reader or fallback; distinct readable data detects wrong selection. Debug traversal preserves complete chip/queue state. Existing dedicated tests establish live collision/disk acknowledgment and Copper read strobes. This is reader selection, not validation of all computed hardware values. |
@@ -434,7 +434,7 @@ The tests below use production interfaces to exercise register delivery.
 The [diary](../../../DIARY.md) records the completed documentation and
 register-delivery work for `REGISTER-ACCESS-CLOSE-20261111`. The emulator uses
 the configured numerical delays. The tests establish delivery to the owner.
-Effects in the engine and on silicon require separate evidence.
+Engine behavior and the effects on silicon still need separate checks.
 
 ## References
 

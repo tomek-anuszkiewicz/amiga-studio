@@ -107,7 +107,8 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
       the live [real-time clock (RTC)](Obsidian/Amiga/Design/RTC.md#host-time-and-battery-data)
       state, including time, battery offset, calendar latches and controls.
       Before implementation, identify and account for any additional state
-      required at each CCK boundary, including relevant guest-visible omissions.
+      required at each CCK boundary, including any state the guest can see that
+      the current list misses.
       Define a shared field mapping for full machine state, including CPU
       execution, chip registers and pending operations, memory, media state and
       timing.
@@ -194,14 +195,14 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Actionable Scope:**
     - The previous runner's catalog (`c7b100d`) counted one test per directory containing an ADF in `ref_src/vAmigaTS/`. It recorded 2,077 directories, with 1,468 active baseline cases and 609 deferred. Treat those counts and the category figures below as historical until a new inventory identifies the upstream revision, counting unit and exact case lists for the current runner.
     - Keep the existing deferrals. The historical catalog assigned 206 FPU cases and 91 M68010 cases to [10.2](#task-10-2), 112 ECS and AGA cases to [10.1](#task-10-1) and [10.2](#task-10-2), seven non-standard bootblock cases to [8.1](#task-8-1), and 193 cases without a suitable visual reference capture to non-visual verification in [4.2.6](#task-4-2).
-    - Restore an entry point for capture-based testing. Have it list eligible and deferred cases before it runs the baseline OCS suites. Count single test cases once even when they exercise several subsystems.
+    - Restore an entry point for capture-based testing. Before it runs the baseline OCS suites, have it list the cases it selects for the baseline and the cases it defers. Count single test cases once even when they exercise several subsystems.
   - **Verification Gate:**
     - Before running the baseline, use the future capture entry point to show which tests it selects and which it defers. The current Cargo suites cannot verify that selection.
 
 <a id="task-4-2"></a>
 
 - **4.2: Targeted Subsystem Verification Sub-Suites Execution Track**
-  - **Objective:** Run and pass all eligible baseline OCS vAmigaTS cases in strict order, starting with the shared hardware behavior that later tests depend on (Layer 0 $\to$ Layer 4). Re-establish the report when this track resumes.
+  - **Objective:** Run and pass all vAmigaTS cases selected for the OCS baseline in strict order, starting with the shared hardware behavior that later tests depend on (Layer 0 $\to$ Layer 4). Re-establish the report when this track resumes.
   - **Actionable Scope:**
     - Reconcile the historical subtotals below with the new case inventory from [4.1](#task-4-1). The listed active subtotals add up to 1,467 before the unnumbered CIA category. Inventory the CIA cases and determine overlap between categories before using the old active total to assess coverage.
     - **Sub-Suite 4.2.1: Agnus Master DMA Contention & Bus Arbitration (Layer 0 Substrate, 225 tests):** `Agnus/` (`DMACON/`, `BplDma/`, `DIW/`, `DDF/`, `bususage/`), verifying Color Clock phase allocation (odd/even), refresh cycles, CPU wait-state generation, and Blitter Nasty (`BLTPRI`).
@@ -220,7 +221,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Objective:** Reduce repeated DMA priority work at each CCK in the Agnus scheduler.
   - **Actionable Scope:**
     - Keep the optimization within the [Agnus DMA scheduler](crates/agnus/src/dma.rs). It already uses a table for fixed opportunities early in the scanline and places the last refresh according to line length. Determine which remaining decisions can be precomputed and choose a simple representation during planning.
-    - Preserve all timing steps, including the final refresh on the 227-CCK PAL line and each of the alternating 227- and 228-CCK NTSC lines. The scheduler must still decide bus grants at runtime from pending requests, channel eligibility and priority. Follow the [Agnus timing specification](Obsidian/Amiga/Design/Agnus.md#motherboard-transport-boundary) and avoid complex asynchronous event wheels.
+    - Preserve all timing steps, including the final refresh on the 227-CCK PAL line and each of the alternating 227- and 228-CCK NTSC lines. The scheduler must still decide bus grants at runtime by checking pending requests, which channels can use the slot and their priority. Follow the [Agnus timing specification](Obsidian/Amiga/Design/Agnus.md#motherboard-transport-boundary) and avoid complex asynchronous event wheels.
     - Once a representative whole-machine workload can run, measure its throughput before and after the optimization. Use fresh measurements from both versions. A CPU-only benchmark leaves Agnus scheduling unmeasured.
   - **Verification Gate:**
     - Verify that all active baseline OCS vAmigaTS suites pass without regressions.
@@ -259,7 +260,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 - **5.2: Agnus DMA Slot Scheduler & Real-Time Bus Allocation Visualizer**
   - **Objective:** Show a horizontal timeline of bus allocation across a scanline in PAL and NTSC. Use the line lengths and beam progression defined by [Agnus](Obsidian/Amiga/Design/Agnus.md#motherboard-transport-boundary).
   - **Actionable Scope:**
-    - Show the fixed slots for DRAM refresh, Disk DMA, Audio DMA 0–3 and Sprite pairs 0–7. Follow the slot coordinates, eligibility rules and timing conventions in the [DMA specification](Obsidian/Amiga/Design/DMA.md#arbitration-and-complete-exchange-requirements).
+    - Show the fixed slots for DRAM refresh, Disk DMA, Audio DMA 0–3 and Sprite pairs 0–7. Follow the [DMA specification](Obsidian/Amiga/Design/DMA.md#arbitration-and-complete-exchange-requirements) for slot coordinates, timing and the conditions for using each slot.
     - Dynamic allocations: Bitplane DMA (BPL 1–6), Blitter DMA (channels A, B, C, D), and CPU bus slots.
     - Use a live cursor to track the horizontal ($HPOS$) and vertical ($VPOS$) raster coordinates of the beam.
     - Mark bus contention and wait states by highlighting cycles where the CPU or Copper stalls (BLTPRI / Blitter Nasty).
@@ -336,7 +337,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
     - Unit tests in `crates/keyboard/tests/` and `crates/game_ports/tests/`.
     - Headless UI input tests in `crates/gui/tests/`.
     - Create and persist several mappings of each supported type, compose and select named configurations, and verify actual guest key/direction/fire delivery and frontend actions on native and WASM. Exercise mouse plus keyboard joystick, mouse plus selected gamepad, and independent dual-joystick sources. Switching configurations with controls held, focus loss and controller disconnect must release obsolete guest inputs without stuck keys or buttons; verify the agreed event-sharing behavior.
-    - Verify representative multi-key combinations, modifiers, reset and keyboard-as-joystick controls against the agreed A500 behavior, including different press/release orders and focus loss. Combine deterministic event tests with physical host keyboard checks on native and WASM; compare guest-visible effects with Amiga reference evidence and record host limitations and agreed workarounds. Injected events alone do not verify physical keyboard combination support.
+    - Verify representative multi-key combinations, modifiers, reset and keyboard-as-joystick controls against the agreed A500 behavior, including different press/release orders and focus loss. Combine deterministic event tests with physical host keyboard checks on native and WASM. Compare guest-visible effects with the behavior established by the Amiga references and record host limitations and agreed workarounds. Injected events alone do not verify physical keyboard combination support.
 
 <a id="task-6-3"></a>
 
@@ -365,7 +366,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 <a id="task-7-2"></a>
 
 - **7.2: Multi-Drive Floppy Disk Manager (`DF0:` - `DF3:`)**
-  - Give Game view four drive rows for inserting and ejecting disks and showing live activity. Show distinct states for a disconnected external drive and an empty connected drive. Set whether a drive is connected in 7.1. Keep this control panel exclusive to Game view. Write-protection controls and drive-step sound stay in this track. Magnetic writes and ADF write-back require evidence beyond working disk reads.
+  - Give Game view four drive rows for inserting and ejecting disks and showing live activity. Show distinct states for a disconnected external drive and an empty connected drive. Set whether a drive is connected in 7.1. Keep this control panel exclusive to Game view. Write-protection controls and drive-step sound stay in this track. Verify magnetic writes and ADF write-back separately from disk reads.
   - Each drive initially uses a dropdown containing the game's ordered disk list, with labels/numbers and an empty/eject choice. Manual setup supplies the session's list when there is no game profile. Numbered disk-button grids remain a possible later alternative. Preserve actual mounted assignments and their displayed identities across Game/Debug switching and save/load; record machine-affecting changes when 3.5/3.6 are implemented.
   - **Gate:** Verify independent DF0: through DF3: selection, external-drive connection state, disk swaps and actual guest-visible media changes through the production floppy path. Cover native library assets and manually selected browser files. A DF0-only boot or four rendered controls falls short of this gate.
 
@@ -429,7 +430,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 
 - **7.10: Automatic Disk Swapping (Deferred Exploration)**
   - Explore an optional system that recognizes a game's request for another disk and selects it from the ordered media list in 7.2/7.5. Keep this distant work separate from manual disk controls.
-  - Evaluate screen OCR for disk-request text and numbers (for example, disks 1-4), and consider game-specific memory signatures. The choice remains open and both approaches need evidence of reliability. Recognizing a number on its own is insufficient to identify a disk request. Determine how to match a request to the correct image and drive, and how to handle uncertain or repeated requests while keeping manual control available.
+  - Evaluate screen OCR for disk-request text and numbers (for example, disks 1-4), and consider game-specific memory signatures. The choice remains open. Check how reliably each approach detects disk requests. Recognizing a number on its own is insufficient to identify a disk request. Determine how to match a request to the correct image and drive, and how to handle uncertain or repeated requests while keeping manual control available.
   - **Exploration gate:** Demonstrate recognition and correct swaps on selected multi-disk games, including unrelated screen numbers, ambiguous prompts and repeated requests; record supported cases, false detections and limitations before deciding whether to implement broader support.
 
 <a id="task-7-11"></a>
@@ -557,7 +558,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **A500/A2000 Technical Reference Manual.** The tracked recipe matches the Accepted revision the user chose to keep in `3d54d55`, with source-occurrence exceptions on pages 149, 150, 183 and 242. The audit still reported 107 fields with literal content or unsupported math. Carry forward the approved exceptions for this recipe and determine which other source findings still need correction or a decision. [Recipe](tools/bootstrap/books/amiga-a500-a2000-technical-reference-manual/01972997a09b/book.json), [source identity](tools/bootstrap/books/amiga-a500-a2000-technical-reference-manual/01972997a09b/source.json)
   - **Amiga Hardware Reference Manual (second edition).** Review the reported literal content and math commands that lacked source references despite the recorded match between Working and Accepted. [Recipe](tools/bootstrap/books/amiga-hardware-reference-manual-2nd-edition/69bbdd2f8cfc/book.json), [source identity](tools/bootstrap/books/amiga-hardware-reference-manual-2nd-edition/69bbdd2f8cfc/source.json)
   - **M68000 Programmer's Reference Manual** and **M68000 User's Manual (Revision 8).** Confirm the editorial acceptance of the tracked recipes against their respective source PDFs. The diary records an import and rendering result for the programmer's manual and a matching Accepted artifact for the user's manual. [Programmer's manual recipe](tools/bootstrap/books/m68000-programmers-reference-manual/06e4864b78da/book.json), [source identity](tools/bootstrap/books/m68000-programmers-reference-manual/06e4864b78da/source.json), [user's manual recipe](tools/bootstrap/books/m68000-users-manual-rev8/e41cbe7e14dc/book.json), [source identity](tools/bootstrap/books/m68000-users-manual-rev8/e41cbe7e14dc/source.json)
-  - See the diary's [recipe history](DIARY.md#portable-reconstruction-and-the-remaining-manual-recipes) and [later manual results](DIARY.md#november-13-16-manual-artifacts-math-provenance-and-a-shared-catalog) for the recorded evidence and its limits.
+  - See the diary's [recipe history](DIARY.md#portable-reconstruction-and-the-remaining-manual-recipes) and [later manual results](DIARY.md#november-13-16-manual-recipes-math-source-references-and-a-shared-catalog) for what the checks established and what remains open.
   - **Gate:** Review and commit all four accepted `book.json` recipes with their matching full source hashes in `source.json`. Confirm that the tracked recipe is the accepted revision for each manual. Use the recorded A500/A2000 decision for that recipe and resolve the remaining source findings and editorial decisions. A prepared PDF or Working bundle alone leaves the gate open. Reconstruction and publication have separate checks.
 
 <a id="deferred-bus-and-peripherals"></a>
@@ -569,10 +570,10 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 <a id="task-12-1"></a>
 
 - **12.1: Physical Open-Bus Values and Opposite-Direction Accesses**
-  - The current model returns the fixed value `$FF/$FFFF`. It has no retained motherboard data-bus latch or complete model of disturbances from opposite-direction accesses. Investigate whether an undriven read returns the fixed value, retains the previously driven value, or changes toward `$FF/$FFFF` over time. Decay remains a hypothesis that needs evidence for the specific address, phase, bus lane, and board.
-  - Investigate dummy, unused, and opposite-direction reads and writes, including their possible disturbances. Gather evidence before proposing a change and keep the current approximation until a change to behavior or the reference is approved.
+  - The current model returns the fixed value `$FF/$FFFF`. It has no retained motherboard data-bus latch or complete model of disturbances from opposite-direction accesses. Investigate whether an undriven read returns the fixed value, retains the previously driven value, or changes toward `$FF/$FFFF` over time. Check for decay at the specific address, phase and bus lane on the board under study.
+  - Investigate dummy, unused, and opposite-direction reads and writes, including their possible disturbances. Collect observations or hardware source descriptions of these effects before proposing a change. Keep the current approximation until a change to behavior or the reference is approved.
   - **Missing external Bus Error (Vector 2):** `AddressBus` currently exposes only `Ready` and `WaitState`, so it cannot deliver BERR. Treat this as a low-priority completeness gap, probably unnecessary for the current A500 scope, rather than a prerequisite for chipset reconstruction or testing. Revisit only if a concrete workload or supported hardware requirement needs it. Keep the separate Address Error (Vector 3) for word or long accesses to odd addresses, as described in the [CPU specification](Obsidian/Amiga/Design/CPU%20Motorola%20M68000.md).
-  - **Gate:** Record the values, timing and access effects that hardware evidence supports for the cases in the [platform invariants](Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access). Obtain approval for the specification change before implementing and testing a replacement.
+  - **Gate:** For the cases in the [platform invariants](Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access), record the values, timing and access effects that the hardware sources establish. Obtain approval for the specification change before implementing and testing a replacement.
 
 <a id="task-12-2"></a>
 

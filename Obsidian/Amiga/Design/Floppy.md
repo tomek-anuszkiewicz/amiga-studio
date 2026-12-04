@@ -42,17 +42,25 @@ stream encoded. Once the transfer finishes, software on the CPU interprets
 the encoding, locates the AmigaDOS sectors and checks their contents. It may
 use the Blitter to help process the encoded data.
 
-For each eligible disk DMA transfer, Paula supplies a ready word and
-[Agnus](Agnus.md) grants a bus opportunity and generates the Chip RAM address. After
-the write, Agnus advances the transfer position. The [Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
-signals completion when the input count has expired and the read FIFO is empty.
-The final input word can be lost, leaving the last destination untouched.
+Software starts the read with two `DSKLEN` writes with its DMA enable bit set.
+Paula accepts complete words for DMA while the read is active, `DMAEN` and
+`DSKEN` are set in Paula's `DMACON` bits, the block still needs input, and the
+three-word FIFO has room. With `WORDSYNC` set, the first `DSKSYNC` match opens
+input at the next word. A match can request the separate sync interrupt even
+with `WORDSYNC` clear.
 
-A matching sync pattern can signal the CPU separately. If synchronization
-is enabled, the match can also determine when read DMA starts. When writing
-a track, Agnus fetches raw encoded words from Chip RAM and Paula sends them
-to the drive as a serial stream. The [DMA specification](DMA.md) describes the
-shared grant and transfer process. The [CIA specification](CIA.md) describes the
+When [Agnus](Agnus.md) grants a disk DMA read slot, Paula supplies the oldest
+queued word and Agnus writes it to Chip RAM. The write advances the disk
+pointer. The [Paula disk engine](Paula.md#reconstructed-disk-engine-contract)
+signals completion when the input count has expired and the FIFO is empty.
+If the FIFO is empty when the last input word assembles, Paula drops that word
+and leaves its RAM destination untouched. If earlier words are waiting and
+the FIFO has room, Paula queues the last word and delivers it before completion.
+
+When writing a track, Agnus fetches raw encoded words from Chip RAM. Paula
+counts them as they enter its write FIFO and signals completion at zero while
+it finishes sending the buffered words to the drive. The [DMA specification](DMA.md)
+describes the bus grants. The [CIA specification](CIA.md) describes the
 drive-control and status pins.
 
 ## Drive control and deterministic connector boundary
@@ -170,10 +178,11 @@ angle. A deselected drive continues moving. Selecting a drive with media at
 operating speed can return READY immediately. Ejection releases media signals
 while the spindle continues.
 
-The drive applies delivered controls before advancing its mechanical timers
-and speed for that CCK. Angular motion uses the updated speed and retains its
-fractional carry. Between observable events, the controller computes the same
-motion from the elapsed CCKs. Each drive contributes its next physical action
+The drive applies delivered controls before updating spindle speed and the
+timers for head travel, settling and read recovery for that CCK. Angular
+motion uses the updated speed and retains its fractional carry. Between
+observable events, the controller computes the same motion from the elapsed
+CCKs. Each drive contributes its next physical action
 to one array ordered by CCK and then by drive number. At the start of a CCK,
 a delivered control or write-gate change updates the affected mechanisms
 before they produce output for that clock. Drives due together complete their
@@ -254,10 +263,10 @@ both sector checksums before changing the payloads in the current ADF.
 Unrelated sectors keep their file contents. The adapter uses the validated sector
 number to locate each payload in the ADF. It ignores changes to sector labels
 and physical layout without a message. Invalid or ambiguous sectors cannot
-replace the file's data. A recording with no eligible sector payload changes
-leaves the ADF intact. The drive retains its mounted raw tracks, including
-labels and recording phases, until ejection. Reinsertion prepares
-tracks from the current ADF. [Player disk controls](Application/GUI.md)
+replace the file's data. The adapter leaves the ADF intact if the recording
+changes no validated sector payload. The drive retains its mounted raw
+tracks, including labels and recording phases, until ejection. Reinsertion
+prepares tracks from the current ADF. [Player disk controls](Application/GUI.md)
 
 For an Extended ADF the disk-image adapter projects the recorded transitions
 onto the selected track's bit grid. Each pulse maps to the nearest trailing bit
@@ -280,7 +289,11 @@ come from the current files. It rebuilds observation against these current
 surfaces and preserves the receiving session's observer setting. Completed
 observations and pending host writes belong to the live session.
 
-The host settles live file updates before replacing any drive. Under the
+Before replacing the drives, the host finishes open recordings and completes
+pending updates to their bound files. A failed update stops the load and keeps
+the current session and binding available. In the player, **Retry write**
+tries the pending update again and **Discard write** keeps the last valid image
+and clears the pending update. Under the
 [save state restore rules](Application/SaveState.md#4-file-loading-and-restoration), installation restores drive mechanics,
 clock domain, sampled connector levels and queued deliveries without stepping
 the machine. File loads continue from the rebuilt medium. Manual Quick Load

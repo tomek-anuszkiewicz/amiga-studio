@@ -91,13 +91,14 @@ including staged changes, unstaged changes, new nonignored files and both
 paths of a rename.
 
 - During implementation, the verifier runs the selected whole ordinary
-  packages once under coverage to produce both test results and execution
-  evidence. Each measurement has a separate report directory and identifies the
-  packages, current source and build target. The tests reuse one instrumented
-  Cargo build per checkout. Coverage associates counters with their producing
-  programs and uses each program's own counters and mappings for its LLVM
-  export. The final report combines source-level results from those exports,
-  counts each execution once and retains uncovered regions and source columns.
+  packages once with coverage instrumentation to record both test outcomes and
+  which code the tests execute. Each measurement has a separate report
+  directory and identifies the packages, current source and build target. The
+  tests reuse one instrumented Cargo build per checkout. Coverage associates
+  counters with their producing programs and uses each program's counters
+  and mappings for its LLVM export. The final report combines source-level
+  results from those exports, counts each execution once and retains
+  uncovered regions and source columns.
   The implementer reads the report alongside the changed code and test
   assertions to assess which required behavior the tests protect. Execution counts show which code the run reached. The
   expected result and assertions show which wrong behavior the test would catch.
@@ -137,8 +138,8 @@ When selected, [behavior review](../../../../.agents/skills/TA-WF-Step-review-be
 checks specification compliance within its
 assigned scope. A whole-stage parity assignment also covers affected code
 and interactions that the change left untouched. It includes a static
-comparison of semantics across the full workspace. Evidence from the broader
-assignment can satisfy overlapping scoped requirements if it checks the same
+comparison of semantics across the full workspace. Results from the broader
+review can satisfy overlapping scoped requirements if it checks the same
 requirements. A static pass alone cannot establish semantic parity.
 
 When selected, [documentation review](../../../../.agents/skills/TA-WF-Step-review-docs/SKILL.md)
@@ -148,8 +149,8 @@ requirements. It also audits links and metadata throughout the Design vault.
 The verifier runs the automated checks. [Independent reviewers](../../../../.agents/references/review-common.md)
 perform these assessments and report findings within the selected scope.
 Repairs, later workflow stages, and diary and roadmap completion are separate
-operations. Gaps in required evidence still block readiness even if the
-caller did not select repairs.
+operations. The caller cannot report readiness while required check results
+or review records are missing, even if they did not request repairs.
 
 The commit profile measures the native machine loop and the headless browser
 worker without a speed limit. The milestone profile measures the desktop and
@@ -196,15 +197,17 @@ the stage. Checking only changed files cannot establish that wider coverage.
 
 Choose review lanes for the delivered change. Start applicable independent
 source reviews as inputs become available on local master. Reconcile them with
-ordinary test and gate outcomes. After either corrective pass, refresh affected
-checks and review and account for retained evidence. Record the exact master
-commit in the task plan once all applicable required checks have passed and
-the required review evidence and decisions about findings apply to that commit.
+ordinary test and gate outcomes. After either corrective pass, repeat the
+affected checks and review, and identify which earlier results still apply.
+Record the exact master commit in the task plan once all applicable required
+checks have passed and the required review results and decisions about
+findings apply to that commit.
 Include any findings explicitly accepted for that scope.
 
 Before archiving the task, confirm that the verified commit on local master
 includes the task's changes and fixes. When the engineer asks to close the
-task, the agent archives its results and plan, removes eligible task resources
+task, the agent archives its results and plan, removes the task resources
+that pass the [cleanup checks](../../../../.agents/skills/TA-WF-Main-close-task/SKILL.md#keep-the-final-plan-and-clean-up-selected-resources)
 and refreshes the project graph on final local master. If publication was
 requested, the agent confirms that the verified commit reached the selected
 remote branch before cleanup.
@@ -299,7 +302,7 @@ The [BLEP generator tests](../../../../tools/blep_generator/tests/) cover the
 numerical helpers and regenerate all four PAL curves in an isolated directory. They compare every CSV sample with the
 accepted files under [`tools/blep_generator/output/`](../../../../tools/blep_generator/output/).
 This regression check preserves the accepted curves without network access
-or WinUAE sources. It supplies no independent evidence of hardware accuracy.
+or WinUAE sources. A match with those curves leaves hardware accuracy unverified.
 
 To produce a comparison chart, supply a WinUAE table to the
 [generator](../../../../tools/blep_generator/README.md).
@@ -392,7 +395,7 @@ missing hardware comparison.
 A timing offset or local condition that makes a test pass can conceal the
 wrong bus phase, signal propagation or state transition. Isolate and reproduce
 the failure and determine what causes it before extending the fix. Investigate
-a shared cause when the evidence connects failures. Unrelated defects can
+a shared cause when the failure observations point to one. Unrelated defects can
 have separate hardware explanations. Keep justified state-machine conditions
 when removing temporary patches that compensate for the defect.
 
@@ -404,7 +407,7 @@ reproduction and reference conflicts follow
 
 ---
 
-## 5. Select Evidence for the Changed Behavior
+## 5. Choose Checks for the Changed Behavior
 
 The table shows what each check can establish and what it requires. Use it to
 choose only the existing checks that apply to the actual change. Follow the

@@ -21,11 +21,16 @@ python tools/verify/verify.py test fps game
 ```
 
 - [Verify](verify/README.md) runs repository tests, checks and benchmarks.
-- [Workflow capture](telemetry/README.md) records selected task executions and
-  preserves their evidence.
+- [Workflow capture](telemetry/README.md) registers selected Codex executions
+  for telemetry and copies selected session logs and timing reports to the
+  task archive.
+- [Artifact preservation](artifacts/README.md#preserve-task-outputs) copies
+  selected task outputs and verifies the copies without a telemetry registration.
 - [Dependency Updates](check_updates.py) reports available dependency and tool
   updates.
 - [Browser launcher](web.py) builds and serves the browser application.
+- [Bootstrap](bootstrap/bootstrap.ps1) provisions selected reference sources,
+  code graphs, hardware documentation, RAG service and the assembler.
 - [Worktree tool](worktree.ps1) provisions task checkouts.
 
 The dependency report reads image metadata from the local Docker daemon and

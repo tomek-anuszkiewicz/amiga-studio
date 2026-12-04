@@ -59,8 +59,8 @@ While execution is active, each `Cpu::step_cck` call advances one Color Clock
 [engine](../../../crates/cpu/src/cpu.rs) through the following steps.
 
 1. At an instruction boundary, prepare the descriptor for `ir`. A stopped or
-   halted CPU does not execute an active step. An eligible interrupt can wake
-   a stopped CPU.
+   halted CPU does not execute an active step. An interrupt at level 1-6 can
+   wake a stopped CPU if its level exceeds the mask in SR.I.
 2. Add two to the CPU clock counter. On first entering the active step, load
    `base_clocks` into `clocks_remaining` and invoke `alu_fn` once.
 3. Follow an ALU-selected slice immediately. Pass through zero-clock ALU steps
@@ -104,8 +104,8 @@ accepts the transfer. Replacing a pending transaction or shortening its cycle
 is a fatal internal invariant failure. Before advancing the instruction
 boundary, retirement checks that the final read consumed its completion CCK
 and that the bus accepted every pending transfer. These checks preserve the
-callback placement below. Ordinary arbitration waits still apply, and silicon
-strobe timing remains outside the evidence they provide.
+callback placement below. Ordinary arbitration waits still apply. The checks
+leave silicon strobe timing unverified.
 
 ## Bus transfer and contention
 
@@ -132,8 +132,8 @@ chips, passes contention through
 When access is blocked, only the CPU transfer waits. The other chips continue.
 That allows alternating CPU and specialized-chip activity in the machine
 model. The two CPU clocks assigned to the callback phase describe its place
-in the model. The duration of the physical transfer and the timing of
-individual bus strobes require hardware evidence.
+in the model. The physical transfer duration and the timing of individual bus
+strobes still need verification against hardware sources.
 
 ## Internal registers and execution state
 
@@ -169,6 +169,6 @@ Absolute hardware timing requires separate verification.
 
 - [Motorola User's Manual Section 5](../Reference/68000%20User's%20Manual/05%20-%20Section%205%20-%2016-Bit%20Bus%20Operations%20%28Read,%20Write,%20RMW%29.md) describes the physical bus cycles that give context for the callback model.
 - [Motorola User's Manual Section 8](../Reference/68000%20User's%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md) lists aggregate clocks and transfer counts.
-- [CPU SingleStep verification](Verification/CPU%20SingleStepTests.md) explains the generated vectors, timing and callback comparisons, and their evidence limits.
+- [CPU SingleStep verification](Verification/CPU%20SingleStepTests.md) explains the generated vectors and what the timing and callback comparisons can verify.
 - The [descriptors](../../../crates/cpu/src/micro/types.rs), [micro-state](../../../crates/cpu/src/micro/engine.rs) and [stepping code](../../../crates/cpu/src/cpu.rs) implement the model.
 - The [bus phase tests](../../../crates/cpu/tests/test_cck_bus.rs) use a synthetic bus to check CCK transfers and waits.
