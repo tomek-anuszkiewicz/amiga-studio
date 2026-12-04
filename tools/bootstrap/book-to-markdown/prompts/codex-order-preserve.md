@@ -1,1 +1,1 @@
-Keep words, numbers and symbols in their original reading order. You may still make the punctuation edits allowed above.
+Keep words, numbers and symbols in their original reading order. You may still change dashes, commas, periods and spacing.

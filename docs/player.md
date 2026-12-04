@@ -4,12 +4,6 @@ Game View shows the running Amiga. Use the controls beside the display to
 pause play, change disks and save progress. In a narrow window, expand
 **Game controls** below the display.
 
-To boot from a disk without creating a game entry, open **Manual setup**.
-Choose a configuration and a Kickstart ROM, use **Select disk...** beside
-**DF0:** to supply a boot disk, then choose **Start**. If the ROM selector
-is empty, add the firmware in **Configurations**.
-[Kickstart setup](configurations.md#kickstart)
-
 ## Play and pause
 
 Click the Amiga display to capture the mouse. Press the middle mouse button
@@ -90,3 +84,11 @@ During a desktop library game, choose **Screenshot** to save the complete
 Amiga image as a new PNG in the game's `Screenshots` folder. Choose **Cover**
 to use the image on the game's Library tile. The new image replaces the
 previous captured cover.
+
+## Boot a disk from Manual setup
+
+To boot from a disk without creating a game entry, open **Manual setup**.
+Choose a configuration and a Kickstart ROM, use **Select disk...** beside
+**DF0:** to supply a boot disk, then choose **Start**. If the ROM selector
+is empty, add the firmware in **Configurations**.
+[Kickstart setup](configurations.md#kickstart)

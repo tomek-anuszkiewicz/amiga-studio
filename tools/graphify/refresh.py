@@ -47,28 +47,40 @@ def code_only_detector(detector, *, project_root=None):
     """Keep upstream extraction/reconciliation, limiting membership to code."""
     original_detect = detector.detect
     original_ignored = detector.ignored_predicate
+    original_scan_ignored = detector._is_scan_ignored
+    original_classify = detector.classify_file
 
     if project_root is not None:
         is_manifest = import_module("graphify.manifest_ingest").is_package_manifest_path
         reference_root = project_root / "ref_src"
+        documents_and_media = (detector.DOC_EXTENSIONS | detector.PAPER_EXTENSIONS
+                               | detector.IMAGE_EXTENSIONS | detector.VIDEO_EXTENSIONS)
+        excluded_suffixes = (PROJECT_DATA_SUFFIXES | detector.OFFICE_EXTENSIONS
+                             | detector.GOOGLE_WORKSPACE_EXTENSIONS)
 
-        def eligible(path):
-            return not path.is_relative_to(reference_root) and (
-                is_manifest(path) or (
-                    path.suffix.lower() not in PROJECT_DATA_SUFFIXES
-                    and detector.classify_file(path) == "code"
-                )
+        def excluded_file(path):
+            return not is_manifest(path) and (
+                path.suffix.lower() in excluded_suffixes
+                or detector.effective_suffix(path).lower() in documents_and_media
             )
-    else:
-        def eligible(path):
-            return detector.classify_file(path) == "code"
+
+        def scan_ignored(path, *args, **kwargs):
+            # Keep the pinned walk and its ignore rules. Exclude project inputs
+            # before Graphify classifies papers, counts words or converts Office files.
+            return (path.is_relative_to(reference_root) or original_scan_ignored(path, *args, **kwargs)
+                    or (excluded_file(path) and not path.is_dir()))
+
+        def classify(path):
+            # Graphify's built-in memory scan bypasses its ignore predicate.
+            if path.is_relative_to(reference_root) or excluded_file(path):
+                return None
+            return original_classify(path)
 
     def detect(*args, **kwargs):
         result = original_detect(*args, **kwargs)
         result["files"] = {kind: files if kind == "code" else []
                            for kind, files in result["files"].items()}
         if project_root is not None:
-            result["files"]["code"] = [path for path in result["files"]["code"] if eligible(Path(path))]
             # The pinned detector lists lock files here even when ignored.
             # Graphify's extractors do not read them, so the project scan skips them.
             result["resolution_inputs"] = []
@@ -76,15 +88,21 @@ def code_only_detector(detector, *, project_root=None):
 
     def ignored(*args, **kwargs):
         predicate = original_ignored(*args, **kwargs)
-        return lambda path: predicate(path) or not eligible(Path(path))
+        return lambda path: predicate(path) or detector.classify_file(Path(path)) != "code"
 
     detector.detect = detect
     detector.ignored_predicate = ignored
+    if project_root is not None:
+        detector._is_scan_ignored = scan_ignored
+        detector.classify_file = classify
     try:
         yield
     finally:
         detector.detect = original_detect
         detector.ignored_predicate = original_ignored
+        if project_root is not None:
+            detector._is_scan_ignored = original_scan_ignored
+            detector.classify_file = original_classify
 
 
 def build(watch, root: Path, graph: str) -> bool:

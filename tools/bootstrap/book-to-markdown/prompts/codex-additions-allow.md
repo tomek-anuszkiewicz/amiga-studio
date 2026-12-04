@@ -1,1 +1,1 @@
-You may add only the following explicitly permitted content: {items}. You may repeat listed content where the user instruction requires it. Preserve all original content. Do not add any other words, numbers or symbols. You may still make the punctuation edits allowed above.
+You may add only the following explicitly permitted content: {items}. You may repeat listed content where the user instruction requires it. Preserve all original content. Do not add any other words, numbers or symbols. You may still change dashes, commas, periods and spacing.

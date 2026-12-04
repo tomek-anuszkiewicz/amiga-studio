@@ -228,13 +228,14 @@ Manual setup displays a fixed, checked **Read only** box for each drive. Every
 manual start and library start protects all four drives before guest execution,
 including a start from the game's legacy initial state. The running player
 displays the confirmed checkbox for DF0 through DF3. It explains when a drive
-is disconnected, empty or has no writable file. Clear **Read only** to allow
-guest writes. The player must reopen the same mounted file, validate it as an
-ADF and have permission to write it. Any other drive mounting that file,
-including a read-only mount, blocks the change. When clearing the box removes
-effective write protection, the drive signals a disk change so the guest can
-read the new protection state. The same ADF stays mounted, with its track data
-and drive position preserved. Checking the box prevents subsequent recording.
+is disconnected, empty or has no writable file. When the player clears
+**Read only**, the app reopens the mounted ADF, validates the reopened image,
+checks that it is the same file and checks write permission. Another drive
+mounting the same file blocks the change, even if its mount is read-only.
+When clearing the box removes effective write protection, the drive signals
+a disk change so the guest can read the new protection state.
+The same ADF stays mounted, with its track data and drive position preserved.
+Checking the box prevents subsequent recording.
 A successful insertion, replacement or ejection checks that drive's
 box. A failed change keeps the disk, assignment and checkbox. Cold, warm and
 guest electronic resets retain the protection of media that stay mounted.

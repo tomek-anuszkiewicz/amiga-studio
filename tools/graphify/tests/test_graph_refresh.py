@@ -59,7 +59,7 @@ class GraphRefreshTests(unittest.TestCase):
             repository = Path(refresh.__file__).resolve().parents[2]
             shutil.copyfile(repository / ".graphifyignore", root / ".graphifyignore")
             sources = {
-                ".gitignore": "/ref_src/\n/private.py\n/graphify-out/\n",
+                ".gitignore": "/private.py\n/graphify-out/\n",
                 "crates/producer/src/lib.rs": "pub fn source_clock() -> u32 { 4 }\n"
                 "pub fn read_clock() -> u32 { source_clock() }\n",
                 "crates/consumer/src/lib.rs": "pub fn consumer_clock() -> u32 { 8 }\n",
@@ -85,6 +85,8 @@ class GraphRefreshTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
+            self.assertEqual(subprocess.run(["git", "check-ignore", "ref_src/minimig/Paula.c"], cwd=root,
+                                            capture_output=True).returncode, 1)
             expected_sources = {
                 "crates/producer/src/lib.rs", "crates/consumer/src/lib.rs", "crates/producer/Cargo.toml",
                 "crates/consumer/Cargo.toml", "docs/examples.js", "docs/apm.yml",
@@ -102,6 +104,9 @@ class GraphRefreshTests(unittest.TestCase):
             consumer = self.node_id(graph, "crates/consumer/Cargo.toml", "consumer")
             self.assert_link(graph, producer, consumer, "depends_on", "crates/producer/Cargo.toml")
             self.assertEqual(set(self.read_json(root / "graphify-out/manifest.json")), expected_sources)
+            # Even discarded files used to be read and counted by the pinned detector.
+            counts = self.read_json(root / "graphify-out/cache/stat-index.json")
+            self.assertEqual({path for path, entry in counts.items() if "word_count" in entry}, expected_sources)
 
     def test_ordinary_project_refresh_evicts_legacy_documents_and_their_relationships(self):
         with tempfile.TemporaryDirectory() as directory:

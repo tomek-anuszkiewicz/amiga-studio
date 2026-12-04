@@ -375,7 +375,7 @@ class CodexCommandTests(unittest.TestCase):
                                      self.state.status()['codex_format_guidance']['preserve'] + '\n\n'
                                      + self.state.status()['codex_order_guidance'][False] + '\n\n'
                                      + 'Do not add new words, numbers or symbols. '
-                                     'You may still make the punctuation edits allowed above.')
+                                     'You may still change dashes, commas, periods and spacing.')
                     page.locator('#codex-format-mode').select_option('allow_change')
                     page.locator('#codex-allow-reorder').check()
                     page.locator('#codex-allow-additions').check()
@@ -386,7 +386,7 @@ class CodexCommandTests(unittest.TestCase):
                                      + 'You may add only the following explicitly permitted content: x. '
                                      'You may repeat listed content where the user instruction requires it. '
                                      'Preserve all original content. Do not add any other words, numbers or symbols. '
-                                     'You may still make the punctuation edits allowed above.')
+                                     'You may still change dashes, commas, periods and spacing.')
                     self.response['text'] = (HTML.replace('Pin</th><th>Name', 'Name</th><th>Pin')
                                              .replace('</table>', '<tr><td>x</td></tr></table>'))
                     page.locator('#run-codex').click()

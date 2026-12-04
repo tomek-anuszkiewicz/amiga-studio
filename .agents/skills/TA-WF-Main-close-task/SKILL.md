@@ -33,9 +33,10 @@ and unrelated files, plans and index entries.
 
 ## End capture for the selected tasks
 
-After confirming that the required checks and reviews cover P, wait for the
-processes still writing task outputs to finish. Look for `registration.json`
-in the execution archives. For each open registration, run the [capture stop
+After confirming that the required checks and reviews cover the selected commit
+on local `master`, wait for the processes still writing task outputs to finish.
+Look for `registration.json` in the execution archives. For each open
+registration, run the [capture stop
 command](../../../tools/telemetry/README.md#continue-and-close-an-interval) from
 its registered root or continuation thread. Use the observed end of the task's
 activity and retain the stop result. Confirm that the saved `end_utc` has a value.
