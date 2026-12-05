@@ -4,40 +4,47 @@ Run the verifier from the repository root.
 
 ```powershell
 python tools/verify/verify.py test fps mixed_load_fps all --platform all
-python tools/verify/verify.py test fps FPS-02 engine
-python tools/verify/verify.py test fps FD-FPS-05 engine --platform native
+python tools/verify/verify.py test fps MX-FPS-03 engine
+python tools/verify/verify.py test fps FL-FPS-13 engine --platform native
 python tools/verify/verify.py test fps floppy_fps all --platform browser
 python tools/verify/verify.py test fps floppy_fps game --platform browser
-python tools/verify/verify.py test fps FD-FPS-07 game --platform all
+python tools/verify/verify.py test fps FL-FPS-08 game
 python tools/verify/verify.py test fps all all --platform all
 ```
 
 Select a suite or case ID, then select `engine`, `game` or `all` as the group.
-An individual case must belong to the requested group. Use
-`--platform native`, `--platform browser` or `--platform all` to filter by
-platform. A case ID without a platform selects every platform defined for
-that case. The `floppy_fps` suite defaults to `native`. `mixed_load_fps` and
-the `all` suite selection default to all platforms. `all all --platform all`
-selects 18 results. Add `--plan` to preview the selection.
-The `browser` platform runs WebAssembly built for `wasm32`.
+A case ID selects one platform. Use its group or `all` and omit the platform
+or pass its platform or `--platform all`. An opposing group or platform fails
+selection. The `floppy_fps` suite defaults to the seven native cases.
+`mixed_load_fps` and the `all` suite default to both platforms.
+Add `--plan` to preview the cases. The `browser` platform runs WebAssembly
+built for `wasm32`.
 
-| Case | Group | Platforms | Workload |
+| Case | Group | Platform | Workload |
 | --- | --- | --- | --- |
-| FPS-01 | Engine | Native | Run Mixed Load FPS in the uncapped machine loop. |
-| FPS-02 | Engine | Browser | Run the same loop in a headless Chromium worker and check equivalent guest work. |
-| FPS-03 | Game | Native | Boot Mixed Load FPS in desktop Game at 4×. |
-| FPS-04 | Game | Browser | Boot Mixed Load FPS in browser Game at 4×. |
-| FD-FPS-01 | Engine | Both | Alternate reads of two known sectors and compare each decoded sector in the guest. |
-| FD-FPS-02 | Engine | Both | Compare outgoing bytes in the guest, write a scratch sector and check the resulting image in memory. |
-| FD-FPS-03 | Engine | Both | Keep a disk inserted with the motor off, READY inactive and the spindle stationary. |
-| FD-FPS-04 | Engine | Both | Turn the inserted disk and confirm READY and advancing spindle angle. |
-| FD-FPS-05 | Engine | Both | Eject after READY. Confirm that the empty drive keeps turning with READY inactive and both INDEX and READ DATA high. |
-| FD-FPS-06 | Game | Both | Boot the read workload in a fresh fullscreen Game at 4×. |
-| FD-FPS-07 | Game | Both | Boot the write workload in a second fresh fullscreen Game at 4×, then check the saved ADF. |
+| MX-FPS-01 | Engine | Native | Run Mixed Load in the uncapped machine loop. |
+| MX-FPS-02 | Game | Native | Boot Mixed Load in desktop Game at 4×. |
+| MX-FPS-03 | Engine | Browser | Run Mixed Load in a headless Chromium worker and check equivalent guest work against MX-FPS-01. |
+| MX-FPS-04 | Game | Browser | Boot Mixed Load in browser Game at 4×. |
+| FL-FPS-01 | Engine | Native | Alternate reads of two known sectors and compare each decoded sector in the guest. |
+| FL-FPS-02 | Game | Native | Boot the read workload in a fresh fullscreen Game at 4×. |
+| FL-FPS-03 | Engine | Browser | Read the same sectors in a headless Chromium worker. |
+| FL-FPS-04 | Game | Browser | Boot the read workload in a fresh fullscreen browser Game at 4×. |
+| FL-FPS-05 | Engine | Native | Compare outgoing bytes in the guest, write a scratch sector and check the resulting image in memory. |
+| FL-FPS-06 | Game | Native | Boot the write workload in a fresh fullscreen Game at 4×, then check the saved ADF. |
+| FL-FPS-07 | Engine | Browser | Write and check the scratch sector in a headless Chromium worker. |
+| FL-FPS-08 | Game | Browser | Boot the write workload in a fresh fullscreen browser Game at 4×, then check the saved ADF. |
+| FL-FPS-09 | Engine | Native | Keep a disk inserted with the motor off, READY inactive and the spindle stationary. |
+| FL-FPS-10 | Engine | Browser | Keep an inserted disk stopped in a headless Chromium worker. |
+| FL-FPS-11 | Engine | Native | Turn the inserted disk and confirm READY and advancing spindle angle. |
+| FL-FPS-12 | Engine | Browser | Turn the inserted disk in a headless Chromium worker. |
+| FL-FPS-13 | Engine | Native | Eject after READY. Confirm that the empty drive keeps turning with READY inactive and both INDEX and READ DATA high. |
+| FL-FPS-14 | Engine | Browser | Turn the empty drive after ejecting the disk in a headless Chromium worker. |
 
-The commit profile runs FPS-01/02 and native FD-FPS-01–05. The
-milestone profile runs FPS-03/04 and native FD-FPS-06/07. Select
-browser floppy cases explicitly to measure them.
+The commit profile runs MX-FPS-01, MX-FPS-03, FL-FPS-01, FL-FPS-05,
+FL-FPS-09, FL-FPS-11 and FL-FPS-13. The milestone profile runs MX-FPS-02,
+MX-FPS-04, FL-FPS-02 and FL-FPS-06. Select browser floppy cases explicitly
+to measure them.
 
 ## Source layout
 
@@ -50,8 +57,8 @@ ADF builder.
 The [GUI runner](runners/gui/session.rs) starts Game on desktop and browser,
 checks focus, speed and display settings, and publishes results. The
 [Mixed Load FPS window code](mixed_load_fps/window.rs) confirms guest boot and progress,
-then measures completed fields. The [floppy window code](floppy/window.rs)
-uses the [engine's sampler](floppy/benchmark/sample.rs) and checks that normal
+then measures completed fields. The [floppy window code](floppy_fps/window.rs)
+uses the [engine's sampler](floppy_fps/benchmark/sample.rs) and checks that normal
 disk writes finish. The [GUI runner tests](runners/gui/tests/test_game_fps.rs)
 exercise machine owner observations and pause conditions. The
 [direct loader](runners/direct_load.rs) starts the guest programs in both engine
@@ -93,10 +100,11 @@ The verifier runs selected cases serially and counts completed emulated fields
 per actual host second. Mixed Load FPS engine runs three timed 120-field samples
 from the same state after 32 warmup fields. Mixed Load FPS Game measures at least
 ten seconds in each of three fresh sessions and compares the median. An
-individual browser engine selection can also run the native engine to check
-equivalent guest work. The native comparison is supporting evidence.
+MX-FPS-03 selection runs the native engine to check equivalent guest work.
+The native measurement appears as supporting evidence when MX-FPS-01 was not
+selected.
 
-For native Mixed Load Game (FPS-03), the verifier starts up to six fresh Game
+For native Mixed Load Game (MX-FPS-02), the verifier starts up to six fresh Game
 processes and keeps the first three valid samples, including slow ones. Give
 Game steady foreground focus, then leave the mouse and keyboard alone until the
 sample finishes. Game can request a replacement after an initial focus timeout,
@@ -122,8 +130,8 @@ Use `--results-dir DIR` to collect the reports and verifier logs under a
 chosen directory. Suite-specific reports use `mixed-load-fps/` or
 `floppy-fps/`. The shared runner writes under `fps/` and identifies each
 result by case ID and platform. For example,
-`FPS-02 engine --platform browser` writes
-`fps/mixed_load_fps-FPS-02-browser.json`. Results record the sample counts,
+`MX-FPS-03 engine --platform browser` writes
+`fps/mixed_load_fps-MX-FPS-03-browser.json`. Results record the sample counts,
 elapsed time, FPS, compatible reference and verdict. Read the
 reason and workload observations before interpreting a failed result.
 A valid measurement with a missing or incompatible reference is
@@ -155,7 +163,7 @@ Build the six binaries and three disk images into temporary directories.
 ./tools/bootstrap/bootstrap.ps1 -Assembler
 $assembler = 'tools/m68k-asm/x86_64-pc-windows-msvc/m68k-asm.exe'
 $mixed = 'tests/fps/mixed_load_fps/fixtures'
-$floppy = 'tests/fps/floppy/fixtures'
+$floppy = 'tests/fps/floppy_fps/fixtures'
 $out = '.agent/tmp/fps-rebuilt'
 New-Item -ItemType Directory -Force -Path "$out/mixed_load_fps" | Out-Null
 & $assembler "$mixed/program.as" --origin 0x1000 -o "$out/mixed_load_fps/program.bin"
@@ -176,4 +184,4 @@ corresponding ADF. Both floppy ADFs share the same boot block and checksum
 and keep the known fixture sectors outside the program slot.
 
 See the [Mixed Load FPS workload and native diagnostic](mixed_load_fps/README.md)
-and [floppy evidence and report fields](floppy/README.md).
+and [floppy evidence and report fields](floppy_fps/README.md).

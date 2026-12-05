@@ -24,7 +24,7 @@ class FpsBuildTests(unittest.TestCase):
                 self.assertTrue(options["build_wasm"])
                 config = tomllib.loads(Path(env["TRUNK_CONFIG"]).read_text(encoding="utf-8"))
                 self.assertEqual(config["build"], {
-                    "target": (root / "tests/fps/floppy/benchmark/browser/floppy.html").as_posix(),
+                    "target": (root / "tests/fps/floppy_fps/benchmark/browser/floppy.html").as_posix(),
                     "filehash": False,
                     "inject_scripts": False,
                 })

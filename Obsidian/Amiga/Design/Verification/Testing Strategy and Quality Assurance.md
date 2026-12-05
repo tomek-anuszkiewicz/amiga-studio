@@ -32,8 +32,8 @@ Both forms of the commit profile run preflight quality checks, Clippy, the
 production browser build, ordinary workspace Rust tests and the standard harness
 in that order. They then run Artifact report contracts, Verification CLI
 contracts and Workflow capture contracts once each in that order. They end with
-the two uncapped Mixed Load FPS engine FPS cases. The browser case runs without a
-visible window. An empty standard harness fails commit selection.
+MX-FPS-01 and MX-FPS-03, the two uncapped Mixed Load engine cases, and five
+native floppy engine cases. The browser case runs without a visible window. An empty standard harness fails commit selection.
 
 Bare `python tools/verify/verify.py commit` runs all ordinary workspace
 Rust tests under coverage, including integration tests, and excludes the separate
@@ -69,7 +69,8 @@ The [browser worker test](../../../../crates/gui/tests/browser_worker_runtime.py
 serves that application and checks ordinary and delayed startup, shared memory
 and idle notifications.
 
-The profile ends with the two foreground Mixed Load FPS Game FPS cases.
+The profile ends with MX-FPS-02 and MX-FPS-04, the two foreground Mixed Load
+Game cases, and the two native floppy Game cases.
 The engineer can also request all vectors to diagnose a problem or run
 benchmarks to measure performance. The engineer must authorize committing,
 publishing and closing the task. They can ask to close and publish the
@@ -153,20 +154,52 @@ and removing completed roadmap items each require their own request. The caller
 cannot report readiness while required check results
 or review records are missing, even if they did not request repairs.
 
-The commit profile measures the native machine loop and the headless browser
-worker without a speed limit. The milestone profile measures the desktop and
-browser Game views at 4x. These are the four Mixed Load FPS cases selected by
-`test fps mixed_load_fps all --platform all`. The FPS command takes a suite or
-case ID and a required `engine`, `game` or `all` group. An individual case must
-match the requested group. The optional platform selection accepts `native`,
-`browser` or `all`. A case ID without a platform selects all platforms defined
-for that case. The Game cases require
+Each FPS case ID identifies one workload, group and platform. The following
+table gives the presentation order. Filtered lists and combined reports retain
+the relative order of the selected rows.
+
+| Case ID | Suite | Group | Platform | Workload |
+| --- | --- | --- | --- | --- |
+| MX-FPS-01 | Mixed Load | engine | native | Uncapped machine loop |
+| MX-FPS-02 | Mixed Load | game | native | Desktop Game at 4x |
+| MX-FPS-03 | Mixed Load | engine | browser | Uncapped worker |
+| MX-FPS-04 | Mixed Load | game | browser | Browser Game at 4x |
+| FL-FPS-01 | Floppy | engine | native | Read |
+| FL-FPS-02 | Floppy | game | native | Read |
+| FL-FPS-03 | Floppy | engine | browser | Read |
+| FL-FPS-04 | Floppy | game | browser | Read |
+| FL-FPS-05 | Floppy | engine | native | Write |
+| FL-FPS-06 | Floppy | game | native | Write |
+| FL-FPS-07 | Floppy | engine | browser | Write |
+| FL-FPS-08 | Floppy | game | browser | Write |
+| FL-FPS-09 | Floppy | engine | native | Disk inserted, motor stopped |
+| FL-FPS-10 | Floppy | engine | browser | Disk inserted, motor stopped |
+| FL-FPS-11 | Floppy | engine | native | Disk inserted, motor spinning |
+| FL-FPS-12 | Floppy | engine | browser | Disk inserted, motor spinning |
+| FL-FPS-13 | Floppy | engine | native | Disk ejected, motor spinning |
+| FL-FPS-14 | Floppy | engine | browser | Disk ejected, motor spinning |
+
+The FPS command takes a suite or case ID and a required `engine`, `game` or
+`all` group. A case ID selects its one platform with its own group or `all`.
+It accepts an omitted platform, its own platform or `all`. An opposing
+platform or group fails selection. The `floppy_fps` suite defaults to the
+seven native cases. The `mixed_load_fps` and `all` suites default to both
+platforms. The existing suite and platform spellings remain available.
+
+The commit profile selects MX-FPS-01, MX-FPS-03, FL-FPS-01, FL-FPS-05,
+FL-FPS-09, FL-FPS-11 and FL-FPS-13. The milestone profile selects MX-FPS-02,
+MX-FPS-04, FL-FPS-02 and FL-FPS-06. MX-FPS-03 verifies equivalent guest
+work against MX-FPS-01. When MX-FPS-01 is absent from the selection, its
+measurement appears in the combined report as supporting evidence only.
+A missing, failed or unverified required result makes the command unsuccessful.
+
+The Game cases require
 `tests/kickstarts/kickstart-1.3.rom` in the checkout. Before measuring Game, the
 runner checks the ROM size and SHA-256 against the [tracked manifest](../../../../tests/kickstarts/manifest.json).
 A missing,
 unreadable, wrong-size or wrong-checksum file fails a selection that requires
 Game. The desktop floppy application tests use the same ROM check.
-All four cases count completed emulated fields per host second. The Game cases
+All four Mixed Load cases count completed emulated fields per host second. The Game cases
 boot the same workload from DF0 with the local ROM and confirm guest progress.
 The report records three samples per case and compares each median with its
 compatible reference. The measurements require a matching release toolchain
@@ -180,7 +213,7 @@ valid through warmup and timing. The runner checks that the viewport and
 scale stay stable throughout. Final guest observations must confirm
 continued progress without faults.
 
-Native Mixed Load Game (FPS-03) starts up to six fresh Game processes to collect
+Native Mixed Load Game (MX-FPS-02) starts up to six fresh Game processes to collect
 three valid samples. Each process waits for steady foreground focus before
 starting the guest, even if the operating system refuses the activation request.
 From steady focus through completion of timing, Game observes events delivered
@@ -206,10 +239,9 @@ Any valid Game sample of at least 190 FPS
 fails its case before reference comparison because it approaches the 4x PAL
 playback limit.
 
-The commit profile also measures five native floppy engine cases. The milestone
-profile starts the two native floppy Game cases in fresh fullscreen sessions.
-The [FPS command](../../../../tests/fps/README.md) also selects the corresponding
-Wasm floppy cases manually. These cases settle for one second, then count
+The floppy Game cases start in fresh fullscreen sessions. The
+[FPS command](../../../../tests/fps/README.md) selects the browser floppy cases
+through explicit selections. The floppy cases settle for one second, then count
 completed fields over four host seconds. Transfer cases require successful
 guest operations in both halves with zero faults. Idle cases check the
 expected drive state at both boundaries. Write cases compare the resulting

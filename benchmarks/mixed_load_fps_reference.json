@@ -10,7 +10,7 @@
     "method": "Unrounded median of three release samples per case."
   },
   "cases": {
-    "FPS-01": {
+    "MX-FPS-01": {
       "reference_fps": 117.78292489159554,
       "tolerance": 0.05,
       "compatibility": {
@@ -60,7 +60,7 @@
         ]
       }
     },
-    "FPS-02": {
+    "MX-FPS-03": {
       "reference_fps": 89.49012997995861,
       "tolerance": 0.05,
       "compatibility": {
@@ -125,7 +125,7 @@
         "artifact_sha256": "f949d1f4837b3a8dfeb61cf68ac09855602fe5ec71fe26c9f2d51454ab81dca4"
       }
     },
-    "FPS-03": {
+    "MX-FPS-02": {
       "reference_fps": 114.52167519068684,
       "tolerance": 0.05,
       "compatibility": {
@@ -198,7 +198,7 @@
         "artifact_sha256": "58ebd09eaa1f191113247c13439f9cf2474ecaa64d9ec12a601622058e88bea3"
       }
     },
-    "FPS-04": {
+    "MX-FPS-04": {
       "reference_fps": 88.89946660317918,
       "tolerance": 0.05,
       "compatibility": {

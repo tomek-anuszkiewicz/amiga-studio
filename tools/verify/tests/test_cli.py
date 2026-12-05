@@ -334,8 +334,8 @@ class SelectionTests(unittest.TestCase):
             selected('test fps mixed_load_fps all --exact')
 
     def test_fps_requires_a_target_and_group_in_that_order(self):
-        for arguments in ('', 'engine', 'mixed_scenes', 'floppy_fps', 'all', 'FPS-03',
-                          'mixed_load_fps FPS-03', 'floppy FD-FPS-07', 'case FPS-03',
+        for arguments in ('', 'engine', 'mixed_scenes', 'floppy_fps', 'all', 'MX-FPS-02',
+                          'mixed_load_fps MX-FPS-02', 'floppy FL-FPS-06', 'case MX-FPS-02',
                           'mixed_load_fps engine --platform desktop'):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
@@ -353,8 +353,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_native_floppy_fps_keeps_the_suite_and_case_report_routes(self):
         self.assertEqual(selected('test fps floppy_fps all'), [('Floppy FPS', [*FLOPPY_FPS_COMMAND, 'all'], {})])
-        self.assertEqual(selected('test fps FD-FPS-05 engine --platform native'),
-                         [('Floppy FPS (FD-FPS-05)', [*FLOPPY_FPS_COMMAND, 'FD-FPS-05'], {})])
+        self.assertEqual(selected('test fps FL-FPS-13 engine --platform native'),
+                         [('Floppy FPS (FL-FPS-13)', [*FLOPPY_FPS_COMMAND, 'FL-FPS-13'], {})])
 
     def test_slow_desktop_cases_are_outside_routine_and_fast_selectors(self):
         with patch.object(sys, 'platform', 'win32'):
@@ -991,7 +991,7 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         self.assertEqual(output.getvalue().splitlines(), [
             '[PLAN] Preview only; no checks or tests will run.',
             f"[PLAN] Verifier logs: {results / 'verify'}",
-            '  Performance: Mixed Load FPS',
+            '  Performance: Mixed Load FPS (MX-FPS-01/native, MX-FPS-02/native, MX-FPS-03/browser, MX-FPS-04/browser)',
             '    ' + subprocess.list2cmdline([*FPS_COMMAND, 'all', str(results)]),
         ])
         self.assertFalse(results.exists())

@@ -9,15 +9,15 @@ path = "src/save_state.rs"
 
 [[example]]
 name = "floppy_fps"
-path = "../../tests/fps/floppy/benchmark/native/windowless.rs"
+path = "../../tests/fps/floppy_fps/benchmark/native/windowless.rs"
 
 [[example]]
 name = "floppy_fps_wasm"
-path = "../../tests/fps/floppy/benchmark/browser/floppy_fps_wasm.rs"
+path = "../../tests/fps/floppy_fps/benchmark/browser/floppy_fps_wasm.rs"
 
 [[test]]
 name = "test_floppy_fps_sampler"
-path = "../../tests/fps/floppy/tests/test_floppy_fps_sampler.rs"
+path = "../../tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs"
 
 [dependencies]
 machine_loop = { workspace = true }

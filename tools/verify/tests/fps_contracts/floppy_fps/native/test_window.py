@@ -19,7 +19,7 @@ class FloppyNativeGameTests(unittest.TestCase):
     def test_native_game_receives_the_disposable_disk_and_selected_workload(self):
         executable = Path("build") / "amiga-studio"
         rom = Path("boot") / "checked.rom"
-        for case, workload in (("FD-FPS-06", "read"), ("FD-FPS-07", "write")):
+        for case, workload in (("FL-FPS-02", "read"), ("FL-FPS-06", "write")):
             with self.subTest(workload=workload):
                 sample = Path("samples") / case
                 disposable = sample / f"{workload}.adf"

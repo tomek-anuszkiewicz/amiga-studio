@@ -45,14 +45,14 @@ class MilestonePublicProbeTests(unittest.TestCase):
             self.write(f"crates/gui/tests/{script}.py", "import sys\nraise SystemExit(bool(sys.argv[1:]))\n")
         self.write("tools/verify/fps/mixed_load_fps/__init__.py", "")
         self.write("tools/verify/fps/mixed_load_fps/suite.py", """
-FPS_SCOPES = {"game": ("FPS-03", "FPS-04")}
+FPS_SCOPES = {"game": ("MX-FPS-02", "MX-FPS-04")}
 
 def run(results_dir, *, scope):
     return int(scope != "game")
 """)
         self.write("tools/verify/fps/floppy_fps/__init__.py", "")
         self.write("tools/verify/fps/floppy_fps/suite.py", """
-SCOPES = {"milestone": ("FD-FPS-06", "FD-FPS-07")}
+SCOPES = {"milestone": ("FL-FPS-02", "FL-FPS-06")}
 
 def run(results_dir, *, scope):
     return int(scope != "milestone")

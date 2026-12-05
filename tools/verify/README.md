@@ -130,7 +130,7 @@ applies to a specific platform and mode.
 | [Floppy](fps/floppy_fps/) | [Floppy suite and launch tests](tests/fps_contracts/floppy_fps/) |
 | [Mixed Load FPS](fps/mixed_load_fps/) | [Mixed Load FPS suite and launch tests](tests/fps_contracts/mixed_load_fps/) |
 
-FPS-01 uses the [native engine launcher](fps/mixed_load_fps/native/windowless.py)
+MX-FPS-01 uses the [native engine launcher](fps/mixed_load_fps/native/windowless.py)
 in a separate verifier process. For a manual run with custom benchmark
 arguments, use the [Cargo example](../../tests/fps/mixed_load_fps/README.md#measure-or-inspect-activity).
 
@@ -292,7 +292,7 @@ invocation metadata and interrupted-run recovery.
 | Book Review `run_tests.py` | Dependency setup, native unittest results and the suite's shared browser lifecycle. |
 | `verify.py check architecture` | Named cases in the protected checker's existing unittest suite. Build and static scans without named cases report command status. |
 | SingleStep and milestone | Original vectors, host seconds, expected guest clocks and comparator failure diagnostics. |
-| `verify.py runner bench`, CPU `measure` and `verify.py test fps FPS-01 engine` | Original outer attempt seconds and native series. For a CPU retry, the archive retains the reason, the results from both attempts and any host load readings. |
+| `verify.py runner bench`, CPU `measure` and `verify.py test fps MX-FPS-01 engine` | Original outer attempt seconds and native series. For a CPU retry, the archive retains the reason, the results from both attempts and any host load readings. |
 
 The first command selects a timed Rust case. The second discovers Python tests
 by filename.
@@ -568,14 +568,14 @@ media and writes no reports. The commit profile runs these phases in order.
    Verification CLI contracts and Workflow capture contracts, once each in
    that order.
 5. Run the two uncapped Mixed Load FPS engine cases serially in release mode.
-   FPS-01 runs the native machine loop. FPS-02 runs the browser worker in
+   MX-FPS-01 runs the native machine loop. MX-FPS-03 runs the browser worker in
    headless Chromium. Compare each result with its approved reference.
-6. Run floppy FPS tests FD-FPS-01 through FD-FPS-05 one at a time. Each test
+6. Run floppy FPS tests FL-FPS-01, FL-FPS-05, FL-FPS-09, FL-FPS-11 and FL-FPS-13 one at a time. Each test
    starts with a fresh copy of its disk image and runs without a window, as
-   fast as the host can emulate the Amiga. In FD-FPS-01 and FD-FPS-02, the
+   fast as the host can emulate the Amiga. In FL-FPS-01 and FL-FPS-05, the
    verifier checks the read or write count at the start of the four-second
    measurement, after about two seconds and at the end. Each reading after the
-   first must be higher than the previous one. In FD-FPS-03 through FD-FPS-05,
+   first must be higher than the previous one. In FL-FPS-09, FL-FPS-11 and FL-FPS-13,
    the verifier checks the expected DF0 state at the start and end of the
    measurement.
    Each test's measured FPS must be within 5% of its saved reference. See the
@@ -649,7 +649,7 @@ The browser suites use the Playwright Python package. Set
 `AMIGA_FPS_BROWSER_EXECUTABLE` to select a browser executable. Otherwise the
 suites select Playwright Chromium or fall back to Google Chrome.
 
-The final phase runs and compares FPS-03 in desktop Game and FPS-04 in browser
+The final phase runs and compares MX-FPS-02 in desktop Game and MX-FPS-04 in browser
 Game at 4×. These cases require the verified local Kickstart 1.3 ROM and
 foreground access with a compatible graphics backend and display scale through
 warmup and timing. The runner checks viewport stability throughout warmup and
@@ -661,7 +661,7 @@ cases it records the fixed software target `wasm32-unknown-unknown`. Check the
 for the run conditions. Use `test fps mixed_load_fps game` to measure the two
 Game cases, or `test fps mixed_load_fps all` to measure all four cases.
 
-The profile then runs FD-FPS-06 and FD-FPS-07 at full speed in separate
+The profile then runs FL-FPS-02 and FL-FPS-06 at full speed in separate
 fullscreen Game sessions. Keep the Game window in the foreground from startup
 until the FPS measurement ends. Each test's measured FPS must be within 5% of
 its saved reference. See the [FPS guide](../../tests/fps/README.md)

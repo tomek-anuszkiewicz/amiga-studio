@@ -57,7 +57,7 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verify/verify.py test python directory tools/bootstrap/tests
   python tools/verify/verify.py test python
   python tools/verify/verify.py test fps mixed_load_fps all
-  python tools/verify/verify.py test fps FD-FPS-07 game --platform all
+  python tools/verify/verify.py test fps FL-FPS-08 game
   python tools/verify/verify.py test runner singlestep case test_add_b sample 500
   python tools/verify/verify.py test runner singlestep case test_add_b --exact sample 5 --results-dir .agent/tmp/experiments/add
   python tools/verify/verify.py check architecture case test_file_size_limits
@@ -78,8 +78,8 @@ run the Artifact report, Verification CLI and Workflow capture contracts before
 the two Mixed Load FPS and five native floppy engine cases. The Mixed Load FPS
 browser worker runs headless. Use --plan to preview the profile selection
 without running checks or writing reports. Select a suite or case ID and an
-engine, game or all group. The floppy_fps suite defaults to native. Other suites
-and individual cases default to all platforms defined for that selection.
+engine, game or all group. The floppy_fps suite defaults to native. The other
+suites default to both platforms. Each MX-FPS or FL-FPS case ID selects one platform.
 Use the test or check commands to run focused diagnostics. Test coverage measures
 an ordinary package or the ordinary workspace without completion gates.
 Without directory selectors, test python selects from all ten registered suites
@@ -148,11 +148,12 @@ def parser():
     fps.add_argument("target", metavar="{" + ",".join((*SUITES, "CASE-ID")) + "}",
                      type=lambda name: {"mixed_scenes": "mixed_load_fps", "mixed-scene": "mixed_load_fps",
                                         "floppy": "floppy_fps"}.get(name, name),
-                     help="Suite or case ID. The earlier mixed_scenes, mixed-scene and floppy names also work.")
+                     help="Suite or platform-specific MX-FPS or FL-FPS case ID. "
+                          "The earlier mixed_scenes, mixed-scene and floppy names also work.")
     fps.add_argument("group", choices=(*GROUPS, "all"), help="Case group to measure")
     fps.add_argument("--platform", choices=PLATFORMS,
                      type=lambda name: {"wasm": "browser", "both": "all"}.get(name, name),
-                     help="Platform to measure. The earlier wasm and both names also work.")
+                     help="For a case ID, choose its platform or all. The earlier wasm and both names also work.")
     runner = kinds.add_parser("runner", help="[standard|silicon|singlestep] [case FILTER] [sample N|full]")
     runner.add_argument("words", nargs="*", metavar="SELECTOR")
     checks = commands.add_parser("check", help="Run an individual quality or compilation check")

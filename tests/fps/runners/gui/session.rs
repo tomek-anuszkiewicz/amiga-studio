@@ -2,7 +2,7 @@
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod browser;
-#[path = "../../floppy"]
+#[path = "../../floppy_fps"]
 mod floppy {
     pub(super) mod window;
 }

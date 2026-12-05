@@ -363,36 +363,37 @@ def runner_commands(action, words):
     raise ValueError(f"Unsupported runner action: {action}")
 
 
-def mixed_load_fps_group(results_dir, scope):
+def mixed_load_fps_group(results_dir, scope, *, labels=None):
     command = [sys.executable, "tools/verify/verify.py", MIXED_LOAD_FPS_WORKER, scope]
     if results_dir is not None:
         command.append(str(results_dir))
-    name = "Mixed Load FPS" if scope == "all" else f"Mixed Load FPS ({scope})"
+    name = "Mixed Load FPS" if scope == "all" and labels is None else f"Mixed Load FPS ({labels or scope})"
     return ("Performance", [(name, command, {})])
 
 
-def floppy_fps_group(results_dir, scope):
+def floppy_fps_group(results_dir, scope, *, labels=None):
     command = [sys.executable, "tools/verify/verify.py", FLOPPY_FPS_WORKER, scope]
     if results_dir is not None:
         command.append(str(results_dir))
-    name = "Floppy FPS" if scope == "all" else f"Floppy FPS ({scope})"
+    name = "Floppy FPS" if scope == "all" and labels is None else f"Floppy FPS ({labels or scope})"
     return ("Performance", [(name, command, {})])
 
 
 def select_fps_group(args, results_dir):
-    from fps.selection import GROUPS, MIXED_LOAD_FPS, resolve_selection, select_cases
+    from fps.selection import FLOPPY_FPS, GROUPS, MIXED_LOAD_FPS, resolve_selection, select_cases
 
     suite, selector, platform = resolve_selection(args.target, args.group, args.platform)
     cases = select_cases(suite, selector, platform)
+    labels = ", ".join(f"{case.id}/{case.platform}" for case in cases)
+    preview_labels = labels if args.plan else None
     if args.target == MIXED_LOAD_FPS and args.platform is None:
-        return mixed_load_fps_group(results_dir, args.group)
-    if suite == "floppy_fps" and platform == "native" and selector not in GROUPS:
-        return floppy_fps_group(results_dir, selector or "all")
+        return mixed_load_fps_group(results_dir, args.group, labels=preview_labels)
+    if suite == FLOPPY_FPS and platform == "native" and selector not in GROUPS:
+        return floppy_fps_group(results_dir, selector or "all", labels=preview_labels)
     command = [sys.executable, "tools/verify/verify.py", SELECTED_FPS_WORKER,
                suite, selector or "-", platform]
     if results_dir is not None:
         command.append(str(results_dir))
-    labels = ", ".join(f"{case.id}/{case.platform}" for case in cases)
     name = "Mixed Load FPS" if suite == MIXED_LOAD_FPS else "FPS"
     return ("Performance", [(f"{name} ({labels})", command, {})])
 

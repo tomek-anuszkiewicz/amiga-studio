@@ -50,12 +50,12 @@ class CodeQualityExitStatus(unittest.TestCase):
                              ("session.rs", "browser.rs", "focus.rs", "progress.rs", "protocol.rs")}
             moved_sources.update({
                 root / "tests/fps/mixed_load_fps/window.rs",
-                root / "tests/fps/floppy/window.rs",
+                root / "tests/fps/floppy_fps/window.rs",
             })
             moved_tests = {
                 game / "tests/test_game_fps.rs",
                 root / "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
-                root / "tests/fps/floppy/tests/test_floppy_fps_sampler.rs",
+                root / "tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs",
             }
             app, owner = gui / "src/app.rs", gui / "src/host_owner.rs"
             files = dict.fromkeys(moved_sources, "")

@@ -14,19 +14,20 @@ from ..execution import (
     build_settings, optional_path, positive_number, private_path_pattern, publish_report,
     redact_diagnostics, sha256, source_identity,
 )
-from ..selection import FLOPPY_WORKLOADS, legacy_selection
+from ..selection import FLOPPY_FPS, FLOPPY_FPS_CASES, select_cases
 from .browser import window as browser_window, windowless as browser_windowless
 from .native import window as native_window, windowless as native_windowless
 
-FIXTURES = REPO_ROOT / "tests/fps/floppy/fixtures"
+FIXTURES = REPO_ROOT / "tests/fps/floppy_fps/fixtures"
 REFERENCE = REPO_ROOT / "benchmarks/floppy_fps_reference.json"
 BROWSER_REFERENCE = REPO_ROOT / "benchmarks/floppy_fps_browser_reference.json"
 TEMP_ROOT = REPO_ROOT / ".agent/tmp/floppy-fps"
 SCHEMA = 1
-CASES = {case: (workload, group == "game") for case, group, workload in FLOPPY_WORKLOADS}
-SCOPES = {scope: tuple(case.id for case in legacy_selection(scope, floppy=True))
-          for scope in ("all", "commit", "milestone", *CASES)}
-DRIVE_CASES = ("FD-FPS-03", "FD-FPS-04", "FD-FPS-05")
+CASES = {case.id: case for case in FLOPPY_FPS_CASES}
+SCOPES = {scope: tuple(case.id for case in select_cases(FLOPPY_FPS, selector, "native"))
+          for scope, selector in (("all", None), ("commit", "engine"), ("milestone", "game"))}
+SCOPES.update({case.id: (case.id,) for case in FLOPPY_FPS_CASES if case.platform == "native"})
+IDLE_WORKLOADS = ("inserted_stopped", "inserted_spinning", "ejected_spinning")
 SECTOR_BYTES = 512
 SCRATCH_OFFSET = 21 * SECTOR_BYTES
 WRITE_PATTERN = bytes((index & 255) ^ 0xA5 for index in range(SECTOR_BYTES))
@@ -58,7 +59,8 @@ def check_game_write(disposable, source):
 
 
 def validate_sample(case, raw):
-    name, game = CASES[case]
+    definition = CASES[case]
+    name, game = definition.workload, definition.group == "game"
     if error := raw.get("error"):
         raise ValueError(error)
     sample = raw["sample"]
@@ -80,7 +82,7 @@ def validate_sample(case, raw):
     if any(guest["fault"] != 0 for guest in guests):
         raise ValueError("The floppy guest recorded a fault")
     transfers = [guest["transfers"] for guest in guests]
-    if case in DRIVE_CASES:
+    if name in IDLE_WORKLOADS:
         if transfers != [0, 0, 0]:
             raise ValueError("An idle drive case performed guest transfers")
         for boundary in ("state_at_start", "state_at_end"):
@@ -133,7 +135,8 @@ def compare(row, reference):
 
 
 def case_inputs(case, build):
-    name, game = CASES[case]
+    definition = CASES[case]
+    name, game = definition.workload, definition.group == "game"
     program = FIXTURES / f"{name}.bin"
     adf = FIXTURES / ("write.adf" if name == "write" else "read.adf")
     compatibility = {
@@ -167,7 +170,8 @@ def record_observations(case, row, raw, *, rom=None, disposable=None, adf=None):
     if not isinstance(raw, dict):
         raise ValueError("The floppy runner did not report an observation object")
     row["observations"] = raw
-    name, game = CASES[case]
+    definition = CASES[case]
+    name, game = definition.workload, definition.group == "game"
     if game:
         compatibility = row["compatibility"]
         compatibility["workload"]["rom_sha256"] = sha256(rom)
@@ -181,8 +185,18 @@ def record_observations(case, row, raw, *, rom=None, disposable=None, adf=None):
         row["scratch_matches"] = True
 
 
+def case_for_platform(case, platform):
+    definition = CASES.get(case)
+    if definition is None:
+        raise ValueError(f"Unknown Floppy FPS case {case!r}.")
+    if definition.platform != platform:
+        raise ValueError(f"Floppy FPS case {case} belongs to {definition.platform}, so it cannot run on {platform}.")
+    return definition
+
+
 def measure(case, row, directory, build, executable, rom):
-    name, game = CASES[case]
+    definition = case_for_platform(case, "native")
+    name, game = definition.workload, definition.group == "game"
     adf, compatibility = case_inputs(case, build)
     row.update(compatibility=compatibility, artifact_sha256=sha256(executable))
     if game:
@@ -195,9 +209,10 @@ def measure(case, row, directory, build, executable, rom):
 
 
 def measure_browser(case, row, directory, build, artifacts, executable, rom):
+    definition = case_for_platform(case, "browser")
     from playwright.sync_api import sync_playwright
 
-    name, game = CASES[case]
+    name, game = definition.workload, definition.group == "game"
     adf, compatibility = case_inputs(case, build)
     compatibility["platform"] = "browser"
     row["compatibility"] = compatibility
@@ -263,11 +278,15 @@ def wasm_build_settings():
 
 
 def measure_cases(selected, directory, source, *, platform="native", artifacts=None):
+    if platform not in ("native", "browser"):
+        raise ValueError(f"Unknown Floppy FPS platform {platform!r}.")
+    definitions = {case: case_for_platform(case, platform) for case in selected}
     in_browser = platform == "browser"
     directory.mkdir(parents=True, exist_ok=True)
     if artifacts is None:
         artifacts = Artifacts(directory)
-    cases = {case: {"workload": CASES[case][0], "verdict": "failed"} for case in selected}
+    cases = {case: {"workload": definition.workload, "verdict": "failed"}
+             for case, definition in definitions.items()}
     original_rom = (REPO_ROOT / KICKSTART_PATH).resolve()
     rom = directory / original_rom.name
     executable = None
@@ -283,18 +302,19 @@ def measure_cases(selected, directory, source, *, platform="native", artifacts=N
         started = time.monotonic()
         label = f"{case} / {platform}" if in_browser else case
         print(f"[INFO] Measuring {label} {row['workload']}", flush=True)
+        game = definitions[case].group == "game"
         try:
             if in_browser:
                 build = artifacts.get("build-wasm", wasm_build_settings)
                 executable = artifacts.get("browser-executable", lambda: optional_path(BROWSER_ENV))
             else:
                 build = artifacts.get("build-native", build_settings)
-            if CASES[case][1] and not rom.is_file():
+            if game and not rom.is_file():
                 rom.write_bytes(artifacts.get("rom", lambda: read_kickstart(REPO_ROOT)))
             if in_browser:
                 measure_browser(case, row, directory, build, artifacts, executable, rom)
             else:
-                binary = (artifacts.get("desktop-game", build_game) if CASES[case][1]
+                binary = (artifacts.get("desktop-game", build_game) if game
                           else artifacts.get("floppy-engine", native_windowless.build_example))
                 measure(case, row, directory, build, binary, rom)
             compare(row, references.get(case))
