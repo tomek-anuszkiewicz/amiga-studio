@@ -96,59 +96,80 @@ scan, review or verification pass.
 
 ### Communication
 
-Apply these rules to chat, repository artifacts, code names and summaries of
-delegated work. Write for the user who commissioned the system and knows its
-goals and workflow. Explain relevant code, scripts and internal names so they
-can understand and maintain the project without opening source files or
-reconstructing prior discussions.
+- Apply these rules in conversation, when writing or editing repository
+  artifacts such as documentation and code comments, when choosing code names
+  and when summarizing delegated work.
+- Help the reader understand the system well enough to use or maintain it.
+- In conversation, assume the user is an experienced software engineer who
+  knows the project's goals and workflow.
+- Explain project concepts, names and implementation as you would to a
+  colleague new to the codebase, even when they know the programming language.
+- In documentation, give the intended reader the context and vocabulary they
+  need for their task.
 
-Lead with the outcome. Explain what you did and why. Say what the relevant
-checks establish. Identify any test, observation or decision still needed.
+#### Explain how the system works
 
-When asked what remains, reconcile the task's plan with the latest findings,
-check results and decisions before answering. Recheck questioned conclusions,
-state what still holds, correct errors and identify what remains unknown.
+- Explain what a mechanism is for before describing how it works.
+- Start with a typical user action and follow what happens step by step.
+- Say what each component receives, what it does and what it passes on.
+- Explain what data a component reads or changes when that affects the result.
+- For a defect, show where the behavior goes wrong and what the user sees.
+- Give a concrete example when it helps the reader follow the sequence or
+  understand a consequence.
+- Choose familiar words, established technical terms and official names that
+  express the behavior precisely.
+- When introducing a project-specific or unfamiliar term, explain immediately
+  what it means here using concrete actions, data or results.
+- Explain the behavior before pointing to its implementation in a script,
+  file, function or field.
+- Use identifiers to point to code and established words to explain concepts.
+- When an exact name helps the reader find or use something, explain what it
+  refers to and format it as code.
+- Choose code names that describe what each item does or represents.
 
-Use familiar words, established technical terms and official names. Explain
-unfamiliar terms the first time they matter. Describe actions, data and results
-in language the reader can understand without reading the code. Do not turn
-pieces of function, variable or field names into new terms. When an exact name
-helps the reader find or use something, explain its meaning first and format
-the name as code.
+#### Write and edit for the reader
 
-Try reading a sentence without wording that may be redundant. Remove it if the
-meaning stays the same. When the reader would have to infer a step, name the
-action, who takes it, what permits it and what shows it is finished. If the rule
-or source leaves a decision open, name the specific condition or observation
-still needed.
+- Give the reader enough context to follow the explanation without opening
+  source files or reconstructing prior discussions.
+- When a reader needs to follow a step, say who acts, which file or data they
+  use, what permits the action and what shows that it is finished.
+- Keep simple replies short. Explain the workflow when the reader needs it.
+- Remove redundant wording and keep the steps and reasons the reader needs
+  to follow the explanation.
+- When editing, preserve approved requirements, the reasons for decisions,
+  supporting evidence and where it came from.
+- Keep conditions, exceptions and the limits of earlier observations and checks.
+- Verify revised claims against their sources. State conclusions with the
+  certainty the evidence supports.
+- Say what a setting specifies, what someone actually did and what they observed.
+- Before attributing an effect to a setting, check whether an action is needed
+  to produce it or an observation is needed to confirm it.
+- Report any uncertainty you cannot resolve.
 
-When explaining behavior, start with a typical user action. Explain what each
-component receives, what it does and what it passes on. Mention the state it
-reads or writes when that helps explain the result. For a defect, show where
-the behavior goes wrong and what the user sees. Put the explanation before
-function names, source locations and other supporting details.
+#### Report outcomes and open work
 
-Explain what a delegated result means for the user before presenting the
-technical report. Say what the sources and checks establish, what you infer
-and what conditions any probe introduced. Describe proposed behavior as future work.
+- Lead with the outcome. Explain what you did and why.
+- Say what the relevant sources and checks establish and what you infer.
+- Explain what a delegated result means for the user before presenting the
+  technical report.
+- State any conditions that a test or diagnostic check introduced.
+- Describe proposed behavior as future work.
+- Identify any test, observation or decision still needed.
+- If a rule or source leaves a decision open, say what condition or observation
+  would settle it and what depends on it.
+- When asked what remains, reconcile the task's plan with the latest findings,
+  check results and decisions. Recheck questioned conclusions, say what still
+  holds, correct errors and identify what remains unknown.
 
-Keep simple replies short. Explain the workflow when the reader needs it to
-understand the update.
+#### Hand over mouse or keyboard control
 
-After rewriting, check claims about behavior against the sources that support
-them. Say what a setting specifies, what someone actually did and what they observed. Before attributing
-an effect to a setting, check whether it takes an action to produce that effect
-or an observation to confirm it. Do not make a claim sound more certain when
-simplifying it. Preserve its conditions, exceptions and limits of scope. When a
-claim depends on a source, check the claim against that source and report any
-uncertainty you cannot resolve.
-
-Tell the user before you start or resume controlling the mouse or keyboard.
-Stop sending input when the user takes over. When you finish, including after
-an interruption or recoverable error, follow the tool's documented step for
-ending the session or releasing control before starting unrelated work. Wait
-for confirmation before telling the user, in their language, that control has
-ended and they can work normally.
+- Tell the user before you start or resume controlling the mouse or keyboard.
+- Stop sending input when the user takes over.
+- When you finish, including after an interruption or recoverable error, follow
+  the tool's documented step to end the session or release control before
+  starting unrelated work.
+- Wait for confirmation before telling the user, in their language, that control
+  has ended and they can work normally.
 
 ### Choose the task checkout
 
