@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "status": "approved",
+  "max_attempts": 2,
+  "statistic": "median of the session medians",
+  "cases": {
+    "cpu/rle_roundtrip": {
+      "workload": {
+        "unit": "block round trip",
+        "expected_units": 1,
+        "instructions_per_batch": 8701,
+        "clocks_per_batch": 68464,
+        "fixture": {
+          "source_sha256": "045de0e63b38ad902dfb4d76969fc3bb7a14255f164f4f6f01a1c8e929dc384e",
+          "assembly_source_sha256": "045de0e63b38ad902dfb4d76969fc3bb7a14255f164f4f6f01a1c8e929dc384e",
+          "image_sha256": "4fa352ac4eb2cc51854b4f3437d10451aa9a839a48d9453716ce04528369b986",
+          "origin": 2097152,
+          "entry": 2097152,
+          "program_end": 2097424,
+          "machine_setup": "expanded_power_user_pal_physical_memory",
+          "assembler_release": "v2.11.0",
+          "input_sha256": "9d09cd482e6d2b7a10babd7a198d395dd702add24dca325b1f2f39c487f87c18",
+          "packets_sha256": "b5572aeee94e2b8e5b145538c320ecbc3fa635b60d96d12dfb9f3faccce6b29f",
+          "input_bytes": 434,
+          "compressed_bytes": 168,
+          "restored_fletcher16": 12623,
+          "source_start": 2101248,
+          "packet_start": 2102272,
+          "packet_capacity": 512,
+          "restored_start": 2103296,
+          "stack_top": 2105600,
+          "guard_bytes": 16,
+          "guard_value": 165,
+          "initial_sr": 9984,
+          "instruction_limit": 10000
+        }
+      },
+      "protocol": {
+        "name": "cpu-rle-roundtrip-v1",
+        "minimum_ms": 1000,
+        "sample_count": 3,
+        "maximum_sample_count": 6
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 280506.1455456378,
+      "lower_percent": -10.0,
+      "upper_percent": 10.0,
+      "max_spread_percent": 15.0,
+      "origin": [
+        {
+          "attempt": "cpu-train-01",
+          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
+          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
+          "median_ns": 282140.874471086,
+          "spread_percent": 0.9850657788849337
+        },
+        {
+          "attempt": "cpu-train-02",
+          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
+          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
+          "median_ns": 278871.4166201896,
+          "spread_percent": 0.908808018145912
+        },
+        {
+          "attempt": "cpu-train-03",
+          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
+          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
+          "median_ns": 272927.4836244541,
+          "spread_percent": 0.18719444968372778
+        },
+        {
+          "attempt": "cpu-train-04",
+          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
+          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
+          "median_ns": 297415.1650312221,
+          "spread_percent": 3.7894557789304057
+        }
+      ]
+    }
+  }
+}

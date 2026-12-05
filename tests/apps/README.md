@@ -52,14 +52,15 @@ ROM path without opening the Windows file picker. After Workbench boots, the
 harness inserts the data disks one at a time and waits for their volume icons.
 
 ```powershell
-cargo test --release --locked -p gui --features desktop-app-tests --test test_desktop_floppy_apps -- --ignored --nocapture --exact workbench
-cargo test --release --locked -p gui --features desktop-app-tests --test test_desktop_floppy_apps -- --ignored --nocapture --exact xcopy_ndos
-cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante
+python tools/verify/verify.py test desktop APP-01
+python tools/verify/verify.py test desktop APP-02
+python tools/verify/verify.py test desktop EXT-06
 ```
 
 [Windows milestone verification](../../tools/verify/README.md#completion-verification)
-runs the three commands in the order above after the workspace public function
-scan and full SingleStepTests.
+runs the three cases in the order above after the workspace public function
+scan and full SingleStepTests. Use `verify.py test desktop all` to run the same
+three cases together.
 
 ## Inspect the run results
 

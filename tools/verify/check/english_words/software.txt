@@ -292,6 +292,7 @@ fpu
 frac
 freq
 freqs
+frm
 frontend
 frontends
 frontmatter
@@ -389,6 +390,7 @@ localappdata
 lookahead
 lookup
 lookups
+lossless
 lossy
 lowpass
 lpen
@@ -518,6 +520,7 @@ prefetched
 prefetches
 preformatted
 prefs
+preload
 preloaded
 premultiplied
 preprocess
@@ -574,6 +577,7 @@ retrosh
 rfd
 rg
 rightarrow
+rle
 rlib
 rm
 rmse
@@ -636,6 +640,7 @@ stdio
 stnd
 strequ
 strhor
+strided
 strikethrough
 strt
 structs

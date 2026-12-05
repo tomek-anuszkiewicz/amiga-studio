@@ -19,6 +19,11 @@ path = "../../tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs"
 name = "test_mixed_load_fps_loader"
 path = "../../tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs"
 
+[[bench]]
+name = "bench_components"
+path = "benches/bench_components/cli.rs"
+harness = false
+
 [dependencies]
 agnus = { workspace = true }
 cia = { workspace = true }

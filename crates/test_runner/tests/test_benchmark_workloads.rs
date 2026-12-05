@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[path = "../benches/bench_instructions/cli.rs"]
+mod cli;
 #[path = "../benches/bench_instructions/inventory.rs"]
 mod inventory;
 #[path = "../benches/bench_instructions/runner/workload_source.rs"]

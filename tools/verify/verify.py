@@ -59,7 +59,8 @@ def main(argv=None):
             print(f"[ERROR] {error}")
             return 2
         return run(argv[4] if len(argv) == 5 else None, suite, selector, platform)
-    preview = not argv or any(value in argv for value in ("--plan", "--help", "-h"))
+    separator = argv.index("--") if "--" in argv else len(argv)
+    preview = not argv or any(value in argv[:separator] for value in ("--plan", "--help", "-h"))
     if preview:
         return select_and_run(argv, started)
     return run_reported("Verifier", [sys.executable, str(REPO_ROOT / "tools/verify/verify.py"), *argv],

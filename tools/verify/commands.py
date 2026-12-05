@@ -30,17 +30,38 @@ def full_singlestep():
 
 
 def milestone_desktop_commands():
-    if sys.platform != "win32":
-        return []
+    return desktop_commands("all") if sys.platform == "win32" else []
+
+
+def desktop_commands(case):
     cargo = ["cargo", "test", "--release", "--locked", "-p", "gui",
              "--features", "desktop-app-tests", "--test"]
     exact = ["--", "--ignored", "--nocapture", "--exact"]
-    return [
-        ("APP-01 Workbench", [*cargo, "test_desktop_floppy_apps", *exact, "workbench"], {}),
-        ("APP-02 X-Copy DOSCOPY with Verify",
-         [*cargo, "test_desktop_floppy_apps", *exact, "xcopy_ndos"], {}),
-        ("EXT-06 Vigilante", [*cargo, "test_vigilante", *exact, "vigilante"], {}),
-    ]
+    cases = (
+        ("APP-01", "Workbench", "test_desktop_floppy_apps", "workbench"),
+        ("APP-02", "X-Copy DOSCOPY with Verify", "test_desktop_floppy_apps", "xcopy_ndos"),
+        ("EXT-06", "Vigilante", "test_vigilante", "vigilante"),
+    )
+    return [(f"{case_id} {label}", [*cargo, target, *exact, test], {})
+            for case_id, label, target, test in cases if case in ("all", case_id)]
+
+
+def browser_commands(case):
+    cases = (
+        ("save-exchange", "Browser save exchange", "browser_save_exchange.py"),
+        ("disk-write-back", "Browser disk write-back", "browser_disk_write_back.py"),
+        ("worker-runtime", "Browser worker runtime", "browser_worker_runtime.py"),
+    )
+    return [(label, [sys.executable, f"crates/gui/tests/{script}"], {})
+            for case_id, label, script in cases if case in ("all", case_id)]
+
+
+def coverage_export_command(*args):
+    return ("Export ordinary crate coverage", [sys.executable, COVERAGE_LAUNCHER, "export", *args], {})
+
+
+def coverage_report_command(*args):
+    return ("Ordinary crate coverage summary", [sys.executable, "tools/verify/coverage_report.py", *args], {})
 
 
 def select_coverage_commands(package=None):
@@ -50,10 +71,37 @@ def select_coverage_commands(package=None):
     return [
         ("Ordinary crate tests" if package is not None else "All ordinary crate tests",
          [sys.executable, COVERAGE_LAUNCHER, "test", *test_args], {}),
-        ("Export ordinary crate coverage", [sys.executable, COVERAGE_LAUNCHER, "export"], {}),
-        ("Ordinary crate coverage summary", [sys.executable, "tools/verify/coverage_report.py",
-                                             *report_scope], {}),
+        coverage_export_command(),
+        coverage_report_command(*report_scope),
     ]
+
+
+def coverage_package(package):
+    _, roots = workspace_packages(REPO_ROOT)
+    if package not in set(roots.values()) - {"test_runner"}:
+        raise ValueError("Coverage requires an ordinary workspace package, excluding test_runner")
+    return package
+
+
+def coverage_selection(words):
+    forms = ("Use test coverage crate NAME, test coverage workspace, test coverage export RUN_DIR, "
+             "or test coverage report RUN_DIR [crate NAME]")
+    if words == ["workspace"]:
+        return ("Coverage", select_coverage_commands())
+    if len(words) == 2 and words[0] == "crate" and words[1].strip():
+        return ("Coverage", select_coverage_commands(coverage_package(words[1])))
+    if len(words) < 2 or not words[1].strip():
+        raise ValueError(forms)
+    action, directory, *scope = words
+    run_args = ["--run-dir", str((REPO_ROOT / directory).resolve())]
+    if action == "export" and not scope:
+        return ("Diagnostics", [coverage_export_command(*run_args)])
+    if action == "report":
+        if not scope:
+            return ("Diagnostics", [coverage_report_command(*run_args, "--saved-scope")])
+        if len(scope) == 2 and scope[0] == "crate" and scope[1].strip():
+            return ("Diagnostics", [coverage_report_command(*run_args, "--package", coverage_package(scope[1]))])
+    raise ValueError(forms)
 
 
 def select_quality_commands():
@@ -252,7 +300,10 @@ def harness_commands(words, exact=False):
     full = bool(selectors) and selectors[-1] == "full"
     if full:
         selectors.pop()
-    values = keyword_values(selectors, ("case", "sample"))
+    values = keyword_values(selectors, ("case", "profile", "sample"))
+    profile = values.get("profile", "verification")
+    if profile not in ("test", "verification", "release"):
+        raise ValueError("SingleStep profile must be test, verification or release")
     if full and "sample" in values:
         raise ValueError("Choose full or sample N, not both")
     env = {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"}
@@ -261,33 +312,38 @@ def harness_commands(words, exact=False):
         if count <= 0:
             raise ValueError("Sample count must be positive")
         env = {"SINGLESTEP_FULL": "0", "SINGLESTEP_LIMIT": str(count)}
-    return [("SingleStepTests", singlestep_command(case=values.get("case"), exact=exact), env)]
+    return [("SingleStepTests", singlestep_command(profile, values.get("case"), exact), env)]
 
 
 def unused_commands(words, results_dir):
-    forms = "Use check unused dependencies [crate NAME] or check unused public crate NAME"
+    forms = "Use check unused dependencies [crate NAME] or check unused public {crate NAME|workspace}"
     if not words or words[0] not in ("dependencies", "public"):
         raise ValueError(forms)
     action = words[0]
     if action == "dependencies" and len(words) == 1:
         return [("Unused Rust dependencies", ["cargo", "check", "--workspace"], {})]
-    if len(words) != 3 or words[1] != "crate" or not words[2].strip():
-        raise ValueError(forms)
-    package = words[2]
-    _, roots = workspace_packages(REPO_ROOT)
-    if package not in roots.values():
-        raise ValueError(f"Unknown workspace package: {package}")
-    if action == "dependencies":
-        return [("Unused Rust dependencies", ["cargo", "check", "-p", package], {})]
-    command = [sys.executable, PUBLIC_PROBE, package]
+    if words == ["public", "workspace"]:
+        label = "Workspace unused public Rust functions"
+        command = [sys.executable, "tools/verify/unused_public_workspace.py"]
+    else:
+        if len(words) != 3 or words[1] != "crate" or not words[2].strip():
+            raise ValueError(forms)
+        package = words[2]
+        _, roots = workspace_packages(REPO_ROOT)
+        if package not in roots.values():
+            raise ValueError(f"Unknown workspace package: {package}")
+        if action == "dependencies":
+            return [("Unused Rust dependencies", ["cargo", "check", "-p", package], {})]
+        label = "Candidate unused public Rust functions"
+        command = [sys.executable, PUBLIC_PROBE, package]
     if results_dir is not None:
         command += ["--results-dir", str(results_dir)]
-    return [("Candidate unused public Rust functions", command, {})]
+    return [(label, command, {})]
 
 
 def check_commands(name, words, results_dir=None):
     from cli import keyword_values
-    labels = {"formatting": "Formatting", "clippy": "Clippy Invariants",
+    labels = {"frontmatter": "Obsidian Frontmatter", "formatting": "Formatting", "clippy": "Clippy Invariants",
               "architecture": "Architecture Rules", "hardware": "Hardware Quality", "code": "Code Quality",
               "web": "WebAssembly build"}
     if name == "all" and not words:
@@ -321,7 +377,36 @@ def check_commands(name, words, results_dir=None):
     return selected
 
 
-def runner_commands(action, words):
+def direct_runner_commands(action, words):
+    if action == "kickstart":
+        if len(words) != 2 or words[0] != "copy" or not words[1].strip():
+            raise ValueError("Use runner kickstart copy PATH")
+        return [("Copy verified Kickstart fixture",
+                 [sys.executable, "tools/verify/kickstart_fixture.py", "--", words[1]], {})]
+
+    if words[:1] != ["--"]:
+        raise ValueError(f"Use runner {action} -- followed by the launcher arguments")
+    options = words[1:]
+    if action == "rust":
+        from run_rust_tests import is_rust_test
+
+        if not is_rust_test(options):
+            raise ValueError("Use runner rust -- with cargo test, cargo nextest run or cargo llvm-cov nextest")
+        return [("Rust native test cases", [sys.executable, "tools/verify/run_rust_tests.py", "--", *options], {})]
+    if action == "unittest":
+        if not options:
+            raise ValueError("Use runner unittest -- TEST_ID ...")
+        if options[:1] == ["--architecture"]:
+            raise ValueError("Use check architecture for architecture tests")
+        return [("Python unittest cases", [sys.executable, "tools/verify/run_unittest.py", *options], {})]
+    if action == "python":
+        if any(option == "--worker" or option.startswith("--worker=") for option in options):
+            raise ValueError("Python worker mode is internal to the parallel launcher")
+        return [("Parallel Python tests", [sys.executable, "tools/verify/run_tests.py", *options], {})]
+    raise ValueError(f"Unsupported direct runner action: {action}")
+
+
+def runner_commands(action, words, *, results_dir=None):
     from cli import keyword_values
 
     args = list(words)
@@ -346,6 +431,8 @@ def runner_commands(action, words):
     if action == "gui":
         return [("GUI inspector", ["cargo", "run", "-p", "gui", "--bin", "gui-inspector", "--", *args], {})]
     if action == "bench":
+        if args[:1] == ["components"]:
+            return component_benchmark_commands(args[1:], results_dir)
         if args == ["inventory"]:
             return [("Decoder inventory", ["cargo", "bench", "-p", "test_runner", "--bench",
                                             "bench_instructions", "--", "--inventory"], {})]
@@ -363,6 +450,71 @@ def runner_commands(action, words):
     raise ValueError(f"Unsupported runner action: {action}")
 
 
+def component_benchmark_commands(args, results_dir):
+    from cli import keyword_values
+    from component_performance import CASES, COMPONENTS
+    from component_performance_compare import document_cases, read_json
+
+    measure = [sys.executable, "tools/verify/component_performance.py"]
+    results = ["--results-parent", str(results_dir / "component-performance")] if results_dir is not None else []
+    if args == ["inventory"]:
+        return [("Component benchmark inventory", [*measure, "--inventory"], {})]
+    if args == ["check"]:
+        return component_performance_group(results_dir)[1]
+    if args[:1] == ["check"]:
+        if len(args) < 3 or args[1] != "reference" or not args[2].strip():
+            raise ValueError("Use runner bench components check [reference FILE [case ID ...]]")
+        reference = args[2]
+        selectors = args[3:]
+        if selectors:
+            if len(selectors) % 2 or any(key != "case" for key in selectors[::2]):
+                raise ValueError("Component performance checks use case ID selectors")
+            case_ids = selectors[1::2]
+        else:
+            case_ids = list(document_cases(read_json(REPO_ROOT / reference), "reference"))
+        if not case_ids or len(case_ids) != len(set(case_ids)):
+            raise ValueError("Select one or more distinct component benchmark cases")
+        for case_id in case_ids:
+            if case_id not in CASES:
+                raise ValueError(f"Unknown component benchmark case: {case_id}")
+        command = [sys.executable, "tools/verify/component_performance_gate.py", "--reference", reference]
+        for case_id in case_ids:
+            command.extend(("--case", case_id))
+        return [("Component performance", [*command, *results], {})]
+    if args[:1] == ["compare"]:
+        values = keyword_values(args[1:], ("reference", "attempts", "report"))
+        if not {"reference", "attempts"} <= values.keys():
+            raise ValueError("Use runner bench components compare reference FILE attempts FILE [report FILE]")
+        command = [sys.executable, "tools/verify/component_performance_compare.py"]
+        for key, value in values.items():
+            command.extend((f"--{key}", value))
+        return [("Compare component benchmark attempts", command, {})]
+
+    case_ids = ()
+    if args[:1] == ["all"]:
+        args = args[1:]
+    elif args and args[0] in ("component", "case"):
+        if len(args) < 2:
+            raise ValueError(f"{args[0]} requires a value")
+        selector, value, *args = args
+        if selector == "component":
+            if value not in COMPONENTS:
+                raise ValueError(f"Unknown benchmark component: {value}. Choose from {', '.join(COMPONENTS)}")
+            _, case_ids = COMPONENTS[value]
+        else:
+            if value not in CASES:
+                raise ValueError(f"Unknown component benchmark case: {value}")
+            case_ids = (value,)
+    values = keyword_values(args, ("duration-ms", "series"))
+    for key, value in values.items():
+        if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+            raise ValueError(f"{key} must be a positive integer")
+    for case_id in case_ids:
+        measure.extend(("--case", case_id))
+    measure.extend(("--minimum-ms", values.get("duration-ms", "100"), "--series", values.get("series", "3")))
+    return [("Measure component benchmarks", [*measure, *results], {})]
+
+
 def mixed_load_fps_group(results_dir, scope, *, labels=None):
     command = [sys.executable, "tools/verify/verify.py", MIXED_LOAD_FPS_WORKER, scope]
     if results_dir is not None:
@@ -377,6 +529,15 @@ def floppy_fps_group(results_dir, scope, *, labels=None):
         command.append(str(results_dir))
     name = "Floppy FPS" if scope == "all" and labels is None else f"Floppy FPS ({labels or scope})"
     return ("Performance", [(name, command, {})])
+
+
+def component_performance_group(results_dir):
+    command = [sys.executable, "tools/verify/component_performance_gate.py",
+               "--reference", "benchmarks/component_performance_reference.json",
+               "--case", "cpu/rle_roundtrip"]
+    if results_dir is not None:
+        command.extend(("--results-parent", str(results_dir / "component-performance")))
+    return ("Performance", [("Component performance", command, {})])
 
 
 def select_fps_group(args, results_dir):
@@ -406,19 +567,12 @@ def select_phases(args, changes=(), *, results_dir=None):
         if len(set(args.sets)) != len(args.sets) or set(args.sets) - {"singlestep"}:
             raise ValueError("Completion profiles accept singlestep at most once")
         if args.command == "milestone":
-            sweep = [sys.executable, "tools/verify/unused_public_workspace.py"]
-            if results_dir is not None:
-                sweep += ["--results-dir", str(results_dir)]
             return [
-                ("Preflight", [("Workspace unused public Rust functions", sweep, {})]),
+                ("Preflight", unused_commands(["public", "workspace"], results_dir)),
                 ("Verification", [full_singlestep(), *python_commands(profile="milestone")]),
                 (DESKTOP_APPLICATIONS, milestone_desktop_commands()),
                 ("Build checks", check_commands("web", [])),
-                ("Browser integration", [
-                    ("Browser save exchange", [sys.executable, "crates/gui/tests/browser_save_exchange.py"], {}),
-                    ("Browser disk write-back", [sys.executable, "crates/gui/tests/browser_disk_write_back.py"], {}),
-                    ("Browser worker runtime", [sys.executable, "crates/gui/tests/browser_worker_runtime.py"], {}),
-                ]),
+                ("Browser integration", browser_commands("all")),
                 mixed_load_fps_group(results_dir, "game"),
                 floppy_fps_group(results_dir, "milestone"),
             ]
@@ -439,6 +593,7 @@ def select_phases(args, changes=(), *, results_dir=None):
             ("Verification", [*harness, *python_commands(profile="commit")]),
             mixed_load_fps_group(results_dir, "engine"),
             floppy_fps_group(results_dir, "commit"),
+            component_performance_group(results_dir),
         ]
     if args.command == "check":
         if args.exact:
@@ -447,7 +602,10 @@ def select_phases(args, changes=(), *, results_dir=None):
     elif args.command == "runner":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        selected = runner_commands(args.action, args.words)
+        if args.action in ("rust", "unittest", "python", "kickstart"):
+            selected = direct_runner_commands(args.action, args.words)
+        else:
+            selected = runner_commands(args.action, args.words, results_dir=results_dir)
     elif args.kind == "fps":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
@@ -455,16 +613,15 @@ def select_phases(args, changes=(), *, results_dir=None):
     elif args.kind == "coverage":
         if args.exact:
             raise ValueError("Coverage measures all ordinary tests of the selected packages; --exact is unsupported")
-        package = None
-        if args.words != ["workspace"]:
-            values = keyword_values(args.words, ("crate",))
-            if "crate" not in values:
-                raise ValueError("Use test coverage crate NAME or test coverage workspace")
-            _, roots = workspace_packages(REPO_ROOT)
-            if values["crate"] not in set(roots.values()) - {"test_runner"}:
-                raise ValueError("Coverage requires an ordinary workspace package, excluding test_runner")
-            package = values["crate"]
-        return [("Coverage", select_coverage_commands(package))]
+        return [coverage_selection(args.words)]
+    elif args.kind in ("browser", "desktop"):
+        if args.exact:
+            raise ValueError("--exact requires a focused Rust or SingleStep case")
+        if args.kind == "browser":
+            return [("Build checks", check_commands("web", [])), ("Browser integration", browser_commands(args.words))]
+        if sys.platform != "win32":
+            raise ValueError("Desktop floppy application tests run only on Windows")
+        return [(DESKTOP_APPLICATIONS, desktop_commands(args.words))]
     elif args.kind == "rust":
         if args.exact and not all(word in args.words for word in ("crate", "suite", "case")):
             raise ValueError("--exact requires test rust crate NAME suite NAME case NAME")

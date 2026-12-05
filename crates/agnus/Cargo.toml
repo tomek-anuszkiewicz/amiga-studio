@@ -11,5 +11,9 @@ path = "src/agnus.rs"
 config = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 
+[[bench]]
+name = "bench_agnus"
+harness = false
+
 [lints]
 workspace = true

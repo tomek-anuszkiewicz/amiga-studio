@@ -3,6 +3,7 @@ abcd
 adda
 addq
 addx
+agn
 agnus
 alu
 andi
@@ -174,6 +175,7 @@ icr
 intena
 intreq
 irq
+irqs
 isa
 isr
 jmp

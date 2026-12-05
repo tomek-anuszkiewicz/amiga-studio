@@ -1,15 +1,16 @@
 # FPS benchmarks
 
-Run the verifier from the repository root.
+Run the verifier from the repository root. The `test fps` command
+accepts the same selectors as `runner bench fps`.
 
 ```powershell
-python tools/verify/verify.py test fps mixed_load_fps all --platform all
-python tools/verify/verify.py test fps MX-FPS-03 engine
-python tools/verify/verify.py test fps FL-FPS-13 engine --platform native
-python tools/verify/verify.py test fps floppy_fps all --platform browser
-python tools/verify/verify.py test fps floppy_fps game --platform browser
-python tools/verify/verify.py test fps FL-FPS-08 game
-python tools/verify/verify.py test fps all all --platform all
+python tools/verify/verify.py runner bench fps mixed_load_fps all --platform all
+python tools/verify/verify.py runner bench fps MX-FPS-03 engine
+python tools/verify/verify.py runner bench fps FL-FPS-13 engine --platform native
+python tools/verify/verify.py runner bench fps floppy_fps all --platform browser
+python tools/verify/verify.py runner bench fps floppy_fps game --platform browser
+python tools/verify/verify.py runner bench fps FL-FPS-08 game
+python tools/verify/verify.py runner bench fps all all --platform all
 ```
 
 Select a suite or case ID, then select `engine`, `game` or `all` as the group.

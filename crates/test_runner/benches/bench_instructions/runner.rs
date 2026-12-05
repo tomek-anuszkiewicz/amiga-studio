@@ -1,7 +1,10 @@
 //! Shared runner for M68000 CPU performance tests.
 
 mod platform_bus;
+mod rle_roundtrip;
 mod workload_source;
+
+pub use rle_roundtrip::{measure_roundtrip, RoundTripError, ROUND_TRIP_CASE_ID};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -145,6 +148,13 @@ struct Sample {
 }
 
 #[derive(Serialize)]
+struct SeriesTiming {
+    elapsed_ns: u128,
+    wall_elapsed_ns: u128,
+    runs: u64,
+}
+
+#[derive(Serialize)]
 struct ProgramResult {
     target_instructions_per_run: usize,
     total_instructions_per_run: usize,
@@ -168,13 +178,25 @@ struct Report {
     host_arch: &'static str,
     affinity_core: Option<usize>,
     priority_class: Option<u32>,
+    #[serde(flatten)]
+    program: ProgramIdentity,
+    results: Vec<ProgramResult>,
+}
+
+#[derive(Serialize)]
+struct ProgramIdentity {
     source_sha256: String,
     assembly_source_sha256: String,
     image_sha256: String,
     origin: u32,
     entry: u32,
     program_end: u32,
-    results: Vec<ProgramResult>,
+}
+
+struct AssembledProgram {
+    identity: ProgramIdentity,
+    image: Vec<u8>,
+    symbols: String,
 }
 
 struct PreparedRegion {
@@ -196,7 +218,7 @@ struct Fixture {
     wake_ipl: Option<u8>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ExecutionCounts {
     clocks: u64,
     targets: usize,
@@ -208,7 +230,17 @@ struct ProgramMeasurement {
     cpu: Cpu,
     bus: PhysicalMemory,
     peripherals: Option<Peripherals>,
-    samples: Vec<Sample>,
+}
+
+impl ProgramMeasurement {
+    fn new(fixture: &Fixture) -> Self {
+        Self {
+            counts: None,
+            cpu: fixture.initial_cpu.clone(),
+            bus: fixture.initial_bus.clone(),
+            peripherals: fixture.initial_peripherals.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -433,13 +465,91 @@ fn initial_cpu(case: &CaseConfig) -> Result<Cpu, String> {
     Ok(cpu)
 }
 
+fn assemble_program(
+    assembler: &Assembler,
+    output: &Path,
+    origin: u32,
+    max_image_bytes: usize,
+    source_text: &str,
+    assembly_source: &str,
+) -> Result<AssembledProgram, String> {
+    let assembly_path = output.join("program.assembled.s");
+    fs::write(&assembly_path, assembly_source).map_err(|error| error.to_string())?;
+    let image_path = output.join("program.bin");
+    let symbols_path = output.join("program.sym");
+    let assembled = Command::new(&assembler.path)
+        .arg(&assembly_path)
+        .args(["--origin", &format!("0x{:X}", origin), "--cpu", "68000"])
+        .arg("-o")
+        .arg(&image_path)
+        .arg("--sym")
+        .arg(&symbols_path)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !assembled.status.success() {
+        return Err(format!(
+            "assembler failed: {}",
+            String::from_utf8_lossy(&assembled.stderr)
+        ));
+    }
+    let image = fs::read(&image_path).map_err(|error| error.to_string())?;
+    if image.is_empty() || image.len() > max_image_bytes {
+        return Err("assembled image exceeds the available Fast RAM".to_owned());
+    }
+    let image_end = origin + image.len() as u32;
+    let symbols = fs::read_to_string(&symbols_path).map_err(|error| error.to_string())?;
+    let entry =
+        symbol_address(&symbols, "entry")?.ok_or("assembler did not export symbol entry")?;
+    let mut marker_matches = image
+        .windows(END_MARKER.len())
+        .enumerate()
+        .filter(|(_, bytes)| *bytes == END_MARKER);
+    let (marker_offset, _) = marker_matches
+        .next()
+        .ok_or("assembled image has no end marker")?;
+    if marker_matches.next().is_some() {
+        return Err("assembled image contains multiple end markers".to_owned());
+    }
+    let program_end = origin + marker_offset as u32;
+    if entry < origin
+        || entry >= image_end
+        || program_end <= entry
+        || entry & 1 != 0
+        || program_end & 1 != 0
+    {
+        return Err("assembled program bounds are invalid".to_owned());
+    }
+    Ok(AssembledProgram {
+        identity: ProgramIdentity {
+            source_sha256: sha256(source_text.as_bytes()),
+            assembly_source_sha256: sha256(assembly_source.as_bytes()),
+            image_sha256: sha256(&image),
+            origin,
+            entry,
+            program_end,
+        },
+        image,
+        symbols,
+    })
+}
+
+fn mapped_memory(config: &A500Config, origin: u32, image: &[u8]) -> Result<PhysicalMemory, String> {
+    let mut bus = PhysicalMemory::from_config(config.clone());
+    bus.map_chip_ram_to_low_memory();
+    let fast_ram = bus.fast_ram.as_mut().ok_or("Fast RAM is not installed")?;
+    let start = (origin - FAST_RAM_BASE) as usize;
+    fast_ram[start..start + image.len()].copy_from_slice(image);
+    Ok(bus)
+}
+
 fn prepare(
     root: &Path,
     case_id: &str,
     benchmark: &BenchmarkConfig,
     case: &CaseConfig,
     output: &Path,
-) -> Result<(Fixture, Report), String> {
+    assembler: &Assembler,
+) -> Result<(Fixture, ProgramIdentity), String> {
     if benchmark.instruction_count == 0 || benchmark.series == 0 || benchmark.target_series_ms == 0
     {
         return Err("invalid M68000 benchmark configuration".to_owned());
@@ -565,58 +675,22 @@ fn prepare(
             }
         }
     }
-    let assembly_path = output.join("program.assembled.s");
-    fs::write(&assembly_path, &assembly_source).map_err(|error| error.to_string())?;
-    let image_path = output.join("program.bin");
-    let symbols_path = output.join("program.sym");
-    let assembler = assembler(root)?;
-    let assembled = Command::new(&assembler.path)
-        .arg(&assembly_path)
-        .args([
-            "--origin",
-            &format!("0x{:X}", case.origin),
-            "--cpu",
-            "68000",
-        ])
-        .arg("-o")
-        .arg(&image_path)
-        .arg("--sym")
-        .arg(&symbols_path)
-        .output()
-        .map_err(|error| error.to_string())?;
-    if !assembled.status.success() {
-        return Err(format!(
-            "assembler failed: {}",
-            String::from_utf8_lossy(&assembled.stderr)
-        ));
-    }
-    let image = fs::read(&image_path).map_err(|error| error.to_string())?;
-    if image.is_empty() || image.len() > available_bytes - start {
-        return Err("assembled image exceeds the available Fast RAM".to_owned());
-    }
+    let AssembledProgram {
+        identity: program,
+        image,
+        symbols,
+    } = assemble_program(
+        assembler,
+        output,
+        case.origin,
+        available_bytes - start,
+        &source_text,
+        &assembly_source,
+    )?;
+    let ProgramIdentity {
+        entry, program_end, ..
+    } = program;
     let image_end = case.origin + image.len() as u32;
-    let symbols = fs::read_to_string(&symbols_path).map_err(|error| error.to_string())?;
-    let entry =
-        symbol_address(&symbols, "entry")?.ok_or("assembler did not export symbol entry")?;
-    let mut marker_matches = image
-        .windows(END_MARKER.len())
-        .enumerate()
-        .filter(|(_, bytes)| *bytes == END_MARKER);
-    let (marker_offset, _) = marker_matches
-        .next()
-        .ok_or("assembled image has no end marker")?;
-    if marker_matches.next().is_some() {
-        return Err("assembled image contains multiple end markers".to_owned());
-    }
-    let program_end = case.origin + marker_offset as u32;
-    if entry < case.origin
-        || entry >= image_end
-        || program_end <= entry
-        || entry & 1 != 0
-        || program_end & 1 != 0
-    {
-        return Err("assembled program bounds are invalid".to_owned());
-    }
     for region in &regions {
         let address = symbol_address(&symbols, &region.label)?
             .ok_or_else(|| format!("assembler did not export symbol {}", region.label))?;
@@ -648,10 +722,7 @@ fn prepare(
     }
 
     let machine_config = A500Config::from_preset(A500Preset::ExpandedPowerUser, VideoStandard::Pal);
-    let mut bus = PhysicalMemory::from_config(machine_config.clone());
-    bus.map_chip_ram_to_low_memory();
-    let fast_ram = bus.fast_ram.as_mut().ok_or("Fast RAM is not installed")?;
-    fast_ram[start..start + image.len()].copy_from_slice(&image);
+    let mut bus = mapped_memory(&machine_config, case.origin, &image)?;
     let mut executable_regions = Vec::new();
     for region in &case.memory_regions {
         let (region_address, values) = match &region.fill {
@@ -813,25 +884,7 @@ fn prepare(
         target_count: benchmark.instruction_count,
         wake_ipl: case.wake_ipl,
     };
-    let report = Report {
-        case_id: case_id.to_owned(),
-        case_config: case.clone(),
-        benchmark_config: benchmark.clone(),
-        assembler_release: assembler.release,
-        assembler_sha256: assembler.sha256,
-        host_os: std::env::consts::OS,
-        host_arch: std::env::consts::ARCH,
-        affinity_core: None,
-        priority_class: None,
-        source_sha256: sha256(source_text.as_bytes()),
-        assembly_source_sha256: sha256(assembly_source.as_bytes()),
-        image_sha256: sha256(&fixture.image),
-        origin: case.origin,
-        entry,
-        program_end,
-        results: Vec::new(),
-    };
-    Ok((fixture, report))
+    Ok((fixture, program))
 }
 
 fn execute_program(
@@ -851,9 +904,9 @@ fn execute_program(
             cia_b: &mut peripherals.cia_b,
             rtc: &mut peripherals.rtc,
         });
-        execute_on_bus(fixture, cpu, &mut platform_bus)
+        execute_on_bus(fixture, cpu, &mut platform_bus, |_, _, _| {})
     } else {
-        execute_on_bus(fixture, cpu, bus)
+        execute_on_bus(fixture, cpu, bus, |_, _, _| {})
     }
 }
 
@@ -861,6 +914,7 @@ fn execute_on_bus(
     fixture: &Fixture,
     cpu: &mut Cpu,
     bus: &mut dyn AddressBus,
+    mut observe: impl FnMut(u32, u32, &dyn AddressBus),
 ) -> Result<ExecutionCounts, String> {
     let mut clocks = 0u64;
     let mut total = 0usize;
@@ -890,6 +944,7 @@ fn execute_on_bus(
             .checked_add(u64::from(step_clocks))
             .ok_or("CPU clock count overflowed")?;
         total += 1;
+        observe(pc, cpu.state.instruction_pc(), bus);
         if let Some(level) = fixture.wake_ipl {
             // The STOP case injects an IPL after each halt and clears it after wakeup.
             if cpu.state.is_stopped() {
@@ -934,7 +989,8 @@ fn measure_series(
     fixture: &Fixture,
     measurement: &mut ProgramMeasurement,
     target_ns: u128,
-) -> Result<(), String> {
+    validate: impl Fn(&Cpu, &PhysicalMemory, ExecutionCounts) -> Result<(), String>,
+) -> Result<SeriesTiming, String> {
     let wall_start = Instant::now();
     let mut elapsed_ns = 0u128;
     let mut runs = 0u64;
@@ -946,6 +1002,7 @@ fn measure_series(
             &mut measurement.bus,
             &mut measurement.peripherals,
         )?;
+        validate(&measurement.cpu, &measurement.bus, counts)?;
         measurement.counts = Some(counts);
         elapsed_ns += elapsed;
         runs += 1;
@@ -953,33 +1010,34 @@ fn measure_series(
             break;
         }
     }
-    let wall_elapsed_ns = wall_start.elapsed().as_nanos();
-    let counts = measurement
-        .counts
-        .ok_or("measured series executed no program")?;
-    let target_instruction_count = runs * counts.targets as u64;
-    let total_instruction_count = runs * counts.total as u64;
-    measurement.samples.push(Sample {
-        runs,
-        target_instruction_count,
-        total_instruction_count,
+    Ok(SeriesTiming {
         elapsed_ns,
-        wall_elapsed_ns,
-        ns_per_target: elapsed_ns as f64 / target_instruction_count as f64,
-    });
-    Ok(())
+        wall_elapsed_ns: wall_start.elapsed().as_nanos(),
+        runs,
+    })
 }
 
 fn finish_program(
     measurement: ProgramMeasurement,
     fixture: &Fixture,
+    timings: Vec<SeriesTiming>,
 ) -> Result<ProgramResult, String> {
     let counts = measurement.counts.ok_or("measured program has no counts")?;
-    let mut sorted: Vec<f64> = measurement
-        .samples
-        .iter()
-        .map(|sample| sample.ns_per_target)
+    let samples: Vec<Sample> = timings
+        .into_iter()
+        .map(|timing| {
+            let target_instruction_count = timing.runs * counts.targets as u64;
+            Sample {
+                runs: timing.runs,
+                target_instruction_count,
+                total_instruction_count: timing.runs * counts.total as u64,
+                elapsed_ns: timing.elapsed_ns,
+                wall_elapsed_ns: timing.wall_elapsed_ns,
+                ns_per_target: timing.elapsed_ns as f64 / target_instruction_count as f64,
+            }
+        })
         .collect();
+    let mut sorted: Vec<f64> = samples.iter().map(|sample| sample.ns_per_target).collect();
     sorted.sort_by(f64::total_cmp);
     let median = sorted[sorted.len() / 2];
     let range_pct = (sorted[sorted.len() - 1] - sorted[0]) * 100.0 / median;
@@ -992,21 +1050,17 @@ fn finish_program(
         median_ns_per_target: median,
         min_ns_per_target: sorted[0],
         range_pct,
-        samples: measurement.samples,
+        samples,
     })
 }
 
-pub fn measure(
+fn load_case_configurations(
+    root: &Path,
     case_id: &str,
     duration_ms: u64,
     series: usize,
-    report_path: &Path,
-) -> Result<(), String> {
-    let root = repository_root()?;
-    let case_dir = case_directory(&root, case_id)?;
-    let host = HostEnvironment::detect();
-    #[cfg(windows)]
-    let affinity = AffinityGuard::pin(host.p_core_id.ok_or("no performance core selected")?)?;
+) -> Result<(BenchmarkConfig, CaseConfig), String> {
+    let case_dir = case_directory(root, case_id)?;
     let config_path = root.join(CONFIG_PATH);
     let mut benchmark: BenchmarkConfig =
         serde_json::from_slice(&fs::read(config_path).map_err(|error| error.to_string())?)
@@ -1020,45 +1074,70 @@ pub fn measure(
     let case: CaseConfig =
         serde_json::from_slice(&fs::read(case_path).map_err(|error| error.to_string())?)
             .map_err(|error| error.to_string())?;
+    Ok((benchmark, case))
+}
+
+pub fn measure(
+    case_id: &str,
+    duration_ms: u64,
+    series: usize,
+    report_path: &Path,
+) -> Result<(), String> {
+    let root = repository_root()?;
+    let host = HostEnvironment::detect();
+    #[cfg(windows)]
+    let affinity = AffinityGuard::pin(host.p_core_id.ok_or("no performance core selected")?)?;
+    let (benchmark, case) = load_case_configurations(&root, case_id, duration_ms, series)?;
     let output = root
         .join(".agent/tmp/benchmarks/cpu_performance_tests")
         .join(case_id);
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
-    let (fixture, mut report) = prepare(&root, case_id, &benchmark, &case, &output)?;
-    #[cfg(windows)]
-    {
-        report.affinity_core = Some(affinity.core);
-        report.priority_class = Some(affinity.priority_class);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = host;
-    }
-    let mut measurement = ProgramMeasurement {
-        counts: None,
-        cpu: fixture.initial_cpu.clone(),
-        bus: fixture.initial_bus.clone(),
-        peripherals: fixture.initial_peripherals.clone(),
-        samples: Vec::with_capacity(benchmark.series),
-    };
+    let assembler = assembler(&root)?;
+    let (fixture, program) = prepare(&root, case_id, &benchmark, &case, &output, &assembler)?;
+    let mut measurement = ProgramMeasurement::new(&fixture);
+    let mut timings = Vec::with_capacity(benchmark.series);
     let target_ns = u128::from(benchmark.target_series_ms) * 1_000_000;
     for _ in 0..benchmark.series {
         println!("SERIES_BEGIN");
         std::io::stdout()
             .flush()
             .map_err(|error| error.to_string())?;
-        measure_series(&fixture, &mut measurement, target_ns)?;
+        timings.push(measure_series(
+            &fixture,
+            &mut measurement,
+            target_ns,
+            |_, _, _| Ok(()),
+        )?);
         println!("SERIES_END");
         std::io::stdout()
             .flush()
             .map_err(|error| error.to_string())?;
     }
-    let result = finish_program(measurement, &fixture)?;
+    let result = finish_program(measurement, &fixture, timings)?;
     println!(
         "{case_id}: {} targets/run, {:.3} ns/target minimum, {:.2}% range",
         result.target_instructions_per_run, result.min_ns_per_target, result.range_pct
     );
-    report.results.push(result);
+    #[cfg(windows)]
+    let (affinity_core, priority_class) = (Some(affinity.core), Some(affinity.priority_class));
+    #[cfg(not(windows))]
+    let (affinity_core, priority_class) = {
+        let _ = host;
+        (None, None)
+    };
+    let report = Report {
+        case_id: case_id.to_owned(),
+        case_config: case,
+        benchmark_config: benchmark,
+        assembler_release: assembler.release,
+        assembler_sha256: assembler.sha256,
+        host_os: std::env::consts::OS,
+        host_arch: std::env::consts::ARCH,
+        affinity_core,
+        priority_class,
+        program,
+        results: vec![result],
+    };
     let json = serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?;
     fs::write(report_path, json).map_err(|error| error.to_string())?;
     println!("ASM benchmark report written");
