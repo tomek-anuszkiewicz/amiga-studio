@@ -394,8 +394,8 @@ def print_report(rows):
 
     print(f"[INFO] {'Case':<9} {'Median FPS':>11} {'Ref. FPS':>11} {'Change':>10}  Verdict")
     for key, row in rows.items():
-        print(f"[INFO] {key:<9} {metric(row['median_fps']):>11} {metric(row['reference_fps']):>11} "
-              f"{metric(row['change_percent'], signed=True):>10}  {row['verdict']}")
+        print(f"[INFO] {key:<9} {metric(row.get('median_fps')):>11} {metric(row.get('reference_fps')):>11} "
+              f"{metric(row.get('change_percent'), signed=True):>10}  {row['verdict']}")
         if row.get("samples"):
             print("  " + ", ".join(f"{sample['fps']:.3f} FPS ({sample['count']} fields "
                                     f"in {sample['seconds']:.6f}s)"
@@ -450,8 +450,6 @@ def measure_cases(selected, directory, source, artifacts=None, *, settings=None)
     private_paths = private_path_pattern(settings, directory / KICKSTART_PATH.name)
     redact_diagnostics(rows, private_paths)
     redact_diagnostics(supporting, private_paths)
-    if artifacts is not None:
-        print_report(rows)
     return rows, supporting
 
 

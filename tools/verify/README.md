@@ -11,7 +11,9 @@ the commands for a selection, use `--plan`.
 From the selected checkout, run `python tools/verify/verify.py` followed by
 one of the command forms below. The installation provides no short `verify`
 alias. Quote values containing spaces. Use each selection keyword at most once.
-The verifier rejects unknown or incomplete command forms before running checks.
+A component performance check with a custom reference accepts one `case ID`
+pair per selected case. The verifier rejects unknown or incomplete command forms
+before running checks.
 
 Benchmark case IDs select exact entries. The test `case` selector looks for a
 substring in the name, including in qualified Python test names. To match the complete name for a focused Rust or SingleStep
@@ -53,7 +55,7 @@ for associating a report with a task execution.
 | `runner bench [case ID\|mnemonic NAME\|opcode XXXX] [duration-ms N] [series N]` | Measure the CPU instruction benchmark catalog |
 | `runner bench components [all\|component NAME\|case ID] [duration-ms N] [series N]` | Measure all, one component, or one exact case in the component catalog |
 | `runner bench components inventory` | List the component groups and their case IDs |
-| `runner bench components check [reference FILE [case ID ...]]` | Apply the component performance check using the approved commit reference by default |
+| `runner bench components check [reference FILE [case ID]...]` | Apply the component performance check using the approved commit reference by default |
 | `runner bench components compare reference FILE attempts FILE [report FILE]` | Compare saved measurements with a reference |
 | `runner rust -- cargo OPTIONS` | Run a native Cargo test or Nextest command with case reporting |
 | `runner unittest -- OPTIONS` | Run Python unittest with native discovery options or explicit unittest IDs |
@@ -438,8 +440,9 @@ Use a proposed reference during calibration.
 
 Run the component check separately when diagnosing a performance result. The
 default command uses the CPU case and the same approved reference as `verify commit`.
-To evaluate another reference, select it with `reference FILE` and optionally
-list its case IDs with `case ID`.
+To evaluate another reference, select it with `reference FILE`. Repeat
+`case ID` for each case to check, or omit all case selectors to check every
+case in that reference.
 
 ```powershell
 python tools/verify/verify.py runner bench components check
@@ -834,7 +837,9 @@ containing its inputs.
 Coverage requires `cargo-nextest` 0.9.123 or later. The
 [Nextest 0.9.123 release notes](https://github.com/nextest-rs/nextest/releases/tag/cargo-nextest-0.9.123)
 describe the option that streams Cargo's build records while Nextest collects
-the test binary inventory. The verifier saves both.
+the test binary inventory. The verifier saves the build records and the binary
+and tool identities needed for export. It passes the complete inventory to
+Nextest in memory.
 
 Each measurement allocates a fresh `.agent/tmp/coverage/run-<timestamp>-<suffix>/`
 directory. The verifier prints the exact path and passes it to each coverage
@@ -843,7 +848,9 @@ set is complete.
 
 - `summary.json` gives per-file and total line, function and region counts.
   Its `verification_scope` identifies the test packages, current source scope
-  and the instrumented build's target triple and Cargo target directory.
+  and Cargo target directory. It records an explicit compilation target when
+  one was selected. A new default native build records `null` for that target.
+  A report regenerated from an older scope can omit the target field.
 - `coverage.json` contains scoped LLVM data, including function counts and
   source segments.
 - `gaps.md` lists per-file missing counts, unexecuted function entry locations
@@ -862,10 +869,12 @@ uses its own profile. The final reports combine the exports by source location
 and preserve execution counts and uncovered regions, including portions of
 lines.
 
-The run directory keeps the Nextest binary inventory, Cargo build records,
-profile attribution, per-program raw and merged profiles, LLVM input lists
-and exports, and the combined reports. The verifier sends profile paths to
-LLVM in files so the launch commands remain short for large workspaces.
+The run directory keeps the binary inventory needed for export, Cargo build
+records, profile attribution, per-program raw and merged profiles, LLVM input
+lists and exports, and the combined reports. For new runs, export uses the same
+LLVM executables selected during the test run and checks their contents against
+the saved digests. The verifier sends profile paths to LLVM in files so the
+launch commands remain short for large workspaces.
 It uses the Rust toolchain's `llvm-objdump` to match linked profile names to
 the current raw profiles. The run fails when a profile cannot be assigned
 unambiguously to its emitting object.

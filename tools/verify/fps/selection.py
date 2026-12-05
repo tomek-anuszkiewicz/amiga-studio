@@ -128,6 +128,12 @@ def run(results_dir, suite, selector, platform):
         name = "-".join(part for part in (suite, selector, platform) if part)
         output = (TEMP_ROOT if results_dir is None else Path(results_dir) / "fps") / f"{name}.json"
         publish_report(report, output)
+        if mixed_cases:
+            mixed_load_fps.print_report({case.id: measured_rows[case.id] for case in mixed_cases})
+        for case in cases:
+            if case.suite == FLOPPY_FPS:
+                row = {"workload": case.workload, **measured_rows[case.id]}
+                floppy_fps.print_report({case.id: row}, platform=case.platform if case.platform == "browser" else None)
         print(f"[INFO] FPS report: {output}", flush=True)
         return 0 if passed else 1
     except (OSError, RuntimeError, ValueError) as error:

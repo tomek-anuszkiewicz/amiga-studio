@@ -34,7 +34,7 @@ def write_json(path, document):
 def scope(root, packages, *, workspace=False):
     return {"test_packages": sorted(packages), "full_workspace": workspace,
             "source_files": "current production source in selected ordinary packages",
-            "build_target": str(root / coverage_run.TARGET), "target_triple": "fixture-host"}
+            "build_target": str(root / coverage_run.TARGET), "compilation_target": "fixture-target"}
 
 
 def llvm_document(sources):
@@ -93,7 +93,29 @@ class CoverageReportTests(unittest.TestCase):
             self.assertNotIn("unselected", gaps)
             self.assertNotIn("retired", gaps)
             self.assertIn("Scope: selected packages only.", gaps)
-            self.assertIn("Build target: `fixture-host`", gaps)
+            self.assertIn("Build target: `fixture-target`", gaps)
+
+    def test_saved_legacy_scope_does_not_repeat_an_ambiguous_triple_without_an_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "crates/cpu/src/lib.rs"
+            source.parent.mkdir(parents=True)
+            source.touch()
+            initial = scope(root, ("cpu",))
+            initial.pop("compilation_target")
+            initial["target_triple"] = "fixture-private-host"
+            metadata = root / coverage_run.SCOPE
+            write_json(metadata, initial)
+            write_json(root / coverage_run.RAW_REPORT, llvm_document([source]))
+            with patch.object(coverage_report, "__file__", str(root / "tools/verify/coverage_report.py")), \
+                 patch.object(coverage_report, "workspace_packages", return_value=([], {root / "crates/cpu": "cpu"})), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(coverage_report.main(["--run-dir", str(root), "--saved-scope"]), 0,
+                                 output.getvalue())
+            for name in REPORTS:
+                self.assertNotIn("fixture-private-host", (root / name).read_text(encoding="utf-8"))
+            self.assertIn("unreported in the saved scope", (root / "gaps.md").read_text(encoding="utf-8"))
+            self.assertEqual(json.loads(metadata.read_text(encoding="utf-8")), initial)
 
     def test_missing_export_does_not_consume_earlier_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -198,7 +220,10 @@ class CoverageExportTests(unittest.TestCase):
                                                                   "path": str(self.root / "toolchain/lib")}},
                                               "targets": []}},
         }
-        write_json(self.inputs / coverage_run.SCOPE, scope(self.root, ("cpu",)))
+        legacy = scope(self.root, ("cpu",))
+        legacy.pop("compilation_target")
+        legacy["target_triple"] = "fixture-host"
+        write_json(self.inputs / coverage_run.SCOPE, legacy)
 
     def select_binaries(self, tests, *, auxiliary=(), unselected=()):
         self.inventory["rust-binaries"] = {path.stem: {"binary-path": str(path), "package-id": "project"}
@@ -358,14 +383,26 @@ class CoverageExportTests(unittest.TestCase):
         (self.inputs / "binaries.json").unlink()
         (self.inputs / coverage_run.SCOPE).unlink()
         artifact = {"reason": "compiler-artifact", "fresh": True, "package_id": "project"}
+        build = self.inventory["rust-build-meta"]
+        build["target-platforms"] = [{"triple": "fixture-host"}]
+        build["platforms"]["host"]["platform"]["target-features"] = ["fixture-private-feature"]
         stream = json.dumps(artifact) + "\n" + json.dumps(self.inventory) + "\n"
-        with patch.object(coverage_run.sys, "platform", "linux"), patch.dict(os.environ, {}, clear=True), \
+        tools = self.fixture_llvm_tools(self.root / "toolchain/bin")
+
+        def invoke(command, **_):
+            if command[:3] == ["cargo", "llvm-cov", "show-env"]:
+                return subprocess.CompletedProcess(command, 0, stdout=settings)
+            if command[:3] == ["cargo", "nextest", "list"]:
+                return subprocess.CompletedProcess(command, 0, stdout=stream)
+            self.assertEqual(command[:4], ["cargo", "nextest", "run", "--binaries-metadata"])
+            with open(command[4], "rb") as inventory_stream:
+                self.assertEqual(json.load(inventory_stream), self.inventory)
+            return subprocess.CompletedProcess(command, 42)
+
+        with patch.object(coverage_run, "windows_profile_path", return_value=True), \
+             patch.dict(os.environ, {}, clear=True), \
              patch.object(coverage_run, "workspace_packages", return_value=(self.packages, {})), \
-             patch.object(coverage_run.subprocess, "run", side_effect=[
-                 subprocess.CompletedProcess([], 0, stdout=settings),
-                 subprocess.CompletedProcess([], 0, stdout=stream),
-                 subprocess.CompletedProcess([], 42),
-             ]) as launch:
+             patch.object(coverage_run.subprocess, "run", side_effect=invoke) as launch:
             self.assertEqual(coverage_run.run_tests(self.root, self.inputs, ["-p", "cpu"]), 42)
         show_env, collect, run = launch.call_args_list
         self.assertEqual(show_env.args[0], ["cargo", "llvm-cov", "show-env", "--pwsh"])
@@ -374,10 +411,21 @@ class CoverageExportTests(unittest.TestCase):
                                              "--message-format", "json"])
         self.assertEqual(collect.args[0][-2:], ["-p", "cpu"])
         self.assertIn("--cargo-message-format", collect.args[0])
-        inventory = self.inputs / "binaries.json"
-        self.assertEqual(json.loads(inventory.read_text(encoding="utf-8")), self.inventory)
+        saved = self.inputs / "binaries.json"
+        metadata = self.inputs / coverage_run.SCOPE
+        for path in (saved, metadata):
+            content = path.read_text(encoding="utf-8")
+            for private_value in ("fixture-host", "fixture-private-feature", "toolchain"):
+                self.assertNotIn(private_value, content)
+        retained = json.loads(saved.read_text(encoding="utf-8"))
+        self.assertEqual(retained["rust-binaries"], self.inventory["rust-binaries"])
+        self.assertEqual(retained["rust-build-meta"]["non-test-binaries"], build["non-test-binaries"])
+        self.assertIsNone(json.loads(metadata.read_text(encoding="utf-8"))["compilation_target"])
+        self.assertEqual(set(retained["llvm-tools-sha256"]), {tool for tool in coverage_run.LLVM_TOOLS.values()})
+        with patch.dict(os.environ, tools, clear=True):
+            self.assertEqual(coverage_run.export_tools(self.root, retained), list(tools.values()))
         self.assertEqual(json.loads((self.inputs / "cargo-build.jsonl").read_text(encoding="utf-8")), artifact)
-        self.assertEqual(run.args[0][:5], ["cargo", "nextest", "run", "--binaries-metadata", str(inventory)])
+        self.assertNotEqual(run.args[0][4], str(saved))
         self.assertEqual(run.args[0][-7:], [".config/nextest.toml", "--profile", "default", "--retries", "0",
                                           "--no-tests", "fail"])
         self.assertIn("--no-fail-fast", run.args[0])
@@ -385,6 +433,33 @@ class CoverageExportTests(unittest.TestCase):
         self.assertNotIn(str(self.inputs), collect.kwargs["env"].get("LLVM_PROFILE_FILE", ""))
         self.assertEqual(run.kwargs["env"]["RUSTC_WRAPPER"], setup["RUSTC_WRAPPER"])
         self.assertEqual(run.kwargs["env"]["LLVM_PROFILE_FILE"], str(self.inputs / "%p-%m.profraw"))
+
+    def fixture_llvm_tools(self, directory):
+        directory.mkdir(parents=True)
+        suffix = ".exe" if os.name == "nt" else ""
+        paths = {key: directory / (tool + suffix) for key, tool in coverage_run.LLVM_TOOLS.items()}
+        for tool in paths.values():
+            tool.write_bytes(tool.name.encode("utf-8"))
+        return {key: str(path) for key, path in paths.items()}
+
+    def test_export_rejects_a_toolchain_change_while_retaining_inputs(self):
+        tools = self.fixture_llvm_tools(self.root / "toolchain/bin")
+        fixture_output = str(self.root / "toolchain/lib") + "\n"
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(coverage_run.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0, stdout=fixture_output)) as probe:
+            _, identities = coverage_run.llvm_commands(self.root, os.environ, build=self.inventory["rust-build-meta"])
+            inventory = {"llvm-tools-sha256": identities}
+            self.assertEqual(coverage_run.export_tools(self.root, inventory), list(tools.values()))
+            self.assertEqual(probe.call_args.args[0], ["rustc", "--print", "target-libdir"])
+            Path(tools["LLVM_OBJDUMP"]).write_bytes(b"other LLVM release")
+            with self.assertRaisesRegex(ValueError, "same LLVM tools"):
+                coverage_run.export_tools(self.root, inventory)
+
+    def test_inventory_stream_closes_if_nextest_exits_before_reading(self):
+        with coverage_run.nextest_inventory(self.inputs, self.inventory):
+            pass
+        self.assertEqual(list(self.inputs.iterdir()), [self.inputs / coverage_run.SCOPE])
 
 
 class RetainedCoverageTests(unittest.TestCase):

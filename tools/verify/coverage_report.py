@@ -47,10 +47,12 @@ def uncovered_spans(segments):
 
 def render_gaps(document, root):
     scope = document["verification_scope"]
+    target = scope.get("compilation_target") or (
+        "native (Cargo default)" if "compilation_target" in scope else "unreported in the saved scope")
     lines = ["# Ordinary Rust coverage gaps", "",
              "Test packages: " + ", ".join(scope["test_packages"]), "",
              "Scope: " + ("all ordinary workspace packages" if scope["full_workspace"] else "selected packages only") + ".",
-             f"Build target: `{scope['target_triple']}`. Cargo target directory: `{scope['build_target']}`.",
+             f"Build target: `{target}`. Cargo target directory: `{scope['build_target']}`.",
              "Current build target and instrumented code only; test_runner, doctests and branch coverage are not measured.",
              "Use only with a successful verifier run whose source and index remained unchanged.",
              "Review assertions as well as execution. Missing instrumentation is not proof of coverage.", "",
@@ -124,9 +126,12 @@ def main(argv=None):
             names = set(packages)
         if scope["test_packages"] != sorted(names) or scope["full_workspace"] is not (not packages):
             raise ValueError("Coverage run metadata does not match the requested test packages")
-        if not Path(scope["build_target"]).is_absolute() or not all(
-                isinstance(scope[key], str) and scope[key].strip() for key in ("target_triple", "source_files")):
-            raise ValueError("Coverage run metadata must identify the target triple, Cargo target directory and source scope")
+        target = scope["compilation_target"] if "compilation_target" in scope else scope["target_triple"]
+        if not Path(scope["build_target"]).is_absolute() or not (
+                isinstance(scope["source_files"], str) and scope["source_files"].strip()):
+            raise ValueError("Coverage run metadata must identify the Cargo target directory and source scope")
+        if not (("compilation_target" in scope and target is None) or isinstance(target, str) and target.strip()):
+            raise ValueError("Coverage run metadata must identify the compilation target or use the native default")
         removed = scope_report(document, [path for path, name in roots.items() if name in names])
         data = document["data"]
         metrics = []
@@ -139,6 +144,8 @@ def main(argv=None):
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         print(f"[ERROR] Ordinary crate coverage report unavailable: {error}")
         return 1
+    # Older scopes used one field for both explicit targets and private host triples.
+    scope.pop("target_triple", None)
     document["verification_scope"] = scope
     try:
         gap_text = render_gaps(document, root)

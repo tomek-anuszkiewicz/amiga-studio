@@ -6,10 +6,13 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-05
+updated: 2026-12-06
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
+  - "tests/fps/runners/gui"
+  - "tests/fps/floppy_fps/window.rs"
+  - "tests/fps/mixed_load_fps/window.rs"
 ---
 # Amiga 500 GUI
 

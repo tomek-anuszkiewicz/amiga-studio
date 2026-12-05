@@ -254,7 +254,8 @@ fn reads_integration_and_companion_values() {{
             self.assertEqual(scope["test_packages"], ["observed", "unchanged"])
             self.assertTrue(scope["full_workspace"])
             self.assertEqual(Path(scope["build_target"]), self.root / coverage_run.TARGET)
-            self.assertTrue(scope["target_triple"])
+            self.assertIsNone(scope["compilation_target"])
+            self.assertNotIn("target_triple", scope)
         self.assertTrue(retired_binary.is_file())
         self.assertEqual({path.relative_to(retired): path.read_bytes() for path in retired.rglob("*.profraw")},
                          retired_profiles)

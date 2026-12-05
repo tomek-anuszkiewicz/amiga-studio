@@ -1,7 +1,11 @@
 """Run instrumented Nextest binaries and export their LLVM coverage."""
 
 import argparse
+from contextlib import contextmanager
+import hashlib
 import json
+import multiprocessing
+from multiprocessing.connection import Listener
 import os
 from pathlib import Path
 import re
@@ -10,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from uuid import uuid4
 
 from case_report import CONTEXT
 from coverage_attribution import attribute_profiles, quote_response_path
@@ -25,6 +30,7 @@ NEXTEST_CONFIG = ["--config-file", ".config/nextest.toml"]
 NEXTEST_RUN = [*NEXTEST_CONFIG, "--profile", "default", "--retries", "0", "--no-tests", "fail"]
 ENV_ASSIGNMENT = re.compile(r'\$env:([A-Za-z_][A-Za-z_0-9]*)="((?:`u\{[0-9a-f]+\})*)"')
 SHARED_LIBRARY_SUFFIXES = {".dll", ".so", ".dylib"}
+LLVM_TOOLS = {"LLVM_PROFDATA": "llvm-profdata", "LLVM_COV": "llvm-cov", "LLVM_OBJDUMP": "llvm-objdump"}
 
 
 def coverage_environment(root):
@@ -78,14 +84,65 @@ def collect_inventory(root, inputs, selection, environment):
     result.check_returncode()
     if inventory is None:
         raise ValueError("Nextest did not return a binary inventory")
-    write_input(inputs / "binaries.json", json.dumps(inventory) + "\n")
     return inventory
 
 
-def target_triple(build):
-    platforms = build["platforms"]
-    platform = platforms["targets"][0] if platforms["targets"] else platforms["host"]
-    return platform["platform"]["triple"]
+def publish_inventory(endpoint, inventory, ready):
+    with ready:
+        if os.name == "nt":
+            with Listener(endpoint, family="AF_PIPE") as listener:
+                ready.send(None)
+                with listener.accept() as connection:
+                    connection.send_bytes(inventory)
+        else:
+            os.mkfifo(endpoint, 0o600)
+            ready.send(None)
+            with open(endpoint, "wb") as pipe:
+                pipe.write(inventory)
+
+
+@contextmanager
+def nextest_inventory(inputs, inventory):
+    # Nextest reads a path, including runtime platform and library search data.
+    # Serve that exact inventory once without writing it to a regular file.
+    process_context = multiprocessing.get_context("spawn")
+    with tempfile.TemporaryDirectory(prefix="nextest-", dir=inputs) as directory:
+        endpoint = rf"\\.\pipe\amiga-coverage-{uuid4().hex}" if os.name == "nt" else str(Path(directory) / "binaries")
+        reader, writer = process_context.Pipe(duplex=False)
+        with reader, writer:
+            process = process_context.Process(target=publish_inventory,
+                                              args=(endpoint, json.dumps(inventory).encode("utf-8"), writer))
+            process.start()
+            writer.close()
+            try:
+                try:
+                    reader.recv()
+                except EOFError as error:
+                    raise ValueError("Could not open the Nextest inventory stream") from error
+                yield endpoint
+            finally:
+                # Nextest can fail or be interrupted before it opens the stream.
+                if process.is_alive():
+                    process.terminate()
+                process.join()
+                process.close()
+
+
+def compilation_target(build):
+    targets = build["platforms"]["targets"]
+    return targets[0]["platform"]["triple"] if targets else None
+
+
+def saved_inventory(inventory, target, tool_digests):
+    build = inventory["rust-build-meta"]
+    return {
+        "rust-build-meta": {key: build[key] for key in ("target-directory", "build-directory", "non-test-binaries")
+                            if key in build},
+        "rust-binaries": {name: {"binary-path": binary["binary-path"], "package-id": binary["package-id"]}
+                          for name, binary in inventory["rust-binaries"].items()},
+        "compilation-target": target,
+        "llvm-tools-sha256": tool_digests,
+    }
 
 
 def build_target(build, target):
@@ -155,16 +212,24 @@ def run_tests(root, inputs, selection):
     inventory = collect_inventory(root, inputs, selection, environment)
     build = inventory["rust-build-meta"]
     target = build_target(build, (root / TARGET).resolve())
+    explicit_target = compilation_target(build)
+    try:
+        _, tool_digests = llvm_commands(root, environment, build=build)
+    except ValueError:
+        # Test execution remains independent of the LLVM export tools.
+        tool_digests = None
     scope = {"test_packages": names, "full_workspace": full_workspace,
-             "build_target": str(target), "target_triple": target_triple(build),
+             "build_target": str(target), "compilation_target": explicit_target,
              "source_files": "current production source in selected ordinary packages"}
+    retained = saved_inventory(inventory, explicit_target, tool_digests)
+    write_input(inputs / "binaries.json", json.dumps(retained) + "\n")
     write_input(inputs / SCOPE, json.dumps(scope, indent=2) + "\n")
 
-    command = ["cargo", "nextest", "run", "--binaries-metadata", str(inputs / "binaries.json"),
-               "--no-fail-fast", *NEXTEST_RUN]
-    if environment.get(CONTEXT["parent_invocation_id"]):
-        command = [sys.executable, str(Path(__file__).with_name("run_rust_tests.py")), "--", *command]
-    return run_nextest(command, root, inputs, environment)
+    with nextest_inventory(inputs, inventory) as endpoint:
+        command = ["cargo", "nextest", "run", "--binaries-metadata", endpoint, "--no-fail-fast", *NEXTEST_RUN]
+        if environment.get(CONTEXT["parent_invocation_id"]):
+            command = [sys.executable, str(Path(__file__).with_name("run_rust_tests.py")), "--", *command]
+        return run_nextest(command, root, inputs, environment)
 
 
 def coverage_objects(inventory, target, workspace_ids, selected_ids):
@@ -205,9 +270,59 @@ def llvm_tool(build, tool):
     libdir = build["platforms"]["host"]["libdir"]
     if libdir["status"] != "available":
         raise ValueError("Nextest inventory is missing the Rust host toolchain library directory")
-    bin_dir = Path(libdir["path"]).parent / "bin"
+    return llvm_tool_path(libdir["path"], tool)
+
+
+def llvm_tool_path(libdir, tool):
+    bin_dir = Path(libdir).parent / "bin"
     suffix = ".exe" if sys.platform == "win32" else ""
     return str(bin_dir / (tool + suffix))
+
+
+def current_rust_libdir(root, environment):
+    try:
+        command = [environment.get("RUSTC", "rustc"), "--print", "target-libdir"]
+        result = subprocess.run(command, cwd=root, env=environment, capture_output=True, encoding="utf-8")
+        path = result.stdout.strip()
+        if not result.returncode and Path(path).is_absolute():
+            return path
+    except (OSError, UnicodeError) as error:
+        raise ValueError("Could not locate the Rust library directory for coverage export") from error
+    raise ValueError("Could not locate the Rust library directory for coverage export")
+
+
+def llvm_commands(root, environment, *, build=None):
+    libdir = (current_rust_libdir(root, environment)
+              if build is None and any(not environment.get(key) for key in LLVM_TOOLS) else None)
+    commands, digests = [], {}
+    for key, tool in LLVM_TOOLS.items():
+        command = environment.get(key)
+        if not command:
+            command = llvm_tool_path(libdir, tool) if libdir else llvm_tool(build, tool)
+        path = root / command if os.path.dirname(command) else shutil.which(command, path=environment.get("PATH"))
+        if path is None:
+            raise ValueError(f"Could not locate {tool} for coverage export")
+        try:
+            with Path(path).open("rb") as executable:
+                digests[tool] = hashlib.file_digest(executable, "sha256").hexdigest()
+        except OSError as error:
+            raise ValueError(f"Could not read the selected {tool} executable for coverage export") from error
+        commands.append(str(path))
+    return commands, digests
+
+
+def export_tools(root, inventory):
+    if "llvm-tools-sha256" not in inventory:
+        build = inventory["rust-build-meta"]
+        profdata, cov = llvm_tools(build)
+        return profdata, cov, os.environ.get("LLVM_OBJDUMP") or llvm_tool(build, "llvm-objdump")
+    expected = inventory["llvm-tools-sha256"]
+    if expected is None:
+        raise ValueError("The coverage run could not identify its LLVM export tools")
+    commands, actual = llvm_commands(root, os.environ)
+    if expected != actual:
+        raise ValueError("Coverage export requires the same LLVM tools selected for the saved test run")
+    return commands
 
 
 def run_llvm(command, root, diagnostics, *, stdout=None):
@@ -273,7 +388,12 @@ def export(root, inputs):
     scope = json.loads((inputs / SCOPE).read_text(encoding="utf-8"))
     target = (root / TARGET).resolve()
     build = inventory["rust-build-meta"]
-    if Path(scope["build_target"]) != target or scope["target_triple"] != target_triple(build):
+    if "compilation-target" in inventory:
+        target_matches = scope["compilation_target"] == inventory["compilation-target"]
+    else:
+        legacy_target = compilation_target(build) or build["platforms"]["host"]["platform"]["triple"]
+        target_matches = scope["target_triple"] == legacy_target
+    if Path(scope["build_target"]) != target or not target_matches:
         raise ValueError("Coverage scope and Nextest inventory describe different build targets")
     packages, _ = workspace_packages(root)
     workspace_ids = {package["id"] for package in packages}
@@ -284,13 +404,12 @@ def export(root, inputs):
         raise ValueError("Coverage scope contains incorrect package names")
     selected_ids = {package["id"] for package in packages if package["name"] in names}
     objects = coverage_objects(inventory, target, workspace_ids, selected_ids)
-    profdata, cov = llvm_tools(build)
+    profdata, cov, objdump = export_tools(root, inventory)
     raw_profiles = sorted({path.resolve() for path in inputs.glob("*.profraw")})
     if not raw_profiles:
         raise ValueError("The current Nextest invocation produced no raw coverage profiles")
     if any(not path.is_file() or path.parent != inputs for path in raw_profiles):
         raise ValueError("The current Nextest invocation has a missing raw profile or one outside its run directory")
-    objdump = os.environ.get("LLVM_OBJDUMP") or llvm_tool(build, "llvm-objdump")
     groups = attribute_profiles(objdump, root, inputs, objects, raw_profiles, run_llvm=run_llvm)
     export_dir = inputs / "exports"
     export_dir.mkdir()

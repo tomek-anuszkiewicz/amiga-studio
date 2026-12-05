@@ -88,13 +88,24 @@ private page routes. Both use the normal Manual setup and Faster controls.
 The displayed game image continues to update at the normal presentation rate.
 
 The command reports the sample counts, elapsed times and rates, the median
-FPS, reference FPS, signed percentage change and verdict. It saves schema-2
-reports under `.agent/tmp/mixed-load-fps/` by default or under
-`DIR/mixed-load-fps/` with `--results-dir DIR`. The report is `result.json`
-for all four cases, `engine.json` for the engine pair and `game.json` for the
-Game pair. With `--results-dir DIR` the verifier also writes command logs in
-`DIR/verify/`. Game reports record the field counts at warmup start and both
-timing boundaries. The command reads the
+FPS, reference FPS, signed percentage change and verdict.
+
+- If you omit `--platform` from a suite command, the verifier saves a schema-2
+  report under `.agent/tmp/mixed-load-fps/` or under `DIR/mixed-load-fps/` with
+  `--results-dir DIR`. The report is `result.json` for all four cases,
+  `engine.json` for the engine pair and `game.json` for the Game pair.
+- Selecting a case ID, or adding `--platform` to a suite command, saves a
+  schema-1 report under `.agent/tmp/fps/` or under `DIR/fps/` with
+  `--results-dir DIR`. For example, `mixed_load_fps all --platform all`
+  writes `mixed_load_fps-both.json`, and `MX-FPS-03 engine` writes
+  `mixed_load_fps-MX-FPS-03-both.json`. The report stores each result under
+  its case ID and platform. A group or individual case adds its selector to
+  the filename. Selecting `--platform native` or `--platform browser` uses
+  that platform in place of `both`.
+
+With `--results-dir DIR` the verifier also writes command logs in
+`DIR/verify/`. Game reports record the field counts at warmup start and
+both timing boundaries. The command reads the
 [approved reference](../../../benchmarks/mixed_load_fps_reference.json)
 and succeeds when every selected case passes. If a reference is missing or
 the recorded settings differ, the report retains the measured FPS and marks

@@ -160,3 +160,36 @@ class FpsSelectionTests(unittest.TestCase):
                                                "fps": rates[case]})
                 self.assertTrue(all(call.kwargs["artifacts"] is mixed_measure.call_args.args[-1]
                                     for call in floppy_measure.call_args_list))
+
+    def test_cross_platform_floppy_summary_follows_catalogue_order_after_measurement(self):
+        source = {"revision": "fixture"}
+        console = StringIO()
+        with (tempfile.TemporaryDirectory() as temporary, redirect_stdout(console),
+              patch.object(execution, "source_identity", return_value=source),
+              patch.object(floppy_fps, "source_identity", return_value=source),
+              patch.object(floppy_fps, "reference_data", return_value={}),
+              patch.object(floppy_fps, "build_settings", return_value={}),
+              patch.object(floppy_fps, "wasm_build_settings", return_value={}),
+              patch.object(floppy_fps, "optional_path", return_value=None),
+              patch.object(floppy_fps, "read_kickstart", return_value=b"rom"),
+              patch.object(floppy_fps, "build_game", return_value=Path("fixture")),
+              patch.object(floppy_fps, "measure"), patch.object(floppy_fps, "measure_browser"),
+              patch.object(floppy_fps, "compare", side_effect=lambda row, _: row.update(verdict="passed"))):
+            root = Path(temporary)
+            with patch.object(execution, "TEMP_ROOT", root / "temporary"):
+                self.assertEqual(
+                    verify_main(private_command("floppy_fps", "game", "--platform", "all", results=root)), 0,
+                )
+        lines = console.getvalue().splitlines()
+        self.assertEqual(
+            [line.split()[2] for line in lines if line.startswith("[INFO] Measuring FL-FPS-")],
+            ["FL-FPS-02", "FL-FPS-06", "FL-FPS-04", "FL-FPS-08"],
+        )
+        self.assertEqual(
+            [line.split()[1] for line in lines if line.startswith("[INFO] FL-FPS-")],
+            ["FL-FPS-02", "FL-FPS-04", "FL-FPS-06", "FL-FPS-08"],
+        )
+        self.assertLess(
+            max(index for index, line in enumerate(lines) if line.startswith("[INFO] Measuring FL-FPS-")),
+            min(index for index, line in enumerate(lines) if line.startswith("[INFO] FL-FPS-")),
+        )

@@ -463,12 +463,12 @@ def component_benchmark_commands(args, results_dir):
         return component_performance_group(results_dir)[1]
     if args[:1] == ["check"]:
         if len(args) < 3 or args[1] != "reference" or not args[2].strip():
-            raise ValueError("Use runner bench components check [reference FILE [case ID ...]]")
+            raise ValueError("Use runner bench components check [reference FILE [case ID]...]")
         reference = args[2]
         selectors = args[3:]
         if selectors:
             if len(selectors) % 2 or any(key != "case" for key in selectors[::2]):
-                raise ValueError("Component performance checks use case ID selectors")
+                raise ValueError("Use one case ID pair per selected component performance case")
             case_ids = selectors[1::2]
         else:
             case_ids = list(document_cases(read_json(REPO_ROOT / reference), "reference"))

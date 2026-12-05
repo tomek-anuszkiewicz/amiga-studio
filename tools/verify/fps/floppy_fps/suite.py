@@ -329,13 +329,13 @@ def measure_cases(selected, directory, source, *, platform="native", artifacts=N
             row.update(verdict="failed", reason="The source checkout changed during the measurements.")
     path_pattern = private_path_pattern(Settings(original_rom, executable, None), directory)
     redact_diagnostics(cases, path_pattern)
-    print_report(cases, platform=platform if in_browser else None)
     return cases
 
 
 def run_measurement(directory, output, scope):
     source = source_identity()
     cases = measure_cases(SCOPES[scope], directory / "temporary", source)
+    print_report(cases)
     passed = all(row["verdict"] == "passed" for row in cases.values())
     result = {"schema": SCHEMA, "scope": scope, "source": source, "cases": cases, "passed": passed}
     publish_report(result, output)

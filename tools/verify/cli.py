@@ -40,7 +40,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
      ├─ bench [case ID|cases FILE|mnemonic NAME|opcode XXXX] [duration-ms N] [series N]
      ├─ bench components [all|component NAME|case ID] [duration-ms N] [series N]
      ├─ bench components inventory
-     ├─ bench components check [reference FILE [case ID ...]]
+     ├─ bench components check [reference FILE [case ID]...]
      ├─ bench components compare reference FILE attempts FILE [report FILE]
      ├─ bench fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
      ├─ rust -- cargo OPTIONS
