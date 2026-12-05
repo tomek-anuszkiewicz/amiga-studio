@@ -105,8 +105,8 @@ impl Case {
     pub fn fixture_id(self) -> &'static str {
         match self {
             Self::Constant => "blitter-held-a-8x128-v1",
-            Self::Xor => "blitter-xor-8x128-v1",
-            Self::MaskedCopy => "blitter-masked-copy-8x128-v1",
+            Self::Xor => "blitter-xor-8x128-v2",
+            Self::MaskedCopy => "blitter-masked-copy-8x128-v2",
             Self::InclusiveFill => "blitter-edge-fill-8x128-inclusive-v1",
             Self::ExclusiveFill => "blitter-edge-fill-8x128-exclusive-v1",
             Self::XorFill => "blitter-xor-fill-8x128-v1",
@@ -128,7 +128,12 @@ impl Case {
     fn descends(self) -> bool {
         matches!(
             self,
-            Self::InclusiveFill | Self::ExclusiveFill | Self::XorFill | Self::MaskedFill
+            Self::Xor
+                | Self::MaskedCopy
+                | Self::InclusiveFill
+                | Self::ExclusiveFill
+                | Self::XorFill
+                | Self::MaskedFill
         )
     }
 
@@ -375,11 +380,12 @@ fn block_fixture(case: Case, initial_ram: &mut TestChipRam) -> (Blitter, Vec<u8>
         Case::InclusiveFill | Case::ExclusiveFill => 0x09f0,
         _ => 0x01f0,
     };
-    blitter.bltcon1 = match case {
-        Case::InclusiveFill | Case::XorFill | Case::MaskedFill => 0x000a,
-        Case::ExclusiveFill => 0x0012,
+    let fill = match case {
+        Case::InclusiveFill | Case::XorFill | Case::MaskedFill => 0x0008,
+        Case::ExclusiveFill => 0x0010,
         _ => 0,
     };
+    blitter.bltcon1 = fill | (u16::from(descends) << 1);
     blitter.bltafwm = 0xffff;
     blitter.bltalwm = 0xffff;
     blitter.bltapt = address(SOURCE, 0, descends);
@@ -523,6 +529,22 @@ impl Fixture {
             return Err("Blitter completion did not follow the final destination write".into());
         }
         Ok(work)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)] // Cargo sets cfg(test) for the standalone benchmark too.
+    pub(super) fn replay_transfer_addresses(&self) -> Vec<u32> {
+        let mut trial = self.with_observer(Trace::default());
+        trial.run(self.case.expected_work());
+        trial
+            .memory
+            .observer
+            .transfers
+            .into_iter()
+            .map(|transfer| match transfer {
+                Transfer::Read(address, _) | Transfer::Write(address, _) => address,
+            })
+            .collect()
     }
 
     fn expected_transfers(&self) -> Vec<Transfer> {

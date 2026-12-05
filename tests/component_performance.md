@@ -55,8 +55,8 @@ check the read and write slots against the [expected line coordinates](../crates
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
 | `BLT-01` | Write a held constant into a destination rectangle. | All 1,024 destination words become the constant, with zero source reads. | Destination word |
-| `BLT-02` | Combine source words A and C with XOR in an ascending block. | The destination equals the XOR of the two inputs, with two reads and one write per word. | Destination word |
-| `BLT-03` | Select between source words B and C using A as a bit mask in an ascending block. | Each destination bit comes from the selected input, with three reads and one write per word. | Destination word |
+| `BLT-02` | Combine source words A and C with XOR in a descending block. | The destination equals the XOR of the two inputs, with two reads and one write per word. | Destination word |
+| `BLT-03` | Select between source words B and C using A as a bit mask in a descending block. | Each destination bit comes from the selected input, with three reads and one write per word. | Destination word |
 | `BLT-04-inclusive` | Fill descending rows from one source, retaining boundary bits where the fill includes them. | The filled pattern spans word boundaries and carry resets at each row. The fixture's first edge word `0x2418` yields `0x3c18`. | Destination word |
 | `BLT-04-exclusive` | Fill the same descending rows in exclusive mode. | The exclusive pattern spans word boundaries and carry resets at each row. The first edge word `0x2418` yields `0x1c08`. | Destination word |
 | `BLT-05` | XOR two sources, then apply inclusive fill to the resulting edges in a descending block. | Known filled spans across words and rows, with two reads and one write per destination word. | Destination word |
@@ -65,8 +65,9 @@ check the read and write slots against the [expected line coordinates](../crates
 | `BLT-07-up-left` | Draw a 449-pixel line with upward major steps and leftward minor steps. | The expected pixels change, neighboring bits are preserved and each pixel uses one read and one write. | Line pixel |
 | `COP-01` | Fetch and execute a list of 512 Copper MOVEs with grants supplied. | Two word fetches per MOVE, the final list pointer and the ordered register and value pairs. | MOVE |
 
-The XOR and masked-copy pairs change traversal direction as well as enabling
-fill. Comparing their times measures both changes together.
+`BLT-02` and `BLT-05` use the same descending transfer addresses, as do
+`BLT-03` and `BLT-06`. The inclusive fill cases use source words that produce
+known fill boundaries.
 
 ## Copper, Agnus and DMA
 

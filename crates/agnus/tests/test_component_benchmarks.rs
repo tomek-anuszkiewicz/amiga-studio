@@ -48,6 +48,35 @@ fn combined_edges_fill_the_expected_spans_without_extra_transfers() {
 }
 
 #[test]
+fn plain_and_filled_pairs_follow_the_same_descending_transfer_addresses() {
+    for (plain, filled) in [
+        (Case::Xor, Case::XorFill),
+        (Case::MaskedCopy, Case::MaskedFill),
+    ] {
+        let plain_addresses = Fixture::new(plain).replay_transfer_addresses();
+        let filled_addresses = Fixture::new(filled).replay_transfer_addresses();
+        assert_eq!(
+            plain_addresses.first(),
+            Some(&0x09fe),
+            "first A read for {}",
+            plain.id()
+        );
+        assert_eq!(
+            plain_addresses.last(),
+            Some(&0x1000),
+            "last D write for {}",
+            plain.id()
+        );
+        assert!(
+            plain_addresses == filled_addresses,
+            "{} and {} used different transfer addresses",
+            plain.id(),
+            filled.id()
+        );
+    }
+}
+
+#[test]
 fn sloping_lines_cross_word_and_row_boundaries_with_one_read_and_write_per_pixel() {
     check_case(Case::LineDownRight, 449, 1797, 449, 449, 0);
     check_case(Case::LineUpLeft, 449, 1797, 449, 449, 0);
@@ -102,11 +131,11 @@ fn separately_measured_variants_have_stable_identities_and_units() {
                 "blitter-held-a-8x128-v1",
                 "destination_word"
             ),
-            ("BLT-02", "xor", "blitter-xor-8x128-v1", "destination_word"),
+            ("BLT-02", "xor", "blitter-xor-8x128-v2", "destination_word"),
             (
                 "BLT-03",
                 "masked-copy",
-                "blitter-masked-copy-8x128-v1",
+                "blitter-masked-copy-8x128-v2",
                 "destination_word"
             ),
             (
