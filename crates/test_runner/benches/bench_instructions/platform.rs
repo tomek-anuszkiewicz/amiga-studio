@@ -214,8 +214,6 @@ pub mod windows {
 
     pub struct AffinityGuard {
         previous: usize,
-        pub core: usize,
-        pub priority_class: u32,
     }
 
     impl AffinityGuard {
@@ -225,26 +223,20 @@ pub mod windows {
                 .ok_or("core exceeds affinity mask")?;
             let priority_class = unsafe { GetPriorityClass(GetCurrentProcess()) };
             if priority_class != 0x20 {
-                return Err(format!(
-                    "expected normal process priority, found {priority_class:#X}"
-                ));
+                return Err("expected normal process priority".to_owned());
             }
             let previous = unsafe { SetThreadAffinityMask(GetCurrentThread(), mask) };
             if previous == 0 {
-                return Err(format!("failed to pin logical CPU {core}"));
+                return Err("failed to pin the performance core".to_owned());
             }
             let confirmed_previous = unsafe { SetThreadAffinityMask(GetCurrentThread(), mask) };
             if confirmed_previous != mask {
                 unsafe {
                     SetThreadAffinityMask(GetCurrentThread(), previous);
                 }
-                return Err(format!("logical CPU {core} affinity was not confirmed"));
+                return Err("performance core affinity was not confirmed".to_owned());
             }
-            Ok(Self {
-                previous,
-                core,
-                priority_class,
-            })
+            Ok(Self { previous })
         }
     }
 

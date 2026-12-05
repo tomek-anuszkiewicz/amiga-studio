@@ -12,7 +12,7 @@ import sys
 import tempfile
 from textwrap import dedent
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cpu_performance_tests as bench
@@ -22,6 +22,40 @@ from test_case_report import TASK_CONTEXT, init_repository
 
 
 class CatalogTests(unittest.TestCase):
+    def test_pinned_load_uses_only_the_selected_core_without_recording_its_identity(self):
+        selected = 7
+
+        def sample(_, _stop, _active, _series, samples):
+            samples.extend({"series": 1, "core": core, "busy_seconds": 0.8 if core == selected else 0.1,
+                            "elapsed_seconds": 1.0, "child_busy_seconds": 0.5, "core_count": 8}
+                           for core in range(8))
+
+        scenarios = (("win32", f"AFFINITY_CORE {selected}\n", 30.0, 1, True),
+                     ("win32", "", None, 0, True),
+                     ("win32", "AFFINITY_CORE invalid\n", None, 0, True),
+                     ("win32", f"AFFINITY_CORE {selected}\nAFFINITY_CORE {selected}\n", None, 0, True),
+                     ("linux", "", 12.5, 8, False))
+        for platform, marker, expected, intervals, disturbed in scenarios:
+            with self.subTest(platform=platform, marker=marker), tempfile.TemporaryDirectory() as temporary:
+                attempt = Path(temporary) / "attempts" / "case" / "1"
+                child = MagicMock()
+                child.__enter__.return_value = child
+                child.returncode = 0
+                child.stdout = io.StringIO(marker + "SERIES_BEGIN\nSERIES_END\nSynthetic result\n")
+                child.stderr = io.StringIO()
+                with patch.object(bench.subprocess, "Popen", return_value=child) as launch, \
+                     patch.object(bench.sys, "platform", platform), patch.object(bench, "cpu_load", sample):
+                    record = bench.attempt("fixture", "case", 50, 1, attempt)
+                self.assertEqual(launch.call_args.kwargs["env"]["AMIGA_BENCH_LOAD_MONITOR"], "1")
+                self.assertEqual(record["disturbed"], disturbed)
+                [load] = record["load_samples"]
+                self.assertEqual(set(load), {"series", "intervals", "external_busy_percent"})
+                self.assertEqual(load["intervals"], intervals)
+                self.assertAlmostEqual(load["external_busy_percent"], expected)
+                self.assertAlmostEqual(record["external_busy_percent"], expected)
+                self.assertNotIn("observed_core", record)
+                self.assertEqual((attempt / "execution.txt").read_text(encoding="utf-8"), "Synthetic result\n")
+
     def test_post_series_monitor_exit_does_not_mark_load_disturbed(self):
         samples = [{"series": index, "external_busy_percent": 4.0} for index in (1, 2, 3)]
         samples.append({"error": "process no longer exists"})
@@ -97,6 +131,7 @@ class CatalogTests(unittest.TestCase):
                 program = root / "measure.py"
                 program.write_text(dedent(f"""
                     import json
+                    import os
                     from pathlib import Path
                     import sys
                     import time
@@ -110,6 +145,8 @@ class CatalogTests(unittest.TestCase):
                     if code:
                         print("native measurement failure", file=sys.stderr)
                     else:
+                        assert os.environ["AMIGA_BENCH_LOAD_MONITOR"] == "1"
+                        print("AFFINITY_CORE 7", flush=True)
                         for _ in range(2):
                             print("SERIES_BEGIN", flush=True)
                             time.sleep(0.015)
@@ -144,6 +181,7 @@ class CatalogTests(unittest.TestCase):
                 original, = (root / "native").glob("*/manifest.json")
                 manifest = json.loads(original.read_text(encoding="utf-8"))
                 measured = manifest["cases"][case_id]["attempts"]
+                self.assertNotIn("observed_core", original.read_text(encoding="utf-8"))
                 launches = [json.loads(line) for line in ledger.read_text().splitlines()]
                 self.assertEqual(len(launches), len(codes))
                 self.assertEqual(manifest["status"], "complete")
@@ -170,6 +208,7 @@ class CatalogTests(unittest.TestCase):
                     self.assertEqual(row["seconds"], attempt["outer_seconds"])
                     self.assertGreaterEqual(row["seconds"], body_seconds)
                     output = (archive / row["artifact"]).read_text(encoding="utf-8")
+                    self.assertNotIn("AFFINITY_CORE", output)
                     if row["exit_code"]:
                         self.assertIn("native measurement failure", row["detail"])
                         self.assertEqual(output.strip(), "native measurement failure")
@@ -207,7 +246,7 @@ class CatalogTests(unittest.TestCase):
             host = {"os": "Windows", "architecture": "AMD64", "processor": "host"}
             settings = {"duration_ms": 400, "series": 3}
 
-            def save_run(name, image_hash, time_ns):
+            def save_run(name, image_hash, time_ns, *, omitted_fields=()):
                 directory = root / name
                 report_path = directory / "attempts/case/1/report.json"
                 report_path.parent.mkdir(parents=True)
@@ -220,6 +259,8 @@ class CatalogTests(unittest.TestCase):
                                        "median_ns_per_target": time_ns + 5,
                                        "target_instructions_per_run": 100000,
                                        "clocks_per_run": 800000, "range_pct": 1.0, "samples": []}]}
+                for field in omitted_fields:
+                    del report[field]
                 bench.write_json(report_path, report)
                 retry_path = directory / "attempts/case/2/report.json"
                 retry_path.parent.mkdir(parents=True)
@@ -239,6 +280,7 @@ class CatalogTests(unittest.TestCase):
                 return directory
 
             initial = save_run("001", "same", 10.0)
+            save_run("001-redacted", "same", 9.0, omitted_fields=("host_arch",))
             save_run("002", "changed", 20.0)
             current = save_run("003", "same", 11.0)
             filtered = save_run("004", "same", 12.0)
@@ -299,7 +341,9 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue((current / "cross_case_anomalies.json").is_file())
             self.assertTrue((current / "a7_comparison.json").is_file())
 
-            redacted = save_run("006", "same", 11.0)
+            host_fields = ("host_os", "host_arch", "affinity_core", "priority_class")
+            redacted_report = save_run("006", "same", 11.0, omitted_fields=host_fields)
+            redacted = save_run("007", "same", 11.0, omitted_fields=host_fields)
             manifest_path = redacted / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest.pop("host")
@@ -308,11 +352,13 @@ class CatalogTests(unittest.TestCase):
                  patch.object(bench, "BASELINE", baseline_path), \
                  patch.object(bench, "CURRENT", current_path), \
                  patch.object(bench, "catalog", return_value={case_id: {}}):
+                bench.analyze(redacted_report)
                 bench.analyze(redacted)
-            for name in ("comparison.json", "baseline_comparison.json"):
-                report = json.loads((redacted / name).read_text(encoding="utf-8"))
-                self.assertEqual(report["cases"][0]["status"], "host equivalence unavailable")
-                self.assertNotIn("change_percent", report["cases"][0])
+            for directory in (redacted_report, redacted):
+                for name in ("comparison.json", "baseline_comparison.json"):
+                    report = json.loads((directory / name).read_text(encoding="utf-8"))
+                    self.assertEqual(report["cases"][0]["status"], "host equivalence unavailable")
+                    self.assertNotIn("change_percent", report["cases"][0])
             published = anomalies.load_snapshot(current_path)
             self.assertNotIn("host", published)
             self.assertEqual(published["manifest_sha256"], hashlib.sha256(manifest_path.read_bytes()).hexdigest())

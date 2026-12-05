@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -123,6 +124,55 @@ class EnvironmentInventoryTests(unittest.TestCase):
 
 
 class EnvironmentProbeTests(unittest.TestCase):
+    def test_rust_capture_and_legacy_comparison_omit_the_host_target(self):
+        rustc = ("rustc", "-Vv")
+        rustup = ("rustup", "show", "active-toolchain")
+        targets = ("rustup", "target", "list", "--installed")
+        release = "rustc 1.90.0 (abcdef123 2025-01-02)"
+        host_target = "fictional-unknown-fixture"
+        other_host = "alternate-unknown-fixture"
+        explicit_target = "wasm32-unknown-unknown"
+
+        def replies(host, toolchain):
+            return {
+                rustc: f"{release}\nhost: {host}\nrelease: 1.90.0\nLLVM version: 20.1.0",
+                rustup: f"{toolchain}-{host} (default)",
+                targets: f"{host}\n{explicit_target}",
+            }
+
+        def probe(command, _cwd):
+            return subprocess.CompletedProcess(command, 0, stdout=raw[command].encode())
+
+        raw = replies(host_target, "nightly-2025-01-02")
+        args = Namespace(governing_commit="HEAD", docker_image=[], node_project=[], shell="PowerShell",
+                         session_log=None, turn_id=None)
+        with (tempfile.TemporaryDirectory() as temporary,
+              patch.object(environment, "ROOT", Path(temporary)),
+              patch.object(environment, "COMMANDS", tuple(raw)),
+              patch.object(environment, "git_bytes", return_value=b"a" * 40),
+              patch.object(environment.shutil, "which", side_effect=lambda name: name),
+              patch.object(environment, "digest", return_value="fixture"),
+              patch.object(environment, "run", side_effect=probe),
+              patch.object(environment, "distributions", return_value=[])):
+            fresh = environment.capture(args)
+        safe = {
+            rustc: f"{release}\nrelease: 1.90.0\nLLVM version: 20.1.0",
+            rustup: "nightly-2025-01-02",
+            targets: explicit_target,
+        }
+        self.assertEqual({tuple(record["command"]): record["result"] for record in fresh["probes"]}, safe)
+
+        legacy = dict(fresh, probes=[
+            dict(record, result=replies(other_host, "stable")[tuple(record["command"])])
+            for record in fresh["probes"]
+        ])
+        self.assertEqual(environment.compare(legacy, fresh)["changed"], [
+            {"item": "probes/rustup show active-toolchain", "saved": "stable", "fresh": "nightly-2025-01-02"},
+        ])
+        self.assertEqual(environment.compare(fresh, legacy)["changed"], [
+            {"item": "probes/rustup show active-toolchain", "saved": "nightly-2025-01-02", "fresh": "stable"},
+        ])
+        self.assertIn(other_host, json.dumps(legacy))
     def test_python_launcher_probe_keeps_versions_without_installation_tags(self):
         output = " -V:3.13-64 *  C:\\fixture\\python.exe\n -V:3.12-arm64 C:\\fixture\\python.exe"
         self.assertEqual(environment.probe_value(("py", "-0"), output), "-V:3.13\n-V:3.12")

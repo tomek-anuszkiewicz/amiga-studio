@@ -125,7 +125,7 @@
       "versioned", "vtable", "vtables", "xb", "xff"
     ],
     "tools/verify/coverage_merge.py": ["groupby", "iterable", "itertools", "mcdc", "notcovered"],
-    "tools/verify/coverage_run.py": ["dylib", "libdir", "profdata", "rsp", "sigint", "xb", "za"],
+    "tools/verify/coverage_run.py": ["dylib", "libdir", "mkfifo", "profdata", "rsp", "sigint", "xb", "za"],
     "tools/verify/tests/test_coverage_attribution.py": ["covmap", "lcovmap", "lprfn", "prf", "versioned", "zażółć"],
     "tools/verify/tests/test_coverage_integration.py": ["profdata", "rsp", "źródło", "東京"],
     "tools/verify/tests/test_coverage_merge.py": ["mcdc"],
@@ -380,6 +380,7 @@
     "tools/verify/unused_public_syntax.py": ["builtin", "rfind"],
     "tools/telemetry/tests/test_records.py": [],
     "tools/telemetry/environment.py": ["lld", "shrinkwrap", "vv"],
+    "tools/telemetry/tests/test_environment.py": ["vv"],
     "tools/telemetry/collector/collector.yaml": ["bearertokenauth"],
     ".agents/references/result.schema.json": [],
     "tools/workflow/skill-matrix.json": [],

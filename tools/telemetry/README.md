@@ -52,7 +52,11 @@ source is missing. The executable probe records the version of Codex it finds
 on `PATH`. Use `--node-project <repository-relative-directory>` for each selected
 local Node project. To compare inventories, supply two saved in the current
 format (version 3). Capture a new inventory for the current execution if you
-need a format 3 record.
+need a format 3 record. The inventory keeps portable Rust compiler and
+toolchain versions and installed cross-compilation targets. It omits the
+compiler's host target and the active toolchain's host-specific suffix.
+Comparisons apply the same filtering to earlier format 3 records when
+reading them.
 
 ```text
 python tools/telemetry/environment.py capture --output <primary>/.agent/task-archives/<task>/<execution>/logs/environment.json --governing-commit <revision>

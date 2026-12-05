@@ -27,9 +27,12 @@ INPUTS = (
     ".agents/references/workflow-contract.md",
     ".agents/references/result.schema.json",
 )
+RUSTC_VERSION = ("rustc", "-Vv")
+RUSTUP_TOOLCHAIN = ("rustup", "show", "active-toolchain")
+RUSTUP_TARGETS = ("rustup", "target", "list", "--installed")
 COMMANDS = (
-    ("git", "--version"), ("rustc", "-Vv"), ("cargo", "--version"),
-    ("rustup", "show", "active-toolchain"), ("rustup", "target", "list", "--installed"),
+    ("git", "--version"), RUSTC_VERSION, ("cargo", "--version"),
+    RUSTUP_TOOLCHAIN, RUSTUP_TARGETS,
     ("rust-lld", "--version"), ("clang", "--version"), ("wasm-bindgen", "--version"),
     ("cargo", "llvm-cov", "--version"), ("py", "-0"), ("python", "--version"),
     ("pip", "--version"), ("node", "--version"), ("npm", "--version"),
@@ -39,6 +42,16 @@ COMMANDS = (
     ("pwsh", "-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"),
 )
 VERSION = r"v?\d+(?:\.[a-zA-Z0-9]+)+(?:[-+][a-zA-Z0-9_.+-]+)?"
+RUST_TARGET = r"[a-z0-9_]+(?:-[a-z0-9_.]+)+"
+TOOLCHAIN = re.compile(
+    rf"(?P<name>(?:stable|beta|nightly|\d+\.\d+(?:\.\d+)?)(?:-\d{{4}}-\d{{2}}-\d{{2}})?)"
+    rf"(?:-(?P<target>{RUST_TARGET}))?(?: +\([^)]+\))?"
+)
+RUSTC_FIELDS = re.compile(
+    rf"rustc {VERSION}(?: \([a-f0-9]+ \d{{4}}-\d{{2}}-\d{{2}}\))?"
+    rf"|binary: rustc|commit-hash: (?:[a-f0-9]{{40}}|unknown)"
+    rf"|commit-date: (?:\d{{4}}-\d{{2}}-\d{{2}}|unknown)|release: {VERSION}|LLVM version: {VERSION}"
+)
 NAME = r"[@a-zA-Z0-9_][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_.-]+)?"
 IMAGE_NAME = r"[a-z0-9.-]+(?::\d+)?(?:/[a-z0-9_.-]+)*"
 IMAGE_TAG = r":[a-zA-Z0-9_.-]+"
@@ -97,8 +110,8 @@ def probe_value(command, output):
     if tool == "clang":
         version = re.search(rf"\bclang version ({VERSION})", output.partition("\n")[0])
         return f"clang version {version[1]}" if version else None
-    if tool in {"rustc", "rustup"}:
-        return allowed(output, r"[a-zA-Z0-9_.: ()\n-]+")
+    if command in (RUSTC_VERSION, RUSTUP_TOOLCHAIN, RUSTUP_TARGETS):
+        return output  # These related probes are filtered together before recording them.
     first_line = output.partition("\n")[0]
     return allowed(first_line, rf"(?:[-a-zA-Z0-9 ]+ )?{VERSION}(?: \([a-f0-9]+ \d{{4}}-\d{{2}}-\d{{2}}\))?(?:, build [a-f0-9]+)?")
 
@@ -129,6 +142,42 @@ def probe(command, executable_hashes, cwd=ROOT):
     if value is None:
         return dict(record, status="unrecognized")
     return dict(record, status="observed", result=value)
+
+
+def portable_rust_probes(probes, *, capturing=False):
+    results = {tuple(record["command"]): record["result"]
+               for record in probes if record["status"] == "observed"}
+    compiler = results.get(RUSTC_VERSION, "")
+    active = TOOLCHAIN.fullmatch(results.get(RUSTUP_TOOLCHAIN, ""))
+    host = re.search(rf"(?m)^host: ({RUST_TARGET})\r?$", compiler)
+    host_targets = {host[1]} if host else set()
+    if active and active["target"]:
+        host_targets.add(active["target"])
+
+    portable_compiler = "\n".join(line for line in compiler.splitlines() if RUSTC_FIELDS.fullmatch(line))
+    portable = {RUSTC_VERSION: portable_compiler or None, RUSTUP_TOOLCHAIN: active["name"] if active else None}
+    if RUSTUP_TARGETS in results:
+        # A new capture needs a known host to distinguish optional installed targets.
+        # A previously filtered inventory already has portable compiler or toolchain text.
+        known_targets = (host_targets or
+                         (not capturing and (portable_compiler == compiler != "" or active)))
+        portable[RUSTUP_TARGETS] = "\n".join(
+            target for target in results[RUSTUP_TARGETS].splitlines()
+            if re.fullmatch(RUST_TARGET, target) and target not in host_targets
+        ) if known_targets else None
+
+    sanitized = []
+    for record in probes:
+        command = tuple(record["command"])
+        if command in portable and record["status"] == "observed":
+            value = portable[command]
+            if value is None:
+                record = {key: value for key, value in record.items() if key != "result"}
+                record["status"] = "unrecognized"
+            else:
+                record = dict(record, result=value)
+        sanitized.append(record)
+    return sanitized
 
 
 def requirement_summary(path):
@@ -248,7 +297,7 @@ def capture(args):
         "toolchain": {"shell": args.shell,
                       "sdk": allowed(os.environ.get("WindowsSDKVersion", "").rstrip("\\/"), VERSION),
                       "native_compiler": allowed(os.environ.get("VCToolsVersion"), VERSION)},
-        "probes": probes,
+        "probes": portable_rust_probes(probes, capturing=True),
         "python": {"selected": selected.name, "selected_sha256": selected_hash,
                    "version": platform.python_version(), "venv": sys.prefix != sys.base_prefix,
                    "pip_version": packages.get("pip"), "packages": packages},
@@ -283,7 +332,8 @@ def inventory_fields(inventory):
                         for key in ("surface", "version", "backend_version", "model", "effort", "plugins")}
     fields["declared_dependencies"] = dict.fromkeys(inventory["declared_dependencies"], True)
     fields["node_local_packages"] = {key: observed(value) for key, value in inventory["node"]["local_packages"].items()}
-    fields["probes"] = {" ".join(record["command"]): observed(record) for record in inventory["probes"]}
+    fields["probes"] = {" ".join(record["command"]): observed(record)
+                        for record in portable_rust_probes(inventory["probes"])}
     fields["executables"] = {
         " ".join(record["command"]): {"name": record.get("executable", "").casefold(),
                                     **({"sha256": record["executable_sha256"]}

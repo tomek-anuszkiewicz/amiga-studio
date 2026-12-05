@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -127,18 +128,30 @@ def attempt(binary, case_id, duration_ms, series, directory):
     samples = []
     output_lines = []
     finished_series = 0
+    core = None
+    affinity_seen = False
     started = time.perf_counter()
-    with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE,
+    environment = {**os.environ, "AMIGA_BENCH_LOAD_MONITOR": "1"}
+    with subprocess.Popen(command, cwd=REPO_ROOT, env=environment, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace") as process:
         monitor = threading.Thread(target=cpu_load,
                                    args=(process, stop, active, active_series, samples), daemon=True)
         monitor.start()
         try:
             for line in process.stdout:
-                if line.strip() == "SERIES_BEGIN":
+                message = line.strip()
+                marker, _, detail = message.partition(" ")
+                if marker == "AFFINITY_CORE":
+                    # The pinned core is an input to sampling, never a report field.
+                    try:
+                        core = None if affinity_seen or active_series[0] else int(detail)
+                    except ValueError:
+                        core = None
+                    affinity_seen = True
+                elif message == "SERIES_BEGIN":
                     active_series[0] += 1
                     active.set()
-                elif line.strip() == "SERIES_END":
+                elif message == "SERIES_END":
                     active.clear()
                     finished_series += 1
                 else:
@@ -154,19 +167,17 @@ def attempt(binary, case_id, duration_ms, series, directory):
             monitor.join()
     output = ("".join(output_lines) + stderr).replace(str(REPO_ROOT), "<repo_path>")
     (directory / "execution.txt").write_bytes(output.encode("utf-8"))
-    core = None
-    if process.returncode == 0 and report_path.is_file():
-        core = json.loads(report_path.read_text(encoding="utf-8")).get("affinity_core")
+    # Windows requires pinning. An absent core cannot establish an undisturbed series.
+    affinity_available = core is not None or sys.platform != "win32"
     selected = [sample for sample in samples if "core" in sample and
-                (core is None or sample["core"] == core)]
+                affinity_available and (core is None or sample["core"] == core)]
     load_samples = []
     for series_number in range(1, active_series[0] + 1):
         series_samples = [sample for sample in selected if sample["series"] == series_number]
         total = sum(sample["elapsed_seconds"] for sample in series_samples)
         external = sum(sample["busy_seconds"] - sample["child_busy_seconds"] /
                        (sample["core_count"] if core is None else 1) for sample in series_samples)
-        load_samples.append({"series": series_number, "observed_core": core,
-                             "intervals": len(series_samples),
+        load_samples.append({"series": series_number, "intervals": len(series_samples),
                              "external_busy_percent": max(0.0, min(100.0, 100.0 * external / total))
                              if total else None})
     observed = max((row["external_busy_percent"] for row in load_samples
@@ -176,7 +187,7 @@ def attempt(binary, case_id, duration_ms, series, directory):
     return {"report": str(report_path.relative_to(directory.parents[2])).replace("\\", "/"),
             "exit_code": process.returncode, "outer_seconds": elapsed,
             "series_begun": active_series[0], "series_ended": finished_series, "load_samples": load_samples,
-            "observed_core": core, "external_busy_percent": observed, "disturbed": disturbed,
+            "external_busy_percent": observed, "disturbed": disturbed,
             "error": stderr.strip().replace(str(REPO_ROOT), "<repo_path>") if process.returncode else None}
 
 
@@ -302,12 +313,20 @@ def previous_runs(run_dir, current):
     return matches
 
 
+def case_host_settings(report):
+    keys = ("host_os", "host_arch", "affinity_core", "priority_class")
+    if report.get("host_os") and report.get("host_arch") and all(key in report for key in keys):
+        return tuple(report[key] for key in keys)
+    return None
+
+
 def analyze(run_dir):
     run_dir = Path(run_dir).resolve()
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     if manifest["status"] != "complete":
         raise ValueError("cannot analyze an incomplete run")
     candidates = previous_runs(run_dir, manifest)
+    baseline_host = manifest.get("host")
     rows, comparisons = [], []
     anomalies = {"series_spread": [], "load_disturbances": [], "failures": []}
     for case_id in manifest["selected_cases"]:
@@ -318,6 +337,9 @@ def analyze(run_dir):
             continue
         chosen = case["attempts"][case.get("selected_attempt", len(case["attempts"]) - 1)]
         report = json.loads((run_dir / chosen["report"]).read_text(encoding="utf-8"))
+        host_settings = case_host_settings(report)
+        if host_settings is None:
+            baseline_host = None
         result = report["results"][0]
         disturbed = load_disturbed(chosen["load_samples"], manifest["settings"]["series"])
         row = {"case_id": case_id, "ns_per_target": result["min_ns_per_target"],
@@ -331,9 +353,9 @@ def analyze(run_dir):
         anomalies["series_spread"].append({"case_id": case_id,
                                            "range_pct": result["range_pct"]})
         comparison = {"case_id": case_id,
-                      "status": ("no compatible earlier full run" if manifest.get("host")
+                      "status": ("no compatible earlier full run" if manifest.get("host") and host_settings
                                  else "host equivalence unavailable")}
-        for previous_dir, previous in candidates:
+        for previous_dir, previous in candidates if host_settings else ():
             old_case = previous["cases"].get(case_id)
             if not old_case or old_case["status"] != "measured":
                 comparison["status"] = "missing previous case"
@@ -344,12 +366,15 @@ def analyze(run_dir):
                 comparison["status"] = "previous case report is missing"
                 continue
             old_report = json.loads(old_path.read_text(encoding="utf-8"))
+            old_host_settings = case_host_settings(old_report)
+            if old_host_settings is None:
+                comparison["status"] = "host equivalence unavailable"
+                continue
             old_result = old_report["results"][0]
-            host_keys = ("host_os", "host_arch", "affinity_core", "priority_class")
             compatible = (fingerprint(old_report) == row["fingerprint"] and
                           old_result["target_instructions_per_run"] == row["target_count"] and
                           old_result["clocks_per_run"] == row["cpu_clocks"] and
-                          all(old_report[key] == report[key] for key in host_keys))
+                          old_host_settings == host_settings)
             if not compatible:
                 comparison["status"] = "incompatible workload or host settings"
                 continue
@@ -372,7 +397,7 @@ def analyze(run_dir):
     snapshot = snapshot_from_run(manifest, rows, aggregate_csv_path.read_bytes(),
                                  (run_dir / "manifest.json").read_bytes())
     baseline_comparison = compare_baseline(load_snapshot(BASELINE),
-                                           dict(snapshot, host=manifest.get("host")),
+                                           dict(snapshot, host=baseline_host),
                                            None if manifest["full_catalog"] else
                                            manifest["selected_cases"])
     related = compare_related(rows, CASES)

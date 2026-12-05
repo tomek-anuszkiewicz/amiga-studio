@@ -174,10 +174,6 @@ struct Report {
     benchmark_config: BenchmarkConfig,
     assembler_release: String,
     assembler_sha256: String,
-    host_os: &'static str,
-    host_arch: &'static str,
-    affinity_core: Option<usize>,
-    priority_class: Option<u32>,
     #[serde(flatten)]
     program: ProgramIdentity,
     results: Vec<ProgramResult>,
@@ -297,7 +293,7 @@ fn assembler(root: &Path) -> Result<Assembler, String> {
         ("windows", "x86_64") => ("x86_64-pc-windows-msvc", "m68k-asm.exe"),
         ("linux", "x86_64") => ("x86_64-unknown-linux-gnu", "m68k-asm"),
         ("macos", "x86_64") => ("x86_64-apple-darwin", "m68k-asm"),
-        (os, arch) => return Err(format!("no pinned assembler for {os}/{arch}")),
+        _ => return Err("no pinned assembler for this build".to_owned()),
     };
     let manifest_path = root.join(ASSEMBLER_MANIFEST);
     let manifest: AssemblerManifest =
@@ -1086,7 +1082,16 @@ pub fn measure(
     let root = repository_root()?;
     let host = HostEnvironment::detect();
     #[cfg(windows)]
-    let affinity = AffinityGuard::pin(host.p_core_id.ok_or("no performance core selected")?)?;
+    let _affinity = {
+        let core = host.p_core_id.ok_or("no performance core selected")?;
+        let guard = AffinityGuard::pin(core)?;
+        if std::env::var("AMIGA_BENCH_LOAD_MONITOR").as_deref() == Ok("1") {
+            println!("AFFINITY_CORE {core}");
+        }
+        guard
+    };
+    #[cfg(not(windows))]
+    let _ = host;
     let (benchmark, case) = load_case_configurations(&root, case_id, duration_ms, series)?;
     let output = root
         .join(".agent/tmp/benchmarks/cpu_performance_tests")
@@ -1118,23 +1123,12 @@ pub fn measure(
         "{case_id}: {} targets/run, {:.3} ns/target minimum, {:.2}% range",
         result.target_instructions_per_run, result.min_ns_per_target, result.range_pct
     );
-    #[cfg(windows)]
-    let (affinity_core, priority_class) = (Some(affinity.core), Some(affinity.priority_class));
-    #[cfg(not(windows))]
-    let (affinity_core, priority_class) = {
-        let _ = host;
-        (None, None)
-    };
     let report = Report {
         case_id: case_id.to_owned(),
         case_config: case,
         benchmark_config: benchmark,
         assembler_release: assembler.release,
         assembler_sha256: assembler.sha256,
-        host_os: std::env::consts::OS,
-        host_arch: std::env::consts::ARCH,
-        affinity_core,
-        priority_class,
         program,
         results: vec![result],
     };
