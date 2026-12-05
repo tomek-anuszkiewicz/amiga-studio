@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, patch
 from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_BYTES, ROM_PATH, write_manifest
 
 import verify
+from cli import parse_args
+from commands import select_phases
 from fps import execution
 from fps_contracts.fixtures import copy_verifier
 from fps.mixed_load_fps import suite as fps
@@ -72,7 +74,7 @@ class MixedLoadFpsTests(unittest.TestCase):
         return compare_results({"schema": SCHEMA, "cases": self.cases}, self.path)
 
     def test_local_build_overrides_leave_an_otherwise_matching_reference_unverified(self):
-        case = "FPS-01"
+        case = "MX-FPS-01"
         build = {"profile": "release", "local_overrides": True}
         self.cases[case]["compatibility"]["build"] = build
         self.references[case]["compatibility"]["build"] = build.copy()
@@ -100,52 +102,52 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertFalse((root / ".agent/tmp/mixed-load-fps/game.json").exists())
 
     def test_engine_comparison_requires_both_selected_cases_and_the_recorded_launch_mode(self):
-        self.references["FPS-02"]["compatibility"]["browser"] = {"headless": False}
-        self.cases["FPS-02"]["compatibility"]["browser"] = {"headless": True}
+        self.references["MX-FPS-03"]["compatibility"]["browser"] = {"headless": False}
+        self.cases["MX-FPS-03"]["compatibility"]["browser"] = {"headless": True}
         content = self.save_reference()
-        report = {"schema": SCHEMA, "cases": {key: self.cases[key] for key in ("FPS-01", "FPS-02")}}
+        report = {"schema": SCHEMA, "cases": {key: self.cases[key] for key in ("MX-FPS-01", "MX-FPS-03")}}
         rows, passed = compare_results(report, self.path, scope="engine")
         self.assertFalse(passed)
-        self.assertEqual(list(rows), ["FPS-01", "FPS-02"])
-        self.assertEqual(rows["FPS-01"]["verdict"], "passed")
-        self.assertEqual(rows["FPS-02"]["verdict"], "unverified")
-        self.assertEqual(rows["FPS-02"]["reason"], "Reference settings are incompatible")
-        self.assertEqual(rows["FPS-02"]["median_fps"], 100)
+        self.assertEqual(list(rows), ["MX-FPS-01", "MX-FPS-03"])
+        self.assertEqual(rows["MX-FPS-01"]["verdict"], "passed")
+        self.assertEqual(rows["MX-FPS-03"]["verdict"], "unverified")
+        self.assertEqual(rows["MX-FPS-03"]["reason"], "Reference settings are incompatible")
+        self.assertEqual(rows["MX-FPS-03"]["median_fps"], 100)
         self.assertEqual(self.path.read_bytes(), content)
 
-        self.references["FPS-02"]["compatibility"]["browser"] = {"headless": True}
+        self.references["MX-FPS-03"]["compatibility"]["browser"] = {"headless": True}
         self.save_reference()
         self.assertTrue(compare_results(report, self.path, scope="engine")[1])
         self.assertFalse(compare_results(report, self.path)[1])
-        del report["cases"]["FPS-02"]
+        del report["cases"]["MX-FPS-03"]
         rows, passed = compare_results(report, self.path, scope="engine")
         self.assertFalse(passed)
-        self.assertEqual(rows["FPS-02"]["reason"], "No complete measurement")
+        self.assertEqual(rows["MX-FPS-03"]["reason"], "No complete measurement")
 
     def test_both_tolerance_edges_pass_and_excess_in_either_direction_fails(self):
         content = self.save_reference()
-        self.cases["FPS-01"] = running_case("FPS-01", (120, 95, 10))
-        self.cases["FPS-02"] = running_case("FPS-02", (200, 105, 10))
+        self.cases["MX-FPS-01"] = running_case("MX-FPS-01", (120, 95, 10))
+        self.cases["MX-FPS-03"] = running_case("MX-FPS-03", (200, 105, 10))
         rows, passed = self.compare()
         self.assertTrue(passed)
         self.assertEqual(len(rows), 4)
-        self.assertEqual(rows["FPS-01"]["median_fps"], 95)
-        self.assertEqual(rows["FPS-01"]["minimum_fps"], 95)
-        self.assertEqual(rows["FPS-01"]["change_percent"], -5)
-        self.assertEqual(rows["FPS-02"]["median_fps"], 105)
-        self.assertEqual(rows["FPS-02"]["maximum_fps"], 105)
-        self.assertEqual(rows["FPS-02"]["change_percent"], 5)
+        self.assertEqual(rows["MX-FPS-01"]["median_fps"], 95)
+        self.assertEqual(rows["MX-FPS-01"]["minimum_fps"], 95)
+        self.assertEqual(rows["MX-FPS-01"]["change_percent"], -5)
+        self.assertEqual(rows["MX-FPS-03"]["median_fps"], 105)
+        self.assertEqual(rows["MX-FPS-03"]["maximum_fps"], 105)
+        self.assertEqual(rows["MX-FPS-03"]["change_percent"], 5)
 
-        self.cases["FPS-01"] = running_case("FPS-01", (120, 94.99, 10))
-        self.cases["FPS-02"] = running_case("FPS-02", (120, 105.01, 10))
+        self.cases["MX-FPS-01"] = running_case("MX-FPS-01", (120, 94.99, 10))
+        self.cases["MX-FPS-03"] = running_case("MX-FPS-03", (120, 105.01, 10))
         rows, passed = self.compare()
         self.assertFalse(passed)
         self.assertEqual([row["verdict"] for row in rows.values()],
-                         ["failed", "failed", "passed", "passed"])
-        self.assertAlmostEqual(rows["FPS-01"]["change_percent"], -5.01)
-        self.assertAlmostEqual(rows["FPS-02"]["change_percent"], 5.01)
-        self.assertIn("5.010% below reference", rows["FPS-01"]["reason"])
-        self.assertIn("5.010% above reference", rows["FPS-02"]["reason"])
+                         ["failed", "passed", "failed", "passed"])
+        self.assertAlmostEqual(rows["MX-FPS-01"]["change_percent"], -5.01)
+        self.assertAlmostEqual(rows["MX-FPS-03"]["change_percent"], 5.01)
+        self.assertIn("5.010% below reference", rows["MX-FPS-01"]["reason"])
+        self.assertIn("5.010% above reference", rows["MX-FPS-03"]["reason"])
         self.assertEqual(self.path.read_bytes(), content)
 
     def test_missing_and_incompatible_references_keep_measured_rates_unverified(self):
@@ -157,19 +159,19 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertIsNone(row["change_percent"])
             self.assertEqual(row["reason"], "Reference file is missing")
         self.assertFalse(self.path.exists())
-        del self.references["FPS-02"]
-        self.references["FPS-04"]["compatibility"]["sampling"] = {
+        del self.references["MX-FPS-03"]
+        self.references["MX-FPS-04"]["compatibility"]["sampling"] = {
             "seconds": 10, "speed": 1, "metric": "drawing-submissions",
         }
         content = self.save_reference()
         rows, passed = self.compare()
         self.assertFalse(passed)
         self.assertEqual([row["verdict"] for row in rows.values()],
-                         ["passed", "unverified", "passed", "unverified"])
-        self.assertEqual(rows["FPS-02"]["median_fps"], 100)
-        self.assertEqual(rows["FPS-04"]["reference_fps"], 100)
-        self.assertIsNone(rows["FPS-04"]["change_percent"])
-        self.assertEqual(rows["FPS-04"]["reason"], "Reference settings are incompatible")
+                         ["passed", "passed", "unverified", "unverified"])
+        self.assertEqual(rows["MX-FPS-03"]["median_fps"], 100)
+        self.assertEqual(rows["MX-FPS-04"]["reference_fps"], 100)
+        self.assertIsNone(rows["MX-FPS-04"]["change_percent"])
+        self.assertEqual(rows["MX-FPS-04"]["reason"], "Reference settings are incompatible")
         self.assertEqual(self.path.read_bytes(), content)
 
     def test_game_feature_rename_requires_corresponding_reference_settings(self):
@@ -206,8 +208,8 @@ class MixedLoadFpsTests(unittest.TestCase):
         adf = root / "scene.adf"
         adf.write_bytes(b"fixture disk")
         browser_cases = {
-            "FPS-02": ("machine_loop_bg.wasm", b"fixture worker Wasm"),
-            "FPS-04": ("gui_bg.wasm", b"fixture GUI Wasm"),
+            "MX-FPS-03": ("machine_loop_bg.wasm", b"fixture worker Wasm"),
+            "MX-FPS-04": ("gui_bg.wasm", b"fixture GUI Wasm"),
         }
         stale = {"TRUNK_CONFIG": "old-config.toml", "TRUNK_BUILD_EXAMPLE": "old-example",
                  "TRUNK_BUILD_FEATURES": "old-feature", "TRUNK_BUILD_DIST": "old-dist",
@@ -237,7 +239,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             "playwright.sync_api": SimpleNamespace(sync_playwright=contextlib.nullcontext),
             "browser_test_server": SimpleNamespace(serve_distribution=contextlib.nullcontext),
         }
-        native = {**self.cases["FPS-01"], "raw": machine_report}
+        native = {**self.cases["MX-FPS-01"], "raw": machine_report}
         settings = execution.Settings(root / "fixture.rom", None, MATCHING_ROM)
         with (
             patch.dict(sys.modules, modules),
@@ -269,8 +271,8 @@ class MixedLoadFpsTests(unittest.TestCase):
                 args, env = builds[case]
                 self.assertEqual(args, [sys.executable, str(launcher), "build"])
                 expected_env = {"TRUNK_BUILD_DIST": str(root / case), "TRUNK_SKIP_VERSION_CHECK": "true"}
-                if case == "FPS-02":
-                    config_path = root / "FPS-02.toml"
+                if case == "MX-FPS-03":
+                    config_path = root / "MX-FPS-03.toml"
                     expected_env.update(TRUNK_CONFIG=str(config_path), TRUNK_BUILD_EXAMPLE="mixed_load_fps_wasm")
                     self.assertEqual(tomllib.loads(config_path.read_text(encoding="utf-8")), {
                         "build": {
@@ -283,7 +285,7 @@ class MixedLoadFpsTests(unittest.TestCase):
                 self.assertEqual(env, expected_env)
                 row = self.cases[case]
                 self.assertEqual(row["artifact_sha256"], hashlib.sha256(contents).hexdigest())
-                self.assertEqual(row["compatibility"]["browser"]["headless"], case == "FPS-02")
+                self.assertEqual(row["compatibility"]["browser"]["headless"], case == "MX-FPS-03")
                 self.assertNotIn("web_pipeline_sha256", row["compatibility"]["build"])
                 self.assertNotIn("host", row["compatibility"])
                 self.references[case]["compatibility"] = deepcopy(row["compatibility"])
@@ -299,7 +301,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             (None, None), ("0" * 64, None), (None, "1" * 64), ("0" * 64, "1" * 64),
         ):
             with self.subTest(measurement_digest=measurement_digest, reference_digest=reference_digest):
-                for case in ("FPS-02", "FPS-04"):
+                for case in ("MX-FPS-03", "MX-FPS-04"):
                     build = {"trunk": "trunk 0.22.2", "target": "wasm32-unknown-unknown"}
                     self.cases[case]["compatibility"]["build"] = build.copy()
                     self.references[case]["compatibility"]["build"] = build.copy()
@@ -321,7 +323,7 @@ class MixedLoadFpsTests(unittest.TestCase):
                 self.assertEqual(self.path.read_bytes(), content)
 
     def test_browser_toolchain_mismatches_leave_measured_rates_unverified(self):
-        for case in ("FPS-02", "FPS-04"):
+        for case in ("MX-FPS-03", "MX-FPS-04"):
             self.cases[case]["compatibility"]["build"] = {
                 "trunk": "trunk 0.22.2", "web_pipeline_sha256": "0" * 64,
             }
@@ -332,8 +334,8 @@ class MixedLoadFpsTests(unittest.TestCase):
         compared, passed = self.compare()
         self.assertFalse(passed)
         self.assertEqual([row["verdict"] for row in compared.values()],
-                         ["passed", "unverified", "passed", "unverified"])
-        for case in ("FPS-02", "FPS-04"):
+                         ["passed", "passed", "unverified", "unverified"])
+        for case in ("MX-FPS-03", "MX-FPS-04"):
             row = compared[case]
             self.assertEqual(row["verdict"], "unverified")
             self.assertEqual(row["median_fps"], 100)
@@ -361,9 +363,9 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), content)
 
     def test_any_game_sample_at_the_cap_guard_fails_before_reference_comparison(self):
-        self.cases["FPS-01"] = running_case("FPS-01", (190, 100, 10))
-        self.cases["FPS-03"] = running_case("FPS-03", (120, 121, 190))
-        self.cases["FPS-04"] = running_case("FPS-04", (120, 121, 189.99))
+        self.cases["MX-FPS-01"] = running_case("MX-FPS-01", (190, 100, 10))
+        self.cases["MX-FPS-02"] = running_case("MX-FPS-02", (120, 121, 190))
+        self.cases["MX-FPS-04"] = running_case("MX-FPS-04", (120, 121, 189.99))
         for reference_available in (False, True):
             with self.subTest(reference_available=reference_available):
                 if reference_available:
@@ -372,40 +374,40 @@ class MixedLoadFpsTests(unittest.TestCase):
                     self.save_reference()
                 rows, passed = self.compare()
                 self.assertFalse(passed)
-                guarded = rows["FPS-03"]
+                guarded = rows["MX-FPS-02"]
                 self.assertEqual(guarded["verdict"], "failed")
                 self.assertEqual(guarded["median_fps"], 121)
                 self.assertEqual(guarded["samples"][2]["fps"], 190)
                 self.assertEqual(guarded["raw"][2]["sample"]["end_field"], 2900)
                 self.assertIsNone(guarded["reference_fps"])
-                self.assertIn("Warning: FPS-03 sample 3 reached 190.000 FPS", guarded["reason"])
+                self.assertIn("Warning: MX-FPS-02 sample 3 reached 190.000 FPS", guarded["reason"])
                 self.assertIn("raising the application's playback speed limit", guarded["reason"])
-                for key in ("FPS-01", "FPS-04"):
+                for key in ("MX-FPS-01", "MX-FPS-04"):
                     self.assertEqual(rows[key]["verdict"], "passed" if reference_available else "unverified")
 
-        self.cases["FPS-04"] = running_case("FPS-04", (120, 121, 190.1))
+        self.cases["MX-FPS-04"] = running_case("MX-FPS-04", (120, 121, 190.1))
         rows, passed = self.compare()
         self.assertFalse(passed)
-        self.assertEqual(rows["FPS-04"]["verdict"], "failed")
-        self.assertIn("FPS-04 sample 3 reached 190.100 FPS", rows["FPS-04"]["reason"])
+        self.assertEqual(rows["MX-FPS-04"]["verdict"], "failed")
+        self.assertIn("MX-FPS-04 sample 3 reached 190.100 FPS", rows["MX-FPS-04"]["reason"])
 
     def test_incomplete_game_case_retains_earlier_cap_warning_and_invalid_report(self):
-        row = self.cases["FPS-03"] = running_case("FPS-03", (190,))
+        row = self.cases["MX-FPS-02"] = running_case("MX-FPS-02", (190,))
         invalid = {"error": "Game lost focus"}
         with self.assertRaisesRegex(RuntimeError, "Game lost focus") as failure:
             record_game_sample(row, invalid)
         row["error"] = str(failure.exception)
-        self.cases["FPS-04"] = running_case("FPS-04", (100,))
+        self.cases["MX-FPS-04"] = running_case("MX-FPS-04", (100,))
         self.save_reference()
         rows, passed = self.compare()
         self.assertFalse(passed)
         for key in GAME_CASES:
             self.assertEqual(rows[key]["verdict"], "failed")
             self.assertIsNone(rows[key]["median_fps"])
-        self.assertIn("FPS-03 sample 1 reached 190.000 FPS", rows["FPS-03"]["reason"])
-        self.assertEqual(rows["FPS-03"]["error"], "Game lost focus")
-        self.assertEqual(rows["FPS-03"]["raw"][1], invalid)
-        self.assertEqual(rows["FPS-04"]["reason"], "No complete measurement")
+        self.assertIn("MX-FPS-02 sample 1 reached 190.000 FPS", rows["MX-FPS-02"]["reason"])
+        self.assertEqual(rows["MX-FPS-02"]["error"], "Game lost focus")
+        self.assertEqual(rows["MX-FPS-02"]["raw"][1], invalid)
+        self.assertEqual(rows["MX-FPS-04"]["reason"], "No complete measurement")
 
     def test_three_valid_samples_and_matching_clock_count_are_required(self):
         with self.assertRaisesRegex(ValueError, "complete samples"):
@@ -485,17 +487,17 @@ class MixedLoadFpsTests(unittest.TestCase):
             del self.cases[key]["compatibility"]["display"]["display_refresh_hz"]
 
         for key, path, update in (
-            ("FPS-03", ("workload", "adf_sha256"), "different ADF"),
-            ("FPS-04", ("workload", "boot_mode"), "raw-program"),
-            ("FPS-03", ("workload", "sha256"), "different program"),
-            ("FPS-04", ("sampling", "speed"), 2),
-            ("FPS-03", ("display", "renderer"), "different renderer"),
-            ("FPS-04", ("display", "viewport_points"), [160, 120]),
-            ("FPS-03", ("display", "pixels_per_point"), 1.75),
-            ("FPS-04", ("display_refresh_hz",), 60),
-            ("FPS-02", ("display",), {"display_refresh_hz": 60}),
-            ("FPS-03", ("rom_sha256",), "digest at the wrong level"),
-            ("FPS-02", ("workload", "rom_sha256"), "digest in an uncapped case"),
+            ("MX-FPS-02", ("workload", "adf_sha256"), "different ADF"),
+            ("MX-FPS-04", ("workload", "boot_mode"), "raw-program"),
+            ("MX-FPS-02", ("workload", "sha256"), "different program"),
+            ("MX-FPS-04", ("sampling", "speed"), 2),
+            ("MX-FPS-02", ("display", "renderer"), "different renderer"),
+            ("MX-FPS-04", ("display", "viewport_points"), [160, 120]),
+            ("MX-FPS-02", ("display", "pixels_per_point"), 1.75),
+            ("MX-FPS-04", ("display_refresh_hz",), 60),
+            ("MX-FPS-03", ("display",), {"display_refresh_hz": 60}),
+            ("MX-FPS-02", ("rom_sha256",), "digest at the wrong level"),
+            ("MX-FPS-03", ("workload", "rom_sha256"), "digest in an uncapped case"),
         ):
             with self.subTest(key=key, path=path):
                 self.references = deepcopy(original_reference)
@@ -535,9 +537,9 @@ class MixedLoadFpsTests(unittest.TestCase):
         rows, passed = self.compare()
         self.assertFalse(passed)
         self.assertEqual([row["verdict"] for row in rows.values()],
-                         ["passed", "passed", "unverified", "unverified"])
-        self.assertIsNone(rows["FPS-03"]["median_fps"])
-        self.assertIsNone(rows["FPS-04"]["median_fps"])
+                         ["passed", "unverified", "passed", "unverified"])
+        self.assertIsNone(rows["MX-FPS-02"]["median_fps"])
+        self.assertIsNone(rows["MX-FPS-04"]["median_fps"])
 
     def test_game_requires_advancing_boot_and_final_observations(self):
         report = game_run()
@@ -635,15 +637,15 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertEqual(runtime.browser_executable, browser)
             row.update(deepcopy(self.cases[case]))
 
-        normal = self.cases["FPS-03"]
+        normal = self.cases["MX-FPS-02"]
         for evidence, expected, reason in (
             (normal, "passed", None),
-            (running_case("FPS-03", (190, 120, 121)), "failed", "FPS-03 sample 1 reached 190.000 FPS"),
+            (running_case("MX-FPS-02", (190, 120, 121)), "failed", "MX-FPS-02 sample 1 reached 190.000 FPS"),
             ({**normal, "compatibility": {"sampling": {"metric": "old"}}},
              "unverified", "Reference settings are incompatible"),
         ):
             with self.subTest(expected=expected, reason=reason):
-                self.cases["FPS-03"] = evidence
+                self.cases["MX-FPS-02"] = evidence
                 with patch.object(fps, "measure", side_effect=fixture) as measured:
                     code, console = self.run_public_fps(settings, "--results-dir", str(results))
                 self.assertEqual([call.args[1] for call in measured.call_args_list], list(CASES))
@@ -651,7 +653,7 @@ class MixedLoadFpsTests(unittest.TestCase):
                 result = json.loads(content)
                 self.assertEqual(result["schema"], 2)
                 self.assertEqual(list(result["cases"]), list(CASES))
-                row = result["cases"]["FPS-03"]
+                row = result["cases"]["MX-FPS-02"]
                 self.assertEqual(row["verdict"], expected)
                 if reason is not None:
                     self.assertIn(reason, row["reason"])
@@ -666,7 +668,7 @@ class MixedLoadFpsTests(unittest.TestCase):
                 for key, row in result["cases"].items():
                     self.assertRegex(console, rf"(?m)^\[INFO\] {key} .* {row['verdict']}$")
                 if expected == "failed":
-                    self.assertIn("[WARN] Warning: FPS-03 sample 1 reached 190.000 FPS", console)
+                    self.assertIn("[WARN] Warning: MX-FPS-02 sample 1 reached 190.000 FPS", console)
 
     def test_public_fps_rejects_invalid_rom_before_building_or_measuring(self):
         decoy = self.path.with_name("valid decoy.rom")
@@ -722,7 +724,11 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertEqual(runtime.kickstart_bytes, contents)
             row.update(deepcopy(self.cases[case]))
 
-        def run_profile(scope, keys):
+        def run_profile(profile, scope, keys):
+            _, args = parse_args([profile])
+            commands = [command for _, phase in select_phases(args, results_dir=results)
+                        for _, command, _ in phase if command[2:3] == ["--_mixed-load-fps"]]
+            self.assertEqual([command[2:] for command in commands], [["--_mixed-load-fps", scope, str(results)]])
             with patch.object(fps, "measure", side_effect=fixture) as measured:
                 code, console = self.run_public_fps({}, "--results-dir", str(results), group=scope)
             self.assertEqual(code, 0, console)
@@ -736,9 +742,9 @@ class MixedLoadFpsTests(unittest.TestCase):
             return report.read_bytes()
 
         self.assertFalse(rom.exists())
-        engine = run_profile("engine", ["FPS-01", "FPS-02"])
+        engine = run_profile("commit", "engine", ["MX-FPS-01", "MX-FPS-03"])
         supply_rom(self.path.parent)
-        run_profile("game", ["FPS-03", "FPS-04"])
+        run_profile("milestone", "game", ["MX-FPS-02", "MX-FPS-04"])
         self.assertEqual((directory / "engine.json").read_bytes(), engine)
         self.assertEqual(all_report.read_text(encoding="utf-8"), "Earlier all-case report")
 
@@ -752,10 +758,10 @@ class MixedLoadFpsTests(unittest.TestCase):
 
         def fixture(row, case, directory, runtime, _native):
             row.update(deepcopy(self.cases[case]))
-            if case == "FPS-03":
+            if case == "MX-FPS-02":
                 staged = directory / ROM_PATH.name
                 row["raw"][0]["error"] = f"Cannot open {runtime.kickstart_rom} or {staged}"
-            if case == "FPS-04":
+            if case == "MX-FPS-04":
                 raise RuntimeError(f"Cannot start {runtime.browser_executable.as_posix()}")
 
         with patch.object(fps, "measure", side_effect=fixture):
@@ -764,9 +770,9 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertIn(f"[INFO] Mixed Load FPS report: {report}", console)
         content = report.read_text(encoding="utf-8")
         result = json.loads(content)
-        self.assertEqual(result["cases"]["FPS-03"]["raw"][0]["error"],
+        self.assertEqual(result["cases"]["MX-FPS-02"]["raw"][0]["error"],
                          "Cannot open [private path] or [private path]")
-        self.assertEqual(result["cases"]["FPS-04"]["reason"], "RuntimeError: Cannot start [private path]")
+        self.assertEqual(result["cases"]["MX-FPS-04"]["reason"], "RuntimeError: Cannot start [private path]")
         for path in (rom, browser):
             self.assertNotIn(str(path), content + console)
             self.assertNotIn(path.as_posix(), content + console)

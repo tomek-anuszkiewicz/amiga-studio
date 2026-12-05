@@ -15,7 +15,7 @@ from ..execution import (
     positive_number, private_path_pattern, publish_report, redact_diagnostics,
     redact_paths, sha256, source_identity,
 )
-from ..selection import MIXED_LOAD_FPS_CASES, legacy_selection
+from ..selection import GROUPS, MIXED_LOAD_FPS, MIXED_LOAD_FPS_CASES, select_cases
 from .browser import window as browser_window, windowless as browser_windowless
 from .native import window as native_window, windowless as native_windowless
 
@@ -34,8 +34,10 @@ GAME_CAP_WARNING_FPS = 190
 CASES = {case.id: case.workload for case in MIXED_LOAD_FPS_CASES}
 GAME_CASES = tuple(case.id for case in MIXED_LOAD_FPS_CASES if case.group == "game")
 BROWSER_CASES = tuple(case.id for case in MIXED_LOAD_FPS_CASES if case.platform == "browser")
-FPS_SCOPES = {scope: tuple(case.id for case in legacy_selection(scope))
-              for scope in ("all", "engine", "game")}
+FPS_SCOPES = {scope: tuple(case.id for case in select_cases(MIXED_LOAD_FPS, None if scope == "all" else scope))
+              for scope in ("all", *GROUPS)}
+NATIVE_ENGINE_CASE = "MX-FPS-01"
+BROWSER_ENGINE_CASE = "MX-FPS-03"
 GAME_PROGRESS_COUNTERS = ("cck", "field_number", "fields", "work_loops")
 GAME_PROGRESS_KEYS = ("boot_first", "guest_before", "guest_after")
 NATIVE_GAME_INTERRUPTION_EVENTS = {
@@ -327,6 +329,8 @@ def compare_results(report, path, *, scope="all", selected=None):
 
 
 def measure(row, case, directory, settings, native, *, artifacts=None):
+    if case not in CASES:
+        raise ValueError(f"Unknown Mixed Load FPS case {case!r}.")
     in_browser = case in BROWSER_CASES
     game = case in GAME_CASES
     media = {"rom": False, "disk": False}
@@ -388,9 +392,9 @@ def print_report(rows):
             return "—"
         return f"{value:+.3f}%" if signed else f"{value:.3f}"
 
-    print(f"[INFO] {'Case':<7} {'Median FPS':>11} {'Ref. FPS':>11} {'Change':>10}  Verdict")
+    print(f"[INFO] {'Case':<9} {'Median FPS':>11} {'Ref. FPS':>11} {'Change':>10}  Verdict")
     for key, row in rows.items():
-        print(f"[INFO] {key:<7} {metric(row['median_fps']):>11} {metric(row['reference_fps']):>11} "
+        print(f"[INFO] {key:<9} {metric(row['median_fps']):>11} {metric(row['reference_fps']):>11} "
               f"{metric(row['change_percent'], signed=True):>10}  {row['verdict']}")
         if row.get("samples"):
             print("  " + ", ".join(f"{sample['fps']:.3f} FPS ({sample['count']} fields "
@@ -402,6 +406,8 @@ def print_report(rows):
 
 
 def measure_cases(selected, directory, source, artifacts=None, *, settings=None):
+    # The browser engine compares its guest work against the native engine.
+    selected = tuple(sorted(selected, key=tuple(CASES).index))
     directory.mkdir(parents=True, exist_ok=True)
     missing_rom = None
     if settings is None:
@@ -418,17 +424,18 @@ def measure_cases(selected, directory, source, artifacts=None, *, settings=None)
         if case in GAME_CASES and missing_rom:
             row["missing_input"] = missing_rom
             continue
-        if case == "FPS-02" and "FPS-01" not in cases:
-            native = {"name": CASES["FPS-01"], "purpose": "Verify matching emulated work"}
-            supporting["FPS-01"] = native
-            print("[INFO] Measuring FPS-01 as supporting evidence for FPS-02", flush=True)
+        if case == BROWSER_ENGINE_CASE and NATIVE_ENGINE_CASE not in cases:
+            native = {"name": CASES[NATIVE_ENGINE_CASE], "purpose": "Verify matching emulated work"}
+            supporting[NATIVE_ENGINE_CASE] = native
+            print(f"[INFO] Measuring {NATIVE_ENGINE_CASE} as supporting evidence for {BROWSER_ENGINE_CASE}",
+                  flush=True)
             try:
-                measure(native, "FPS-01", directory, settings, {}, artifacts=artifacts)
+                measure(native, NATIVE_ENGINE_CASE, directory, settings, {}, artifacts=artifacts)
             except Exception as error:
                 native["error"] = f"{type(error).__name__}: {error}"
         print(f"[INFO] Measuring {case} {row['name']}", flush=True)
         try:
-            native = cases.get("FPS-01", supporting.get("FPS-01", {}))
+            native = cases.get(NATIVE_ENGINE_CASE, supporting.get(NATIVE_ENGINE_CASE, {}))
             if artifacts is None:
                 measure(row, case, directory, settings, native)
             else:

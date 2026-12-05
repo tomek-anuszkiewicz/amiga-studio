@@ -102,7 +102,7 @@ the row `unverified`. Compare the case's `compatibility` settings in the
 result with the reference to locate the mismatch.
 
 The reference is a JSON object with `schema` set to `2` and `cases` keyed
-by `FPS-01` through `FPS-04`. Each case records its approved
+by `MX-FPS-01` through `MX-FPS-04`. Each case records its approved
 `reference_fps`, fractional `tolerance` (0.05 for 5%) and `compatibility`
 settings from the result. These cover the workload, standard release build
 and sampling settings. Browser cases record Chromium and Playwright versions,
@@ -118,7 +118,7 @@ actual display dimensions, adapter and driver names, and monitor refresh rate.
 The comparison ignores historical monitor refresh and ROM digest values in
 Mixed Load FPS references.
 
-FPS-02 and FPS-04 record the generated WebAssembly module's SHA-256 digest
+MX-FPS-03 and MX-FPS-04 record the generated WebAssembly module's SHA-256 digest
 as `artifact_sha256` to identify the measured build. The verifier omits the
 launcher's digest from new reports and ignores `web_pipeline_sha256` in
 older schema-2 results and references when comparing either case.

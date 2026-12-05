@@ -270,7 +270,7 @@ WEB_MIXED_LOAD_FPS = WebTarget(
     "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps.html",
     "mixed_load_fps_wasm",
 )
-WEB_FLOPPY = WebTarget("save_state", "tests/fps/floppy/benchmark/browser/floppy.html", "floppy_fps_wasm")
+WEB_FLOPPY = WebTarget("save_state", "tests/fps/floppy_fps/benchmark/browser/floppy.html", "floppy_fps_wasm")
 
 
 class Artifacts:

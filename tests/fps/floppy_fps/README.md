@@ -1,37 +1,32 @@
 # Floppy FPS
 
-The seven tests measure how fast the host can emulate a PAL Amiga.
+The fourteen cases measure how fast the host can emulate a PAL Amiga.
+Each platform runs the same five engine workloads and two Game workloads.
 
-- Each test starts with a fresh copy of its disk image. All test programs are
-  built to run from address `$1000` in Amiga Chip RAM.
-- Tests 01–05 run without a window, as fast as the host can emulate
-  the Amiga. Tests 06 and 07 use the player's highest playback speed in Game,
-  which caps PAL playback at about 200 FPS. The verifier rejects measurements
-  at or above 190 FPS in tests 06 and 07 because the cap can hide differences
-  in emulation speed.
-- Tests 01, 02, 06 and 07 show the same fixed 16-color title screen with a
-  spaceship and stars. The display stays active during transfers, including
-  in tests 01 and 02.
-- In tests 01, 02, 06 and 07, the verifier waits to see the title screen and
-  the first successful read or write. In tests 03–05, it waits for the drive
-  state in the table below. The emulator then runs for one second to warm up.
-  The verifier measures FPS for the next four seconds.
-- The verifier counts emulated frames. Each program must report zero errors.
-  In tests 01, 02, 06 and 07, the verifier reads the program's read or write
-  count at the start of the measurement, after about two seconds and at the
-  end. The count must rise in the first half and again in the second half.
-- In tests 03–05, the programs perform no disk reads or writes, and disk DMA
-  must stay off. At the start and end of the measurement, the verifier checks
-  the drive state for one emulated millisecond. In test 05, the empty drive
-  must send no INDEX or read pulses.
-- In tests 02 and 07, the program waits for DF0 to be ready and for the disk
-  to be writable. The drive sends one INDEX pulse per turn. The program uses
-  the pulse to start a timer so it begins writing inside sector 10. After
-  measuring FPS in test 07, Game pauses between writes.
-- A test passes if it meets its checks and its measured FPS is within ±5% of
-  its saved reference. If no matching reference is available for comparison,
-  the verifier reports `unverified`. The command succeeds only if every selected
-  test passes.
+- Each case starts with a fresh copy of its disk image. The test programs
+  are built to run from address `$1000` in Amiga Chip RAM.
+- The engine cases run without a window or playback cap. Game uses 4× speed
+  and caps PAL playback at about 200 FPS. A Game sample at 190 FPS or higher
+  fails because the cap can hide differences in emulation speed.
+- The read and write workloads show a fixed 16-color title screen with a
+  spaceship and stars. The display stays active during transfers. The
+  verifier waits for the title screen and the first successful transfer.
+  For idle cases it waits for the expected drive state. Then it warms up for
+  one second and measures for four seconds.
+- The verifier counts emulated fields and checks that the guest reports zero
+  faults. In read and write cases it checks the transfer counter at the
+  beginning, midpoint and end. The count must rise in both halves.
+- The idle cases keep disk DMA off. The verifier checks the drive state for one
+  emulated millisecond at each boundary. An empty drive must send no INDEX or
+  read pulses.
+- The write program waits for DF0 to signal READY and for the disk to be
+  writable. It uses the INDEX pulse to start a timer and start writing inside
+  sector 10. After timing, Game pauses between writes and the verifier
+  checks the saved ADF.
+- A case passes if it meets its workload checks and its measured FPS is within
+  ±5% of its compatible reference. The verifier reports `unverified` when no
+  compatible reference is available. The command succeeds when every selected
+  case passes.
 
 For case selection, browser and ROM requirements, and fixture builds,
 see the [common FPS guide](../README.md).
@@ -41,11 +36,13 @@ see the [common FPS guide](../README.md).
 The verifier saves the report in the `.agent/tmp/floppy-fps/` directory. If you
 pass `--results-dir .agent/tmp/my-run`, the verifier creates a `floppy-fps`
 subdirectory there and saves the report in `.agent/tmp/my-run/floppy-fps/`.
-Running all seven tests saves one `result.json` report with a result for each
-case.
+Running the default suite saves all seven native cases in `result.json`.
+For an individual native report, `FL-FPS-05 engine --platform native` saves
+`floppy-fps/FL-FPS-05.json` under the selected results directory.
 
-This abbreviated example uses measurements from an earlier FD-FPS-02 run
-and an example reference of 128 FPS.
+This abbreviated example uses measurements from an earlier native FD-FPS-02
+run and an example reference of 128 FPS. The current case is FL-FPS-05.
+The keys and source fields below use the original run's identifiers.
 
 ```json
 {
@@ -108,7 +105,7 @@ and an example reference of 128 FPS.
   program. The frame and disk transfer counts include work completed before
   the FPS measurement began. The `fields` value counts only the frames
   completed during the measurement. Each PAL field counts as one frame in
-  these tests because the video is non-interlaced. Tests 03–05 also record
+  these tests because the video is non-interlaced. Idle cases also record
   drive checks in `observations.state_at_start` and `observations.state_at_end`.
 
 | When | Seconds since timing began | Emulated frames completed | Disk writes completed by the Amiga program |
@@ -124,7 +121,7 @@ of the measurement. It rose from 20 to 33 in the second half.
 
 Paula uses a write-enable signal to tell the drive when to write. It activates
 the signal while sending data and turns it off after sending the last queued
-data. FD-FPS-02 uses those signal changes to mark the start and end of each
+data. In the engine write cases, the sampler uses those signal changes to mark the start and end of each
 recording. After timing, the test waits for writing to finish and checks that
 it captured as many complete recordings (`completed_gates`) as the Amiga
 program reported writes. The count includes writes before timing began.
@@ -133,8 +130,8 @@ The test decodes each recording and applies the sector data changes it finds
 to the in-memory disk image. `interpreted_sectors` counts those changes, so a
 later write can count again if it changes the same sector's bytes. In the
 example, 33 recordings produced one sector data change because the program
-kept writing the same bytes. In FD-FPS-02,
+kept writing the same bytes. In the engine write cases,
 `observations.writeback.scratch_matches` confirms that the expected bytes
-reached the test sector and every other byte stayed the same. In FD-FPS-07,
+reached the test sector and every other byte stayed the same. In the Game write cases,
 the same check applies to the disk image file, and `scratch_matches` appears
 directly in the case result.

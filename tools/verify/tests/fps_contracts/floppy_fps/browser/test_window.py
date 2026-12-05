@@ -19,7 +19,7 @@ from ..fixtures import case_observations, compatibility
 
 class FloppyFpsTests(unittest.TestCase):
     def test_browser_game_selection_starts_no_floppy_worker(self):
-        case = "FD-FPS-06"
+        case = "FL-FPS-04"
         source = {"revision": "test"}
         settings = compatibility(case)
         reference = {case: {"compatibility": settings, "reference_fps": 100}}
@@ -43,7 +43,7 @@ class FloppyFpsTests(unittest.TestCase):
         worker.assert_not_called()
 
     def test_browser_game_write_requires_publication_report_and_matching_disposable_file(self):
-        case = "FD-FPS-07"
+        case = "FL-FPS-08"
         raw = case_observations(case, 100)
         pristine = bytes(901120)
         scratch = bytes((index % 256) ^ 0xA5 for index in range(512))

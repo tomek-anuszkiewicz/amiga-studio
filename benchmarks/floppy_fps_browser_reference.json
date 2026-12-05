@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "cases": {
-    "FD-FPS-01": {
+    "FL-FPS-03": {
       "reference_fps": 104.26540284360189,
       "compatibility": {
         "workload": {
@@ -44,7 +44,7 @@
         }
       }
     },
-    "FD-FPS-02": {
+    "FL-FPS-07": {
       "reference_fps": 101.8806722626124,
       "compatibility": {
         "workload": {
@@ -87,7 +87,7 @@
         }
       }
     },
-    "FD-FPS-03": {
+    "FL-FPS-10": {
       "reference_fps": 161.92328884191113,
       "compatibility": {
         "workload": {
@@ -130,7 +130,7 @@
         }
       }
     },
-    "FD-FPS-04": {
+    "FL-FPS-12": {
       "reference_fps": 138.73959453041022,
       "compatibility": {
         "workload": {
@@ -173,7 +173,7 @@
         }
       }
     },
-    "FD-FPS-05": {
+    "FL-FPS-14": {
       "reference_fps": 163.227556211021,
       "compatibility": {
         "workload": {
@@ -216,7 +216,7 @@
         }
       }
     },
-    "FD-FPS-06": {
+    "FL-FPS-04": {
       "reference_fps": 94.47130434130632,
       "compatibility": {
         "workload": {
@@ -272,7 +272,7 @@
         }
       }
     },
-    "FD-FPS-07": {
+    "FL-FPS-08": {
       "reference_fps": 92.98570344809485,
       "compatibility": {
         "workload": {

@@ -1,18 +1,13 @@
 """Synthetic observations for Floppy FPS contracts."""
 
-IDLE_CASES = ("FD-FPS-03", "FD-FPS-04", "FD-FPS-05")
-COMMIT_CASES = ("FD-FPS-01", "FD-FPS-02", *IDLE_CASES)
-MILESTONE_CASES = ("FD-FPS-06", "FD-FPS-07")
-ALL_CASES = (*COMMIT_CASES, *MILESTONE_CASES)
-EXPECTED_WORKLOADS = {
-    "FD-FPS-01": "read",
-    "FD-FPS-02": "write",
-    "FD-FPS-03": "inserted_stopped",
-    "FD-FPS-04": "inserted_spinning",
-    "FD-FPS-05": "ejected_spinning",
-    "FD-FPS-06": "read",
-    "FD-FPS-07": "write",
-}
+from fps_contracts.fixtures import FPS_CASES
+
+FLOPPY_CASES = tuple(row[1:] for row in FPS_CASES if row[0] == "floppy_fps")
+NATIVE_CASES = tuple(case for case, platform, _, _ in FLOPPY_CASES if platform == "native")
+COMMIT_CASES = ("FL-FPS-01", "FL-FPS-05", "FL-FPS-09", "FL-FPS-11", "FL-FPS-13")
+MILESTONE_CASES = ("FL-FPS-02", "FL-FPS-06")
+EXPECTED_WORKLOADS = {case: workload for case, _, _, workload in FLOPPY_CASES}
+GAME_CASES = {case for case, _, group, _ in FLOPPY_CASES if group == "game"}
 
 
 def read_result(end_field=474):
@@ -34,9 +29,9 @@ def compatibility(case):
 def case_observations(case, rate):
     raw = read_result(end_field=40 + int(4 * rate))
     workload = EXPECTED_WORKLOADS[case]
-    if case in IDLE_CASES:
-        stopped = case == "FD-FPS-03"
-        state = {"inserted": case != "FD-FPS-05", "ready": case == "FD-FPS-04",
+    if workload in ("inserted_stopped", "inserted_spinning", "ejected_spinning"):
+        stopped = workload == "inserted_stopped"
+        state = {"inserted": workload != "ejected_spinning", "ready": workload == "inserted_spinning",
                  "motor_on": not stopped, "disk_dma_disabled": True,
                  "angle_start": 50, "angle_end": 50 if stopped else 100,
                  "index_high": True, "data_high": True}
@@ -47,7 +42,7 @@ def case_observations(case, rate):
         for boundary in ("start", "midpoint", "end"):
             raw["sample"][boundary]["guest"]["marker"] = 0x4652
         raw.update(writeback={"scratch_matches": True}, write_flushed=True)
-    if case in MILESTONE_CASES:
+    if case in GAME_CASES:
         raw.update(fullscreen=True, workload=workload, scene_field=27,
                    display={"pixels_per_point": 1.0, "screen_scale": "Fit"}, renderer="Wgpu")
     return raw

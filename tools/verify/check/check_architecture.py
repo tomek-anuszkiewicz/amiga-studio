@@ -41,12 +41,12 @@ GUI_FPS_SOURCE_PATHS = (
     "tests/fps/runners/gui/progress.rs",
     "tests/fps/runners/gui/protocol.rs",
     "tests/fps/mixed_load_fps/window.rs",
-    "tests/fps/floppy/window.rs",
+    "tests/fps/floppy_fps/window.rs",
 )
 FPS_TEST_PATHS = {
     "gui": "tests/fps/runners/gui/tests/test_game_fps.rs",
     "machine_loop": "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
-    "save_state": "tests/fps/floppy/tests/test_floppy_fps_sampler.rs",
+    "save_state": "tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs",
 }
 
 # Direct workspace dependencies only; omitted kinds allow no dependencies.

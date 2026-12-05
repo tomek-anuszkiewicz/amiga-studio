@@ -21,7 +21,7 @@ from fps.floppy_fps.native import windowless as native_engine
 from verify import main as verify_main
 
 from fps_contracts.floppy_fps.fixtures import (
-    ALL_CASES, COMMIT_CASES, EXPECTED_WORKLOADS, MILESTONE_CASES,
+    NATIVE_CASES, COMMIT_CASES, EXPECTED_WORKLOADS, MILESTONE_CASES,
     case_observations, compatibility,
 )
 
@@ -63,15 +63,15 @@ class FloppyFpsTests(unittest.TestCase):
             return exit_code, report, console.getvalue()
 
     def test_profile_and_diagnostic_commands_use_only_selected_case_references(self):
-        rates = {case: 100.0 + 10 * index for index, case in enumerate(ALL_CASES)}
+        rates = {case: 100.0 + 10 * index for index, case in enumerate(NATIVE_CASES)}
         references = {case: {"reference_fps": rate - 1, "compatibility": compatibility(case)}
                       for case, rate in rates.items()}
         observations = {case: case_observations(case, rate) for case, rate in rates.items()}
         for command, scope, selected in (
             (["commit"], "commit", COMMIT_CASES),
             (["milestone"], "milestone", MILESTONE_CASES),
-            (["test", "fps", "floppy_fps", "all"], "all", ALL_CASES),
-            (["test", "fps", "FD-FPS-03", "engine", "--platform", "native"], "FD-FPS-03", ("FD-FPS-03",)),
+            (["test", "fps", "floppy_fps", "all"], "all", NATIVE_CASES),
+            (["test", "fps", "FL-FPS-09", "engine", "--platform", "native"], "FL-FPS-09", ("FL-FPS-09",)),
         ):
             with self.subTest(scope=scope):
                 code, report, console = self.run_worker(command, scope, observations, references)
@@ -86,7 +86,7 @@ class FloppyFpsTests(unittest.TestCase):
                     self.assertIn(f"{case} {row['workload']} passed, {rates[case]:.3f} FPS", console)
 
     def test_write_cases_pass_at_129_fps_against_matching_129_and_128_references(self):
-        for case in ("FD-FPS-02", "FD-FPS-07"):
+        for case in ("FL-FPS-05", "FL-FPS-06"):
             observations = {case: case_observations(case, 129)}
             command = ["test", "fps", case, "all", "--platform", "native"]
             for baseline in (129, 128):
@@ -101,18 +101,18 @@ class FloppyFpsTests(unittest.TestCase):
                     self.assertEqual(row["reference_fps"], baseline)
 
     def test_missing_reference_file_leaves_all_valid_selected_cases_unverified(self):
-        observations = {case: case_observations(case, 100.0) for case in ALL_CASES}
+        observations = {case: case_observations(case, 100.0) for case in NATIVE_CASES}
         code, report, _ = self.run_worker(["test", "fps", "floppy_fps", "all"], "all", observations, None)
         self.assertEqual(code, 1)
         self.assertFalse(report["passed"])
-        self.assertEqual(tuple(report["cases"]), ALL_CASES)
+        self.assertEqual(tuple(report["cases"]), NATIVE_CASES)
         for row in report["cases"].values():
             self.assertEqual(row["fps"], 100.0)
             self.assertEqual(row["verdict"], "unverified")
             self.assertNotIn("reference_fps", row)
 
     def test_one_idle_failure_or_missing_entry_fails_commit(self):
-        idle = "FD-FPS-03"
+        idle = "FL-FPS-09"
         for rate, missing, expected in ((94.75, False, "failed"), (100.0, True, "unverified")):
             with self.subTest(verdict=expected):
                 observations = {case: case_observations(case, rate if case == idle else 100.0)
@@ -130,9 +130,9 @@ class FloppyFpsTests(unittest.TestCase):
 
     def test_idle_state_and_game_playback_limit_fail_before_comparison(self):
         for case, rate, boundary, reason in (
-            ("FD-FPS-03", 100.0, "state_at_start", "Incorrect DF0 state at state_at_start"),
-            ("FD-FPS-03", 100.0, "state_at_end", "Incorrect DF0 state at state_at_end"),
-            ("FD-FPS-06", 190.0, None, "too close to the 4× PAL playback limit"),
+            ("FL-FPS-09", 100.0, "state_at_start", "Incorrect DF0 state at state_at_start"),
+            ("FL-FPS-09", 100.0, "state_at_end", "Incorrect DF0 state at state_at_end"),
+            ("FL-FPS-02", 190.0, None, "too close to the 4× PAL playback limit"),
         ):
             with self.subTest(case=case, boundary=boundary):
                 raw = case_observations(case, rate)

@@ -58,7 +58,7 @@ class MixedLoadFpsTests(unittest.TestCase):
         ):
             settings = fps.load_settings()
             rom.write_bytes(ALTERED_ROM)
-            fps.measure(row, "FPS-03", root, settings, {})
+            fps.measure(row, "MX-FPS-02", root, settings, {})
         self.assertEqual(row["raw"], [sample] * fps.SERIES)
         self.assertEqual(row["launch_count"], 3)
         self.assertEqual(row["attempts"], [
@@ -124,7 +124,7 @@ class NativeLaunchAttempts(unittest.TestCase):
             settings["display"]["screen_scale"] = "One"
         self.reference.write_text(json.dumps({
             "schema": fps.SCHEMA,
-            "cases": {"FPS-03": {"reference_fps": 100, "tolerance": 0.05, "compatibility": settings}},
+            "cases": {"MX-FPS-02": {"reference_fps": 100, "tolerance": 0.05, "compatibility": settings}},
         }), encoding="utf-8")
 
     def run_case(self, outcomes, destination="run"):
@@ -153,10 +153,10 @@ class NativeLaunchAttempts(unittest.TestCase):
             return process
 
         with patch.object(execution.subprocess, "Popen", side_effect=launch), contextlib.redirect_stdout(io.StringIO()):
-            code = selection.run(results, "mixed_load_fps", "FPS-03", "native")
+            code = selection.run(results, "mixed_load_fps", "MX-FPS-02", "native")
         self.assertEqual(len(launches), len(outcomes))
-        report_path = results / "fps/mixed_load_fps-FPS-03-native.json"
-        row = json.loads(report_path.read_text(encoding="utf-8"))["cases"]["FPS-03"]["native"]
+        report_path = results / "fps/mixed_load_fps-MX-FPS-02-native.json"
+        row = json.loads(report_path.read_text(encoding="utf-8"))["cases"]["MX-FPS-02"]["native"]
         self.assertEqual(code, 0 if row["verdict"] == "passed" else 1)
         numbers = list(range(1, len(launches) + 1))
         self.assertEqual(row["launch_count"], len(launches))
