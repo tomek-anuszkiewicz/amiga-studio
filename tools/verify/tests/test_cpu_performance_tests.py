@@ -68,6 +68,8 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertEqual(len(manifest["cases"]["add/add_w_d1_d0"]["attempts"]), 2)
             self.assertEqual(manifest["status"], "complete")
+            self.assertEqual(manifest["schema_version"], 2)
+            self.assertNotIn("host", manifest)
 
     def test_failed_attempt_remains_a_failure_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,7 +280,10 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(comparison["cases"][0]["previous_run"], "001")
             self.assertAlmostEqual(comparison["cases"][0]["change_percent"], 10.0)
             self.assertAlmostEqual(baseline_comparison["cases"][0]["change_percent"], 10.0)
-            self.assertEqual(anomalies.load_snapshot(current_path)["source_run"], "003")
+            published = anomalies.load_snapshot(current_path)
+            self.assertEqual(published["source_run"], "003")
+            self.assertNotIn("host", published)
+            self.assertNotIn("manifest_sha256", published)
             root_report = root / "m68k_benchmark_anomaly_report.md"
             root_related = root / "m68k_benchmark_cross_case_anomalies.json"
             root_a7 = root / "m68k_benchmark_a7_comparison.json"
@@ -293,6 +298,24 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue((current / "baseline_comparison.json").is_file())
             self.assertTrue((current / "cross_case_anomalies.json").is_file())
             self.assertTrue((current / "a7_comparison.json").is_file())
+
+            redacted = save_run("006", "same", 11.0)
+            manifest_path = redacted / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest.pop("host")
+            bench.write_json(manifest_path, dict(manifest, schema_version=2))
+            with patch.object(bench, "RESULTS", root), patch.object(bench, "CASES", cases_root), \
+                 patch.object(bench, "BASELINE", baseline_path), \
+                 patch.object(bench, "CURRENT", current_path), \
+                 patch.object(bench, "catalog", return_value={case_id: {}}):
+                bench.analyze(redacted)
+            for name in ("comparison.json", "baseline_comparison.json"):
+                report = json.loads((redacted / name).read_text(encoding="utf-8"))
+                self.assertEqual(report["cases"][0]["status"], "host equivalence unavailable")
+                self.assertNotIn("change_percent", report["cases"][0])
+            published = anomalies.load_snapshot(current_path)
+            self.assertNotIn("host", published)
+            self.assertEqual(published["manifest_sha256"], hashlib.sha256(manifest_path.read_bytes()).hexdigest())
 
     def test_baseline_comparison_keeps_incompatible_and_disturbed_cases_explicit(self):
         def row(case_id, ns, fingerprint="same", disturbed=False):
@@ -460,12 +483,27 @@ class CatalogTests(unittest.TestCase):
                 "load_disturbances": [], "failures": []})
             cases_root = root / "cases"
             cases_root.mkdir()
+            with patch.object(bench, "CURRENT", current_path):
+                manifest_path = run / "manifest.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                bench.write_json(manifest_path, {key: value for key, value in manifest.items() if key != "host"})
+                with self.assertRaisesRegex(ValueError, "requires established host equivalence"):
+                    bench.refresh_current(run)
+                bench.write_json(manifest_path, manifest)
+                altered = dict(replacement, fingerprint="changed")
+                bench.write_json(run / "aggregate.json", {"rows": [altered]})
+                (run / "aggregate.csv").write_bytes(anomalies.csv_bytes([altered]))
+                with self.assertRaisesRegex(ValueError, "workload differs"):
+                    bench.refresh_current(run)
+                bench.write_json(run / "aggregate.json", {"rows": [replacement]})
+                (run / "aggregate.csv").write_bytes(anomalies.csv_bytes([replacement]))
             with patch.object(bench, "CURRENT", current_path), \
                  patch.object(bench, "BASELINE", baseline_path), \
                  patch.object(bench, "CASES", cases_root):
                 bench.refresh_current(run)
             refreshed = anomalies.load_snapshot(current_path)
             self.assertEqual(refreshed["source_run"], "002")
+            self.assertNotIn("host", refreshed)
             self.assertEqual(refreshed["case_sources"], {"test/test": "003"})
             self.assertEqual([item["ns_per_target"] for item in refreshed["rows"]], [21, 20])
             self.assertEqual(anomalies.load_snapshot(baseline_path)["rows"], baseline_rows)
@@ -476,12 +514,6 @@ class CatalogTests(unittest.TestCase):
             older_full = dict(refreshed, source_run="002", case_sources={})
             self.assertFalse(anomalies.publish_current(current_path, older_full,
                                                         anomalies.csv_bytes(refreshed["rows"])))
-            replacement["fingerprint"] = "changed"
-            bench.write_json(run / "aggregate.json", {"rows": [replacement]})
-            (run / "aggregate.csv").write_bytes(anomalies.csv_bytes([replacement]))
-            with patch.object(bench, "CURRENT", current_path), self.assertRaisesRegex(
-                    ValueError, "workload differs"):
-                bench.refresh_current(run)
             self.assertEqual(anomalies.load_snapshot(current_path)["case_sources"],
                              {"test/test": "003"})
 

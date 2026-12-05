@@ -148,6 +148,7 @@ impl SpeedChange {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Display {
+    #[serde(skip)]
     viewport_points: [f32; 2],
     pixels_per_point: f32,
     screen_scale: ScreenScale,

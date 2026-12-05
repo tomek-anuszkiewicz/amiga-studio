@@ -16,7 +16,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INVENTORY_FORMAT = 2
+INVENTORY_FORMAT = 3
 CONFIG = ".codex/config.toml"
 REQUIREMENTS = (
     "tools/verify/requirements.txt",
@@ -86,7 +86,7 @@ def probe_value(command, output):
     if command[1] == "ls":
         return package_versions(output)
     if tool == "py":
-        return "\n".join(re.findall(r"(?m)^ *(-V:\d+(?:\.\d+)*(?:[-.\w]+)?)", output))
+        return "\n".join(re.findall(r"(?m)^ *(-V:\d+(?:\.\d+)*)", output))
     if tool == "pip":
         value = re.match(rf"pip ({VERSION}) from ", output)
         return f"pip {value[1]}" if value else None
@@ -190,15 +190,6 @@ def read_client(session_log, turn_id):
     }
 
 
-def selected_context():
-    if Path("/.dockerenv").is_file() or Path("/run/.containerenv").is_file():
-        return "container"
-    if platform.system() == "Linux" and ("WSL_INTEROP" in os.environ or "microsoft" in platform.release().lower()):
-        return "WSL"
-    # Local Windows probes do not establish the host context in a virtual machine.
-    return "native" if platform.system() == "Windows" else "unknown"
-
-
 def input_hashes(paths, commit):
     blobs = {}
     checkout = {}
@@ -217,7 +208,6 @@ def capture(args):
     if reference is None:
         raise ValueError("The governing commit is unavailable.")
     commit = reference.decode("ascii").strip()
-    context = selected_context()
     hashes = {}
     probes = [probe(command, hashes) for command in COMMANDS]
     for image in args.docker_image:
@@ -255,14 +245,12 @@ def capture(args):
         selected_hash = None
     return {
         "format_version": INVENTORY_FORMAT, "captured_at": now(), "governing_commit": commit,
-        "host": {"os": platform.platform(), "architecture": platform.machine(),
-                 "processors": os.cpu_count(), "native": True if context == "native" else
-                 None if context == "unknown" else False, "context": context, "shell": args.shell,
-                 "sdk": allowed(os.environ.get("WindowsSDKVersion", "").rstrip("\\/"), VERSION),
-                 "native_compiler": allowed(os.environ.get("VCToolsVersion"), VERSION)},
+        "toolchain": {"shell": args.shell,
+                      "sdk": allowed(os.environ.get("WindowsSDKVersion", "").rstrip("\\/"), VERSION),
+                      "native_compiler": allowed(os.environ.get("VCToolsVersion"), VERSION)},
         "probes": probes,
         "python": {"selected": selected.name, "selected_sha256": selected_hash,
-                   "version": allowed(sys.version, r"[a-zA-Z0-9_.: ()\[\]+,\n-]+"), "venv": sys.prefix != sys.base_prefix,
+                   "version": platform.python_version(), "venv": sys.prefix != sys.base_prefix,
                    "pip_version": packages.get("pip"), "packages": packages},
         "node": {"local_packages": node_packages},
         "declared_dependencies": list(REQUIREMENTS),
@@ -287,7 +275,7 @@ def observed(record):
 
 def inventory_fields(inventory):
     fields = {key: inventory[key] for key in (
-        "host", "python", "python_requirements", "repository_input_git_blob_sha256",
+        "toolchain", "python", "python_requirements", "repository_input_git_blob_sha256",
         "repository_input_checkout_sha256", "declared_mcp_servers", "role_settings",
     )}
     client = inventory["client"]
@@ -306,6 +294,8 @@ def inventory_fields(inventory):
 
 
 def compare(saved, fresh):
+    if any(inventory.get("format_version") != INVENTORY_FORMAT for inventory in (saved, fresh)):
+        raise ValueError(f"Expected an environment inventory in format {INVENTORY_FORMAT}.")
     report = {status: [] for status in ("changed", "missing", "unknown")}
 
     def visit(path, previous, current):

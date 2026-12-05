@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -164,14 +164,16 @@ Game. The desktop floppy application tests use the same ROM check.
 All four cases count completed emulated fields per host second. The Game cases
 boot the same workload from DF0 with the local ROM and confirm guest progress.
 The report records three samples per case and compares each median with its
-compatible reference. The measurements require a matching host, release
-toolchain and runtime, including the browser launch mode. For the Game cases,
-compare the renderer, viewport and scale. The comparison ignores monitor refresh
-rate.
+compatible reference. The measurements require a matching release toolchain
+and runtime, including the browser launch mode. Game comparisons use the
+recorded graphics backend and display scale and skip any historical monitor
+refresh rate. The report flags a detected local compiler or release build
+override. An otherwise valid measurement with that flag is `unverified`.
 Keep the desktop window and browser tab in the foreground during the Game
-measurements. The Game view, speed, session generation, focus, viewport and
-scale must stay valid through warmup and timing. Final guest observations
-must confirm continued progress without faults.
+measurements. The Game view, speed, session generation and focus must stay
+valid through warmup and timing. The runner checks that the viewport and
+scale stay stable throughout. Final guest observations must confirm
+continued progress without faults.
 The [Mixed Scene benchmark](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 accepts a difference of up to 5% in either direction, including both endpoints.
 Any valid Game sample of at least 190 FPS

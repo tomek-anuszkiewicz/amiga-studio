@@ -3,11 +3,6 @@
   "kind": "handwritten_m68000",
   "source_run": "20261026T004156918649Z",
   "measurement": "minimum ns_per_target of 3 400 ms whole-program series",
-  "host": {
-    "os": "Windows",
-    "architecture": "AMD64",
-    "processor": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel"
-  },
   "settings": {
     "duration_ms": 400,
     "series": 3,
@@ -15,7 +10,6 @@
     "load_sample_seconds": 0.02
   },
   "case_count": 2257,
-  "manifest_sha256": "0475682c43cc7bb701af8e3ad7c92fc56ce6ab9dd2fbadb33c83fd60238c473f",
   "aggregate_csv_sha256": "050af704d8add09ca781c8fe41b18f5151aee5e6f3609175dc2aa0381ba6d741",
   "rows": [
     {

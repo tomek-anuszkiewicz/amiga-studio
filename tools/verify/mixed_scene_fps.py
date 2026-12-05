@@ -7,7 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import platform
 import re
 import statistics
 import subprocess
@@ -21,7 +20,7 @@ from repository import REPO_ROOT, git
 from worker_processes import run_windows_job
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from run_mixed_scene import find_executable, read_metrics
+from run_mixed_scene import find_executable, local_build_overrides, read_metrics
 
 SCENE = REPO_ROOT / "tests/mixed_scene"
 PROGRAM = SCENE / "program.bin"
@@ -70,11 +69,13 @@ def load_settings(scope="all"):
     return Settings((REPO_ROOT / KICKSTART_PATH).resolve(), optional_path(BROWSER_ENV), kickstart)
 
 
-def command(args, *, env=None, timeout=BUILD_TIMEOUT, windows_process_tree=False):
+def command(args, *, env=None, timeout=BUILD_TIMEOUT, windows_process_tree=False, build_wasm=None):
     if windows_process_tree and os.name == "nt":
         completed = run_windows_job(args, cwd=REPO_ROOT, env=env, timeout=timeout)
     else:
         completed = subprocess.run(args, cwd=REPO_ROOT, env=env, timeout=timeout, capture_output=True)
+    if completed.returncode and build_wasm is not None and local_build_overrides(build_wasm):
+        raise RuntimeError(f"FPS build exited {completed.returncode} with local release overrides.")
     stdout, stderr = (stream.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
                       for stream in (completed.stdout, completed.stderr))
     if completed.returncode:
@@ -116,40 +117,18 @@ def source_identity():
             "dirty": dirty}
 
 
-def host_identity():
-    cpu = platform.processor() or platform.machine()
-    power = None
-    if sys.platform == "win32":
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
-                           r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as processor:
-            cpu = winreg.QueryValueEx(processor, "ProcessorNameString")[0].strip()
-        power = {"scheme": command(["powercfg", "/getactivescheme"], timeout=15).strip(),
-                 "settings_sha256": hashlib.sha256(
-                     command(["powercfg", "/query"], timeout=15).encode()).hexdigest()}
-    else:
-        settings = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-        if settings.is_file():
-            power = {"scaling_governor": settings.read_text().strip()}
-    return {"cpu": cpu, "os": platform.platform(), "architecture": platform.machine(),
-            "logical_cpus": os.cpu_count(), "power": power}
-
-
 def build_settings(wasm=False):
     toolchain = ["+nightly"] if wasm else []
+    compiler = command(["rustc", *toolchain, "-vV"], timeout=30)
     settings = {"profile": "release",
-                "compiler": command(["rustc", *toolchain, "-vV"], timeout=30).strip(),
-                "cargo": command(["cargo", *toolchain, "-V"], timeout=30).strip(),
-                "release_overrides": {key: value for key, value in os.environ.items()
-                                      if key.startswith("CARGO_PROFILE_RELEASE_")}}
+                "compiler": "\n".join(line for line in compiler.splitlines()
+                                      if not line.startswith("host:")).strip(),
+                "cargo": command(["cargo", *toolchain, "-V"], timeout=30).strip()}
+    if local_build_overrides(wasm):
+        settings["local_overrides"] = True
     if wasm:
         settings.update(trunk=command(["trunk", "--version"], timeout=30).strip(),
                         target="wasm32-unknown-unknown", shared_memory=True)
-    else:
-        settings["rustflags"] = {key: os.environ[key] for key in (
-            "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET",
-        ) if key in os.environ}
     return settings
 
 
@@ -175,7 +154,7 @@ def web_build(dist, *, machine_loop=False):
     else:
         env["TRUNK_BUILD_FEATURES"] = "game-fps-benchmark"
     command([sys.executable, str(REPO_ROOT / WEB_LAUNCHER), "build"],
-            env=env, timeout=BUILD_TIMEOUT, windows_process_tree=True)
+            env=env, timeout=BUILD_TIMEOUT, windows_process_tree=True, build_wasm=True)
     module = dist / ("machine_loop_bg.wasm" if machine_loop else "gui_bg.wasm")
     return sha256(module)
 
@@ -390,6 +369,9 @@ def compare_case(case, row, reference, missing_reason=None, *, cap_warning=None)
             or not 0 <= tolerance < 1):
         return {**result, "verdict": "unverified", "reason": "Reference FPS or tolerance is invalid"}
     result.update(reference_fps=fps, tolerance=tolerance)
+    if row["compatibility"].get("build", {}).get("local_overrides"):
+        return {**result, "verdict": "unverified",
+                "reason": "FPS reference comparison requires the standard release settings."}
     if (case_compatibility(case, reference.get("compatibility"), reference=True)
             != case_compatibility(case, row["compatibility"])):
         return {**result, "verdict": "unverified", "reason": "Reference settings are incompatible"}
@@ -547,20 +529,17 @@ def browser_game(url, browser, rom_bytes):
             return result
         if errors or not any(url.endswith("/machine_worker.js") for url in workers):
             raise RuntimeError(f"Browser Game worker or page failed. Workers {workers}. Errors {errors}.")
-        renderer = page.evaluate("""() => {
+        page.evaluate("""() => {
             const canvas = document.getElementById('amiga_canvas');
             const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
             if (!gl) throw new Error('Game canvas has no WebGL renderer');
-            const info = gl.getExtension('WEBGL_debug_renderer_info');
-            return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
         }""")
-        result["renderer"] += f": {renderer}"
         return result
     finally:
         page.close()
 
 
-def measure(row, case, host, directory, settings, native):
+def measure(row, case, directory, settings, native):
     wasm = case in BROWSER_CASES
     game = case in GAME_CASES
     media = {"rom": False, "disk": False}
@@ -573,7 +552,6 @@ def measure(row, case, host, directory, settings, native):
     compatibility = {
         "workload": {"sha256": sha256(PROGRAM), "entry": "0x001000", "standard": "PAL",
                      "memory_mib": 1, "model": "A500", **media},
-        "host": host,
         "build": build_settings(wasm),
         "sampling": {"series": SERIES, "warmup": WARMUP, **(
             {"seconds": SECONDS, "speed": GAME_SPEED, "metric": "completed-emulated-fields"}
@@ -606,7 +584,7 @@ def measure(row, case, host, directory, settings, native):
         rom.write_bytes(settings.kickstart_bytes)
         build = command(["cargo", "build", "--locked", "--release", "-p", "gui", "--bin",
                          "amiga-studio", "--features", "game-fps-benchmark",
-                         "--message-format=json-render-diagnostics"])
+                         "--message-format=json-render-diagnostics"], build_wasm=False)
         executable = find_executable(build, "amiga-studio", "bin")
         row["artifact_sha256"] = sha256(Path(executable))
         compatibility["build"]["features"] = ["game-fps-benchmark"]
@@ -682,7 +660,6 @@ def run_measurement(output_path, settings, *, scope="all"):
         raise ValueError("The report path must differ from the workload and boot media paths.")
     TEMP_ROOT.mkdir(parents=True, exist_ok=True)
     source = source_identity()
-    host = host_identity()
     cases = {case: {"name": CASES[case]} for case in FPS_SCOPES[scope]}
     with tempfile.TemporaryDirectory(dir=TEMP_ROOT, prefix="run-") as staging:
         directory = Path(staging)
@@ -690,7 +667,7 @@ def run_measurement(output_path, settings, *, scope="all"):
         for case, row in cases.items():
             print(f"[INFO] Measuring {case} {row['name']}", flush=True)
             try:
-                measure(row, case, host, directory, settings, cases.get("FPS-01", {}))
+                measure(row, case, directory, settings, cases.get("FPS-01", {}))
             except Exception as error:
                 row["error"] = f"{type(error).__name__}: {error}"
         if source_identity() != source:

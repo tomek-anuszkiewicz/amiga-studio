@@ -23,22 +23,10 @@
           "rom": false,
           "disk": false
         },
-        "host": {
-          "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
-          "os": "Windows-11-10.0.26300-SP0",
-          "architecture": "AMD64",
-          "logical_cpus": 20,
-          "power": {
-            "scheme": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
-            "settings_sha256": "a293354a0cea59be4705552bd01a4d8c2ae1b167b0284ec5f923d276961a9875"
-          }
-        },
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.1\nLLVM version: 23.1.5",
-          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
-          "release_overrides": {},
-          "rustflags": {}
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
         },
         "sampling": {
           "series": 3,
@@ -85,21 +73,10 @@
           "rom": false,
           "disk": false
         },
-        "host": {
-          "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
-          "os": "Windows-11-10.0.26300-SP0",
-          "architecture": "AMD64",
-          "logical_cpus": 20,
-          "power": {
-            "scheme": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
-            "settings_sha256": "a293354a0cea59be4705552bd01a4d8c2ae1b167b0284ec5f923d276961a9875"
-          }
-        },
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nhost: x86_64-pc-windows-msvc\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
           "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
-          "release_overrides": {},
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true
@@ -161,22 +138,10 @@
           "boot_mode": "manual-setup-df0",
           "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591"
         },
-        "host": {
-          "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
-          "os": "Windows-11-10.0.26300-SP0",
-          "architecture": "AMD64",
-          "logical_cpus": 20,
-          "power": {
-            "scheme": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
-            "settings_sha256": "a293354a0cea59be4705552bd01a4d8c2ae1b167b0284ec5f923d276961a9875"
-          }
-        },
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.0\nLLVM version: 23.1.5",
+          "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nrelease: 1.100.0\nLLVM version: 23.1.5",
           "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
-          "release_overrides": {},
-          "rustflags": {},
           "features": [
             "game-fps-benchmark"
           ]
@@ -189,13 +154,9 @@
           "metric": "completed-emulated-fields"
         },
         "display": {
-          "renderer": "Wgpu Vulkan: NVIDIA GeForce RTX 3060 Ti (610.88)",
+          "renderer": "Wgpu Vulkan",
           "pixels_per_point": 1.25,
-          "screen_scale": "Fit",
-          "viewport_points": [
-            1600.0,
-            840.0
-          ]
+          "screen_scale": "Fit"
         }
       },
       "calibration": {
@@ -250,21 +211,10 @@
           "boot_mode": "manual-setup-df0",
           "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591"
         },
-        "host": {
-          "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
-          "os": "Windows-11-10.0.26300-SP0",
-          "architecture": "AMD64",
-          "logical_cpus": 20,
-          "power": {
-            "scheme": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
-            "settings_sha256": "a293354a0cea59be4705552bd01a4d8c2ae1b167b0284ec5f923d276961a9875"
-          }
-        },
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (5f4effd57 2026-11-13)\nbinary: rustc\ncommit-hash: 5f4effd579500175af844241eb179e756190f1e7\ncommit-date: 2026-11-13\nhost: x86_64-pc-windows-msvc\nrelease: 1.102.0-nightly\nLLVM version: 23.1.5",
+          "compiler": "rustc 1.102.0-nightly (5f4effd57 2026-11-13)\nbinary: rustc\ncommit-hash: 5f4effd579500175af844241eb179e756190f1e7\ncommit-date: 2026-11-13\nrelease: 1.102.0-nightly\nLLVM version: 23.1.5",
           "cargo": "cargo 1.102.0-nightly (ede6cefea 2026-11-11)",
-          "release_overrides": {},
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -291,13 +241,9 @@
           "normal_background_throttling": true
         },
         "display": {
-          "renderer": "Glow WebGL: ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti (0x00002489) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "renderer": "Glow WebGL",
           "pixels_per_point": 1.25,
-          "screen_scale": "Fit",
-          "viewport_points": [
-            1587.1875,
-            907.1875
-          ]
+          "screen_scale": "Fit"
         }
       },
       "calibration": {

@@ -242,7 +242,11 @@ class RunnerTests(unittest.TestCase):
                 def test_leave_out(self):
                     self.fail("case filter ignored")
             """)
-        result, _ = self.run_tests("-p", "test_choose.py", "-k", "choose_me", "--workers", "4")
+        result, output = self.run_tests("-p", "test_choose.py", "-k", "choose_me", "--workers", "4")
+        self.assertNotIn("logical_cpu_count", result)
+        self.assertNotIn("reserved_cpu_count", result)
+        self.assertIn("Parallel workers: 1.", output)
+        self.assertNotIn("logical CPUs", output)
         self.assertEqual(result["selected"], ["test_choose.Cases.test_choose_me"])
         self.assertEqual([case["id"] for case in result["cases"]], result["selected"])
         self.assertEqual(result["workers"], 1)

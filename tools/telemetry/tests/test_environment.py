@@ -69,7 +69,11 @@ class EnvironmentInventoryTests(unittest.TestCase):
             return environment.load_inventory(self.write(name, json.dumps(captured).encode()))
 
         saved = snapshot("saved.json", self.root / "rollout.jsonl", "2.48.0")
-        self.assertEqual(saved["format_version"], 2)
+        self.assertEqual(saved["format_version"], 3)
+        self.assertNotIn("host", saved)
+        self.assertEqual(set(saved["toolchain"]), {"shell", "sdk", "native_compiler"})
+        self.assertEqual(saved["toolchain"]["shell"], "PowerShell")
+        self.assertEqual(saved["python"]["version"], environment.platform.python_version())
         self.assertEqual(saved["governing_commit"], commit)
         self.assertIsNone(saved["role_settings"])
         self.assertEqual(saved["declared_mcp_servers"], ["fixture"])
@@ -106,12 +110,19 @@ class EnvironmentInventoryTests(unittest.TestCase):
         })
 
     def test_compare_reports_required_format_for_an_unsupported_inventory(self):
-        content = b'{"format_version": 1, "probes": []}'
-        saved = self.root / "old.json"
+        content = b'{"format_version": 2, "probes": [], "host": {"os": "fixture-only"}}'
+        saved = self.write("old.json", content)
         arguments = ["environment.py", "compare", str(saved), str(saved)]
         with (patch.object(sys, "argv", arguments), redirect_stderr(io.StringIO()) as errors,
               self.assertRaises(SystemExit) as exit_status):
             environment.main()
         self.assertEqual(exit_status.exception.code, 2)
-        self.assertIn("format 2", errors.getvalue())
+        self.assertIn("format 3", errors.getvalue())
+        self.assertNotIn("fixture-only", errors.getvalue())
         self.assertEqual(saved.read_bytes(), content)
+
+
+class EnvironmentProbeTests(unittest.TestCase):
+    def test_python_launcher_probe_keeps_versions_without_installation_tags(self):
+        output = " -V:3.13-64 *  C:\\fixture\\python.exe\n -V:3.12-arm64 C:\\fixture\\python.exe"
+        self.assertEqual(environment.probe_value(("py", "-0"), output), "-V:3.13\n-V:3.12")

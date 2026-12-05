@@ -51,15 +51,16 @@ def snapshot_from_run(manifest, rows, aggregate_csv, manifest_bytes):
     selected = [{field: row[field] for field in SNAPSHOT_FIELDS} for row in rows]
     if aggregate_csv != csv_bytes(selected):
         raise ValueError("run aggregate CSV differs from selected rows")
-    return {"schema_version": 3, "kind": "handwritten_m68000",
-            "source_run": manifest["run_id"],
-            "measurement": (f"minimum ns_per_target of {manifest['settings']['series']} "
-                            f"{manifest['settings']['duration_ms']} ms whole-program series"),
-            "host": manifest["host"], "settings": manifest["settings"],
-            "case_count": len(selected),
-            "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
-            "aggregate_csv_sha256": hashlib.sha256(aggregate_csv).hexdigest(),
-            "rows": selected}
+    snapshot = {"schema_version": 3, "kind": "handwritten_m68000",
+                "source_run": manifest["run_id"],
+                "measurement": (f"minimum ns_per_target of {manifest['settings']['series']} "
+                                f"{manifest['settings']['duration_ms']} ms whole-program series"),
+                "settings": manifest["settings"], "case_count": len(selected),
+                "aggregate_csv_sha256": hashlib.sha256(aggregate_csv).hexdigest(),
+                "rows": selected}
+    if manifest.get("schema_version") == 2 and "host" not in manifest:
+        snapshot["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
+    return snapshot
 
 
 def write_snapshot(path, snapshot, aggregate_csv):
@@ -85,7 +86,8 @@ def publish_current(path, snapshot, aggregate_csv):
 def compare_baseline(baseline, current, selected_cases=None):
     old = {row["case_id"]: row for row in baseline["rows"]}
     new = {row["case_id"]: row for row in current["rows"]}
-    host_match = baseline["host"] == current["host"]
+    baseline_host, current_host = baseline.get("host"), current.get("host")
+    host_known = bool(baseline_host and current_host)
     settings_match = baseline["settings"] == current["settings"]
     comparisons = []
     scope = old.keys() if selected_cases is None else selected_cases
@@ -98,13 +100,15 @@ def compare_baseline(baseline, current, selected_cases=None):
             result["status"] = "new case"
         elif after is None:
             result["status"] = "missing case"
-        elif not host_match or not settings_match:
+        elif not settings_match or (host_known and baseline_host != current_host):
             result["status"] = "incompatible host or settings"
         elif any(before[field] != after[field] for field in
                  ("fingerprint", "target_count", "cpu_clocks")):
             result["status"] = "incompatible workload"
         elif before["disturbed"] or after["disturbed"]:
             result["status"] = "disturbed measurement"
+        elif not host_known:
+            result["status"] = "host equivalence unavailable"
         else:
             result["status"] = "comparable"
             result["change_percent"] = 100 * (after["ns_per_target"] /

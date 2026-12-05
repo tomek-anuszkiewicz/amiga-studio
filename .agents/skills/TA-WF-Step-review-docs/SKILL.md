@@ -24,13 +24,7 @@ missing inputs require reassessment.
    Report the location, what the reader cannot tell and why it matters. Suggest
    wording the source supports or name the input still needed.
 2. Independently inspect the candidate and the interactions it affects. Follow
-   the [rules for selecting the review scope](../../references/documentation-criteria.md#select-the-complete-intended-scope).
-   Find the Design specifications that own the changed paths by matching their
-   `tracked_paths` entries on exact file or directory boundaries. Include
-   explicitly changed requirements, selected new files, the old and new paths
-   of renames, and the original paths of deletions. When the engineer selects
-   a whole stage, inspect the entire stage and its interactions, including
-   affected documents and code that did not change.
+   the [rules for selecting the review scope](../../references/review-common.md#select-the-complete-intended-scope).
 3. If the assignment includes Design documentation, run the full recursive
    audit of Design links and metadata headers.
 
@@ -50,9 +44,8 @@ missing inputs require reassessment.
 4. Report your verdict for the assigned scope in text and JSON under the
    [result contract](../../references/workflow-contract.md). Include the
    paths and inputs you inspected, actionable findings, observations and
-   limits. Flag issues that affect another review area for the main session.
-   Approve only after completing the assessment and obtaining the required
-   sources and results.
+   limits. Approve only after completing the assessment and obtaining the
+   required sources and results.
 
 The reviewer stops after reporting findings. Repairs, including changes to
 source-book metadata, and any further review or verification profile require

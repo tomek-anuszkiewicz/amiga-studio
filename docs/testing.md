@@ -108,7 +108,8 @@ builds the production browser application. It runs browser save exchange,
 disk write-back and worker tests, and compares desktop and browser Game View
 frame rates with their references. The Game View measurements require the
 verified local Kickstart 1.3 ROM and foreground access to a compatible
-graphical desktop.
+graphical desktop throughout the measurement. The graphics backend and display
+scale must match the reference.
 On Windows, the profile also runs selected floppy cases that require the ROM
 and local disk images.
 [Verification profiles and inputs](../tools/verify/README.md#completion-verification), [Windows floppy test guide](../tests/apps/README.md)

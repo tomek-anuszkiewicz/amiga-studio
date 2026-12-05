@@ -1,6 +1,7 @@
 """Run the mixed scene benchmark and archive its original measurement."""
 
 import json
+import os
 import re
 from pathlib import Path
 import shutil
@@ -14,6 +15,14 @@ if __name__ == "__main__":
 
 from case_report import run_reported
 from repository import REPO_ROOT
+
+
+def local_build_overrides(wasm=False):
+    flags_override = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS" if wasm else "RUSTFLAGS"
+    overrides = ("CARGO_BUILD_TARGET", "CARGO_ENCODED_RUSTFLAGS", flags_override)
+    return any(name in os.environ for name in overrides) or any(
+        name.startswith("CARGO_PROFILE_RELEASE_") for name in os.environ
+    )
 
 
 def find_executable(output, name="mixed_scene", kind="example"):
@@ -48,6 +57,9 @@ def run(arguments, archive):
                "--message-format=json-render-diagnostics"]
     build = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")
+    if build.returncode and local_build_overrides():
+        print(f"FPS build exited {build.returncode} with local release overrides.", file=sys.stderr)
+        return build.returncode
     if build.stderr:
         print(build.stderr, end="", file=sys.stderr)
     build_log = archive.attachment("cargo-build.log")

@@ -39,6 +39,10 @@ Return `blocked` if the document target is missing or ambiguous.
    ownership and needed updates outside that scope.
 2. Author or reconcile only assigned documents. For an article or substantial
    restructuring, read the complete document and trace the argument.
+   Before using source material or generated results, apply the
+   [host hardware privacy rule](../../../AGENTS.md#host-hardware-privacy).
+   Omit or redact private host details from documents, supporting artifacts and
+   reports. Identify issues outside the write scope by field or artifact location.
    Apply the shared [Mermaid diagram criteria](../../references/documentation-criteria.md#mermaid-diagrams)
    to new or edited Mermaid diagrams.
    Preserve source-backed hardware explanations, independent requirements,

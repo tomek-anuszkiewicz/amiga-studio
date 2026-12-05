@@ -23,8 +23,7 @@ def file_digest(path):
 
 def runtime_identity():
     return {"pymupdf": pymupdf.VersionBind, "mupdf": pymupdf.VersionFitz,
-            "python": platform.python_version(), "platform": platform.system(),
-            "machine": platform.machine()}
+            "python": platform.python_version()}
 
 
 class PreparationCache:

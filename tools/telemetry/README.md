@@ -32,8 +32,9 @@ reports from that run.
 ## Starting inputs
 
 Before implementation, use `TA-WF-Step-capture-environment` to record the
-environment where the work will run. From the task checkout, save the JSON
-inventory in the primary checkout at
+software environment where the work will run. The inventory records selected
+tools, dependencies, checkout inputs and the governing workflow revision.
+From the task checkout, save the JSON inventory in the primary checkout at
 `.agent/task-archives/<task>/<execution>/logs/environment.json`, using the task's
 existing IDs. Create the parent directory first. If that filename exists, use a
 fresh name in the same directory and preserve the earlier inventory. Without
@@ -50,7 +51,8 @@ command. The inventory reports the client observation as unavailable when that
 source is missing. The executable probe records the version of Codex it finds
 on `PATH`. Use `--node-project <repository-relative-directory>` for each selected
 local Node project. To compare inventories, supply two saved in the current
-format (version 2).
+format (version 3). Capture a new inventory for the current execution if you
+need a format 3 record.
 
 ```text
 python tools/telemetry/environment.py capture --output <primary>/.agent/task-archives/<task>/<execution>/logs/environment.json --governing-commit <revision>

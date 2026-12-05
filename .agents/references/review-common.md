@@ -5,17 +5,10 @@ changes and affected interactions against approved requirements. The user
 chooses the scope and which reviews to run. There is no mandatory set of review
 areas or rounds.
 
-For a change review, use the supplied commit range, diff or file list to
-identify the baseline and the changes under review. Follow the consequences
-through affected callers, dependencies, tests and specifications, including
-unchanged files. If the assignment leaves the baseline or selected changes
-unclear, identify the missing commit, diff or paths before assessing that scope.
-
 For each finding, identify the delivered change that introduced, made reachable
 or worsened the issue, or the approved requirement assigned to that change that
 remains unmet. Keep unrelated pre-existing defects in separate optional
-observations; they do not expand the assigned review or repair scope. Assess an
-entire stage or the repository only if the requested review includes that scope.
+observations; they do not expand the assigned review or repair scope.
 
 Run required checks and audits at their prescribed scope and report their actual
 failures even when they concern unchanged files. The finding-scope rule does not
@@ -33,6 +26,57 @@ difference that changes the verdict. Assess each claim against the current
 sources and observations. Finding IDs identify findings within their original
 review. Reviewers and challengers may propose an entry or amendment in their
 results. The main session can edit the register only within authorized write scope.
+
+## Select the complete intended scope
+
+Use the supplied commit range, diff or file list to identify the baseline and
+the selected paths and hunks, including new files and proposed groups of
+changes. Use `--no-renames` when selecting Git paths so both endpoints of a
+rename appear. For an initial commit, inspect the intended candidate even if
+`HEAD` does not exist. For integrated work, identify the delivered commit
+range and any selected working changes, including merge resolutions. Review
+the complete intended result in the selected checkout. If the baseline,
+relevant working version, selected changes or merge result is unclear,
+identify the missing input and which comparison it prevents.
+
+When reviewing a candidate from the index, base the assessment on the selected
+staged contents. Checks can still read files in the working checkout. If a
+result depends on unrelated working files, identify the affected conclusion
+and the result needed to verify it for the staged candidate. For previously
+verified or published work, find the recorded commit, check and review results
+and any observed remote ref in the primary plan or its surviving archive copy.
+The plan provides these records without requiring a frozen baseline copy or
+separate publication record.
+
+Trace consequences through affected callers, dependencies, tests and
+specifications, including unchanged files. Extend the inspection only to trace
+a concrete dependency and record why. Keep a roadmap or milestone review
+within the scope the engineer selected. Review a whole stage or the repository
+only when the assignment includes it. For a selected stage, establish its full
+scope and assess the modified subsystems and their interactions, including
+affected unchanged code and documents. Name the missing scope if the
+assignment omits it.
+
+When the assigned review needs to select affected specifications, collect
+`tracked_paths` from Design frontmatter. Normalize path separators and match
+exact files or directory boundaries. For example, `crates/agnus` matches paths
+under that directory and excludes `crates/agnus_extra`. Select every
+intersecting specification, including for non-crate paths and deleted or
+renamed owners. Include explicitly changed Design documents and requirements.
+Report invalid mappings and unmapped changed crate code. Use relevant domain
+references to resolve ownership and keep any unresolved ownership visible in
+the report. Workspace or dependency changes select affected manifests and
+[General Architecture](../../Obsidian/Amiga/Design/General%20Architecture.md).
+
+Follow changed requirements into affected implementation and tests even when
+those files have no diff. For rules or tooling changes without Design
+mappings, inspect the directly affected instructions and consumers. Editorial
+changes alone call for no implementation changes.
+
+A static semantic check establishes what it is configured to compare. Reuse a
+broader audit only when its inspected version, requirements and results cover
+the selected scope. Record the original inputs and explain why the result
+still applies despite the differences.
 
 ## Which findings to report
 

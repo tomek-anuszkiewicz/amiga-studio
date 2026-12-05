@@ -459,13 +459,7 @@ pub fn attach_native(
 ) {
     let renderer = cc.wgpu_render_state.as_ref().map_or_else(
         || "Unknown native renderer".into(),
-        |state| {
-            let info = state.adapter.get_info();
-            format!(
-                "Wgpu {:?}: {} ({})",
-                info.backend, info.name, info.driver_info
-            )
-        },
+        |state| format!("Wgpu {:?}", state.adapter.get_info().backend),
     );
     let media = Media::native(rom, adf);
     if media.is_ok() {

@@ -342,6 +342,10 @@ fn rejects_viewport_resize_dpi_change_and_game_image_scale_change() {
     assert!(original
         .validate(&display(1280.0, 1.0, ScreenScale::One))
         .is_err());
+    assert_eq!(
+        serde_json::to_value(original).unwrap(),
+        serde_json::json!({"pixels_per_point": 1.0, "screen_scale": "Fit"}),
+    );
 }
 
 #[test]

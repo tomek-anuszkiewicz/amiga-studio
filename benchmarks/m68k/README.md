@@ -25,7 +25,7 @@ python tools/verify/verify.py runner bench
 python tools/verify/verify.py runner bench case add/add_w_d1_postincrement
 ```
 
-For selectors, shortened runs, analysis, and snapshot refresh commands, see the
+For selectors, shortened runs, analysis, and snapshot refresh requirements, see the
 [verification reference](../../tools/verify/README.md#cpu-benchmark-entry-point).
 
 ## Interpret results
@@ -47,12 +47,17 @@ Reports go to `benchmarks/results/<run-id>/`. The runner puts disposable
 assembled files under `.agent/tmp/benchmarks/cpu_performance_tests/`. A successful
 full-catalog run with default settings updates the current JSON and CSV snapshot
 and its anomaly reports under `benchmarks/`. A filtered run writes its own
-reports. To update matching cases in the current snapshot from a completed,
-undisturbed filtered run, use
-`python tools/verify/verify.py runner refresh benchmarks/results/<run-id>`.
-The tool checks the host, settings, workload fingerprint, target count and CPU
-clocks before replacing the selected rows. It records their source runs and
-regenerates the anomaly reports from the combined snapshot.
+reports. The command
+`python tools/verify/verify.py runner refresh benchmarks/results/<run-id>`
+can update matching cases in the current snapshot from a completed, undisturbed
+filtered run when the records establish equivalent host conditions. The tool
+also checks the settings, workload fingerprint, target count and CPU clocks
+before replacing the selected rows. It records their source runs and
+regenerates the anomaly reports from the combined snapshot. New runs leave
+host equivalence unverified, so filtered refresh and timing percentages
+against the previous run or approved baseline are unavailable.
+The reports still compare related cases from the same run and record load
+disturbances.
 
 Use the [current anomaly report](../m68k_benchmark_anomaly_report.md) to find
 measurements to investigate, including load disturbances, comparison gaps and

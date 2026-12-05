@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import platform
 import subprocess
 import sys
 import threading
@@ -238,13 +237,11 @@ def measure(selector=None, duration_ms=None, series=None, archive=None):
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run_dir = RESULTS / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
-    manifest = {"schema_version": 1, "kind": "cpu_performance_tests", "run_id": run_id,
+    manifest = {"schema_version": 2, "kind": "cpu_performance_tests", "run_id": run_id,
                 "status": "incomplete", "selected_cases": selected, "selector": selector,
                 "full_catalog": selector is None, "settings": {"duration_ms": duration_ms,
                 "series": series, "load_limit_percent": LOAD_LIMIT_PERCENT,
-                "load_sample_seconds": SAMPLE_SECONDS},
-                "host": {"os": platform.system(), "architecture": platform.machine(),
-                         "processor": platform.processor()}, "cases": {}}
+                "load_sample_seconds": SAMPLE_SECONDS}, "cases": {}}
     write_json(run_dir / "manifest.json", manifest)
     if archive:
         archive.phase("measurement", native_run_id=run_id, duration_ms=duration_ms, series=series)
@@ -291,13 +288,16 @@ def measure(selector=None, duration_ms=None, series=None, archive=None):
 
 
 def previous_runs(run_dir, current):
+    host = current.get("host")
+    if not host:
+        return []
     matches = []
     for path in sorted(RESULTS.glob("*/manifest.json"), reverse=True):
         if path.parent >= run_dir:
             continue
         manifest = json.loads(path.read_text(encoding="utf-8"))
         if manifest.get("status") == "complete" and manifest.get("full_catalog"):
-            if manifest.get("host") == current["host"] and manifest.get("settings") == current["settings"]:
+            if manifest.get("host") == host and manifest.get("settings") == current["settings"]:
                 matches.append((path.parent, manifest))
     return matches
 
@@ -330,7 +330,9 @@ def analyze(run_dir):
                                                     "finding": "persistent external CPU load"})
         anomalies["series_spread"].append({"case_id": case_id,
                                            "range_pct": result["range_pct"]})
-        comparison = {"case_id": case_id, "status": "no compatible earlier full run"}
+        comparison = {"case_id": case_id,
+                      "status": ("no compatible earlier full run" if manifest.get("host")
+                                 else "host equivalence unavailable")}
         for previous_dir, previous in candidates:
             old_case = previous["cases"].get(case_id)
             if not old_case or old_case["status"] != "measured":
@@ -369,7 +371,8 @@ def analyze(run_dir):
             target.write(",".join(str(row[field]) for field in fields) + "\n")
     snapshot = snapshot_from_run(manifest, rows, aggregate_csv_path.read_bytes(),
                                  (run_dir / "manifest.json").read_bytes())
-    baseline_comparison = compare_baseline(load_snapshot(BASELINE), snapshot,
+    baseline_comparison = compare_baseline(load_snapshot(BASELINE),
+                                           dict(snapshot, host=manifest.get("host")),
                                            None if manifest["full_catalog"] else
                                            manifest["selected_cases"])
     related = compare_related(rows, CASES)
@@ -425,6 +428,8 @@ def refresh_current(run_dir):
     if manifest["status"] != "complete" or manifest["full_catalog"]:
         raise ValueError("refresh requires a completed filtered run")
     current = load_snapshot(CURRENT)
+    if not manifest.get("host") or not current.get("host"):
+        raise ValueError("refresh run requires established host equivalence")
     if manifest["host"] != current["host"] or manifest["settings"] != current["settings"]:
         raise ValueError("refresh run has incompatible host or settings")
     if not manifest["selected_cases"] or any(
@@ -465,6 +470,8 @@ def refresh_current(run_dir):
     baseline_comparison = compare_baseline(load_snapshot(BASELINE), merged)
     related = compare_related(merged_rows, CASES)
     a7 = compare_a7(merged_rows, CASES)
+    merged.pop("host", None)
+    merged.pop("manifest_sha256", None)
     write_snapshot(CURRENT, merged, merged_csv)
     publish_reports(CURRENT.parent, merged["source_run"], anomalies, baseline_comparison,
                     related, a7, merged["case_sources"])

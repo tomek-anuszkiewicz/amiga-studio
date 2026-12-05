@@ -448,7 +448,7 @@ def run_suite(argv, archive):
         parser.error("--workers must be positive")
 
     started = time.perf_counter()
-    logical_count, reserve, default = worker_capacity()
+    _, _, default = worker_capacity()
     selected, parallel, serial, errors = [], [], {}, []
     results = {}
     interrupted = False
@@ -478,7 +478,7 @@ def run_suite(argv, archive):
             workers = min(args.workers or default, len(parallel))
             print(f"[INFO] Verification tests: {len(selected)} selected, "
                   f"{len(parallel)} parallel, {len(serial)} serial. "
-                  f"Parallel workers: {workers} ({logical_count} logical CPUs, {reserve} reserved).",
+                  f"Parallel workers: {workers}.",
                   flush=True)
             for name, reason in serial.items():
                 print(f"[INFO] Serial test {name}: {reason}")
@@ -510,7 +510,7 @@ def run_suite(argv, archive):
     print(f"{label} ({summary})" if summary else label)
     if args.report:
         args.report.write_text(json.dumps({
-            "exit_code": code, "logical_cpu_count": logical_count, "reserved_cpu_count": reserve, "workers": workers,
+            "exit_code": code, "workers": workers,
             "seconds": elapsed, "selected": [case.id for _, case in selected], "cases": cases,
             "parallel_count": len(parallel), "serial_count": len(serial), "serial": serial,
             "diagnostics": diagnostics, "missing": missing, "errors": errors,

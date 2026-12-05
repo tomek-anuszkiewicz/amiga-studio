@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-09-10
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU SingleStepTests.md](../Verification/CPU%20SingleStepTests.md)"]
 tracked_paths:
   - "crates/test_runner/Cargo.toml"
@@ -77,16 +77,19 @@ comparison require a complete run.
 The machine-readable anomaly data records every series spread, regardless of
 size. It also lists successful measurements marked as disturbed and failed
 executions. A filtered run compares only cases measured in both inputs. For a
-previous-run comparison, the reference is the latest earlier completed full
-run available locally on the same host with the same settings. Comparable cases
-must also match in source, configuration, image, target count, and observed
-CPU clocks. The approved-baseline comparison reads the tracked JSON/CSV pair
-and reports missing, new, disturbed, and incompatible cases separately from
-timing changes.
+previous-run comparison, the reference for each case is the latest earlier
+completed full run available locally with the same settings and evidence of
+equivalent host conditions. Comparable cases must also match in source,
+configuration, image, target count, and observed CPU clocks. The approved-baseline
+comparison reads the tracked JSON/CSV pair and reports missing, new, disturbed,
+and incompatible cases separately from timing changes. Both comparisons require
+evidence of equivalent host conditions before reporting timing percentages.
+New runs leave host equivalence unverified, so their reports give no timing
+percentages for either comparison.
 
-Related-case analysis compares matching pairs of arithmetic, logical, and unary
-instruction cases. The pairs must also have equal target counts, CPU clocks,
-and program shape.
+Within a run, related-case analysis compares matching pairs of arithmetic,
+logical, and unary instruction cases. The pairs must also have equal target
+counts, CPU clocks, and program shape.
 It groups canonical addressing forms by operand size and source or destination
 direction. The median instruction gap across matched forms helps identify
 unusual gaps for particular modes. The analysis compares register and
@@ -95,11 +98,12 @@ stack-pointer workload with matching A0-A6 workloads of the same instruction
 and program shape.
 
 The Markdown report lists only findings. These include baseline regressions
-and incompatible cases, instruction and mode outliers, A7 outliers, and
-unstable or failed measurements. The JSON files retain all comparisons and
-skipped cases. The 5% timing and 10% series-spread limits flag results for
-review. Correctness gates are independent of these thresholds. Whole-program
-timing includes helpers, and the reported raw changes carry no NOP adjustment.
+when comparable timings exist, baseline comparison limits, incompatible cases,
+instruction and mode outliers, A7 outliers, and unstable or failed measurements.
+The JSON files retain all comparisons and skipped cases. The 5% timing and 10%
+series-spread limits flag results for review. Correctness gates are independent
+of these thresholds. Whole-program timing includes helpers, and the reported raw
+changes carry no NOP adjustment.
 
 The [approved baseline JSON](../../../../benchmarks/m68k_benchmark_baseline.json) and [CSV](../../../../benchmarks/m68k_benchmark_baseline.csv) record the latest snapshot the
 user approved. It covers 2,257 cases, three series of at least 400 ms, and the
@@ -113,11 +117,13 @@ A successful complete run with default settings writes trackable
 `m68k_benchmark_current.json` and `.csv`, four machine-readable anomaly
 reports, and `m68k_benchmark_anomaly_report.md` beside the approved baseline.
 Filtered and shortened runs cannot automatically replace these root artifacts.
-A completed, undisturbed filtered run with the same host and default settings
-may explicitly refresh matching cases in the current snapshot. The current
-snapshot JSON records the source run of each refreshed case and identifies
-the base full run separately. The refresh regenerates the CSV hash and anomaly
-reports from the combined snapshot.
+A completed, undisturbed filtered run with default settings may refresh
+cases in the current snapshot if their workload fingerprints, target counts
+and CPU clocks match and the records establish equivalent host conditions.
+The runner rejects a refresh when host equivalence is unverified, as it is for
+new runs. The current snapshot JSON records the source run of each refreshed
+case and identifies the base full run separately. A successful refresh
+regenerates the CSV hash and anomaly reports from the combined snapshot.
 
 The runner treats the approved files as read-only. After reviewing the current
 snapshot and its reports, the user may explicitly approve the complete JSON/CSV

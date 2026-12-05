@@ -386,7 +386,6 @@ python tools/verify/verify.py runner bench case add/add_w_d1_d0 duration-ms 50 s
 python tools/verify/verify.py runner bench cases .agent/tmp/benchmark_cases.txt
 python tools/verify/verify.py runner bench mnemonic ADD
 python tools/verify/verify.py runner bench opcode D041
-python tools/verify/verify.py runner refresh benchmarks/results/<run-id>
 python tools/verify/verify.py runner bench inventory
 python tools/verify/verify.py runner analyze benchmarks/results/<run-id>
 ```
@@ -418,17 +417,22 @@ Once the launcher records the run as `complete`, it automatically writes
 and a readable `report.md`.
 Explicit analysis reads stored data and regenerates those reports without a new
 measurement. Analysis and comparison require a complete run. For the comparison
-with a previous run, the tool selects the latest earlier completed full run
-available locally with a matching host and settings. Each case must also match
-the source, configuration, image, target count and CPU clocks.
+with a previous run, the tool selects for each case the latest earlier completed
+full run available locally with matching settings and evidence of equivalent
+host conditions. Each case must also match the source, configuration, image,
+target count and CPU clocks.
 
 The baseline comparison uses the approved
 `benchmarks/m68k_benchmark_baseline.json` and `.csv` directly, so it also works
 when older local run directories are unavailable. It reports new, missing,
 disturbed and incompatible cases separately from comparable timing changes.
-The cross-case report compares matched ADD/SUB, ADDI/SUBI, ADDQ/SUBQ,
-ADDA/SUBA, AND/OR, ANDI/ORI/EORI and NEG/NOT workloads. Matches require the
-same target count, CPU clocks and normalized program shape. For canonical
+Both comparisons require evidence of equivalent host conditions before reporting
+timing percentages. New runs leave host equivalence unverified, so their reports
+give no timing percentages for either comparison.
+
+Within a run, the cross-case report compares matched ADD/SUB, ADDI/SUBI,
+ADDQ/SUBQ, ADDA/SUBA, AND/OR, ANDI/ORI/EORI and NEG/NOT workloads. Matches
+require the same target count, CPU clocks and normalized program shape. For canonical
 addressing forms, operand size and source/destination direction are separated;
 the gap at each mode is compared with the median gap across matched modes.
 Other matched variants receive direct comparisons. The A7 report compares the
@@ -438,9 +442,9 @@ The Markdown report lists timing deviations of at least 5% when they also
 exceed their measured series spread. For a case, the spread is the largest
 minus the smallest measured series time per target, divided by the median
 time per target and expressed as a percentage. The report also lists baseline
-regressions, incompatible cases, failed or load-disturbed measurements and
-series spreads of at least 10%. It collapses the series-spread rows for quick
-review. These
+regressions when comparable timings exist, baseline comparison limits,
+incompatible cases, failed or load-disturbed measurements and series spreads
+of at least 10%. It collapses the series-spread rows for quick review. These
 thresholds flag measurements for diagnosis. They supply no pass/fail verdict or
 estimate of statistical confidence. Since the whole-program times include helpers,
 they cannot establish isolated opcode latency or CPU correctness.
@@ -454,14 +458,16 @@ and `m68k_benchmark_anomaly_report.md`
 beside them in `benchmarks/`. When committing the current snapshot, include these
 reports for review. The run directory retains its own detailed copies.
 Filtered runs and shortened development runs receive reports only in their run
-directories. `runner refresh RUN_DIRECTORY` replaces matching cases in
-the current snapshot from one completed, undisturbed filtered run made with the
-current host, settings, workload fingerprint, target count and CPU clocks. The
-current CSV and JSON remain paired by SHA-256; `case_sources` in the JSON records
-each replaced case's run ID. The root anomaly reports are regenerated from the
-combined current snapshot. A `cases FILE` selector reads one case ID per line,
-so related instruction and addressing-mode workloads can be measured together
-before refresh. Reanalyzing an older full run cannot replace newer root files.
+directories. `runner refresh RUN_DIRECTORY` can replace matching cases in
+the current snapshot from one completed, undisturbed filtered run with the
+same settings, workload fingerprint, target count and CPU clocks. The command
+requires evidence of equivalent host conditions and rejects a refresh when
+that equivalence is unverified, as it is for new runs. The current CSV
+and JSON remain paired by SHA-256. The JSON's `case_sources` records each
+replaced case's run ID. A successful refresh regenerates the root anomaly reports
+from the combined current snapshot. A `cases FILE` selector reads one case ID
+per line, so related instruction and addressing-mode workloads can be measured
+together. Reanalyzing an older full run cannot replace newer root files.
 
 ### Promote the approved CPU benchmark baseline
 
@@ -554,8 +560,8 @@ For the configuration and inputs of a selected check, use its command in
 `commit --plan` and the log from the actual invocation.
 
 The engine cases use the embedded Mixed Scene program and run without a
-Kickstart ROM. They require a compatible host, release toolchain and browser
-runtime. See the
+Kickstart ROM. They require a compatible release toolchain and browser runtime.
+See the
 [Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 before running `test fps engine` to measure just those cases. The verifier
 shows each selected verdict and the report path. Every selected comparison
@@ -611,7 +617,11 @@ suites select Playwright Chromium or fall back to Google Chrome.
 
 The final phase runs and compares FPS-03 in desktop Game and FPS-04 in browser
 Game at 4×. These cases require the verified local Kickstart 1.3 ROM and
-foreground access with a compatible renderer, viewport and scale. Check the
+foreground access with a compatible graphics backend and display scale through
+warmup and timing. The runner checks viewport stability throughout warmup and
+timing. The report flags a detected local compiler or release build override.
+An otherwise valid comparison with that flag is `unverified`. For browser
+cases it records the fixed software target `wasm32-unknown-unknown`. Check the
 [Kickstart manifest](../../tests/kickstarts/manifest.json) for the ROM and the
 [Game measurement requirements](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
 for the run conditions. Use `test fps game` to measure just these two cases,

@@ -117,9 +117,11 @@ $env:AMIGA_FPS_BROWSER_EXECUTABLE = '<path to a Chromium, Chrome or Edge executa
 
 Keep the desktop Game window or browser tab in the foreground through warmup
 and timing. If the desktop Game window opens in the background, bring it to
-the foreground before the launch times out. Use a host and software
-configuration compatible with the approved reference. For Game, the renderer,
-viewport and scale must also match. The
+the foreground before the launch times out. Use the standard release settings
+and a software configuration compatible with the approved reference. For Game,
+the graphics backend and scale must also match. Keep the viewport stable during
+the run.
+The
 [`run_mixed_scene.py` diagnostic](../../tools/run_mixed_scene.py) still
 measures the native machine loop by itself.
 
@@ -169,21 +171,25 @@ result with the reference to locate the mismatch.
 The reference is a JSON object with `schema` set to `2` and `cases` keyed
 by `FPS-01` through `FPS-04`. Each case records its approved
 `reference_fps`, fractional `tolerance` (0.05 for 5%) and `compatibility`
-settings from the result. These cover the workload, host CPU, OS and power
-settings, build toolchain and flags, and sampling settings. Browser cases also
-record the Chromium and Playwright versions, window size and headless setting.
+settings from the result. These cover the workload, release build toolchain
+and sampling settings. Browser cases also record the Chromium and Playwright
+versions, configured launch window size, headless setting and fixed WebAssembly
+build target. The verifier flags a detected local compiler or release build
+override in the report. An otherwise valid measurement with that flag is
+`unverified`.
+
 Game compatibility includes the completed-field metric and 4× speed, the boot
-mode, the ADF SHA-256 digest, and the viewport and scale. The display's
-`renderer` value includes the graphics adapter. The approved Game cases specify
-an NVIDIA GeForce RTX 3060 Ti using Wgpu Vulkan on desktop and Glow WebGL
-through ANGLE in the browser. Earlier Game references recorded the ROM digest
-and monitor refresh rate. Current reports
-and references omit both values. Comparison ignores those historical fields.
+mode, the ADF SHA-256 digest, and the graphics backend and scale. The display's
+`renderer` value records the graphics backend. The approved Game cases specify
+Wgpu Vulkan on desktop and Glow WebGL in the browser. The runner checks that
+the viewport stays stable through warmup and timing. When comparing Game
+measurements, the verifier skips any historical monitor refresh rate in the
+result or reference and any historical ROM digest in the reference.
 
 FPS-02 and FPS-04 record the generated WebAssembly module's SHA-256 digest
-as `artifact_sha256` to identify the measured build. The verifier omits the
-launcher's digest from new reports and ignores `web_pipeline_sha256` in
-older schema-2 results and references when comparing either case.
+as `artifact_sha256` to identify the measured build. When comparing either
+case, the verifier skips the launcher digest (`web_pipeline_sha256`) in older
+schema-2 results and references.
 
 The unrounded median passes from
 `reference_fps × (1 − tolerance)`

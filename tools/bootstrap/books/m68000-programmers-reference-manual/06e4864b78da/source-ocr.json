@@ -18,7 +18,5 @@
   ],
   "pymupdf": "1.28.2",
   "mupdf": "1.28.2",
-  "python": "3.13.15",
-  "platform": "Windows",
-  "machine": "AMD64"
+  "python": "3.13.15"
 }

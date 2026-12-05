@@ -6,6 +6,8 @@ description: Capture a portable environment inventory and save it with the task'
 # Capture a portable inventory of the selected tools, dependencies and governing workflow
 
 Apply the [result contract](../../references/workflow-contract.md).
+Capture the selected software tools, dependencies, checkout and governing
+workflow.
 The main session uses the commands and formats in the
 [capture guide](../../../tools/telemetry/README.md).
 

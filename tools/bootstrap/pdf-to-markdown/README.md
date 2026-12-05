@@ -148,9 +148,11 @@ overlapping selections share cached pages. PNGs remain separate binary files.
 
 `tools/bootstrap/.cache/pdf/06_extract_crops/<SHA-256>/` stores one graphic crop
 PNG per entry. Its key hashes the Stage 02 page PNG SHA-256, crop `bbox`, runtime
-identity including Pillow, and crop contract version. Workspace paths, page
-ranges and segment IDs are excluded; the same source crop can be restored under
+identity including Pillow, and crop contract version. The key excludes workspace
+paths, page ranges and segment IDs so the same source crop can be restored under
 the current segment filename without repeating extraction.
+
+All three keys use the PyMuPDF, MuPDF and Python versions as runtime inputs.
 
 Each entry's `manifest.json` identifies the input and lists the output hashes.
 If an entry is missing, incomplete or damaged, the pipeline recomputes the

@@ -259,7 +259,13 @@ class PdfOcrValidationTests(unittest.TestCase):
         entries = list((cache / "01_text_layer").glob("*/manifest.json"))
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0].with_name("prepared.pdf").read_bytes(), before)
-        self.assertTrue(entries[0].with_name("provenance.json").is_file())
+        manifest = json.loads(entries[0].read_text(encoding="utf-8"))
+        runtime = manifest["identity"]["runtime"]
+        self.assertEqual(set(runtime), {"pymupdf", "mupdf", "python"})
+        provenance = json.loads(entries[0].with_name("provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual({key: provenance[key] for key in runtime}, runtime)
+        self.assertNotIn("platform", provenance)
+        self.assertNotIn("machine", provenance)
         self.assertEqual(len(list((cache / "02_preprocess").glob("*/manifest.json"))), 2)
 
         output = run_pipeline("--pdf", str(book), "--workspace", str(second), "--page-ranges", "2-3",

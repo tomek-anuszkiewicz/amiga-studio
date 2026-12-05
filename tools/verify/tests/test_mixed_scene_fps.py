@@ -23,6 +23,7 @@ from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_BYTES, ROM_PATH, w
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mixed_scene_fps as fps
+import run_mixed_scene
 import verify
 from worker_processes import WindowsJob
 from mixed_scene_fps import (
@@ -49,7 +50,7 @@ def game_run(count=120, seconds=10.5):
         "guest_after": {"cck": 500, "field_number": 1010 + count,
                         "fields": 4, "work_loops": 40, "fault": 0},
         "renderer": "fixture renderer",
-        "display": {"pixels_per_point": 1.0, "viewport_points": [800, 600]},
+        "display": {"pixels_per_point": 1.0, "screen_scale": "Fit"},
     }
 
 
@@ -84,6 +85,75 @@ class MixedSceneFpsTests(unittest.TestCase):
 
     def compare(self):
         return compare_results({"schema": SCHEMA, "cases": self.cases}, self.path)
+
+    def test_build_settings_record_software_and_only_the_presence_of_local_overrides(self):
+        compiler = "rustc 1.99.0\ncommit-date: 2000-01-01\nrelease: 1.99.0"
+        verbose = compiler.replace("\nrelease:", "\nhost: fixture-host\nrelease:")
+
+        def version(args, *, timeout):
+            return {"rustc": verbose, "cargo": "cargo 1.99.0", "trunk": "trunk 0.99.0"}[args[0]]
+
+        with patch.dict(os.environ, clear=True), patch.object(fps, "command", side_effect=version):
+            native = fps.build_settings()
+            wasm = fps.build_settings(wasm=True)
+
+            for name, changes_native, changes_wasm in (
+                ("CARGO_BUILD_TARGET", True, True),
+                ("CARGO_ENCODED_RUSTFLAGS", True, True),
+                ("CARGO_PROFILE_RELEASE_LTO", True, True),
+                ("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS", False, True),
+                ("RUSTFLAGS", True, False),
+            ):
+                with self.subTest(name=name), patch.dict(os.environ, {name: "fixture-local-override"}):
+                    self.assertEqual(fps.build_settings(),
+                                     {**native, "local_overrides": True} if changes_native else native)
+                    self.assertEqual(fps.build_settings(wasm=True),
+                                     {**wasm, "local_overrides": True} if changes_wasm else wasm)
+
+        self.assertEqual(native, {"profile": "release", "compiler": compiler, "cargo": "cargo 1.99.0"})
+        self.assertEqual(wasm, {**native, "trunk": "trunk 0.99.0",
+                                "target": "wasm32-unknown-unknown", "shared_memory": True})
+
+    def test_failed_release_build_reports_only_exit_code_under_local_overrides(self):
+        private_detail = b"fixture local setting appeared in a build diagnostic"
+        args = ["cargo", "build"]
+        build = subprocess.CompletedProcess(args, 23, b"", private_detail)
+        with patch.object(fps.subprocess, "run", return_value=build):
+            with patch.dict(os.environ, {"CARGO_BUILD_TARGET": "fixture-local-target"}, clear=True):
+                for wasm in (False, True):
+                    with self.subTest(wasm=wasm), self.assertRaises(RuntimeError) as failure:
+                        fps.command(args, build_wasm=wasm)
+                    self.assertEqual(str(failure.exception), "FPS build exited 23 with local release overrides.")
+            with patch.dict(os.environ, clear=True), self.assertRaises(RuntimeError) as ordinary:
+                fps.command(args, build_wasm=False)
+            self.assertIn(private_detail.decode(), str(ordinary.exception))
+
+    def test_failed_native_mixed_scene_build_omits_raw_archive_under_local_overrides(self):
+        archive, output = Mock(), io.StringIO()
+        build = subprocess.CompletedProcess([], 23, "", "fixture local build diagnostic")
+        with (
+            patch.dict(os.environ, {"RUSTFLAGS": "fixture-local-flags"}, clear=True),
+            patch.object(run_mixed_scene.subprocess, "run", return_value=build),
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(run_mixed_scene.run([], archive), 23)
+
+        self.assertEqual(output.getvalue(), "FPS build exited 23 with local release overrides.\n")
+        archive.attachment.assert_not_called()
+
+    def test_local_build_overrides_leave_an_otherwise_matching_reference_unverified(self):
+        case = "FPS-01"
+        build = {"profile": "release", "local_overrides": True}
+        self.cases[case]["compatibility"]["build"] = build
+        self.references[case]["compatibility"]["build"] = build.copy()
+        self.save_reference()
+
+        rows, passed = self.compare()
+
+        self.assertFalse(passed)
+        self.assertEqual(rows[case]["median_fps"], 100)
+        self.assertEqual(rows[case]["verdict"], "unverified")
+        self.assertEqual(rows[case]["reason"], "FPS reference comparison requires the standard release settings.")
 
     def test_public_game_selection_reports_missing_firmware_from_a_fresh_process(self):
         root = self.path.parent
@@ -234,7 +304,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         ):
             for case in browser_cases:
                 row = {}
-                measure(row, case, {}, root, settings, native)
+                measure(row, case, root, settings, native)
                 self.cases[case] = row
             self.assertEqual({name: os.environ[name] for name in stale}, stale)
             self.assertEqual([call.args[2] for call in game.call_args_list], [MATCHING_ROM] * fps.SERIES)
@@ -488,8 +558,8 @@ class MixedSceneFpsTests(unittest.TestCase):
                 self.assertTrue(all(row["verdict"] == "passed" for case, row in compared.items() if case != key))
                 self.assertEqual(self.path.read_bytes(), content)
 
-    def test_game_sessions_still_require_matching_renderer_viewport_and_scale(self):
-        for field, updated in (("renderer", "another renderer"), ("viewport_points", [1024, 768]),
+    def test_game_sessions_require_matching_renderer_and_scales(self):
+        for field, updated in (("renderer", "another renderer"), ("screen_scale", "One"),
                                ("pixels_per_point", 2.0)):
             with self.subTest(field=field):
                 row = {"compatibility": {}}
@@ -505,7 +575,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         with patch.object(fps, "ADF", disk), patch.object(fps, "build_settings") as build:
             for key in GAME_CASES:
                 row = self.cases[key] = {}
-                measure(row, key, {}, self.path.parent, None, {})
+                measure(row, key, self.path.parent, None, {})
                 self.assertEqual(row["missing_input"], "The checked-in Mixed Scene ADF is unavailable.")
         build.assert_not_called()
         self.save_reference()
@@ -585,11 +655,12 @@ class MixedSceneFpsTests(unittest.TestCase):
         self.assertNotIn(ROM_PATH.name, script)
         self.assertNotIn("test ROM", script)
 
-    def test_browser_game_records_renderer_and_display_without_sampling_refresh(self):
+    def test_browser_game_checks_webgl_without_querying_adapter_or_refresh_rate(self):
         sample = game_run()
+        sample["renderer"] = "Glow WebGL"
         browser, page = Mock(), Mock()
         browser.new_page.return_value = page
-        page.evaluate.side_effect = [False, json.dumps(sample), "GPU"]
+        page.evaluate.side_effect = [False, json.dumps(sample), None]
 
         def load(url, **_):
             handlers = dict(call.args for call in page.on.call_args_list)
@@ -598,13 +669,16 @@ class MixedSceneFpsTests(unittest.TestCase):
         page.goto.side_effect = load
         with patch.object(fps, "install_browser_media"):
             report = fps.browser_game("http://localhost/", browser, MATCHING_ROM)
-        self.assertEqual(report, {**sample, "renderer": f"{sample['renderer']}: GPU"})
+        self.assertEqual(report, sample)
         page.bring_to_front.assert_called_once_with()
         page.wait_for_function.assert_called_once()
         self.assertIn("window.amigaGameFpsLostFocus", page.wait_for_function.call_args.args[0])
         self.assertIn("document.hidden", page.add_init_script.call_args.args[0])
         renderer_script = page.evaluate.call_args.args[0]
-        self.assertIn("WEBGL_debug_renderer_info", renderer_script)
+        self.assertIn("getContext('webgl2')", renderer_script)
+        self.assertIn("if (!gl) throw", renderer_script)
+        self.assertNotIn("getExtension", renderer_script)
+        self.assertNotIn("getParameter", renderer_script)
         self.assertNotIn("requestAnimationFrame", renderer_script)
         page.close.assert_called_once_with()
 
@@ -639,7 +713,6 @@ class MixedSceneFpsTests(unittest.TestCase):
             patch.object(fps, "TEMP_ROOT", root / ".agent/tmp/mixed-scene-fps"),
             patch.object(fps, "REFERENCE", self.path),
             patch.object(fps, "source_identity", return_value={"revision": "fixture"}),
-            patch.object(fps, "host_identity", return_value={}),
             patch("timing_report.git", return_value=b"fixture"),
             patch.object(verify, "run_reported", side_effect=lambda _name, _argv, run, **_: run(None)),
             patch("execution.subprocess.Popen", side_effect=launch) as process,
@@ -658,7 +731,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         settings = {"AMIGA_FPS_BROWSER_EXECUTABLE": str(browser),
                     "AMIGA_FPS_NATIVE_REFRESH_HZ": "invalid"}
 
-        def fixture(row, case, host, directory, runtime, native):
+        def fixture(row, case, directory, runtime, native):
             self.assertEqual(runtime.kickstart_rom, rom)
             self.assertEqual(runtime.kickstart_bytes, MATCHING_ROM)
             self.assertEqual(runtime.browser_executable, browser)
@@ -746,7 +819,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         all_report.write_text("Earlier all-case report", encoding="utf-8")
         rom = self.path.parent / ROM_PATH
 
-        def fixture(row, case, _host, _directory, runtime, _native):
+        def fixture(row, case, _directory, runtime, _native):
             contents = MATCHING_ROM if case in GAME_CASES else None
             self.assertEqual(runtime.kickstart_bytes, contents)
             row.update(deepcopy(self.cases[case]))
@@ -779,7 +852,7 @@ class MixedSceneFpsTests(unittest.TestCase):
         browser = root / "private browser.exe"
         supplied = {"AMIGA_FPS_BROWSER_EXECUTABLE": str(browser)}
 
-        def fixture(row, case, _host, directory, runtime, _native):
+        def fixture(row, case, directory, runtime, _native):
             row.update(deepcopy(self.cases[case]))
             if case == "FPS-03":
                 staged = directory / ROM_PATH.name
@@ -865,8 +938,9 @@ class MixedSceneFpsTests(unittest.TestCase):
         ):
             settings = fps.load_settings()
             rom.write_bytes(ALTERED_ROM)
-            fps.measure(row, "FPS-03", {}, root, settings, {})
+            fps.measure(row, "FPS-03", root, settings, {})
         self.assertEqual(row["raw"], [sample] * fps.SERIES)
+        self.assertNotIn("host", row["compatibility"])
         self.assertEqual([call.args for call in focus.call_args_list], [(1,)] * fps.SERIES)
         self.assertIn("Bring the Amiga Studio Game window to the foreground", console.getvalue())
 

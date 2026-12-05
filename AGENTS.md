@@ -41,6 +41,21 @@ values and disclose them only as needed. Reuse local inputs the user has
 already authorized. Report missing configuration as a missing input and use a
 value only when the user or an authorized source provides it.
 
+### Host hardware privacy
+
+Do not record or disclose a developer's or operator's actual CPU or GPU model,
+operating system version, host architecture, installed RAM, hardware identifiers
+or serial numbers, power settings or their hashes, or display dimensions,
+resolution or refresh rate. Display scaling is the only actual display setting
+you may record or disclose. Keep this rule when working with repository source,
+documentation, fixtures, snapshots, benchmarks, diagnostics and reports,
+including generated output.
+
+Describe public target platforms and synthetic fixtures using values assigned
+to those targets and fixtures. If a source or output includes private host
+details, omit or redact the values before saving, quoting or sharing it. Report
+the affected field or artifact when explaining the issue.
+
 ### Approval for scope changes
 
 Ask the user to approve any expansion of the agreed scope, however small.

@@ -23,25 +23,16 @@ the proposed grouping of changes.
    Apply the shared [specification compliance guidance](../../references/spec-compliance.md)
    to requirement conflicts and approved behavior changes.
 2. Independently inspect the selected candidate and affected interactions.
+   Use the [shared review scope](../../references/review-common.md#select-the-complete-intended-scope)
+   to identify the changes and affected specifications.
    Record findings that can be acted on and any sources or results missing from
    the assessment. Leave repairs to the operation that owns them.
-   Select affected specifications through Design `tracked_paths`, explicit
-   requirement changes and the exact path-boundary rules in the shared
-   [documentation criteria](../../references/documentation-criteria.md#select-the-complete-intended-scope).
-   Include both rename/delete endpoints and selected new files. When reviewing
-   a candidate from the index, base the assessment on the selected staged contents.
-   If a result depends on unrelated working files, report which conclusion
-   still needs a result for the staged candidate.
-   Trace changed requirements into all affected callers and tests, including
-   unchanged ones. Compare approved behavior and tests against requirements
-   and what the relevant sources establish. Approved requirements remain in
-   force regardless of how the current code behaves.
-   Report unmet requirements, unsupported claims and specification conflicts.
+   Compare behavior and test expectations with the approved requirements and
+   what the relevant sources establish. Report unsupported claims along with
+   the findings covered by this lane's criteria.
 
-   For a selected whole-stage assessment, establish the full scope and its
-   interactions, including unchanged code. This applies to an assigned
-   minor-roadmap stage, major-milestone stage or parity assessment of an entire
-   subsystem. If the assignment omits the stage scope, report the missing input.
+   For a selected whole-stage assessment of a minor-roadmap stage,
+   major-milestone stage or entire subsystem, apply the following checks.
    Reuse the full workspace static result when its source, specifications,
    checker and settings still cover the current candidate. If the result is
    missing or those inputs changed in a way that could affect it, run
