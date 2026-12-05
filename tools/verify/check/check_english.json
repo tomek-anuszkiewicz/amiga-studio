@@ -112,7 +112,7 @@
     "tests/fps/runners/gui/browser.rs": ["fullscreenchange"],
     "tests/fps/floppy_fps/README.md": ["fd", "writeback"],
     "tests/fps/floppy_fps/benchmark/workload.rs": ["writeback"],
-    "tests/fps/floppy_fps/fixtures/build_adf.py": ["groupby", "itertools", "rle", "werror"],
+    "tests/fps/floppy_fps/fixtures/build_adf.py": ["groupby", "itertools", "werror"],
     "tools/update-sccache.ps1": ["awaiter", "basedirs", "ceq", "cin", "cnotin", "nbasedirs", "prunable", "pscustomobject"],
     "tools/verify/kickstart_fixture.py": ["xb"],
     "tools/verify/README.md": ["mx"],

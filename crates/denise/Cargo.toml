@@ -12,5 +12,10 @@ config = { workspace = true }
 frame_builder = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 
+[[bench]]
+name = "bench_denise"
+path = "benches/bench_denise.rs"
+harness = false
+
 [lints]
 workspace = true

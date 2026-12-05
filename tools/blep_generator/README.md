@@ -64,7 +64,7 @@ Running `cargo run -p blep_generator` generates four PAL CSV files in
 [`crates/paula/src/audio_tables.rs`](../../crates/paula/src/audio_tables.rs).
 
 The four tracked CSV files are the accepted PAL regression baselines. Run
-`python tools/verify/run_rust_tests.py -- cargo test -p blep_generator` to
+`python tools/verify/verify.py runner rust -- cargo test -p blep_generator` to
 regenerate all four curves in an isolated temporary directory and compare each
 sample with the corresponding baseline. The test keeps the baselines intact and
 runs without WinUAE sources or network access. The comparison establishes

@@ -1,0 +1,15 @@
+# Expected packet bytes. Each nonempty data row is one packet.
+# The source block is the concatenation of their independently expanded payloads.
+84 d6
+0a 10 23 37 40 56 68 79 82 91 af c0
+81 7f
+7f 1f 68 b1 fa 43 97 e0 29 72 bb 0f 58 a1 ea 33 87 d0 19 62 ab ff 48 91 da 23 77 c0 09 52 9b ef 38 81 ca 13 67 b0 f9 42 8b df 28 71 ba 03 57 a0 e9 32 7b cf 18 61 aa f3 47 90 d9 22 6b bf 08 51 9a e3 37 80 c9 12 5b af f8 41 8a d3 27 70 b9 02 4b 9f e8 31 7a c3 17 60 a9 f2 3b 8f d8 21 6a b3 07 50 99 e2 2b 7f c8 11 5a a3 f7 40 89 d2 1b 6f b8 01 4a 93 e7 30 79 c2 0b 5f a8 f1 3a 83 d7 20 69
+02 11 22 33
+ff a3
+82 a3
+03 42 b0 24 71
+91 0c
+00 00
+ff fb
+00 fb
+81 06

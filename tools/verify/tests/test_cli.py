@@ -55,6 +55,10 @@ GAME_FPS_COMMAND = [*FPS_COMMAND, 'game']
 FLOPPY_FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_floppy-fps']
 COMMIT_FLOPPY_GROUP = 'Floppy FPS (commit)'
 MILESTONE_FLOPPY_GROUP = 'Floppy FPS (milestone)'
+COMPONENT_PERFORMANCE_GROUP = 'Component performance'
+COMPONENT_PERFORMANCE_COMMAND = [sys.executable, 'tools/verify/component_performance_gate.py',
+                                 '--reference', 'benchmarks/component_performance_reference.json',
+                                 '--case', 'cpu/rle_roundtrip']
 WEB_BUILD_GROUP = 'WebAssembly build'
 WEB_BUILD_COMMAND = [sys.executable, 'tools/web.py', 'build']
 BROWSER_COMMANDS = (
@@ -106,11 +110,18 @@ def coverage_inventory(package=None, run_directory=None):
     ]
 
 
-def commit_inventory(*, ordinary=False, run_directory=None):
+def commit_inventory(*, ordinary=False, run_directory=None, results=None):
     python = sys.executable
     checks = 'tools/verify/check'
     rust_tests = ([('Rust tests', ORDINARY_TEST_GROUP, ORDINARY_NEXTEST_COMMAND)] if ordinary
                   else coverage_inventory(run_directory=run_directory))
+    fps = ENGINE_FPS_COMMAND
+    floppy = [*FLOPPY_FPS_COMMAND, 'commit']
+    component = COMPONENT_PERFORMANCE_COMMAND
+    if results is not None:
+        fps = [*fps, str(results)]
+        floppy += [str(results)]
+        component = [*component, '--results-parent', str(results / 'component-performance')]
     return [
         ('Preflight', 'Obsidian Frontmatter', [python, f'{checks}/check_obsidian_frontmatter.py']),
         ('Preflight', 'Formatting', ['cargo', 'fmt', '--all', '--', '--check']),
@@ -125,8 +136,9 @@ def commit_inventory(*, ordinary=False, run_directory=None):
           '--test', 'test_benchmark_workloads', '--test', 'test_singlestep_mutations',
           '--test', 'test_singlestep_overrides', '--test', 'test_transactions', '--', '--quiet']),
         *python_inventory(COMMIT_PYTHON_GROUPS),
-        ('Performance', ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND),
-        ('Performance', COMMIT_FLOPPY_GROUP, [*FLOPPY_FPS_COMMAND, 'commit']),
+        ('Performance', ENGINE_FPS_GROUP, fps),
+        ('Performance', COMMIT_FLOPPY_GROUP, floppy),
+        ('Performance', COMPONENT_PERFORMANCE_GROUP, component),
     ]
 
 
@@ -172,7 +184,7 @@ class SelectionTests(unittest.TestCase):
                     _, args = parse_args(argv)
                     self.assertIsNone(args)
             help_text = output.getvalue()
-            for command in ('commit [--no-coverage]', 'milestone [singlestep]', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
+            for command in ('commit [--no-coverage]', 'milestone [singlestep]', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [profile test|verification|release] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
                             'check unused dependencies\n', 'check unused dependencies crate cpu\n',
                             'check unused public crate cpu\n'):
                 self.assertIn(command, help_text)
@@ -959,22 +971,24 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
             if pending:
                 source.write_text('pub fn value() -> u8 { 2 }\n', encoding='utf-8')
             self.assertEqual(bool(git(self.root, 'status', '--porcelain', '--untracked-files=no')), pending)
+            results = self.root / 'commit-results' if pending else None
+            options = ['--results-dir', str(results)] if results is not None else []
             for flags in COMMIT_FORMS:
                 before = set(coverage.glob('*'))
                 with (self.subTest(pending=pending, flags=flags),
                       patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
                       patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
                       contextlib.redirect_stdout(io.StringIO()) as output):
-                    self.assertEqual(verify.main(['commit', *flags]), 0, output.getvalue())
+                    self.assertEqual(verify.main(['commit', *flags, *options]), 0, output.getvalue())
                 new_runs = set(coverage.glob('*')) - before
                 if flags:
                     self.assertEqual(new_runs, set())
                     self.assertNotIn('WITH coverage instrumentation', output.getvalue())
-                    groups = commit_inventory(ordinary=True)
+                    groups = commit_inventory(ordinary=True, results=results)
                 else:
                     run_directory, = new_runs
                     self.assertTrue(run_directory.is_dir())
-                    groups = commit_inventory(run_directory=run_directory)
+                    groups = commit_inventory(run_directory=run_directory, results=results)
                 self.assertEqual([call.args[0] for call in execute.call_args_list],
                                  [command for _, _, command in groups])
                 self.assertIn(f'[TIMING] {len(groups)} executed', output.getvalue())
@@ -996,19 +1010,32 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         ])
         self.assertFalse(results.exists())
 
-    def test_commit_uses_current_fps_process_failure(self):
+    def test_commit_uses_current_performance_process_failure(self):
         self.prepare_profile_checkout()
+        coverage = self.root / '.agent/tmp/coverage'
+        for flags in COMMIT_FORMS:
+            for name, failing, code in ((ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND, 1),
+                                        (COMPONENT_PERFORMANCE_GROUP, COMPONENT_PERFORMANCE_COMMAND, 1),
+                                        (COMPONENT_PERFORMANCE_GROUP, COMPONENT_PERFORMANCE_COMMAND, 2)):
+                before = set(coverage.glob('run-*'))
 
-        def substitute(command, overrides, **options):
-            return int(command == ENGINE_FPS_COMMAND), 'child result', 0.25
+                def substitute(command, overrides, **options):
+                    return code if command == failing else 0, 'child result', 0.25
 
-        with patch.object(verify, 'execute_command', side_effect=substitute) as execute, \
-             contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(verify.main(['commit']), 1, output.getvalue())
-        run_directory, = (self.root / '.agent/tmp/coverage').glob('run-*')
-        self.assertEqual([call.args[0] for call in execute.call_args_list],
-                         [command for _, _, command in commit_inventory(run_directory=run_directory)])
-        self.assert_commit_report(output.getvalue(), failed=(ENGINE_FPS_GROUP,))
+                with (self.subTest(flags=flags, name=name, code=code),
+                      patch.object(verify, 'execute_command', side_effect=substitute) as execute,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main(['commit', *flags]), 1, output.getvalue())
+                    new_runs = set(coverage.glob('run-*')) - before
+                    if flags:
+                        self.assertEqual(new_runs, set())
+                        inventory = commit_inventory(ordinary=True)
+                    else:
+                        run_directory, = new_runs
+                        inventory = commit_inventory(run_directory=run_directory)
+                    self.assertEqual([call.args[0] for call in execute.call_args_list],
+                                     [command for _, _, command in inventory])
+                    self.assert_profile_report(output.getvalue(), inventory, failed=(name,))
 
     def test_milestone_checks_fixed_rom_when_the_game_group_runs(self):
         self.prepare_profile_checkout()

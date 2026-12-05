@@ -13,27 +13,32 @@ one of the command forms below. The installation provides no short `verify`
 alias. Quote values containing spaces. Use each selection keyword at most once.
 The verifier rejects unknown or incomplete command forms before running checks.
 
-The `case` selector looks for a substring in the name, including in qualified
-Python test names. To match the complete name for a focused Rust or SingleStep
+Benchmark case IDs select exact entries. The test `case` selector looks for a
+substring in the name, including in qualified Python test names. To match the complete name for a focused Rust or SingleStep
 `case`, use `--exact`. For an ordinary Rust test whose libtest name includes a
 module path, supply that full name. See the [case reporting instructions](#case-reports)
 for associating a report with a task execution.
 
 | Sentence | Scope |
 | --- | --- |
-| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites, two uncapped Mixed Load FPS engine cases and five windowless floppy FPS cases |
+| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites, two uncapped Mixed Load FPS engine cases, five windowless floppy FPS cases and one CPU component performance case |
 | `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration, two Mixed Load FPS Game cases and two floppy Game FPS cases |
-| `test fps SUITE GROUP [--platform PLATFORM]` | Select `mixed_load_fps`, `floppy_fps` or `all`, then `engine`, `game` or `all`. The platform defaults to `native` for `floppy_fps` and `all` for the other suite selectors. |
-| `test fps CASE-ID GROUP [--platform PLATFORM]` | Select a case in `engine`, `game` or `all`. The platform defaults to every platform available for the case. |
+| `runner bench fps SUITE GROUP [--platform PLATFORM]` | Select `mixed_load_fps`, `floppy_fps` or `all`, then `engine`, `game` or `all`. The platform defaults to `native` for `floppy_fps` and `all` for the other suite selectors. |
+| `runner bench fps CASE-ID GROUP [--platform PLATFORM]` | Select a case in `engine`, `game` or `all`. The platform defaults to every platform available for that case. The `test fps` forms accept the same selectors. |
 | `test rust [unit\|integration\|all\|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
 | `test coverage crate NAME` | All ordinary tests of one package with detailed coverage; excludes test_runner |
 | `test coverage workspace` | All ordinary workspace tests with detailed coverage; excludes test_runner |
+| `test coverage export RUN_DIRECTORY` | Export coverage from the raw profiles of a saved run |
+| `test coverage report RUN_DIRECTORY [crate NAME]` | Build coverage reports from the saved export, using the saved scope when omitted |
+| `test browser [all\|save-exchange\|disk-write-back\|worker-runtime]` | Build the browser application and run all or one integration case |
+| `test desktop [all\|APP-01\|APP-02\|EXT-06]` | Run all or one of the Windows desktop application cases with the milestone settings |
 | `test python` | Tool contracts affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
 | `test runner [standard\|silicon]` | The default `standard` runs the explicit `test_*.rs` integration targets in `crates/test_runner/tests/` except `test_singlestep`. `silicon` runs full SingleStep. |
-| `test runner singlestep [case FILTER] [full\|sample N]` | Run all vectors by default. A positive `N` in `sample N` overrides the inherited setting. |
+| `test runner singlestep [case FILTER] [profile PROFILE] [full\|sample N]` | Run all vectors by default. Profiles are `test`, `verification` (default) and `release`. |
 | `check all` | Full English scan and the commit quality and build gates |
+| `check frontmatter` | Check Obsidian document metadata |
 | `check architecture [case FILTER]` | Python repository architecture checks; no Rust compilation |
 | `check english [files PATH...]` | Full or selected-file English scan with a vocabulary report |
 | `check english removals PATH` | Read-only validation of the combined effect of the proposed removals |
@@ -43,8 +48,17 @@ for associating a report with a task execution.
 | `check unused dependencies` | Check dependency declarations in all workspace packages |
 | `check unused dependencies crate NAME` | Check dependency declarations in one workspace package |
 | `check unused public crate NAME` | Find candidate unused public functions in one workspace package |
+| `check unused public workspace` | Run the milestone scan for candidate unused public functions across the workspace |
 | `runner build` | Compile release test and benchmark targets without running them |
-| `runner bench [case ID\|mnemonic NAME\|opcode XXXX] [duration-ms N] [series N]` | CPU performance test measurement |
+| `runner bench [case ID\|mnemonic NAME\|opcode XXXX] [duration-ms N] [series N]` | Measure the CPU instruction benchmark catalog |
+| `runner bench components [all\|component NAME\|case ID] [duration-ms N] [series N]` | Measure all, one component, or one exact case in the component catalog |
+| `runner bench components inventory` | List the component groups and their case IDs |
+| `runner bench components check [reference FILE [case ID ...]]` | Apply the component performance check using the approved commit reference by default |
+| `runner bench components compare reference FILE attempts FILE [report FILE]` | Compare saved measurements with a reference |
+| `runner rust -- cargo OPTIONS` | Run a native Cargo test or Nextest command with case reporting |
+| `runner unittest -- OPTIONS` | Run Python unittest with native discovery options or explicit unittest IDs |
+| `runner python -- OPTIONS` | Run the parallel Python launcher with native options for scheduling, exact IDs and JSON reports |
+| `runner kickstart copy PATH` | Verify the Kickstart 1.3 fixture and copy it to a new file |
 | `runner gui -- OPTIONS` | GUI inspector capture |
 | `runner analyze RUN_DIRECTORY` | Regenerate a stored run analysis without measurement |
 
@@ -54,7 +68,8 @@ full|warn|error` controls output. You can put either option among the command's
 selectors. `--results-dir PATH` puts verifier logs in `PATH/verify/`, SingleStep
 reports and history in `PATH/singlestep/`, Mixed Load FPS reports in
 `PATH/mixed-load-fps/`, legacy floppy FPS reports in `PATH/floppy-fps/`,
-explicit FPS selections in `PATH/fps/`, and public probe reports and build logs
+explicit FPS selections in `PATH/fps/`, component measurements and checks in
+fresh directories under `PATH/component-performance/`, and public probe reports and build logs
 under `PATH`. The verifier resolves relative paths
 from the repository root. Give each experiment a new directory to keep its
 SingleStep history separate. Ordinary crate coverage and CPU performance
@@ -288,7 +303,7 @@ invocation metadata and interrupted-run recovery.
 | --- | --- |
 | `verify.py test rust`, `test runner standard` | Cargo test binary and case or doctest identity, outcome and native failure output. Stable libtest leaves per-case elapsed time unavailable. |
 | `verify.py test coverage`, commit coverage and direct nextest | Native nextest starts, outcomes and each reported attempt's elapsed seconds. |
-| `verify.py test python`, `run_unittest.py`, `run_tests.py` | Unittest cases, native outcomes and monotonic timing. The parallel runner also captures subtest intervals and worker output. Standard discovery retains suite fixtures. |
+| `verify.py test python`, `runner unittest`, `runner python` | Unittest cases, native outcomes and monotonic timing. The parallel runner also captures subtest intervals and worker output. Standard discovery retains suite fixtures. |
 | Book Review `run_tests.py` | Dependency setup, native unittest results and the suite's shared browser lifecycle. |
 | `verify.py check architecture` | Named cases in the protected checker's existing unittest suite. Build and static scans without named cases report command status. |
 | SingleStep and milestone | Original vectors, host seconds, expected guest clocks and comparator failure diagnostics. |
@@ -298,8 +313,8 @@ The first command selects a timed Rust case. The second discovers Python tests
 by filename.
 
 ```powershell
-python tools/verify/run_rust_tests.py -- cargo nextest run -p config --test test_config -E 'test(=test_default_config)' --no-tests fail
-python tools/verify/run_unittest.py discover -s tools/artifacts/tests -p test_report.py -q
+python tools/verify/verify.py runner rust -- cargo nextest run -p config --test test_config -E 'test(=test_default_config)' --no-tests fail
+python tools/verify/verify.py runner unittest -- discover -s tools/artifacts/tests -p test_report.py -q
 ```
 
 The Rust launcher also accepts `cargo test` with native binary, profile,
@@ -318,7 +333,7 @@ provides native elapsed time for the final attempt. Earlier retry timings use
 the precision of nextest's status lines when available, and diagnostics remain in
 the native output. The report marks missing retry timings as incomplete.
 For explicit Python IDs, pass the usual `unittest` module, class or method name
-to `run_unittest.py`. Plain external Cargo and Python commands bypass these
+after `verify.py runner unittest --`. Plain external Cargo and Python commands bypass these
 repository launchers.
 
 ## Saved SingleStep reports
@@ -362,9 +377,7 @@ the same environment variable. Set `SINGLESTEP_EXACT=1` when the group name must
 match exactly:
 
 ```powershell
-$env:SINGLESTEP_CASE = "test_add_b"
-python tools/verify/run_singlestep.py --profile verification
-Remove-Item Env:SINGLESTEP_CASE
+python tools/verify/verify.py test runner singlestep case test_add_b profile verification sample 50
 ```
 
 Set `SINGLESTEP_FULL=1` for all vectors; direct Cargo otherwise retains the
@@ -379,6 +392,68 @@ removing an abandoned lock. Build failure does not aggregate stale reports.
 Complete test diagnostics are retained in `execution.log`; `--log-level full`
 prints them after execution. `timing.json` separates already-built execution and
 finalization; the launcher prints build/reuse time separately.
+
+## Component performance benchmarks
+
+See the [component benchmark catalog](../../tests/component_performance.md) for
+each case's workload, timing unit and output checks.
+
+The benchmark tool builds the native targets and runs one case at a time.
+The cases cover the CPU, Blitter, Copper, Agnus, Denise, the frame builder,
+Paula, CIAs, memory and input connectors. Each case checks the work produced
+by the timed batches. The CPU case uses the pinned assembler described below
+and measures one complete compression and decompression round trip, including
+the program's memory accesses and control flow. Each case declares its own
+completed work unit. The raw report identifies the case, its fixture and its
+verified work.
+
+```powershell
+python tools/verify/verify.py runner bench components inventory
+python tools/verify/verify.py runner bench components all
+python tools/verify/verify.py runner bench components component agnus
+python tools/verify/verify.py runner bench components case CIA-01-cascade duration-ms 100 series 3
+```
+
+The defaults are three series of at least 100 ms each. The inventory lists the
+`cpu`, `agnus`, `denise` and `machine_loop` groups and their case IDs. Each
+measurement keeps a fresh results directory. Stop competing builds and
+benchmarks before measuring. The tool records the compiler version, the
+repository Cargo configuration digest, whether local build overrides are present,
+the Cargo profile and the executable digest.
+
+Each directory contains the benchmark reports and `attempts.json`. The latter
+records the work and timing settings, samples, build provenance and total time
+spent building and measuring. An incorrect result or unavailable measurement
+appears against the affected case.
+
+```powershell
+python tools/verify/verify.py runner bench components compare reference proposed-reference.json attempts attempts.json
+```
+
+The comparator reports signed changes in host time per unit of emulated work.
+It checks each case's fixture, work counts, protocol and recorded build settings
+before comparing times. For confirmation, keep each session directory and add
+its attempt to the case's array in a separate comparison input in run order.
+Use a proposed reference during calibration.
+
+Run the component check separately when diagnosing a performance result. The
+default command uses the CPU case and the same approved reference as `verify commit`.
+To evaluate another reference, select it with `reference FILE` and optionally
+list its case IDs with `case ID`.
+
+```powershell
+python tools/verify/verify.py runner bench components check
+```
+
+The CPU gate measures host time per verified compression and decompression
+round trip. It starts with three one-second series, adds up to three more series
+if the measurements are disturbed, and independently confirms a stable change
+outside the approved ±10% band. Confirmed slowdowns and speedups both fail.
+Missing or incompatible inputs, incorrect guest work and unresolved measurements
+also prevent a pass. The summary (`gate.json`) and every raw run remain under
+the printed results directory. By default the gate creates a fresh directory
+under `.agent/tmp/component-performance/`. The Verify option `--results-dir
+PATH` gives the measurement and check a reusable results parent.
 
 ## CPU benchmark entry point
 
@@ -580,6 +655,10 @@ media and writes no reports. The commit profile runs these phases in order.
    measurement.
    Each test's measured FPS must be within 5% of its saved reference. See the
    [FPS guide](../../tests/fps/README.md).
+7. Check `cpu/rle_roundtrip` against the
+   [approved reference](../../benchmarks/component_performance_reference.json).
+   Both commit forms require this case even when no related files changed.
+   See [Component performance benchmarks](#component-performance-benchmarks).
 
 The ordinary workspace tests include a desktop GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
@@ -735,6 +814,20 @@ selected packages. Choose the package command to measure the named package only.
 Packages that depend on it are outside that selection. Use the workspace command
 for an explicitly requested broad audit. Neither command accepts a suite or case
 filter that could present a partial run as complete package coverage.
+
+Run the remaining processing steps separately when you already have complete
+test inputs from a saved run.
+
+```powershell
+python tools/verify/verify.py test coverage export RUN_DIRECTORY
+python tools/verify/verify.py test coverage report RUN_DIRECTORY
+```
+
+Export uses the recorded binary inventory, test scope and raw profiles.
+Report reads the resulting export and uses the saved package or workspace
+scope. Both steps create new files in the supplied directory. To reproduce an
+existing report, preserve the original run and work in a separate directory
+containing its inputs.
 
 Coverage requires `cargo-nextest` 0.9.123 or later. The
 [Nextest 0.9.123 release notes](https://github.com/nextest-rs/nextest/releases/tag/cargo-nextest-0.9.123)

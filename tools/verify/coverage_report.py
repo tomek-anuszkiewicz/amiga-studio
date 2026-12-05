@@ -99,7 +99,9 @@ def render_gaps(document, root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True, help="Directory of the current coverage run")
-    parser.add_argument("--package", action="append", help="Package whose ordinary tests ran; repeat for each package")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--package", action="append", help="Package whose ordinary tests ran; repeat for each package")
+    selection.add_argument("--saved-scope", action="store_true", help="Use the test scope saved in the run directory")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[2]
     directory = args.run_dir.resolve()
@@ -111,11 +113,16 @@ def main(argv=None):
         scope = json.loads((directory / SCOPE).read_text(encoding="utf-8"))
         _, roots = workspace_packages(root)
         names = set(roots.values()) - {"test_runner"}
-        if args.package:
-            if set(args.package) - names:
+        packages = args.package
+        if args.saved_scope and scope["full_workspace"] is False:
+            packages = scope["test_packages"]
+            if not isinstance(packages, list) or len(packages) != 1:
+                raise ValueError("Coverage scope must identify one ordinary package or the full workspace")
+        if packages:
+            if set(packages) - names:
                 raise ValueError("Coverage selection contains unknown ordinary packages")
-            names = set(args.package)
-        if scope["test_packages"] != sorted(names) or scope["full_workspace"] is not (not args.package):
+            names = set(packages)
+        if scope["test_packages"] != sorted(names) or scope["full_workspace"] is not (not packages):
             raise ValueError("Coverage run metadata does not match the requested test packages")
         if not Path(scope["build_target"]).is_absolute() or not all(
                 isinstance(scope[key], str) and scope[key].strip() for key in ("target_triple", "source_files")):

@@ -48,8 +48,7 @@ The [recursive Design audit](../skills/TA-WF-Step-review-docs/scripts/audit_vaul
 checks that it can read at least one `tags` entry from each note's frontmatter and
 that the local file paths it extracts from Markdown links exist.
 
-The [canonical frontmatter check](../../tools/verify/check/check_obsidian_frontmatter.py)
-scans every local Amiga Markdown file, including ignored books. It looks for
+Run `python tools/verify/verify.py check frontmatter` to scan every local Amiga Markdown file, including ignored books. It looks for
 opening and closing delimiters, text after `title:`, and a `tags` property, and
 applies additional rules to reference book notes.
 

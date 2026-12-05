@@ -2,22 +2,15 @@
 
 Run commands from the repository root.
 
-Use the Cargo example to build and measure the
-[Mixed Load FPS benchmark](../tests/fps/mixed_load_fps/README.md). It prints the measurements
-for each series and accepts the benchmark's command-line options.
+Use Verify to measure component workloads and compare FPS with the approved
+references. The [verification reference](verify/README.md#component-performance-benchmarks)
+describes the component catalog and the [FPS guide](../tests/fps/README.md)
+lists the Mixed Load and floppy cases, platforms and report paths.
 
 ```text
-cargo run --locked --release -p machine_loop --example mixed_load_fps -- bench
-cargo run --locked --release -p machine_loop --example mixed_load_fps -- bench --help
-```
-
-Use Verify to compare measured FPS with a compatible reference. The
-[FPS guide](../tests/fps/README.md) lists Mixed Load FPS and floppy cases,
-platform selectors and report paths.
-
-```text
-python tools/verify/verify.py test fps mixed_load_fps all
-python tools/verify/verify.py test fps floppy_fps all --platform browser
+python tools/verify/verify.py runner bench components all
+python tools/verify/verify.py runner bench fps mixed_load_fps all
+python tools/verify/verify.py runner bench fps floppy_fps all --platform browser
 ```
 
 - [Verify](verify/README.md) runs repository tests, checks and benchmarks.

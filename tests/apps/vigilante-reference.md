@@ -42,7 +42,7 @@ the test from completing the comparison. Recover the approved inputs before
 rerunning.
 
 ```powershell
-cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante
+python tools/verify/verify.py test desktop EXT-06
 ```
 
 The test prints its elapsed time and the path to a new directory for the digest
@@ -62,5 +62,5 @@ and title image in a new directory.
 
 ```powershell
 $env:AMIGA_VIGILANTE_TITLE_FIELDS = '8'
-cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante_capture
+python tools/verify/verify.py runner rust -- cargo test --release --locked -p gui --features desktop-app-tests --test test_vigilante -- --ignored --nocapture --exact vigilante_capture
 ```

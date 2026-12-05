@@ -13,13 +13,18 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  │  ├─ [unit|integration|all|workspace]
   │  │  └─ crate NAME [suite NAME] [case FILTER]
   │  ├─ coverage crate NAME|workspace
+  │  ├─ coverage export RUN_DIRECTORY
+  │  ├─ coverage report RUN_DIRECTORY [crate NAME]
+  │  ├─ browser [all|save-exchange|disk-write-back|worker-runtime]
+  │  ├─ desktop [all|APP-01|APP-02|EXT-06]
   │  ├─ python [directory PATH [file PATTERN] [case FILTER]]
   │  ├─ fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
   │  └─ runner
   │     ├─ [standard|silicon]
-  │     └─ singlestep [case FILTER] [full|sample N]
+  │     └─ singlestep [case FILTER] [profile test|verification|release] [full|sample N]
   ├─ check
   │  ├─ all
+  │  ├─ frontmatter
   │  ├─ architecture [case FILTER]
   │  ├─ english [files PATH... | removals PATH]
   │  ├─ code
@@ -28,22 +33,34 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  ├─ clippy
   │  ├─ web
   │  ├─ unused dependencies [crate NAME]
-  │  ├─ unused public crate NAME
+  │  ├─ unused public crate NAME|workspace
   │  └─ build [crate NAME]
   └─ runner
      ├─ build
      ├─ bench [case ID|cases FILE|mnemonic NAME|opcode XXXX] [duration-ms N] [series N]
+     ├─ bench components [all|component NAME|case ID] [duration-ms N] [series N]
+     ├─ bench components inventory
+     ├─ bench components check [reference FILE [case ID ...]]
+     ├─ bench components compare reference FILE attempts FILE [report FILE]
+     ├─ bench fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
+     ├─ rust -- cargo OPTIONS
+     ├─ unittest -- OPTIONS
+     ├─ python -- OPTIONS
+     ├─ kickstart copy PATH
      ├─ gui -- OPTIONS
      ├─ analyze RUN_DIRECTORY
      └─ refresh RUN_DIRECTORY
 
 The test rust, test runner and runner bench branches also accept no selector.
-The unused public check looks for candidate unused public functions in one package.
+Component names are cpu, agnus, denise and machine_loop.
+Component measurement defaults to all cases, three series of at least 100 ms each.
+The component check uses the approved commit reference by default.
+Runner bench fps and test fps accept the same selectors.
 Execution options: --plan, --log-level full|warn|error and --results-dir PATH
 may appear anywhere among sentence selectors. --exact requires crate NAME,
 suite NAME and case NAME for Rust, or case NAME for SingleStep groups.
 Profiles execute their selected checks on each invocation. --results-dir chooses output locations.
-Only runner gui uses -- to pass native program options.
+Use -- to pass options to runner gui, rust, unittest or python.
 """
 
 
@@ -56,8 +73,12 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verify/verify.py test rust crate test_runner suite test_singlestep case test_sub
   python tools/verify/verify.py test python directory tools/bootstrap/tests
   python tools/verify/verify.py test python
-  python tools/verify/verify.py test fps mixed_load_fps all
+  python tools/verify/verify.py runner bench fps mixed_load_fps all
+  python tools/verify/verify.py runner bench fps FL-FPS-08 game
   python tools/verify/verify.py test fps FL-FPS-08 game
+  python tools/verify/verify.py runner bench components all
+  python tools/verify/verify.py runner bench components case CIA-01-cascade duration-ms 100 series 3
+  python tools/verify/verify.py runner bench components check
   python tools/verify/verify.py test runner singlestep case test_add_b sample 500
   python tools/verify/verify.py test runner singlestep case test_add_b --exact sample 5 --results-dir .agent/tmp/experiments/add
   python tools/verify/verify.py check architecture case test_file_size_limits
@@ -75,8 +96,8 @@ Commit runs the quality checks, production WebAssembly build, ordinary workspace
 Rust tests and standard harness tests. Bare commit measures Rust coverage.
 Commit --no-coverage runs the same Rust tests in the ordinary build. Both forms
 run the Artifact report, Verification CLI and Workflow capture contracts before
-the two Mixed Load FPS and five native floppy engine cases. The Mixed Load FPS
-browser worker runs headless. Use --plan to preview the profile selection
+the two Mixed Load FPS cases, five native floppy engine cases and a CPU
+component performance check. The Mixed Load FPS browser worker runs headless. Use --plan to preview the profile selection
 without running checks or writing reports. Select a suite or case ID and an
 engine, game or all group. The floppy_fps suite defaults to native. The other
 suites default to both platforms. Each MX-FPS or FL-FPS case ID selects one platform.
@@ -124,7 +145,7 @@ def parser():
     root.add_argument("--log-level", choices=("full", "warn", "error"), default="warn",
                       help="Child output detail; every run saves full logs")
     root.add_argument("--results-dir", metavar="PATH",
-                      help="Store verifier logs and SingleStep, FPS and public probe reports under PATH")
+                      help="Store verifier logs and selected test and benchmark reports under PATH")
     root.add_argument("--exact", action="store_true",
                       help="Match one Rust suite test or SingleStep group exactly")
     commands = root.add_subparsers(dest="command", required=True)
@@ -136,12 +157,18 @@ def parser():
             leaf.set_defaults(sets=[])
             leaf.add_argument("--no-coverage", action="store_true",
                               help="Run ordinary workspace Rust tests without coverage")
-    tests = commands.add_parser("test", help="Run focused Rust, Python, harness or FPS tests")
+    tests = commands.add_parser("test", help="Run focused Rust, Python, harness, browser, desktop or FPS tests")
     kinds = tests.add_subparsers(dest="kind", required=True)
     rust = kinds.add_parser("rust", help="[unit|integration|all|workspace] or crate NAME [suite NAME] [case FILTER]")
     rust.add_argument("words", nargs="*", metavar="SELECTOR")
-    coverage = kinds.add_parser("coverage", help="Measure ordinary tests: crate NAME or workspace")
+    coverage = kinds.add_parser("coverage", help="Measure ordinary tests or process a saved coverage run")
     coverage.add_argument("words", nargs="+", metavar="SELECTOR")
+    browser = kinds.add_parser("browser", help="Run browser integration cases")
+    browser.add_argument("words", nargs="?", default="all",
+                         choices=("all", "save-exchange", "disk-write-back", "worker-runtime"))
+    desktop = kinds.add_parser("desktop", help="Run Windows desktop application cases")
+    desktop.add_argument("words", nargs="?", default="all",
+                         choices=("all", "APP-01", "APP-02", "EXT-06"))
     python = kinds.add_parser("python", help="Changed tool contracts or directory PATH [file PATTERN] [case FILTER]")
     python.add_argument("words", nargs="*", metavar="SELECTOR")
     fps = kinds.add_parser("fps", help="Measure and compare release Mixed Load FPS or floppy cases")
@@ -154,14 +181,15 @@ def parser():
     fps.add_argument("--platform", choices=PLATFORMS,
                      type=lambda name: {"wasm": "browser", "both": "all"}.get(name, name),
                      help="For a case ID, choose its platform or all. The earlier wasm and both names also work.")
-    runner = kinds.add_parser("runner", help="[standard|silicon|singlestep] [case FILTER] [sample N|full]")
+    runner = kinds.add_parser("runner", help="Standard and SingleStep harness tests")
     runner.add_argument("words", nargs="*", metavar="SELECTOR")
     checks = commands.add_parser("check", help="Run an individual quality or compilation check")
-    checks.add_argument("name", choices=("all", "architecture", "english", "code", "hardware",
+    checks.add_argument("name", choices=("all", "frontmatter", "architecture", "english", "code", "hardware",
                                          "formatting", "clippy", "web", "unused", "build"))
     checks.add_argument("words", nargs="*", metavar="SELECTOR")
-    runs = commands.add_parser("runner", help="Reports, CPU benchmarks and GUI captures")
-    runs.add_argument("action", choices=("build", "bench", "gui", "analyze", "refresh"))
+    runs = commands.add_parser("runner", help="Benchmarks, diagnostic test launchers, reports and GUI captures")
+    runs.add_argument("action", choices=("build", "bench", "gui", "analyze", "refresh",
+                                         "rust", "unittest", "python", "kickstart"))
     runs.add_argument("words", nargs=argparse.REMAINDER)
     return root
 
@@ -179,8 +207,16 @@ def parse_args(argv):
     common.add_argument("--exact", action="store_true")
     separator = argv.index("--") if "--" in argv else len(argv)
     settings, words = common.parse_known_args(argv[:separator])
+    if words[:3] == ["runner", "bench", "fps"]:
+        words = ["test", "fps", *words[3:]]
     args = root.parse_args(words + argv[separator:])
-    report = args.command == "runner" and args.action in ("analyze", "refresh")
+    if (args.command == "runner" and args.action in ("rust", "unittest", "python")
+            and words == ["runner", args.action] and separator < len(argv)):
+        args.words = argv[separator:]
+    report = args.command == "runner" and (
+        args.action in ("analyze", "refresh", "rust", "unittest", "python", "kickstart")
+        or args.action == "bench" and args.words[:1] == ["components"]
+    )
     args.plan = settings.plan
     args.log_level = settings.log_level or ("full" if report else "warn")
     args.results_dir = settings.results_dir

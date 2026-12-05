@@ -15,6 +15,8 @@ Options:
   --inventory                       Write the decoder opcode inventory
   --measure-case CASE DURATION_MS SERIES REPORT_PATH
                                     Measure one assembly case for the catalog workflow
+  --measure-workload cpu/rle_roundtrip DURATION_MS SERIES REPORT_PATH
+                                    Measure and verify one RLE block round trip
   --help, -h                        Print these instructions
 
 Run without options to print these instructions.
@@ -25,6 +27,7 @@ pub enum Command {
     Help,
     Inventory,
     MeasureCase(String, u64, usize, std::path::PathBuf),
+    MeasureRoundTrip(u64, usize, std::path::PathBuf),
 }
 
 pub fn parse(args: &[String]) -> Result<Command, String> {
@@ -37,22 +40,32 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     if args.is_empty() {
         return Ok(Command::Help);
     }
-    if args.len() == 5 && args[0] == "--measure-case" {
-        let duration = args[2]
+    if let [option, case, duration, series, path] = args {
+        let duration = duration
             .parse::<u64>()
             .map_err(|_| "duration must be positive")?;
-        let series = args[3]
+        let series = series
             .parse::<usize>()
             .map_err(|_| "series must be positive")?;
         if duration == 0 || series == 0 {
             return Err("duration and series must be positive".to_owned());
         }
-        return Ok(Command::MeasureCase(
-            args[1].clone(),
-            duration,
-            series,
-            args[4].clone().into(),
-        ));
+        return match option.as_str() {
+            "--measure-case" => Ok(Command::MeasureCase(
+                case.clone(),
+                duration,
+                series,
+                path.into(),
+            )),
+            "--measure-workload" if case == runner::ROUND_TRIP_CASE_ID => {
+                Ok(Command::MeasureRoundTrip(duration, series, path.into()))
+            }
+            "--measure-workload" => Err(format!(
+                "CPU workload case must be {}",
+                runner::ROUND_TRIP_CASE_ID
+            )),
+            _ => Err("Select one benchmark command".to_owned()),
+        };
     }
     let [option] = args else {
         return Err("Select one benchmark command".to_owned());
@@ -78,6 +91,19 @@ fn main() {
             if let Err(error) = runner::measure(&case_id, duration, series, &report_path) {
                 eprintln!("ASM benchmark failed: {error}");
                 std::process::exit(1);
+            }
+        }
+        Command::MeasureRoundTrip(duration, series, report_path) => {
+            match runner::measure_roundtrip(duration, series, &report_path) {
+                Ok(()) => {}
+                Err(runner::RoundTripError::Setup(error)) => {
+                    eprintln!("CPU workload unavailable: {error}");
+                    std::process::exit(1);
+                }
+                Err(runner::RoundTripError::GuestWork(error)) => {
+                    eprintln!("CPU workload guest work failed: {error}");
+                    std::process::exit(3);
+                }
             }
         }
         Command::Help => println!("{USAGE}"),

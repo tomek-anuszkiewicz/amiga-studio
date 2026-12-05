@@ -12,6 +12,7 @@ tracked_paths:
   - ".config/nextest.toml"
   - "crates/test_runner/tests"
   - "tools/verify"
+  - "benchmarks/component_performance_reference.json"
   - "tests/kickstarts/manifest.json"
   - "tools/bootstrap/tests"
   - "tools/bootstrap/conversion/tests"
@@ -31,9 +32,22 @@ The engineer can run focused checks or select the `commit` or `milestone` profil
 Both forms of the commit profile run preflight quality checks, Clippy, the
 production browser build, ordinary workspace Rust tests and the standard harness
 in that order. They then run Artifact report contracts, Verification CLI
-contracts and Workflow capture contracts once each in that order. They end with
-MX-FPS-01 and MX-FPS-03, the two uncapped Mixed Load engine cases, and five
-native floppy engine cases. The browser case runs without a visible window. An empty standard harness fails commit selection.
+contracts and Workflow capture contracts once each in that order. They then run
+MX-FPS-01 and MX-FPS-03, the two uncapped Mixed Load engine cases, followed by
+five native floppy engine cases and `cpu/rle_roundtrip`. The browser case runs
+without a visible window. An empty standard harness fails commit selection.
+
+Both forms require the CPU measurement even when no related files changed.
+The case measures host time per verified compression and decompression round
+trip. It starts with three one-second series and adds up to three more series
+if the measurements are disturbed. A stable result outside the approved band
+in either direction requires independent confirmation and fails the check when
+confirmed. Missing or incompatible inputs, incorrect guest work and unresolved
+measurements also prevent a pass. The gate checks the recorded workload,
+measurement protocol and build settings against the
+[approved reference](../../../../benchmarks/component_performance_reference.json).
+See the [component performance instructions](../../../../tools/verify/README.md#component-performance-benchmarks)
+for the focused Verify commands and report locations.
 
 Bare `python tools/verify/verify.py commit` runs all ordinary workspace
 Rust tests under coverage, including integration tests, and excludes the separate
