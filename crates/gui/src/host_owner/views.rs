@@ -17,8 +17,6 @@ pub(super) struct StudioOwner {
     pub(super) view: ViewMode,
     pub(super) view_epoch: u64,
     pending_view: Option<ViewMode>,
-    #[cfg(feature = "fps-benchmark")]
-    floppy_clock: std::time::Instant,
 }
 
 impl StudioOwner {
@@ -28,8 +26,6 @@ impl StudioOwner {
             view,
             view_epoch: 0,
             pending_view: None,
-            #[cfg(feature = "fps-benchmark")]
-            floppy_clock: std::time::Instant::now(),
         }
     }
 
@@ -118,11 +114,6 @@ impl MachineOwner {
         if self.studio.active() {
             self.studio_control().synchronize_inspection();
         }
-    }
-
-    #[cfg(feature = "fps-benchmark")]
-    pub(super) fn floppy_observed_at(&self) -> Result<std::time::Duration, String> {
-        Ok(self.studio.floppy_clock.elapsed())
     }
 
     fn studio_control(&mut self) -> StudioControl<'_> {

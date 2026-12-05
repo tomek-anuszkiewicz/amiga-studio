@@ -36,6 +36,8 @@ pub struct MachineOwner {
     sources: MediaSources,
     #[cfg(not(target_arch = "wasm32"))]
     studio: views::StudioOwner,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "fps-benchmark"))]
+    floppy_clock: std::time::Instant,
     playback: Playback,
     generation: u64,
     publication: u64,
@@ -82,7 +84,14 @@ impl MachineOwner {
             disks,
             #[cfg(not(target_arch = "wasm32"))]
             studio: studio(),
+            #[cfg(all(not(target_arch = "wasm32"), feature = "fps-benchmark"))]
+            floppy_clock: std::time::Instant::now(),
         }
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), feature = "fps-benchmark"))]
+    fn floppy_observed_at(&self) -> Result<Duration, String> {
+        Ok(self.floppy_clock.elapsed())
     }
 
     fn gameplay_enabled(&self) -> bool {

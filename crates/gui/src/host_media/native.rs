@@ -3,11 +3,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 
 #[cfg(feature = "desktop-app-tests")]
-#[path = "delayed_write.rs"]
-mod delayed_write;
+#[path = "../../tests/support/delayed_adf_acknowledgement.rs"]
+mod delayed_adf_acknowledgement;
 
 #[cfg(feature = "desktop-app-tests")]
-pub use delayed_write::{delay_native_adf_acknowledgement, DelayedAdfAcknowledgement};
+pub use delayed_adf_acknowledgement::{
+    delay_native_adf_acknowledgement, DelayedAdfAcknowledgement,
+};
 
 #[derive(Debug, Clone)]
 pub struct BoundAdf {
@@ -47,7 +49,7 @@ pub fn commit(
     recording: &FloppyRecording,
 ) -> Poll<Result<Vec<u8>, String>> {
     #[cfg(feature = "desktop-app-tests")]
-    return delayed_write::commit(binding, recording);
+    return delayed_adf_acknowledgement::commit(binding, recording);
     #[cfg(not(feature = "desktop-app-tests"))]
     return Poll::Ready(commit_file(binding, recording));
 }

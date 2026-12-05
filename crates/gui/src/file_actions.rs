@@ -19,6 +19,7 @@ enum FileSelection {
         json: String,
         message: String,
     },
+    #[cfg(target_arch = "wasm32")]
     Disks {
         drive: usize,
         selection: DiskSelection,
@@ -176,6 +177,7 @@ impl EmulatorApp {
                     Err(error) => self.file_error = Some(error),
                 }
             }
+            #[cfg(target_arch = "wasm32")]
             Ok(Some(FileSelection::Disks { drive, selection })) => {
                 self.accept_disk_selection(drive, selection);
             }

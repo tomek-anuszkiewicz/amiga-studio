@@ -29,9 +29,9 @@ enum PendingDialog {
     Save,
 }
 
-pub(super) enum HostFileSelection {
-    AddKickstart(PathBuf),
-    RestoreKickstart(PathBuf),
+pub(super) struct HostFileSelection {
+    action: FileAction,
+    path: PathBuf,
 }
 
 type PickFile = dyn FnMut(rfd::FileDialog) -> Option<PathBuf> + Send + Sync;
@@ -101,22 +101,8 @@ impl FilePicker {
                 .set_title(action.title())
                 .add_filter("Supported files", action.extensions()),
         };
-        let Some(path) = (picker.pick_file)(dialog) else {
-            return Ok(None);
-        };
-        match action {
-            FileAction::State => read_state_file(&path).map(Some),
-            FileAction::AddKickstart => Ok(Some(FileSelection::Host(
-                HostFileSelection::AddKickstart(path),
-            ))),
-            FileAction::RestoreKickstart => Ok(Some(FileSelection::Host(
-                HostFileSelection::RestoreKickstart(path),
-            ))),
-            FileAction::SetupDisk(drive) => Ok(Some(FileSelection::Disks {
-                drive,
-                selection: app.read_setup_disk(&path),
-            })),
-        }
+        Ok((picker.pick_file)(dialog)
+            .map(|path| FileSelection::Host(HostFileSelection { action, path })))
     }
 
     pub(super) fn poll(app: &mut EmulatorApp, ctx: &egui::Context) -> FileResult {
@@ -290,11 +276,14 @@ impl EmulatorApp {
     }
 
     pub(super) fn accept_host_file_selection(&mut self, selection: HostFileSelection) {
-        match selection {
-            HostFileSelection::AddKickstart(path) => {
+        let HostFileSelection { action, path } = selection;
+        match action {
+            FileAction::State => self.load_state_file(&path),
+            FileAction::SetupDisk(drive) => self.load_setup_disk(drive, &path),
+            FileAction::AddKickstart => {
                 let _ = self.import_kickstart(&path);
             }
-            HostFileSelection::RestoreKickstart(path) => {
+            FileAction::RestoreKickstart => {
                 let result = self.supply_restore_kickstart(&path);
                 self.show_kickstart_file_result(&result);
             }
@@ -332,13 +321,9 @@ impl EmulatorApp {
 
     /// Loads a confirmed desktop disk source through the manual setup path.
     pub fn load_setup_disk(&mut self, drive: usize, path: &Path) {
-        let selection = self.read_setup_disk(path);
-        self.accept_disk_selection(drive, selection);
-    }
-
-    fn read_setup_disk(&mut self, path: &Path) -> crate::disk_import::DiskSelection {
         self.remember_disk_selection(path);
-        crate::disk_import::read_disk_path(path)
+        let selection = crate::disk_import::read_disk_path(path);
+        self.accept_disk_selection(drive, selection);
     }
 
     /// Imports a confirmed desktop selection into the currently opened library.

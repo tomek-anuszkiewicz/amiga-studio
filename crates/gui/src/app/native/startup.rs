@@ -13,12 +13,7 @@ pub const APPLICATION_TITLE: &str = "Amiga 500 Developer Studio";
 
 impl Default for EmulatorApp {
     fn default() -> Self {
-        let view_mode = match std::env::var("AMIGA_DEV_GUI").as_deref() {
-            Ok("0") | Ok("false") | Ok("off") => ViewMode::ScreenOnly,
-            _ => ViewMode::Developer,
-        };
-        let host = AppHost::new(MachineOwner::new(Self::initial_machine(), view_mode));
-        Self::with_defaults(host)
+        Self::with_start_state_deletion_clock(Instant::now)
     }
 }
 
@@ -27,7 +22,12 @@ impl EmulatorApp {
     pub fn with_start_state_deletion_clock(
         now: impl FnMut() -> Instant + Send + Sync + 'static,
     ) -> Self {
-        let mut app = Self::default();
+        let view_mode = match std::env::var("AMIGA_DEV_GUI").as_deref() {
+            Ok("0") | Ok("false") | Ok("off") => ViewMode::ScreenOnly,
+            _ => ViewMode::Developer,
+        };
+        let host = AppHost::new(MachineOwner::new(Self::initial_machine(), view_mode));
+        let mut app = Self::with_defaults(host);
         app.player.desktop.set_start_state_deletion_clock(now);
         app
     }

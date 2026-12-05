@@ -1,4 +1,4 @@
-//! Defer delivery of a real native file commit to its owner in a desktop test.
+//! Hold a real native file commit acknowledgement for a desktop integration test.
 
 use super::{commit_file, BoundAdf, FloppyRecording};
 use std::io;
