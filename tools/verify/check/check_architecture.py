@@ -29,6 +29,26 @@ REQUIRED_MULTI_MODULE_TESTS = {
     "physical_memory": ("test_address_bus.rs", "test_map.rs", "test_physical_memory.rs", "test_presets.rs"),
 }
 
+# These FPS files live outside crates/ but keep their previous checker roles.
+MIXED_LOAD_FPS_EXAMPLE_PATHS = {
+    "mixed_load_fps": "tests/fps/mixed_load_fps/benchmark/native/mixed_load_fps.rs",
+    "mixed_load_fps_wasm": "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs",
+}
+GUI_FPS_SOURCE_PATHS = (
+    "tests/fps/runners/gui/session.rs",
+    "tests/fps/runners/gui/browser.rs",
+    "tests/fps/runners/gui/focus.rs",
+    "tests/fps/runners/gui/progress.rs",
+    "tests/fps/runners/gui/protocol.rs",
+    "tests/fps/mixed_load_fps/window.rs",
+    "tests/fps/floppy/window.rs",
+)
+FPS_TEST_PATHS = {
+    "gui": "tests/fps/runners/gui/tests/test_game_fps.rs",
+    "machine_loop": "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
+    "save_state": "tests/fps/floppy/tests/test_floppy_fps_sampler.rs",
+}
+
 # Direct workspace dependencies only; omitted kinds allow no dependencies.
 # Keep new permissions explicit rather than deriving them from the manifests.
 APPROVED_CRATE_DEPENDENCIES = {
@@ -282,17 +302,23 @@ class ArchitectureChecks(unittest.TestCase):
         return path.relative_to(self.root).as_posix()
 
     def production_files(self):
-        return [path for path in source_files(self.root / "crates") if "src" in path.parts]
+        return ([path for path in source_files(self.root / "crates") if "src" in path.parts]
+                + [self.root / path for path in GUI_FPS_SOURCE_PATHS if (self.root / path).is_file()])
 
-    def mixed_scene_example_files(self):
-        paths = (
-            self.root / "tests/mixed_scene/benchmark/mixed_scene.rs",
-            self.root / "tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs",
-        )
-        return [path for path in paths if path.is_file()]
+    def external_test_files(self, crate):
+        files = sorted(path for path in (crate / "tests").glob("*.rs") if path.is_file())
+        if crate.name in FPS_TEST_PATHS:
+            path = self.root / FPS_TEST_PATHS[crate.name]
+            if path.is_file():
+                files.append(path)
+        return files
 
-    def rust_files_with_mixed_scene_examples(self):
-        return source_files(self.root / "crates") + self.mixed_scene_example_files()
+    def fps_rust_files(self):
+        paths = (*MIXED_LOAD_FPS_EXAMPLE_PATHS.values(), *GUI_FPS_SOURCE_PATHS, *FPS_TEST_PATHS.values())
+        return [self.root / path for path in paths if (self.root / path).is_file()]
+
+    def checked_rust_files(self):
+        return source_files(self.root / "crates") + self.fps_rust_files()
 
     def crates(self):
         return sorted(path for path in (self.root / "crates").iterdir()
@@ -349,7 +375,7 @@ class ArchitectureChecks(unittest.TestCase):
         for name in LINE_COUNT_EXCEPTIONS:
             matching = [path for path in files if path.name == name]
             if not matching:
-                violations.append(f"Exception '{name}' matches no production file under crates/*/src/")
+                violations.append(f"Exception '{name}' matches no production file")
             for path in matching:
                 count = len(read_lines(path))
                 if count <= 800:
@@ -384,7 +410,7 @@ class ArchitectureChecks(unittest.TestCase):
     def test_no_external_hardcoded_paths(self):
         violations = []
         patterns = ("C:\\Users\\", "C:/Users/", "/home/", "Google Drive")
-        for path in self.rust_files_with_mixed_scene_examples():
+        for path in self.checked_rust_files():
             for number, line in enumerate(read_lines(path), 1):
                 for pattern in patterns:
                     if pattern in line:
@@ -393,7 +419,7 @@ class ArchitectureChecks(unittest.TestCase):
 
     def test_zero_user_defined_macros(self):
         violations = []
-        for path in self.rust_files_with_mixed_scene_examples():
+        for path in self.checked_rust_files():
             for number, line in enumerate(read_lines(path), 1):
                 trimmed = line.strip()
                 if not trimmed.startswith("//") and "macro_rules!" in trimmed:
@@ -516,7 +542,7 @@ class ArchitectureChecks(unittest.TestCase):
                 trimmed = line.strip()
                 if trimmed in ("#[cfg(test)]", "mod tests {", "mod test {") or trimmed.startswith("#[test]"):
                     violations.append(f"{self.relative(path)}:{number} -> Found inline test attribute or module: '{trimmed}'")
-        self.no_violations(violations, "Architecture Rule Violation: Inline tests in production src/ files")
+        self.no_violations(violations, "Architecture Rule Violation: Inline tests in production Rust files")
 
     def test_zero_backward_compatibility_shims_and_stale_aliases(self):
         phrases = ("backward compatibility alias", "legacy compatibility", "compatibility alias", "run_dual_test")
@@ -525,7 +551,7 @@ class ArchitectureChecks(unittest.TestCase):
                        "propagate_denise_write", "propagate_cia_write", "inject_kickstart_rom", "save_state_self_contained")
         crates_directory = self.root / "crates"
         violations = []
-        for path in self.rust_files_with_mixed_scene_examples():
+        for path in self.checked_rust_files():
             lines = read_lines(path)
             for number, line in enumerate(lines, 1):
                 for phrase in phrases:
@@ -549,10 +575,7 @@ class ArchitectureChecks(unittest.TestCase):
     def test_existing_external_test_suites_are_executable(self):
         violations = []
         for crate in self.crates():
-            directory = crate / "tests"
-            if not directory.is_dir():
-                continue
-            files = sorted(path for path in directory.glob("*.rs") if path.suffix == ".rs")
+            files = self.external_test_files(crate)
             if not files:
                 continue
             count = sum(line.strip().startswith("#[test]") for path in files for line in read_lines(path))
@@ -570,7 +593,8 @@ class ArchitectureChecks(unittest.TestCase):
         violations = [f"{self.relative(path)}: Generic lib.rs is forbidden" for path in files if path.name == "lib.rs"]
         for crate in self.crates():
             manifest = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8"))
-            harness_targets = list((crate / "tests").glob("test_*.rs")) + source_files(crate / "benches")
+            harness_targets = ([path for path in self.external_test_files(crate) if path.name.startswith("test_")]
+                               + source_files(crate / "benches"))
             if (crate.name not in CORE_EMULATION_CRATES and "lib" not in manifest
                     and not source_files(crate / "src") and harness_targets):
                 continue
@@ -587,7 +611,7 @@ class ArchitectureChecks(unittest.TestCase):
             for directory in ("src", "tests", "examples", "benches")
             for path in source_files(crate / directory)
         }
-        files.update(self.mixed_scene_example_files())
+        files.update(self.fps_rust_files())
         if not files:
             return
         metadata = self.cargo_metadata()
@@ -603,10 +627,38 @@ class ArchitectureChecks(unittest.TestCase):
     def test_canonical_test_file_naming_convention(self):
         violations = []
         for crate in self.crates():
-            for path in sorted((crate / "tests").glob("*.rs")):
-                if path.is_file() and path.suffix == ".rs" and not path.name.startswith("test_"):
+            for path in self.external_test_files(crate):
+                if not path.name.startswith("test_"):
                     violations.append(f"{self.relative(path)}: Test file does not start with test_ prefix")
         self.no_violations(violations, "Architecture Rule Violation: Non-canonical test filenames")
+
+    def test_required_fps_cargo_targets(self):
+        expected = [("machine_loop", "example", name, path)
+                    for name, path in MIXED_LOAD_FPS_EXAMPLE_PATHS.items()]
+        expected.extend((crate, "test", Path(path).stem, path) for crate, path in FPS_TEST_PATHS.items())
+        violations = []
+        for crate, kind, name, relative in expected:
+            crate_dir = self.root / "crates" / crate
+            manifest_path = crate_dir / "Cargo.toml"
+            path = self.root / relative
+            if not manifest_path.is_file():
+                violations.append(f"{self.relative(manifest_path)}: Missing manifest for {kind} '{name}'")
+                continue
+            manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+            entries = manifest.get(kind, [])
+            by_name = [entry for entry in entries if entry.get("name") == name]
+            by_path = [entry for entry in entries if "path" in entry
+                       and (crate_dir / entry["path"]).resolve() == path.resolve()]
+            if len(by_name) != 1 or by_name != by_path or not path.is_file():
+                violations.append(f"{self.relative(manifest_path)}: Expected one {kind} '{name}' at {relative}")
+                continue
+            if kind == "test":
+                entry = by_name[0]
+                if not entry.get("harness", True) or not entry.get("test", True) or entry.get("required-features"):
+                    violations.append(f"{relative}: Test must run in the default Cargo test harness")
+                if not any(line.strip().startswith("#[test]") for line in read_lines(path)):
+                    violations.append(f"{relative}: At least one executable #[test] function is required")
+        self.no_violations(violations, "Architecture Rule Violation: Required FPS Cargo targets")
 
     def test_multi_module_crate_test_parity(self):
         violations = []

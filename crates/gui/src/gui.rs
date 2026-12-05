@@ -13,8 +13,6 @@ mod configuration_delete;
 pub mod configuration_edit;
 mod disk_import;
 pub mod file_actions;
-#[cfg(feature = "game-fps-benchmark")]
-pub mod game_fps;
 pub mod game_library;
 mod host_clock;
 pub mod host_commands;
@@ -42,6 +40,9 @@ pub mod library_refresh;
 pub mod playback;
 pub mod player;
 pub mod player_config;
+#[cfg(feature = "fps-benchmark")]
+#[path = "../../../tests/fps/runners/gui/session.rs"]
+pub mod session;
 mod shortcuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod start_state_storage;
@@ -65,8 +66,10 @@ use wasm_bindgen::prelude::*;
 pub async fn start() -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
 
-    #[cfg(feature = "game-fps-benchmark")]
-    let benchmark_media = game_fps::browser::media().await?;
+    #[cfg(feature = "fps-benchmark")]
+    let create_app = session::browser::app_creator().await?;
+    #[cfg(not(feature = "fps-benchmark"))]
+    let create_app: eframe::AppCreator<'_> = Box::new(|cc| Ok(Box::new(EmulatorApp::new(cc))));
     let web_options = eframe::WebOptions {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
@@ -85,16 +88,7 @@ pub async fn start() -> Result<(), JsValue> {
         .map_err(|_| JsValue::from_str("#amiga_canvas is not an HtmlCanvasElement"))?;
 
     runner
-        .start(
-            canvas,
-            web_options,
-            Box::new(move |cc| {
-                let app = EmulatorApp::new(cc);
-                #[cfg(feature = "game-fps-benchmark")]
-                let app = game_fps::browser::attach(app, cc, benchmark_media)?;
-                Ok(Box::new(app))
-            }),
-        )
+        .start(canvas, web_options, create_app)
         .await
         .map_err(|e| JsValue::from_str(&format!("Failed to start eframe: {:?}", e)))
 }

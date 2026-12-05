@@ -1,0 +1,264 @@
+#![allow(clippy::unwrap_used)]
+
+use super::{focus, Display, GameFps, Progress, Sampler, Stage};
+use crate::host_commands::{HostReply, HostStatus, HostValue};
+use crate::player::PlayerScreen;
+use crate::session::FpsValue;
+use crate::{EmulatorApp, ViewMode};
+use egui::{Context, RawInput, ViewportId};
+use focus::native as native_focus;
+use serde_json::{json, Value};
+use winit::{
+    dpi::PhysicalPosition,
+    event::{DeviceId, WindowEvent},
+};
+
+const GENERATION: u64 = 2;
+
+struct Game {
+    app: EmulatorApp,
+    ctx: Context,
+    run: GameFps,
+    directory: tempfile::TempDir,
+}
+
+impl Game {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        focus::watch_focus(&ctx);
+        Self {
+            run: GameFps::new(
+                Ok(None),
+                "fixture renderer".into(),
+                directory.path().join("result.json"),
+            ),
+            app: EmulatorApp::default(),
+            ctx,
+            directory,
+        }
+    }
+
+    fn frame(&mut self, now: f64, focused: bool) {
+        let mut input = RawInput::default();
+        input.viewports.get_mut(&ViewportId::ROOT).unwrap().focused = Some(focused);
+        let mut output = self.ctx.run_ui(input, |ui| {
+            if let Err(error) = self.run.advance(&mut self.app, ui.ctx(), now) {
+                self.run.finish(ui.ctx(), Some(error));
+            }
+        });
+        output.textures_delta.clear();
+    }
+
+    fn start_game(&mut self, speed: f64) {
+        self.app.player.screen = PlayerScreen::Session;
+        self.app.view_mode = ViewMode::ScreenOnly;
+        self.app.host.status = HostStatus {
+            generation: GENERATION,
+            running: true,
+            continuous_run: true,
+            speed,
+            field_number: 100,
+            cck: 1000,
+            ..self.app.host.status
+        };
+        native_focus::watch_native_input(&self.ctx);
+    }
+
+    fn start_sampling(&mut self) {
+        self.start_game(4.0);
+        self.run.generation = Some(GENERATION);
+        self.run.display = Some(Display::current(
+            &self.ctx,
+            self.app.game_appearance.screen_scale,
+        ));
+        self.run.boot = Some((progress(90, 1, 10), progress(99, 2, 20)));
+        self.run.stage = Stage::Sampling(Sampler::new(100));
+    }
+
+    fn advance_to_field(&mut self, field: u64) {
+        self.app.host.status.field_number = field;
+        self.app.host.status.cck = field * 10;
+    }
+
+    fn lose_and_regain_focus(&self) {
+        native_focus::observe_native_event(&self.ctx, &WindowEvent::Focused(false), None);
+        native_focus::observe_native_event(&self.ctx, &WindowEvent::Focused(true), None);
+    }
+
+    fn cursor(&self, x: f64, previous_x: Option<f64>) {
+        native_focus::observe_native_event(
+            &self.ctx,
+            &WindowEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: PhysicalPosition::new(x, 30.0),
+            },
+            previous_x.map(|x| PhysicalPosition::new(x, 30.0)),
+        );
+    }
+
+    fn acknowledge_pause(&mut self, now: f64, focused: bool) {
+        assert!(self.app.host.pause_requested());
+        let status = HostStatus {
+            running: false,
+            continuous_run: false,
+            ..self.app.host.status
+        };
+        // Replace the transport after the fixture's owner acknowledges the queued pause.
+        self.app.host = EmulatorApp::default().host;
+        self.app.host.status = status;
+        self.frame(now, focused);
+        assert!(matches!(self.run.stage, Stage::ReadingAfter { .. }));
+        assert!(self.run.reply_pending);
+    }
+
+    fn reply(&mut self, signature_matches: bool, fault: u32) {
+        self.run.accept_reply(HostReply {
+            id: 1,
+            status: self.app.host.status,
+            value: Ok(HostValue::Fps(FpsValue::MixedLoadBoot {
+                signature_matches,
+                fields: 5,
+                work_loops: 50,
+                fault,
+            })),
+        });
+    }
+
+    fn report(&self) -> Value {
+        let path = self.directory.path().join("result.json");
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+}
+
+fn progress(field_number: u64, fields: u32, work_loops: u32) -> Progress {
+    Progress {
+        field_number,
+        cck: field_number * 10,
+        fields,
+        work_loops,
+        fault: 0,
+    }
+}
+
+#[test]
+fn game_reports_initial_focus_timeout_only_at_its_deadline() {
+    let mut game = Game::new();
+    game.frame(59.99, false);
+    assert!(matches!(game.run.stage, Stage::WaitingForFocus));
+    game.frame(60.0, false);
+    assert!(matches!(game.run.stage, Stage::Finished));
+    let report = game.report();
+    assert_eq!(
+        report["interruption"],
+        json!({"event": "initial_focus_timeout", "stage": "initial_focus"})
+    );
+    assert_eq!(report["generation"], 0);
+    assert!(report["sample"].is_null() && report["error"].is_null());
+}
+
+#[test]
+fn loss_of_focus_during_guest_startup_waits_for_the_launch_and_guest_reply() {
+    let mut game = Game::new();
+    game.start_game(1.0);
+    game.app.player.busy = true;
+    game.app.host.status.generation = GENERATION - 1;
+    game.run.stage = Stage::Launching(GENERATION - 1);
+    game.lose_and_regain_focus();
+    game.frame(2.0, true);
+    assert!(matches!(game.run.stage, Stage::Launching(_)));
+    assert!(!game.app.host.pause_requested());
+
+    game.app.player.busy = false;
+    game.app.host.status.generation = GENERATION;
+    game.app.host.status.drives[0].inserted = true;
+    game.app.player.setup_mounted[0] = Some("fixture".into());
+    game.app.player.mounted[0] = game.app.player.setup_mounted[0].clone();
+    game.frame(2.1, true);
+    game.acknowledge_pause(2.2, true);
+    game.reply(false, 0);
+    game.frame(2.3, true);
+
+    let report = game.report();
+    assert_eq!(
+        report["interruption"],
+        json!({"event": "focus_lost", "stage": "guest_startup"})
+    );
+    assert_eq!(report["generation"], GENERATION);
+    assert!(report["sample"].is_null() && report["error"].is_null());
+}
+
+#[test]
+fn a_brief_warmup_focus_loss_is_kept_and_a_guest_fault_still_fails() {
+    for fault in [0, 0xbad] {
+        let mut game = Game::new();
+        game.start_sampling();
+        game.lose_and_regain_focus();
+        game.frame(2.0, true);
+        game.acknowledge_pause(2.1, true);
+        game.reply(true, fault);
+        game.frame(2.2, true);
+
+        let report = game.report();
+        assert_eq!(
+            report["interruption"],
+            json!({"event": "focus_lost", "stage": "warmup"})
+        );
+        assert!(report["sample"].is_null());
+        if fault == 0 {
+            assert!(report["error"].is_null());
+            assert_eq!(report["guest_after"]["fault"], 0);
+        } else {
+            assert_eq!(report["error"], "Mixed Load FPS reported a guest fault");
+        }
+    }
+}
+
+#[test]
+fn real_pointer_movement_interrupts_timing_with_focus_held() {
+    let mut game = Game::new();
+    game.start_sampling();
+    game.advance_to_field(132);
+    game.frame(2.0, true);
+    game.cursor(10.0, None);
+    game.cursor(10.0, Some(10.0));
+    game.frame(3.0, true);
+    assert!(matches!(game.run.stage, Stage::Sampling(_)));
+    game.cursor(20.0, Some(10.0));
+    game.frame(4.0, true);
+    game.acknowledge_pause(4.1, true);
+    game.reply(true, 0);
+    game.frame(4.2, true);
+
+    let report = game.report();
+    assert_eq!(
+        report["interruption"],
+        json!({"event": "pointer_moved", "stage": "timing"})
+    );
+    assert!(report["sample"].is_null() && report["error"].is_null());
+}
+
+#[test]
+fn steady_focus_with_stationary_cursor_completes_and_events_after_timing_do_not_interrupt() {
+    let mut game = Game::new();
+    game.start_sampling();
+    game.advance_to_field(132);
+    game.frame(2.0, true);
+    game.cursor(10.0, None);
+    game.cursor(10.0, Some(10.0));
+    game.advance_to_field(1132);
+    game.frame(12.0, true);
+
+    game.cursor(20.0, Some(10.0));
+    game.lose_and_regain_focus();
+    game.acknowledge_pause(12.1, false);
+    game.reply(true, 0);
+    game.frame(12.2, false);
+
+    let report = game.report();
+    assert!(report.get("interruption").is_none());
+    assert!(report["error"].is_null());
+    assert_eq!(report["sample"]["start_field"], 132);
+    assert_eq!(report["sample"]["end_field"], 1132);
+    assert_eq!(report["sample"]["seconds"], 10.0);
+}

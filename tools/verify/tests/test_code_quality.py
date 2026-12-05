@@ -40,6 +40,62 @@ class CodeQualityExitStatus(unittest.TestCase):
         result, _ = self.run_audit([finding], [], [], [])
         self.assertEqual(result, 1)
 
+    def test_relocated_fps_files_keep_gui_production_and_external_test_roles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            crates = root / "crates"
+            gui = crates / "gui"
+            game = root / "tests/fps/runners/gui"
+            moved_sources = {game / name for name in
+                             ("session.rs", "browser.rs", "focus.rs", "progress.rs", "protocol.rs")}
+            moved_sources.update({
+                root / "tests/fps/mixed_load_fps/window.rs",
+                root / "tests/fps/floppy/window.rs",
+            })
+            moved_tests = {
+                game / "tests/test_game_fps.rs",
+                root / "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
+                root / "tests/fps/floppy/tests/test_floppy_fps_sampler.rs",
+            }
+            app, owner = gui / "src/app.rs", gui / "src/host_owner.rs"
+            files = dict.fromkeys(moved_sources, "")
+            files.update(dict.fromkeys(moved_tests, "fn test_case() { observe_test_only_fps(); }\n"))
+            files.update({
+                gui / "Cargo.toml": "[package]\nname = 'gui'\n",
+                app: "fn update_app() { measure_game_progress(); }\n",
+                owner: "pub fn observe_game_frame() {}\n",
+                game / "session.rs": (
+                    "pub fn measure_game_progress() {}\npub fn observe_test_only_fps() {}\n"
+                ),
+                game / "progress.rs": "fn progress() { observe_game_frame(); }\n",
+                game / "protocol.rs": "pub(crate) fn unused_fps_reply() {}\n",
+                game / "browser.rs": "impl Game {\nfn get_browser_state(&self) {}\n}\n",
+                game / "unselected.rs": "fn outside_scope() { unused_fps_reply(); }\n",
+            })
+            for path, content in files.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            with patch.multiple(audit, REPO_ROOT=root, CRATES_DIR=crates,
+                                _SOURCE_FILES_CACHE={}, _INVERTED_INDEX_CACHE={}):
+                production, tests = audit.collect_source_files()
+                self.assertCountEqual(production, moved_sources | {app, owner})
+                self.assertCountEqual(tests, moved_tests)
+                dead, zombies = audit.scan_dead_and_zombie_code()
+                visibility = audit.scan_least_visibility()
+                accessors = audit.scan_accessor_conventions()
+            self.assertEqual([(item["crate"], item["name"]) for item in dead], [("gui", "unused_fps_reply")])
+            self.assertEqual(
+                [(item["name"], item["prod_callers_count"], item["test_callers_count"]) for item in zombies],
+                [("observe_test_only_fps", 0, 3)],
+            )
+            self.assertCountEqual(
+                [(item["crate"], item["name"], item["recommended"]) for item in visibility],
+                [("gui", "measure_game_progress", "pub(crate)"), ("gui", "observe_game_frame", "pub(crate)")],
+            )
+            self.assertEqual([(item["crate"], item["file"], item["metric"]) for item in accessors], [
+                ("gui", "tests/fps/runners/gui/browser.rs", "get_browser_state"),
+            ])
+
     def test_javascript_production_and_test_references_remain_distinct(self):
         spec = importlib.util.spec_from_file_location(audit.__name__, audit.__file__)
         fixture_audit = importlib.util.module_from_spec(spec)

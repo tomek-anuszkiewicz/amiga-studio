@@ -70,6 +70,8 @@ pub struct RestoreMedia {
 pub enum HostCommand {
     Run,
     Pause,
+    #[cfg(feature = "fps-benchmark")]
+    Fps(crate::session::FpsCommand),
     StepInstruction,
     StepCck,
     StepField,
@@ -202,8 +204,8 @@ pub enum HostObservation {
         drive: usize,
         expected_adf: Option<Vec<u8>>,
     },
-    #[cfg(feature = "game-fps-benchmark")]
-    MixedSceneBoot,
+    #[cfg(feature = "fps-benchmark")]
+    Fps(crate::session::FpsObservation),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,13 +280,8 @@ pub enum HostValue {
         inserted: bool,
         tracks_match: Option<bool>,
     },
-    #[cfg(feature = "game-fps-benchmark")]
-    MixedSceneBoot {
-        signature_matches: bool,
-        fields: u32,
-        work_loops: u32,
-        fault: u32,
-    },
+    #[cfg(feature = "fps-benchmark")]
+    Fps(crate::session::FpsValue),
     Cpu(Box<CpuState>),
     Memory {
         address: u32,

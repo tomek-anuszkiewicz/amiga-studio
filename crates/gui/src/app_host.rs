@@ -18,7 +18,7 @@ pub(crate) enum HostEffect {
     File(FileCompletion),
     Player(PlayerEffect),
     Configuration,
-    #[cfg(feature = "game-fps-benchmark")]
+    #[cfg(feature = "fps-benchmark")]
     GameFpsReply,
 }
 
@@ -364,7 +364,7 @@ impl crate::EmulatorApp {
             self.invalidate_inspection();
         }
         for (effect, reply) in completed {
-            #[cfg(feature = "game-fps-benchmark")]
+            #[cfg(feature = "fps-benchmark")]
             if let Some(run) = &mut self.game_fps {
                 run.observe_owner_reply(reply.status);
             }
@@ -372,7 +372,7 @@ impl crate::EmulatorApp {
                 HostEffect::File(action) => self.complete_file_action(action, reply.value, ctx),
                 HostEffect::Player(action) => self.complete_player(action, reply.value, ctx),
                 HostEffect::Configuration => self.complete_configuration_save(reply.value),
-                #[cfg(feature = "game-fps-benchmark")]
+                #[cfg(feature = "fps-benchmark")]
                 HostEffect::GameFpsReply => {
                     if let Some(run) = &mut self.game_fps {
                         run.accept_reply(reply);

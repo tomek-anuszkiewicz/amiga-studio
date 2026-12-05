@@ -50,6 +50,8 @@ pub struct MachineOwner {
     association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
     disks: PlayerDisks,
+    #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
+    floppy_clock: std::time::Instant,
 }
 
 impl MachineOwner {
@@ -83,6 +85,8 @@ impl MachineOwner {
             association: SaveAssociation::default(),
             manual_quicksave: None,
             disks,
+            #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
+            floppy_clock: std::time::Instant::now(),
         }
     }
 
@@ -312,10 +316,8 @@ impl MachineOwner {
                     tracks_match,
                 })
             }
-            #[cfg(feature = "game-fps-benchmark")]
-            HostObservation::MixedSceneBoot => {
-                Ok(crate::game_fps::observe_boot(&machine.physical_memory))
-            }
+            #[cfg(feature = "fps-benchmark")]
+            HostObservation::Fps(observation) => self.observe_fps(observation).map(HostValue::Fps),
         }
     }
 
@@ -341,6 +343,8 @@ impl MachineOwner {
         match command {
             HostCommand::Run => self.run(),
             HostCommand::Pause => self.pause(),
+            #[cfg(feature = "fps-benchmark")]
+            HostCommand::Fps(command) => return self.apply_fps(command).map(HostValue::Fps),
             HostCommand::Slower => self.playback.slower(),
             HostCommand::Faster => self.playback.faster(),
             HostCommand::SwitchView(view) => self.switch_view(view)?,
@@ -634,6 +638,61 @@ impl MachineOwner {
                 self.playback
                     .worker_delay(now, self.machine.config.video_standard()),
             )
+        }
+    }
+}
+
+#[cfg(feature = "fps-benchmark")]
+impl MachineOwner {
+    fn observe_fps(
+        &self,
+        observation: crate::session::FpsObservation,
+    ) -> Result<crate::session::FpsValue, String> {
+        use crate::session::{self, FloppyFpsObservation, FpsObservation, FpsValue};
+
+        let machine = &self.machine;
+        match observation {
+            FpsObservation::MixedLoadBoot => Ok(session::observe_boot(&machine.physical_memory)),
+            FpsObservation::Floppy => {
+                #[cfg(not(target_arch = "wasm32"))]
+                let observed_at = self.floppy_clock.elapsed();
+                #[cfg(target_arch = "wasm32")]
+                let observed_at = Duration::try_from_secs_f64(crate::host_runtime::host_now())
+                    .map_err(|error| format!("Invalid browser worker clock: {error}"))?;
+                let drive = machine.floppy.drive(0);
+                let guest = session::observe_floppy_guest(&machine.physical_memory);
+                Ok(FpsValue::Floppy(FloppyFpsObservation {
+                    marker: guest.marker,
+                    transfers: guest.transfers,
+                    fault: guest.fault,
+                    write_idle: guest.write_idle,
+                    ready: drive.selected && drive.is_ready(),
+                    observed_at,
+                    write_protected: drive.write_protected,
+                    write_gate_open: machine.paula.pins.disk_write_enable,
+                    write_pending: self.disks.waiting_for_write(),
+                }))
+            }
+        }
+    }
+
+    fn apply_fps(
+        &mut self,
+        command: crate::session::FpsCommand,
+    ) -> Result<crate::session::FpsValue, String> {
+        use crate::session::{self, FpsCommand, FpsValue};
+
+        match command {
+            FpsCommand::PauseBetweenFloppyWrites => {
+                session::validate_floppy_playback(self.status())?;
+                let guest = session::observe_floppy_guest(&self.machine.physical_memory);
+                let can_pause = session::floppy_write_idle(guest)?
+                    && !self.machine.paula.pins.disk_write_enable;
+                if can_pause {
+                    self.pause();
+                }
+                Ok(FpsValue::FloppyPauseRequested(can_pause))
+            }
         }
     }
 }

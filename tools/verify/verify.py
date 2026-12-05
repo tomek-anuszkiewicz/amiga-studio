@@ -12,7 +12,10 @@ from uuid import uuid4
 
 from case_report import CaseReport, run_reported
 from cli import parse_args
-from commands import DESKTOP_APPLICATIONS, FPS_WORKER, select_phases
+from commands import (
+    DESKTOP_APPLICATIONS, FLOPPY_FPS_WORKER, MIXED_LOAD_FPS_WORKER, NATIVE_MIXED_LOAD_FPS_WORKER,
+    SELECTED_FPS_WORKER, select_phases,
+)
 from execution import COMMAND_LOG, execute_command, print_info, result_label
 from repository import REPO_ROOT, collect_changes
 from timing_report import measurement, publish
@@ -24,13 +27,38 @@ if hasattr(sys.stdout, "reconfigure"):
 def main(argv=None):
     started = time.perf_counter()
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == [FPS_WORKER]:
-        from mixed_scene_fps import FPS_SCOPES, run
+    if argv[:1] == [NATIVE_MIXED_LOAD_FPS_WORKER]:
+        from fps.mixed_load_fps.native import windowless
 
-        if len(argv) not in (2, 3) or argv[1] not in FPS_SCOPES:
-            print("[ERROR] Mixed Scene FPS worker requires all, engine or game and accepts one results directory.")
+        return windowless.run_worker(argv[1:])
+    if argv[:1] == [MIXED_LOAD_FPS_WORKER]:
+        from fps.mixed_load_fps import suite
+
+        if len(argv) not in (2, 3) or argv[1] not in suite.FPS_SCOPES:
+            print("[ERROR] Mixed Load FPS worker requires all, engine or game and accepts one results directory.")
             return 2
-        return run(argv[2] if len(argv) == 3 else None, scope=argv[1])
+        return suite.run(argv[2] if len(argv) == 3 else None, scope=argv[1])
+    if argv[:1] == [FLOPPY_FPS_WORKER]:
+        from fps.floppy_fps import suite
+
+        if len(argv) not in (2, 3) or argv[1] not in suite.SCOPES:
+            print("[ERROR] Floppy FPS worker requires a scope or case ID and accepts one results directory.")
+            return 2
+        return suite.run(argv[2] if len(argv) == 3 else None, scope=argv[1])
+    if argv[:1] == [SELECTED_FPS_WORKER]:
+        from fps.selection import run, select_cases
+
+        if len(argv) not in (4, 5):
+            print("[ERROR] FPS worker requires a suite, group or case, platform and optional results directory.")
+            return 2
+        suite, selector, platform = argv[1:4]
+        selector = None if selector == "-" else selector
+        try:
+            select_cases(suite, selector, platform)
+        except ValueError as error:
+            print(f"[ERROR] {error}")
+            return 2
+        return run(argv[4] if len(argv) == 5 else None, suite, selector, platform)
     preview = not argv or any(value in argv for value in ("--plan", "--help", "-h"))
     if preview:
         return select_and_run(argv, started)

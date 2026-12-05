@@ -5,7 +5,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +12,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from test_case_report import TASK_CONTEXT, init_repository
+from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -147,12 +147,11 @@ class OfflineCargoTests(unittest.TestCase):
         self.env = {name: value for name, value in os.environ.items() if name not in CONTEXT.values()}
         self.env.update(CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never",
                         CARGO_TARGET_DIR=str(self.root / "target"), PYTHONIOENCODING="utf-8")
-        tools = self.root / "tools/verify"
-        tools.mkdir(parents=True)
-        for name in ("case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
-                     "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
-                     "timing_report", "unused_dependencies", "verify"):
-            shutil.copyfile(TOOLS / f"{name}.py", tools / f"{name}.py")
+        copy_verifier_cli(self.root / "tools/verify", modules=(
+            "case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
+            "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
+            "timing_report", "unused_dependencies", "verify",
+        ))
         self.write(".config/nextest.toml", '[profile.default]\nsuccess-output = "immediate"\n')
 
     def write(self, location, text):

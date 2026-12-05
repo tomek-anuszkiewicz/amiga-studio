@@ -1,0 +1,204 @@
+{
+  "schema": 1,
+  "cases": {
+    "FD-FPS-01": {
+      "reference_fps": 130.7004547251251,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        }
+      }
+    },
+    "FD-FPS-02": {
+      "reference_fps": 131.53189053082454,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        }
+      }
+    },
+    "FD-FPS-03": {
+      "reference_fps": 196.07418028254065,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "7c3d516ca2cc45316cfb5ea1eac9e229073263bc5302564b0bf6040fec26b7eb",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        }
+      }
+    },
+    "FD-FPS-04": {
+      "reference_fps": 170.71433777483884,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "ad1d9e4451930a8fdd2638c9057bc8487f37bdbb9e084f3a739864b6fe5e75e7",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        }
+      }
+    },
+    "FD-FPS-05": {
+      "reference_fps": 201.61487267196344,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "52aac8650c2cf556a3e047f41d33787ce830a610df184958680f9fb201932558",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        }
+      }
+    },
+    "FD-FPS-06": {
+      "reference_fps": 125.99179320334532,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "display": {
+          "speed": 4,
+          "renderer": "Wgpu Vulkan",
+          "settings": {
+            "pixels_per_point": 1.25,
+            "screen_scale": "Fit"
+          },
+          "fullscreen": true
+        }
+      }
+    },
+    "FD-FPS-07": {
+      "reference_fps": 121.03538449542205,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "display": {
+          "speed": 4,
+          "renderer": "Wgpu Vulkan",
+          "settings": {
+            "pixels_per_point": 1.25,
+            "screen_scale": "Fit"
+          },
+          "fullscreen": true
+        }
+      }
+    }
+  }
+}

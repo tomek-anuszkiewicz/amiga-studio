@@ -1,0 +1,35 @@
+"""Exercise the build settings and artifact of the browser floppy engine."""
+
+from pathlib import Path
+import sys
+import tempfile
+import tomllib
+import unittest
+
+from fps import execution
+
+
+class FpsBuildTests(unittest.TestCase):
+    def test_wasm_floppy_worker_build_selects_its_own_example_and_artifact(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dist = root / "worker"
+            module = b"compiled floppy Wasm"
+
+            def build(args, *, env, **options):
+                self.assertEqual(args, [sys.executable, str(root / "tools/web.py"), "build"])
+                self.assertEqual(env["TRUNK_BUILD_EXAMPLE"], "floppy_fps_wasm")
+                self.assertNotIn("TRUNK_BUILD_FEATURES", env)
+                self.assertTrue(options["windows_process_tree"])
+                self.assertTrue(options["build_wasm"])
+                config = tomllib.loads(Path(env["TRUNK_CONFIG"]).read_text(encoding="utf-8"))
+                self.assertEqual(config["build"], {
+                    "target": (root / "tests/fps/floppy/benchmark/browser/floppy.html").as_posix(),
+                    "filehash": False,
+                    "inject_scripts": False,
+                })
+                Path(env["TRUNK_BUILD_DIST"]).mkdir()
+                (dist / "save_state_bg.wasm").write_bytes(module)
+
+            digest = execution.web_build(dist, execution.WEB_FLOPPY, root=root, execute=build)
+            self.assertEqual(digest, execution.hashlib.sha256(module).hexdigest())

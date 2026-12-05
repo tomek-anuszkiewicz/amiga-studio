@@ -89,8 +89,8 @@ pub struct EmulatorApp {
     pub player: Box<crate::player::PlayerState>,
     #[cfg(not(target_arch = "wasm32"))]
     start_state_deletion_clock: StartStateDeletionClock,
-    #[cfg(feature = "game-fps-benchmark")]
-    pub(crate) game_fps: Option<Box<crate::game_fps::GameFps>>,
+    #[cfg(feature = "fps-benchmark")]
+    pub(crate) game_fps: Option<Box<crate::session::GameFps>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub file_history: crate::file_actions::FileHistory,
     #[cfg(not(target_arch = "wasm32"))]
@@ -190,7 +190,7 @@ impl EmulatorApp {
             player: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             start_state_deletion_clock,
-            #[cfg(feature = "game-fps-benchmark")]
+            #[cfg(feature = "fps-benchmark")]
             game_fps: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_history: crate::file_actions::FileHistory::default(),

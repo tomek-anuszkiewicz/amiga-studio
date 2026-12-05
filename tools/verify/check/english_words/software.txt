@@ -1,5 +1,4 @@
 # Reviewed English technical forms, APIs and project abbreviations.
-backends
 buildx
 dll
 dlls
@@ -117,7 +116,6 @@ callee
 callout
 callouts
 cand
-canonicalization
 canonicalize
 cdac
 cdot
@@ -298,6 +296,7 @@ frontend
 frontends
 frontmatter
 ftp
+fullscreen
 fwd
 gamepad
 gamepads

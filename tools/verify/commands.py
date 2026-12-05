@@ -7,7 +7,10 @@ from repository import REPO_ROOT, workspace_packages
 
 CAPTURE_CONTRACTS = "Workflow capture contracts"
 PUBLIC_PROBE = "tools/verify/unused_public.py"
-FPS_WORKER = "--_mixed-scene-fps"
+MIXED_LOAD_FPS_WORKER = "--_mixed-load-fps"
+NATIVE_MIXED_LOAD_FPS_WORKER = "--_native-mixed-load-fps"
+SELECTED_FPS_WORKER = "--_fps"
+FLOPPY_FPS_WORKER = "--_floppy-fps"
 DESKTOP_APPLICATIONS = "Windows desktop applications"
 ORDINARY_WORKSPACE_ARGS = ("--workspace", "--exclude", "test_runner")
 
@@ -139,7 +142,7 @@ PYTHON_INPUTS = {
     "RAG MCP contracts": ("tools/amiga-rag-mcp-server/", ".codex/config.toml"),
     "Artifact report contracts": ("tools/artifacts/",),
     "Verification CLI contracts": (
-        "tools/verify/", "tools/run_mixed_scene.py", "tools/web.py", "tools/worktree.ps1",
+        "tools/verify/", "tools/web.py", "tools/worktree.ps1",
         "tools/graphify_query.py", "tools/skills/check_roadmap.py", "tools/skills/audit_semantic_sync.py",
         ".agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py",
         "tests/apps/", "tests/kickstarts/manifest.json", ".gitignore",
@@ -360,12 +363,38 @@ def runner_commands(action, words):
     raise ValueError(f"Unsupported runner action: {action}")
 
 
-def fps_group(results_dir, scope):
-    command = [sys.executable, "tools/verify/verify.py", FPS_WORKER, scope]
+def mixed_load_fps_group(results_dir, scope):
+    command = [sys.executable, "tools/verify/verify.py", MIXED_LOAD_FPS_WORKER, scope]
     if results_dir is not None:
         command.append(str(results_dir))
-    name = "Mixed Scene FPS" if scope == "all" else f"Mixed Scene FPS ({scope})"
+    name = "Mixed Load FPS" if scope == "all" else f"Mixed Load FPS ({scope})"
     return ("Performance", [(name, command, {})])
+
+
+def floppy_fps_group(results_dir, scope):
+    command = [sys.executable, "tools/verify/verify.py", FLOPPY_FPS_WORKER, scope]
+    if results_dir is not None:
+        command.append(str(results_dir))
+    name = "Floppy FPS" if scope == "all" else f"Floppy FPS ({scope})"
+    return ("Performance", [(name, command, {})])
+
+
+def select_fps_group(args, results_dir):
+    from fps.selection import GROUPS, MIXED_LOAD_FPS, resolve_selection, select_cases
+
+    suite, selector, platform = resolve_selection(args.target, args.group, args.platform)
+    cases = select_cases(suite, selector, platform)
+    if args.target == MIXED_LOAD_FPS and args.platform is None:
+        return mixed_load_fps_group(results_dir, args.group)
+    if suite == "floppy_fps" and platform == "native" and selector not in GROUPS:
+        return floppy_fps_group(results_dir, selector or "all")
+    command = [sys.executable, "tools/verify/verify.py", SELECTED_FPS_WORKER,
+               suite, selector or "-", platform]
+    if results_dir is not None:
+        command.append(str(results_dir))
+    labels = ", ".join(f"{case.id}/{case.platform}" for case in cases)
+    name = "Mixed Load FPS" if suite == MIXED_LOAD_FPS else "FPS"
+    return ("Performance", [(f"{name} ({labels})", command, {})])
 
 
 def select_phases(args, changes=(), *, results_dir=None):
@@ -389,7 +418,8 @@ def select_phases(args, changes=(), *, results_dir=None):
                     ("Browser disk write-back", [sys.executable, "crates/gui/tests/browser_disk_write_back.py"], {}),
                     ("Browser worker runtime", [sys.executable, "crates/gui/tests/browser_worker_runtime.py"], {}),
                 ]),
-                fps_group(results_dir, "game"),
+                mixed_load_fps_group(results_dir, "game"),
+                floppy_fps_group(results_dir, "milestone"),
             ]
         harness = standard_harness(REPO_ROOT)
         if not harness:
@@ -406,7 +436,8 @@ def select_phases(args, changes=(), *, results_dir=None):
             ("Build checks", [item for item in quality if item[0] in build_checks]),
             rust_phase,
             ("Verification", [*harness, *python_commands(profile="commit")]),
-            fps_group(results_dir, "engine"),
+            mixed_load_fps_group(results_dir, "engine"),
+            floppy_fps_group(results_dir, "commit"),
         ]
     if args.command == "check":
         if args.exact:
@@ -419,7 +450,7 @@ def select_phases(args, changes=(), *, results_dir=None):
     elif args.kind == "fps":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        return [fps_group(results_dir, args.scope or "all")]
+        return [select_fps_group(args, results_dir)]
     elif args.kind == "coverage":
         if args.exact:
             raise ValueError("Coverage measures all ordinary tests of the selected packages; --exact is unsupported")

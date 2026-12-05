@@ -32,7 +32,7 @@ Both forms of the commit profile run preflight quality checks, Clippy, the
 production browser build, ordinary workspace Rust tests and the standard harness
 in that order. They then run Artifact report contracts, Verification CLI
 contracts and Workflow capture contracts once each in that order. They end with
-the two uncapped Mixed Scene engine FPS cases. The browser case runs without a
+the two uncapped Mixed Load FPS engine FPS cases. The browser case runs without a
 visible window. An empty standard harness fails commit selection.
 
 Bare `python tools/verify/verify.py commit` runs all ordinary workspace
@@ -53,7 +53,7 @@ The ordinary workspace tests include the desktop Kickstart catalog case. It
 checks the displayed recognition and support labels and the bytes loaded at
 startup. The case requires an authorized local `tests/kickstarts/kickstart-1.3.rom`
 matching the [tracked fixture manifest](../../../../tests/kickstarts/manifest.json).
-A missing or unreadable image fails the test. The Mixed Scene engine
+A missing or unreadable image fails the test. The Mixed Load FPS engine
 measurements run without a Kickstart ROM.
 
 The milestone profile starts with the workspace scan for potentially unused
@@ -69,7 +69,7 @@ The [browser worker test](../../../../crates/gui/tests/browser_worker_runtime.py
 serves that application and checks ordinary and delayed startup, shared memory
 and idle notifications.
 
-The profile ends with the two foreground Mixed Scene Game FPS cases.
+The profile ends with the two foreground Mixed Load FPS Game FPS cases.
 The engineer can also request all vectors to diagnose a problem or run
 benchmarks to measure performance. The engineer must authorize committing,
 publishing and closing the task. They can ask to close and publish the
@@ -155,7 +155,12 @@ or review records are missing, even if they did not request repairs.
 
 The commit profile measures the native machine loop and the headless browser
 worker without a speed limit. The milestone profile measures the desktop and
-browser Game views at 4x. `test fps` runs all four cases. The Game cases require
+browser Game views at 4x. These are the four Mixed Load FPS cases selected by
+`test fps mixed_load_fps all --platform all`. The FPS command takes a suite or
+case ID and a required `engine`, `game` or `all` group. An individual case must
+match the requested group. The optional platform selection accepts `native`,
+`browser` or `all`. A case ID without a platform selects all platforms defined
+for that case. The Game cases require
 `tests/kickstarts/kickstart-1.3.rom` in the checkout. Before measuring Game, the
 runner checks the ROM size and SHA-256 against the [tracked manifest](../../../../tests/kickstarts/manifest.json).
 A missing,
@@ -174,12 +179,45 @@ measurements. The Game view, speed, session generation and focus must stay
 valid through warmup and timing. The runner checks that the viewport and
 scale stay stable throughout. Final guest observations must confirm
 continued progress without faults.
-The [Mixed Scene benchmark](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+
+Native Mixed Load Game (FPS-03) starts up to six fresh Game processes to collect
+three valid samples. Each process waits for steady foreground focus before
+starting the guest, even if the operating system refuses the activation request.
+From steady focus through completion of timing, Game observes events delivered
+to its window. A confirmed initial focus timeout, a loss of window focus or
+foreground status, or delivered input can interrupt a launch. Actual pointer
+movement counts even when the window stays focused. Initial cursor placement
+and repeated positions leave the sample running.
+
+The runner records each launch in order with its outcome and evidence. An
+interruption identifies the event and the stage Game observed. Reports omit
+pointer coordinates and input content and redact private paths. A guest fault,
+invalid boot or progress evidence, changed display settings, a missing result
+or an unexplained process timeout ends the case, even when Game also reports an
+interruption. A process timeout without an explicit Game result leaves the stage
+unknown. The runner keeps the first three valid samples in arrival order,
+including slow ones. Six launches with fewer than three valid samples fail the
+case without a median. Reference compatibility still uses three samples. A
+diagnostic rerun starts a fresh series and can save a separate report.
+
+The [Mixed Load FPS benchmark](../../../../tests/fps/README.md#read-the-results)
 accepts a difference of up to 5% in either direction, including both endpoints.
 Any valid Game sample of at least 190 FPS
 fails its case before reference comparison because it approaches the 4x PAL
-playback limit. Engineers continue to assess graphical output and other
-pacing behavior manually. Independent CPU, chip, bus, input, host-lifecycle,
+playback limit.
+
+The commit profile also measures five native floppy engine cases. The milestone
+profile starts the two native floppy Game cases in fresh fullscreen sessions.
+The [FPS command](../../../../tests/fps/README.md) also selects the corresponding
+Wasm floppy cases manually. These cases settle for one second, then count
+completed fields over four host seconds. Transfer cases require successful
+guest operations in both halves with zero faults. Idle cases check the
+expected drive state at both boundaries. Write cases compare the resulting
+disk image with the expected scratch sector and pristine surrounding bytes.
+Each case compares its measured rate with its own compatible platform reference
+using the inclusive 5% tolerance.
+
+Engineers continue to assess graphical output and other pacing behavior manually. Independent CPU, chip, bus, input, host-lifecycle,
 display-state and continuation tests remain available. Audio captures still
 have spectral and attachment acceptance limits.
 

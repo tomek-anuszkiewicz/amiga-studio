@@ -18,4 +18,4 @@
 !docs/game-library.md
 !docs/configurations.md
 !docs/debugger.md
-!tests/mixed_scene/program.bin
+!tests/fps/mixed_load_fps/fixtures/program.bin

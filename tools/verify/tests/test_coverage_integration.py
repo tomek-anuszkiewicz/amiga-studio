@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from test_case_report import init_repository
+from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -69,12 +69,11 @@ class OfflineCoverageTests(unittest.TestCase):
         init_repository(self.root)
         self.env = {name: value for name, value in os.environ.items() if name not in (*CONTEXT.values(), COMMAND_LOG)}
         self.env.update(CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never", PYTHONIOENCODING="utf-8")
-        tools = self.root / "tools/verify"
-        tools.mkdir(parents=True)
-        for name in ("case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
-                     "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
-                     "timing_report", "unused_dependencies", "verify"):
-            shutil.copyfile(TOOLS / f"{name}.py", tools / f"{name}.py")
+        copy_verifier_cli(self.root / "tools/verify", modules=(
+            "case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
+            "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
+            "timing_report", "unused_dependencies", "verify",
+        ))
         self.write(".config/nextest.toml", '[profile.default]\ntest-threads = 2\n')
         self.workspace("observed", "unchanged", "retired", "test_runner")
         self.package("observed", PRODUCTION)

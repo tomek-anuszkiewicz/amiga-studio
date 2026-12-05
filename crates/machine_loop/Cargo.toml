@@ -8,12 +8,16 @@ license.workspace = true
 path = "src/machine_loop.rs"
 
 [[example]]
-name = "mixed_scene"
-path = "../../tests/mixed_scene/benchmark/mixed_scene.rs"
+name = "mixed_load_fps"
+path = "../../tests/fps/mixed_load_fps/benchmark/native/mixed_load_fps.rs"
 
 [[example]]
-name = "mixed_scene_wasm"
-path = "../../tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs"
+name = "mixed_load_fps_wasm"
+path = "../../tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs"
+
+[[test]]
+name = "test_mixed_load_fps_loader"
+path = "../../tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs"
 
 [dependencies]
 agnus = { workspace = true }

@@ -128,7 +128,7 @@ usable images, select the one you want. Choose **Start** to boot into Game
 View. You can also start with empty drives.
 
 For a display and audio test program, see the
-[mixed-scene disk](tests/mixed_scene/README.md).
+[Mixed Load FPS disk](tests/fps/mixed_load_fps/README.md).
 
 ## Check Development Dependencies
 

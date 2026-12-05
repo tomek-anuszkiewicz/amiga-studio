@@ -1,6 +1,7 @@
 """Focused process and case adapter contracts for the reporting launchers."""
 
 from collections import Counter
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import mixed_scene_fps as fps
+from fps import execution
+from fps.mixed_load_fps.native import windowless
+from fps_contracts.fixtures import copy_verifier
 from case_report import CONTEXT, CaseReport
 from run_rust_tests import CargoCases, NextestCases, rust_command
 from test_case_report import TASK_CONTEXT, events, init_repository
@@ -31,14 +34,8 @@ class NativeReportsTests(unittest.TestCase):
         self.env = {key: value for key, value in os.environ.items() if key not in CONTEXT.values()}
         self.env.update(TASK_CONTEXT)
 
-    def test_native_mixed_scene_entry_and_fps_caller_keep_results_and_exit_status(self):
-        fixture_tools = self.root / "tools"
-        fixture_verify = fixture_tools / "verify"
-        fixture_verify.mkdir(parents=True)
-        for name in ("case_report.py", "repository.py"):
-            shutil.copyfile(TOOLS / name, fixture_verify / name)
-        diagnostic = fixture_tools / "run_mixed_scene.py"
-        shutil.copyfile(TOOLS.parent / diagnostic.name, diagnostic)
+    def prepare_mixed_load_fps_worker(self):
+        verifier = copy_verifier(self.root)
 
         # The fixture Cargo executable uses Python to run the local "build" file.
         # Cargo's reported executable then runs "bench" in the same checkout.
@@ -52,15 +49,19 @@ class NativeReportsTests(unittest.TestCase):
             import os
             import sys
             assert sys.argv[1:] == ["--locked", "--release", "-p", "machine_loop",
-                                    "--example", "mixed_scene", "--message-format=json-render-diagnostics"]
+                                    "--example", "mixed_load_fps", "--message-format=json-render-diagnostics"]
             print(json.dumps({"reason": "compiler-artifact",
-                              "target": {"name": "mixed_scene", "kind": ["example"]},
+                              "target": {"name": "mixed_load_fps", "kind": ["example"]},
                               "executable": os.environ["FIXTURE_NATIVE_PYTHON"]}))
             """), encoding="utf-8")
         (self.root / "bench").write_text(dedent("""\
             import json
             import os
             import sys
+            assert sys.argv[1:] == json.loads(os.environ.get("FIXTURE_NATIVE_ARGS", "[]"))
+            if "--help" in sys.argv[1:]:
+                print("Usage: synthetic mixed_load_fps bench")
+                sys.exit(0)
             code = int(os.environ.get("FIXTURE_NATIVE_EXIT", 0))
             if code:
                 print("Error: synthetic native failure")
@@ -71,34 +72,82 @@ class NativeReportsTests(unittest.TestCase):
         env = {key: value for key, value in self.env.items() if not key.upper().startswith("PYTHON")}
         env.update(PATH=os.pathsep.join((str(fake_bin), str(python.parent), env.get("PATH", ""))),
                    PYTHONHOME=sys.base_prefix, FIXTURE_NATIVE_PYTHON=sys.executable)
-        command = [sys.executable, "-B", str(diagnostic)]
-        passing = subprocess.run(command, cwd=self.root, env=env, capture_output=True,
+        return [sys.executable, "-B", str(verifier), "--_native-mixed-load-fps"], env
+
+    def test_native_mixed_load_fps_entry_and_fps_caller_keep_results_and_exit_status(self):
+        command, env = self.prepare_mixed_load_fps_worker()
+        forwarded = ["--output", str(self.root / "sample output"), "--fields", "120",
+                     "--warmup", "32", "--series", "1", "--ntsc"]
+        passing = subprocess.run([*command, *forwarded], cwd=self.root,
+                                 env=env | {"FIXTURE_NATIVE_ARGS": json.dumps(forwarded)}, capture_output=True,
                                  encoding="utf-8", timeout=15)
         self.assertEqual(passing.returncode, 0, passing.stderr + passing.stdout)
+        self.assertNotIn("Mixed Load FPS executable SHA-256", passing.stdout)
         [location] = [line.removeprefix("[REPORT] ") for line in passing.stdout.splitlines()
                       if line.startswith("[REPORT] ")]
-        rows = [json.loads(line) for line in Path(location).with_suffix(".jsonl").read_text(
+        location = Path(location)
+        rows = [json.loads(line) for line in location.with_suffix(".jsonl").read_text(
             encoding="utf-8").splitlines()]
+        self.assertEqual(rows[0]["producer"], "Mixed Load FPS benchmark")
+        self.assertEqual(rows[0]["argv"], [sys.executable, *command[2:], *forwarded])
         [case] = [row for row in rows if row["event"] == "case_finished"]
         metrics = {"mode": "bench", "series_seconds": [1.5]}
         self.assertEqual((case["suite"], case["id"], case["outcome"], case["native"]),
                          ("machine_loop", "mixed_scene", "passed", metrics))
         self.assertEqual(case["displayed_series"][0]["fields_per_second"], 80.0)
+        native_output = ("series=1 fields=120 seconds=1.5 ms_per_field=12.5 fields_per_second=80\n"
+                         + json.dumps(metrics, indent=2) + "\n")
+        self.assertEqual(passing.stdout, f"[REPORT] {location}\n{native_output}")
+        [execution_log] = [row["artifact"] for row in rows if row["event"] == "execution_log"]
+        self.assertEqual(case["artifact"], execution_log)
+        self.assertEqual(Path(execution_log).name, "mixed-load-fps-execution.log")
+        self.assertEqual((location.parent / execution_log).read_text(encoding="utf-8"), native_output)
+        [build_log] = [row["artifact"] for row in rows if row["event"] == "build_log"]
+        self.assertEqual(json.loads((location.parent / build_log).read_text(encoding="utf-8")), {
+            "reason": "compiler-artifact",
+            "target": {"name": "mixed_load_fps", "kind": ["example"]},
+            "executable": sys.executable,
+        })
+        self.assertEqual((rows[-1]["exit_code"], rows[-1]["evidence"]), (0, "recorded"))
 
         for key in CONTEXT.values():
             env.pop(key, None)
-        with patch.object(fps, "REPO_ROOT", self.root), patch.dict(os.environ, env, clear=True):
-            self.assertEqual(fps.native_bench(), metrics)
+        with (patch.object(execution, "REPO_ROOT", self.root),
+              patch.dict(os.environ, env, clear=True)):
+            with Path(sys.executable).open("rb") as binary:
+                self.assertEqual(windowless.measure(self.root, execute=execution.command),
+                                 (metrics, hashlib.file_digest(binary, "sha256").hexdigest()))
         env["FIXTURE_NATIVE_EXIT"] = "23"
         failed = subprocess.run(command, cwd=self.root, env=env, capture_output=True,
                                 encoding="utf-8", timeout=15)
         self.assertEqual(failed.returncode, 23, failed.stderr + failed.stdout)
         self.assertIn("Error: synthetic native failure", failed.stdout)
         self.assertNotIn("[REPORT]", failed.stdout)
-        with patch.object(fps, "REPO_ROOT", self.root), patch.dict(os.environ, env, clear=True):
+        with (patch.object(execution, "REPO_ROOT", self.root),
+              patch.dict(os.environ, env, clear=True)):
             with self.assertRaisesRegex(RuntimeError, r"(?s)exited 23.*synthetic native failure"):
-                fps.native_bench()
-        self.assertEqual(len(list(Path(location).parent.glob("*.jsonl"))), 1)
+                windowless.measure(self.root, execute=execution.command)
+        self.assertEqual(len(list(location.parent.glob("*.jsonl"))), 1)
+
+    def test_native_mixed_load_fps_worker_forwards_help_without_recording_a_measurement(self):
+        command, env = self.prepare_mixed_load_fps_worker()
+        forwarded = ["--ntsc", "--help"]
+        attempt = subprocess.run([*command, *forwarded], cwd=self.root,
+                                 env=env | {"FIXTURE_NATIVE_ARGS": json.dumps(forwarded)}, capture_output=True,
+                                 encoding="utf-8", timeout=15)
+        self.assertEqual(attempt.returncode, 0, attempt.stderr + attempt.stdout)
+        [location] = [Path(line.removeprefix("[REPORT] ")) for line in attempt.stdout.splitlines()
+                      if line.startswith("[REPORT] ")]
+        native_output = "Usage: synthetic mixed_load_fps bench\n"
+        self.assertEqual(attempt.stdout, f"[REPORT] {location}\n{native_output}")
+        rows = [json.loads(line) for line in location.with_suffix(".jsonl").read_text(
+            encoding="utf-8").splitlines()]
+        self.assertEqual(rows[0]["argv"], [sys.executable, *command[2:], *forwarded])
+        self.assertFalse({"case_selected", "case_started", "case_finished", "counts"}.intersection(
+            row["event"] for row in rows))
+        [execution_log] = [row["artifact"] for row in rows if row["event"] == "execution_log"]
+        self.assertEqual((location.parent / execution_log).read_text(encoding="utf-8"), native_output)
+        self.assertEqual((rows[-1]["exit_code"], rows[-1]["evidence"]), (0, "recorded"))
 
     def test_unittest_direct_and_discovery_keep_original_case_ids_and_outcomes(self):
         source = self.root / "test_fixture.py"

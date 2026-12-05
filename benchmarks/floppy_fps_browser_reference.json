@@ -1,0 +1,332 @@
+{
+  "schema": 1,
+  "cases": {
+    "FD-FPS-01": {
+      "reference_fps": 104.26540284360189,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "module-worker"
+        }
+      }
+    },
+    "FD-FPS-02": {
+      "reference_fps": 101.8806722626124,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "module-worker"
+        }
+      }
+    },
+    "FD-FPS-03": {
+      "reference_fps": 161.92328884191113,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "7c3d516ca2cc45316cfb5ea1eac9e229073263bc5302564b0bf6040fec26b7eb",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "module-worker"
+        }
+      }
+    },
+    "FD-FPS-04": {
+      "reference_fps": 138.73959453041022,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "ad1d9e4451930a8fdd2638c9057bc8487f37bdbb9e084f3a739864b6fe5e75e7",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "module-worker"
+        }
+      }
+    },
+    "FD-FPS-05": {
+      "reference_fps": 163.227556211021,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "52aac8650c2cf556a3e047f41d33787ce830a610df184958680f9fb201932558",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "module-worker"
+        }
+      }
+    },
+    "FD-FPS-06": {
+      "reference_fps": 94.47130434130632,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": false,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "persistent-context",
+          "device_scale_factor": 1
+        },
+        "display": {
+          "speed": 4,
+          "renderer": "Glow WebGL",
+          "settings": {
+            "pixels_per_point": 1.0,
+            "screen_scale": "Fit"
+          },
+          "fullscreen": true
+        }
+      }
+    },
+    "FD-FPS-07": {
+      "reference_fps": 92.98570344809485,
+      "compatibility": {
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "seconds": 4,
+          "boundary_tolerance_seconds": 0.25,
+          "metric": "completed-emulated-fields"
+        },
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "platform": "browser",
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": false,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true,
+          "launch_mode": "persistent-context",
+          "device_scale_factor": 1
+        },
+        "display": {
+          "speed": 4,
+          "renderer": "Glow WebGL",
+          "settings": {
+            "pixels_per_point": 1.0,
+            "screen_scale": "Fit"
+          },
+          "fullscreen": true
+        }
+      }
+    }
+  }
+}

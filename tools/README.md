@@ -2,22 +2,22 @@
 
 Run commands from the repository root.
 
-Use the standalone native diagnostic to build and measure the
-[Mixed Scene benchmark](../tests/mixed_scene/README.md). It prints the measurements
+Use the Cargo example to build and measure the
+[Mixed Load FPS benchmark](../tests/fps/mixed_load_fps/README.md). It prints the measurements
 for each series and accepts the benchmark's command-line options.
 
 ```text
-python tools/run_mixed_scene.py
-python tools/run_mixed_scene.py --help
+cargo run --locked --release -p machine_loop --example mixed_load_fps -- bench
+cargo run --locked --release -p machine_loop --example mixed_load_fps -- bench --help
 ```
 
-Use Verify to compare measured FPS with the project's reference. Run all four
-cases or select the two uncapped engine cases or the two foreground Game cases.
+Use Verify to compare measured FPS with a compatible reference. The
+[FPS guide](../tests/fps/README.md) lists Mixed Load FPS and floppy cases,
+platform selectors and report paths.
 
 ```text
-python tools/verify/verify.py test fps
-python tools/verify/verify.py test fps engine
-python tools/verify/verify.py test fps game
+python tools/verify/verify.py test fps mixed_load_fps all
+python tools/verify/verify.py test fps floppy_fps all --platform browser
 ```
 
 - [Verify](verify/README.md) runs repository tests, checks and benchmarks.

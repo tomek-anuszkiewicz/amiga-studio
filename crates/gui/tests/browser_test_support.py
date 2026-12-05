@@ -13,13 +13,22 @@ from playwright.sync_api import Error as PlaywrightError
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMP_ROOT = REPO_ROOT / ".agent/tmp"
 DIST = TEMP_ROOT / "web-dist"
+VIEWPORT_DEVICE_SCALE_FACTOR = 1
 BROWSER_FLAGS = [
     "--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 ]
 
 
+def fixed_viewport_launch_options(options):
+    # Playwright sets the page scale. Chromium can still report canvas
+    # backing pixels at its own scale. Set both scales so canvas drawing
+    # matches CSS pointer coordinates.
+    scale_flag = f"--force-device-scale-factor={VIEWPORT_DEVICE_SCALE_FACTOR}"
+    return {**options, "args": [*options.get("args", []), scale_flag]}
+
+
 def chromium_options(chromium, executable=None):
-    options = {"headless": True, "args": BROWSER_FLAGS}
+    options = fixed_viewport_launch_options({"headless": True, "args": BROWSER_FLAGS})
     if executable:
         return {**options, "executable_path": executable}
     configured = os.environ.get("AMIGA_FPS_BROWSER_EXECUTABLE")

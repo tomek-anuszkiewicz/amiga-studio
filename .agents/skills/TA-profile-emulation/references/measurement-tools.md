@@ -65,11 +65,11 @@ only through the existing reference-approval procedure.
 ## Whole-Machine and Presentation Measurements
 
 For combined CPU/chipset activity, use the maintained
-[mixed game scene](../../../../tests/mixed_scene/README.md).
+[Mixed Load FPS](../../../../tests/fps/mixed_load_fps/README.md).
 The GUI boots its ADF with an external Kickstart 1.3 ROM. The native example
 separates an activity audit from repeatable timed series, including synthetic
 input and audio draining. The
-[FPS regression cases](../../../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
+[FPS regression cases](../../../../tests/fps/README.md)
 show how to run and interpret measurements of uncapped machine loops and Game
 playback on desktop and in the browser.
 
@@ -104,7 +104,7 @@ scrolling bitplanes, Copper raster changes, repeated Blitter operations and audi
 DMA with nonzero samples. Fixed data or a fixed random seed makes comparisons
 repeatable; visual polish is unnecessary.
 
-Boot the [Mixed Scene disk image](../../../../tests/mixed_scene/mixed_scene.adf)
+Boot the [Mixed Load FPS disk image](../../../../tests/fps/mixed_load_fps/fixtures/mixed_load_fps.adf)
 to see a combined workload that initializes its display and drives concurrent
 DMA from guest code. Component integration fixtures under
 [machine tests](../../../../crates/machine_loop/tests) cover Copper, Blitter,

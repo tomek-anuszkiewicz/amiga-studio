@@ -7,7 +7,7 @@ COPY .cargo/config.toml .cargo/config.toml
 COPY crates/ crates/
 COPY tools/blep_generator/ tools/blep_generator/
 COPY docs/player.md docs/game-library.md docs/configurations.md docs/debugger.md docs/
-COPY tests/mixed_scene/program.bin tests/mixed_scene/program.bin
+COPY tests/fps/mixed_load_fps/fixtures/program.bin tests/fps/mixed_load_fps/fixtures/program.bin
 
 FROM source AS windows-build
 RUN apt-get update \

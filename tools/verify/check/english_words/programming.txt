@@ -129,7 +129,6 @@ hashtable
 haspopup
 hexdigest
 hinstance
-hkey
 hostname
 href
 hstring
@@ -370,7 +369,6 @@ vw
 wfile
 windll
 winfunctype
-winreg
 woff
 writeln
 xlink

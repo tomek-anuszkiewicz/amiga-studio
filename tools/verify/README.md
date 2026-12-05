@@ -21,9 +21,10 @@ for associating a report with a task execution.
 
 | Sentence | Scope |
 | --- | --- |
-| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites and two uncapped Mixed Scene engine FPS cases |
-| `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration and two foreground Game FPS cases |
-| `test fps [engine\|game]` | Release Mixed Scene FPS comparison for all four cases by default, or the selected pair |
+| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites, two uncapped Mixed Load FPS engine cases and five windowless floppy FPS cases |
+| `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration, two Mixed Load FPS Game cases and two floppy Game FPS cases |
+| `test fps SUITE GROUP [--platform PLATFORM]` | Select `mixed_load_fps`, `floppy_fps` or `all`, then `engine`, `game` or `all`. The platform defaults to `native` for `floppy_fps` and `all` for the other suite selectors. |
+| `test fps CASE-ID GROUP [--platform PLATFORM]` | Select a case in `engine`, `game` or `all`. The platform defaults to every platform available for the case. |
 | `test rust [unit\|integration\|all\|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
 | `test coverage crate NAME` | All ordinary tests of one package with detailed coverage; excludes test_runner |
@@ -51,8 +52,9 @@ for associating a report with a task execution.
 where the verifier will pass the fresh run directory at execution. `--log-level
 full|warn|error` controls output. You can put either option among the command's
 selectors. `--results-dir PATH` puts verifier logs in `PATH/verify/`, SingleStep
-reports and history in `PATH/singlestep/`, Mixed Scene FPS reports in
-`PATH/mixed-scene-fps/`, and public probe reports and build logs
+reports and history in `PATH/singlestep/`, Mixed Load FPS reports in
+`PATH/mixed-load-fps/`, legacy floppy FPS reports in `PATH/floppy-fps/`,
+explicit FPS selections in `PATH/fps/`, and public probe reports and build logs
 under `PATH`. The verifier resolves relative paths
 from the repository root. Give each experiment a new directory to keep its
 SingleStep history separate. Ordinary crate coverage and CPU performance
@@ -109,6 +111,28 @@ Get separate authorization for repairs, broader tests or coverage.
 Use the [CPU diagnostic guidance](../../.agents/references/cpu-diagnostics.md)
 when investigating an isolated instruction mismatch. Run the full standalone
 SingleStep suite only when the user requests it.
+
+## FPS verifier code
+
+The [FPS package](fps/) handles case selection, host launch, compatibility
+checks and reports. The [FPS benchmark directory](../../tests/fps/) contains
+the workloads and compiled runners.
+
+Each suite keeps case validation and reference comparison in `suite.py`.
+Its `native/` and `browser/` modules launch Game in `window.py` or the engine
+in `windowless.py`. The Python tests use the same structure where an assertion
+applies to a specific platform and mode.
+
+| Module | Verifier tests |
+| --- | --- |
+| [Selection and reports](fps/selection.py) | [Case selection and report aggregation](tests/fps_contracts/test_selection_and_reports.py) |
+| [Shared execution](fps/execution.py) | [Release builds and process launch](tests/fps_contracts/test_execution.py) |
+| [Floppy](fps/floppy_fps/) | [Floppy suite and launch tests](tests/fps_contracts/floppy_fps/) |
+| [Mixed Load FPS](fps/mixed_load_fps/) | [Mixed Load FPS suite and launch tests](tests/fps_contracts/mixed_load_fps/) |
+
+FPS-01 uses the [native engine launcher](fps/mixed_load_fps/native/windowless.py)
+in a separate verifier process. For a manual run with custom benchmark
+arguments, use the [Cargo example](../../tests/fps/mixed_load_fps/README.md#measure-or-inspect-activity).
 
 ## Unused Rust dependencies and public functions
 
@@ -268,7 +292,7 @@ invocation metadata and interrupted-run recovery.
 | Book Review `run_tests.py` | Dependency setup, native unittest results and the suite's shared browser lifecycle. |
 | `verify.py check architecture` | Named cases in the protected checker's existing unittest suite. Build and static scans without named cases report command status. |
 | SingleStep and milestone | Original vectors, host seconds, expected guest clocks and comparator failure diagnostics. |
-| `verify.py runner bench`, CPU `measure` and `run_mixed_scene.py` | Original outer attempt seconds and native series. For a CPU retry, the archive retains the reason, the results from both attempts and any host load readings. |
+| `verify.py runner bench`, CPU `measure` and `verify.py test fps FPS-01 engine` | Original outer attempt seconds and native series. For a CPU retry, the archive retains the reason, the results from both attempts and any host load readings. |
 
 The first command selects a timed Rust case. The second discovers Python tests
 by filename.
@@ -543,9 +567,19 @@ media and writes no reports. The commit profile runs these phases in order.
    standard targets fails commit selection. Then run Artifact report contracts,
    Verification CLI contracts and Workflow capture contracts, once each in
    that order.
-5. Run the two uncapped Mixed Scene engine FPS cases serially in release mode.
+5. Run the two uncapped Mixed Load FPS engine cases serially in release mode.
    FPS-01 runs the native machine loop. FPS-02 runs the browser worker in
    headless Chromium. Compare each result with its approved reference.
+6. Run floppy FPS tests FD-FPS-01 through FD-FPS-05 one at a time. Each test
+   starts with a fresh copy of its disk image and runs without a window, as
+   fast as the host can emulate the Amiga. In FD-FPS-01 and FD-FPS-02, the
+   verifier checks the read or write count at the start of the four-second
+   measurement, after about two seconds and at the end. Each reading after the
+   first must be higher than the previous one. In FD-FPS-03 through FD-FPS-05,
+   the verifier checks the expected DF0 state at the start and end of the
+   measurement.
+   Each test's measured FPS must be within 5% of its saved reference. See the
+   [FPS guide](../../tests/fps/README.md).
 
 The ordinary workspace tests include a desktop GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
@@ -559,11 +593,11 @@ The Clippy gate reads [its permissions file](check/clippy_permissions.json).
 For the configuration and inputs of a selected check, use its command in
 `commit --plan` and the log from the actual invocation.
 
-The engine cases use the embedded Mixed Scene program and run without a
-Kickstart ROM. They require a compatible release toolchain and browser runtime.
-See the
-[Mixed Scene requirements and browser selection](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
-before running `test fps engine` to measure just those cases. The verifier
+The engine cases use the embedded Mixed Load FPS program and run without a
+Kickstart ROM. The verifier compares release toolchain and browser runtime
+settings. See the
+[Mixed Load FPS requirements and browser selection](../../tests/fps/README.md#prepare-the-host)
+before running `test fps mixed_load_fps engine` to measure just those cases. The verifier
 shows each selected verdict and the report path. Every selected comparison
 must pass in the current invocation.
 
@@ -623,9 +657,16 @@ timing. The report flags a detected local compiler or release build override.
 An otherwise valid comparison with that flag is `unverified`. For browser
 cases it records the fixed software target `wasm32-unknown-unknown`. Check the
 [Kickstart manifest](../../tests/kickstarts/manifest.json) for the ROM and the
-[Game measurement requirements](../../tests/mixed_scene/README.md#run-the-fps-regression-cases)
-for the run conditions. Use `test fps game` to measure just these two cases,
-or `test fps` to measure all four Mixed Scene benchmarks.
+[Game measurement requirements](../../tests/fps/README.md#prepare-the-host)
+for the run conditions. Use `test fps mixed_load_fps game` to measure the two
+Game cases, or `test fps mixed_load_fps all` to measure all four cases.
+
+The profile then runs FD-FPS-06 and FD-FPS-07 at full speed in separate
+fullscreen Game sessions. Keep the Game window in the foreground from startup
+until the FPS measurement ends. Each test's measured FPS must be within 5% of
+its saved reference. See the [FPS guide](../../tests/fps/README.md)
+for case and platform selection. The two profiles continue to select the
+native floppy cases. Select browser floppy cases manually during calibration.
 
 `milestone` and `milestone singlestep` run the same profile. The
 [Windows floppy application guide](../../tests/apps/README.md) lists the
@@ -643,7 +684,7 @@ of local task files and worktrees each follow their own procedures.
 Each ordinary verifier invocation writes a separate `test-runtime-report.md`
 under `.agent/tmp/verification/diagnostics/`. The console prints the report's path
 and content digest for archive lookup. `--results-dir` controls where the
-verifier writes command logs and public probe, SingleStep and Mixed Scene FPS outputs.
+verifier writes command logs and public probe, SingleStep, Mixed Load FPS and floppy FPS outputs.
 Each invocation still needs its own verdict.
 
 The report records elapsed wall time for each child command, including output

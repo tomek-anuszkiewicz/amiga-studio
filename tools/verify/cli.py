@@ -1,6 +1,8 @@
 """Sentence-style command grammar; execution settings are shared options."""
 import argparse
 
+from fps.selection import GROUPS, PLATFORMS, SUITES
+
 
 COMMAND_TREE = """Command tree (run from the repository root):
   python tools/verify/verify.py
@@ -12,7 +14,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  │  └─ crate NAME [suite NAME] [case FILTER]
   │  ├─ coverage crate NAME|workspace
   │  ├─ python [directory PATH [file PATTERN] [case FILTER]]
-  │  ├─ fps [engine|game]
+  │  ├─ fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
   │  └─ runner
   │     ├─ [standard|silicon]
   │     └─ singlestep [case FILTER] [full|sample N]
@@ -54,7 +56,8 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verify/verify.py test rust crate test_runner suite test_singlestep case test_sub
   python tools/verify/verify.py test python directory tools/bootstrap/tests
   python tools/verify/verify.py test python
-  python tools/verify/verify.py test fps
+  python tools/verify/verify.py test fps mixed_load_fps all
+  python tools/verify/verify.py test fps FD-FPS-07 game --platform all
   python tools/verify/verify.py test runner singlestep case test_add_b sample 500
   python tools/verify/verify.py test runner singlestep case test_add_b --exact sample 5 --results-dir .agent/tmp/experiments/add
   python tools/verify/verify.py check architecture case test_file_size_limits
@@ -72,10 +75,11 @@ Commit runs the quality checks, production WebAssembly build, ordinary workspace
 Rust tests and standard harness tests. Bare commit measures Rust coverage.
 Commit --no-coverage runs the same Rust tests in the ordinary build. Both forms
 run the Artifact report, Verification CLI and Workflow capture contracts before
-the two uncapped release Mixed Scene engine FPS cases. The browser worker runs
-headless. Use --plan with either completion profile to preview its fixed
-selection without running checks or writing reports. Test fps runs all four
-FPS cases by default. Select engine or game to run only that pair.
+the two Mixed Load FPS and five native floppy engine cases. The Mixed Load FPS
+browser worker runs headless. Use --plan to preview the profile selection
+without running checks or writing reports. Select a suite or case ID and an
+engine, game or all group. The floppy_fps suite defaults to native. Other suites
+and individual cases default to all platforms defined for that selection.
 Use the test or check commands to run focused diagnostics. Test coverage measures
 an ordinary package or the ordinary workspace without completion gates.
 Without directory selectors, test python selects from all ten registered suites
@@ -88,8 +92,8 @@ and RAG MCP contracts. On Windows, APP-01 Workbench, APP-02 X-Copy DOSCOPY with
 Verify, and EXT-06 Vigilante follow in that order. The milestone then builds the
 production WebAssembly application and, after a successful build, runs the
 Chromium save exchange, disk write-back and worker runtime tests. The milestone
-ends with the two release Game FPS cases, which require a compatible benchmark
-host and foreground access.
+ends with two Mixed Load FPS and two native floppy Game cases, which require
+a compatible benchmark host and foreground access.
 The full English scan runs through check english. The removals selector checks
 a proposed batch without writing vocabulary. Standalone English checks print the
 path to each available scan report and return 0 for a pass, including a scan with
@@ -120,7 +124,7 @@ def parser():
     root.add_argument("--log-level", choices=("full", "warn", "error"), default="warn",
                       help="Child output detail; every run saves full logs")
     root.add_argument("--results-dir", metavar="PATH",
-                      help="Store verifier logs and SingleStep, Mixed Scene FPS and public probe reports under PATH")
+                      help="Store verifier logs and SingleStep, FPS and public probe reports under PATH")
     root.add_argument("--exact", action="store_true",
                       help="Match one Rust suite test or SingleStep group exactly")
     commands = root.add_subparsers(dest="command", required=True)
@@ -132,7 +136,7 @@ def parser():
             leaf.set_defaults(sets=[])
             leaf.add_argument("--no-coverage", action="store_true",
                               help="Run ordinary workspace Rust tests without coverage")
-    tests = commands.add_parser("test", help="Run focused Rust, Python, harness or Mixed Scene FPS tests")
+    tests = commands.add_parser("test", help="Run focused Rust, Python, harness or FPS tests")
     kinds = tests.add_subparsers(dest="kind", required=True)
     rust = kinds.add_parser("rust", help="[unit|integration|all|workspace] or crate NAME [suite NAME] [case FILTER]")
     rust.add_argument("words", nargs="*", metavar="SELECTOR")
@@ -140,8 +144,15 @@ def parser():
     coverage.add_argument("words", nargs="+", metavar="SELECTOR")
     python = kinds.add_parser("python", help="Changed tool contracts or directory PATH [file PATTERN] [case FILTER]")
     python.add_argument("words", nargs="*", metavar="SELECTOR")
-    fps = kinds.add_parser("fps", help="Measure and compare release Mixed Scene FPS cases")
-    fps.add_argument("scope", nargs="?", choices=("engine", "game"))
+    fps = kinds.add_parser("fps", help="Measure and compare release Mixed Load FPS or floppy cases")
+    fps.add_argument("target", metavar="{" + ",".join((*SUITES, "CASE-ID")) + "}",
+                     type=lambda name: {"mixed_scenes": "mixed_load_fps", "mixed-scene": "mixed_load_fps",
+                                        "floppy": "floppy_fps"}.get(name, name),
+                     help="Suite or case ID. The earlier mixed_scenes, mixed-scene and floppy names also work.")
+    fps.add_argument("group", choices=(*GROUPS, "all"), help="Case group to measure")
+    fps.add_argument("--platform", choices=PLATFORMS,
+                     type=lambda name: {"wasm": "browser", "both": "all"}.get(name, name),
+                     help="Platform to measure. The earlier wasm and both names also work.")
     runner = kinds.add_parser("runner", help="[standard|silicon|singlestep] [case FILTER] [sample N|full]")
     runner.add_argument("words", nargs="*", metavar="SELECTOR")
     checks = commands.add_parser("check", help="Run an individual quality or compilation check")

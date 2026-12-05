@@ -14,6 +14,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/skills/TA-
 import audit_vault as vault
 
 
+FPS_GAME_SOURCES = tuple(
+    "tests/fps/runners/gui/" + name
+    for name in ("session.rs", "browser.rs", "focus.rs", "progress.rs", "protocol.rs")
+) + ("tests/fps/mixed_load_fps/window.rs", "tests/fps/floppy/window.rs")
+FPS_CARGO_TARGETS = (
+    ("machine_loop", "example", "mixed_load_fps", "tests/fps/mixed_load_fps/benchmark/native/mixed_load_fps.rs"),
+    ("machine_loop", "example", "mixed_load_fps_wasm", "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs"),
+    ("gui", "test", "test_game_fps", "tests/fps/runners/gui/tests/test_game_fps.rs"),
+    ("machine_loop", "test", "test_mixed_load_fps_loader", "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs"),
+    ("save_state", "test", "test_floppy_fps_sampler", "tests/fps/floppy/tests/test_floppy_fps_sampler.rs"),
+)
+FPS_RUST_FILES = (*FPS_GAME_SOURCES, *(path for _, _, _, path in FPS_CARGO_TARGETS))
+UNSELECTED_FPS_RUST_FILES = ("tests/fps/mixed_load_fps/benchmark/host.rs", "tests/fps/runners/gui/unselected.rs")
+
+
 class ArchitectureContracts(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -133,15 +148,10 @@ edition = "2021"
         self.write("crates/gui/tests/test_example.rs", "macro_rules! example {}\n")
         self.check(name, False, "test_example.rs:1")
 
-    def test_source_checks_cover_both_relocated_mixed_scene_examples(self):
-        targets = (
-            "tests/mixed_scene/benchmark/mixed_scene.rs",
-            "tests/mixed_scene/benchmark/wasm/mixed_scene_wasm.rs",
-        )
-        host = "tests/mixed_scene/benchmark/host.rs"
+    def test_source_checks_cover_relocated_fps_rust_files(self):
+        targets = (*FPS_RUST_FILES, "crates/gui/src/app.rs", "crates/gui/src/host_owner.rs")
         source = 'const PATH: &str = "/home/example";\nmacro_rules! example {}\nfn reset_cold() {}\n'
-        self.write(host, source)
-        for path in targets:
+        for path in (*targets, *UNSELECTED_FPS_RUST_FILES):
             self.write(path, source)
 
         cases = (
@@ -154,7 +164,82 @@ edition = "2021"
                 output = self.check(name, False, detail)
                 for path in targets:
                     self.assertIn(f"{path}:{line}", output)
-                self.assertNotIn(host, output)
+                for path in UNSELECTED_FPS_RUST_FILES:
+                    self.assertNotIn(path, output)
+
+    def test_relocated_game_sources_keep_production_checks(self):
+        production = (*FPS_GAME_SOURCES, "crates/gui/src/app.rs", "crates/gui/src/host_owner.rs")
+        test_or_benchmark = tuple(path for _, _, _, path in FPS_CARGO_TARGETS)
+        for path in (*production, *test_or_benchmark, *UNSELECTED_FPS_RUST_FILES):
+            self.write(path, "#[test]\n" + "line\n" * 800)
+        for name in ("test_file_size_limits", "test_zero_inline_tests_in_crates_src"):
+            with self.subTest(check=name):
+                output = self.check(name, False)
+                for path in production:
+                    self.assertIn(path, output)
+                for path in (*test_or_benchmark, *UNSELECTED_FPS_RUST_FILES):
+                    self.assertNotIn(path, output)
+
+    def test_relocated_tests_count_as_external_test_suites(self):
+        for crate, kind, _, path in FPS_CARGO_TARGETS:
+            if kind != "test":
+                continue
+            self.write(f"crates/{crate}/Cargo.toml", "")
+            self.write(path, "")
+        name = "test_existing_external_test_suites_are_executable"
+        output = self.check(name, False)
+        for crate, kind, _, path in FPS_CARGO_TARGETS:
+            if kind == "test":
+                self.assertIn(f"crates/{crate} ->", output)
+                self.write(path, "#[test]\nfn test_sample() {}\n")
+        self.check(name, True)
+        self.check("test_canonical_test_file_naming_convention", True)
+
+    def test_required_fps_cargo_targets_preserve_names_paths_and_test_discovery(self):
+        manifests = {}
+        for crate, kind, name, path in FPS_CARGO_TARGETS:
+            entries = manifests.get(crate, "")
+            manifests[crate] = entries + f'[[{kind}]]\nname = "{name}"\npath = "../../{path}"\n'
+            self.write(path, "#[test]\nfn test_sample() {}\n" if kind == "test" else "")
+        for crate, entries in manifests.items():
+            self.write(f"crates/{crate}/Cargo.toml", entries)
+        check = "test_required_fps_cargo_targets"
+        self.check(check, True)
+        for crate, kind, name, path in FPS_CARGO_TARGETS:
+            with self.subTest(target=name):
+                manifest = f"crates/{crate}/Cargo.toml"
+                self.write(manifest, manifests[crate].replace(path, f"crates/{crate}/tests/{name}.rs"))
+                self.check(check, False, f"Expected one {kind} '{name}' at {path}")
+                self.write(manifest, manifests[crate].replace(f'name = "{name}"', 'name = "renamed"'))
+                self.check(check, False, f"Expected one {kind} '{name}' at {path}")
+                self.write(manifest, manifests[crate])
+                if kind == "test":
+                    self.write(path, "")
+                    self.check(check, False, f"{path}: At least one executable #[test]")
+                    self.write(path, "#[test]\nfn test_sample() {}\n")
+        gui_manifest = "crates/gui/Cargo.toml"
+        for setting in ('harness = false', 'test = false', 'required-features = ["fps-benchmark"]'):
+            with self.subTest(setting=setting):
+                self.write(gui_manifest, manifests["gui"] + setting + "\n")
+                self.check(check, False, "test_game_fps.rs: Test must run in the default Cargo test harness")
+        self.write(gui_manifest, manifests["gui"])
+        self.check(check, True)
+
+    def test_module_paths_cover_relocated_fps_rust_files(self):
+        self.module_workspace("gui")
+        self.write("crates/gui/src/gui.rs",
+                   '#[path = "../../../tests/fps/runners/gui/session.rs"]\nmod session;\n')
+        for path in (*FPS_RUST_FILES, *UNSELECTED_FPS_RUST_FILES):
+            self.write(path, '#[path = "payload_bits.rs"]\nmod wrong;\n')
+            self.write(Path(path).with_name("payload_bits.rs"), "")
+        name = "test_rust_module_paths"
+        output = self.check(name, False)
+        for path in FPS_RUST_FILES:
+            self.assertIn(f"{path}:2:", output)
+            self.write(path, '#[path = "payload_bits.rs"]\nmod payload_bits;\n')
+        for path in UNSELECTED_FPS_RUST_FILES:
+            self.assertNotIn(path, output)
+        self.check(name, True)
 
     def test_const_handlers_scan_only_cpu_sources(self):
         name = "test_zero_const_generic_handlers"
@@ -282,10 +367,10 @@ edition = "2021"
         name = "test_zero_backward_compatibility_shims_and_stale_aliases"
         self.module_workspace("machine_loop")
         manifest = self.root / "crates/machine_loop/Cargo.toml"
-        example = "tests/mixed_scene/benchmark/mixed_scene.rs"
+        example = "tests/fps/mixed_load_fps/benchmark/native/mixed_load_fps.rs"
         self.write("crates/machine_loop/Cargo.toml", manifest.read_text(encoding="utf-8") + f"""
 [[example]]
-name = "mixed_scene"
+name = "mixed_load_fps"
 path = "../../{example}"
 """)
         wrapper = "mod engine {}\npub mod example {\npub use crate::engine::*;\n}\n"
@@ -385,7 +470,7 @@ path = "src/{name}.rs"
         self.write("crates/machine_loop/tests/test_audio_spectrum.rs",
                    '#[path = "audio_spectrum/attachment.rs"]\nmod attachment;\n')
         self.write("crates/machine_loop/tests/audio_spectrum/attachment.rs", "")
-        self.write("crates/machine_loop/tests/programs/display/mixed_scene/host.rs", "")
+        self.write("crates/machine_loop/tests/programs/display/mixed_load_fps/host.rs", "")
         self.write("benchmarks/m68k/runner.rs", "")
         manifest = self.root / "crates/test_runner/Cargo.toml"
         self.write("crates/test_runner/Cargo.toml", manifest.read_text(encoding="utf-8") + """
@@ -395,7 +480,7 @@ path = "benches/bench_instructions/cli.rs"
 """)
         cases = (
             ("crates/agnus/src/blitter.rs", "blitter_control.rs", "registers", "control"),
-            ("crates/machine_loop/examples/mixed_scene.rs", "../tests/programs/display/mixed_scene/host.rs",
+            ("crates/machine_loop/examples/mixed_load_fps.rs", "../tests/programs/display/mixed_load_fps/host.rs",
              "scene", "host"),
             ("crates/test_runner/benches/bench_instructions/cli.rs", "../../../../benchmarks/m68k/runner.rs",
              "asm_runner", "runner"),
@@ -411,7 +496,7 @@ path = "benches/bench_instructions/cli.rs"
         output = self.check(name, False)
         self.assertEqual([line for line in output.splitlines() if line.startswith("crates/")], [
             """crates/agnus/src/blitter.rs:2: "blitter_control.rs" declares 'registers', expected 'control'""",
-            """crates/machine_loop/examples/mixed_scene.rs:2: "../tests/programs/display/mixed_scene/host.rs" """
+            """crates/machine_loop/examples/mixed_load_fps.rs:2: "../tests/programs/display/mixed_load_fps/host.rs" """
             "declares 'scene', expected 'host'",
             """crates/test_runner/benches/bench_instructions/cli.rs:2: "../../../../benchmarks/m68k/runner.rs" """
             "declares 'asm_runner', expected 'runner'",

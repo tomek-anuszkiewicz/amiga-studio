@@ -31,7 +31,7 @@ fn print_usage() {
     eprintln!(
         "Usage: gui-inspector [OPTIONS]\n\
          Options:\n\
-           --scenario <NAME>       Scenario: baseline, clean_startup, mixed_scene, hover_splitter, hover_scrollbar, hover_register, hover_ccr, hover_memory, game_mode, drive_activity, library, library_editor, manual_setup, replace_session, configurations, configuration_dirty, workbench_theme, edit_register, edit_disasm, small_window (default: baseline)\n\
+           --scenario <NAME>       Scenario: baseline, clean_startup, mixed_load_fps, hover_splitter, hover_scrollbar, hover_register, hover_ccr, hover_memory, game_mode, drive_activity, library, library_editor, manual_setup, replace_session, configurations, configuration_dirty, workbench_theme, edit_register, edit_disasm, small_window (default: baseline)\n\
            --width <PIXELS>        Viewport width in points/pixels (default: 1280)\n\
            --height <PIXELS>       Viewport height in points/pixels (default: 720)\n\
            --output <PATH>         Target PNG output file path (default: target/gui_captures/baseline.png)\n\
@@ -134,11 +134,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scenario, width, height
     );
 
-    let app = if scenario == "mixed_scene" {
+    let app = if scenario == "mixed_load_fps" {
         let mut session = Box::new(debugger::DebuggerSession::new());
         session.load_binary(
             debugger::DEFAULT_TARGET_ADDRESS,
-            include_bytes!("../../../../tests/mixed_scene/program.bin"),
+            include_bytes!("../../../../tests/fps/mixed_load_fps/fixtures/program.bin"),
             true,
         )?;
         // Advance the real guest past initialization before capturing its image.
@@ -276,7 +276,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             harness.step();
         }
-        "baseline" | "clean_startup" | "mixed_scene" => {
+        "baseline" | "clean_startup" | "mixed_load_fps" => {
             // Settle layout with another step
             harness.step();
         }

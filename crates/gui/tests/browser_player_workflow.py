@@ -29,11 +29,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
-from browser_test_support import chromium_options, observed_context
+from browser_test_support import (
+    VIEWPORT_DEVICE_SCALE_FACTOR, chromium_options, fixed_viewport_launch_options, observed_context,
+)
 
 
 # eframe renders these controls into one canvas without individual browser
-# accessibility nodes. Use control centers in the fixed viewport at 100% zoom.
+# accessibility nodes. Use visible control targets in the one-to-one canvas at 100% zoom.
 VIEWPORT = {"width": 1280, "height": 800}
 APPLICATION_TITLE = "Amiga 500 Developer Studio"
 CONTROL_POINTS = {
@@ -51,10 +53,10 @@ CONTROL_POINTS = {
     "Setup tab": (48, 12),
     "Select disk": (204, 131),
     "Start": (30, 223),
-    "Quick save": (1107, 318),
-    "Quick load": (1191, 318),
-    "Export state": (1119, 340),
-    "Import state": (1119, 363),
+    "Quick save": (1107, 331),
+    "Quick load": (1191, 331),
+    "Export state": (1119, 355),
+    "Import state": (1119, 379),
     "Studio Step Line": (540, 17),
     "Studio Game View": (808, 17),
     "Game Manual setup": (47, 17),
@@ -77,19 +79,19 @@ CONTROL_POINTS = {
     "DF0 first disk": (1154, 128),
     "DF0 second disk": (1154, 151),
     "DF0 Read only": (1154, 102),
-    "Reset": (1093, 294),
+    "Reset": (1093, 307),
 }
 # Visible text and its pixel mask in the fixed viewport at 100% zoom.
 WRITE_PROTECTION_REASONS = {
     "denied": (
         "The browser has not granted write permission for this ADF.",
         839,
-        "2c53854eb82fa82682204683d8d92495731e6c073b2572135f23f4963416d74c",
+        "ae2532c3b55ce018b9df4b33a33f6ecead0346945fb06b384538e77613938f8f",
     ),
     "byte-only": (
         "This disk has no writable ADF file.",
         987,
-        "6ef5567f0432955bf8a677471222af0004c5830e83804fbfa3fcf0b3ee9c1a4d",
+        "d6e38d9280597b28c627365cd5dc763b8b51f3d9b95ee62582cb3c31b3062260",
     ),
 }
 
@@ -181,7 +183,9 @@ def check_restored_state(actual, expected):
 
 
 def player_context(browser):
-    context = browser.new_context(viewport=VIEWPORT, device_scale_factor=1, accept_downloads=True)
+    context = browser.new_context(
+        viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR, accept_downloads=True,
+    )
     observe_player_context(context)
     return context
 
@@ -788,6 +792,15 @@ def start_page(context, url, errors):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url)
     wait_generation(page, 1)
+    # Check the premise of all fixed control targets before using them.
+    canvas = page.locator("#amiga_canvas")
+    geometry = canvas.evaluate("""canvas => {
+        const rect = canvas.getBoundingClientRect();
+        return [rect.x, rect.y, rect.width, rect.height, canvas.width, canvas.height, devicePixelRatio];
+    }""")
+    width, height = VIEWPORT["width"], VIEWPORT["height"]
+    expected = [0, 0, width, height, width, height, VIEWPORT_DEVICE_SCALE_FACTOR]
+    assert geometry == expected, f"Browser fixture needs a one-to-one canvas: {geometry}"
     page.wait_for_timeout(500)
     return page
 
@@ -1369,15 +1382,17 @@ def supply_local_disk_handle(context, page, path, permission):
     page.wait_for_timeout(300)
 
 
-def persistent_player_context(chromium, executable, profile, write_guard):
+def persistent_player_context(chromium, executable, profile, write_guard, *, launch_options=None):
     preferences = Path(profile) / "Default" / "Preferences"
     preferences.parent.mkdir()
     preferences.write_text(json.dumps({
         "profile": {"default_content_setting_values": {"file_system_write_guard": write_guard}},
     }), encoding="utf-8")
+    options = (chromium_options(chromium, executable) if launch_options is None else
+               fixed_viewport_launch_options(launch_options))
     context = chromium.launch_persistent_context(
-        profile, viewport=VIEWPORT, device_scale_factor=1, accept_downloads=True,
-        **chromium_options(chromium, executable),
+        profile, viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
+        accept_downloads=True, **options,
     )
     observe_player_context(context)
     return context
@@ -1398,7 +1413,7 @@ def check_write_protection_tooltip(page, permission, screenshot):
     reason, left, expected_mask = WRITE_PROTECTION_REASONS[permission]
     # Include the left edge of the popup so a longer message with the same
     # ending changes the mask. The standing DF0 explanation is below this crop.
-    clip = {"x": left, "y": 123, "width": 1194 - left, "height": 16}
+    clip = {"x": left, "y": 123, "width": 1194 - left, "height": 19}
 
     def visible_mask():
         encoded = b64encode(page.screenshot(clip=clip)).decode("ascii")
@@ -1434,11 +1449,14 @@ def check_restored_write_protection_reason(page, permission):
     reason, _, _ = WRITE_PROTECTION_REASONS[permission]
     # The restored checkbox can be rechecked. The wrapped DF0 label below
     # Import state still explains why the disk is effectively protected.
+    # Drag from its first character through the last possible line.
     page.evaluate("globalThis.copiedText = ''")
-    page.mouse.move(1103, 384)
+    page.mouse.move(1103, 400)
     page.mouse.down()
-    page.mouse.move(1268, 415, steps=12)
+    wait_for_gui_draw(page)
+    page.mouse.move(1268, 431, steps=12)
     page.mouse.up()
+    wait_for_gui_draw(page)
     page.keyboard.press("Control+c")
     page.wait_for_function("globalThis.copiedText.length > 0", timeout=5000)
     text = page.evaluate("globalThis.copiedText")
@@ -1482,10 +1500,18 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                 disk_id = check_source(protected, rom, disk)
                 assert disk.read_bytes() == original, "Protected recording changed the external file"
 
+                if permission == "granted":
+                    before_unlock = page.evaluate("testAdfIo.events.length")
                 click(page, "DF0 Read only")
                 if permission in ("granted", "extended"):
                     toggled = export_state(page, case / "toggle.json")
                     assert toggled["header"]["read_only"] == [False, True, True, True]
+                    assert not toggled["state"]["floppy"]["drives"][0]["write_protected"]
+                    check_source(toggled, rom, disk, disk_id)
+                    if permission == "granted":
+                        reopened = page.evaluate("start => testAdfIo.events.slice(start)", before_unlock)
+                        assert reopened == [["read", disk.name]], reopened
+                        assert disk.read_bytes() == original
                     click(page, "Reset")
                     wait_generation(page, 3)
                     writable_request = pause_at_guest_write_trigger(page, case / "before-writable-recording.json")
@@ -1569,6 +1595,7 @@ def observe_selected_disk_handle(page):
         };
         const createWritable = handle.createWritable.bind(handle);
         handle.createWritable = async options => {
+            (io.writerModes ??= []).push(options?.mode ?? null);
             const stream = await createWritable(options);
             const close = stream.close.bind(stream);
             stream.close = async () => {

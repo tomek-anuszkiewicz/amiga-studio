@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 desktop-app-tests = []
-game-fps-benchmark = []
+fps-benchmark = []
 
 [[bin]]
 name = "amiga-studio"
@@ -25,6 +25,10 @@ path = "src/bin/gui_inspector.rs"
 [[example]]
 name = "browser-save-exchange"
 path = "tests/support/browser_save_exchange.rs"
+
+[[test]]
+name = "test_game_fps"
+path = "../../tests/fps/runners/gui/tests/test_game_fps.rs"
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "persistence", "wayland", "web_screen_reader", "x11"] }

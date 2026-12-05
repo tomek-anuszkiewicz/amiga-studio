@@ -15,13 +15,14 @@ import unittest
 from unittest.mock import patch
 from git_fixtures import restore_repository
 from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_PATH, write_manifest
+from verifier_fixtures import copy_verifier_cli
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli import parse_args
 from commands import select_phases
 import verify
 import commands as selection
 import execution
-import mixed_scene_fps as fps
+from fps.mixed_load_fps import suite as fps
 from repository import git
 from timing_report import REPORT_NAME
 import timing_report
@@ -45,12 +46,15 @@ COMMIT_PYTHON_GROUPS = (
 PYTHON_GROUPS = (*MILESTONE_PYTHON_GROUPS, *COMMIT_PYTHON_GROUPS)
 FULL_SINGLESTEP_GROUP = 'Full SingleStepTests'
 FULL_SINGLESTEP_ENV = {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}
-FPS_GROUP = 'Mixed Scene FPS'
-FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_mixed-scene-fps']
+FPS_GROUP = 'Mixed Load FPS'
+FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_mixed-load-fps']
 ENGINE_FPS_GROUP = f'{FPS_GROUP} (engine)'
 ENGINE_FPS_COMMAND = [*FPS_COMMAND, 'engine']
 GAME_FPS_GROUP = f'{FPS_GROUP} (game)'
 GAME_FPS_COMMAND = [*FPS_COMMAND, 'game']
+FLOPPY_FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_floppy-fps']
+COMMIT_FLOPPY_GROUP = 'Floppy FPS (commit)'
+MILESTONE_FLOPPY_GROUP = 'Floppy FPS (milestone)'
 WEB_BUILD_GROUP = 'WebAssembly build'
 WEB_BUILD_COMMAND = [sys.executable, 'tools/web.py', 'build']
 BROWSER_COMMANDS = (
@@ -122,15 +126,18 @@ def commit_inventory(*, ordinary=False, run_directory=None):
           '--test', 'test_singlestep_overrides', '--test', 'test_transactions', '--', '--quiet']),
         *python_inventory(COMMIT_PYTHON_GROUPS),
         ('Performance', ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND),
+        ('Performance', COMMIT_FLOPPY_GROUP, [*FLOPPY_FPS_COMMAND, 'commit']),
     ]
 
 
 def milestone_inventory(results=None):
     sweep = [sys.executable, 'tools/verify/unused_public_workspace.py']
     fps = GAME_FPS_COMMAND
+    floppy = [*FLOPPY_FPS_COMMAND, 'milestone']
     if results is not None:
         sweep += ['--results-dir', str(results)]
         fps = [*fps, str(results)]
+        floppy += [str(results)]
     desktop = [
         ('Windows desktop applications', name, desktop_command(target, case))
         for name, target, case in DESKTOP_CASES
@@ -144,6 +151,7 @@ def milestone_inventory(results=None):
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         *(('Browser integration', name, command) for name, command in BROWSER_COMMANDS),
         ('Performance', GAME_FPS_GROUP, fps),
+        ('Performance', MILESTONE_FLOPPY_GROUP, floppy),
     ]
 
 
@@ -254,7 +262,8 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual({item[0] for item in selected('test python', [path])}, expected)
 
     def test_default_python_selects_moved_diagnostic_and_skill_helpers(self):
-        for path in ('tools/run_mixed_scene.py', 'tools/verify/mixed_scene_fps.py',
+        for path in ('tools/verify/verify.py', 'tools/verify/fps/mixed_load_fps/native/windowless.py',
+                     'tools/verify/fps/mixed_load_fps/suite.py',
                      'tools/skills/check_roadmap.py', 'tools/skills/audit_semantic_sync.py'):
             with self.subTest(path=path):
                 self.assertEqual([name for name, _, _ in selected('test python', [path])],
@@ -317,14 +326,20 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(unit[1][unit[1].index('cpu') - 1], '-p')
 
 
-    def test_fps_selects_all_measurements_by_default_or_one_requested_pair(self):
-        self.assertEqual(selected('test fps'), [(FPS_GROUP, [*FPS_COMMAND, 'all'], {})])
-        self.assertEqual(selected('test fps engine'), [(ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND, {})])
-        self.assertEqual(selected('test fps game'), [(GAME_FPS_GROUP, GAME_FPS_COMMAND, {})])
+    def test_mixed_load_fps_keeps_the_suite_report_routes(self):
+        self.assertEqual(selected('test fps mixed_load_fps all'), [(FPS_GROUP, [*FPS_COMMAND, 'all'], {})])
+        self.assertEqual(selected('test fps mixed_load_fps engine'), [(ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND, {})])
+        self.assertEqual(selected('test fps mixed_load_fps game'), [(GAME_FPS_GROUP, GAME_FPS_COMMAND, {})])
         with self.assertRaisesRegex(ValueError, '--exact requires a focused Rust or SingleStep case'):
-            selected('test fps --exact')
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            parse_args(['test', 'fps', 'case', 'FPS-03'])
+            selected('test fps mixed_load_fps all --exact')
+
+    def test_fps_requires_a_target_and_group_in_that_order(self):
+        for arguments in ('', 'engine', 'mixed_scenes', 'floppy_fps', 'all', 'FPS-03',
+                          'mixed_load_fps FPS-03', 'floppy FD-FPS-07', 'case FPS-03',
+                          'mixed_load_fps engine --platform desktop'):
+            with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    parse_args(['test', 'fps', *arguments.split()])
 
     def test_milestone_retains_separate_scope(self):
         for host in ('linux', 'win32'):
@@ -335,6 +350,11 @@ class SelectionTests(unittest.TestCase):
                     for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md'],
                                     ['tools/bootstrap/conversion/client.py']):
                         self.assertEqual(selected(profile, changes), expected)
+
+    def test_native_floppy_fps_keeps_the_suite_and_case_report_routes(self):
+        self.assertEqual(selected('test fps floppy_fps all'), [('Floppy FPS', [*FLOPPY_FPS_COMMAND, 'all'], {})])
+        self.assertEqual(selected('test fps FD-FPS-05 engine --platform native'),
+                         [('Floppy FPS (FD-FPS-05)', [*FLOPPY_FPS_COMMAND, 'FD-FPS-05'], {})])
 
     def test_slow_desktop_cases_are_outside_routine_and_fast_selectors(self):
         with patch.object(sys, 'platform', 'win32'):
@@ -547,8 +567,7 @@ class ExecutionTests(unittest.TestCase):
     def test_english_cli_publishes_unique_reports_with_native_status(self):
         scanner = self.english_scanner_path()
         scripts = Path(verify.__file__).parent
-        for script in scripts.glob('*.py'):
-            shutil.copyfile(script, scanner.parents[1] / script.name)
+        copy_verifier_cli(scanner.parents[1])
         shutil.copyfile(scripts / 'check/check_english.py', scanner)
         source = self.root / 'notes with spaces.md'
         source.write_text('These are words.\n', encoding='utf-8')
@@ -783,9 +802,10 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
                 self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
                                  [desktop_command(target, case) for _, target, case in DESKTOP_CASES])
-                self.assertEqual(observed[-5:], [
+                self.assertEqual(observed[-6:], [
                     WEB_BUILD_COMMAND, *(command for _, command in BROWSER_COMMANDS),
                     [*GAME_FPS_COMMAND, str(self.root / result)],
+                    [*FLOPPY_FPS_COMMAND, 'milestone', str(self.root / result)],
                 ])
                 text = output.getvalue()
                 report = self.read_diagnostic_report(text)
@@ -965,12 +985,13 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         private = {'AMIGA_FPS_BROWSER_EXECUTABLE': 'private browser path'}
         with patch.dict(os.environ, private), patch.object(verify, 'execute_command') as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(verify.main(['test', 'fps', '--results-dir', str(results), '--plan']), 0)
+            self.assertEqual(verify.main(['test', 'fps', 'mixed_load_fps', 'all',
+                                          '--results-dir', str(results), '--plan']), 0)
         execute.assert_not_called()
         self.assertEqual(output.getvalue().splitlines(), [
             '[PLAN] Preview only; no checks or tests will run.',
             f"[PLAN] Verifier logs: {results / 'verify'}",
-            '  Performance: Mixed Scene FPS',
+            '  Performance: Mixed Load FPS',
             '    ' + subprocess.list2cmdline([*FPS_COMMAND, 'all', str(results)]),
         ])
         self.assertFalse(results.exists())
@@ -1026,7 +1047,8 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                 if contents is not None:
                     rom.write_bytes(contents)
                 self.assertEqual(verify.main(['milestone']), int(issue is not None), output.getvalue())
-                self.assertEqual(execute.call_args_list[-1].args[0], GAME_FPS_COMMAND)
+                self.assertEqual([call.args[0] for call in execute.call_args_list[-2:]],
+                                 [GAME_FPS_COMMAND, [*FLOPPY_FPS_COMMAND, 'milestone']])
                 report = self.read_diagnostic_report(output.getvalue())
                 if issue is None:
                     benchmark.assert_called_once()

@@ -3,16 +3,13 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
 from test_case_report import case_report, init_repository
-
-
-TOOLS = Path(__file__).resolve().parents[1]
+from verifier_fixtures import copy_verifier_cli
 
 
 class MilestonePublicProbeTests(unittest.TestCase):
@@ -29,9 +26,7 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.write("empty/src/lib.rs", "fn local() { service::called(); }\n")
         self.write("service/src/lib.rs", "pub fn called() {}\n")
         self.tools = self.root / "tools/verify"
-        self.tools.mkdir(parents=True)
-        for script in TOOLS.glob("*.py"):
-            shutil.copyfile(script, self.tools / script.name)
+        copy_verifier_cli(self.tools)
         # This workspace exercises the public scan and supplies no desktop application target.
         self.write("tools/verify/commands.py",
                    "\n\ndef milestone_desktop_commands():\n    return []\n", append=True)
@@ -48,11 +43,19 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.write("tools/web.py", "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
         for script in ("browser_save_exchange", "browser_disk_write_back", "browser_worker_runtime"):
             self.write(f"crates/gui/tests/{script}.py", "import sys\nraise SystemExit(bool(sys.argv[1:]))\n")
-        self.write("tools/verify/mixed_scene_fps.py", """
+        self.write("tools/verify/fps/mixed_load_fps/__init__.py", "")
+        self.write("tools/verify/fps/mixed_load_fps/suite.py", """
 FPS_SCOPES = {"game": ("FPS-03", "FPS-04")}
 
 def run(results_dir, *, scope):
     return int(scope != "game")
+""")
+        self.write("tools/verify/fps/floppy_fps/__init__.py", "")
+        self.write("tools/verify/fps/floppy_fps/suite.py", """
+SCOPES = {"milestone": ("FD-FPS-06", "FD-FPS-07")}
+
+def run(results_dir, *, scope):
+    return int(scope != "milestone")
 """)
         self.write("tools/verify/run_singlestep.py", """
 import json

@@ -5,7 +5,7 @@ audit_code_quality.py - Comprehensive On-Demand Code Quality Auditor
 Audits three architectural dimensions across workspace crates:
 1. Dead Code & Test-Only Zombies:
    - Completely dead symbols (0 callers anywhere).
-   - Test-only zombie symbols (0 callers in production crates/*/src/, only called in tests/).
+   - Test-only zombie symbols (0 production callers and at least one test caller).
 2. Principle of Least Visibility (Information Hiding):
    - Suggest narrower visibility for `pub` items whose observed callers are confined to their crate.
    - These suggestions are advisory: repository callers cannot establish whether an item is a
@@ -26,6 +26,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+from check_architecture import FPS_TEST_PATHS, GUI_FPS_SOURCE_PATHS
+
 
 def find_repo_root() -> Path:
     curr = Path(__file__).resolve().parent
@@ -113,8 +116,19 @@ RE_PUB_MOD = re.compile(r"^\s*pub\s+mod\s+([a-zA-Z0-9_]+)\s*;")
 RE_IDENTIFIER = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]+)\b")
 
 
+def gui_fps_source_files():
+    return [REPO_ROOT / path for path in GUI_FPS_SOURCE_PATHS if (REPO_ROOT / path).is_file()]
+
+
+def crate_production_files(crate_dir):
+    files = list((crate_dir / "src").rglob("*.rs"))
+    if crate_dir == CRATES_DIR / "gui":
+        files.extend(gui_fps_source_files())
+    return files
+
+
 def collect_source_files():
-    """Indexes all production (.rs in crates/*/src/) and test (.rs in crates/*/tests/) files."""
+    """Index production and test files, including the explicitly relocated FPS files."""
     prod_files = []
     test_files = []
 
@@ -124,6 +138,9 @@ def collect_source_files():
             test_files.append(rs_file)
         elif "src" in parts:
             prod_files.append(rs_file)
+
+    prod_files.extend(gui_fps_source_files())
+    test_files.extend(REPO_ROOT / path for path in FPS_TEST_PATHS.values() if (REPO_ROOT / path).is_file())
 
     for js_file in CRATES_DIR.rglob("*.js"):
         (test_files if "tests" in js_file.relative_to(CRATES_DIR).parts else prod_files).append(js_file)
@@ -188,12 +205,8 @@ def count_symbol_references_cached(symbol_name, prod_files, test_files, def_file
 
 def collect_declared_symbols(crate_dir):
     """Collects declared public and pub(crate) functions, constants, and structs."""
-    src_dir = crate_dir / "src"
-    if not src_dir.exists():
-        return []
-
     declared = []
-    for rs_file in src_dir.rglob("*.rs"):
+    for rs_file in crate_production_files(crate_dir):
         rel_path = str(rs_file.relative_to(REPO_ROOT)).replace("\\", "/")
         if rel_path in EXEMPT_FILES:
             continue
@@ -314,6 +327,7 @@ def scan_least_visibility():
 
     visibility_leaks = []
 
+    gui_fps_sources = set(gui_fps_source_files())
     for sym in all_declared:
         if sym["visibility"] != "pub":
             continue
@@ -336,7 +350,10 @@ def scan_least_visibility():
         same_file_callers = []
 
         for f, l in prod_callers:
-            crate_name = f.parts[f.parts.index("crates") + 1] if "crates" in f.parts else None
+            if f in gui_fps_sources:
+                crate_name = "gui"
+            else:
+                crate_name = f.parts[f.parts.index("crates") + 1] if "crates" in f.parts else None
             if crate_name != defining_crate:
                 external_callers.append((f, l))
             else:
@@ -346,7 +363,7 @@ def scan_least_visibility():
 
         if len(external_callers) == 0:
             # If callers exist in external tests/ suites, the symbol must remain pub
-            # because external integration tests (crates/*/tests/) cannot access pub(crate) items per .agents/references/testing-criteria.md
+            # because external integration tests cannot access pub(crate) items per .agents/references/testing-criteria.md
             if len(test_callers) > 0:
                 continue
 
@@ -395,11 +412,7 @@ def scan_accessor_conventions():
     )
 
     for c in crates:
-        src_dir = c / "src"
-        if not src_dir.exists():
-            continue
-
-        for f in src_dir.rglob("*.rs"):
+        for f in crate_production_files(c):
             rel = f.relative_to(REPO_ROOT).as_posix()
             try:
                 content = f.read_text(encoding="utf-8", errors="ignore")

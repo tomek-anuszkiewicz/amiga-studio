@@ -677,7 +677,7 @@ For PLAN-DESIGN-APPROVALS-INTEGRATION-20261119, the user accepted all nine
 round-five observations without repair and selected local delivery (`d6426fc`,
 acceptance record `3057547`). Fifteen groups passed. Four primary reports requested
 changes. Recorded offline runs covered Python tests, delegated Book Review and
-the mixed scene benchmark. The offline trials left other launch routes unchecked.
+the Mixed Load FPS benchmark. The offline trials left other launch routes unchecked.
 A shortened benchmark ended before the guest made progress, and an enclosing snapshot check
 failed while files changed.
 

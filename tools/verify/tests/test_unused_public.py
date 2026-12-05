@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from test_case_report import git_fixture, init_repository
+from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -61,9 +61,7 @@ class PublicProbeTests(unittest.TestCase):
 
     def verify(self, build_record, *, code=0):
         destination = self.root / "tools/verify"
-        destination.mkdir(parents=True)
-        for file in TOOLS.glob("*.py"):
-            shutil.copyfile(file, destination / file.name)
+        copy_verifier_cli(destination)
         self.record_build_sources(destination, build_record)
         env = {key: value for key, value in os.environ.items() if key not in CONTEXT.values()}
         process = subprocess.run([sys.executable, "tools/verify/verify.py", "check", "unused",
