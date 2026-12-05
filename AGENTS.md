@@ -58,12 +58,18 @@ the affected field or artifact when explaining the issue.
 
 ### Approval for scope changes
 
-Ask the user to approve any expansion of the agreed scope, however small.
-Choose the implementation details needed for the approved work. If you propose
-additional work, explain what would change, why you propose it and whether the
-approved work can continue without it. Wait for approval before making the
-extra change. The main session records the user's decision in the active plan, if one exists,
-before the extra work starts. Continue any independent work already approved.
+Use the full conversation and any approved plan to determine what the user has
+authorized. When the user's request clearly calls for a change, proceed and
+choose the implementation details needed to complete it. A later request can
+authorize a change to the agreed scope. The main session records that decision
+in the active plan, if one exists, before the extra work starts.
+
+If the user's intent to include additional work is unclear, explain what would
+change, why it is needed and whether the approved work can continue without it.
+Ask for approval before starting that work and continue any independent work
+already approved. Follow the specific requirements for
+[protected verification changes](.agents/references/protected-verification.md#protected-verification)
+and [specification conflicts](#specification-authority).
 
 ### Specification authority
 
