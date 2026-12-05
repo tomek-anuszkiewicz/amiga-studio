@@ -2,7 +2,7 @@
 
 use super::{preferences::AppearanceTarget, EmulatorApp};
 use crate::host_video::VideoRead;
-use crate::layout::{game, studio};
+use crate::layout::game;
 use crate::player::PlayerScreen;
 use crate::video_frame::{convert_frame, VideoFrame};
 
@@ -12,6 +12,7 @@ impl EmulatorApp {
         let context = ui.ctx().clone();
         let ctx = &context;
         let first_pass = ctx.output(|output| output.num_completed_passes == 0);
+        #[cfg(not(target_arch = "wasm32"))]
         crate::keyboard_input::begin_editor_collection(ctx);
         self.poll_host(ctx, first_pass);
         self.poll_configuration_save(ctx);
@@ -32,14 +33,19 @@ impl EmulatorApp {
             });
             self.update_session_manager(ui, first_pass);
             false
-        } else if self.host.status.view == crate::ViewMode::Developer {
-            self.synchronize_appearance(ui, AppearanceTarget::Studio, studio::apply_theme);
-            self.update_studio(ui, first_pass)
         } else {
-            self.synchronize_appearance(ui, AppearanceTarget::Game, game::apply_theme);
-            self.update_game(ui, first_pass)
+            self.update_session_view(ui, first_pass)
         };
         self.finish_ui_pass(ctx, first_pass, capture_requested);
+    }
+
+    fn update_session_view(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.host.status.view == crate::ViewMode::Developer {
+            return self.render_studio_view(ui, first_pass);
+        }
+        self.synchronize_appearance(ui, AppearanceTarget::Game, game::apply_theme);
+        self.update_game(ui, first_pass)
     }
 
     fn read_video(&mut self, ctx: &egui::Context) {
@@ -59,17 +65,10 @@ impl EmulatorApp {
         let previous = self.host.status;
         self.host.accept_status(status);
         if previous != status {
-            if previous.view_epoch != status.view_epoch {
-                self.inspection = None;
-            }
+            #[cfg(not(target_arch = "wasm32"))]
+            self.update_studio_status(previous);
             if previous.generation != status.generation {
                 self.player.captured = false;
-                if self.host.data.is_none() {
-                    self.invalidate_inspection();
-                }
-            }
-            if previous.running && !status.running {
-                self.disassembly_view_addr = None;
             }
             ctx.request_repaint();
         }

@@ -1,12 +1,14 @@
 //! Per-view appearance and migration from the original shared configuration.
 
-use super::{
-    default_crt_pane_height, default_disasm_pane_width, default_right_dock_bottom_height,
-    EmulatorApp, ViewMode,
-};
+use super::EmulatorApp;
 use crate::{AppTheme, ScreenScale};
-use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;
 use serde::{Deserialize, Serialize};
+
+#[cfg_attr(target_arch = "wasm32", path = "preferences/browser/storage.rs")]
+#[cfg_attr(not(target_arch = "wasm32"), path = "preferences/native/storage.rs")]
+mod storage;
+
+pub use storage::UserPreferences;
 
 /// Visual settings saved for one session view.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -30,74 +32,22 @@ impl Default for ViewAppearance {
     }
 }
 
-/// Persistent high-level user preferences saved across desktop sessions
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UserPreferences {
-    pub game_appearance: ViewAppearance,
-    pub studio_appearance: ViewAppearance,
-    pub view_mode: ViewMode,
-    pub show_microcode: bool,
-    pub temporal_capacity: usize,
-    pub disasm_pane_width: f32,
-    pub crt_pane_height: f32,
-    pub right_dock_bottom_height: f32,
-}
-
-impl Default for UserPreferences {
-    fn default() -> Self {
+impl ViewAppearance {
+    fn from_legacy(theme: AppTheme, screen_scale: ScreenScale, zoom_factor: f32) -> Self {
         Self {
-            game_appearance: ViewAppearance::default(),
-            studio_appearance: ViewAppearance::default(),
-            view_mode: ViewMode::Developer,
-            show_microcode: true,
-            temporal_capacity: DEFAULT_TEMPORAL_CAPACITY,
-            disasm_pane_width: default_disasm_pane_width(),
-            crt_pane_height: default_crt_pane_height(),
-            right_dock_bottom_height: default_right_dock_bottom_height(),
+            theme,
+            theme_selected: theme != AppTheme::default(),
+            screen_scale,
+            zoom_factor,
         }
     }
 }
 
-#[derive(Deserialize)]
-struct LegacyPreferences {
-    theme: AppTheme,
-    view_mode: ViewMode,
-    screen_scale: ScreenScale,
-    show_microcode: bool,
-    temporal_capacity: usize,
-    disasm_pane_width: f32,
-    crt_pane_height: f32,
-    right_dock_bottom_height: f32,
-}
-
-impl UserPreferences {
-    pub(super) fn load(storage: &dyn eframe::Storage, legacy_zoom: f32) -> Option<Self> {
-        eframe::get_value(storage, eframe::APP_KEY).or_else(|| {
-            let legacy: LegacyPreferences = eframe::get_value(storage, eframe::APP_KEY)?;
-            let appearance = ViewAppearance {
-                theme: legacy.theme,
-                theme_selected: legacy.theme != AppTheme::default(),
-                screen_scale: legacy.screen_scale,
-                zoom_factor: legacy_zoom,
-            };
-            Some(Self {
-                game_appearance: appearance,
-                studio_appearance: appearance,
-                view_mode: legacy.view_mode,
-                show_microcode: legacy.show_microcode,
-                temporal_capacity: legacy.temporal_capacity,
-                disasm_pane_width: legacy.disasm_pane_width,
-                crt_pane_height: legacy.crt_pane_height,
-                right_dock_bottom_height: legacy.right_dock_bottom_height,
-            })
-        })
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum AppearanceTarget {
+pub enum AppearanceTarget {
     Player,
     Game,
+    #[cfg(not(target_arch = "wasm32"))]
     Studio,
 }
 
@@ -110,7 +60,7 @@ pub(super) struct AppliedAppearance {
 }
 
 impl EmulatorApp {
-    pub(super) fn synchronize_appearance(
+    pub(crate) fn synchronize_appearance(
         &mut self,
         ui: &mut egui::Ui,
         target: AppearanceTarget,
@@ -119,12 +69,13 @@ impl EmulatorApp {
         let ctx = ui.ctx().clone();
         let values = match target {
             AppearanceTarget::Player | AppearanceTarget::Game => &mut self.game_appearance,
-            AppearanceTarget::Studio => &mut self.studio_appearance,
+            #[cfg(not(target_arch = "wasm32"))]
+            AppearanceTarget::Studio => &mut self.studio.appearance,
         };
-        let previous = self.applied_appearance.filter(|previous| {
-            previous.target == target
-                || (previous.target != AppearanceTarget::Studio
-                    && target != AppearanceTarget::Studio)
+        let previous = self.applied_appearance;
+        #[cfg(not(target_arch = "wasm32"))]
+        let previous = previous.filter(|previous| {
+            (previous.target == AppearanceTarget::Studio) == (target == AppearanceTarget::Studio)
         });
         if previous.is_some_and(|previous| previous.values.zoom_factor == values.zoom_factor) {
             values.zoom_factor = ctx.zoom_factor();
@@ -161,39 +112,10 @@ impl EmulatorApp {
 
     pub(crate) fn set_interface_zoom(&mut self, zoom: f32, ctx: &egui::Context) {
         match self.applied_appearance.map(|applied| applied.target) {
-            Some(AppearanceTarget::Studio) => self.studio_appearance.zoom_factor = zoom,
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(AppearanceTarget::Studio) => self.studio.appearance.zoom_factor = zoom,
             _ => self.game_appearance.zoom_factor = zoom,
         }
         ctx.set_zoom_factor(zoom);
-    }
-
-    /// Exports current persistent user preferences
-    pub fn preferences(&self) -> UserPreferences {
-        UserPreferences {
-            game_appearance: self.game_appearance,
-            studio_appearance: self.studio_appearance,
-            view_mode: self.view_mode,
-            show_microcode: self.show_microcode,
-            temporal_capacity: self.temporal_capacity_selection,
-            disasm_pane_width: self.disasm_pane_width,
-            crt_pane_height: self.crt_pane_height,
-            right_dock_bottom_height: self.right_dock_bottom_height,
-        }
-    }
-
-    /// Applies loaded user preferences to active app state
-    pub fn apply_preferences(&mut self, prefs: &UserPreferences) {
-        self.game_appearance = prefs.game_appearance;
-        self.studio_appearance = prefs.studio_appearance;
-        if self.view_mode != prefs.view_mode {
-            self.host.switch_view(prefs.view_mode);
-            self.view_mode = prefs.view_mode;
-        }
-        self.show_microcode = prefs.show_microcode;
-        self.temporal_capacity_selection = prefs.temporal_capacity;
-        self.disasm_pane_width = prefs.disasm_pane_width;
-        self.crt_pane_height = prefs.crt_pane_height;
-        self.right_dock_bottom_height = prefs.right_dock_bottom_height;
-        self.host.studio_capacity = Some(prefs.temporal_capacity);
     }
 }

@@ -1,10 +1,6 @@
 //! Manage mounted player media, source access, and write protection.
 
-#[cfg(target_arch = "wasm32")]
-use super::restore::FileLoad;
 use super::MachineOwner;
-#[cfg(target_arch = "wasm32")]
-use crate::host_commands::HostCommand;
 use crate::host_commands::{DiskFile, GameStartup};
 use crate::host_media::{BoundAdf, DiskReads};
 use config::FLOPPY_DRIVE_COUNT;
@@ -13,6 +9,10 @@ use save_state::disk_image::{validate_adf, DiskImageFormats};
 use save_state::launch;
 use save_state::{SaveAssociation, SourceImage};
 
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+mod library;
 mod restore;
 mod writes;
 pub use restore::{select_manual_disks, DiskChoice};
@@ -157,77 +157,6 @@ impl MachineOwner {
         } else {
             Err("Invalid drive number".into())
         }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn prepare_disk_reads(&mut self, command: &HostCommand) -> bool {
-        let mut files = Vec::new();
-        match command {
-            HostCommand::Launch { disk_files, .. } => {
-                files.extend(disk_files.iter().flatten().cloned())
-            }
-            HostCommand::MountDisk { file, disk_id, .. } => {
-                files.extend(
-                    file.as_ref()
-                        .or_else(|| self.disks.authorized_file(disk_id.as_deref()))
-                        .cloned(),
-                );
-            }
-            HostCommand::SetDiskReadOnly {
-                drive,
-                read_only: false,
-            } => {
-                if let Some(Some(binding)) = self.disks.mounted.get(*drive) {
-                    files.push(binding.file.clone());
-                }
-            }
-            HostCommand::RestorePlayer {
-                json,
-                media,
-                game_id,
-                ..
-            } => {
-                files =
-                    self.file_restore_files(json, game_id.as_deref(), FileLoad::Explicit, media);
-            }
-            HostCommand::LoadPlayerQuick {
-                json,
-                media,
-                game_id,
-                ..
-            } => {
-                files = self.file_restore_files(json, Some(game_id), FileLoad::Quick, media);
-            }
-            HostCommand::QuickLoad { media, .. } => {
-                files = self.manual_restore_files(media);
-            }
-            HostCommand::ResetPlayer(Some(startup)) => {
-                files.extend(
-                    startup
-                        .disks
-                        .iter()
-                        .zip(&startup.disk_files)
-                        .enumerate()
-                        .filter_map(|(drive, (disk, file))| {
-                            let id = disk.as_ref().map(|disk| disk.id.as_str());
-                            (!self.same_mounted_disk(drive, id, file.as_ref()))
-                                .then(|| {
-                                    file.as_ref()
-                                        .or_else(|| self.disks.authorized_file(id))
-                                        .cloned()
-                                })
-                                .flatten()
-                        }),
-                );
-            }
-            _ => {}
-        }
-        self.disks.reads.prepare(files)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn clear_disk_reads(&mut self) {
-        self.disks.reads.clear();
     }
 
     pub(super) fn start_disk_bindings(
@@ -397,73 +326,6 @@ impl MachineOwner {
             physical.signal_disk_change();
         }
         Ok(())
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn relocate_library_disks(
-        &mut self,
-        game_id: &str,
-        disk_files: &[(String, DiskFile)],
-    ) -> Result<(), String> {
-        if self.association.game_id.as_deref() != Some(game_id) {
-            return Err("The moved disks belong to a different game".into());
-        }
-        let mut errors = Vec::new();
-        let mounted = self
-            .association
-            .mounted
-            .iter()
-            .zip(&mut self.disks.mounted)
-            .filter_map(|(id, disk)| Some((id.as_deref()?, disk.as_mut()?)));
-        let authorized = self
-            .disks
-            .authorized
-            .iter_mut()
-            .map(|(id, disk)| (id.as_str(), disk));
-        for (id, binding) in mounted.chain(authorized) {
-            let Some((_, file)) = disk_files.iter().find(|(key, _)| key == id) else {
-                binding.writable = false;
-                continue;
-            };
-            if *file == binding.file {
-                continue;
-            }
-            match self.disks.reads.open(file) {
-                Ok(opened) if opened.binding.same_file(binding) => {
-                    if let Err(error) = validate_adf(&opened.bytes) {
-                        errors.push(format!(
-                            "Could not open the moved ADF {}: {error}",
-                            binding.name()
-                        ));
-                        binding.writable = false;
-                    } else {
-                        *binding = opened.binding;
-                    }
-                }
-                Ok(_) => {
-                    errors.push(format!(
-                        "The moved ADF {} has a different identity",
-                        binding.name()
-                    ));
-                    binding.writable = false;
-                }
-                Err(error) => {
-                    errors.push(format!(
-                        "Could not open the moved ADF {}: {error}",
-                        binding.name()
-                    ));
-                    binding.writable = false;
-                }
-            }
-        }
-        self.refresh_disk_protection();
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            errors.sort();
-            errors.dedup();
-            Err(errors.join("\n"))
-        }
     }
 
     pub(super) fn restore_startup_disks(&mut self, startup: GameStartup) -> Result<(), String> {

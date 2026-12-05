@@ -3,7 +3,7 @@
 mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
-use gui::host_commands::HostCommand;
+use gui::host_commands::{HostCommand, StudioCommand};
 use gui::{DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
 #[test]
@@ -17,9 +17,9 @@ fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
     for address in [0x2000, 0xfc0000] {
-        app.hex_base_addr = address;
+        app.studio.hex_base_addr = address;
         common::settle(&mut app, &ctx);
-        app.hex_edit_buffer = (address, format!("{:02X}", 0xaa));
+        app.studio.hex_edit_buffer = (address, format!("{:02X}", 0xaa));
         common::settle(&mut app, &ctx);
         let _ = ctx.run_test_ui(
             RawInput {
@@ -39,7 +39,7 @@ fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
             common::inspect(&mut app).memory.read_byte_debug(address),
             0xaa,
             "Hex edit at {address:06x}; remaining editor: {:?}",
-            app.hex_edit_buffer
+            app.studio.hex_edit_buffer
         );
     }
 }
@@ -53,7 +53,7 @@ fn breakpoint_form_reaches_the_owner_and_stops_before_execution() {
         .unwrap();
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::Developer);
-    app.breakpoint_form.new_pc_str = "001000".into();
+    app.studio.breakpoint_form.new_pc_str = "001000".into();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 1000.0))
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
@@ -85,14 +85,14 @@ fn instruction_editor_patches_rom_without_requiring_a_complete_firmware_image() 
     common::settle(&mut app, &ctx);
     common::command(
         &mut app,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::PC,
             value: 0xfc0000,
-        },
+        }),
     );
     common::settle(&mut app, &ctx);
-    app.disassembly_view_addr = Some(0xfc0000);
-    app.active_disasm_edit = Some(DisasmEditState {
+    app.studio.disassembly_view_addr = Some(0xfc0000);
+    app.studio.active_disasm_edit = Some(DisasmEditState {
         addr: 0xfc0000,
         text: "NOP".into(),
         error: None,
@@ -111,7 +111,7 @@ fn instruction_editor_patches_rom_without_requiring_a_complete_firmware_image() 
         |ui| app.update_ui(ui),
     );
     common::settle(&mut app, &ctx);
-    assert!(app.active_disasm_edit.is_none());
+    assert!(app.studio.active_disasm_edit.is_none());
     let state = common::inspect(&mut app);
     assert_eq!(state.memory.read_word_debug(0xfc0000), 0x4e71);
     assert_eq!(state.cpu.instruction_pc(), 0xfc0000);
@@ -134,13 +134,13 @@ fn replacing_a_partial_instruction_checks_its_breakpoint_before_execution() {
         common::settle(&mut app, &ctx);
         let target = if patch_instruction { 0x1000 } else { 0x2000 };
         if patch_instruction {
-            app.active_disasm_edit = Some(DisasmEditState {
+            app.studio.active_disasm_edit = Some(DisasmEditState {
                 addr: target,
                 text: "ADDQ.L #1,D0".into(),
                 error: None,
             });
         } else {
-            app.active_reg_edit = Some((EditRegister::PC, "002000".into()));
+            app.studio.active_reg_edit = Some((EditRegister::PC, "002000".into()));
         }
         let _ = ctx.run_test_ui(
             RawInput {
@@ -156,12 +156,15 @@ fn replacing_a_partial_instruction_checks_its_breakpoint_before_execution() {
             |ui| app.update_ui(ui),
         );
         common::settle(&mut app, &ctx);
-        assert!(app.active_reg_edit.is_none());
-        assert!(app.active_disasm_edit.is_none());
+        assert!(app.studio.active_reg_edit.is_none());
+        assert!(app.studio.active_disasm_edit.is_none());
         assert_eq!(app.host.data.as_ref().unwrap().cpu.instruction_pc(), target);
         let mut breakpoints = app.host.data.as_ref().unwrap().debugger.breakpoints.clone();
         breakpoints.add_pc_breakpoint(target);
-        common::command(&mut app, HostCommand::SetBreakpoints(breakpoints));
+        common::command(
+            &mut app,
+            HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
+        );
         let cck = app.host.status.cck;
         common::command(&mut app, HostCommand::Run);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

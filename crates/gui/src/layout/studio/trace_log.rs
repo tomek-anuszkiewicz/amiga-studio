@@ -39,8 +39,9 @@ pub(super) fn render_trace_log(
                 ui.horizontal(|ui| {
                     ui.label(&inspection.trace.label);
                     if ui.button("Clear Log").clicked() {
-                        app.host
-                            .queue(crate::host_commands::HostCommand::ClearTrace);
+                        app.host.queue(crate::host_commands::HostCommand::Studio(
+                            crate::host_commands::StudioCommand::ClearTrace,
+                        ));
                     }
                 });
 
@@ -58,7 +59,7 @@ pub(super) fn render_trace_log(
 
                 let row_height = 18.0;
                 let mut clicked_idx = None;
-                let tokens = super::tokens(app.studio_appearance.theme);
+                let tokens = super::tokens(app.studio.appearance.theme);
 
                 egui::ScrollArea::both()
                     .id_salt("trace_log_scroll")
@@ -123,8 +124,10 @@ pub(super) fn render_trace_log(
                     });
 
                 if let Some(idx) = clicked_idx {
-                    app.host.queue(crate::host_commands::HostCommand::History(
-                        crate::host_commands::HistoryCommand::Index(idx),
+                    app.host.queue(crate::host_commands::HostCommand::Studio(
+                        crate::host_commands::StudioCommand::History(
+                            crate::host_commands::HistoryCommand::Index(idx),
+                        ),
                     ));
                 }
             });

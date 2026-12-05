@@ -14,10 +14,11 @@ impl EmulatorApp {
         let writable = available
             && self
                 .player
+                .desktop
                 .library_sync
                 .as_ref()
                 .is_some_and(|sync| sync.writable());
-        if let Some(sync) = &self.player.library_sync {
+        if let Some(sync) = &self.player.desktop.library_sync {
             if let Some(error) = &sync.read_error {
                 ui.colored_label(
                     ui.visuals().error_fg_color,
@@ -37,13 +38,13 @@ impl EmulatorApp {
                     "Automatic library updates may be incomplete: {warning}. Check the directory in Configurations."
                 ));
             }
-        } else if self.player.library_root.is_none() {
+        } else if self.player.desktop.library_root.is_none() {
             ui.label("Choose the library directory in Configurations.");
         }
-        if let Some(error) = &self.player.library_error {
+        if let Some(error) = &self.player.desktop.library_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        if self.player.library_editor.is_some() {
+        if self.player.desktop.library_editor.is_some() {
             self.render_library_editor(ui, writable);
             return;
         }
@@ -66,7 +67,7 @@ impl EmulatorApp {
         if available && self.player.catalog.configurations.is_empty() {
             ui.label("Create a profile in Configurations before adding games.");
         }
-        for error in &self.player.library.errors {
+        for error in &self.player.desktop.library.errors {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let filter = self.player.normalized_library_filter();
@@ -78,12 +79,13 @@ impl EmulatorApp {
         ui.with_layout(
             egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
             |ui| {
-                for game in &self.player.library.games {
+                for game in &self.player.desktop.library.games {
                     if filter_active && !game.title_matches(filter) {
                         continue;
                     }
                     visible += 1;
-                    let is_selected = self.player.selected_game.as_ref() == Some(&game.manifest.id);
+                    let is_selected =
+                        self.player.desktop.selected_game.as_ref() == Some(&game.manifest.id);
                     selected_visible |= is_selected;
                     ui.allocate_ui_with_layout(
                         egui::Vec2::splat(cover_side),
@@ -103,8 +105,8 @@ impl EmulatorApp {
             },
         );
         if let Some(id) = selected {
-            if self.player.selected_game.as_ref() != Some(&id) {
-                self.player.selected_game = Some(id);
+            if self.player.desktop.selected_game.as_ref() != Some(&id) {
+                self.player.desktop.selected_game = Some(id);
                 if let Some(game) = self.player.selected_entry() {
                     let configuration = &game.manifest.configuration;
                     if self
@@ -194,7 +196,7 @@ impl EmulatorApp {
         let label = ui.label("Filter games");
         let response = crate::keyboard_input::text_edit(
             ui,
-            egui::TextEdit::singleline(&mut self.player.library_filter)
+            egui::TextEdit::singleline(&mut self.player.desktop.library_filter)
                 .id_salt("library-filter")
                 .desired_width(200.0)
                 .hint_text("Game name"),

@@ -29,7 +29,7 @@ impl EmulatorApp {
         kickstarts::selector(ui, &mut reference, &self.player.kickstarts);
         self.player.manual_kickstart = (reference != configuration.launch.rom).then_some(reference);
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(error) = &self.player.kickstart_error {
+        if let Some(error) = &self.player.desktop.kickstart_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {

@@ -1,42 +1,13 @@
 //! Owned commands and coherent results crossing the host machine-owner boundary.
 
-use cpu::CpuState;
-use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
+mod studio;
+#[cfg(not(target_arch = "wasm32"))]
+pub use studio::{
+    EditRegister, HistoryCommand, StudioCommand, StudioValue, ViewMode, MAX_INSPECTION_BYTES,
+};
 
 pub const HOST_QUEUE_CAPACITY: usize = 64;
-pub const MAX_INSPECTION_BYTES: usize = 4096;
-
-/// Presentation and execution mode shared by the app and machine owner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum ViewMode {
-    #[default]
-    Developer,
-    ScreenOnly,
-}
-
-/// CPU register selected by a host edit command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditRegister {
-    D(usize),
-    A(usize),
-    PC,
-    SR,
-    USP,
-    SSP,
-}
-
-#[derive(Debug)]
-pub enum HistoryCommand {
-    Backward,
-    Forward,
-    BackwardField,
-    ForwardField,
-    Live,
-    Index(usize),
-    Cck(u64),
-    ToggleRecording,
-    Capacity(usize),
-}
 
 #[derive(Debug)]
 pub struct GameStartup {
@@ -72,37 +43,16 @@ pub enum HostCommand {
     Pause,
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::session::FpsCommand),
-    StepInstruction,
-    StepCck,
-    StepField,
-    StepLine,
+    #[cfg(not(target_arch = "wasm32"))]
+    SwitchView(ViewMode),
+    #[cfg(not(target_arch = "wasm32"))]
+    Studio(StudioCommand),
     Slower,
     Faster,
-    SwitchView(ViewMode),
     Reset,
     ResetWarm,
     ResetPlayer(Option<GameStartup>),
-    ReadCpu,
-    Inspect,
     Observe(HostObservation),
-    History(HistoryCommand),
-    ClearTrace,
-    SetBreakpoints(debugger::BreakpointManager),
-    SetMemoryBase(u32),
-    ToggleStatusFlag(u16),
-    ReadMemory {
-        address: u32,
-        length: usize,
-    },
-    WriteMemory {
-        address: u32,
-        bytes: Vec<u8>,
-        restart_instruction: bool,
-    },
-    SetRegister {
-        register: EditRegister,
-        value: u32,
-    },
     Launch {
         setup: save_state::launch::MachineSetup,
         association: save_state::SaveAssociation,
@@ -158,25 +108,10 @@ pub enum HostCommand {
     Shutdown,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl HostCommand {
     pub(crate) fn studio_only(&self) -> bool {
-        matches!(
-            self,
-            Self::Inspect
-                | Self::StepInstruction
-                | Self::StepCck
-                | Self::StepField
-                | Self::StepLine
-                | Self::History(_)
-                | Self::ClearTrace
-                | Self::SetBreakpoints(_)
-                | Self::SetMemoryBase(_)
-                | Self::ToggleStatusFlag(_)
-                | Self::ReadCpu
-                | Self::ReadMemory { .. }
-                | Self::WriteMemory { .. }
-                | Self::SetRegister { .. }
-        )
+        matches!(self, Self::Studio(_))
     }
 }
 
@@ -184,6 +119,7 @@ impl HostCommand {
 pub struct HostRequest {
     pub id: u64,
     pub generation: u64,
+    #[cfg(not(target_arch = "wasm32"))]
     pub view_epoch: u64,
     pub command: HostCommand,
 }
@@ -222,8 +158,11 @@ pub struct InputObservation {
 pub struct HostStatus {
     pub revision: u64,
     pub generation: u64,
+    #[cfg(not(target_arch = "wasm32"))]
     pub view: ViewMode,
+    #[cfg(not(target_arch = "wasm32"))]
     pub view_epoch: u64,
+    #[cfg(not(target_arch = "wasm32"))]
     pub switch_pending: bool,
     pub cck: u64,
     pub input_deliveries: u64,
@@ -252,17 +191,17 @@ impl HostStatus {
         HostRequest {
             id,
             generation: self.generation,
+            #[cfg(not(target_arch = "wasm32"))]
             view_epoch: self.view_epoch,
             command,
         }
     }
 
     pub fn gameplay_enabled(self) -> bool {
-        self.continuous_run
-            && !self.pause_pending
-            && !self.switch_pending
-            && !self.shutdown
-            && !self.halted
+        let enabled = self.continuous_run && !self.pause_pending && !self.shutdown && !self.halted;
+        #[cfg(not(target_arch = "wasm32"))]
+        let enabled = enabled && !self.switch_pending;
+        enabled
     }
 }
 
@@ -282,15 +221,11 @@ pub enum HostValue {
     },
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::session::FpsValue),
-    Cpu(Box<CpuState>),
-    Memory {
-        address: u32,
-        bytes: Vec<u8>,
-    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Studio(StudioValue),
     Snapshot(String),
     PlayerRestored(save_state::SaveAssociation),
     PlayerReset([Option<String>; config::FLOPPY_DRIVE_COUNT]),
-    Inspection(Box<crate::host_inspection::HostInspection>),
 }
 
 #[derive(Debug)]

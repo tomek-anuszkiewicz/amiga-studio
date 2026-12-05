@@ -1,9 +1,11 @@
 # Developer Studio guide
 
-From Game View in the desktop app or standard browser app, press `F12` to open
-Developer Studio. If the machine is running, choose **Pause**. Once it stops,
-you can inspect it, step through an instruction or choose where execution should
-stop next.
+From Game View in the desktop app, press `F12` to open Developer Studio. To
+switch views with a controller, choose **Open developer view** for a button
+under **Controller shortcuts** in **Configurations** and save the profile.
+The application pauses the same machine as it switches views. Once Studio
+opens, you can inspect the machine, step through an instruction or choose
+where execution should stop next.
 
 ## Inspect registers and memory
 

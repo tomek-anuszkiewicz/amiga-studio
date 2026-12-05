@@ -15,7 +15,7 @@ fn fatal_diagnostic_cancels_gui_commands_and_allows_closing_without_owner_reply(
         config::fatal_emulation_error(format_args!("Injected internal invariant for GUI shutdown"));
     }
     for command in [
-        gui::host_commands::HostCommand::StepInstruction,
+        gui::host_commands::HostCommand::Studio(gui::host_commands::StudioCommand::StepInstruction),
         gui::host_commands::HostCommand::Run,
     ] {
         let mut session = Box::new(debugger::DebuggerSession::new());
@@ -27,7 +27,9 @@ fn fatal_diagnostic_cancels_gui_commands_and_allows_closing_without_owner_reply(
         let context = Context::default();
         common::settle(&mut app, &context);
         app.host.queue(command);
-        app.host.queue(gui::host_commands::HostCommand::StepField);
+        app.host.queue(gui::host_commands::HostCommand::Studio(
+            gui::host_commands::StudioCommand::StepField,
+        ));
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let _ = context.run_test_ui(RawInput::default(), |ui| app.update_ui(ui));

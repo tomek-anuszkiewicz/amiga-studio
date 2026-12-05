@@ -2,19 +2,19 @@
 
 use crate::host_commands::{
     HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue, InputObservation,
-    ViewMode,
 };
 use crate::host_video::{FrameInfo, InterlacedPair, VideoExchange, VideoExchangeError};
 use crate::playback::Playback;
 use config::FLOPPY_DRIVE_COUNT;
-use debugger::studio::Studio;
-use debugger::DebuggerSession;
 use machine_loop::{paula::audio::StereoSample, A500Machine};
 use save_state::disk_image::tracks_match_adf;
 use save_state::{launch, ManualProgress, MediaSources, SaveAssociation};
 
+#[cfg(target_arch = "wasm32")]
+mod browser;
 mod disks;
 mod restore;
+#[cfg(not(target_arch = "wasm32"))]
 mod views;
 use disks::PlayerDisks;
 pub use disks::{select_manual_disks, DiskChoice};
@@ -34,10 +34,8 @@ pub struct MachineOwner {
     drive_sequences: [u64; FLOPPY_DRIVE_COUNT],
     drive_reset_sequence: u64,
     sources: MediaSources,
-    studio: Option<Box<Studio>>,
-    view: ViewMode,
-    view_epoch: u64,
-    pending_view: Option<ViewMode>,
+    #[cfg(not(target_arch = "wasm32"))]
+    studio: views::StudioOwner,
     playback: Playback,
     generation: u64,
     publication: u64,
@@ -50,8 +48,6 @@ pub struct MachineOwner {
     association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
     disks: PlayerDisks,
-    #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
-    floppy_clock: std::time::Instant,
 }
 
 impl MachineOwner {
@@ -59,7 +55,10 @@ impl MachineOwner {
         self.machine.denise.frame_builder.storage_len()
     }
 
-    pub fn new(mut machine: Box<A500Machine>, view: ViewMode) -> Self {
+    fn with_machine(
+        mut machine: Box<A500Machine>,
+        #[cfg(not(target_arch = "wasm32"))] studio: impl FnOnce() -> views::StudioOwner,
+    ) -> Self {
         let generation = 1;
         let disks = PlayerDisks::new(&machine);
         machine.floppy.enable_floppy_recording_observer();
@@ -69,10 +68,6 @@ impl MachineOwner {
             drive_sequences: [0; FLOPPY_DRIVE_COUNT],
             drive_reset_sequence: 0,
             sources: MediaSources::default(),
-            studio: None,
-            view,
-            view_epoch: 0,
-            pending_view: None,
             playback: Playback::default(),
             generation,
             publication: 0,
@@ -85,36 +80,34 @@ impl MachineOwner {
             association: SaveAssociation::default(),
             manual_quicksave: None,
             disks,
-            #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
-            floppy_clock: std::time::Instant::now(),
+            #[cfg(not(target_arch = "wasm32"))]
+            studio: studio(),
         }
-    }
-
-    /// Adopt a configured headless fixture or inspector session without restoring its state.
-    pub fn from_debugger(session: DebuggerSession, view: ViewMode) -> Self {
-        let mut owner = Self::new(Box::new(session.machine), view);
-        owner.sources = session.sources;
-        owner.studio = Some(Box::new(session.studio));
-        if view == ViewMode::ScreenOnly {
-            owner.studio_control().detach();
-        }
-        owner.pending_image = !owner.machine.running;
-        owner.present_image = owner.pending_image;
-        owner
     }
 
     fn gameplay_enabled(&self) -> bool {
         self.continuous_run()
             && !self.machine.pause_at_field
-            && self.pending_view.is_none()
             && !self.shutdown
             && !self.machine.cpu.state.is_halted()
+            && !self.view_switch_pending()
     }
 
-    fn continuous_run(&self) -> bool {
-        self.machine.running
-            && (self.view == ViewMode::ScreenOnly
-                || !self.studio.as_deref().is_some_and(Studio::stepping))
+    fn run(&mut self) {
+        if !self.machine.running {
+            self.machine.discard_audio_samples();
+            self.start_execution();
+        }
+    }
+
+    fn pause(&mut self) {
+        self.release_gameplay();
+        let running = self.machine.running;
+        self.request_execution_pause();
+        if running && !self.machine.running {
+            self.pending_image = true;
+            self.present_image = true;
+        }
     }
 
     pub fn read_audio_samples(&mut self, destination: &mut [StereoSample]) -> usize {
@@ -142,10 +135,7 @@ impl MachineOwner {
     fn reset_tracking(&mut self, cold: bool) {
         self.reset_drive_activity();
         self.machine.reset_tracking(cold);
-        if let Some(studio) = &mut self.studio {
-            studio.control(&mut self.machine).reset_tracking(cold);
-        }
-        self.complete_view_switch();
+        self.reset_view_tracking(cold);
     }
 
     fn reset_drive_activity(&mut self) {
@@ -169,9 +159,12 @@ impl MachineOwner {
         HostStatus {
             revision: self.revision,
             generation: self.generation,
-            view: self.view,
-            view_epoch: self.view_epoch,
-            switch_pending: self.pending_view.is_some(),
+            #[cfg(not(target_arch = "wasm32"))]
+            view: self.studio.view,
+            #[cfg(not(target_arch = "wasm32"))]
+            view_epoch: self.studio.view_epoch,
+            #[cfg(not(target_arch = "wasm32"))]
+            switch_pending: self.view_switch_pending(),
             cck: self.machine.cck,
             input_deliveries: self.playback.input_deliveries,
             last_input_cck: self.playback.last_input_cck,
@@ -209,47 +202,17 @@ impl MachineOwner {
     }
 
     pub fn execute(&mut self, request: HostRequest) -> HostReply {
+        let id = request.id;
         let was_running = self.machine.running;
-        let cck = self.machine.cck;
-        let reset_generation = self.machine.disk_activity_generation;
-        let explicit_step = matches!(
-            request.command,
-            HostCommand::StepInstruction | HostCommand::StepCck
-        );
+        let step = self.track_explicit_step(&request.command);
         let observing = matches!(&request.command, HostCommand::Observe(_));
         let value = if request.generation != self.generation {
             Err("Command belongs to an obsolete runtime generation".into())
-        } else if request.command.studio_only()
-            && (self.view != ViewMode::Developer
-                || self.pending_view.is_some()
-                || request.view_epoch != self.view_epoch)
-        {
-            Err("Studio command belongs to an inactive view".into())
-        } else if let HostCommand::Observe(observation) = request.command {
-            self.observe(observation)
         } else {
-            if !matches!(
-                &request.command,
-                HostCommand::SupplyUtc(_)
-                    | HostCommand::Inspect
-                    | HostCommand::ReadCpu
-                    | HostCommand::ReadMemory { .. }
-                    | HostCommand::SaveSnapshot
-            ) {
-                self.revision = self.revision.wrapping_add(1);
-            }
-            self.check_disk_barrier(&request.command)
-                .and_then(|()| self.apply(request.command))
+            self.execute_current(request)
         };
-        if explicit_step
-            && value.is_ok()
-            && self.machine.disk_activity_generation != reset_generation
-        {
-            self.reset_drive_activity();
-        }
-        if (was_running && !self.machine.running)
-            || (explicit_step && value.is_ok() && self.machine.cck != cck)
-        {
+        let advanced_while_paused = self.finish_explicit_step(step, value.is_ok());
+        if (was_running && !self.machine.running) || advanced_while_paused {
             self.collect_drive_activity();
         }
         self.collect_disk_writes();
@@ -258,10 +221,23 @@ impl MachineOwner {
             self.playback.reset_timing();
         }
         HostReply {
-            id: request.id,
+            id,
             status: self.status(),
             value,
         }
+    }
+
+    fn execute_current(&mut self, request: HostRequest) -> Result<HostValue, String> {
+        self.check_view_request(&request)?;
+        let advances_revision = !matches!(
+            &request.command,
+            HostCommand::Observe(_) | HostCommand::SupplyUtc(_) | HostCommand::SaveSnapshot
+        );
+        if advances_revision && !Self::observes_stopped_machine(&request.command) {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        self.check_disk_barrier(&request.command)?;
+        self.apply(request.command)
     }
 
     fn observe(&self, observation: HostObservation) -> Result<HostValue, String> {
@@ -347,6 +323,7 @@ impl MachineOwner {
             HostCommand::Fps(command) => return self.apply_fps(command).map(HostValue::Fps),
             HostCommand::Slower => self.playback.slower(),
             HostCommand::Faster => self.playback.faster(),
+            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::SwitchView(view) => self.switch_view(view)?,
             HostCommand::Reset => {
                 self.reset(true);
@@ -469,7 +446,7 @@ impl MachineOwner {
                 self.machine = replacement.machine;
                 self.sources = replacement.sources;
                 self.reset_drive_activity();
-                self.studio = None;
+                self.clear_debugger();
                 self.run();
                 self.association = association;
                 self.manual_quicksave = None;
@@ -504,12 +481,9 @@ impl MachineOwner {
                 self.new_generation();
                 launch::reconcile_ports(&mut self.machine, ports);
             }
-            paused => {
-                if self.machine.running {
-                    return Err("Pause execution before inspecting or editing the machine".into());
-                }
-                return self.apply_studio(paused);
-            }
+            HostCommand::Observe(observation) => return self.observe(observation),
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::Studio(command) => return self.apply_paused_command(command),
         }
         Ok(HostValue::Done)
     }
@@ -523,19 +497,7 @@ impl MachineOwner {
             && !self.disks.waiting_for_write()
         {
             let previous_field = self.machine.denise.frame_builder.frame_number;
-            let slice = match self.view {
-                ViewMode::ScreenOnly => {
-                    self.playback
-                        .advance(now, &mut self.machine, elapsed, A500Machine::run_slice)
-                }
-                ViewMode::Developer => {
-                    let studio = self.studio.get_or_insert_with(Box::default);
-                    self.playback
-                        .advance(now, &mut self.machine, elapsed, |machine, budget| {
-                            studio.control(machine).run_slice(budget)
-                        })
-                }
-            };
+            let slice = self.advance_playback(now, elapsed);
             self.present_image |= slice;
             let frame = &self.machine.denise.frame_builder;
             if frame.frame_number != previous_field {
@@ -565,7 +527,7 @@ impl MachineOwner {
             self.collect_disk_writes();
             self.service_disk_writes();
             if self.playback.reset_seen {
-                if self.pending_view.is_some() {
+                if self.view_switch_pending() {
                     self.machine.stop();
                 }
                 self.new_generation();
@@ -576,6 +538,11 @@ impl MachineOwner {
             }
             self.revision = self.revision.wrapping_add(1);
         }
+    }
+
+    fn advance_game(&mut self, now: f64, elapsed: impl Fn() -> f64) -> bool {
+        self.playback
+            .advance(now, &mut self.machine, elapsed, A500Machine::run_slice)
     }
 
     /// Captures the finished raster before the next slice can draw over it.
@@ -654,11 +621,7 @@ impl MachineOwner {
         match observation {
             FpsObservation::MixedLoadBoot => Ok(session::observe_boot(&machine.physical_memory)),
             FpsObservation::Floppy => {
-                #[cfg(not(target_arch = "wasm32"))]
-                let observed_at = self.floppy_clock.elapsed();
-                #[cfg(target_arch = "wasm32")]
-                let observed_at = Duration::try_from_secs_f64(crate::host_runtime::host_now())
-                    .map_err(|error| format!("Invalid browser worker clock: {error}"))?;
+                let observed_at = self.floppy_observed_at()?;
                 let drive = machine.floppy.drive(0);
                 let guest = session::observe_floppy_guest(&machine.physical_memory);
                 Ok(FpsValue::Floppy(FloppyFpsObservation {

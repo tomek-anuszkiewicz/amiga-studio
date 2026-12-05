@@ -2,7 +2,10 @@
 
 use egui::{Context, RawInput, Ui};
 use egui_kittest::{Harness, TestRenderer};
-use gui::host_commands::{HostCommand, HostObservation, HostReply, HostValue, InputObservation};
+use gui::host_commands::{
+    HostCommand, HostObservation, HostReply, HostValue, InputObservation, StudioCommand,
+    StudioValue,
+};
 use gui::{EmulatorApp, ViewMode};
 use std::cell::Cell;
 use std::ops::Deref;
@@ -193,10 +196,14 @@ pub fn select_library(harness: &mut Harness<'_, EmulatorApp>, root: &std::path::
         .editor
         .as_mut()
         .unwrap()
+        .desktop
         .library_root = Some(root.to_path_buf());
     harness.get_by_label("Save").click_accesskit();
     settle_harness(harness);
-    assert_eq!(harness.state().player.library_root.as_deref(), Some(root));
+    assert_eq!(
+        harness.state().player.desktop.library_root.as_deref(),
+        Some(root)
+    );
     assert!(harness.state().player.editor.is_none());
 }
 
@@ -314,8 +321,8 @@ pub fn read_memory(app: &mut EmulatorApp, address: u32, length: usize) -> Vec<u8
 }
 
 pub fn inspect(app: &mut EmulatorApp) -> Box<gui::host_inspection::HostInspection> {
-    let reply = command(app, HostCommand::Inspect);
-    let Ok(HostValue::Inspection(data)) = reply.value else {
+    let reply = command(app, HostCommand::Studio(StudioCommand::Inspect));
+    let Ok(HostValue::Studio(StudioValue::Inspection(data))) = reply.value else {
         panic!("Missing inspector data");
     };
     data

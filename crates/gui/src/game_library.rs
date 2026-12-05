@@ -1,8 +1,8 @@
 //! Manually prepared desktop games and durable progress, outside machine state.
 
-#[cfg(not(target_arch = "wasm32"))]
 mod location;
 
+use crate::disk_import::validate_disk_filename;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
@@ -13,44 +13,11 @@ pub struct GameDisk {
     pub filename: String,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl GameDisk {
     pub(crate) fn asset_path(&self, directory: &Path) -> Result<PathBuf, String> {
         validate_disk_filename(&self.filename)?;
         Ok(directory.join("disks").join(&self.filename))
     }
-}
-
-pub(crate) fn validate_disk_filename(filename: &str) -> Result<(), String> {
-    // Use portable basenames so a game can move between supported desktop filesystems.
-    let stem = filename
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(' ')
-        .to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|prefix| {
-            stem.strip_prefix(prefix).is_some_and(|suffix| {
-                matches!(
-                    suffix,
-                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                )
-            })
-        });
-    if !crate::disk_import::is_adf(filename)
-        || filename.ends_with(['.', ' '])
-        || filename
-            .chars()
-            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
-        || filename.len() > 255
-        || reserved
-    {
-        return Err(format!(
-            "Invalid ADF filename: {filename:?}. Use a single portable ADF basename."
-        ));
-    }
-    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,7 +102,6 @@ pub fn relative_asset(directory: &Path, relative: &str) -> Result<PathBuf, Strin
     Ok(directory.join(path))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 pub struct LibraryGame {
     pub directory: PathBuf,
@@ -146,7 +112,6 @@ pub struct LibraryGame {
     pub artwork: Option<Vec<u8>>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl LibraryGame {
     fn with_assets(entry: ManifestEntry) -> Self {
         let ManifestEntry {
@@ -175,14 +140,12 @@ impl LibraryGame {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Default)]
 pub struct GameLibrary {
     pub games: Vec<LibraryGame>,
     pub errors: Vec<String>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl GameLibrary {
     pub fn discover(root: &Path) -> Result<Self, String> {
         let (entries, errors) = discover_manifests(root)?;
@@ -193,14 +156,12 @@ impl GameLibrary {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub(crate) struct ManifestEntry {
     pub directory: PathBuf,
     pub manifest: GameManifest,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn discover_manifests(root: &Path) -> Result<(Vec<ManifestEntry>, Vec<String>), String> {
     let mut games: Vec<ManifestEntry> = Vec::new();
     let mut errors = Vec::new();
@@ -245,7 +206,6 @@ pub(crate) fn discover_manifests(root: &Path) -> Result<(Vec<ManifestEntry>, Vec
     Ok((games, errors))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_manifest(directory: &Path) -> Result<GameManifest, String> {
     let bytes = std::fs::read(directory.join("game.json")).map_err(|e| e.to_string())?;
     let manifest: GameManifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -253,7 +213,6 @@ pub(crate) fn load_manifest(directory: &Path) -> Result<GameManifest, String> {
     Ok(manifest)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_game(directory: &Path) -> Result<LibraryGame, String> {
     Ok(LibraryGame::with_assets(ManifestEntry {
         directory: directory.to_path_buf(),
@@ -261,10 +220,8 @@ pub(crate) fn load_game(directory: &Path) -> Result<LibraryGame, String> {
     }))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 const COVER_PNG: &str = "cover.png";
 
-#[cfg(not(target_arch = "wasm32"))]
 fn artwork_path(directory: &Path, manifest: &GameManifest) -> Option<PathBuf> {
     if let Some(path) = &manifest.artwork {
         return Some(directory.join(path));
@@ -276,7 +233,6 @@ fn artwork_path(directory: &Path, manifest: &GameManifest) -> Option<PathBuf> {
 }
 
 /// Replace the captured PNG and select it if another artwork path has priority.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn persist_cover(
     game: &LibraryGame,
     write_png: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
@@ -318,20 +274,15 @@ pub fn persist_cover(
         .map_err(|error| format!("Saved cover.png but could not select it in game.json: {error}"))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 mod saves;
-#[cfg(not(target_arch = "wasm32"))]
 pub use crate::start_state_storage::add_start_state;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use saves::{
     current_quicksave, delete_save, edit_save_description, initialize_quicksave,
     read_associated_save, same_save, saves_in,
 };
-#[cfg(not(target_arch = "wasm32"))]
 pub use saves::{persist_quicksave, persist_save, saves, PlayerSave, SaveCatalog};
 
 /// Writes a new screenshot to the game directory and publishes it after the write succeeds.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn persist_screenshot(
     game: &LibraryGame,
     write_png: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
@@ -341,7 +292,6 @@ pub fn persist_screenshot(
     persist_numbered_png(&directory, "screenshot", write_png).map(|_| ())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn persist_numbered_png(
     directory: &Path,
     stem: &str,
@@ -367,7 +317,6 @@ pub(crate) fn persist_numbered_png(
     Err(Error::other(format!("No available {stem} filename")))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn stage_png(
     directory: &Path,
     write_png: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
@@ -380,7 +329,6 @@ fn stage_png(
     Ok(pending)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_rgba_png(
     file: &mut std::fs::File,
     pixels: &[u8],
@@ -398,12 +346,10 @@ pub(crate) fn write_rgba_png(
     file.write_all(&png)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn write_manifest(directory: &Path, bytes: &[u8]) -> Result<(), String> {
     write_manifest_if_current(directory, bytes, None)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_manifest_if_current(
     directory: &Path,
     bytes: &[u8],
@@ -438,7 +384,6 @@ pub(crate) fn write_manifest_if_current(
     Ok(())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn replace_configuration(
     directory: &Path,
     expected: &GameManifest,

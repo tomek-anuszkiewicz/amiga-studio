@@ -4,13 +4,13 @@ mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
 use egui_kittest::{kittest::NodeT, Harness};
-use gui::host_commands::{HistoryCommand, HostCommand};
+use gui::host_commands::{HistoryCommand, HostCommand, StudioCommand};
 use gui::{AppTheme, DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
 fn studio_resize_harness() -> Harness<'static, EmulatorApp> {
     let mut app = common::app_with_program(&[0x60, 0xfe]);
     app.set_view_mode(ViewMode::Developer);
-    app.studio_appearance.theme_selected = true;
+    app.studio.appearance.theme_selected = true;
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1920.0, 1080.0))
         .build_ui_state(common::show_full_viewport, app);
@@ -263,13 +263,13 @@ fn studio_three_column_splitter_keeps_the_dragged_height_across_layouts() {
         edge
     };
     let wide_y = studio_workspace_splitter(&harness, 1).y;
-    let initial_height = harness.state().crt_pane_height;
+    let initial_height = harness.state().studio.crt_pane_height;
 
     harness.set_size(egui::vec2(1440.0, 1080.0));
     harness.run_steps(3);
     let standard = stacked_divider(&harness);
     let standard_image = screen(&harness);
-    assert_eq!(harness.state().crt_pane_height, initial_height);
+    assert_eq!(harness.state().studio.crt_pane_height, initial_height);
     harness.hover_at(standard);
     harness.step();
     assert_eq!(
@@ -284,11 +284,11 @@ fn studio_three_column_splitter_keeps_the_dragged_height_across_layouts() {
     );
     assert!(screen(&harness).height() > standard_image.height() + 10.0);
 
-    let preferred_height = harness.state().crt_pane_height;
+    let preferred_height = harness.state().studio.crt_pane_height;
     harness.set_size(egui::vec2(1024.0, 600.0));
     harness.run_steps(3);
     let compact = stacked_divider(&harness);
-    assert_eq!(harness.state().crt_pane_height, preferred_height);
+    assert_eq!(harness.state().studio.crt_pane_height, preferred_height);
     drag_studio_splitter(
         &mut harness,
         stacked_divider,
@@ -296,7 +296,7 @@ fn studio_three_column_splitter_keeps_the_dragged_height_across_layouts() {
         [compact.y - 65.0, compact.y - 12.0, compact.y - 32.0],
     );
 
-    let compact_height = harness.state().crt_pane_height;
+    let compact_height = harness.state().studio.crt_pane_height;
     assert!(compact_height < preferred_height);
     harness.set_size(egui::vec2(1920.0, 1080.0));
     harness.run_steps(3);
@@ -307,7 +307,10 @@ fn studio_three_column_splitter_keeps_the_dragged_height_across_layouts() {
 #[test]
 fn studio_three_column_trace_stays_with_right_dock_tools() {
     let mut harness = studio_resize_harness();
-    harness.state_mut().host.queue(HostCommand::StepInstruction);
+    harness
+        .state_mut()
+        .host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
     common::wait_harness(&mut harness, |app| {
         app.host
             .data
@@ -428,7 +431,7 @@ fn studio_minimum_size_keeps_address_and_memory_bytes_usable() {
     harness.step();
     harness.drop_at(byte.center());
     common::settle_harness(&mut harness);
-    assert_eq!(harness.state().memory_selected_addr, Some(0x1000));
+    assert_eq!(harness.state().studio.memory_selected_addr, Some(0x1000));
 }
 
 #[test]
@@ -445,8 +448,11 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     common::settle_harness(&mut h);
     let mut breakpoints = common::inspect(h.state_mut()).debugger.breakpoints;
     breakpoints.add_pc_breakpoint(0x2000);
-    common::command(h.state_mut(), HostCommand::SetBreakpoints(breakpoints));
-    h.state_mut().memory_selected_addr = Some(0x1000);
+    common::command(
+        h.state_mut(),
+        HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
+    );
+    h.state_mut().studio.memory_selected_addr = Some(0x1000);
     common::settle_harness(&mut h);
 
     let generation = h.state().host.status.generation;
@@ -474,7 +480,7 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     // The compact Studio layout already clips the right dock horizontally.
     let open_memory_heading = h.get_by_label("Memory Hex Editor").rect().x_range();
     common::help::scroll_to_section(&mut h, title, "Review earlier execution");
-    assert_eq!(h.state().memory_selected_addr, Some(0x1000));
+    assert_eq!(h.state().studio.memory_selected_addr, Some(0x1000));
     assert!(!h.state().host.status.running);
     assert_eq!(common::snapshot(h.state_mut()), stopped);
     assert!(common::inspect(h.state_mut())
@@ -745,7 +751,7 @@ fn test_simulated_run_and_step_shortcuts() {
     common::settle(&mut app, &egui::Context::default());
     common::command(
         &mut app,
-        HostCommand::History(HistoryCommand::ToggleRecording),
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)),
     );
 
     // 1. Press F10 -> Step 1 instruction
@@ -867,7 +873,7 @@ fn test_simulated_register_inline_editing() {
     common::settle(&mut app, &egui::Context::default());
 
     // 1. Edit Data register D0 -> value $12345678
-    app.active_reg_edit = Some((EditRegister::D(0), "12345678".to_string()));
+    app.studio.active_reg_edit = Some((EditRegister::D(0), "12345678".to_string()));
 
     let input_enter = RawInput {
         events: vec![Event::Key {
@@ -890,10 +896,10 @@ fn test_simulated_register_inline_editing() {
 
     // Value should be committed to D0 and edit mode closed
     assert_eq!(common::inspect(&mut app).cpu.d_long(0), 0x12345678);
-    assert_eq!(app.active_reg_edit, None);
+    assert_eq!(app.studio.active_reg_edit, None);
 
     // 2. Edit Status Register SR -> value $2700
-    app.active_reg_edit = Some((EditRegister::SR, "2700".to_string()));
+    app.studio.active_reg_edit = Some((EditRegister::SR, "2700".to_string()));
     let input_enter_sr = RawInput {
         events: vec![Event::Key {
             key: Key::Enter,
@@ -912,7 +918,7 @@ fn test_simulated_register_inline_editing() {
     });
     common::settle(&mut app, &ctx);
     assert_eq!(common::inspect(&mut app).cpu.sr(), 0x2700);
-    assert_eq!(app.active_reg_edit, None);
+    assert_eq!(app.studio.active_reg_edit, None);
 }
 
 #[test]
@@ -929,7 +935,7 @@ fn test_simulated_disassembly_inline_patching() {
     );
 
     // 1. Open inline edit buffer to patch with MOVE.W D0, D1 ($3200, 2 bytes)
-    app.active_disasm_edit = Some(DisasmEditState {
+    app.studio.active_disasm_edit = Some(DisasmEditState {
         addr: 0x001000,
         text: "MOVE.W D0, D1".to_string(),
         error: None,
@@ -959,10 +965,10 @@ fn test_simulated_disassembly_inline_patching() {
         common::inspect(&mut app).memory.read_word_debug(0x001000),
         0x3200
     );
-    assert!(app.active_disasm_edit.is_none());
+    assert!(app.studio.active_disasm_edit.is_none());
 
     // 2. Size mismatch test: trying to replace 2-byte instruction with 8-byte instruction
-    app.active_disasm_edit = Some(DisasmEditState {
+    app.studio.active_disasm_edit = Some(DisasmEditState {
         addr: 0x001000,
         text: "33FC 0042 0007 0000".to_string(), // 8 bytes
         error: None,
@@ -986,8 +992,9 @@ fn test_simulated_disassembly_inline_patching() {
     common::settle(&mut app, &ctx);
 
     // Should reject with error message and leave RAM unchanged
-    assert!(app.active_disasm_edit.is_some());
+    assert!(app.studio.active_disasm_edit.is_some());
     assert!(app
+        .studio
         .active_disasm_edit
         .as_ref()
         .unwrap()
@@ -1011,7 +1018,10 @@ fn test_simulated_breakpoint_form_and_trigger() {
     // Add breakpoint at $001002
     let mut breakpoints = common::inspect(&mut app).debugger.breakpoints;
     breakpoints.add_pc_breakpoint(0x001002);
-    common::command(&mut app, HostCommand::SetBreakpoints(breakpoints));
+    common::command(
+        &mut app,
+        HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
+    );
     assert!(common::inspect(&mut app)
         .debugger
         .breakpoints
@@ -1042,18 +1052,21 @@ fn test_simulated_temporal_time_travel_navigation() {
     // Enable temporal for time-travel navigation test
     common::command(
         &mut app,
-        HostCommand::History(HistoryCommand::ToggleRecording),
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)),
     );
 
     // Step 2 instructions
-    app.host.queue(HostCommand::StepInstruction);
-    app.host.queue(HostCommand::StepInstruction);
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
     assert_eq!(common::inspect(&mut app).temporal.len(), 2);
     assert_eq!(common::inspect(&mut app).temporal.scrub_cursor, None); // Live head
 
     // Step backward 1 frame in history (from live head index 1 to index 0)
-    app.host
-        .queue(HostCommand::History(HistoryCommand::Backward));
+    app.host.queue(HostCommand::Studio(StudioCommand::History(
+        HistoryCommand::Backward,
+    )));
     assert_eq!(common::inspect(&mut app).temporal.scrub_cursor, Some(0));
     assert!(
         !common::inspect(&mut app)
@@ -1074,7 +1087,9 @@ fn test_simulated_temporal_time_travel_navigation() {
     common::settle(&mut app, &ctx);
 
     // Return to live head
-    app.host.queue(HostCommand::History(HistoryCommand::Live));
+    app.host.queue(HostCommand::Studio(StudioCommand::History(
+        HistoryCommand::Live,
+    )));
     assert_eq!(common::inspect(&mut app).temporal.scrub_cursor, None);
     assert!(
         !common::inspect(&mut app)
@@ -1096,9 +1111,10 @@ fn test_full_frame_rendering_invariance() {
     // Inject code so registers, memory, disassembly, and trace buffers all have live data
     common::command(
         &mut app,
-        HostCommand::History(HistoryCommand::ToggleRecording),
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)),
     );
-    app.host.queue(HostCommand::StepInstruction);
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
 
     // Render multiple consecutive frames to verify zero panics and layout stability
     for _ in 0..5 {
@@ -1134,7 +1150,7 @@ fn test_startup_clean_memory() {
         "Expected unpopulated Kickstart ROM ($FFFF), zeroed Chip RAM ($0000), or synthetic boot vector ($0008), got ${:04X}",
         common::inspect(&mut app).cpu.ir()
     );
-    assert_eq!(app.goto_addr_str, "000000");
+    assert_eq!(app.studio.goto_addr_str, "000000");
 
     // Verify memory starts clean zeroed Chip RAM without auto-loaded programs
     for addr in [0x000000, 0x001000, 0x001002, 0x002000, 0x070000] {
@@ -1154,10 +1170,10 @@ fn test_ccr_led_badges_interactive_toggle() {
     common::settle(&mut app, &egui::Context::default());
     common::command(
         &mut app,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::SR,
             value: 0x2700,
-        },
+        }),
     ); // All CCR flags (0x1F) are 0
 
     let _ = ctx.run_test_ui(RawInput::default(), |ui| {
@@ -1169,11 +1185,17 @@ fn test_ccr_led_badges_interactive_toggle() {
     common::settle(&mut app, &ctx);
 
     // Toggle Z flag (bit 2, mask 0x04)
-    common::command(&mut app, HostCommand::ToggleStatusFlag(0x04));
+    common::command(
+        &mut app,
+        HostCommand::Studio(StudioCommand::ToggleStatusFlag(0x04)),
+    );
     assert_eq!(common::inspect(&mut app).cpu.sr() & 0x04, 0x04);
 
     // Toggle X flag (bit 4, mask 0x10)
-    common::command(&mut app, HostCommand::ToggleStatusFlag(0x10));
+    common::command(
+        &mut app,
+        HostCommand::Studio(StudioCommand::ToggleStatusFlag(0x10)),
+    );
     assert_eq!(common::inspect(&mut app).cpu.sr() & 0x10, 0x10);
 }
 
@@ -1184,7 +1206,7 @@ fn test_register_edit_focus_and_dismissal_lifecycle() {
     common::settle(&mut app, &egui::Context::default());
 
     // 1. Enter edit mode on register D0
-    app.active_reg_edit = Some((EditRegister::D(0), "DEADBEEF".to_string()));
+    app.studio.active_reg_edit = Some((EditRegister::D(0), "DEADBEEF".to_string()));
 
     // Render frame - automatically requests focus
     let _ = ctx.run_test_ui(RawInput::default(), |ui| {
@@ -1194,7 +1216,7 @@ fn test_register_edit_focus_and_dismissal_lifecycle() {
         };
     });
     common::settle(&mut app, &ctx);
-    assert!(app.active_reg_edit.is_some());
+    assert!(app.studio.active_reg_edit.is_some());
 
     // 2. Simulate Escape key -> cancels edit mode cleanly
     let input_esc = RawInput {
@@ -1214,7 +1236,7 @@ fn test_register_edit_focus_and_dismissal_lifecycle() {
         };
     });
     common::settle(&mut app, &ctx);
-    assert!(app.active_reg_edit.is_none());
+    assert!(app.studio.active_reg_edit.is_none());
     assert_ne!(common::inspect(&mut app).cpu.d_long(0), 0xDEADBEEF);
 }
 
@@ -1273,11 +1295,13 @@ fn test_temporal_inactive_default_and_loop_rewind() {
     // Enable recording before stepping the seeded program.
     common::command(
         &mut app,
-        HostCommand::History(HistoryCommand::ToggleRecording),
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)),
     );
 
-    app.host.queue(HostCommand::StepInstruction);
-    app.host.queue(HostCommand::StepInstruction);
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
     assert_eq!(common::inspect(&mut app).temporal.len(), 2);
 
     // Query historical passes for $1000
@@ -1344,7 +1368,7 @@ fn test_microcode_toggle_and_clock_metrics() {
     let mut app = common::app_with_program(&code);
     app.set_view_mode(ViewMode::Developer);
     common::settle(&mut app, &ctx);
-    assert!(app.show_microcode);
+    assert!(app.studio.show_microcode);
 
     for visible in [false, true] {
         // Publish the idle debugger keyboard policy before the window events.
@@ -1357,11 +1381,11 @@ fn test_microcode_toggle_and_clock_metrics() {
             ));
         }
         common::settle(&mut app, &ctx);
-        assert_eq!(app.show_microcode, visible);
+        assert_eq!(app.studio.show_microcode, visible);
     }
 
     // Before stepping, ensure instruction is initiated or step 1 CCK
-    app.host.queue(HostCommand::StepCck);
+    app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
     let state = &common::inspect(&mut app).cpu;
     // MOVE.W has 2 steps of 2 clocks each; after 1 CCK, step 0 has completed and step 1 is active
     assert!(state.micro().micro_step <= state.micro().current_steps.len() as u16);
@@ -1384,8 +1408,8 @@ fn test_memory_hex_edit_mode_zero_grid_shift_invariance() {
     common::settle(&mut app, &ctx);
 
     // 2. Put cell at address $00005A into active edit mode (e.g. col 10 in row 5)
-    app.hex_edit_buffer.0 = 0x00005A;
-    app.hex_edit_buffer.1 = "FF".to_string();
+    app.studio.hex_edit_buffer.0 = 0x00005A;
+    app.studio.hex_edit_buffer.1 = "FF".to_string();
 
     let mut output_editing = ctx.run_test_ui(RawInput::default(), |ui| {
         {
@@ -1397,7 +1421,7 @@ fn test_memory_hex_edit_mode_zero_grid_shift_invariance() {
     assert!(!output_editing.shapes.is_empty());
 
     // 3. Edit with a single character "F" and verify shapes still render without shifting or panic
-    app.hex_edit_buffer.1 = "F".to_string();
+    app.studio.hex_edit_buffer.1 = "F".to_string();
     let mut output_single_char = ctx.run_test_ui(RawInput::default(), |ui| {
         {
             common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
@@ -1413,7 +1437,7 @@ fn test_memory_hex_mouse_wheel_infinite_scroll() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    assert_eq!(app.hex_base_addr, 0x000000);
+    assert_eq!(app.studio.hex_base_addr, 0x000000);
 
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
 
@@ -1454,7 +1478,7 @@ fn test_memory_hex_mouse_wheel_infinite_scroll() {
     });
     common::settle(&mut app, &ctx);
     assert_eq!(
-        app.hex_base_addr, 0x000010,
+        app.studio.hex_base_addr, 0x000010,
         "Base address must advance by 16 bytes on 1 wheel notch"
     );
 
@@ -1482,7 +1506,7 @@ fn test_memory_hex_mouse_wheel_infinite_scroll() {
     });
     common::settle(&mut app, &ctx);
     assert_eq!(
-        app.hex_base_addr, 0x000110,
+        app.studio.hex_base_addr, 0x000110,
         "Base address must advance by 256 bytes with Shift+wheel"
     );
 
@@ -1510,12 +1534,12 @@ fn test_memory_hex_mouse_wheel_infinite_scroll() {
     });
     common::settle(&mut app, &ctx);
     assert_eq!(
-        app.hex_base_addr, 0x000510,
+        app.studio.hex_base_addr, 0x000510,
         "Base address must advance by 1024 bytes with Ctrl+wheel"
     );
 
     // 5. Wheel Up -> wraps smoothly backwards across 24-bit boundary when moving past 0
-    app.hex_base_addr = 0x000000;
+    app.studio.hex_base_addr = 0x000000;
     let wrap_up_input = RawInput {
         screen_rect: Some(screen_rect),
         events: vec![
@@ -1539,7 +1563,7 @@ fn test_memory_hex_mouse_wheel_infinite_scroll() {
     });
     common::settle(&mut app, &ctx);
     assert_eq!(
-        app.hex_base_addr, 0x00FFFFF0,
+        app.studio.hex_base_addr, 0x00FFFFF0,
         "Base address must wrap to top of 24-bit space on upward overflow"
     );
 }
@@ -1549,7 +1573,7 @@ fn test_memory_hex_keyboard_navigation() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    app.hex_base_addr = 0x001000;
+    app.studio.hex_base_addr = 0x001000;
 
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
 
@@ -1587,7 +1611,7 @@ fn test_memory_hex_keyboard_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.hex_base_addr, 0x001100);
+    assert_eq!(app.studio.hex_base_addr, 0x001100);
 
     // 2. PageUp -> -256 bytes
     let pageup_input = RawInput {
@@ -1609,7 +1633,7 @@ fn test_memory_hex_keyboard_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.hex_base_addr, 0x001000);
+    assert_eq!(app.studio.hex_base_addr, 0x001000);
 
     // 3. ArrowDown -> +16 bytes
     let arrowdown_input = RawInput {
@@ -1631,7 +1655,7 @@ fn test_memory_hex_keyboard_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.hex_base_addr, 0x001010);
+    assert_eq!(app.studio.hex_base_addr, 0x001010);
 
     // 4. ArrowUp -> -16 bytes
     let arrowup_input = RawInput {
@@ -1653,7 +1677,7 @@ fn test_memory_hex_keyboard_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.hex_base_addr, 0x001000);
+    assert_eq!(app.studio.hex_base_addr, 0x001000);
 
     // 5. Home -> 0x000000
     let home_input = RawInput {
@@ -1675,14 +1699,14 @@ fn test_memory_hex_keyboard_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.hex_base_addr, 0x000000);
+    assert_eq!(app.studio.hex_base_addr, 0x000000);
 }
 
 #[test]
 fn test_memory_hex_vertical_scrollbar_interaction() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
-    app.hex_base_addr = 0x000000;
+    app.studio.hex_base_addr = 0x000000;
     let track = studio_scrollbar_track(
         &mut app,
         &ctx,
@@ -1694,19 +1718,19 @@ fn test_memory_hex_vertical_scrollbar_interaction() {
     let below = track.lerp_inside(egui::vec2(0.5, 0.75));
 
     click_scrollbar(&mut app, &ctx, below);
-    assert_eq!(app.hex_base_addr, 0x000100);
+    assert_eq!(app.studio.hex_base_addr, 0x000100);
 
-    app.hex_base_addr = 0x800000;
+    app.studio.hex_base_addr = 0x800000;
     click_scrollbar(&mut app, &ctx, track.center());
-    assert_eq!(app.hex_base_addr, 0x800000);
+    assert_eq!(app.studio.hex_base_addr, 0x800000);
 
-    app.hex_base_addr = 0x800000;
+    app.studio.hex_base_addr = 0x800000;
     click_scrollbar(&mut app, &ctx, below);
-    assert_eq!(app.hex_base_addr, 0x800100);
+    assert_eq!(app.studio.hex_base_addr, 0x800100);
 
-    app.hex_base_addr = 0x800000;
+    app.studio.hex_base_addr = 0x800000;
     click_scrollbar(&mut app, &ctx, above);
-    assert_eq!(app.hex_base_addr, 0x7FFF00);
+    assert_eq!(app.studio.hex_base_addr, 0x7FFF00);
 
     scrollbar_pointer_frame(
         &mut app,
@@ -1715,11 +1739,11 @@ fn test_memory_hex_vertical_scrollbar_interaction() {
     );
     let past_bottom = track.center_bottom() + egui::vec2(0.0, 32.0);
     scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_bottom)]);
-    assert_eq!(app.hex_base_addr, 0xFFFFF0);
+    assert_eq!(app.studio.hex_base_addr, 0xFFFFF0);
 
     let past_top = track.center_top() - egui::vec2(0.0, 32.0);
     scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_top)]);
-    assert_eq!(app.hex_base_addr, 0x000000);
+    assert_eq!(app.studio.hex_base_addr, 0x000000);
     scrollbar_pointer_frame(&mut app, &ctx, vec![scrollbar_button(past_top, false)]);
 }
 
@@ -1907,7 +1931,7 @@ fn test_disassembly_stepping_multi_word_invariance() {
     common::settle(&mut app, &egui::Context::default());
     common::command(
         &mut app,
-        HostCommand::History(HistoryCommand::ToggleRecording),
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)),
     );
 
     // Fibonacci snippet:
@@ -2010,7 +2034,10 @@ fn test_memory_hex_watchpoint_toggle_and_rendering() {
     // Toggle watchpoint at $002000
     let mut breakpoints = common::inspect(&mut app).debugger.breakpoints;
     breakpoints.toggle_byte_watchpoint(0x002000, debugger::WatchAccess::Write);
-    common::command(&mut app, HostCommand::SetBreakpoints(breakpoints));
+    common::command(
+        &mut app,
+        HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
+    );
     assert!(common::inspect(&mut app)
         .debugger
         .breakpoints
@@ -2086,7 +2113,7 @@ fn test_register_inline_edit_focus_cancel_and_commit() {
 
     // 1. Test Escape cancellation: D3 should remain 0
     assert_eq!(common::inspect(&mut app).cpu.d_long(3), 0);
-    app.active_reg_edit = Some((EditRegister::D(3), "DEADBEEF".to_string()));
+    app.studio.active_reg_edit = Some((EditRegister::D(3), "DEADBEEF".to_string()));
 
     let input_esc = RawInput {
         events: vec![Event::Key {
@@ -2103,11 +2130,11 @@ fn test_register_inline_edit_focus_cancel_and_commit() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.active_reg_edit, None);
+    assert_eq!(app.studio.active_reg_edit, None);
     assert_eq!(common::inspect(&mut app).cpu.d_long(3), 0);
 
     // 2. Test Enter commit: A2 should be updated to $00040000
-    app.active_reg_edit = Some((EditRegister::A(2), "00040000".to_string()));
+    app.studio.active_reg_edit = Some((EditRegister::A(2), "00040000".to_string()));
     let input_enter = RawInput {
         events: vec![Event::Key {
             key: Key::Enter,
@@ -2123,12 +2150,12 @@ fn test_register_inline_edit_focus_cancel_and_commit() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.active_reg_edit, None);
+    assert_eq!(app.studio.active_reg_edit, None);
     assert_eq!(common::inspect(&mut app).cpu.a_long(2), 0x00040000);
 
     // 3. Test Invalid hex entry: should dismiss gracefully without modifying D1 or crashing
     assert_eq!(common::inspect(&mut app).cpu.d_long(1), 0);
-    app.active_reg_edit = Some((EditRegister::D(1), "ZZZZZZZZ".to_string()));
+    app.studio.active_reg_edit = Some((EditRegister::D(1), "ZZZZZZZZ".to_string()));
     let input_enter_invalid = RawInput {
         events: vec![Event::Key {
             key: Key::Enter,
@@ -2144,7 +2171,7 @@ fn test_register_inline_edit_focus_cancel_and_commit() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.active_reg_edit, None);
+    assert_eq!(app.studio.active_reg_edit, None);
     assert_eq!(common::inspect(&mut app).cpu.d_long(1), 0);
 }
 
@@ -2162,7 +2189,7 @@ fn test_disassembly_inline_patch_focus_cancel_and_commit() {
     );
 
     // 1. Open patch edit buffer, then press Escape to cancel
-    app.active_disasm_edit = Some(DisasmEditState {
+    app.studio.active_disasm_edit = Some(DisasmEditState {
         addr: 0x001000,
         text: "MOVE.W D0, D1".to_string(),
         error: None,
@@ -2182,14 +2209,14 @@ fn test_disassembly_inline_patch_focus_cancel_and_commit() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert!(app.active_disasm_edit.is_none());
+    assert!(app.studio.active_disasm_edit.is_none());
     assert_eq!(
         common::inspect(&mut app).memory.read_word_debug(0x001000),
         0x4E71
     );
 
     // 2. Open patch edit buffer and press Enter to commit valid patch
-    app.active_disasm_edit = Some(DisasmEditState {
+    app.studio.active_disasm_edit = Some(DisasmEditState {
         addr: 0x001000,
         text: "MOVE.W D0, D1".to_string(),
         error: None,
@@ -2209,7 +2236,7 @@ fn test_disassembly_inline_patch_focus_cancel_and_commit() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert!(app.active_disasm_edit.is_none());
+    assert!(app.studio.active_disasm_edit.is_none());
     assert_eq!(
         common::inspect(&mut app).memory.read_word_debug(0x001000),
         0x3200
@@ -2224,7 +2251,8 @@ fn test_three_column_layout_stability_and_bounds_invariance() {
     common::settle(&mut app, &egui::Context::default());
 
     // Prime with code and CPU registers
-    app.host.queue(HostCommand::StepInstruction);
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepInstruction));
 
     // 1. Standard HD resolution (1280x720)
     let screen_rect_hd = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
@@ -2268,7 +2296,7 @@ fn test_three_column_layout_stability_and_bounds_invariance() {
     }
 
     // 3. Toggle microcode in compact mode: layout must remain stable without panic
-    app.show_microcode = !app.show_microcode;
+    app.studio.show_microcode = !app.studio.show_microcode;
     let mut output_toggle = ctx.run_test_ui(
         RawInput {
             screen_rect: Some(screen_rect_compact),
@@ -2339,8 +2367,8 @@ fn test_memory_hex_cell_selection_and_row_wrapping_navigation() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    app.hex_base_addr = 0x001000;
-    app.memory_selected_addr = Some(0x00100F); // Column 15 of row 0
+    app.studio.hex_base_addr = 0x001000;
+    app.studio.memory_selected_addr = Some(0x00100F); // Column 15 of row 0
 
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
 
@@ -2378,7 +2406,7 @@ fn test_memory_hex_cell_selection_and_row_wrapping_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.memory_selected_addr, Some(0x001010));
+    assert_eq!(app.studio.memory_selected_addr, Some(0x001010));
 
     // 2. Press ArrowLeft at col 0 -> wraps back to col 15 of previous row ($00100F)
     let left_input = RawInput {
@@ -2400,7 +2428,7 @@ fn test_memory_hex_cell_selection_and_row_wrapping_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.memory_selected_addr, Some(0x00100F));
+    assert_eq!(app.studio.memory_selected_addr, Some(0x00100F));
 
     // 3. Press Enter while cell is selected -> enters inline edit mode
     let enter_input = RawInput {
@@ -2422,8 +2450,8 @@ fn test_memory_hex_cell_selection_and_row_wrapping_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.hex_edit_buffer.0, 0x00100F);
-    assert!(!app.hex_edit_buffer.1.is_empty());
+    assert_eq!(app.studio.hex_edit_buffer.0, 0x00100F);
+    assert!(!app.studio.hex_edit_buffer.1.is_empty());
 
     // 4. Press Escape -> dismisses inline edit
     let esc_input = RawInput {
@@ -2445,7 +2473,7 @@ fn test_memory_hex_cell_selection_and_row_wrapping_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert!(app.hex_edit_buffer.1.is_empty());
+    assert!(app.studio.hex_edit_buffer.1.is_empty());
 
     // 5. Press Escape again -> clears cell selection
     let esc_input2 = RawInput {
@@ -2467,7 +2495,7 @@ fn test_memory_hex_cell_selection_and_row_wrapping_navigation() {
         app.update_ui(ui)
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(app.memory_selected_addr, None);
+    assert_eq!(app.studio.memory_selected_addr, None);
 }
 
 #[test]
@@ -2479,7 +2507,7 @@ fn test_disassembly_infinite_scroll_and_pc_snap() {
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
 
     // Initial state: disassembly_view_addr is None (following current PC)
-    assert_eq!(app.disassembly_view_addr, None);
+    assert_eq!(app.studio.disassembly_view_addr, None);
 
     // 1. Prime hover over disassembly pane (Full HD Left Column of Central Viewport)
     let _ = ctx.run_test_ui(
@@ -2516,7 +2544,7 @@ fn test_disassembly_infinite_scroll_and_pc_snap() {
     });
     common::settle(&mut app, &ctx);
     assert!(
-        app.disassembly_view_addr.is_some(),
+        app.studio.disassembly_view_addr.is_some(),
         "Mouse wheel down must set disassembly_view_addr"
     );
 
@@ -2538,7 +2566,7 @@ fn test_disassembly_infinite_scroll_and_pc_snap() {
     });
     common::settle(&mut app, &ctx);
     assert_eq!(
-        app.disassembly_view_addr, None,
+        app.studio.disassembly_view_addr, None,
         "Stepping must reset disassembly_view_addr to None to track PC"
     );
 }
@@ -2548,7 +2576,7 @@ fn test_fhd_vertical_splitter_drag_and_disassembly_resizing() {
     let ctx = egui::Context::default();
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    let initial_width = app.disasm_pane_width;
+    let initial_width = app.studio.disasm_pane_width;
     assert_eq!(initial_width, 460.0);
 
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
@@ -2577,7 +2605,7 @@ fn test_fhd_vertical_splitter_drag_and_disassembly_resizing() {
             };
             (points[0].x == points[1].x
                 && (points[1].y - points[0].y).abs() > screen_rect.height() / 2.0
-                && stroke.color == app.studio_appearance.theme.tokens().border_subtle)
+                && stroke.color == app.studio.appearance.theme.tokens().border_subtle)
                 .then(|| points[0] + (points[1] - points[0]) / 2.0)
         })
         .expect("The divider between Disassembly and the Amiga screen must be drawn");
@@ -2616,10 +2644,10 @@ fn test_fhd_vertical_splitter_drag_and_disassembly_resizing() {
     );
 
     assert!(
-        app.disasm_pane_width > initial_width,
+        app.studio.disasm_pane_width > initial_width,
         "Dragging vertical splitter right must increase disasm_pane_width (was {}, now {})",
         initial_width,
-        app.disasm_pane_width
+        app.studio.disasm_pane_width
     );
 }
 
@@ -2634,7 +2662,7 @@ fn test_disassembly_vertical_scrollbar_interaction() {
         8.0,
         egui::Color32::from_rgba_unmultiplied(20, 24, 34, 180),
     );
-    assert_eq!(app.disassembly_view_addr, None);
+    assert_eq!(app.studio.disassembly_view_addr, None);
     let above = track.lerp_inside(egui::vec2(0.5, 0.25));
     let below = track.lerp_inside(egui::vec2(0.5, 0.75));
 
@@ -2645,6 +2673,7 @@ fn test_disassembly_vertical_scrollbar_interaction() {
     );
     scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(track.center())]);
     let address = app
+        .studio
         .disassembly_view_addr
         .expect("Dragging the disassembly scrollbar starts browsing an address");
     assert!(
@@ -2654,24 +2683,24 @@ fn test_disassembly_vertical_scrollbar_interaction() {
 
     let past_bottom = track.center_bottom() + egui::vec2(0.0, 32.0);
     scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_bottom)]);
-    assert_eq!(app.disassembly_view_addr, Some(0xFFFFFE));
+    assert_eq!(app.studio.disassembly_view_addr, Some(0xFFFFFE));
 
     let past_top = track.center_top() - egui::vec2(0.0, 32.0);
     scrollbar_pointer_frame(&mut app, &ctx, vec![Event::PointerMoved(past_top)]);
-    assert_eq!(app.disassembly_view_addr, Some(0x000000));
+    assert_eq!(app.studio.disassembly_view_addr, Some(0x000000));
     scrollbar_pointer_frame(&mut app, &ctx, vec![scrollbar_button(past_top, false)]);
 
-    app.disassembly_view_addr = Some(0x800000);
+    app.studio.disassembly_view_addr = Some(0x800000);
     click_scrollbar(&mut app, &ctx, track.center());
-    assert_eq!(app.disassembly_view_addr, Some(0x800000));
+    assert_eq!(app.studio.disassembly_view_addr, Some(0x800000));
 
-    app.disassembly_view_addr = Some(0x800000);
+    app.studio.disassembly_view_addr = Some(0x800000);
     click_scrollbar(&mut app, &ctx, below);
-    assert_eq!(app.disassembly_view_addr, Some(0x800100));
+    assert_eq!(app.studio.disassembly_view_addr, Some(0x800100));
 
-    app.disassembly_view_addr = Some(0x800000);
+    app.studio.disassembly_view_addr = Some(0x800000);
     click_scrollbar(&mut app, &ctx, above);
-    assert_eq!(app.disassembly_view_addr, Some(0x7FFF00));
+    assert_eq!(app.studio.disassembly_view_addr, Some(0x7FFF00));
 }
 
 #[test]
@@ -2682,7 +2711,7 @@ fn test_disassembly_mouse_wheel_scroll_up_in_blank_memory() {
     let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
 
     // Set view_addr in blank memory (unmapped $FFFF)
-    app.disassembly_view_addr = Some(0x000080);
+    app.studio.disassembly_view_addr = Some(0x000080);
 
     // Warm up frame
     let _ = ctx.run_test_ui(
@@ -2697,7 +2726,7 @@ fn test_disassembly_mouse_wheel_scroll_up_in_blank_memory() {
     );
     common::settle(&mut app, &ctx);
 
-    let initial_view = app.disassembly_view_addr.unwrap();
+    let initial_view = app.studio.disassembly_view_addr.unwrap();
     assert_eq!(initial_view, 0x000080);
 
     // Send MouseWheel event scrolling UP (positive delta_y) over disassembly area
@@ -2723,7 +2752,7 @@ fn test_disassembly_mouse_wheel_scroll_up_in_blank_memory() {
     );
     common::settle(&mut app, &ctx);
 
-    let new_addr = app.disassembly_view_addr.unwrap_or(0);
+    let new_addr = app.studio.disassembly_view_addr.unwrap_or(0);
     assert!(
         new_addr < 0x000080,
         "Mouse wheel scroll UP in unmapped memory must decrement address (was 0x80, now {:#06X})",
@@ -2755,9 +2784,9 @@ fn test_right_dock_bottom_docking_and_fill() {
 
     // Bottom tools must have non-zero measured height docked at bottom
     assert!(
-        app.right_dock_bottom_height >= 50.0,
+        app.studio.right_dock_bottom_height >= 50.0,
         "Bottom tools must have a positive measured docked height (measured: {})",
-        app.right_dock_bottom_height
+        app.studio.right_dock_bottom_height
     );
 
     // Verify tools measured height is persisted in temporary UI memory
@@ -2767,7 +2796,7 @@ fn test_right_dock_bottom_docking_and_fill() {
         measured.is_some(),
         "Tools height must be stored in temp memory for reactive vertical fill"
     );
-    assert_eq!(measured.unwrap(), app.right_dock_bottom_height);
+    assert_eq!(measured.unwrap(), app.studio.right_dock_bottom_height);
 }
 
 #[test]
@@ -2793,7 +2822,7 @@ fn test_simulated_quick_save_and_load_shortcuts() {
     let saved_cck = 2;
     let later_cck = 5;
     for _ in 0..saved_cck {
-        app.host.queue(HostCommand::StepCck);
+        app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
     }
     assert_eq!(common::inspect(&mut app).debugger.current_cck, saved_cck);
     assert_eq!(app.host.status.cck, saved_cck);
@@ -2831,18 +2860,18 @@ fn test_simulated_quick_save_and_load_shortcuts() {
         .contains("Progress saved"));
 
     for _ in saved_cck..later_cck {
-        app.host.queue(HostCommand::StepCck);
+        app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
     }
     assert_eq!(common::inspect(&mut app).debugger.current_cck, later_cck);
     assert_eq!(app.host.status.cck, later_cck);
 
     common::command(
         &mut app,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address,
             bytes: vec![0xca, 0xfe],
             restart_instruction: false,
-        },
+        }),
     );
     assert_eq!(common::read_memory(&mut app, address, 2), [0xca, 0xfe]);
     let generation = app.host.status.generation;
@@ -2884,7 +2913,7 @@ fn test_ctrl_r_leaves_machine_unchanged() {
 
     let cck = 2;
     for _ in 0..cck {
-        app.host.queue(HostCommand::StepCck);
+        app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
     }
     common::settle(&mut app, &ctx);
     assert_eq!(app.host.status.cck, cck);
@@ -2918,9 +2947,9 @@ fn test_ctrl_r_leaves_machine_unchanged() {
 fn test_theme_toggle_persistence() {
     let mut app = EmulatorApp::default();
     common::settle(&mut app, &egui::Context::default());
-    assert_eq!(app.studio_appearance.theme, AppTheme::Dark);
-    app.studio_appearance.theme = AppTheme::Light;
-    assert_eq!(app.studio_appearance.theme, AppTheme::Light);
-    app.studio_appearance.theme = AppTheme::ClassicWorkbench;
-    assert_eq!(app.studio_appearance.theme, AppTheme::ClassicWorkbench);
+    assert_eq!(app.studio.appearance.theme, AppTheme::Dark);
+    app.studio.appearance.theme = AppTheme::Light;
+    assert_eq!(app.studio.appearance.theme, AppTheme::Light);
+    app.studio.appearance.theme = AppTheme::ClassicWorkbench;
+    assert_eq!(app.studio.appearance.theme, AppTheme::ClassicWorkbench);
 }

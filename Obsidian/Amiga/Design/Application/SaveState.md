@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -134,8 +134,10 @@ A desktop library game designates one save as its quicksave. Each Quick save
 writes a new file before replacing the designation. The previous file remains
 ordinary progress. On first opening legacy data, the app can designate the
 existing save referenced by legacy slot 1. An empty recorded designation keeps
-it cleared across restarts. Manual sessions retain one in-memory quicksave
-alongside file import and export on desktop and in the browser.
+it cleared across restarts. Manual sessions on both hosts retain one in-memory
+quicksave and can import compatible files. The desktop can export a save file
+from Game or Developer Studio. Browser Manual Game retains file export until
+the browser save changes in [roadmap item 7.3](../../../../ROADMAP.md#task-7-3).
 
 A Manual Quick save replaces a single in-memory slot. A new Manual launch
 clears the slot. The running session selects which Quick save and Quick load

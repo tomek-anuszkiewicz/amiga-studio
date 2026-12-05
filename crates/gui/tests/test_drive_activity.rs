@@ -4,7 +4,7 @@ mod common;
 use common::TestContext as _;
 use egui::{Color32, Context, RawInput};
 use gui::{
-    host_commands::{HostCommand, HostStatus},
+    host_commands::{HostCommand, HostStatus, StudioCommand},
     host_owner::MachineOwner,
     AppTheme, EmulatorApp, ViewMode,
 };
@@ -94,7 +94,7 @@ fn step_from_game(app: &mut EmulatorApp, clocks: u64) {
     assert_eq!(studio.view, ViewMode::Developer);
     assert_eq!(studio.cck, initial.cck);
     for elapsed in 1..=clocks {
-        let stepped = send(HostCommand::StepCck);
+        let stepped = send(HostCommand::Studio(StudioCommand::StepCck));
         assert_eq!(stepped.cck, initial.cck + elapsed);
     }
     let game = send(HostCommand::SwitchView(ViewMode::ScreenOnly));
@@ -220,7 +220,8 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
         let bounds = indicator(&idle, tokens.border_subtle).unwrap();
         assert!(indicator(&idle, tokens.accent_success).is_none());
 
-        let head_step = owner.execute(initial.request(1, HostCommand::StepCck));
+        let head_step =
+            owner.execute(initial.request(1, HostCommand::Studio(StudioCommand::StepCck)));
         head_step.value.unwrap();
         let mut status = head_step.status;
         assert_eq!(status.drive_reset_sequence, initial.drive_reset_sequence);
@@ -231,9 +232,9 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
         );
         for id in 2..=4 {
             let command = if keyboard_reset {
-                HostCommand::StepCck
+                HostCommand::Studio(StudioCommand::StepCck)
             } else {
-                HostCommand::StepInstruction
+                HostCommand::Studio(StudioCommand::StepInstruction)
             };
             let reply = owner.execute(status.request(id, command));
             reply.value.unwrap();
@@ -388,7 +389,11 @@ fn reset_and_manual_restore_clear_pending_activity_and_resume_head_travel_once()
             reply.status.drive_reset_sequence,
             status.drive_reset_sequence
         );
-        let stepped = owner.execute(reply.status.request(2, HostCommand::StepCck));
+        let stepped = owner.execute(
+            reply
+                .status
+                .request(2, HostCommand::Studio(StudioCommand::StepCck)),
+        );
         stepped.value.unwrap();
         assert_eq!(stepped.status.drives[0].activity_sequence, 0);
     }
@@ -400,7 +405,11 @@ fn reset_and_manual_restore_clear_pending_activity_and_resume_head_travel_once()
         let mut owner = MachineOwner::from_debugger(source, ViewMode::Developer);
         let saved = owner.execute(owner.status().request(1, HostCommand::QuickSave));
         saved.value.unwrap();
-        let step = owner.execute(saved.status.request(2, HostCommand::StepCck));
+        let step = owner.execute(
+            saved
+                .status
+                .request(2, HostCommand::Studio(StudioCommand::StepCck)),
+        );
         step.value.unwrap();
         assert_eq!(step.status.drives[0].activity_sequence, 1);
         let loaded = owner.execute(step.status.request(

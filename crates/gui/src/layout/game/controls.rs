@@ -1,12 +1,12 @@
 //! Wide and compact Game controls, drive actions and session commands.
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::game_library::{LibraryGame, PlayerSave};
+#[cfg_attr(target_arch = "wasm32", path = "controls/browser.rs")]
+#[cfg_attr(not(target_arch = "wasm32"), path = "controls/native.rs")]
+mod platform;
+
 use crate::host_commands::{DriveStatus, HostCommand};
 use crate::keyboard_input::KeyCommand;
 use crate::layout::disk_selector::{disk_dropdown, DRIVE_LABELS, READ_ONLY_LABEL};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
 pub(super) const SIDE_PANEL_MIN_WINDOW_WIDTH: f32 = 850.0;
@@ -156,10 +156,7 @@ impl EmulatorApp {
         {
             self.apply_key_command(KeyCommand::Pause, ui.ctx());
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let library_game = self.player.active_game.is_some();
-        #[cfg(target_arch = "wasm32")]
-        let library_game = false;
+        let library_game = platform::has_active_library_game(self);
         let reset_help = if library_game {
             "Restore this game's startup disks, then reset and run with the current hardware and ROM."
         } else {
@@ -199,9 +196,8 @@ impl EmulatorApp {
             {
                 self.apply_key_command(KeyCommand::QuickLoad, ui.ctx());
             }
-            #[cfg(not(target_arch = "wasm32"))]
             if library_game {
-                self.render_capture_buttons(ui);
+                platform::render_capture_buttons(self, ui);
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -244,18 +240,7 @@ impl EmulatorApp {
             }
         }
         ui.separator();
-        #[cfg(not(target_arch = "wasm32"))]
-        if ui
-            .button("Library")
-            .on_hover_text("Pause this session and browse the library.")
-            .clicked()
-        {
-            self.navigate_player(PlayerScreen::Library);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(game) = self.player.active_game.clone() {
-            self.render_session_saves(ui, &game);
-        }
+        platform::render_library_controls(self, ui);
     }
 
     fn disk_protection_reason(&self, drive: usize, status: DriveStatus) -> Option<&'static str> {
@@ -281,15 +266,11 @@ impl EmulatorApp {
                 .iter()
                 .any(|disk| &disk.id == id && disk.file.is_some())
         });
-        #[cfg(target_arch = "wasm32")]
         if has_file {
-            return "The browser has not granted write permission for this ADF.";
+            platform::DISK_WRITE_ACCESS_REASON
+        } else {
+            "This disk has no writable ADF file."
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if has_file {
-            return "Write access to this ADF is unavailable.";
-        }
-        "This disk has no writable ADF file."
     }
 
     fn render_disk_write_failure(&mut self, ui: &mut egui::Ui, drive: usize) {
@@ -318,77 +299,5 @@ impl EmulatorApp {
                 }
             });
         });
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn render_capture_buttons(&mut self, ui: &mut egui::Ui) {
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let text_width = ["Screenshot", "Cover"]
-            .into_iter()
-            .map(|label| {
-                ui.painter()
-                    .layout_no_wrap(label.into(), font.clone(), ui.visuals().text_color())
-                    .size()
-                    .x
-                    .ceil()
-            })
-            .sum::<f32>();
-        let width = text_width + 4.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
-        ui.allocate_ui_with_layout(
-            egui::vec2(width, ui.spacing().interact_size.y),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                if ui
-                    .push_id("amiga-game-screenshot-button", |ui| {
-                        ui.button("Screenshot")
-                            .on_hover_text(
-                                "Save the displayed Amiga image to this game's Screenshots folder.",
-                            )
-                            .clicked()
-                    })
-                    .inner
-                {
-                    self.take_game_screenshot();
-                }
-                if ui
-                    .push_id("amiga-game-cover-button", |ui| {
-                        ui.button("Cover")
-                            .on_hover_text(
-                                "Use the displayed Amiga image as the active game's library cover.",
-                            )
-                            .clicked()
-                    })
-                    .inner
-                {
-                    self.capture_library_cover();
-                }
-            },
-        );
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn render_session_saves(&mut self, ui: &mut egui::Ui, game: &LibraryGame) {
-        ui.separator();
-        ui.heading("Saved progress");
-        if let Some(latest) = self
-            .player
-            .saves
-            .iter()
-            .filter_map(PlayerSave::timestamp)
-            .max()
-        {
-            ui.label(format!(
-                "Latest save: {}",
-                self.player.save_catalog.times.label(latest)
-            ));
-        }
-        let height = ui
-            .available_height()
-            .min(ui.viewport_rect().height() * 0.35);
-        egui::ScrollArea::vertical()
-            .id_salt("session-saves")
-            .max_height(height.max(60.0))
-            .auto_shrink([false, true])
-            .show(ui, |ui| self.render_save_catalog(ui, game, true));
     }
 }

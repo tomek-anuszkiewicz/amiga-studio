@@ -8,4 +8,5 @@ mod save_catalog;
 mod session_manager;
 #[cfg(not(target_arch = "wasm32"))]
 mod start_state_undo;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod studio;

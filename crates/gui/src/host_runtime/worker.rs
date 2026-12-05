@@ -101,9 +101,11 @@ impl WorkerLoop {
                 *pending_request = Some(request);
                 break;
             }
-            if matches!(&request.command, HostCommand::Pause)
-                || matches!(&request.command, HostCommand::SwitchView(view) if *view != owner.status().view)
-            {
+            let releases_input = matches!(&request.command, HostCommand::Pause);
+            #[cfg(not(target_arch = "wasm32"))]
+            let releases_input = releases_input
+                || matches!(&request.command, HostCommand::SwitchView(view) if *view != owner.status().view);
+            if releases_input {
                 *processed_control = Some(request.id);
             }
             *pending_reply = Some(owner.execute(request));
@@ -150,7 +152,10 @@ impl WorkerLoop {
                         mailboxes.gamepads_started_at = std::time::SystemTime::now();
                     }
                 }
-                if !status.switch_pending && mailboxes.input_barrier == *processed_control {
+                let control_complete = mailboxes.input_barrier == *processed_control;
+                #[cfg(not(target_arch = "wasm32"))]
+                let control_complete = control_complete && !status.switch_pending;
+                if control_complete {
                     mailboxes.input_barrier = None;
                 }
                 // Publication can be retried in a later tick after contention.
@@ -170,9 +175,12 @@ impl WorkerLoop {
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
         }
         let status = owner.status();
-        notify |= previous.running != status.running
-            || previous.view_epoch != status.view_epoch
-            || previous.switch_pending != status.switch_pending;
+        notify |= previous.running != status.running;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            notify |= previous.view_epoch != status.view_epoch
+                || previous.switch_pending != status.switch_pending;
+        }
         notify |= previous
             .drives
             .iter()

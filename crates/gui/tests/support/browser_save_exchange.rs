@@ -9,7 +9,7 @@ mod common;
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     use egui_kittest::{kittest::Queryable, Harness};
-    use gui::host_commands::HostCommand;
+    use gui::host_commands::{HostCommand, StudioCommand};
     use gui::player::PlayerScreen;
     use gui::{EditRegister, EmulatorApp, ViewMode};
     use std::path::{Path, PathBuf};
@@ -61,7 +61,7 @@ fn main() {
 
     let mut app = EmulatorApp::default();
     let library = tempfile::tempdir_in(&directory).unwrap();
-    app.player.library_root = Some(library.path().to_owned());
+    app.player.desktop.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&rom_path).unwrap();
     let ctx = egui::Context::default();
@@ -130,10 +130,10 @@ fn main() {
     app.set_view_mode(ViewMode::Developer);
     common::command(
         &mut app,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::D(7),
             value: edited_d7,
-        },
+        }),
     )
     .value
     .unwrap();

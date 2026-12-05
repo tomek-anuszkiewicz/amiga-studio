@@ -3,7 +3,7 @@
 use crate::configuration_edit::ConfigurationEdit;
 use crate::host_keys::{amiga_key_code, host_key_name, record_frontend_key, HostKey};
 use crate::input_mapping::{GamepadInput, GamepadRecording};
-use crate::keyboard_input::{with_inbox, VIEW_SWITCH_KEY};
+use crate::keyboard_input::{with_inbox, F12_POSITION};
 use crate::player_config::{
     controller_axis_name, controller_button_name, ConfigurationCatalog, FrontendAction,
     GamepadShortcut, JoystickMapping, JOYSTICK_CONTACTS,
@@ -79,8 +79,8 @@ impl BindingRecording {
         let mut proposed = catalog.clone();
         match (&self.target, input) {
             (target, RecordedInput::Keyboard(key)) => {
-                if key == VIEW_SWITCH_KEY {
-                    return Err("F12 is reserved for switching views. Press another key.".into());
+                if key == F12_POSITION {
+                    return Err("F12 is reserved. Press another key.".into());
                 }
                 let physical_key = || {
                     amiga_key_code(&key).ok_or_else(|| {

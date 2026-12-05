@@ -25,12 +25,9 @@ impl EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.render_library_setting(ui);
-            if self
-                .player
-                .editor
-                .as_ref()
-                .is_some_and(|editor| editor.library_root != self.player.library_root)
-            {
+            if self.player.editor.as_ref().is_some_and(|editor| {
+                editor.desktop.library_root != self.player.desktop.library_root
+            }) {
                 ui.label("Save to open the selected library and edit its profiles.");
                 return;
             }
@@ -39,8 +36,8 @@ impl EmulatorApp {
                 return;
             }
             for error in [
-                &self.player.kickstart_adoption_error,
-                &self.player.kickstart_error,
+                &self.player.desktop.kickstart_adoption_error,
+                &self.player.desktop.kickstart_error,
             ]
             .into_iter()
             .flatten()
@@ -256,7 +253,7 @@ impl EmulatorApp {
         };
         ui.strong("Application settings");
         ui.label("Game Library directory");
-        if let Some(root) = &editor.library_root {
+        if let Some(root) = &editor.desktop.library_root {
             ui.label(root.display().to_string());
         } else {
             ui.label("No library directory selected");
@@ -264,26 +261,35 @@ impl EmulatorApp {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Choose library directory...").clicked() {
                 let mut picker = rfd::FileDialog::new();
-                if let Some(directory) = editor.library_root.as_ref().filter(|path| path.is_dir()) {
+                if let Some(directory) = editor
+                    .desktop
+                    .library_root
+                    .as_ref()
+                    .filter(|path| path.is_dir())
+                {
                     picker = picker.set_directory(directory);
                 }
                 if let Some(directory) = picker.pick_folder() {
-                    editor.library_root = Some(directory);
+                    editor.desktop.library_root = Some(directory);
                     editor.error = None;
                 }
             }
-            if editor.library_root != self.player.library_root
+            if editor.desktop.library_root != self.player.desktop.library_root
                 && ui.button("Keep current directory").clicked()
             {
-                editor.library_root.clone_from(&self.player.library_root);
+                editor
+                    .desktop
+                    .library_root
+                    .clone_from(&self.player.desktop.library_root);
                 editor.error = None;
             }
         });
-        if let Some(error) = &self.player.library_error {
+        if let Some(error) = &self.player.desktop.library_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         if let Some(error) = self
             .player
+            .desktop
             .library_sync
             .as_ref()
             .and_then(|sync| sync.read_error.as_deref())
@@ -367,10 +373,11 @@ fn render_emulator_shortcuts(ui: &mut egui::Ui, editor: &mut ConfigurationEdit, 
         .frontend;
     ui.separator();
     ui.heading("Emulator shortcuts");
+    #[cfg(not(target_arch = "wasm32"))]
     ui.label(format!(
         "{}: {}",
         FrontendAction::Debug.label(),
-        crate::keyboard_input::VIEW_SWITCH_KEY
+        crate::keyboard_input::F12_POSITION
     ));
     ui.label("Release mouse: middle mouse button. You can also assign a key.");
     for action in FrontendAction::EDITABLE_KEYS {
@@ -463,7 +470,7 @@ fn render_controller_shortcuts(
                     egui::ComboBox::from_id_salt("shortcut_action")
                         .selected_text(shortcut.action.label())
                         .show_ui(ui, |ui| {
-                            for action in FrontendAction::ALL {
+                            for &action in FrontendAction::CONTROLLER_ACTIONS {
                                 ui.selectable_value(&mut shortcut.action, action, action.label());
                             }
                         });

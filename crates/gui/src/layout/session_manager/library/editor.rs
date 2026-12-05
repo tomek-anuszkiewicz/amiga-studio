@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 impl EmulatorApp {
     pub(super) fn render_library_editor(&mut self, ui: &mut egui::Ui, writable: bool) {
-        let Some(mut draft) = self.player.library_editor.take() else {
+        let Some(mut draft) = self.player.desktop.library_editor.take() else {
             return;
         };
         ui.heading(if draft.original.is_some() {
@@ -20,7 +20,7 @@ impl EmulatorApp {
         let locked_game = draft
             .original
             .as_ref()
-            .filter(|game| self.player.save_catalog.has_pending_deletion(game));
+            .filter(|game| self.player.desktop.save_catalog.has_pending_deletion(game));
         let rename_allowed = locked_game.is_none();
         let label = ui.label("Game name");
         let response = ui.add_enabled(
@@ -36,6 +36,7 @@ impl EmulatorApp {
         let folder = locked_game.map_or_else(
             || {
                 self.player
+                    .desktop
                     .library_root
                     .as_deref()
                     .unwrap_or_else(|| std::path::Path::new(""))
@@ -114,10 +115,7 @@ impl EmulatorApp {
             draft.remove_import(key);
         }
         if ui.button("Add disks...").on_hover_text("Select ADF, ZIP or 7z files. The app copies the chosen ADFs when you save the game.").clicked() {
-            if let Some(paths) = self.disk_file_dialog("Add disks").pick_files() {
-                if let Some(path) = paths.first() {
-                    self.remember_disk_selection(path);
-                }
+            if let Some(paths) = self.pick_library_disks() {
                 let issues = draft.add_disks(&paths);
                 self.file_error = (!issues.is_empty()).then(|| issues.join("\n"));
             }
@@ -194,11 +192,12 @@ impl EmulatorApp {
             return;
         }
         if let Some((connected, sync)) = connected
-            .zip(self.player.library_sync.as_ref())
+            .zip(self.player.desktop.library_sync.as_ref())
             .filter(|_| save)
         {
             let edits_active = self
                 .player
+                .desktop
                 .active_game
                 .as_ref()
                 .zip(draft.original.as_ref())
@@ -221,7 +220,7 @@ impl EmulatorApp {
                 Err(error) => self.file_error = Some(error),
             }
         }
-        self.player.library_editor = Some(draft);
+        self.player.desktop.library_editor = Some(draft);
     }
 }
 

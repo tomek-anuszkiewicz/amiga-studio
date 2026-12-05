@@ -42,36 +42,6 @@ impl HostInputSender {
         recorder.captured.take()
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn browser_key(&self, json: &str, generation: u64, focused: bool) -> bool {
-        let Ok(key) = serde_json::from_str::<crate::keyboard_input::PhysicalKey>(json) else {
-            return false;
-        };
-        crate::keyboard_input::receive_focus(&self.repaint, focused, Some(generation));
-        let handled = crate::keyboard_input::receive_key(&self.repaint, key, Some(generation));
-        self.repaint.request_repaint();
-        handled
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn browser_focus(&self, generation: u64, focused: bool) {
-        crate::keyboard_input::receive_focus(&self.repaint, focused, Some(generation));
-        self.repaint.request_repaint();
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn browser_gamepads(&self, json: &str, generation: u64) -> bool {
-        #[derive(serde::Deserialize)]
-        struct BrowserGamepads {
-            devices: Vec<crate::input_mapping::GamepadSample>,
-            focused: bool,
-        }
-        if let Ok(sample) = serde_json::from_str::<BrowserGamepads>(json) {
-            return self.try_gamepads(sample.devices, generation, sample.focused);
-        }
-        true
-    }
-
     pub fn try_gamepads(
         &self,
         samples: Vec<crate::input_mapping::GamepadSample>,
@@ -147,7 +117,15 @@ impl HostInputSender {
     }
 
     pub fn set_enabled(&self, keyboard: bool, mouse: bool, gamepads: bool) -> bool {
-        self.apply_input_activation(keyboard, mouse, gamepads, None, None, None)
+        self.apply_input_activation(
+            keyboard,
+            mouse,
+            gamepads,
+            None,
+            #[cfg(not(target_arch = "wasm32"))]
+            None,
+            None,
+        )
     }
 
     pub(crate) fn apply_input_activation(
@@ -156,7 +134,7 @@ impl HostInputSender {
         mouse: bool,
         gamepads: bool,
         frontend: Option<bool>,
-        view_release_generation: Option<u64>,
+        #[cfg(not(target_arch = "wasm32"))] view_release_generation: Option<u64>,
         gamepad_recording: Option<&GamepadRecording>,
     ) -> bool {
         let Ok(mut mailboxes) = self.shared.mailboxes.try_lock() else {
@@ -179,29 +157,25 @@ impl HostInputSender {
         }
         let gameplay_lost =
             (mailboxes.keyboard_enabled && !keyboard) || (mailboxes.gamepad_enabled && !gamepads);
-        let view_changed = view_release_generation == Some(mailboxes.status.generation);
+        let release_mouse = mailboxes.mouse_enabled && !mouse;
         #[cfg(not(target_arch = "wasm32"))]
-        if view_changed || mailboxes.gamepad_enabled != gamepads {
-            mailboxes.gamepads_started_at = std::time::SystemTime::now();
-        }
-        #[cfg(target_arch = "wasm32")]
-        if view_changed {
-            let snapshot = super::browser::discard_buffered_host_controls();
-            let samples: Vec<crate::input_mapping::GamepadSample> =
-                serde_json::from_str(&snapshot).unwrap_or_default();
-            // Observe physical contacts at the switch without delivering their edges.
-            for pad in samples {
-                mailboxes
-                    .mapping
-                    .sample_gamepad(&pad.identity, &pad.axes, &pad.buttons, true);
+        let (gameplay_lost, release_mouse) = {
+            let view_changed = view_release_generation == Some(mailboxes.status.generation);
+            if view_changed || mailboxes.gamepad_enabled != gamepads {
+                mailboxes.gamepads_started_at = std::time::SystemTime::now();
             }
-        }
-        if view_changed {
-            mailboxes.mapping.release_for_view_change();
-            mailboxes.push_input(HostInputEvent::ReleaseAll);
-        } else if gameplay_lost {
+            if view_changed {
+                mailboxes.mapping.release_for_view_change();
+                mailboxes.push_input(HostInputEvent::ReleaseAll);
+            }
+            (
+                gameplay_lost && !view_changed,
+                release_mouse && !view_changed,
+            )
+        };
+        if gameplay_lost {
             mailboxes.resolve_input(HostInputEvent::ReleaseAll);
-        } else if mailboxes.mouse_enabled && !mouse {
+        } else if release_mouse {
             mailboxes.resolve_input(HostInputEvent::ReleaseMouse { port: 0 });
         }
         mailboxes.keyboard_enabled = keyboard;
@@ -220,7 +194,37 @@ impl HostInputSender {
         );
         drop(mailboxes);
         #[cfg(target_arch = "wasm32")]
-        super::set_host_input_enabled(mouse, gamepads, interval, generation);
+        super::browser::set_host_input_enabled(mouse, gamepads, interval, generation);
+        true
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl HostInputSender {
+    pub(super) fn browser_key(&self, json: &str, generation: u64, focused: bool) -> bool {
+        let Ok(key) = serde_json::from_str::<crate::keyboard_input::PhysicalKey>(json) else {
+            return false;
+        };
+        crate::keyboard_input::receive_focus(&self.repaint, focused, Some(generation));
+        let handled = crate::keyboard_input::receive_key(&self.repaint, key, Some(generation));
+        self.repaint.request_repaint();
+        handled
+    }
+
+    pub(super) fn browser_focus(&self, generation: u64, focused: bool) {
+        crate::keyboard_input::receive_focus(&self.repaint, focused, Some(generation));
+        self.repaint.request_repaint();
+    }
+
+    pub(super) fn browser_gamepads(&self, json: &str, generation: u64) -> bool {
+        #[derive(serde::Deserialize)]
+        struct BrowserGamepads {
+            devices: Vec<crate::input_mapping::GamepadSample>,
+            focused: bool,
+        }
+        if let Ok(sample) = serde_json::from_str::<BrowserGamepads>(json) {
+            return self.try_gamepads(sample.devices, generation, sample.focused);
+        }
         true
     }
 }

@@ -155,10 +155,10 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
     let mut h = browser();
     assert!(h.get_by_label("Add game").accesskit_node().is_disabled());
     common::select_library(&mut h, first.path());
-    common::wait_harness(&mut h, |app| app.player.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
     click(&mut h, "Shared game");
     click(&mut h, "Start game");
-    common::wait_harness(&mut h, |app| app.player.active_game.is_some());
+    common::wait_harness(&mut h, |app| app.player.desktop.active_game.is_some());
     common::command(h.state_mut(), HostCommand::Pause);
     let snapshot = common::snapshot(h.state_mut());
     let save = gui::game_library::persist_quicksave(
@@ -173,10 +173,13 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
     h.get_by_label("Choose library directory...");
     let editor = h.state_mut().player.editor.as_mut().unwrap();
     editor.catalog.configurations[0].name = "Uncommitted first profile".into();
-    editor.library_root = Some(second.path().to_path_buf());
+    editor.desktop.library_root = Some(second.path().to_path_buf());
     click(&mut h, "Save");
     shown(&h, "Finish or discard your profile edits");
-    assert_eq!(h.state().player.library_root.as_deref(), Some(first.path()));
+    assert_eq!(
+        h.state().player.desktop.library_root.as_deref(),
+        Some(first.path())
+    );
     assert_eq!(h.state().player.catalog, a);
     assert_eq!(fs::read(catalog_path(second.path())).unwrap(), before_b);
     let mut external = a.clone();
@@ -189,7 +192,7 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
         editor.catalog.configurations[0].name,
         "Uncommitted first profile"
     );
-    assert_eq!(editor.library_root.as_deref(), Some(second.path()));
+    assert_eq!(editor.desktop.library_root.as_deref(), Some(second.path()));
     assert_eq!(h.state().player.active_configuration.as_ref(), a.selected());
     assert_eq!(h.state().player.active_mappings, a.mappings);
     assert_eq!(common::snapshot(h.state_mut()), snapshot);
@@ -199,7 +202,13 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
     assert_eq!(h.state().player.catalog, b);
     assert_eq!(h.state().player.active_mappings, a.mappings);
     assert_eq!(
-        &h.state().player.active_game.as_ref().unwrap().directory,
+        &h.state()
+            .player
+            .desktop
+            .active_game
+            .as_ref()
+            .unwrap()
+            .directory,
         first_manifest.parent().unwrap()
     );
     assert_eq!(common::snapshot(h.state_mut()), snapshot);
@@ -314,10 +323,10 @@ fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_sess
     let before_manifest = fs::read(&manifest).unwrap();
     let mut h = browser();
     common::select_library(&mut h, root.path());
-    common::wait_harness(&mut h, |app| app.player.library.games.len() == 2);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 2);
     click(&mut h, "Current game");
     click(&mut h, "Start game");
-    common::wait_harness(&mut h, |app| app.player.active_game.is_some());
+    common::wait_harness(&mut h, |app| app.player.desktop.active_game.is_some());
     click(&mut h, "Library");
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
@@ -359,6 +368,7 @@ fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_sess
     assert_eq!(read_json(&manifest), expected);
     common::wait_harness(&mut h, |app| {
         app.player
+            .desktop
             .active_game
             .as_ref()
             .is_some_and(|game| game.manifest.title == "Repair game")
@@ -481,7 +491,7 @@ fn reassignment_validates_all_games_and_reports_partial_writes_before_retry() {
     assert_eq!(h.state().player.catalog, catalog);
     assert_eq!(fs::read(&block).unwrap(), b"occupied");
     common::wait_harness(&mut h, |app| {
-        app.player.library.games.iter().any(|game| {
+        app.player.desktop.library.games.iter().any(|game| {
             game.manifest.title == "First game" && game.manifest.configuration == "replacement"
         })
     });
@@ -558,15 +568,16 @@ fn final_catalog_write_failure_keeps_old_profile_and_reports_all_reassigned_game
     assert_eq!(h.state().player.catalog, catalog);
     assert_eq!([read_json(&first), read_json(&second)], expected);
     common::wait_harness(&mut h, |app| {
-        app.player.library.games.len() == 2
+        app.player.desktop.library.games.len() == 2
             && app
                 .player
+                .desktop
                 .library
                 .games
                 .iter()
                 .all(|game| game.manifest.configuration == "replacement")
     });
-    let games = &h.state().player.library.games;
+    let games = &h.state().player.desktop.library.games;
     assert_eq!(games.len(), 2);
     assert!(games
         .iter()
@@ -591,7 +602,7 @@ fn last_unreferenced_profile_can_be_deleted_and_repair_guides_the_player_to_crea
     let before = fs::read(&game_manifest).unwrap();
     let mut h = browser();
     common::select_library(&mut h, root.path());
-    common::wait_harness(&mut h, |app| app.player.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
     click(&mut h, "Configurations");
     open_dialog(&mut h, "Delete configuration", "Confirm deletion");
     shown(&h, "No games in this library use this configuration.");

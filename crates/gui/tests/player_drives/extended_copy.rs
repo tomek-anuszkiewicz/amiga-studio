@@ -148,7 +148,7 @@ fn select(owner: &mut MachineOwner, drive: usize, surface: usize) {
     program.extend([0x60, 0xfe]);
     load_guest_program(owner, program);
     for _ in 0..100 {
-        let reply = request(owner, HostCommand::StepCck);
+        let reply = request(owner, HostCommand::Studio(StudioCommand::StepCck));
         reply.value.unwrap();
         if captured_state(owner)
             .floppy
@@ -188,7 +188,7 @@ fn dma_program(length: u16) -> Vec<u8> {
 fn start_write(owner: &mut MachineOwner, drive: usize, words: u16, index_cck: u64) -> usize {
     load_guest_program(owner, dma_program(0xc000 | words));
     for _ in 0..1000 {
-        let reply = request(owner, HostCommand::StepCck);
+        let reply = request(owner, HostCommand::Studio(StudioCommand::StepCck));
         reply.value.unwrap();
         let state = captured_state(owner);
         if !state.floppy.pins.write_enable_high {
@@ -203,7 +203,9 @@ fn finish_transfer(owner: &mut MachineOwner, count: u32, write_words: Option<u16
     let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
     let mut tick = 0;
     for _ in 0..=14 {
-        let HostValue::Cpu(cpu) = execute(owner, HostCommand::ReadCpu) else {
+        let HostValue::Studio(StudioValue::Cpu(cpu)) =
+            execute(owner, HostCommand::Studio(StudioCommand::ReadCpu))
+        else {
             panic!("Missing guest CPU state");
         };
         if cpu.d_long(7) == count {
@@ -276,11 +278,11 @@ fn retry_preserves_the_mounted_grid_after_a_raw_track_length_change() {
     let payload = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
     execute(
         &mut owner,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: u32::from(BUFFER),
             bytes: payload.to_vec(),
             restart_instruction: false,
-        },
+        }),
     );
     let origin = start_write(&mut owner, 0, 4, index_cck);
 
@@ -323,15 +325,15 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
     payload[511] = 0x20;
     execute(
         &mut owner,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: u32::from(BUFFER),
             bytes: payload.clone(),
             restart_instruction: false,
-        },
+        }),
     );
     let origin = start_write(&mut owner, 0, 256, index_cck);
     for _ in 0..1_024 {
-        execute(&mut owner, HostCommand::StepCck);
+        execute(&mut owner, HostCommand::Studio(StudioCommand::StepCck));
     }
     let partial = captured_state(&mut owner);
     assert!(!partial.floppy.pins.write_enable_high && partial.paula.dma_active);
@@ -400,11 +402,11 @@ fn short_write_before_replacement(view: gui::ViewMode) {
     let payload = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
     execute(
         &mut owner,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: u32::from(BUFFER),
             bytes: payload.to_vec(),
             restart_instruction: false,
-        },
+        }),
     );
     let origin = start_write(&mut owner, 0, 4, index_cck);
     original[TABLE_END + BYTES / 2] ^= 0x81;

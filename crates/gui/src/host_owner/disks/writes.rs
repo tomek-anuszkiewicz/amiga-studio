@@ -101,7 +101,7 @@ impl MachineOwner {
         }
     }
 
-    fn finish_disk_writes(&mut self, drive: Option<usize>) {
+    pub(super) fn finish_disk_writes(&mut self, drive: Option<usize>) {
         if let Some(drive) = drive {
             if drive < FLOPPY_DRIVE_COUNT {
                 self.machine.floppy.finish_floppy_recording(drive);
@@ -113,7 +113,7 @@ impl MachineOwner {
         self.service_disk_writes();
     }
 
-    fn disk_barrier(command: &HostCommand) -> Option<Option<usize>> {
+    pub(super) fn disk_barrier(command: &HostCommand) -> Option<Option<usize>> {
         match command {
             HostCommand::MountDisk { drive, .. } | HostCommand::SetDiskReadOnly { drive, .. } => {
                 Some(Some(*drive))
@@ -141,7 +141,7 @@ impl MachineOwner {
         self.disk_barrier_result(drive)
     }
 
-    fn disk_barrier_result(&self, drive: Option<usize>) -> Result<(), String> {
+    pub(super) fn disk_barrier_result(&self, drive: Option<usize>) -> Result<(), String> {
         if let Some(drive) = drive {
             self.check_disk_drive(drive)?;
         }
@@ -157,20 +157,6 @@ impl MachineOwner {
             }
         }
         Ok(())
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn prepare_disk_command(&mut self, command: &HostCommand) -> bool {
-        if let Some(drive) = Self::disk_barrier(command) {
-            self.finish_disk_writes(drive);
-            if self.disks.waiting_for_write() {
-                return false;
-            }
-            if self.disk_barrier_result(drive).is_err() {
-                return true;
-            }
-        }
-        self.prepare_disk_reads(command)
     }
 
     pub(in crate::host_owner) fn retry_disk_write(&mut self, drive: usize) -> Result<(), String> {

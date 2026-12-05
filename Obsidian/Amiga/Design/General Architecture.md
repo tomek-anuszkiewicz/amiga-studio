@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[Machine Loop.md](Machine%20Loop.md)", "[Game Ports.md](Game%20Ports.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[Interrupts.md](Interrupts.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)", "[Testing Strategy and Quality Assurance.md](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md)"]
 ---
 
@@ -234,7 +234,7 @@ graph TD
     DBG --> CPU
     DBG --> PMEM
     DBG --> DIS
-    GUI --> DBG
+    GUI -->|native targets| DBG
     GUI --> ML
     GUI --> SAVE
     GUI --> KBD
@@ -246,6 +246,9 @@ graph TD
 The diagram shows ownership and selected connections. A node for an
 internal module denotes part of its owning crate. For direct dependencies,
 see the current Cargo manifests and the architecture check described above.
+
+The GUI includes the debugger crate only on native targets. The browser Player
+and its Web Worker share the Game execution path with the desktop.
 
 The GUI uses the keyboard's named modifier keycodes when it translates host
 key events, so both share the same encodings. The machine owner still

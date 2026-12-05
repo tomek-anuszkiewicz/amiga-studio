@@ -10,7 +10,7 @@ mod common;
 use common::TestContext as _;
 use eframe::Storage;
 use egui_kittest::kittest::NodeT;
-use gui::host_commands::HostCommand;
+use gui::host_commands::{HostCommand, StudioCommand};
 use gui::{AppTheme, EmulatorApp, ScreenScale, UserPreferences, ViewMode};
 use std::collections::HashMap;
 
@@ -169,7 +169,7 @@ fn library_directory_cancel_discards_the_draft_and_save_reopens_the_committed_ro
     draft.name = "Second library game".into();
     draft.save(second.path(), [true; 4]).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(first.path().to_path_buf());
+    app.player.desktop.library_root = Some(first.path().to_path_buf());
     app.navigate_player(PlayerScreen::Library);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1024.0, 760.0))
@@ -183,12 +183,21 @@ fn library_directory_cancel_discards_the_draft_and_save_reopens_the_committed_ro
         .next()
         .is_some());
     let second_path = second.path().to_string_lossy();
-    h.state_mut().player.editor.as_mut().unwrap().library_root = Some(second.path().to_path_buf());
+    h.state_mut()
+        .player
+        .editor
+        .as_mut()
+        .unwrap()
+        .desktop
+        .library_root = Some(second.path().to_path_buf());
     h.step();
     assert!(h.get_all_by_value(&second_path).next().is_some());
     h.get_by_label("Cancel").click_accesskit();
     common::settle_harness(&mut h);
-    assert_eq!(h.state().player.library_root.as_deref(), Some(first.path()));
+    assert_eq!(
+        h.state().player.desktop.library_root.as_deref(),
+        Some(first.path())
+    );
 
     common::select_library(&mut h, second.path());
     let mut storage = MemoryStorage::new();
@@ -197,15 +206,15 @@ fn library_directory_cancel_discards_the_draft_and_save_reopens_the_committed_ro
     creation.storage = Some(&storage);
     let mut restarted = EmulatorApp::new(&creation);
     common::wait(&mut restarted, &creation.egui_ctx, |app| {
-        app.player.library.games.len() == 1
+        app.player.desktop.library.games.len() == 1
     });
     assert_eq!(
-        restarted.player.library_root.as_deref(),
+        restarted.player.desktop.library_root.as_deref(),
         Some(second.path())
     );
     assert_eq!(restarted.player.screen, PlayerScreen::Library);
     assert_eq!(
-        restarted.player.library.games[0].manifest.title,
+        restarted.player.desktop.library.games[0].manifest.title,
         "Second library game"
     );
 }
@@ -225,17 +234,17 @@ fn test_user_preferences_roundtrip_via_storage() {
     app.set_view_mode(ViewMode::ScreenOnly);
     app.game_appearance.screen_scale = ScreenScale::Two;
     app.game_appearance.zoom_factor = 1.25;
-    app.studio_appearance = gui::ViewAppearance {
+    app.studio.appearance = gui::ViewAppearance {
         theme: AppTheme::Light,
         theme_selected: true,
         screen_scale: ScreenScale::Half,
         zoom_factor: 1.5,
     };
-    app.show_microcode = false;
-    app.temporal_capacity_selection = 50_000;
-    app.disasm_pane_width = 520.0;
-    app.crt_pane_height = 520.0;
-    app.right_dock_bottom_height = 310.0;
+    app.studio.show_microcode = false;
+    app.studio.temporal_capacity_selection = 50_000;
+    app.studio.disasm_pane_width = 520.0;
+    app.studio.crt_pane_height = 520.0;
+    app.studio.right_dock_bottom_height = 310.0;
     // 2. Persist state via eframe::App::save
     use eframe::App;
     app.save(&mut storage);
@@ -255,7 +264,7 @@ fn test_user_preferences_roundtrip_via_storage() {
     assert_eq!(prefs.view_mode, ViewMode::ScreenOnly);
     assert_eq!(prefs.game_appearance.screen_scale, ScreenScale::Two);
     assert_eq!(prefs.game_appearance.zoom_factor, 1.25);
-    assert_eq!(prefs.studio_appearance, app.studio_appearance);
+    assert_eq!(prefs.studio_appearance, app.studio.appearance);
     assert_eq!(prefs.show_microcode, false);
     assert_eq!(prefs.temporal_capacity, 50_000);
     assert_eq!(prefs.disasm_pane_width, 520.0);
@@ -270,12 +279,12 @@ fn test_user_preferences_roundtrip_via_storage() {
     assert_eq!(new_app.view_mode, ViewMode::ScreenOnly);
     assert_eq!(new_app.game_appearance.screen_scale, ScreenScale::Two);
     assert_eq!(new_app.game_appearance.zoom_factor, 1.25);
-    assert_eq!(new_app.studio_appearance, app.studio_appearance);
-    assert_eq!(new_app.show_microcode, false);
-    assert_eq!(new_app.temporal_capacity_selection, 50_000);
-    assert_eq!(new_app.disasm_pane_width, 520.0);
-    assert_eq!(new_app.crt_pane_height, 520.0);
-    assert_eq!(new_app.right_dock_bottom_height, 310.0);
+    assert_eq!(new_app.studio.appearance, app.studio.appearance);
+    assert_eq!(new_app.studio.show_microcode, false);
+    assert_eq!(new_app.studio.temporal_capacity_selection, 50_000);
+    assert_eq!(new_app.studio.disasm_pane_width, 520.0);
+    assert_eq!(new_app.studio.crt_pane_height, 520.0);
+    assert_eq!(new_app.studio.right_dock_bottom_height, 310.0);
 
     // 5. Assert Guest Emulation State is CLEAN & TRANSIENT (never persisted)
     let mut fresh_app = EmulatorApp::default();
@@ -330,19 +339,19 @@ fn legacy_storage_initializes_both_views_from_the_common_appearance() {
         zoom_factor: 1.5,
     };
     assert_eq!(app.game_appearance, expected);
-    assert_eq!(app.studio_appearance, expected);
-    assert!(!app.show_microcode);
-    assert_eq!(app.temporal_capacity_selection, 20_000);
-    assert_eq!(app.disasm_pane_width, 430.0);
-    assert_eq!(app.crt_pane_height, 360.0);
-    assert_eq!(app.right_dock_bottom_height, 210.0);
+    assert_eq!(app.studio.appearance, expected);
+    assert!(!app.studio.show_microcode);
+    assert_eq!(app.studio.temporal_capacity_selection, 20_000);
+    assert_eq!(app.studio.disasm_pane_width, 430.0);
+    assert_eq!(app.studio.crt_pane_height, 360.0);
+    assert_eq!(app.studio.right_dock_bottom_height, 210.0);
 
     app.game_appearance.zoom_factor = 1.25;
     app.game_appearance.screen_scale = ScreenScale::Half;
     eframe::App::save(&mut app, &mut storage);
     let restarted = reopen(&storage);
     assert_eq!(restarted.game_appearance, app.game_appearance);
-    assert_eq!(restarted.studio_appearance, expected);
+    assert_eq!(restarted.studio.appearance, expected);
 }
 
 #[test]
@@ -397,7 +406,7 @@ fn startup_host_style_yields_to_an_explicit_dark_palette_in_only_its_view() {
     eframe::App::save(&mut app, &mut storage);
     let restarted = reopen(&storage);
     assert!(restarted.game_appearance.theme_selected);
-    assert!(!restarted.studio_appearance.theme_selected);
+    assert!(!restarted.studio.appearance.theme_selected);
 }
 
 #[test]
@@ -511,7 +520,7 @@ fn battery_offset_persists_separately_and_ui_refreshes_host_utc() {
     let _ = context
         .egui_ctx
         .run_test_ui(egui::RawInput::default(), |ui| restarted.update_ui(ui));
-    common::command(&mut restarted, HostCommand::ReadCpu);
+    common::command(&mut restarted, HostCommand::Studio(StudioCommand::ReadCpu));
     let upper = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -529,7 +538,7 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("kick.rom"), [1; 262144]).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(root.clone());
+    app.player.desktop.library_root = Some(root.clone());
     app.game_appearance.theme = AppTheme::Light;
     app.navigate_player(PlayerScreen::Configuration);
     let ctx = egui::Context::default();
@@ -556,13 +565,13 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
     assert!(!text.contains("library_root") && text.len() < 4096);
     let reopened = reopen(&storage);
     assert_eq!(
-        reopened.player.library_root.as_deref(),
+        reopened.player.desktop.library_root.as_deref(),
         Some(root.as_path())
     );
     assert_eq!(reopened.game_appearance.theme, AppTheme::Light);
     assert_eq!(reopened.player.catalog, app.player.catalog);
     assert_eq!(reopened.player.catalog.configurations[0].id, "standard");
-    assert!(reopened.player.restore_kickstart.is_none());
+    assert!(reopened.player.desktop.restore_kickstart.is_none());
     assert!(reopened.player.setup_disks.is_empty());
 
     let destination = tempfile::tempdir().unwrap();
@@ -771,7 +780,7 @@ fn configuration_creation_mapping_and_hardware_edits_persist_through_real_contro
     use egui_kittest::{kittest::Queryable, Harness};
     let mut app = EmulatorApp::default();
     let library = tempfile::tempdir().unwrap();
-    app.player.library_root = Some(library.path().to_path_buf());
+    app.player.desktop.library_root = Some(library.path().to_path_buf());
     app.navigate_player(gui::player::PlayerScreen::Configuration);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 1800.0))
@@ -901,7 +910,7 @@ fn saved_catalog_introduces_presets_once_and_keeps_customized_controls() {
         .unwrap();
         std::fs::write(&catalog_path, &original).unwrap();
         let mut previous = EmulatorApp::default();
-        previous.player.library_root = Some(library.path().to_path_buf());
+        previous.player.desktop.library_root = Some(library.path().to_path_buf());
         previous.player.catalog.selected = older.selected.clone();
         previous.save(&mut storage);
 
@@ -961,7 +970,7 @@ fn editor_mapping_deletion_and_id_allocation_survive_storage_and_reopen() {
 
     let mut app = EmulatorApp::default();
     let library = tempfile::tempdir().unwrap();
-    app.player.library_root = Some(library.path().to_path_buf());
+    app.player.desktop.library_root = Some(library.path().to_path_buf());
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1000.0, 900.0))

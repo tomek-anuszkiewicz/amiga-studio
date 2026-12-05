@@ -640,10 +640,12 @@ checkout. After a successful build, it runs three required headless Chromium
 integration suites. The save exchange exports a save from Chromium, edits a CPU
 register in native Studio and loads the native export in a fresh browser
 context. It checks the paused machine and resumes the guest to confirm it reads
-the restored disk. The disk write-back suite checks that guest writes persist
-and saved media can be restored. The worker runtime suite checks startup and
-lifecycle behavior. A build failure skips these suites even when an older web
-distribution exists. A failed suite fails the milestone.
+the restored disk. The disk write-back suite checks persistent guest writes
+and saved-media restoration in Chromium. It also runs the native test that
+requests Studio while the owner awaits a real ADF write acknowledgement.
+The worker runtime suite checks startup and lifecycle behavior. A build
+failure skips these suites even when an older web distribution exists.
+A failed suite fails the milestone.
 
 The browser suites use the Playwright Python package. Set
 `AMIGA_FPS_BROWSER_EXECUTABLE` to select a browser executable. Otherwise the

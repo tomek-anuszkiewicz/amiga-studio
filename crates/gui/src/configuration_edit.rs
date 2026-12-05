@@ -4,42 +4,44 @@ use crate::app_host::HostEffect;
 use crate::configuration_bindings::BindingRecording;
 use crate::host_commands::{HostCommand, HostValue};
 use crate::input_mapping::GamepadRecording;
-use crate::player::PlayerScreen;
+use crate::player::{PlayerScreen, PlayerView};
 use crate::player_config::ConfigurationCatalog;
-use crate::{EmulatorApp, ViewMode};
+use crate::EmulatorApp;
+#[cfg(target_arch = "wasm32")]
+mod browser;
 #[cfg(not(target_arch = "wasm32"))]
-use std::path::PathBuf;
+mod desktop;
+#[cfg(target_arch = "wasm32")]
+use browser as platform;
+#[cfg(not(target_arch = "wasm32"))]
+use desktop as platform;
 
 #[derive(Debug)]
 pub struct ConfigurationEdit {
     pub catalog: ConfigurationCatalog,
     baseline: ConfigurationCatalog,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub library_root: Option<PathBuf>,
-    #[cfg(not(target_arch = "wasm32"))]
-    source: Option<Vec<u8>>,
-    #[cfg(not(target_arch = "wasm32"))]
-    write: Option<crate::library_catalog::CatalogWrite>,
-    #[cfg(not(target_arch = "wasm32"))]
-    owner_applied: bool,
-    #[cfg(not(target_arch = "wasm32"))]
-    rollback_error: Option<String>,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) deletion: Option<crate::configuration_delete::ConfigurationDeletion>,
+    pub desktop: platform::Transaction,
     pub(crate) recording: Option<BindingRecording>,
     pub(crate) mapping_controller: Option<String>,
     pub(crate) new_guest_key: u8,
     pub(crate) expanded_mapping: Option<String>,
     origin: PlayerScreen,
-    origin_mode: ViewMode,
     pub(crate) destination: Option<PlayerScreen>,
-    pub(crate) destination_developer: bool,
     pub(crate) saving: bool,
     ready: bool,
     pub(crate) error: Option<String>,
 }
 
 impl ConfigurationEdit {
+    pub(crate) fn clear_destination(&mut self) {
+        self.destination = None;
+        self.desktop.clear_destination();
+    }
+
+    fn destination_view(&self) -> PlayerView {
+        self.desktop.destination_view(self.destination)
+    }
+
     pub(crate) fn gamepad_recording(&self) -> Option<&GamepadRecording> {
         self.recording
             .as_ref()
@@ -52,26 +54,13 @@ impl EmulatorApp {
         self.player.editor = Some(ConfigurationEdit {
             catalog: self.player.catalog.clone(),
             baseline: self.player.catalog.clone(),
-            #[cfg(not(target_arch = "wasm32"))]
-            library_root: self.player.library_root.clone(),
-            #[cfg(not(target_arch = "wasm32"))]
-            source: self.player.catalog_source.clone(),
-            #[cfg(not(target_arch = "wasm32"))]
-            write: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            owner_applied: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            rollback_error: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            deletion: None,
+            desktop: self.begin_configuration_transaction(),
             recording: None,
             mapping_controller: None,
             new_guest_key: crate::host_keys::SCANCODE_ESCAPE,
             expanded_mapping: None,
             origin: self.player.screen,
-            origin_mode: self.view_mode,
             destination: None,
-            destination_developer: false,
             saving: false,
             ready: false,
             error: None,
@@ -79,7 +68,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn guard_configuration_navigation(&mut self, screen: PlayerScreen) -> bool {
-        let Some(editor) = &mut self.player.editor else {
+        let Some(editor) = &self.player.editor else {
             return false;
         };
         if editor.saving {
@@ -88,11 +77,10 @@ impl EmulatorApp {
         if screen == PlayerScreen::Configuration {
             return false;
         }
-        let dirty = editor.catalog != editor.baseline;
-        #[cfg(not(target_arch = "wasm32"))]
-        let dirty = dirty || editor.library_root != self.player.library_root;
-        if dirty {
-            editor.destination = Some(screen);
+        if editor.catalog != editor.baseline || editor.library_changed(&self.player) {
+            if let Some(editor) = &mut self.player.editor {
+                editor.destination = Some(screen);
+            }
             return true;
         }
         false
@@ -109,7 +97,7 @@ impl EmulatorApp {
         }
         if let Some(editor) = self.player.editor.take() {
             self.player.screen = editor.origin;
-            self.set_view_mode(editor.origin_mode);
+            self.restore_configuration_view(editor.desktop.origin_view());
         }
     }
 
@@ -121,29 +109,14 @@ impl EmulatorApp {
 
     fn finish_configuration_navigation(&mut self, mut editor: ConfigurationEdit) {
         let screen = editor.destination.unwrap_or(editor.origin);
-        let mode = if editor.destination_developer {
-            ViewMode::Developer
-        } else if editor.destination.is_some() {
-            ViewMode::ScreenOnly
-        } else {
-            editor.origin_mode
-        };
+        let mode = editor.destination_view();
         // A failed session-entry validation keeps a clean editor with its
         // original Cancel destination, rather than opening an editor from itself.
         editor.catalog = self.player.catalog.clone();
         editor.baseline = self.player.catalog.clone();
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            editor.library_root = self.player.library_root.clone();
-            editor.source = self.player.catalog_source.clone();
-            editor.write = None;
-            editor.owner_applied = false;
-            editor.rollback_error = None;
-            editor.deletion = None;
-        }
+        self.reload_configuration_transaction(&mut editor.desktop);
         editor.recording = None;
-        editor.destination = None;
-        editor.destination_developer = false;
+        editor.clear_destination();
         editor.saving = false;
         editor.ready = false;
         editor.error = None;
@@ -158,21 +131,12 @@ impl EmulatorApp {
         if editor.saving {
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if editor.library_root != self.player.library_root {
-                self.save_library_root_edit();
-                return;
-            }
-            if editor.catalog != editor.baseline && !self.player.library_available() {
-                let error = self.player.library_error.as_ref().map_or_else(
-                    || "Choose an accessible library directory before saving profiles".into(),
-                    |error| format!("Could not prepare configuration save: {error}"),
-                );
-                self.configuration_error(error);
-                return;
-            }
+        if !self.precheck_configuration_save() {
+            return;
         }
+        let Some(editor) = &self.player.editor else {
+            return;
+        };
         let active = self.configuration_being_edited();
         let validation = (|| {
             editor.catalog.validate_all()?;
@@ -218,32 +182,7 @@ impl EmulatorApp {
                     || self.player.active_mappings != editor.catalog.mappings
             })
             .map(|configuration| configuration.controls.ports.each_ref().map(|p| p.device));
-        #[cfg(not(target_arch = "wasm32"))]
-        let write = if !crate::library_catalog::same_profiles(&editor.catalog, &editor.baseline) {
-            let Some(root) = &self.player.library_root else {
-                return;
-            };
-            match crate::library_catalog::CatalogWrite::prepare(
-                root,
-                editor.source.as_deref(),
-                &editor.catalog,
-            ) {
-                Ok(write) => Some(write),
-                Err(error) => {
-                    self.configuration_error(format!(
-                        "Could not prepare configuration save: {error}"
-                    ));
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        if editor.source != self.player.catalog_source {
-            self.configuration_error(
-                "Configurations changed on disk. Reopen Configurations before saving.".into(),
-            );
+        if !self.prepare_configuration_write() {
             return;
         }
         let Some(editor) = &mut self.player.editor else {
@@ -251,10 +190,6 @@ impl EmulatorApp {
         };
         editor.error = None;
         editor.saving = true;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            editor.write = write;
-        }
         if let Some(ports) = ports {
             self.host.queue_effect(
                 HostCommand::ReconfigurePorts(ports),
@@ -267,32 +202,18 @@ impl EmulatorApp {
 
     pub(crate) fn complete_configuration_save(&mut self, result: Result<HostValue, String>) {
         if let Some(editor) = &mut self.player.editor {
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(error) = editor.rollback_error.take() {
-                editor.saving = false;
-                editor.error = Some(match result {
-                    Ok(_) => error,
-                    Err(owner) => {
-                        format!("{error}. Previous machine ports could not be restored: {owner}")
-                    }
-                });
+            if editor.complete_configuration_rollback(&result) {
                 return;
             }
             match result {
                 Ok(_) => {
                     editor.ready = true;
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        editor.owner_applied = true;
-                    }
+                    editor.configuration_ports_applied();
                 }
                 Err(error) => {
                     editor.saving = false;
                     editor.error = Some(error);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        editor.write = None;
-                    }
+                    editor.discard_configuration_write();
                 }
             }
         }
@@ -304,15 +225,7 @@ impl EmulatorApp {
                 if editor.saving {
                     editor.saving = false;
                     editor.ready = false;
-                    let error = "The machine owner is unavailable".to_string();
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let error = {
-                        editor.write = None;
-                        match editor.rollback_error.take() {
-                            Some(save) => format!("{save}. {error}"),
-                            None => error,
-                        }
-                    };
+                    let error = editor.configuration_owner_unavailable();
                     editor.error = Some(error);
                 }
             }
@@ -338,23 +251,9 @@ impl EmulatorApp {
         let Some(editor) = self.player.editor.take() else {
             return;
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut editor = editor;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(write) = editor.write.take() {
-            match write.publish() {
-                Ok(source) => {
-                    self.player.catalog_source = Some(source);
-                    if let Some(sync) = &mut self.player.library_sync {
-                        sync.changed_locally();
-                    }
-                }
-                Err(error) => {
-                    self.fail_catalog_publication(editor, error);
-                    return;
-                }
-            }
-        }
+        let Some(editor) = self.publish_configuration_write(editor) else {
+            return;
+        };
         if let (Some(controls), Some(active)) = (active, &mut self.player.active_configuration) {
             active.controls = controls;
             self.player
@@ -405,95 +304,6 @@ impl EmulatorApp {
     pub(crate) fn configuration_error(&mut self, error: String) {
         if let Some(editor) = &mut self.player.editor {
             editor.error = Some(error);
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn save_library_root_edit(&mut self) {
-        let Some(editor) = &self.player.editor else {
-            return;
-        };
-        if !crate::library_catalog::same_profiles(&editor.catalog, &editor.baseline) {
-            self.configuration_error("Finish or discard your profile edits before switching libraries. Use Keep current directory to save them here.".into());
-            return;
-        }
-        let target = editor
-            .library_root
-            .as_ref()
-            .ok_or_else(|| "Choose a library directory".to_string())
-            .and_then(|root| {
-                crate::library_catalog::open(root, "")
-                    .map(|(catalog, source)| (root.clone(), catalog, source))
-            });
-        match target {
-            Ok((root, catalog, source)) => {
-                if let Some(editor) = self.player.editor.take() {
-                    self.commit_library_root(root, catalog, source);
-                    self.finish_configuration_navigation(editor);
-                }
-            }
-            Err(error) => self.configuration_error(error),
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn fail_catalog_publication(&mut self, mut editor: ConfigurationEdit, error: String) {
-        let error = format!("Could not save configurations: {error}");
-        editor.ready = false;
-        if let Some(active) = self
-            .player
-            .active_configuration
-            .as_ref()
-            .filter(|_| editor.owner_applied)
-        {
-            editor.rollback_error = Some(error);
-            self.host.queue_effect(
-                HostCommand::ReconfigurePorts(
-                    active.controls.ports.each_ref().map(|port| port.device),
-                ),
-                HostEffect::Configuration,
-            );
-        } else {
-            editor.saving = false;
-            editor.error = Some(error);
-        }
-        editor.owner_applied = false;
-        self.player.editor = Some(editor);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn configuration_deletion_allowed(&self) -> bool {
-        self.player.library_available()
-            && self.player.editor.as_ref().is_some_and(|editor| {
-                !editor.saving
-                    && editor.library_root == self.player.library_root
-                    && editor.source == self.player.catalog_source
-                    && crate::library_catalog::same_profiles(&editor.catalog, &editor.baseline)
-                    && editor.catalog.selected().is_some()
-            })
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn refresh_clean_configuration_draft(&mut self, ctx: &egui::Context) {
-        if let Some(editor) = self.player.editor.as_mut().filter(|editor| {
-            !editor.saving
-                && editor.deletion.is_none()
-                && editor.library_root == self.player.library_root
-                && editor.catalog == editor.baseline
-        }) {
-            if editor.recording.is_some() {
-                crate::configuration_bindings::finish_recording(editor, ctx);
-            }
-            self.reload_configuration_draft();
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn reload_configuration_draft(&mut self) {
-        if let Some(editor) = &mut self.player.editor {
-            editor.catalog = self.player.catalog.clone();
-            editor.baseline = self.player.catalog.clone();
-            editor.source = self.player.catalog_source.clone();
         }
     }
 }

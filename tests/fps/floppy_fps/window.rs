@@ -9,7 +9,9 @@ use super::super::progress::{
 };
 use super::super::protocol::{FloppyFpsObservation, FpsCommand, FpsObservation, FpsValue};
 use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
-use crate::{EmulatorApp, ViewMode};
+use crate::EmulatorApp;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ViewMode;
 use sample::{Guest, Observation, Sample, Sampler, READ_MARKER, WRITE_MARKER};
 use serde::Serialize;
 use std::time::Duration;
@@ -99,6 +101,7 @@ pub fn stopped_floppy_flushed(
 }
 
 pub fn validate_floppy_playback(status: HostStatus) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
     if status.view != ViewMode::ScreenOnly || status.switch_pending {
         return Err("The session left Game view".into());
     }
@@ -180,13 +183,13 @@ impl Run {
         }
         validate_writable_df0(status)?;
         validate_speed(status.speed, MEASUREMENT_SPEED)?;
-        validate_game_view(
-            app.player.screen == crate::player::PlayerScreen::Session
-                && status.view == ViewMode::ScreenOnly
-                && app.view_mode == ViewMode::ScreenOnly
-                && !status.switch_pending,
-            false,
-        )?;
+        let game_visible = app.player.screen == crate::player::PlayerScreen::Session;
+        #[cfg(not(target_arch = "wasm32"))]
+        let game_visible = game_visible
+            && status.view == ViewMode::ScreenOnly
+            && app.view_mode == ViewMode::ScreenOnly
+            && !status.switch_pending;
+        validate_game_view(game_visible, false)?;
         if self
             .finish_started_at
             .is_some_and(|at| now.saturating_sub(at) >= FINISH_TIMEOUT)

@@ -1,6 +1,5 @@
 //! Studio session dialogs and library feedback.
 
-#[cfg(not(target_arch = "wasm32"))]
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 const ERROR_DIALOG: &str = "studio-file-error-dialog";
@@ -50,22 +49,19 @@ pub(super) fn render_error(app: &mut EmulatorApp, ctx: &egui::Context) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn render_native_dialogs(app: &mut EmulatorApp, ctx: &egui::Context) {
     app.render_studio_save_description(ctx);
     app.render_studio_start_state_name(ctx);
     app.render_studio_missing_configuration(ctx);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn render_undo(app: &mut EmulatorApp, ui: &mut egui::Ui) {
     app.render_start_state_undo(ui, "studio-start-state-undo");
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl EmulatorApp {
     fn render_studio_save_description(&mut self, ctx: &egui::Context) {
-        let Some(draft) = &mut self.player.save_catalog.description else {
+        let Some(draft) = &mut self.player.desktop.save_catalog.description else {
             return;
         };
         let dialog =
@@ -91,12 +87,12 @@ impl EmulatorApp {
         if save {
             self.commit_save_description();
         } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
-            self.player.save_catalog.description = None;
+            self.player.desktop.save_catalog.description = None;
         }
     }
 
     fn render_studio_start_state_name(&mut self, ctx: &egui::Context) {
-        let Some(mut edit) = self.player.start_state_name.take() else {
+        let Some(mut edit) = self.player.desktop.start_state_name.take() else {
             return;
         };
         let (title, confirm_label) = if edit.is_promotion() {
@@ -134,7 +130,7 @@ impl EmulatorApp {
     }
 
     fn render_studio_missing_configuration(&mut self, ctx: &egui::Context) {
-        let Some(repair) = &mut self.player.missing_configuration else {
+        let Some(repair) = &mut self.player.desktop.missing_configuration else {
             return;
         };
         let mut save = false;
@@ -190,10 +186,10 @@ impl EmulatorApp {
             },
         );
         if configure {
-            self.player.missing_configuration = None;
+            self.player.desktop.missing_configuration = None;
             self.navigate_player(PlayerScreen::Configuration);
         } else if cancel || dialog.should_close() {
-            self.player.missing_configuration = None;
+            self.player.desktop.missing_configuration = None;
         } else if save {
             self.repair_game_configuration();
         }

@@ -2,6 +2,10 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod common;
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop-app-tests"))]
+#[path = "player_drives/delayed_write.rs"]
+mod delayed_write;
+
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "player_drives/extended_copy.rs"]
 mod extended_copy;
@@ -9,6 +13,7 @@ mod extended_copy;
 use debugger::DebuggerSession;
 use gui::host_commands::{
     DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
+    StudioCommand, StudioValue,
 };
 use gui::host_owner::{select_manual_disks, DiskChoice, MachineOwner};
 use gui::host_video::VideoExchange;
@@ -194,7 +199,9 @@ fn guest_dma(
     let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
     let mut tick = 0;
     for field in 0..=26 {
-        let HostValue::Cpu(cpu) = execute(owner, HostCommand::ReadCpu) else {
+        let HostValue::Studio(StudioValue::Cpu(cpu)) =
+            execute(owner, HostCommand::Studio(StudioCommand::ReadCpu))
+        else {
             panic!("Missing guest CPU state");
         };
         if cpu.instruction_pc() == ready_pc {
@@ -230,23 +237,23 @@ fn guest_dma(
 fn load_guest_program(owner: &mut MachineOwner, program: Vec<u8>) {
     execute(
         owner,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x10000,
             bytes: program,
             restart_instruction: false,
-        },
+        }),
     );
     execute(
         owner,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::PC,
             value: 0x10000,
-        },
+        }),
     );
 }
 
 fn run_field(owner: &mut MachineOwner, exchange: &VideoExchange, tick: &mut u32) {
-    execute(owner, HostCommand::StepField);
+    execute(owner, HostCommand::Studio(StudioCommand::StepField));
     run_until_paused(owner, exchange, tick);
 }
 
@@ -268,11 +275,11 @@ fn run_until_paused(owner: &mut MachineOwner, exchange: &VideoExchange, tick: &m
 fn guest_write(owner: &mut MachineOwner, drive: usize, words: [u16; 8]) {
     execute(
         owner,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x2000,
             bytes: words.into_iter().flat_map(u16::to_be_bytes).collect(),
             restart_instruction: false,
-        },
+        }),
     );
     guest_dma(owner, drive, 0x2000, 0xc008, WRITTEN_SYNC, 1);
 }
@@ -283,22 +290,22 @@ fn guest_read(owner: &mut MachineOwner, drive: usize, sync: u16, word_count: u16
     destination.extend(0xdeadu16.to_be_bytes());
     execute(
         owner,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x4000,
             bytes: destination,
             restart_instruction: false,
-        },
+        }),
     );
     let fields = 11.max(usize::from(word_count).div_ceil(600) + 2);
     guest_dma(owner, drive, 0x4000, 0x8000 | word_count, sync, fields);
     let mut bytes = Vec::new();
     for offset in (0..length + 2).step_by(gui::host_commands::MAX_INSPECTION_BYTES) {
-        let HostValue::Memory { bytes: block, .. } = execute(
+        let HostValue::Studio(StudioValue::Memory { bytes: block, .. }) = execute(
             owner,
-            HostCommand::ReadMemory {
+            HostCommand::Studio(StudioCommand::ReadMemory {
                 address: 0x4000 + offset as u32,
                 length: (length + 2 - offset).min(gui::host_commands::MAX_INSPECTION_BYTES),
-            },
+            }),
         ) else {
             panic!("Missing guest DMA buffer");
         };
@@ -437,7 +444,9 @@ fn guest_disk_status(owner: &mut MachineOwner, control_levels: &[u8]) -> u8 {
     load_guest_program(owner, program);
     let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
     run_field(owner, &exchange, &mut 0);
-    let HostValue::Cpu(cpu) = execute(owner, HostCommand::ReadCpu) else {
+    let HostValue::Studio(StudioValue::Cpu(cpu)) =
+        execute(owner, HostCommand::Studio(StudioCommand::ReadCpu))
+    else {
         panic!("Missing guest CPU state");
     };
     cpu.d_byte(0) & 0x0c // Active-low write protection (PA3) and change (PA2).
@@ -504,18 +513,10 @@ fn sector_zero(data: &[u8; 512], label: u32) -> Vec<u8> {
     bytes
 }
 
-fn write_at_index(owner: &mut MachineOwner, data: &[u8; 512]) {
+fn indexed_sector_write(data: &[u8; 512]) -> (Vec<u8>, Vec<u8>) {
     use config::custom_reg::{agnus, paula};
     let sector = sector_zero(data, 0x1234_5678);
     let length = 0xc000 | sector.len() as u16 / 2;
-    execute(
-        owner,
-        HostCommand::WriteMemory {
-            address: 0x2000,
-            bytes: sector,
-            restart_instruction: false,
-        },
-    );
     let mut program = vec![
         0x13, 0xfc, 0, 0x77, 0x00, 0xbf, 0xd1, 0x00, // Select DF0, lower head.
         0x08, 0x39, 0x00, 0x05, 0x00, 0xbf, 0xe0, 0x01, // Test active-low READY.
@@ -537,14 +538,29 @@ fn write_at_index(owner: &mut MachineOwner, data: &[u8; 512]) {
         program.extend(value.to_be_bytes());
         program.extend((0xdff000 + u32::from(register)).to_be_bytes());
     }
-    let done = 0x10000 + program.len() as u32;
     program.extend([0x60, 0xfe]);
+    (sector, program)
+}
+
+fn write_at_index(owner: &mut MachineOwner, data: &[u8; 512]) {
+    let (sector, program) = indexed_sector_write(data);
+    execute(
+        owner,
+        HostCommand::Studio(StudioCommand::WriteMemory {
+            address: 0x2000,
+            bytes: sector,
+            restart_instruction: false,
+        }),
+    );
+    let done = 0x10000 + program.len() as u32 - 2;
     load_guest_program(owner, program);
     let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
     let mut tick = 0;
     for fields in 0..=38 {
         run_field(owner, &exchange, &mut tick);
-        let HostValue::Cpu(cpu) = execute(owner, HostCommand::ReadCpu) else {
+        let HostValue::Studio(StudioValue::Cpu(cpu)) =
+            execute(owner, HostCommand::Studio(StudioCommand::ReadCpu))
+        else {
             panic!("Missing guest CPU state");
         };
         if cpu.instruction_pc() == done {
@@ -782,10 +798,10 @@ fn failed_adf_update_preserves_the_file_and_blocks_replacement_until_retry_or_di
         );
         execute(
             &mut owner,
-            HostCommand::SetRegister {
+            HostCommand::Studio(StudioCommand::SetRegister {
                 register: EditRegister::D(7),
                 value: 0xb16b_00b5,
-            },
+            }),
         );
         let before_load = captured_state(&mut owner);
         let load = quick_load(&owner, &[("source", &path)]);
@@ -886,10 +902,10 @@ fn manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slo
     execute(&mut owner, read_only(0, false));
     execute(
         &mut owner,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::D(7),
             value: 0x9876_5432,
-        },
+        }),
     );
     mount(&mut owner, 2, None, None);
     let ports = owner.status().ports;
@@ -1161,10 +1177,10 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
     execute(&mut owner, HostCommand::Reset);
     execute(
         &mut owner,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: gui::EditRegister::D(7),
             value: 0x12345678,
-        },
+        }),
     );
     let HostValue::Snapshot(before) = execute(&mut owner, HostCommand::SaveSnapshot) else {
         panic!("snapshot");
@@ -1435,8 +1451,8 @@ mod named_start_state {
         let mut contents = serde_json::to_value(&app.player.catalog).unwrap();
         contents.as_object_mut().unwrap().remove("selected");
         fs::write(root.join("configurations.json"), contents.to_string()).unwrap();
-        app.player.library_root = Some(root.to_path_buf());
-        app.player.library = GameLibrary::discover(root).unwrap();
+        app.player.desktop.library_root = Some(root.to_path_buf());
+        app.player.desktop.library = GameLibrary::discover(root).unwrap();
         app.player.screen = PlayerScreen::Library;
         app
     }

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "config"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[General Architecture.md](General%20Architecture.md)", "[Physical Memory.md](Physical%20Memory.md)", "[MemoryBus.md](MemoryBus.md)", "[RTC.md](RTC.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/config"
@@ -142,6 +142,11 @@ The active session keeps its library and named configuration identity when the
 user selects another profile or library for a future launch. When loading into
 that session, the player uses its committed controls and mappings to determine
 port attachments and host input, even if the captured device types differ.
+The desktop exposes the controller action **Open developer view** and uses it
+to switch between Game and Studio. Browser configurations read and preserve
+an existing assignment for this action when the player edits other settings.
+Pressing that button in the browser leaves the active Player session running
+or paused as before.
 Host paths, controller identities, mappings and presentation preferences stay
 outside the machine snapshot.
 

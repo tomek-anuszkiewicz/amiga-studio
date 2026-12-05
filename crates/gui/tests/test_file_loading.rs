@@ -2,8 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+use egui::accesskit::Role;
 use egui_kittest::{kittest::Queryable, Harness};
-use gui::host_commands::HostCommand;
+use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::EmulatorApp;
 use std::path::PathBuf;
@@ -15,13 +16,58 @@ fn fixture_path(name: &str) -> PathBuf {
 }
 
 #[test]
+fn native_add_kickstart_picker_can_cancel_then_import() {
+    let library = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let path = source.path().join("boot.rom");
+    let rom = boot_rom();
+    std::fs::write(&path, &rom).unwrap();
+
+    let (picker_calls, calls) = async_channel::bounded(2);
+    let mut selections = [None, Some(path.clone())].into_iter();
+    let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+    let mut app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+        picker_calls.try_send(()).unwrap();
+        selections.next().expect("Unexpected open-file dialog")
+    });
+    app.player.desktop.library_root = Some(library.path().to_owned());
+    app.navigate_player(PlayerScreen::Configuration);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1024.0, 600.0))
+        .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
+    common::settle_harness(&mut harness);
+    let before = harness.state().file_history().clone();
+    let kickstarts = library.path().join("kickstarts");
+
+    harness
+        .get_by_role_and_label(Role::Button, "Add Kickstart")
+        .click_accesskit();
+    common::settle_harness(&mut harness);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(harness.state().file_history(), &before);
+    assert!(!kickstarts.exists());
+    assert!(harness.state().file_error.is_none());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Add Kickstart")
+        .click_accesskit();
+    common::settle_harness(&mut harness);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(std::fs::read(kickstarts.join("boot.rom")).unwrap(), rom);
+    let history = harness.state().file_history();
+    assert_eq!(history.roms, [std::path::absolute(&path).unwrap()]);
+    assert_eq!(history.rom_picker_directory(), Some(source.path()));
+    assert!(harness.state().file_error.is_none());
+}
+
+#[test]
 fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
     let library = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
     let path = source.path().join("load.rom");
     std::fs::write(&path, vec![0x55; 524288]).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(library.path().to_owned());
+    app.player.desktop.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     let before = common::snapshot(&mut app);
     let mut harness = Harness::builder()
@@ -87,7 +133,7 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
     let ctx = egui::Context::default();
     let generation = app.host.status.generation;
     for size in [0, 262143, 524288, 262144] {
-        app.player.restore_kickstart = Some(save_state::SourceImage {
+        app.player.desktop.restore_kickstart = Some(save_state::SourceImage {
             name: None,
             bytes: vec![0x11; size],
         });
@@ -106,7 +152,7 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), json);
     }
 
-    app.player.restore_kickstart = Some(save_state::SourceImage {
+    app.player.desktop.restore_kickstart = Some(save_state::SourceImage {
         name: None,
         bytes: rom,
     });
@@ -155,7 +201,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     first_rom[0x200] = 0x71;
     std::fs::write(&first_path, &first_rom).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(library.path().to_owned());
+    app.player.desktop.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&first_path).unwrap();
     let mut harness = Harness::builder()
@@ -179,7 +225,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     harness.state_mut().import_kickstart(&path).unwrap();
     assert_eq!(harness.state().host.status.generation, generation);
     assert_eq!(common::snapshot(harness.state_mut()), before);
-    let history = harness.state().file_history.clone();
+    let history = harness.state().file_history().clone();
     assert_eq!(
         history.roms,
         [
@@ -196,7 +242,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     });
     assert!(harness.state().host.status.running);
     assert_eq!(harness.state().host.status.generation, generation + 1);
-    assert_eq!(harness.state().file_history, history);
+    assert_eq!(harness.state().file_history(), &history);
     let cck = harness.state().host.status.cck;
     let error = harness
         .state_mut()
@@ -205,7 +251,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     assert!(error.contains("got 1024 bytes"));
     common::wait_harness(&mut harness, |app| app.host.status.cck > cck);
     assert!(harness.state().host.status.running);
-    assert_eq!(harness.state().file_history, history);
+    assert_eq!(harness.state().file_history(), &history);
     assert_eq!(harness.state().host.status.generation, generation + 1);
 
     let app = harness.state_mut();
@@ -215,7 +261,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     let before = common::snapshot(app);
     assert_eq!(app.import_kickstart(&invalid_path).unwrap_err(), error);
     assert_eq!(common::snapshot(app), before);
-    assert_eq!(app.file_history, history);
+    assert_eq!(app.file_history(), &history);
     assert_eq!(app.host.status.generation, generation + 1);
     let inspection = common::snapshot(app);
     assert_eq!(inspection.cpu.instruction_pc(), 0xfc0008);
@@ -244,11 +290,11 @@ fn export_with_an_unavailable_patched_rom_leaves_destination_files_intact() {
     let mut app = EmulatorApp::default();
     common::command(
         &mut app,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: config::address_map::KICKSTART_BASE + 512,
             bytes: vec![0x25],
             restart_instruction: false,
-        },
+        }),
     )
     .value
     .unwrap();

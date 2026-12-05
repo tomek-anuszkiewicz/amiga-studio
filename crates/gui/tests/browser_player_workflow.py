@@ -37,14 +37,14 @@ from browser_test_support import (
 # eframe renders these controls into one canvas without individual browser
 # accessibility nodes. Use visible control targets in the one-to-one canvas at 100% zoom.
 VIEWPORT = {"width": 1280, "height": 800}
-APPLICATION_TITLE = "Amiga 500 Developer Studio"
+APPLICATION_TITLE = "Amiga 500 Player"
 CONTROL_POINTS = {
     "Setup Kickstart": (106, 108),
     "Setup first Kickstart": (106, 158),
     # The first ROM's recognition and support labels wrap above this option.
     "Setup replacement Kickstart": (130, 227),
-    "Configuration Kickstart": (106, 316),
-    "Configuration first Kickstart": (106, 366),
+    "Configuration Kickstart": (106, 330),
+    "Configuration first Kickstart": (106, 381),
     "Add Kickstart": (399, 12),
     "Manage Kickstarts": (506, 12),
     "Delete Kickstart": (540, 417),
@@ -57,21 +57,17 @@ CONTROL_POINTS = {
     "Quick load": (1191, 331),
     "Export state": (1119, 355),
     "Import state": (1119, 379),
-    "Studio Step Line": (540, 17),
-    "Studio Game View": (808, 17),
     "Game Manual setup": (47, 17),
     "Game Help": (111, 17),
     "Game Close Help": (793, 47),
     "Configurations Help": (610, 12),
     "Configurations Close Help": (1012, 37),
-    "Studio Help": (875, 17),
-    "Studio Close Help": (32, 599),
     "Configurations": (161, 12),
     "Configuration Name": (148, 149),
     "Configuration Cancel": (86, 788),
-    "Pause / Resume binding": (122, 600),
-    "Amiga port 2 device": (58, 462),
-    "Amiga port 2 Disconnected": (62, 489),
+    "Pause / Resume binding": (122, 610),
+    "Amiga port 2 device": (58, 484),
+    "Amiga port 2 Disconnected": (62, 512),
     "Configuration Save": (29, 788),
     "Return to session": (278, 12),
     "DF0 dropdown": (1154, 79),
@@ -226,7 +222,7 @@ def observe_player_context(context):
 
 
 def click(page, control):
-    x, y = CONTROL_POINTS[control]
+    x, y = CONTROL_POINTS[control] if isinstance(control, str) else control
     # Let the canvas consume hover and the pressed state on separate frames.
     page.mouse.move(x, y)
     page.wait_for_timeout(120)
@@ -312,12 +308,12 @@ def supply_kickstart(page, path):
     click(page, "Setup first Kickstart")
 
 
-def export_state(page, path, *, via_shortcut=False):
+def export_state(page, path, *, via_shortcut=False, control="Export state"):
     with page.expect_download(timeout=30000) as download:
         if via_shortcut:
             page.keyboard.press("Control+s")
         else:
-            click(page, "Export state")
+            click(page, control)
     download.value.save_as(path)
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -336,15 +332,8 @@ def wait_for_gui_draw(page):
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
 
 
-def wait_for_worker_output(page, action):
-    outputs = page.evaluate("workerReport.outputs")
-    action()
-    page.wait_for_function("outputs => workerReport.outputs > outputs", arg=outputs, timeout=30000)
-    wait_for_gui_draw(page)
-
-
-def import_state(page, path, generation):
-    select_file(page, "Import state", path)
+def import_state(page, path, generation, *, control="Import state"):
+    select_file(page, control, path)
     wait_generation(page, generation)
     page.wait_for_timeout(300)
 
@@ -430,13 +419,13 @@ def check_remount(page, snapshot, rom, disk, replacement, generation, output):
             "replacement_drive_id": replacement_id, "remounted_drive_id": mounted_id}
 
 
-def check_offline_help(context, page, view, generation, output, panel):
+def check_offline_help(context, page, view, generation, output, panel, *, points=CONTROL_POINTS, below=False):
     """Check the Close control and scrollable body on the offline canvas."""
     label = f"{view} Help"
     close_label = f"{view} Close Help"
-    help_x, help_y = CONTROL_POINTS[label]
+    help_x, help_y = points[label]
     toggle = {"x": help_x - 8, "y": help_y - 8, "width": 16, "height": 16}
-    close_x, close_y = CONTROL_POINTS[close_label]
+    close_x, close_y = points[close_label]
     close = {"x": close_x - 20, "y": close_y - 8, "width": 40, "height": 16}
     stem = f"{view.lower()}-help"
     context.set_offline(True)
@@ -445,7 +434,7 @@ def check_offline_help(context, page, view, generation, output, panel):
         closed = page.screenshot(clip=panel)
         closed_header = page.screenshot(clip=close)
         inactive_toggle = page.screenshot(clip=toggle)
-        click(page, label)
+        click(page, points[label])
         page.mouse.move(0, 0)
         page.wait_for_timeout(400)
         # Retain the heading and instructions for review against the Markdown.
@@ -465,20 +454,24 @@ def check_offline_help(context, page, view, generation, output, panel):
         page.screenshot(path=str(output / f"{stem}-scrolled.png"))
 
         def close_guide():
-            click(page, close_label)
+            click(page, points[close_label])
             page.mouse.move(0, 0)
             page.wait_for_timeout(300)
             assert page.screenshot(clip=toggle) == inactive_toggle, f"{view} Help is still marked open"
             header_after_close = page.screenshot(clip=close)
             assert header_after_close != open_header, f"{view} Close is still visible"
-            # Studio's bottom panel changes the dock heights and the rows they show.
-            if view != "Studio":
-                assert page.screenshot(clip=panel) == closed, f"{view} Help did not close"
+            after_close = page.screenshot(clip=panel)
+            if below:
+                # The bottom guide takes space from the display and controls.
+                # The reopened guide must still start at the same content below.
+                assert after_close != initial, f"{view} guide content remained visible"
+            else:
+                assert after_close == closed, f"{view} Help did not close"
                 assert header_after_close == closed_header, f"{view} content did not fill the Help header"
 
         close_guide()
         page.screenshot(path=str(output / f"{stem}-closed.png"))
-        click(page, label)
+        click(page, points[label])
         page.mouse.move(0, 0)
         page.wait_for_timeout(300)
         assert page.screenshot(clip=panel) == initial, f"{view} Help did not reopen at the beginning"
@@ -488,6 +481,24 @@ def check_offline_help(context, page, view, generation, output, panel):
         assert page.evaluate("observedGeneration") == generation
     finally:
         context.set_offline(False)
+
+
+def check_player_controls(application):
+    # Canvas controls have no individual DOM nodes. Check the actual served Wasm
+    # for the labels, guides and identifiers associated with each supported host.
+    for label in (
+        "Quick save", "Quick load", "Export state…", "Import state…", "Add Kickstart",
+        "Game View player guide", "Configurations guide",
+    ):
+        assert label.encode() in application, f"Player label missing from browser Wasm: {label}"
+    for label in (
+        "Step Frame", "Debug View", "Developer Studio guide", "Open developer view",
+        "Switching view…", "Game Library guide", "amiga-game-screenshot-button",
+        "amiga-game-cover-button", "Load Binary from File", "Load Binary into Memory",
+        "Recent binaries", "Load ROM from File", "Replace current session?",
+        "Replace session", "Keep current session",
+    ):
+        assert label.encode() not in application, f"Unsupported label found in browser Wasm: {label}"
 
 
 def check_workflow(browser, url, rom, disk, output):
@@ -514,6 +525,18 @@ def check_workflow(browser, url, rom, disk, output):
             counts.append(page.evaluate("workerReport.outputs"))
         assert len(set(counts)) == 1, f"Paused notifications continued without input: {counts}"
         page.screenshot(path=str(output / "setup.png"))
+        stage = "persist the initial configuration"
+        # Save a known catalog before checking Cancel. Otherwise the first periodic
+        # framework save can create the storage key during the Cancel check.
+        initial_name = "Browser Player fixture"
+        press("Configurations")
+        press("Configuration Name")
+        page.keyboard.press("Control+a")
+        page.keyboard.type(initial_name)
+        press("Configuration Save")
+        page.wait_for_function("name => localStorage.getItem('player_configurations')?.includes(name)",
+                               arg=initial_name, timeout=30000)
+        assert page.evaluate("observedGeneration") == 1
         stage = "reject wrong-sized Kickstarts"
         press("Configurations")
         check_kickstart_picker(page, output)
@@ -552,27 +575,7 @@ def check_workflow(browser, url, rom, disk, output):
         assert page.title() == APPLICATION_TITLE
         page.screenshot(path=str(output / "game.png"))
         stage = "browser toolbar eligibility"
-        # The canvas toolbar exposes no DOM or AccessKit nodes. Check the loaded
-        # Wasm for a shared control and the native button's application-specific ID.
-        application = wasm.value.body()
-        assert b"Step Frame" in application
-        assert b"Debug View" not in application
-        for title in (b"Game View player guide", b"Developer Studio guide", b"Configurations guide"):
-            assert title in application, f"Guide missing from the browser Wasm: {title!r}"
-        assert b"Game Library guide" not in application
-        for retired in (
-            b"Load Binary from File", b"Load Binary into Memory",
-            b"Recent binaries", b"Load ROM from File",
-            b"Replace current session?", b"Replace session", b"Keep current session",
-        ):
-            assert retired not in application, f"Retired application control found in Wasm: {retired!r}"
-        assert b"Add Kickstart" in application
-        assert b"amiga-game-screenshot-button" not in application, (
-            "Native screenshot button ID found in browser Wasm"
-        )
-        assert b"amiga-game-cover-button" not in application, (
-            "Native cover button ID found in browser Wasm"
-        )
+        check_player_controls(wasm.value.body())
         stage = "save export"
         saved_path = output / "exported.json"
         saved = save(saved_path)
@@ -620,15 +623,9 @@ def check_workflow(browser, url, rom, disk, output):
                            {"x": 768, "y": 70, "width": 280, "height": 475})
         after_help = save(output / "after-help.json")
         assert after_help["state"] == restored["state"], "Reading Help changed the paused machine"
-        stage = "offline Studio help"
-        wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-        page.wait_for_timeout(300)
-        check_offline_help(context, page, "Studio", 3, output,
-                           {"x": 8, "y": 620, "width": 585, "height": 165})
-        wait_for_worker_output(page, lambda: press("Studio Game View"))
-        page.wait_for_timeout(300)
         stage = "configuration Cancel"
         stored_before_edit = page.evaluate("localStorage.getItem('player_configurations')")
+        assert initial_name in stored_before_edit
         press("Game Manual setup")  # The existing machine remains paused.
         page.wait_for_timeout(300)
         press("Configurations")
@@ -757,7 +754,7 @@ def check_workflow(browser, url, rom, disk, output):
                 "shared_quicksave_buttons_and_shortcuts": True,
                 "disk_remount": remount,
                 "manual_setup_and_restore_title": APPLICATION_TITLE,
-                "offline_help": ["Game", "Configurations", "Studio"],
+                "offline_help": ["Game", "Configurations"],
                 "native_screenshot_action_excluded": True,
                 "native_cover_action_excluded": True,
                 "stored_kickstart_required_resupply": True, "errors": errors}
@@ -1189,7 +1186,7 @@ def encode_sector_zero(payload):
     return result
 
 
-def disk_recording_rom(payload=None):
+def disk_recording_rom(payload=None, *, guard_recording_edges=False):
     """Loop over reads, or attempt one write regardless of protection and read back."""
     rom = bytearray(256 * 1024)
     rom[:8] = pack(">II", 0x7F000, 0xFC0100)
@@ -1226,6 +1223,11 @@ def disk_recording_rom(payload=None):
     immediate(0x13FC, 0x77, 0xBFD100)  # DF0, lower head, no step.
     if payload is not None:
         raw = encode_sector_zero(payload)
+        if guard_recording_edges:
+            # Keep written transitions away from the pulses outside the gate.
+            # The raw ADF projects both onto the same bit grid.
+            guard = bytes(2)
+            raw = guard + raw + guard
         for index, (word,) in enumerate(iter_unpack(">H", raw)):
             immediate(0x33FC, word, 0x2000 + index * 2)
     wait_bit(0xBFE001, 5, 0x6600)  # READY is active low.
@@ -1476,6 +1478,8 @@ def check_browser_disk_write_back(chromium, executable, url, output):
         extended = permission == "extended"
         if extended:
             original = raw_recording_image(source_sector)
+            rom = output / "extended-recording.rom"
+            rom.write_bytes(disk_recording_rom(changed_sector, guard_recording_edges=True))
         case = output / permission
         case.mkdir(exist_ok=True)
         disk = case / "recording.adf"
@@ -1517,10 +1521,11 @@ def check_browser_disk_write_back(chromium, executable, url, output):
                     writable_request = pause_at_guest_write_trigger(page, case / "before-writable-recording.json")
                     assert writable_request["header"]["read_only"] == [False, True, True, True]
                     if permission == "granted":
+                        click(page, "Quick save")
                         page.evaluate("name => Object.assign(testAdfIo, {events: [], delayClose: name})", disk.name)
                     resume_guest_for_recording(page)
                     if permission == "granted":
-                        check_switch_during_pending_write(page, case, rom, disk, disk_id, original, expected)
+                        check_pause_during_pending_write(page, case, rom, disk, disk_id, original, expected)
                         page.keyboard.press("F5")
                         wait_gameplay_input(page, True)
                     writable = checked_guest_recording(page, case / "writable.json", changed_sector, False)
@@ -1609,42 +1614,41 @@ def observe_selected_disk_handle(page):
     }""")
 
 
-def check_switch_during_pending_write(page, output, rom, disk, disk_id, original, expected):
+def check_pause_during_pending_write(page, output, rom, disk, disk_id, original, expected):
     page.wait_for_function("typeof testAdfIo.closeFile === 'function'", timeout=30000)
     pending = [["read", disk.name], ["closing", disk.name]]
     assert page.evaluate("testAdfIo.events") == pending
-    before_switch = export_state(page, output / "before-pending-write-switch.json", via_shortcut=True)
+    before_pause = export_state(page, output / "before-pending-write-pause.json", via_shortcut=True)
 
-    page.keyboard.press("F12")
+    page.keyboard.press("F5")
     wait_gameplay_input(page, False)
-    held = export_state(page, output / "switch-with-pending-write.json", via_shortcut=True)
-    assert held["state"]["cck"] == before_switch["state"]["cck"], "Clock advanced during the held file write"
+    held = export_state(page, output / "pause-with-pending-write.json", via_shortcut=True)
+    assert held["state"]["cck"] == before_pause["state"]["cck"], "Clock advanced during the held file write"
     assert page.evaluate("observedGeneration") == 3
     assert page.evaluate("testAdfIo.events") == pending
-    assert disk.read_bytes() == original, "The view change committed the delayed write"
+    assert disk.read_bytes() == original, "The delayed file replaced the original before close"
     check_source(held, rom, disk, disk_id)
+    assert held["header"]["read_only"] == [False, True, True, True]
+    assert not held["state"]["floppy"]["drives"][0]["write_protected"]
 
     page.evaluate("testAdfIo.closeFile()")
     committed = pending + [["committed", disk.name]]
     page.wait_for_function("expected => JSON.stringify(testAdfIo.events) === JSON.stringify(expected)",
                            arg=committed, timeout=30000)
-    # The owner can now finish the field and acknowledge the Studio request.
+    # The owner can now finish the video field and acknowledge Pause.
     for _ in range(4):
-        studio = export_state(page, output / "studio-after-committed-write.json", via_shortcut=True)
-        if studio["state"]["denise"]["frame_cursor"]["field_finished"]:
+        paused = export_state(page, output / "paused-after-committed-write.json", via_shortcut=True)
+        if paused["state"]["denise"]["frame_cursor"]["field_finished"]:
             break
         page.wait_for_timeout(200)
     else:
-        raise AssertionError("Studio did not pause at a completed field after the write acknowledgement")
-    page.keyboard.press("F11")
-    stepped = export_state(page, output / "studio-stepped-write.json", via_shortcut=True)
-    assert stepped["state"]["cck"] == studio["state"]["cck"] + 1, "Studio did not step the original machine"
-    wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-    returned = export_state(page, output / "game-after-committed-write.json")
-    assert returned["state"] == stepped["state"], "Returning to Game changed the paused machine"
-    check_source(returned, rom, disk, disk_id)
-    assert returned["header"]["read_only"] == [False, True, True, True]
-    assert not returned["state"]["floppy"]["drives"][0]["write_protected"]
+        raise AssertionError("Game did not pause at a completed field after the write acknowledgement")
+    assert paused["state"]["cck"] >= held["state"]["cck"]
+    still_paused = export_state(page, output / "game-after-committed-write.json")
+    check_restored_state(still_paused, paused)
+    check_source(still_paused, rom, disk, disk_id)
+    assert still_paused["header"]["read_only"] == [False, True, True, True]
+    assert not still_paused["state"]["floppy"]["drives"][0]["write_protected"]
     assert page.evaluate("observedGeneration") == 3
     assert page.evaluate("testAdfIo.events") == committed
     assert disk.read_bytes() == expected, "Chromium committed unexpected ADF bytes"
@@ -1690,14 +1694,9 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
             assert not saved["state"]["floppy"]["drives"][0]["write_protected"]
             saved_label = drive_label(page)
             click(page, "Quick save")
-            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-            page.keyboard.press("F11")
-            stepped = export_state(page, output / "studio-after-quick-save.json", via_shortcut=True)
-            assert stepped["state"]["cck"] == saved["state"]["cck"] + 1
-            wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-            returned = export_state(page, output / "game-after-quick-save.json")
-            assert returned["state"] == stepped["state"], "A view change altered the paused machine"
-            check_source(returned, rom, saved_disk, saved_id)
+            after_save = export_state(page, output / "game-after-quick-save.json")
+            check_restored_state(after_save, saved)
+            check_source(after_save, rom, saved_disk, saved_id)
             assert page.evaluate("observedGeneration") == 2
             live_label = select_disk(page, "DF0 first disk", "the live disk B", previous_label=saved_label)
             assert live_label != saved_label
@@ -1780,7 +1779,7 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
             assert live_disk.read_bytes() == expected_live, "Quick Load changed the committed disk B"
             assert not errors and not page.evaluate("workerReport.failures"), errors
             return {"generation": 3, "unreadable_source": error, "file_operations": completed_io,
-                    "game_return_cck": returned["state"]["cck"],
+                    "saved_cck": after_save["state"]["cck"],
                     "guest_sector": sha256(guest_dma_sector(readback)).hexdigest()}
 
 

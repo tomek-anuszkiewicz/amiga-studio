@@ -14,7 +14,7 @@ use gui::game_library::{
     add_start_state, persist_quicksave, persist_save, GameLibrary, GameManifest, GameStartState,
     LibraryGame,
 };
-use gui::host_commands::HostCommand;
+use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
 use std::fs;
@@ -97,8 +97,8 @@ fn configure_app(mut app: EmulatorApp, root: &Path) -> EmulatorApp {
     let mut contents = serde_json::to_value(&app.player.catalog).unwrap();
     contents.as_object_mut().unwrap().remove("selected");
     fs::write(root.join("configurations.json"), contents.to_string()).unwrap();
-    app.player.library_root = Some(root.to_path_buf());
-    app.player.library = GameLibrary::discover(root).unwrap();
+    app.player.desktop.library_root = Some(root.to_path_buf());
+    app.player.desktop.library = GameLibrary::discover(root).unwrap();
     app
 }
 
@@ -144,10 +144,10 @@ fn name_entry(h: &mut PlayerHarness, name: &str) {
 fn set_d7(app: &mut EmulatorApp, value: u32) {
     common::edit_fixture(
         app,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: gui::EditRegister::D(7),
             value,
-        },
+        }),
     )
     .value
     .unwrap();
@@ -656,7 +656,14 @@ fn loading_a_named_state_can_repair_its_games_missing_configuration() {
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
     assert_eq!(read_manifest(game).configuration, "standard");
     assert_eq!(
-        h.state().player.active_game.as_ref().unwrap().manifest.id,
+        h.state()
+            .player
+            .desktop
+            .active_game
+            .as_ref()
+            .unwrap()
+            .manifest
+            .id,
         game.manifest.id
     );
     click(&mut h, "Pause");

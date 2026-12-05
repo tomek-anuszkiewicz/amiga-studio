@@ -4,8 +4,8 @@
 //! recording on/off toggle, capacity presets, and direct CCK cycle jumping.
 
 use crate::app::EmulatorApp;
-use crate::host_commands::{HistoryCommand, HostCommand};
-use crate::keyboard_input::KeyCommand;
+use crate::host_commands::{HistoryCommand, HostCommand, StudioCommand};
+use crate::keyboard_input::{KeyCommand, StudioKeyCommand};
 use egui::RichText;
 
 const PAL_CCK_PER_SECOND: f64 = 3_546_895.0;
@@ -63,7 +63,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
     ui: &mut egui::Ui,
     history: &crate::host_inspection::HistoryInspection,
 ) {
-    let tokens = super::super::tokens(app.studio_appearance.theme);
+    let tokens = super::super::tokens(app.studio.appearance.theme);
     if !inspection.frozen {
         inspection.temporal.refresh(history);
     }
@@ -83,12 +83,12 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 RichText::new("⏸ Rec: OFF").color(tokens.accent_warning)
             };
             if app.shortcut_tooltip(
-                ui.button(rec_btn_text), KeyCommand::Recording,
+                ui.button(rec_btn_text), KeyCommand::Studio(StudioKeyCommand::Recording),
                 "Toggle recording of individual instruction, Color Clock and video field steps.",
             )
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::ToggleRecording));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)));
             }
 
             ui.separator();
@@ -102,7 +102,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 .add_enabled(can_step_back, egui::Button::new("⏮ First"))
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::Index(0)));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Index(0))));
             }
 
             if ui
@@ -110,16 +110,16 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 .on_hover_text("Rewind 1 PAL video frame (~70,824 CCK / 20ms)")
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::BackwardField));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::BackwardField)));
             }
 
             if app.shortcut_tooltip(
                 ui.add_enabled(can_step_back, egui::Button::new("◀ -1")),
-                KeyCommand::HistoryBack, "Go back one instruction in the recorded history.",
+                KeyCommand::Studio(StudioKeyCommand::HistoryBack), "Go back one instruction in the recorded history.",
             ).on_disabled_hover_text("There is no earlier instruction in the recorded history.")
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::Backward));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Backward)));
             }
 
             if ui
@@ -127,7 +127,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 .on_hover_text("Step forward 1 instruction toward live head")
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::Forward));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Forward)));
             }
 
             if ui
@@ -135,7 +135,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 .on_hover_text("Advance forward 1 PAL video frame (~70,824 CCK)")
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::ForwardField));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::ForwardField)));
             }
 
             if ui
@@ -143,7 +143,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 .on_hover_text("Return to current live execution head")
                 .clicked()
             {
-                app.host.queue(HostCommand::History(HistoryCommand::Live));
+                app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Live)));
             }
 
             ui.separator();
@@ -168,10 +168,10 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                 .show_ui(ui, |ui| {
                     for &(cap, text) in &presets {
                         if ui
-                            .selectable_value(&mut app.temporal_capacity_selection, cap, text)
+                            .selectable_value(&mut app.studio.temporal_capacity_selection, cap, text)
                             .clicked()
                         {
-                            app.host.queue(HostCommand::History(HistoryCommand::Capacity(cap)));
+                            app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Capacity(cap))));
                         }
                     }
                 });
@@ -189,7 +189,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
                     .show_value(false);
 
                 if ui.add(slider).changed() && slider_val != current_pos {
-                    app.host.queue(HostCommand::History(HistoryCommand::Index(slider_val)));
+                    app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Index(slider_val))));
                 }
             } else {
                 ui.label(
@@ -206,15 +206,15 @@ pub(in crate::layout::studio) fn render_temporal_bar(
             // Direct CCK Target Jump Input
             ui.label(RichText::new("Jump CCK:").color(tokens.text_secondary));
             let resp = crate::keyboard_input::text_edit(ui,
-                egui::TextEdit::singleline(&mut app.target_cck_input)
+                egui::TextEdit::singleline(&mut app.studio.target_cck_input)
                     .desired_width(65.0)
                     .font(egui::TextStyle::Monospace),
             );
             let is_jump_requested = ui.button("Go").clicked()
                 || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-            if ui.is_enabled() && is_jump_requested && !app.target_cck_input.is_empty() {
-                if let Ok(target) = app.target_cck_input.trim().parse::<u64>() {
-                    app.host.queue(HostCommand::History(HistoryCommand::Cck(target)));
+            if ui.is_enabled() && is_jump_requested && !app.studio.target_cck_input.is_empty() {
+                if let Ok(target) = app.studio.target_cck_input.trim().parse::<u64>() {
+                    app.host.queue(HostCommand::Studio(StudioCommand::History(HistoryCommand::Cck(target))));
                 }
             }
         });

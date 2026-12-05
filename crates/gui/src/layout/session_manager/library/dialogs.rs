@@ -11,7 +11,7 @@ impl EmulatorApp {
         &mut self,
         ctx: &egui::Context,
     ) {
-        let Some(draft) = &mut self.player.save_catalog.description else {
+        let Some(draft) = &mut self.player.desktop.save_catalog.description else {
             return;
         };
         let dialog = egui::Modal::new(egui::Id::unique(SAVE_DESCRIPTION_DIALOG)).show(ctx, |ui| {
@@ -36,7 +36,7 @@ impl EmulatorApp {
         if save {
             self.commit_save_description();
         } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
-            self.player.save_catalog.description = None;
+            self.player.desktop.save_catalog.description = None;
         }
     }
 
@@ -44,7 +44,7 @@ impl EmulatorApp {
         &mut self,
         ctx: &egui::Context,
     ) {
-        let Some(repair) = &mut self.player.missing_configuration else {
+        let Some(repair) = &mut self.player.desktop.missing_configuration else {
             return;
         };
         let mut save = false;
@@ -83,10 +83,10 @@ impl EmulatorApp {
                 });
             });
         if configure {
-            self.player.missing_configuration = None;
+            self.player.desktop.missing_configuration = None;
             self.navigate_player(PlayerScreen::Configuration);
         } else if cancel || dialog.should_close() {
-            self.player.missing_configuration = None;
+            self.player.desktop.missing_configuration = None;
         } else if save {
             self.repair_game_configuration();
         }

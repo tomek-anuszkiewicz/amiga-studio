@@ -4,7 +4,7 @@ mod common;
 use common::keyboard::{key, policy, translate};
 use gui::host_input::{HostInputEvent, KeyboardEvent};
 use gui::input_mapping::InputMapping;
-use gui::keyboard_input::{KeyCommand, KeyRoute, KeyboardRouter};
+use gui::keyboard_input::{KeyCommand, KeyRoute, KeyboardRouter, StudioKeyCommand};
 
 #[test]
 fn physical_sides_keypad_and_command_edges_remain_distinct() {
@@ -32,7 +32,7 @@ fn physical_sides_keypad_and_command_edges_remain_distinct() {
         assert_eq!(
             router.route(&key("F12", pressed), &policy),
             KeyRoute::Command {
-                action: KeyCommand::ToggleView,
+                action: KeyCommand::Studio(StudioKeyCommand::ToggleView),
                 pressed
             }
         );
@@ -66,7 +66,7 @@ fn accepted_frontend_bindings_without_amiga_positions_dispatch_both_edges() {
     bindings.load = "PageDown".into();
     assert!(catalog.validate(&configuration).is_ok());
     let mut policy = policy();
-    policy.developer = false;
+    policy.studio.developer = false;
     policy.bindings = configuration.controls.host.frontend;
     for (physical, action) in [
         ("End", KeyCommand::Release),
@@ -264,7 +264,7 @@ fn windows_logo_is_a_guest_modifier_only_during_native_capture() {
     assert_eq!(
         router.route(&key("F12", true), &captured),
         KeyRoute::Command {
-            action: KeyCommand::ToggleView,
+            action: KeyCommand::Studio(StudioKeyCommand::ToggleView),
             pressed: true
         }
     );

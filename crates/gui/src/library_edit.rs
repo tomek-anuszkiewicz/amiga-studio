@@ -1,9 +1,9 @@
 //! Desktop library drafts and explicit import/rename operations.
 
-use crate::disk_import::{read_disk_path, DiskImage};
+use crate::disk_import::{read_disk_path, validate_disk_filename, DiskImage};
 use crate::game_library::{
-    load_game, persist_numbered_png, relative_asset, validate_disk_filename, write_manifest,
-    write_rgba_png, GameDisk, GameManifest, LibraryGame,
+    load_game, persist_numbered_png, relative_asset, write_manifest, write_rgba_png, GameDisk,
+    GameManifest, LibraryGame,
 };
 use crate::EmulatorApp;
 use std::io::{ErrorKind, Read, Write};
@@ -552,7 +552,7 @@ pub fn validate_game_name(name: &str) -> Result<(), String> {
 impl EmulatorApp {
     pub(crate) fn open_library_editor(&mut self, game: Option<crate::game_library::LibraryGame>) {
         self.file_error = None;
-        self.player.library_editor = Some(game.map_or_else(
+        self.player.desktop.library_editor = Some(game.map_or_else(
             || GameDraft::new(self.player.catalog.selected.clone()),
             GameDraft::edit,
         ));
@@ -574,13 +574,13 @@ impl EmulatorApp {
             .selected
             .clone_from(&game.manifest.configuration);
         self.player.settings_dirty = true;
-        self.player.selected_game = Some(game.manifest.id.clone());
-        let games = &mut self.player.library.games;
+        self.player.desktop.selected_game = Some(game.manifest.id.clone());
+        let games = &mut self.player.desktop.library.games;
         games.retain(|entry| entry.manifest.id != game.manifest.id);
         games.push(game);
         games.sort_by(|a, b| a.manifest.title.cmp(&b.manifest.title));
         self.player.refresh_selected_game_details();
-        if let Some(sync) = &mut self.player.library_sync {
+        if let Some(sync) = &mut self.player.desktop.library_sync {
             sync.changed_locally();
         }
     }

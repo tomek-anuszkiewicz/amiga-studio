@@ -24,7 +24,7 @@ impl EmulatorApp {
         }
         let mut action = None;
         for (index, state) in game.manifest.start_states.iter().enumerate() {
-            let error = self.player.unavailable_start_states.get(&state.id);
+            let error = self.player.desktop.unavailable_start_states.get(&state.id);
             let pending = self.start_state_pending(game, &state.id);
             ui.push_id((index, &state.id), |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -79,7 +79,7 @@ impl EmulatorApp {
         &mut self,
         ctx: &egui::Context,
     ) {
-        let Some(mut edit) = self.player.start_state_name.take() else {
+        let Some(mut edit) = self.player.desktop.start_state_name.take() else {
             return;
         };
         let (title, confirm_label) = if edit.is_promotion() {

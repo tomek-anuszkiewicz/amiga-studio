@@ -92,7 +92,7 @@ fn harness(app: EmulatorApp) -> Harness<'static, EmulatorApp> {
 
 fn browse(root: &Path) -> EmulatorApp {
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(root.to_path_buf());
+    app.player.desktop.library_root = Some(root.to_path_buf());
     app.navigate_player(PlayerScreen::Library);
     app
 }
@@ -130,16 +130,16 @@ fn discovery_for_a_previous_selection_keeps_current_details_and_requests_a_fresh
 
     let mut app = browse(root);
     let ctx = egui::Context::default();
-    app.player.selected_game = Some("alpha".into());
+    app.player.desktop.selected_game = Some("alpha".into());
     ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
-    assert!(app.player.library.games.is_empty());
+    assert!(app.player.desktop.library.games.is_empty());
 
     // The first poll has captured Alpha. Switch to Beta before any frame can
     // receive that result, with Beta's previously read save rows on display.
-    app.player.selected_game = Some("beta".into());
-    app.player.selected_saves = beta_details;
+    app.player.desktop.selected_game = Some("beta".into());
+    app.player.desktop.selected_saves = beta_details;
     let deadline = Instant::now() + Duration::from_secs(10);
-    while app.player.library.games.is_empty() {
+    while app.player.desktop.library.games.is_empty() {
         ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
         assert!(
             Instant::now() < deadline,
@@ -147,16 +147,23 @@ fn discovery_for_a_previous_selection_keeps_current_details_and_requests_a_fresh
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.player.library.games.len(), 2);
-    assert_eq!(app.player.selected_game.as_deref(), Some("beta"));
-    assert_eq!(app.player.selected_saves.len(), 1);
-    assert_eq!(app.player.selected_saves[0].path, beta_save);
+    assert_eq!(app.player.desktop.library.games.len(), 2);
+    assert_eq!(app.player.desktop.selected_game.as_deref(), Some("beta"));
+    assert_eq!(app.player.desktop.selected_saves.len(), 1);
+    assert_eq!(app.player.desktop.selected_saves[0].path, beta_save);
 
     // All files were published before the watcher attachment, so the new
     // selection itself must lead to the next read.
-    common::wait(&mut app, &ctx, |app| app.player.selected_saves.len() == 2);
-    assert_eq!(app.player.selected_game.as_deref(), Some("beta"));
-    let paths = app.player.selected_saves.iter().map(|save| &save.path);
+    common::wait(&mut app, &ctx, |app| {
+        app.player.desktop.selected_saves.len() == 2
+    });
+    assert_eq!(app.player.desktop.selected_game.as_deref(), Some("beta"));
+    let paths = app
+        .player
+        .desktop
+        .selected_saves
+        .iter()
+        .map(|save| &save.path);
     assert_eq!(paths.collect::<Vec<_>>(), [&new_beta_save, &beta_save]);
 }
 
@@ -167,7 +174,7 @@ fn unicode_filter_matches_a_title_changed_on_disk_without_retyping() {
     let directory = root.join("game");
     write_game(&directory, "game", "Old title");
     let mut h = harness(browse(root));
-    common::wait_harness(&mut h, |app| app.player.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
     assert!(h.query_by_label("Old title").is_some());
 
     filter(&h).focus();
@@ -178,7 +185,7 @@ fn unicode_filter_matches_a_title_changed_on_disk_without_retyping() {
     let new_title = "The \u{00c9}GAME";
     write_game(&directory, "game", new_title);
     common::wait_harness(&mut h, |app| {
-        app.player.library.games[0].manifest.title == new_title
+        app.player.desktop.library.games[0].manifest.title == new_title
     });
     assert!(h.query_by_label(new_title).is_some());
     h.step();
@@ -201,21 +208,23 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
     fs::write(&rom_path, rom).unwrap();
     let mut app = browse(root);
     let ctx = egui::Context::default();
-    common::wait(&mut app, &ctx, |app| app.player.library.games.len() == 2);
+    common::wait(&mut app, &ctx, |app| {
+        app.player.desktop.library.games.len() == 2
+    });
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
-    let active = app.player.library.games[0].clone();
+    let active = app.player.desktop.library.games[0].clone();
     app.start_library_game(active, None, true);
     common::wait(&mut app, &ctx, |app| app.host.status.running);
     fs::write(alpha.join("assets/description.md"), "Changed during run").unwrap();
     common::wait(&mut app, &ctx, |app| {
-        app.player.library.games[0].description == "Changed during run"
+        app.player.desktop.library.games[0].description == "Changed during run"
     });
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &ctx, |app| !app.host.status.running);
     let save_json = common::snapshot_json(&mut app);
     let mut h = harness(app);
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.saves.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
     assert!(h.state().file_error.is_none());
 
     // The external copy becomes visible only when the complete file is published.
@@ -223,16 +232,16 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
     fs::write(&pending, "{").unwrap();
     fs::write(alpha.join("assets/description.md"), "Pending save ignored").unwrap();
     common::wait_harness(&mut h, |app| {
-        app.player.library.games[0].description == "Pending save ignored"
+        app.player.desktop.library.games[0].description == "Pending save ignored"
     });
-    assert_eq!(h.state().player.saves.len(), 1);
+    assert_eq!(h.state().player.desktop.saves.len(), 1);
     assert!(h.state().file_error.is_none());
     fs::write(&pending, save_json).unwrap();
     let published = alpha.join("saves/external.json");
     fs::rename(pending, &published).unwrap();
-    common::wait_harness(&mut h, |app| app.player.saves.len() == 2);
+    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 2);
     fs::remove_file(&published).unwrap();
-    common::wait_harness(&mut h, |app| app.player.saves.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
 
     h.get_by_label("Library").click_accesskit();
     common::settle_harness(&mut h);
@@ -248,7 +257,10 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
         filter(&h).accesskit_node().value().as_deref(),
         Some("pAtRoL")
     );
-    assert_eq!(h.state().player.selected_game.as_deref(), Some("alpha"));
+    assert_eq!(
+        h.state().player.desktop.selected_game.as_deref(),
+        Some("alpha")
+    );
     assert!(h.query_by_label("Alpha Mission").is_none());
     assert!(h.query_by_label("Start game").is_none());
     assert!(h.query_by_label("BETA Patrol").is_some());
@@ -269,16 +281,19 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
     let beta_renamed = root.join("beta-renamed");
     fs::rename(&beta, &beta_renamed).unwrap();
     common::wait_harness(&mut h, |app| {
-        app.player.library.games[1].directory == beta_renamed
+        app.player.desktop.library.games[1].directory == beta_renamed
     });
-    assert_eq!(h.state().player.library.games.len(), 2);
+    assert_eq!(h.state().player.desktop.library.games.len(), 2);
     fs::rename(&unpublished, root.join("gamma")).unwrap();
-    common::wait_harness(&mut h, |app| app.player.library.games.len() == 3);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 3);
     assert_eq!(
         filter(&h).accesskit_node().value().as_deref(),
         Some("pAtRoLxyz")
     );
-    assert_eq!(h.state().player.selected_game.as_deref(), Some("alpha"));
+    assert_eq!(
+        h.state().player.desktop.selected_game.as_deref(),
+        Some("alpha")
+    );
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     h.key_press(egui::Key::Backspace);
     h.step();
@@ -286,6 +301,7 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
     assert_eq!(
         h.state()
             .player
+            .desktop
             .library
             .games
             .iter()
@@ -299,13 +315,25 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
 
     h.get_by_label("Edit game").click_accesskit();
     common::settle_harness(&mut h);
-    h.state_mut().player.library_editor.as_mut().unwrap().name = "Unsaved title".into();
+    h.state_mut()
+        .player
+        .desktop
+        .library_editor
+        .as_mut()
+        .unwrap()
+        .name = "Unsaved title".into();
     fs::write(alpha.join("assets/description.md"), "External description").unwrap();
     common::wait_harness(&mut h, |app| {
-        app.player.library.games[1].description == "External description"
+        app.player.desktop.library.games[1].description == "External description"
     });
     assert_eq!(
-        h.state().player.library_editor.as_ref().unwrap().name,
+        h.state()
+            .player
+            .desktop
+            .library_editor
+            .as_ref()
+            .unwrap()
+            .name,
         "Unsaved title"
     );
     h.get_by_label("Save game").click_accesskit();
@@ -322,7 +350,14 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
     assert!(!h.state().host.status.running);
     assert_eq!(h.state().view_mode, ViewMode::ScreenOnly);
     assert_eq!(
-        h.state().player.active_game.as_ref().unwrap().manifest.id,
+        h.state()
+            .player
+            .desktop
+            .active_game
+            .as_ref()
+            .unwrap()
+            .manifest
+            .id,
         "alpha"
     );
 }
@@ -336,9 +371,9 @@ fn native_root_replacement_recovers_and_committed_switch_ignores_old_changes() {
     write_game(&old.join("game"), "shared", "First library");
     write_game(&new.join("game"), "shared", "Second library");
     let mut h = harness(browse(&old));
-    common::wait_harness(&mut h, |app| app.player.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
     fs::rename(&old, &displaced).unwrap();
-    common::wait_harness(&mut h, |app| app.player.library.games.is_empty());
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.is_empty());
     assert!(h
         .query_by(|node| {
             node.role() == egui::accesskit::Role::Label
@@ -357,6 +392,7 @@ fn native_root_replacement_recovers_and_committed_switch_ignores_old_changes() {
     write_game(&old.join("game"), "shared", "Restored directory");
     common::wait_harness(&mut h, |app| {
         app.player
+            .desktop
             .library
             .games
             .first()
@@ -368,20 +404,21 @@ fn native_root_replacement_recovers_and_committed_switch_ignores_old_changes() {
     common::select_library(&mut h, &new);
     common::wait_harness(&mut h, |app| {
         app.player
+            .desktop
             .library
             .games
             .first()
             .is_some_and(|game| game.manifest.title == "Second library")
     });
-    assert!(h.state().player.selected_game.is_none());
+    assert!(h.state().player.desktop.selected_game.is_none());
     fs::write(old.join("game/assets/description.md"), "Old root edit").unwrap();
     fs::write(new.join("game/assets/description.md"), "Current root edit").unwrap();
     common::wait_harness(&mut h, |app| {
-        app.player.library.games[0].description == "Current root edit"
+        app.player.desktop.library.games[0].description == "Current root edit"
     });
-    assert_eq!(h.state().player.library.games.len(), 1);
+    assert_eq!(h.state().player.desktop.library.games.len(), 1);
     assert_eq!(
-        h.state().player.library.games[0].manifest.title,
+        h.state().player.desktop.library.games[0].manifest.title,
         "Second library"
     );
     assert!(GameLibrary::discover(&displaced).is_ok());

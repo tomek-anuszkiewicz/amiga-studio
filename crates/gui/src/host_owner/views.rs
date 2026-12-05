@@ -1,50 +1,184 @@
-//! Ordered view handoffs and commands that inspect or change a stopped Studio machine.
+//! Native owner execution, view handoffs and stopped-machine commands.
 
 use super::MachineOwner;
 use crate::host_commands::{
-    EditRegister, HistoryCommand, HostCommand, HostValue, ViewMode, MAX_INSPECTION_BYTES,
+    EditRegister, HistoryCommand, HostCommand, HostRequest, HostValue, StudioCommand, StudioValue,
+    ViewMode, MAX_INSPECTION_BYTES,
 };
 use crate::host_inspection::HostInspection;
 use crate::host_video::InterlacedPair;
-use debugger::studio::StudioControl;
+use debugger::studio::{Studio, StudioControl};
+use debugger::DebuggerSession;
+use machine_loop::A500Machine;
 
-impl MachineOwner {
-    pub(super) fn studio_control(&mut self) -> StudioControl<'_> {
-        self.studio
-            .get_or_insert_with(Box::default)
-            .control(&mut self.machine)
-    }
+#[derive(Debug)]
+pub(super) struct StudioOwner {
+    debugger: Option<Box<Studio>>,
+    pub(super) view: ViewMode,
+    pub(super) view_epoch: u64,
+    pending_view: Option<ViewMode>,
+    #[cfg(feature = "fps-benchmark")]
+    floppy_clock: std::time::Instant,
+}
 
-    pub(super) fn run(&mut self) {
-        if !self.machine.running {
-            self.machine.discard_audio_samples();
-            if self.view == ViewMode::Developer {
-                self.studio_control().run();
-            } else {
-                self.machine.run();
-            }
+impl StudioOwner {
+    fn new(view: ViewMode) -> Self {
+        Self {
+            debugger: None,
+            view,
+            view_epoch: 0,
+            pending_view: None,
+            #[cfg(feature = "fps-benchmark")]
+            floppy_clock: std::time::Instant::now(),
         }
     }
 
-    pub(super) fn pause(&mut self) {
-        self.release_gameplay();
-        let running = self.machine.running;
-        if self.view == ViewMode::Developer {
+    fn active(&self) -> bool {
+        self.view == ViewMode::Developer
+    }
+
+    fn stepping(&self) -> bool {
+        self.active() && self.debugger.as_deref().is_some_and(Studio::stepping)
+    }
+}
+
+pub(super) struct ExplicitStep {
+    cck: u64,
+    disk_activity_generation: u64,
+}
+
+impl MachineOwner {
+    pub fn new(machine: Box<A500Machine>, view: ViewMode) -> Self {
+        Self::with_machine(machine, || StudioOwner::new(view))
+    }
+
+    pub(super) fn view_switch_pending(&self) -> bool {
+        self.studio.pending_view.is_some()
+    }
+
+    pub(super) fn continuous_run(&self) -> bool {
+        self.machine.running && !self.studio.stepping()
+    }
+
+    pub(super) fn start_execution(&mut self) {
+        if self.studio.active() {
+            self.studio_control().run();
+        } else {
+            self.machine.run();
+        }
+    }
+
+    pub(super) fn request_execution_pause(&mut self) {
+        if self.studio.active() {
             self.studio_control().request_pause();
         } else {
             self.machine.request_pause();
         }
-        if running && !self.machine.running {
-            self.pending_image = true;
-            self.present_image = true;
+    }
+
+    pub(super) fn track_explicit_step(&self, command: &HostCommand) -> Option<ExplicitStep> {
+        matches!(
+            command,
+            HostCommand::Studio(StudioCommand::StepInstruction | StudioCommand::StepCck)
+        )
+        .then(|| ExplicitStep {
+            cck: self.machine.cck,
+            disk_activity_generation: self.machine.disk_activity_generation,
+        })
+    }
+
+    pub(super) fn finish_explicit_step(
+        &mut self,
+        step: Option<ExplicitStep>,
+        succeeded: bool,
+    ) -> bool {
+        let Some(step) = step.filter(|_| succeeded) else {
+            return false;
+        };
+        if self.machine.disk_activity_generation != step.disk_activity_generation {
+            self.reset_drive_activity();
+        }
+        self.machine.cck != step.cck
+    }
+
+    pub(super) fn observes_stopped_machine(command: &HostCommand) -> bool {
+        matches!(
+            command,
+            HostCommand::Studio(
+                StudioCommand::Inspect | StudioCommand::ReadCpu | StudioCommand::ReadMemory { .. }
+            )
+        )
+    }
+
+    pub(super) fn clear_debugger(&mut self) {
+        self.studio.debugger = None;
+    }
+
+    pub(in crate::host_owner) fn synchronize_restored_view(&mut self) {
+        if self.studio.active() {
+            self.studio_control().synchronize_inspection();
         }
     }
 
+    #[cfg(feature = "fps-benchmark")]
+    pub(super) fn floppy_observed_at(&self) -> Result<std::time::Duration, String> {
+        Ok(self.studio.floppy_clock.elapsed())
+    }
+
+    fn studio_control(&mut self) -> StudioControl<'_> {
+        self.studio
+            .debugger
+            .get_or_insert_with(Box::default)
+            .control(&mut self.machine)
+    }
+
+    /// Adopt a configured headless fixture or inspector session without restoring its state.
+    pub fn from_debugger(session: DebuggerSession, view: ViewMode) -> Self {
+        let mut owner = Self::new(Box::new(session.machine), view);
+        owner.sources = session.sources;
+        owner.studio.debugger = Some(Box::new(session.studio));
+        if view == ViewMode::ScreenOnly {
+            owner.studio_control().detach();
+        }
+        owner.pending_image = !owner.machine.running;
+        owner.present_image = owner.pending_image;
+        owner
+    }
+
+    pub(super) fn advance_playback(&mut self, now: f64, elapsed: impl Fn() -> f64) -> bool {
+        if !self.studio.active() {
+            return self.advance_game(now, elapsed);
+        }
+        let studio = self.studio.debugger.get_or_insert_with(Box::default);
+        self.playback
+            .advance(now, &mut self.machine, elapsed, |machine, budget| {
+                studio.control(machine).run_slice(budget)
+            })
+    }
+
+    pub(super) fn reset_view_tracking(&mut self, cold: bool) {
+        if let Some(studio) = &mut self.studio.debugger {
+            studio.control(&mut self.machine).reset_tracking(cold);
+        }
+        self.complete_view_switch();
+    }
+
+    pub(super) fn check_view_request(&self, request: &HostRequest) -> Result<(), String> {
+        if request.command.studio_only()
+            && (!self.studio.active()
+                || self.studio.pending_view.is_some()
+                || request.view_epoch != self.studio.view_epoch)
+        {
+            return Err("Studio command belongs to an inactive view".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn switch_view(&mut self, view: ViewMode) -> Result<(), String> {
-        if self.pending_view.is_some() {
+        if self.studio.pending_view.is_some() {
             return Err("A view switch is already waiting for the machine to pause".into());
         }
-        if self.view == view {
+        if self.studio.view == view {
             return Ok(());
         }
         if self.machine.running {
@@ -52,7 +186,7 @@ impl MachineOwner {
         } else {
             self.release_gameplay();
         }
-        self.pending_view = Some(view);
+        self.studio.pending_view = Some(view);
         if !self.machine.running {
             self.complete_view_switch();
         }
@@ -60,7 +194,7 @@ impl MachineOwner {
     }
 
     pub(super) fn complete_view_switch(&mut self) {
-        let Some(view) = self.pending_view.take() else {
+        let Some(view) = self.studio.pending_view.take() else {
             return;
         };
         match view {
@@ -70,25 +204,30 @@ impl MachineOwner {
                 self.present_image = true;
             }
             ViewMode::ScreenOnly => {
-                if let Some(studio) = &mut self.studio {
+                if let Some(studio) = &mut self.studio.debugger {
                     studio.control(&mut self.machine).detach();
                 }
             }
         }
-        self.view = view;
-        self.view_epoch = self.view_epoch.wrapping_add(1);
+        self.studio.view = view;
+        self.studio.view_epoch = self.studio.view_epoch.wrapping_add(1);
     }
 
-    pub(super) fn apply_studio(&mut self, command: HostCommand) -> Result<HostValue, String> {
+    pub(super) fn apply_paused_command(
+        &mut self,
+        command: StudioCommand,
+    ) -> Result<HostValue, String> {
+        if self.machine.running {
+            return Err("Pause execution before inspecting or editing the machine".into());
+        }
         match command {
-            HostCommand::Inspect => {
-                let studio = self.studio.get_or_insert_with(Box::default);
-                return Ok(HostValue::Inspection(Box::new(HostInspection::capture(
-                    &self.machine,
-                    studio,
+            StudioCommand::Inspect => {
+                let studio = self.studio.debugger.get_or_insert_with(Box::default);
+                return Ok(HostValue::Studio(StudioValue::Inspection(Box::new(
+                    HostInspection::capture(&self.machine, studio),
                 ))));
             }
-            HostCommand::History(command) => {
+            StudioCommand::History(command) => {
                 if !matches!(
                     command,
                     HistoryCommand::ToggleRecording | HistoryCommand::Capacity(_)
@@ -105,50 +244,58 @@ impl MachineOwner {
                     HistoryCommand::Cck(cck) => self.studio_control().jump_to_cck(cck),
                     HistoryCommand::ToggleRecording => {
                         self.studio
+                            .debugger
                             .get_or_insert_with(Box::default)
                             .temporal
                             .toggle_recording();
                     }
                     HistoryCommand::Capacity(capacity) => self
                         .studio
+                        .debugger
                         .get_or_insert_with(Box::default)
                         .temporal
                         .set_capacity(capacity),
                 }
             }
-            HostCommand::ClearTrace => self
+            StudioCommand::ClearTrace => self
                 .studio
+                .debugger
                 .get_or_insert_with(Box::default)
                 .debugger
                 .trace
                 .clear(),
-            HostCommand::SetBreakpoints(breakpoints) => {
+            StudioCommand::SetBreakpoints(breakpoints) => {
                 self.studio
+                    .debugger
                     .get_or_insert_with(Box::default)
                     .debugger
                     .breakpoints = breakpoints
             }
-            HostCommand::SetMemoryBase(base) => self.studio_control().capture_memory_snapshot(base),
-            HostCommand::ToggleStatusFlag(mask) => {
+            StudioCommand::SetMemoryBase(base) => {
+                self.studio_control().capture_memory_snapshot(base)
+            }
+            StudioCommand::ToggleStatusFlag(mask) => {
                 let state = &mut self.machine.cpu.state;
                 state.set_sr(state.sr() ^ mask);
             }
-            HostCommand::StepInstruction => self.studio_control().step_instruction(),
-            HostCommand::StepCck => self.studio_control().step_cck(),
-            HostCommand::StepLine => {
+            StudioCommand::StepInstruction => self.studio_control().step_instruction(),
+            StudioCommand::StepCck => self.studio_control().step_cck(),
+            StudioCommand::StepLine => {
                 self.release_gameplay();
                 self.studio_control().step_line();
                 return Ok(HostValue::Done);
             }
-            HostCommand::StepField => {
+            StudioCommand::StepField => {
                 self.release_gameplay();
                 self.studio_control().step_frame();
                 return Ok(HostValue::Done);
             }
-            HostCommand::ReadCpu => {
-                return Ok(HostValue::Cpu(Box::new(self.machine.cpu.state.clone())))
+            StudioCommand::ReadCpu => {
+                return Ok(HostValue::Studio(StudioValue::Cpu(Box::new(
+                    self.machine.cpu.state.clone(),
+                ))))
             }
-            HostCommand::ReadMemory { address, length } => {
+            StudioCommand::ReadMemory { address, length } => {
                 if length > MAX_INSPECTION_BYTES {
                     return Err("Memory inspection range is too large".into());
                 }
@@ -160,9 +307,9 @@ impl MachineOwner {
                         )
                     })
                     .collect();
-                return Ok(HostValue::Memory { address, bytes });
+                return Ok(HostValue::Studio(StudioValue::Memory { address, bytes }));
             }
-            HostCommand::WriteMemory {
+            StudioCommand::WriteMemory {
                 address,
                 bytes,
                 restart_instruction,
@@ -178,7 +325,7 @@ impl MachineOwner {
                     self.studio_control().invalidate_instruction_tracking();
                 }
             }
-            HostCommand::SetRegister { register, value } => {
+            StudioCommand::SetRegister { register, value } => {
                 let machine = &mut self.machine;
                 match register {
                     EditRegister::D(index) | EditRegister::A(index)
@@ -200,7 +347,6 @@ impl MachineOwner {
                     }
                 }
             }
-            _ => return Err("Invalid paused machine command".into()),
         }
         self.pending_image = true;
         self.present_image = true;

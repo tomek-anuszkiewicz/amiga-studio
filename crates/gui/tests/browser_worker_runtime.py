@@ -1,4 +1,4 @@
-"""Check Chromium worker startup, video, drive activity, view changes and failures.
+"""Check Chromium Player controls, worker startup, video, drives and failures.
 
 Build with python tools/web.py build, then run without arguments to serve
 .agent/tmp/web-dist on loopback. Use --dist or --url for another build or
@@ -11,22 +11,27 @@ Use --fatal-snapshot to also exercise a Rust trap with a prepared save state.
 import argparse
 from base64 import b64encode
 from contextlib import nullcontext
+from hashlib import sha256
 import json
 from pathlib import Path
 from struct import pack
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
-from browser_test_support import DIST, browser_test_output, chromium_options, observed_context, require_distribution
+from browser_test_support import (
+    DIST, VIEWPORT_DEVICE_SCALE_FACTOR, browser_test_output, chromium_options, observed_context,
+    require_distribution,
+)
 from browser_player_workflow import (
-    click, export_state, player_context, start_page, supply_kickstart, wait_for_gui_draw,
-    wait_for_worker_output, wait_gameplay_input, wait_generation,
+    APPLICATION_TITLE, VIEWPORT, check_offline_help, check_player_controls, check_restored_state,
+    click, export_state, import_state, observe_player_context, player_context, start_page,
+    supply_kickstart, wait_for_gui_draw, wait_gameplay_input, wait_generation,
 )
 
 
 FIRST_FIELD_COLOR = 0xF00
-PAL_LINE_CCKS = 227
 DRIVE_SELECTION_FIELD = 20
 DRIVE_SEEK_FIELD = 23
 
@@ -65,8 +70,12 @@ def check_startup(browser, url, delayed, output):
                 }
             };
         """)
-        page.goto(url)
+        with page.expect_response(lambda response: urlparse(response.url).path.endswith("/gui_bg.wasm")) as wasm:
+            document = page.goto(url)
         page.wait_for_function("workerReport.outputs > 0 || workerReport.failures.length > 0", timeout=30000)
+        assert f"<title>{APPLICATION_TITLE}</title>" in document.text()
+        assert page.title() == APPLICATION_TITLE
+        check_player_controls(wasm.value.body())
         initial = page.evaluate("workerReport")
         assert not initial["failures"], initial
         assert initial["created"] == 1 and initial["shared"], initial
@@ -185,208 +194,355 @@ def write_drive_activity_rom(path):
     ))
 
 
-def control_worker_mode_ticks(route):
-    response = route.fetch()
-    source = response.text()
-    # Hold the real owner between slices, with its command queue and the DOM
-    # bridge still active. Observe when it returns to waiting for more work.
-    replacements = {
-        "let wasm;": "let wasm;\nlet testOwnerHeld = false;",
-        "    schedule++;": "    schedule++;\n    if (testOwnerHeld) return;",
-        "        const delay = host_worker_tick();": """        const delay = host_worker_tick();
-        if (delay === WAIT_FOR_EVENT) postMessage({type: 'test-owner-idle'});""",
-        "        onmessage = event => {": """        onmessage = event => {
-            if (event.data?.type === 'test-hold-owner') {
-                testOwnerHeld = true;
-                postMessage({type: 'test-owner-held'});
-            } else if (event.data?.type === 'test-release-owner') {
-                testOwnerHeld = false;
-            }""",
-    }
-    for marker, replacement in replacements.items():
-        assert source.count(marker) == 1, f"Worker scheduling boundary changed at {marker!r}"
-        source = source.replace(marker, replacement)
-    route.fulfill(response=response, body=source)
-
-
-def hold_mode_worker(page):
-    holds = page.evaluate("modeWorkerReport.holds")
-    page.evaluate("modeWorker.postMessage({type: 'test-hold-owner'})")
-    page.wait_for_function("holds => modeWorkerReport.holds > holds", arg=holds, timeout=30000)
-
-
 def wait_for_playback(page):
-    # Input arrives before a bounded execution slice, while a save command can
-    # read state before the next input delivery. Wait for continuing video first.
+    # A save can be processed before input reaches the next execution slice.
+    # Wait for guest fields before checking the captured input state.
     outputs = page.evaluate("workerReport.outputs")
     page.wait_for_function("outputs => workerReport.outputs >= outputs + 3",
                            arg=outputs, timeout=30000)
 
 
-def assert_play_controls(snapshot, *, key, up, mouse=False):
+def assert_play_controls(snapshot, *, key=False, up=False, mouse=False):
     state = snapshot["state"]
-    # Amiga A and B are raw keys $20 and $35. The default Port 2 joystick
-    # uses the host arrow keys, with its Up contact wired to pin 1.
+    # Amiga A and B have raw keycodes $20 and $35. Joystick Up is pin 1.
     held = state["keyboard"]["held"][0]
     assert bool(held & (1 << 0x20)) == key, "Unexpected Amiga A key state"
-    assert not held & (1 << 0x35), "A key pressed while switching reached the Amiga"
+    assert not held & (1 << 0x35), "Input sent while unfocused reached the Amiga"
     ports = state["game_ports"]["state"]
     assert ports["port2"]["Joystick"]["direction_contacts"] == int(up)
     assert ports["port1"]["Mouse"]["left_button"] == mouse
 
 
-def check_game_studio_transitions(browser, url, directory):
-    """Switch the live browser machine and exercise input and paused stepping."""
-    with observed_context(player_context(browser), directory) as context:
-        context.route("**/machine_worker.js", control_worker_mode_ticks)
-        context.add_init_script("""
-            const ModeTestWorker = Worker;
-            const utcNow = Date.now();
-            Date.now = () => utcNow;
-            window.modeWorkerReport = {holds: 0, idle: 0};
-            window.Worker = class extends ModeTestWorker {
-                constructor(url, options) {
-                    super(url, options);
-                    window.modeWorker = this;
-                    this.addEventListener('message', event => {
-                        if (event.data.type === 'test-owner-held') modeWorkerReport.holds++;
-                        if (event.data.type === 'test-owner-idle') modeWorkerReport.idle++;
-                    });
-                }
-            };
-        """)
+PAD_ID = "00000000-0000-4000-8000-000000000001"
+PAD_NAME = "Player fixture controller"
+DEBUG_BUTTON = 8
+UP_BUTTON = 12
+STORED_NAME = "Previously saved A500"
+UPDATED_NAME = "Renamed Player A500"
+DARK_GAME_APPEARANCE = "(theme:Dark,theme_selected:true,screen_scale:Fit,zoom_factor:1.0)"
+SAVED_GAME_APPEARANCE = "(theme:Light,theme_selected:true,screen_scale:Half,zoom_factor:1.25)"
+NESTED_PREFERENCES = (
+    "(game_appearance:{appearance},"
+    "studio_appearance:(theme:ClassicWorkbench,theme_selected:true,screen_scale:Fit,zoom_factor:1.0),"
+    "view_mode:Developer,show_microcode:true,temporal_capacity:128,disasm_pane_width:500.0,"
+    "crt_pane_height:300.0,right_dock_bottom_height:240.0)"
+)
+FLAT_PREFERENCES = (
+    "(theme:ClassicWorkbench,view_mode:Developer,screen_scale:One,show_microcode:true,"
+    "temporal_capacity:128,disasm_pane_width:500.0,crt_pane_height:300.0,right_dock_bottom_height:240.0)"
+)
+PANEL_SAMPLE = {"x": 1225, "y": 440, "width": 8, "height": 8}
+STORED_CONFIGURATIONS = (
+    f'(configurations:[(id:"standard",name:"{STORED_NAME}",preset:Standard1Mb,video:Pal,rom:"",'
+    f'drives:(true,false,false,false),ports:((device:Mouse,source:SystemMouse),'
+    f'(device:Joystick,source:Gamepad(identity:"{PAD_ID}:0:{PAD_NAME}",mapping:"arrows"))),'
+    f'mouse_sensitivity:1.25,keyboard:[],frontend:(release:"",pause:"F5",save:"F6",load:"F9"),'
+    f'gamepad_shortcuts:[(identity:"{PAD_ID}:0:{PAD_NAME}",button:{DEBUG_BUTTON},action:Debug)])],'
+    'mappings:[(id:"arrows",name:"Arrow keys",keys:(76,77,79,78,49,50),buttons:(12,13,14,15,0,1),'
+    'axes:(0,1),threshold:0.5),(id:"wasd",name:"WASD",keys:(17,33,32,34,38,39),buttons:(12,13,14,15,0,1),'
+    'axes:(0,1),threshold:0.5)],selected:"standard",next_mapping_id:1)'
+)
+
+
+def install_legacy_player_inputs(context, url):
+    # Supply the earlier storage format and a deterministic controller identity.
+    # Production still polls navigator.getGamepads and routes its edges.
+    seed = json.dumps({
+        "url": url, "preferences": NESTED_PREFERENCES.format(appearance=DARK_GAME_APPEARANCE),
+        "configurations": STORED_CONFIGURATIONS,
+        "padId": PAD_ID, "padName": PAD_NAME,
+    })
+    context.add_init_script(f"""(() => {{
+        const fixture = {seed};
+        if (location.origin !== new URL(fixture.url).origin) return;
+        if (!sessionStorage.getItem('playerFixtureSeeded')) {{
+            localStorage.setItem('app', fixture.preferences);
+            localStorage.setItem('player_configurations', fixture.configurations);
+            sessionStorage.setItem('playerFixtureSeeded', 'true');
+        }}
+        const utc = Date.now();
+        Date.now = () => utc;
+        crypto.randomUUID = () => fixture.padId;
+        const pad = {{
+            index: 0, id: fixture.padName, connected: true, axes: [0, 0],
+            buttons: Array.from({{length: 16}}, () => ({{pressed: false}})),
+        }};
+        window.playerPad = {{samples: 0, buttons: pad.buttons}};
+        Object.defineProperty(navigator, 'getGamepads', {{value: () => {{
+            playerPad.samples++;
+            return [pad];
+        }}}});
+    }})();""")
+
+
+def set_pad_buttons(page, *pressed):
+    samples = page.evaluate("""pressed => {
+        playerPad.buttons.forEach((button, index) => { button.pressed = pressed.includes(index); });
+        return playerPad.samples;
+    }""", list(pressed))
+    page.wait_for_function("count => playerPad.samples > count", arg=samples, timeout=30000)
+    wait_for_gui_draw(page)
+
+
+def capture_game(page):
+    page.mouse.move(640, 425)
+    wait_for_gui_draw(page)
+    page.mouse.click(640, 425, delay=80)
+    page.wait_for_function("document.pointerLockElement?.id === 'amiga_canvas'", timeout=30000)
+    assert page.evaluate("observedInput.mouse && document.hasFocus()")
+
+
+def check_focus_loss(context, page, directory):
+    # Lose focus by changing tabs, then deliver an ordinary key to the old page.
+    # Keep the controller held across the blur so reactivation has to see neutral.
+    other_page = context.new_page()
+    # Playwright ordinarily gives each tab emulated focus, including background tabs.
+    foreground = context.new_cdp_session(page)
+    background = context.new_cdp_session(other_page)
+    try:
+        foreground.send("Emulation.setFocusEmulationEnabled", {"enabled": False})
+        background.send("Emulation.setFocusEmulationEnabled", {"enabled": False})
+        other_page.bring_to_front()
+        page.wait_for_function("!document.hasFocus() && !document.pointerLockElement", timeout=30000,
+                               polling=100)
+        page.keyboard.press("b")
+        page.mouse.up()
+        page.bring_to_front()
+        page.wait_for_function("document.hasFocus()", timeout=30000)
+        capture_game(page)
+        wait_for_playback(page)
+        stale = export_state(page, directory / "after-focus-loss.json", via_shortcut=True)
+        assert_play_controls(stale)
+        page.keyboard.up("a")
+        set_pad_buttons(page)
+        page.keyboard.down("a")
+        set_pad_buttons(page, UP_BUTTON)
+        wait_for_playback(page)
+        fresh = export_state(page, directory / "after-recapture.json", via_shortcut=True)
+        assert fresh["state"]["cck"] > stale["state"]["cck"]
+        assert_play_controls(fresh, key=True, up=True)
+        page.keyboard.up("a")
+        set_pad_buttons(page)
+    finally:
+        other_page.close()
+        foreground.detach()
+
+
+def check_game_controls_at_both_widths(context, page, directory, paused):
+    check_offline_help(context, page, "Game", 2, directory,
+                       {"x": 768, "y": 70, "width": 280, "height": 475})
+    outputs = page.evaluate("workerReport.outputs")
+    page.set_viewport_size({"width": 800, "height": 800})
+    wait_for_gui_draw(page)
+    assert page.evaluate("workerReport.outputs") == outputs, "Game resize requested owner work"
+    compact = directory / "compact"
+    compact.mkdir()
+    compact_help = {"Game Help": (129, 17), "Game Close Help": (31, 597)}
+    check_offline_help(context, page, "Game", 2, compact,
+                       {"x": 8, "y": 635, "width": 600, "height": 150}, points=compact_help, below=True)
+
+    # Open the supported collapsed control panel and scroll to its save actions.
+    click(page, (65, 788))
+    page.mouse.move(400, 745)
+    page.mouse.wheel(0, 600)
+    wait_for_gui_draw(page)
+    page.screenshot(path=str(compact / "controls.png"))
+    compact_state = export_state(page, compact / "export.json", control=(72, 778))
+    check_restored_state(compact_state, paused)
+    compact_shortcut = export_state(page, compact / "shortcut-export.json", via_shortcut=True)
+    check_restored_state(compact_shortcut, compact_state)
+    import_state(page, compact / "export.json", 3, control=(180, 778))
+    compact_restored = export_state(page, compact / "restored.json", control=(72, 778))
+    check_restored_state(compact_restored, compact_state)
+
+    click(page, "Game Manual setup")
+    click(page, "Configurations")
+    compact_configuration_help = {"Configurations Help": (610, 12), "Configurations Close Help": (31, 573)}
+    check_offline_help(context, page, "Configurations", 3, compact,
+                       {"x": 8, "y": 611, "width": 600, "height": 145},
+                       points=compact_configuration_help, below=True)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    wait_for_gui_draw(page)
+    check_offline_help(context, page, "Configurations", 3, directory,
+                       {"x": 988, "y": 59, "width": 275, "height": 390})
+
+
+def check_configuration_round_trip(page):
+    click(page, "Configuration Name")
+    page.keyboard.press("Control+a")
+    page.keyboard.type(UPDATED_NAME)
+    click(page, "Configuration Save")
+    expected = STORED_CONFIGURATIONS.replace(STORED_NAME, UPDATED_NAME)
+    assert page.evaluate("localStorage.getItem('player_configurations')") == expected
+    # Compare the reopened name and ID fields against the same editor after Save.
+    click(page, "Configurations")
+    page.mouse.move(0, 0)
+    wait_for_gui_draw(page)
+    clip = {"x": 8, "y": 105, "width": 280, "height": 59}
+    edited = page.screenshot(clip=clip)
+    page.reload()
+    wait_generation(page, 1)
+    click(page, "Configurations")
+    page.mouse.move(0, 0)
+    wait_for_gui_draw(page)
+    assert page.screenshot(clip=clip) == edited, "Configuration editor did not reopen the saved values"
+    assert page.evaluate("localStorage.getItem('player_configurations')") == expected
+
+
+def reload_preferences(page, expected):
+    # Reload through Chromium's normal save-on-unload and startup path.
+    page.reload()
+    wait_generation(page, 1)
+    wait_for_gui_draw(page)
+    saved = page.evaluate("localStorage.getItem('app')")
+    assert saved == f"(game_appearance:{expected})", saved
+    return saved
+
+
+def preference_context(browser, url, preferences, *, color_scheme):
+    origin = urlparse(url)
+    storage = {"cookies": [], "origins": [{
+        "origin": f"{origin.scheme}://{origin.netloc}",
+        "localStorage": [{"name": "app", "value": preferences}],
+    }]}
+    context = browser.new_context(
+        viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
+        color_scheme=color_scheme, storage_state=storage,
+    )
+    observe_player_context(context)
+    return context
+
+
+def check_flat_preferences(browser, url, directory):
+    """Migrate the original shared theme and scale to the Player."""
+    with observed_context(preference_context(browser, url, FLAT_PREFERENCES, color_scheme="light"),
+                          directory) as context:
         errors = []
-        rom = directory / "game-studio.rom"
-        write_field_color_rom(rom)
         page = start_page(context, url, errors)
+        assert displayed_colors(page, PANEL_SAMPLE) == ["0,85,170"], "Expected the saved Workbench palette"
+        migrated = reload_preferences(page, "(theme:ClassicWorkbench,theme_selected:true,screen_scale:One,zoom_factor:1.0)")
+        assert displayed_colors(page, PANEL_SAMPLE) == ["0,85,170"], "Workbench palette changed after reload"
+        assert not errors and not page.evaluate("workerReport.failures"), errors
+        return {"saved_preferences": migrated, "panel_rgb": "0,85,170"}
+
+
+def check_nested_preferences(browser, url, directory):
+    """Retain the saved Game appearance when removing the Studio preferences."""
+    preferences = NESTED_PREFERENCES.format(appearance=SAVED_GAME_APPEARANCE)
+    with observed_context(preference_context(browser, url, preferences, color_scheme="dark"),
+                          directory) as context:
+        errors = []
+        page = start_page(context, url, errors)
+
+        # The Manual setup navigation border is at y=30 with 125% interface zoom.
+        border = {"x": 850, "y": 30, "width": 8, "height": 1}
+        assert displayed_colors(page, border) == ["208,208,208"], "Expected Manual setup at 125% zoom"
+        saved = reload_preferences(page, SAVED_GAME_APPEARANCE)
+        assert displayed_colors(page, border) == ["208,208,208"], "Interface zoom changed after reload"
+
+        # Reset interface zoom to use the standard Manual setup controls.
+        click(page, (348, 15))  # Return to session at 125% zoom.
+        page.keyboard.press("Control+0")
+        wait_for_gui_draw(page)
+        click(page, "Game Manual setup")
+        assert displayed_colors(page, border) == ["238,242,246"], "Expected Manual setup at 100% zoom"
+
+        rom = directory / "appearance.rom"
+        write_field_color_rom(rom)
         supply_kickstart(page, rom)
         click(page, "Start")
         wait_generation(page, 2)
         wait_gameplay_input(page, True)
-
-        page.mouse.move(640, 425)
-        wait_for_gui_draw(page)
-        page.mouse.click(640, 425, delay=80)
-        page.wait_for_function("document.pointerLockElement?.id === 'amiga_canvas'", timeout=30000)
-        assert page.evaluate("observedInput.mouse"), "Game did not request pointer capture"
-        page.mouse.down()
-        page.keyboard.down("a")
-        page.keyboard.down("ArrowUp")
+        assert displayed_colors(page, PANEL_SAMPLE) == ["238,242,246"], "Expected the saved Light palette"
         wait_for_playback(page)
-        game_running = export_state(page, directory / "game-running.json", via_shortcut=True)
-        assert_play_controls(game_running, key=True, up=True, mouse=True)
-
-        hold_mode_worker(page)
-        outputs = page.evaluate("workerReport.outputs")
-        page.keyboard.press("F12")
-        wait_gameplay_input(page, False)
-        page.wait_for_function("!document.pointerLockElement", timeout=30000)
-        assert not page.evaluate("observedInput.mouse"), "The pending switch kept mouse input enabled"
-        page.mouse.up()
-        page.keyboard.down("b")
-        page.keyboard.press("F11")
-        assert page.evaluate("workerReport.outputs") == outputs, "The held owner acknowledged a switch"
-
-        idle = page.evaluate("modeWorkerReport.idle")
-        page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})")
-        page.wait_for_function("idle => modeWorkerReport.idle > idle", arg=idle, timeout=30000)
-        wait_for_gui_draw(page)
-        stopped = export_state(page, directory / "studio-stopped.json", via_shortcut=True)
-        assert stopped["state"]["cck"] >= game_running["state"]["cck"]
-        assert stopped["state"]["denise"]["frame_cursor"]["field_finished"]
-        assert_play_controls(stopped, key=False, up=False)
-
-        page.keyboard.press("F11")
-        stepped = export_state(page, directory / "studio-stepped.json", via_shortcut=True)
-        assert stepped["state"]["cck"] == stopped["state"]["cck"] + 1
-        assert_play_controls(stepped, key=False, up=False)
-        before_line = stepped["state"]["agnus"]
-        assert 0 < before_line["hpos"] < PAL_LINE_CCKS, "Fixture should be partway through a line"
-        click(page, "Studio Step Line")
-        line_step = export_state(page, directory / "studio-step-line.json", via_shortcut=True)
-        line_cck = line_step["state"]["cck"]
-        expected_line_cck = stepped["state"]["cck"] + PAL_LINE_CCKS - before_line["hpos"]
-        assert line_cck == expected_line_cck, f"Step Line stopped at CCK {line_cck}, expected {expected_line_cck}"
-        assert line_step["state"]["agnus"]["hpos"] == 0
-        assert line_step["state"]["agnus"]["vpos"] == before_line["vpos"] + 1
-        assert_play_controls(line_step, key=False, up=False)
-
-        wait_for_worker_output(page, lambda: click(page, "Studio Game View"))
-        wait_gameplay_input(page, False)
-        paused_game = export_state(page, directory / "game-paused.json")
-        assert paused_game["state"] == line_step["state"], "Leaving paused Studio changed the machine"
-
-        # A paused Game repaint has no inspection to refresh. The owner
-        # has already supplied this game image and the test keeps UTC fixed.
-        wait_for_gui_draw(page)
-        idle_output = page.evaluate("workerReport.outputs")
-        page.set_viewport_size({"width": 1360, "height": 840})
-        wait_for_gui_draw(page)
-        page.set_viewport_size({"width": 1280, "height": 800})
-        wait_for_gui_draw(page)
-        assert page.evaluate("workerReport.outputs") == idle_output, "Game resize requested owner work"
-
-        # Queue both F12 requests before the owner can acknowledge either.
-        # The older Studio request must leave the paused Game intact.
-        hold_mode_worker(page)
-        page.keyboard.press("F12")
-        wait_for_gui_draw(page)
-        page.keyboard.press("F12")
-        wait_for_gui_draw(page)
-        wait_for_worker_output(page, lambda: page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})"))
-        page.keyboard.press("F11")
-        still_paused = export_state(page, directory / "game-after-studio-shortcut.json")
-        assert still_paused["state"] == paused_game["state"], "The earlier Studio request or shortcut changed Game"
-        wait_for_worker_output(page, lambda: page.keyboard.press("F12"))
-        page.keyboard.press("F5")
-        wait_gameplay_input(page, True)
-        page.keyboard.down("a")
-        page.keyboard.down("ArrowUp")
-        page.keyboard.down("b")
-        wait_for_playback(page)
-        repeats = export_state(page, directory / "studio-held-repeats.json", via_shortcut=True)
-        assert_play_controls(repeats, key=False, up=False)
-        for host_key in ("a", "ArrowUp", "b"):
-            page.keyboard.up(host_key)
-        page.keyboard.down("a")
-        page.keyboard.down("ArrowUp")
-        wait_for_playback(page)
-        fresh_studio = export_state(page, directory / "studio-fresh-input.json", via_shortcut=True)
-        assert fresh_studio["state"]["cck"] > line_cck
-        assert_play_controls(fresh_studio, key=True, up=True)
-
-        hold_mode_worker(page)
-        outputs = page.evaluate("workerReport.outputs")
-        page.keyboard.press("F12")
-        wait_gameplay_input(page, False)
-        assert page.evaluate("workerReport.outputs") == outputs, "The held owner acknowledged a switch"
-        idle = page.evaluate("modeWorkerReport.idle")
-        page.evaluate("modeWorker.postMessage({type: 'test-release-owner'})")
-        page.wait_for_function("idle => modeWorkerReport.idle > idle", arg=idle, timeout=30000)
-        wait_for_gui_draw(page)
-
-        returned = export_state(page, directory / "game-returned-paused.json")
-        assert returned["state"]["cck"] >= fresh_studio["state"]["cck"]
-        assert returned["state"]["denise"]["frame_cursor"]["field_finished"]
-        still_paused = export_state(page, directory / "game-still-paused.json")
-        assert still_paused["state"] == returned["state"], "Game advanced before an explicit Resume"
-        assert_play_controls(returned, key=False, up=False)
-
-        page.keyboard.press("F5")
-        wait_gameplay_input(page, True)
-        wait_for_playback(page)
-        resumed = export_state(page, directory / "game-resumed.json")
-        assert resumed["state"]["cck"] > returned["state"]["cck"], "Resume did not advance Game"
-        assert_play_controls(resumed, key=False, up=False)
-        assert page.evaluate("observedGeneration") == 2, "View changes replaced the runtime generation"
+        check_half_scale(page)
         worker_failures = page.evaluate("workerReport.failures")
         assert not errors and not worker_failures, (errors, worker_failures)
-        return {"running_game_cck": game_running["state"]["cck"],
-                "stopped_studio_cck": stopped["state"]["cck"],
-                "stepped_cck": stepped["state"]["cck"],
-                "line_step_cck": line_cck,
-                "returned_game_cck": returned["state"]["cck"],
-                "resumed_game_cck": resumed["state"]["cck"], "generation": 2}
+        return {"saved_preferences": saved, "panel_rgb": "238,242,246", "picture_width": 360}
+
+
+def check_half_scale(page):
+    # Half of the 720-pixel PAL picture fits between the two inner bezel edges.
+    picture = displayed_colors(page, {"x": 350, "y": 445, "width": 360, "height": 1})
+    assert len(picture) == 1 and picture[0] not in {"15,16,20", "238,242,246"}, picture
+    for edge in (349, 710):
+        bezel = displayed_colors(page, {"x": edge, "y": 445, "width": 1, "height": 1})
+        assert bezel == ["15,16,20"], f"Expected bezel beside the half-scale picture at x={edge}, saw {bezel}"
+
+
+def check_game_controls(browser, url, directory):
+    """Keep playing through old Studio controls and preserve the saved assignment."""
+    with observed_context(browser.new_context(
+        viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
+        color_scheme="dark", accept_downloads=True,
+    ), directory) as context:
+        observe_player_context(context)
+        install_legacy_player_inputs(context, url)
+        errors = []
+        rom = directory / "game-controls.rom"
+        write_field_color_rom(rom)
+        page = start_page(context, url, errors)
+        assert page.title() == APPLICATION_TITLE
+        supply_kickstart(page, rom)
+        click(page, "Start")
+        wait_generation(page, 2)
+        wait_gameplay_input(page, True)
+        assert displayed_colors(page, PANEL_SAMPLE) == ["22,27,34"], "Expected the saved Dark palette"
+
+        capture_game(page)
+        page.mouse.down()
+        page.keyboard.down("a")
+        wait_for_playback(page)
+        running = export_state(page, directory / "before-f12.json", via_shortcut=True)
+        assert_play_controls(running, key=True, mouse=True)
+        page.keyboard.press("F12")
+        wait_for_playback(page)
+        after_f12 = export_state(page, directory / "after-f12.json", via_shortcut=True)
+        assert after_f12["state"]["cck"] > running["state"]["cck"]
+        assert_play_controls(after_f12, key=True, mouse=True)
+        assert page.evaluate("document.hasFocus() && document.pointerLockElement?.id === 'amiga_canvas'")
+
+        set_pad_buttons(page, DEBUG_BUTTON)
+        wait_for_playback(page)
+        after_debug = export_state(page, directory / "after-debug-button.json", via_shortcut=True)
+        assert after_debug["state"]["cck"] > after_f12["state"]["cck"]
+        assert_play_controls(after_debug, key=True, mouse=True)
+        assert page.evaluate("document.hasFocus() && document.pointerLockElement?.id === 'amiga_canvas'")
+        wait_generation(page, 2)
+        page.keyboard.up("a")
+        page.keyboard.down("a")
+        set_pad_buttons(page, DEBUG_BUTTON, UP_BUTTON)
+        wait_for_playback(page)
+        following = export_state(page, directory / "following-input.json", via_shortcut=True)
+        assert_play_controls(following, key=True, up=True, mouse=True)
+
+        check_focus_loss(context, page, directory)
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, False)
+        page.wait_for_function("!document.pointerLockElement", timeout=30000)
+        paused = export_state(page, directory / "paused.json")
+        assert paused["state"]["denise"]["frame_cursor"]["field_finished"]
+        assert_play_controls(paused)
+
+        page.keyboard.press("F12")
+        wait_for_gui_draw(page)
+        paused_f12 = export_state(page, directory / "paused-after-f12.json")
+        check_restored_state(paused_f12, paused)
+        set_pad_buttons(page, DEBUG_BUTTON)
+        paused_debug = export_state(page, directory / "paused-after-debug.json")
+        check_restored_state(paused_debug, paused)
+        set_pad_buttons(page)
+        assert page.evaluate("observedGeneration") == 2
+
+        check_game_controls_at_both_widths(context, page, directory, paused)
+        check_configuration_round_trip(page)
+        worker_failures = page.evaluate("workerReport.failures")
+        assert not errors and not worker_failures, (errors, worker_failures)
+        return {"running_cck": running["state"]["cck"], "after_f12_cck": after_f12["state"]["cck"],
+                "after_debug_cck": after_debug["state"]["cck"], "paused_cck": paused["state"]["cck"],
+                "generation": 2, "configuration_preserved": True,
+                "focus_release_and_recapture": True, "player_widths": ["wide", "compact"]}
+
 
 
 # Keep RTC queries from adding worker replies to the counted video notifications.
@@ -588,8 +744,43 @@ def check_latest_video_after_window_resumes(browser, url, directory):
                 "outputs_while_window_held": outputs_while_held, "drive_activity": drive_activity}
 
 
+def observe_worker_failures(context):
+    context.add_init_script("""(() => {
+        const ObservedWorker = Worker;
+        window.failureReport = {created: 0, messages: [], terminations: 0};
+        window.Worker = class extends ObservedWorker {
+            constructor(url, options) {
+                super(url, options);
+                failureReport.created++;
+                this.addEventListener('message', event => failureReport.messages.push(event.data));
+            }
+            terminate() {
+                failureReport.terminations++;
+                return super.terminate();
+            }
+        };
+    })();""")
+
+
+def failed_worker_report(page):
+    page.wait_for_function("failureReport.terminations === 1", timeout=30000)
+    report = page.evaluate("failureReport")
+    assert report["created"] == 1
+    assert not any(item["type"] in ("stopped", "unexpected_cleanup") for item in report["messages"]), report
+    page.keyboard.press("F5")
+    page.wait_for_timeout(300)
+    assert page.evaluate("failureReport") == report, "The failed worker produced more events or restarted"
+    return report
+
+
+def observe_worker_cleanup(source):
+    marker = "wasm.__wbindgen_thread_destroy();"
+    assert source.count(marker) == 1, "Worker cleanup boundary changed"
+    return source.replace(marker, "postMessage({type: 'unexpected_cleanup'});\n            " + marker)
+
+
 def check_failure_delivery(browser, url, output, screenshot):
-    """Inject at the JS boundary; real Rust invariant trap coverage is separate."""
+    """Inject a JavaScript trap and check which diagnostic reaches the page."""
     diagnostic = "Injected worker invariant: original diagnostic"
     with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
 
@@ -603,33 +794,18 @@ def check_failure_delivery(browser, url, output, screenshot):
             source = source.replace(marker,
                 f"globalThis.machineFailureMessage = {json.dumps(diagnostic)};\n"
                 "        throw new Error('Generic Wasm trap must not replace the diagnostic');")
-            source = source.replace("wasm.__wbindgen_thread_destroy();",
-                "postMessage({type: 'unexpected_cleanup'});\n            wasm.__wbindgen_thread_destroy();")
-            route.fulfill(response=response, body=source)
+            route.fulfill(response=response, body=observe_worker_cleanup(source))
 
         context.route("**/machine_worker.js", fail_first_tick)
+        observe_worker_failures(context)
         page = context.new_page()
-        errors = []
+        errors, console = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.add_init_script("""
-            const OriginalWorker = Worker;
-            window.failureReport = {messages:[], terminations:0};
-            window.Worker = class extends OriginalWorker {
-                constructor(url, options) {
-                    super(url, options);
-                    this.addEventListener('message', event => failureReport.messages.push(event.data));
-                }
-                terminate() {
-                    failureReport.terminations++;
-                    return super.terminate();
-                }
-            };
-        """)
+        page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
         page.goto(url)
-        page.wait_for_function("failureReport.terminations === 1", timeout=30000)
-        page.wait_for_timeout(300)
-        report = page.evaluate("failureReport")
+        report = failed_worker_report(page)
         assert report["messages"] == [{"type": "failed", "message": diagnostic}], report
+        assert console.count(diagnostic) == 1, console
         assert not errors, errors
         if screenshot:
             page.screenshot(path=str(screenshot))
@@ -637,72 +813,42 @@ def check_failure_delivery(browser, url, output, screenshot):
                 "page_errors": errors}
 
 
-
 def check_rust_failure(browser, url, snapshot, output, screenshot):
-    """Load an ordinary state file and execute its forced DMA queue overflow."""
-    with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
-        def observe_generation(route):
-            response = route.fetch()
-            source = response.text()
-            marker = "export function set_host_input_enabled(mouse, gamepads, interval_ms, generation) {"
-            assert source.count(marker) == 1
-            source = source.replace(marker, marker + "\n    globalThis.observedGeneration = Number(generation);")
-            route.fulfill(response=response, body=source)
+    """Import the fixture through Game, then execute its forced DMA queue overflow."""
+    with observed_context(player_context(browser), output) as context:
         def observe_cleanup(route):
             response = route.fetch()
-            source = response.text().replace("wasm.__wbindgen_thread_destroy();",
-                "postMessage({type:'unexpected_cleanup'}); wasm.__wbindgen_thread_destroy();")
-            route.fulfill(response=response, body=source)
-        context.route("**/host_bridge.js", observe_generation)
+            route.fulfill(response=response, body=observe_worker_cleanup(response.text()))
+
         context.route("**/machine_worker.js", observe_cleanup)
-        page = context.new_page()
-        errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        state = snapshot.read_bytes()
-        context.route("**/forced-invariant.json", lambda route: route.fulfill(body=state, content_type="application/json"))
-        page.add_init_script("""
-            const OriginalWorker = Worker;
-            window.rustFailure = {messages:[], terminations:0};
-            window.Worker = class extends OriginalWorker {
-                constructor(url, options) {
-                    super(url, options);
-                    this.addEventListener('message', event => rustFailure.messages.push(event.data));
-                }
-                terminate() { rustFailure.terminations++; return super.terminate(); }
-            };
-        """)
-        page.add_init_script("window.showOpenFilePicker = async () => [{getFile: async () => new File([await (await fetch('/forced-invariant.json')).blob()], 'forced-invariant.json', {type:'application/json'})}];")
-        page.goto(url)
-        page.wait_for_function("globalThis.observedGeneration === 1", timeout=30000)
-        page.wait_for_timeout(400)
-        # Use the application shortcut for explicit state-file import.
-        page.keyboard.press("Control+l")
-        page.wait_for_timeout(1500)
-        if screenshot:
-            page.screenshot(path=str(screenshot))
-        page.wait_for_function("globalThis.observedGeneration === 2", timeout=30000)
+        observe_worker_failures(context)
+        errors, console = [], []
+        page = start_page(context, url, errors)
+        page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
+        rom = output / "fatal-session.rom"
+        write_field_color_rom(rom)
+        supply_kickstart(page, rom)
+        click(page, "Start")
+        wait_generation(page, 2)
+        import_state(page, snapshot, 3)
+        wait_gameplay_input(page, False)
+        assert page.evaluate("failureReport.terminations") == 0, "Import itself executed the fault"
         page.keyboard.press("F5")
-        page.wait_for_function("rustFailure.terminations === 1", timeout=30000)
-        page.wait_for_timeout(300)
-        report = page.evaluate("rustFailure")
+        report = failed_worker_report(page)
         failures = [item for item in report["messages"] if item["type"] == "failed"]
         assert len(failures) == 1, report
         message = failures[0]["message"]
         for expected in ("Mutation queue overflow", "queue=Paula", "CCK=Some(1)",
                          "producer=DMA", "capacity=32", "occupancy=32"):
             assert expected in message, message
-        assert not any(item["type"] in ("stopped", "unexpected_cleanup") for item in report["messages"]), report
-        count = len(report["messages"])
-        # A failed owner must not restart or publish more work after another Run.
-        page.keyboard.press("F5")
-        page.wait_for_timeout(300)
-        assert page.evaluate("rustFailure.messages.length") == count
-        assert page.evaluate("rustFailure.terminations") == 1
+        assert console.count(message) == 1, console
         assert not errors, errors
         if screenshot:
             page.screenshot(path=str(screenshot))
         return {"boundary": "real Rust panic hook and Wasm trap after loading a forced DMA state",
+                "fixture": snapshot.name, "fixture_sha256": sha256(snapshot.read_bytes()).hexdigest(),
                 "report": report, "page_errors": errors}
+
 
 
 def main():
@@ -716,6 +862,8 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("The browser worker runtime test requires Python assertions")
+    if args.fatal_snapshot is not None and not args.fatal_snapshot.is_file():
+        parser.error(f"Fatal snapshot file is unavailable: {args.fatal_snapshot}")
     url = args.url
     if args.browser_executable and args.dist is None and url is None:
         url = "http://127.0.0.1:8080/"
@@ -745,7 +893,9 @@ def run_cases(browser, url, output, report, fatal_snapshot):
             check_startup(browser, url, False, output / "startup"),
             check_startup(browser, url, True, output / "delayed-startup"),
         ],
-        "game_studio_transitions": check_game_studio_transitions(browser, url, output / "game-studio"),
+        "game_controls": check_game_controls(browser, url, output / "game-controls"),
+        "nested_preferences": check_nested_preferences(browser, url, output / "nested-preferences"),
+        "flat_preferences": check_flat_preferences(browser, url, output / "flat-preferences"),
         "unread_video": check_unread_video(browser, url, output / "unread-video"),
         "latest_video_after_window_resumes": check_latest_video_after_window_resumes(
             browser, url, output / "latest-video",
@@ -759,6 +909,8 @@ def run_cases(browser, url, output, report, fatal_snapshot):
             browser, url, fatal_snapshot, output / "rust-failure",
             report.with_name(report.stem + "-rust.png") if report else None,
         )
+    else:
+        results["rust_failure"] = {"status": "unverified", "missing_input": "--fatal-snapshot"}
     return results
 
 

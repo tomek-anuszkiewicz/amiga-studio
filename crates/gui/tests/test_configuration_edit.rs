@@ -6,7 +6,7 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use gui::host_commands::HostCommand;
+use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::player_config::{InputSource, NamedConfiguration, PortBinding};
 use gui::{EmulatorApp, ViewMode};
@@ -21,7 +21,7 @@ fn editor() -> Harness<'static, EmulatorApp> {
 fn editor_with_session(session: Box<debugger::DebuggerSession>) -> Harness<'static, EmulatorApp> {
     let mut app = EmulatorApp::with_session(session);
     let library = tempfile::tempdir().unwrap();
-    app.player.library_root = Some(library.path().to_path_buf());
+    app.player.desktop.library_root = Some(library.path().to_path_buf());
     app.player.activate_selected_configuration();
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = Harness::builder()
@@ -666,10 +666,10 @@ fn quick_load_rejects_unavailable_current_controller_without_mutation() {
     common::command(h.state_mut(), HostCommand::QuickSave);
     common::command(
         h.state_mut(),
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: gui::EditRegister::D(7),
             value: 0x12345678,
-        },
+        }),
     );
     let machine = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
@@ -711,7 +711,7 @@ fn input_contention_defers_draft_publication_until_sender_recovers() {
     let owner_context = egui::Context::default();
     let mut app = EmulatorApp::with_session(Box::new(debugger::DebuggerSession::new()));
     let library = tempfile::tempdir().unwrap();
-    app.player.library_root = Some(library.path().to_path_buf());
+    app.player.desktop.library_root = Some(library.path().to_path_buf());
     app.player.activate_selected_configuration();
     app.navigate_player(PlayerScreen::Configuration);
     common::settle(&mut app, &owner_context);
@@ -1060,7 +1060,7 @@ fn keyboard_override_records_menu_without_a_default_guest_key() {
     h.get_by_label("Menu");
     click_binding_control(&mut h, "Save");
 
-    let root = h.state().player.library_root.as_ref().unwrap();
+    let root = h.state().player.desktop.library_root.as_ref().unwrap();
     let mut reopened_app = EmulatorApp::default();
     reopened_app.navigate_player(PlayerScreen::Configuration);
     let mut reopened = Harness::builder()

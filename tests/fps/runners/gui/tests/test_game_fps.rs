@@ -154,10 +154,10 @@ fn paused_game_reads_the_three_final_mixed_load_fps_counters() {
 
     let legacy_read = owner.execute(paused.request(
         2,
-        HostCommand::ReadMemory {
+        HostCommand::Studio(host_commands::StudioCommand::ReadMemory {
             address: 0x8000,
             length: 40,
-        },
+        }),
     ));
     assert!(legacy_read.value.is_err());
     assert_eq!(legacy_read.status, paused);

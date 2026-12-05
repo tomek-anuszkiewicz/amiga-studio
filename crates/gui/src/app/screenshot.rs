@@ -7,21 +7,22 @@ impl EmulatorApp {
     pub(crate) fn associate_library_game(&mut self, game: Option<LibraryGame>) {
         if !self
             .player
+            .desktop
             .active_game
             .as_ref()
             .zip(game.as_ref())
             .is_some_and(|(active, launched)| active.same_entry(launched))
         {
             self.game_texture.clear_capture();
-            self.player.saves.clear();
-            self.player.save_catalog.times.changed();
-            self.player.session_save_error = None;
+            self.player.desktop.saves.clear();
+            self.player.desktop.save_catalog.times.changed();
+            self.player.desktop.session_save_error = None;
         }
-        self.player.active_game = game;
+        self.player.desktop.active_game = game;
     }
 
     pub(crate) fn take_game_screenshot(&mut self) {
-        let Some(game) = &self.player.active_game else {
+        let Some(game) = &self.player.desktop.active_game else {
             return;
         };
         let Some(image) = self.game_texture.displayed() else {
@@ -34,7 +35,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn capture_library_cover(&mut self) {
-        let Some(game) = &self.player.active_game else {
+        let Some(game) = &self.player.desktop.active_game else {
             return;
         };
         let Some(image) = self.game_texture.displayed() else {
@@ -47,6 +48,7 @@ impl EmulatorApp {
         }
         if let Some(entry) = self
             .player
+            .desktop
             .library
             .games
             .iter_mut()
@@ -55,7 +57,7 @@ impl EmulatorApp {
             match load_game(&game.directory) {
                 Ok(updated) => {
                     *entry = updated;
-                    if let Some(sync) = &mut self.player.library_sync {
+                    if let Some(sync) = &mut self.player.desktop.library_sync {
                         sync.changed_locally();
                     }
                 }

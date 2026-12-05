@@ -168,7 +168,7 @@ fn test_disassembly_instruction_editing_and_size_invariance() {
 fn test_left_dock_registers_and_microcode_rendering() {
     let ctx = egui::Context::default();
     let mut app = gui::EmulatorApp::default();
-    app.show_microcode = true;
+    app.studio.show_microcode = true;
 
     // Run frame in Developer mode
     let output = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));

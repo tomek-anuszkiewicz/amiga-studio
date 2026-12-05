@@ -5,7 +5,9 @@ mod common;
 use common::TestContext as _;
 
 use debugger::DebuggerSession;
-use gui::host_commands::{HistoryCommand, HostCommand, HostObservation, HostReply, HostValue};
+use gui::host_commands::{
+    HistoryCommand, HostCommand, HostObservation, HostReply, HostValue, StudioCommand, StudioValue,
+};
 use gui::host_owner::MachineOwner;
 use gui::host_runtime::HostRuntime;
 use gui::host_video::VideoRead;
@@ -79,11 +81,11 @@ fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply
 
     for command in [
         HostCommand::Run,
-        HostCommand::StepInstruction,
-        HostCommand::StepCck,
-        HostCommand::StepField,
+        HostCommand::Studio(StudioCommand::StepInstruction),
+        HostCommand::Studio(StudioCommand::StepCck),
+        HostCommand::Studio(StudioCommand::StepField),
     ] {
-        let single_cck = matches!(command, HostCommand::StepCck);
+        let single_cck = matches!(command, HostCommand::Studio(StudioCommand::StepCck));
         let mut session = session();
         session.machine.physical_memory.bank_map[0].read_word = invariant_read;
         let context = egui::Context::default();
@@ -135,7 +137,7 @@ fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply
         // command must eventually reach the injected normal CPU read.
         if single_cck {
             for _ in 0..16 {
-                let _ = host.submit(HostCommand::StepCck);
+                let _ = host.submit(HostCommand::Studio(StudioCommand::StepCck));
             }
         }
         while !FATAL_REPAINT.load(Ordering::Acquire) {
@@ -192,9 +194,9 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
     use gui::host_runtime::HostRuntimeError;
     for command in [
         HostCommand::Run,
-        HostCommand::StepInstruction,
-        HostCommand::StepCck,
-        HostCommand::StepField,
+        HostCommand::Studio(StudioCommand::StepInstruction),
+        HostCommand::Studio(StudioCommand::StepCck),
+        HostCommand::Studio(StudioCommand::StepField),
     ] {
         let mut session = session();
         for index in 0..32 {
@@ -212,7 +214,7 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
             egui::Context::default(),
         )
         .unwrap();
-        wait_reply(&mut host, HostCommand::ReadCpu);
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu));
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut pending = command;
         loop {
@@ -268,11 +270,11 @@ fn first_studio_inspection_of_paused_headless_session_reports_machine_total() {
         egui::Context::default(),
     )
     .unwrap();
-    let reply = wait_reply(&mut host, HostCommand::Inspect);
+    let reply = wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect));
     assert_eq!(reply.status.view, gui::ViewMode::Developer);
     assert!(!reply.status.running);
     assert_eq!(reply.status.cck, cck);
-    let Ok(HostValue::Inspection(state)) = reply.value else {
+    let Ok(HostValue::Studio(StudioValue::Inspection(state))) = reply.value else {
         panic!("Missing stopped Studio inspection");
     };
     assert_eq!(state.cck, cck);
@@ -318,18 +320,28 @@ fn owner_history_navigation_restores_cpu_and_clears_trace() {
         ),
         (HistoryCommand::Live, None, 99),
     ] {
-        assert!(wait_reply(&mut host, HostCommand::History(command))
-            .value
-            .is_ok());
-        let Ok(HostValue::Inspection(state)) = wait_reply(&mut host, HostCommand::Inspect).value
+        assert!(wait_reply(
+            &mut host,
+            HostCommand::Studio(StudioCommand::History(command))
+        )
+        .value
+        .is_ok());
+        let Ok(HostValue::Studio(StudioValue::Inspection(state))) =
+            wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect)).value
         else {
             panic!("Missing history inspection");
         };
         assert_eq!(state.temporal.scrub_cursor, cursor);
         assert_eq!(state.cpu.d_long(0), value);
     }
-    assert!(wait_reply(&mut host, HostCommand::ClearTrace).value.is_ok());
-    let Ok(HostValue::Inspection(state)) = wait_reply(&mut host, HostCommand::Inspect).value else {
+    assert!(
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::ClearTrace))
+            .value
+            .is_ok()
+    );
+    let Ok(HostValue::Studio(StudioValue::Inspection(state))) =
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect)).value
+    else {
         panic!("Missing trace inspection");
     };
     assert!(state.debugger.trace.entries().is_empty());
@@ -342,24 +354,27 @@ fn stack_register_commands_and_warm_reset_preserve_native_owner_contracts() {
         (EditRegister::USP, 0x11223344),
         (EditRegister::SSP, 0x55667788),
     ] {
-        assert!(
-            wait_reply(&mut host, HostCommand::SetRegister { register, value })
-                .value
-                .is_ok()
-        );
+        assert!(wait_reply(
+            &mut host,
+            HostCommand::Studio(StudioCommand::SetRegister { register, value })
+        )
+        .value
+        .is_ok());
     }
-    let Ok(HostValue::Cpu(cpu)) = wait_reply(&mut host, HostCommand::ReadCpu).value else {
+    let Ok(HostValue::Studio(StudioValue::Cpu(cpu))) =
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu)).value
+    else {
         panic!("Missing stack registers");
     };
     assert_eq!(cpu.usp(), 0x11223344);
     assert_eq!(cpu.ssp(), 0x55667788);
     assert!(wait_reply(
         &mut host,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x2000,
             bytes: vec![0xab],
             restart_instruction: false,
-        }
+        })
     )
     .value
     .is_ok());
@@ -368,7 +383,9 @@ fn stack_register_commands_and_warm_reset_preserve_native_owner_contracts() {
     assert!(reset.value.is_ok());
     assert_eq!(reset.status.generation, generation + 1);
     assert!(!reset.status.running);
-    let Ok(HostValue::Inspection(state)) = wait_reply(&mut host, HostCommand::Inspect).value else {
+    let Ok(HostValue::Studio(StudioValue::Inspection(state))) =
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect)).value
+    else {
         panic!("Missing retained RAM");
     };
     // Warm reset re-enables the ROM overlay; inspect retained physical Chip RAM.
@@ -422,11 +439,11 @@ fn debugger_writes_patch_rom_bytes_and_wrap_the_physical_address_space() {
     ] {
         let write = wait_reply(
             &mut host,
-            HostCommand::WriteMemory {
+            HostCommand::Studio(StudioCommand::WriteMemory {
                 address,
                 bytes: bytes.clone(),
                 restart_instruction,
-            },
+            }),
         );
         assert!(
             write.value.is_ok(),
@@ -435,12 +452,12 @@ fn debugger_writes_patch_rom_bytes_and_wrap_the_physical_address_space() {
         );
         let read = wait_reply(
             &mut host,
-            HostCommand::ReadMemory {
+            HostCommand::Studio(StudioCommand::ReadMemory {
                 address,
                 length: bytes.len(),
-            },
+            }),
         );
-        let Ok(HostValue::Memory { bytes: actual, .. }) = read.value else {
+        let Ok(HostValue::Studio(StudioValue::Memory { bytes: actual, .. })) = read.value else {
             panic!("Missing memory reply");
         };
         if address == 0xfbffff {
@@ -478,8 +495,8 @@ fn full_video_output_still_services_speed_pause_inspection_and_shutdown() {
     assert_eq!(faster.status.speed, 2.0);
     assert_eq!(faster.status.cck, stopped_cck);
     assert!(matches!(
-        wait_reply(&mut host, HostCommand::ReadCpu).value,
-        Ok(HostValue::Cpu(_))
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu)).value,
+        Ok(HostValue::Studio(StudioValue::Cpu(_)))
     ));
     assert_eq!(host.status().cck, stopped_cck);
     let shutdown = wait_reply(&mut host, HostCommand::Shutdown);
@@ -500,54 +517,54 @@ fn register_and_memory_commands_report_coherent_owned_results() {
     let mut host = start_host();
     let reply = wait_reply(
         &mut host,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::D(3),
             value: 0x1234_5678,
-        },
+        }),
     );
     assert!(reply.value.is_ok());
-    let cpu = wait_reply(&mut host, HostCommand::ReadCpu);
-    let Ok(HostValue::Cpu(cpu)) = cpu.value else {
+    let cpu = wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu));
+    let Ok(HostValue::Studio(StudioValue::Cpu(cpu))) = cpu.value else {
         panic!("Missing CPU reply");
     };
     assert_eq!(cpu.d_long(3), 0x1234_5678);
     assert!(wait_reply(
         &mut host,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x2000,
             bytes: vec![0x12, 0x34, 0xab, 0xcd],
             restart_instruction: false,
-        }
+        })
     )
     .value
     .is_ok());
     let memory = wait_reply(
         &mut host,
-        HostCommand::ReadMemory {
+        HostCommand::Studio(StudioCommand::ReadMemory {
             address: 0x2000,
             length: 4,
-        },
+        }),
     );
-    let Ok(HostValue::Memory { address, bytes }) = memory.value else {
+    let Ok(HostValue::Studio(StudioValue::Memory { address, bytes })) = memory.value else {
         panic!("Missing memory reply");
     };
     assert_eq!(address, 0x2000);
     assert_eq!(bytes, [0x12, 0x34, 0xab, 0xcd]);
     assert!(wait_reply(
         &mut host,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::D(8),
             value: 7
-        }
+        })
     )
     .value
     .is_err());
     assert!(wait_reply(
         &mut host,
-        HostCommand::ReadMemory {
+        HostCommand::Studio(StudioCommand::ReadMemory {
             address: 0,
             length: 4097
-        }
+        })
     )
     .value
     .is_err());
@@ -572,11 +589,11 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
             id: 2,
             generation: reset.status.generation,
             view_epoch: 0,
-            command: HostCommand::WriteMemory {
+            command: HostCommand::Studio(StudioCommand::WriteMemory {
                 address: 0xfc2000,
                 bytes: vec![0xab],
                 restart_instruction: false,
-            },
+            }),
         })
         .value
         .is_ok());
@@ -585,11 +602,11 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
         id: 3,
         generation: original_generation,
         view_epoch: 0,
-        command: HostCommand::WriteMemory {
+        command: HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0xfc2000,
             bytes: vec![0xcd],
             restart_instruction: false,
-        },
+        }),
     });
     assert_eq!(rejected.id, 3);
     assert_eq!(
@@ -602,12 +619,12 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
         id: 4,
         generation: reset.status.generation,
         view_epoch: 0,
-        command: HostCommand::ReadMemory {
+        command: HostCommand::Studio(StudioCommand::ReadMemory {
             address: 0xfc2000,
             length: 1,
-        },
+        }),
     });
-    let Ok(HostValue::Memory { address, bytes }) = read.value else {
+    let Ok(HostValue::Studio(StudioValue::Memory { address, bytes })) = read.value else {
         panic!("Missing retained memory");
     };
     assert_eq!(address, 0xfc2000);
@@ -663,7 +680,11 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
     };
     assert_eq!(keys.key_held, Some(true));
     assert!(owner
-        .execute(request(4, generation, HostCommand::Inspect))
+        .execute(request(
+            4,
+            generation,
+            HostCommand::Studio(StudioCommand::Inspect)
+        ))
         .value
         .is_err());
     let saved = owner.execute(request(5, generation, HostCommand::SaveSnapshot));
@@ -794,12 +815,15 @@ fn paused_step_and_invalid_load_preserve_owner_state() {
     let mut reference = session();
     reference.control().step_instruction();
     let mut host = start_host();
-    let stepped = wait_reply(&mut host, HostCommand::StepInstruction);
+    let stepped = wait_reply(
+        &mut host,
+        HostCommand::Studio(StudioCommand::StepInstruction),
+    );
     assert!(stepped.value.is_ok());
     assert!(!stepped.status.running);
     assert_eq!(stepped.status.cck, reference.machine.cck);
-    let cpu = wait_reply(&mut host, HostCommand::ReadCpu);
-    let Ok(HostValue::Cpu(cpu)) = cpu.value else {
+    let cpu = wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu));
+    let Ok(HostValue::Studio(StudioValue::Cpu(cpu))) = cpu.value else {
         panic!("Missing CPU reply");
     };
     assert_eq!(cpu.instruction_pc(), 0x1002);
@@ -823,12 +847,15 @@ fn stopped_inspection_preserves_history_navigation_without_copying_cpu_snapshots
     .unwrap();
     for _ in 0..3 {
         reference.control().step_instruction();
-        assert!(wait_reply(&mut host, HostCommand::StepInstruction)
-            .value
-            .is_ok());
+        assert!(wait_reply(
+            &mut host,
+            HostCommand::Studio(StudioCommand::StepInstruction)
+        )
+        .value
+        .is_ok());
     }
-    let snapshot = wait_reply(&mut host, HostCommand::Inspect);
-    let Ok(HostValue::Inspection(snapshot)) = snapshot.value else {
+    let snapshot = wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect));
+    let Ok(HostValue::Studio(StudioValue::Inspection(snapshot))) = snapshot.value else {
         panic!("Missing stopped inspector snapshot");
     };
     assert_eq!(snapshot.cpu, reference.machine.cpu.state);
@@ -850,30 +877,35 @@ fn stopped_inspection_preserves_history_navigation_without_copying_cpu_snapshots
         );
     }
     reference.control().scrub_to_frame(0);
-    assert!(
-        wait_reply(&mut host, HostCommand::History(HistoryCommand::Index(0)))
-            .value
-            .is_ok()
-    );
-    let restored = wait_reply(&mut host, HostCommand::ReadCpu);
-    let Ok(HostValue::Cpu(restored)) = restored.value else {
+    assert!(wait_reply(
+        &mut host,
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::Index(0)))
+    )
+    .value
+    .is_ok());
+    let restored = wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu));
+    let Ok(HostValue::Studio(StudioValue::Cpu(restored))) = restored.value else {
         panic!("Missing historical CPU state");
     };
     assert_eq!(*restored, reference.machine.cpu.state);
     assert!(wait_reply(
         &mut host,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x2000,
             bytes: vec![0xaa],
             restart_instruction: false,
-        }
+        })
     )
     .value
     .is_ok());
     assert_eq!(snapshot.memory.read_byte_debug(0x2000), 0);
     assert_eq!(snapshot.temporal.scrub_cursor, None);
     wait_reply(&mut host, HostCommand::Run);
-    assert!(wait_reply(&mut host, HostCommand::Inspect).value.is_err());
+    assert!(
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect))
+            .value
+            .is_err()
+    );
 }
 
 #[test]
@@ -886,10 +918,10 @@ fn ordered_command_backpressure_releases_all_replies_without_losing_register_edi
     while submitted < COMMANDS || replies.len() < COMMANDS as usize {
         if submitted < COMMANDS
             && host
-                .submit(HostCommand::SetRegister {
+                .submit(HostCommand::Studio(StudioCommand::SetRegister {
                     register: EditRegister::D(3),
                     value: submitted,
-                })
+                }))
                 .is_ok()
         {
             submitted += 1;
@@ -905,7 +937,9 @@ fn ordered_command_backpressure_releases_all_replies_without_losing_register_edi
         assert_eq!(reply.id, index as u64 + 1);
         assert!(reply.value.is_ok());
     }
-    let Ok(HostValue::Cpu(cpu)) = wait_reply(&mut host, HostCommand::ReadCpu).value else {
+    let Ok(HostValue::Studio(StudioValue::Cpu(cpu))) =
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::ReadCpu)).value
+    else {
         panic!("Missing final register state");
     };
     assert_eq!(cpu.d_long(3), COMMANDS - 1);
@@ -919,11 +953,11 @@ fn queued_memory_write_is_visible_to_a_running_observation() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ids = Vec::new();
     for mut command in [
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address,
             bytes: vec![0x89, 0xab],
             restart_instruction: false,
-        },
+        }),
         HostCommand::Run,
         HostCommand::Observe(HostObservation::Execution {
             data_register: 0,
@@ -1111,11 +1145,11 @@ fn a_rejected_memory_edit_keeps_the_previous_image_during_an_unfinished_field() 
         id: 2,
         generation: 1,
         view_epoch: 0,
-        command: HostCommand::WriteMemory {
+        command: HostCommand::Studio(StudioCommand::WriteMemory {
             address: 0x2000,
             bytes: vec![0x4e, 0x71],
             restart_instruction: false,
-        },
+        }),
     });
     assert!(edited.value.unwrap_err().contains("Pause execution"));
     assert!(edited.status.running);
@@ -1325,20 +1359,20 @@ fn runtime_input_capture_pause_reset_and_load_release_obsolete_controls() {
         assert_eq!(input_contacts(&mut host).ciaa_port_a_inputs & 0x40, 0x40);
         assert!(wait_reply(
             &mut host,
-            HostCommand::WriteMemory {
+            HostCommand::Studio(StudioCommand::WriteMemory {
                 address: 0xc01000,
                 bytes: vec![0x60, 0xfe],
                 restart_instruction: false,
-            }
+            })
         )
         .value
         .is_ok());
         assert!(wait_reply(
             &mut host,
-            HostCommand::SetRegister {
+            HostCommand::Studio(StudioCommand::SetRegister {
                 register: EditRegister::PC,
                 value: 0xc01000,
-            }
+            })
         )
         .value
         .is_ok());
@@ -1622,7 +1656,7 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
         command,
     };
     assert!(owner
-        .execute(request(1, HostCommand::StepField))
+        .execute(request(1, HostCommand::Studio(StudioCommand::StepField)))
         .value
         .is_ok());
     for tick in 0..100 {
@@ -1648,17 +1682,17 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
     );
     expected.step_cck();
     assert!(owner
-        .execute(request(2, HostCommand::StepCck))
+        .execute(request(2, HostCommand::Studio(StudioCommand::StepCck)))
         .value
         .is_ok());
     assert!(owner
         .execute(request(
             3,
-            HostCommand::WriteMemory {
+            HostCommand::Studio(StudioCommand::WriteMemory {
                 address: 0x2000,
                 bytes: vec![0x4e, 0x71],
                 restart_instruction: false,
-            }
+            })
         ))
         .value
         .is_ok());
@@ -1709,7 +1743,11 @@ fn a_full_worker_queue_retries_view_switches_in_order() {
     assert_eq!(left.status.generation, initial.generation);
     assert_eq!(left.status.cck, initial.cck);
     assert!(!left.status.running);
-    assert!(wait_reply(&mut host, HostCommand::Inspect).value.is_err());
+    assert!(
+        wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect))
+            .value
+            .is_err()
+    );
 }
 
 #[test]
@@ -1732,7 +1770,7 @@ fn a_prolonged_line_step_ignores_input_and_can_be_cancelled_at_a_slice() {
     let video = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
     owner.publish(&video).unwrap();
     let initial = owner.status();
-    let step = owner.execute(initial.request(1, HostCommand::StepLine));
+    let step = owner.execute(initial.request(1, HostCommand::Studio(StudioCommand::StepLine)));
     assert!(step.value.is_ok());
     assert!(step.status.running && !step.status.gameplay_enabled());
 
@@ -1764,8 +1802,12 @@ fn a_prolonged_line_step_ignores_input_and_can_be_cancelled_at_a_slice() {
     assert!(!stopped.status.running);
     assert_eq!(stopped.status.cck, running.cck);
     assert!(!stopped.status.gameplay_enabled());
-    let inspect = owner.execute(stopped.status.request(4, HostCommand::Inspect));
-    let Ok(HostValue::Inspection(inspection)) = inspect.value else {
+    let inspect = owner.execute(
+        stopped
+            .status
+            .request(4, HostCommand::Studio(StudioCommand::Inspect)),
+    );
+    let Ok(HostValue::Studio(StudioValue::Inspection(inspection))) = inspect.value else {
         panic!("Missing the cancelled step inspection");
     };
     assert_eq!(inspection.cck, running.cck);
@@ -1796,7 +1838,7 @@ fn returning_to_game_during_a_line_step_publishes_at_the_stopped_cck() {
             .unwrap(),
         VideoRead::Frame(initial.cck)
     );
-    let step = owner.execute(initial.request(1, HostCommand::StepLine));
+    let step = owner.execute(initial.request(1, HostCommand::Studio(StudioCommand::StepLine)));
     assert!(step.value.is_ok());
     owner.advance(0.0, || 0.0);
     let running = owner.status();
@@ -1878,7 +1920,7 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
     assert!(!owner.status().running);
     assert_eq!(owner.read_audio_samples(&mut sample), 0);
 
-    command(&mut owner, HostCommand::StepField);
+    command(&mut owner, HostCommand::Studio(StudioCommand::StepField));
     assert!(owner.status().running);
     owner.collect_input(HostInputEvent::Key {
         code: 0x20,

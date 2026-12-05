@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "debugger"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[General Architecture.md](../General%20Architecture.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[GUI.md](GUI.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)"]
 tracked_paths:
   - "crates/debugger"
@@ -14,12 +14,16 @@ tracked_paths:
 ---
 # Amiga 500 Debugger
 
-Use the debugger to pause the emulated machine, inspect its state, and follow a
-small M68000 program as it executes. When you switch between Game View and
-Developer Studio, the application continues to use the same [emulated machine](../Machine%20Loop.md).
-Studio sends execution commands to that machine and reads its state. A debugger session
-without a window keeps a separate machine and uses the same execution controls.
-Inspection reads the machine's state without advancing emulation.
+Open Developer Studio in the desktop application to pause the emulated
+machine, inspect its state and follow an M68000 program as it executes. When
+you switch between Game View and Developer Studio, the desktop continues to
+use the same emulated machine. The browser application builds the Player and
+its worker without the debugger. [Machine loop](../Machine%20Loop.md) · [GUI](GUI.md)
+
+Studio sends execution commands to the live machine and reads its state. A
+debugger session without a window keeps a separate machine and uses the same
+execution controls. Inspection reads the machine's state without advancing
+emulation.
 
 The [Developer Studio GUI](GUI.md) presents the session's registers, memory,
 disassembly, breakpoints and history. Standalone program injection is available to headless diagnostic

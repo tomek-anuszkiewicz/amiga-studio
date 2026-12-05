@@ -9,7 +9,8 @@ use std::path::Path;
 
 impl PlayerState {
     fn library_contains(&self, game: &crate::game_library::LibraryGame) -> bool {
-        self.library_root
+        self.desktop
+            .library_root
             .as_deref()
             .zip(game.directory.parent())
             .is_some_and(|(root, parent)| {
@@ -128,7 +129,7 @@ impl EmulatorApp {
                         .find(|configuration| configuration.id == game.manifest.configuration)
                         .ok_or("Configuration missing")?,
                     &self.player.catalog.mappings,
-                    self.player.library_root.clone(),
+                    self.player.desktop.library_root.clone(),
                 )
             };
             configuration.validate(mappings)?;
@@ -171,6 +172,7 @@ impl EmulatorApp {
                     // library profile can supply a relocated ROM for that session.
                     let current = self
                         .player
+                        .desktop
                         .library_root
                         .as_deref()
                         .filter(|path| *path == root)
@@ -190,6 +192,7 @@ impl EmulatorApp {
                 }
                 if let Some(opened) = self
                     .player
+                    .desktop
                     .library_root
                     .as_deref()
                     .filter(|opened| Some(*opened) != library_root.as_deref())
@@ -269,8 +272,10 @@ impl EmulatorApp {
                         disks,
                         association,
                         initial_state,
-                        game: Some(game),
-                        library_root,
+                        target: super::desktop::LaunchTarget {
+                            game: Some(game),
+                            library_root,
+                        },
                     }),
                 );
             }
@@ -309,13 +314,18 @@ impl EmulatorApp {
         normal_boot: bool,
     ) -> bool {
         (has_save || (!normal_boot && game.manifest.initial_state.is_some()))
-            && self.player.active_game.as_ref().is_some_and(|active| {
-                active.same_entry(game)
-                    || (active.manifest.id == game.manifest.id
-                        && active
-                            .resolve_current()
-                            .is_ok_and(|current| current.same_entry(game)))
-            })
+            && self
+                .player
+                .desktop
+                .active_game
+                .as_ref()
+                .is_some_and(|active| {
+                    active.same_entry(game)
+                        || (active.manifest.id == game.manifest.id
+                            && active
+                                .resolve_current()
+                                .is_ok_and(|current| current.same_entry(game)))
+                })
             && self.player.active_configuration.is_some()
     }
 
@@ -337,7 +347,7 @@ impl EmulatorApp {
         {
             return false;
         }
-        self.player.missing_configuration = Some(MissingConfiguration {
+        self.player.desktop.missing_configuration = Some(MissingConfiguration {
             game: game.clone(),
             save: save.map(std::path::Path::to_path_buf),
             normal_boot,
@@ -349,7 +359,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn repair_game_configuration(&mut self) {
-        let Some(mut repair) = self.player.missing_configuration.take() else {
+        let Some(mut repair) = self.player.desktop.missing_configuration.take() else {
             return;
         };
         let result = if self.player.library_available()
@@ -374,6 +384,7 @@ impl EmulatorApp {
                 repair.game.manifest.configuration = manifest.configuration;
                 if let Some(entry) = self
                     .player
+                    .desktop
                     .library
                     .games
                     .iter_mut()
@@ -384,7 +395,7 @@ impl EmulatorApp {
                         .configuration
                         .clone_from(&repair.game.manifest.configuration);
                 }
-                if let Some(sync) = &mut self.player.library_sync {
+                if let Some(sync) = &mut self.player.desktop.library_sync {
                     sync.changed_locally();
                 }
                 self.file_error = None;
@@ -400,7 +411,7 @@ impl EmulatorApp {
                 repair.error = Some(format!(
                     "Could not save the configuration reference: {error}"
                 ));
-                self.player.missing_configuration = Some(repair);
+                self.player.desktop.missing_configuration = Some(repair);
             }
         }
     }

@@ -25,6 +25,14 @@ impl Storage for MemoryStorage {
     fn flush(&mut self) {}
 }
 
+fn with_file_history(history: &FileHistory) -> EmulatorApp {
+    let mut storage = MemoryStorage::default();
+    eframe::set_value(&mut storage, "file_history", history);
+    let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
+    context.storage = Some(&storage);
+    EmulatorApp::new(&context)
+}
+
 fn fixture(name: &str, data: &[u8]) -> PathBuf {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../.agent/tmp/recent-files")
@@ -48,7 +56,7 @@ fn rom() -> Vec<u8> {
 fn rom_history_keeps_five_successful_files_and_persists_them() {
     let library = tempfile::tempdir().unwrap();
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(library.path().to_owned());
+    app.player.desktop.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     let mut roms = Vec::new();
     for index in 0..6 {
@@ -57,33 +65,34 @@ fn rom_history_keeps_five_successful_files_and_persists_them() {
         roms.push(firmware);
     }
     assert_eq!(
-        app.file_history.roms,
+        app.file_history().roms,
         roms[1..].iter().rev().cloned().collect::<Vec<_>>()
     );
 
-    let before_collision = app.file_history.clone();
+    let before_collision = app.file_history().clone();
     assert!(app
         .import_kickstart(&roms[3])
         .unwrap_err()
         .contains("already uses firmware-3.rom"));
-    assert_eq!(app.file_history, before_collision);
+    assert_eq!(app.file_history(), &before_collision);
 
     let second_library = tempfile::tempdir().unwrap();
-    app.player.editor.as_mut().unwrap().library_root = Some(second_library.path().to_owned());
+    app.player.editor.as_mut().unwrap().desktop.library_root =
+        Some(second_library.path().to_owned());
     app.save_configuration_edit();
     common::settle(&mut app, &egui::Context::default());
     assert_eq!(
-        app.player.library_root.as_deref(),
+        app.player.desktop.library_root.as_deref(),
         Some(second_library.path())
     );
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&roms[3]).unwrap();
     assert_eq!(
-        app.file_history.roms,
+        app.file_history().roms,
         [3, 5, 4, 2, 1].map(|index| roms[index].clone())
     );
 
-    let before = app.file_history.clone();
+    let before = app.file_history().clone();
     let wrong_size = fixture("wrong-size.bin", &[0x4e, 0x71]);
     assert!(app
         .import_kickstart(&wrong_size)
@@ -94,7 +103,8 @@ fn rom_history_keeps_five_successful_files_and_persists_them() {
         .unwrap_err()
         .contains("Could not read"));
     assert_eq!(
-        app.file_history, before,
+        app.file_history(),
+        &before,
         "Failed imports must not change the picker history"
     );
 
@@ -105,12 +115,12 @@ fn rom_history_keeps_five_successful_files_and_persists_them() {
     assert!(storage.get_string(eframe::APP_KEY).is_some());
     let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
     context.storage = Some(&storage);
-    assert_eq!(EmulatorApp::new(&context).file_history, before);
+    assert_eq!(EmulatorApp::new(&context).file_history(), &before);
     let empty_storage = MemoryStorage::default();
     context.storage = Some(&empty_storage);
     assert_eq!(
-        EmulatorApp::new(&context).file_history,
-        FileHistory::default()
+        EmulatorApp::new(&context).file_history(),
+        &FileHistory::default()
     );
     for path in roms.into_iter().chain([wrong_size]) {
         std::fs::remove_file(path).unwrap();
@@ -151,9 +161,9 @@ fn reopening_and_saving_history_discards_old_program_paths() {
     let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
     context.storage = Some(&storage);
     let mut reopened = EmulatorApp::new(&context);
-    assert_eq!(reopened.file_history.roms, old.roms);
-    assert_eq!(reopened.file_history.rom_directory, old.rom_directory);
-    assert_eq!(reopened.file_history.disk_directory, old.disk_directory);
+    assert_eq!(reopened.file_history().roms, old.roms);
+    assert_eq!(reopened.file_history().rom_directory, old.rom_directory);
+    assert_eq!(reopened.file_history().disk_directory, old.disk_directory);
     reopened.save(&mut storage);
     let persisted = storage.get_string("file_history").unwrap();
     for retired in ["binary_directory", "binaries", "program.bin", "auto_prime"] {
@@ -169,21 +179,26 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     let path = fixture("menu-firmware.bin", &rom());
     let disk_directory = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
-    let mut app = EmulatorApp::default();
-    app.player.library_root = Some(library.path().to_owned());
+    let mut app = with_file_history(&FileHistory {
+        disk_directory: Some(disk_directory.path().to_owned()),
+        ..FileHistory::default()
+    });
+    app.player.desktop.library_root = Some(library.path().to_owned());
     app.set_view_mode(ViewMode::ScreenOnly);
     app.navigate_player(PlayerScreen::Configuration);
-    app.file_history.disk_directory = Some(disk_directory.path().to_owned());
     app.import_kickstart(&path).unwrap();
     common::settle(&mut app, &egui::Context::default());
     assert_eq!(
-        app.file_history.disk_picker_directory(),
+        app.file_history().disk_picker_directory(),
         Some(disk_directory.path())
     );
-    assert_eq!(app.file_history.rom_directory.as_deref(), path.parent());
-    let history = app.file_history.clone();
+    assert_eq!(app.file_history().rom_directory.as_deref(), path.parent());
+    let history = app.file_history().clone();
     std::fs::remove_file(&path).unwrap();
-    let step = common::edit_fixture(&mut app, gui::host_commands::HostCommand::StepCck);
+    let step = common::edit_fixture(
+        &mut app,
+        gui::host_commands::HostCommand::Studio(gui::host_commands::StudioCommand::StepCck),
+    );
     assert!(step.value.is_ok());
     assert_eq!(step.status.cck, 1);
     let mut harness = Harness::builder()
@@ -209,12 +224,12 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
             .kickstart_rom(),
         rom()
     );
-    assert_eq!(harness.state().file_history, history);
+    assert_eq!(harness.state().file_history(), &history);
     let before = common::snapshot(harness.state_mut());
     let error = harness.state_mut().import_kickstart(&path).unwrap_err();
     assert!(error.contains("Could not read"));
     assert_eq!(harness.state().file_error.as_deref(), Some(error.as_str()));
-    assert_eq!(harness.state().file_history, history);
+    assert_eq!(harness.state().file_history(), &history);
     assert_eq!(common::snapshot(harness.state_mut()), before);
 }
 
@@ -257,14 +272,16 @@ fn confirmed_manual_disk_directory_is_restored_and_falls_back_independently() {
     std::fs::create_dir(&rom_directory).unwrap();
     let disk = directory.join("Manual.adf");
     std::fs::write(&disk, vec![0x33; 880 * 1024]).unwrap();
-    let mut app = EmulatorApp::default();
-    app.file_history.rom_directory = Some(rom_directory.clone());
+    let mut app = with_file_history(&FileHistory {
+        rom_directory: Some(rom_directory.clone()),
+        ..FileHistory::default()
+    });
     app.load_setup_disk(0, &disk);
     assert_eq!(
-        app.file_history.disk_picker_directory(),
+        app.file_history().disk_picker_directory(),
         Some(directory.as_path())
     );
-    assert!(app.player.library_root.is_none());
+    assert!(app.player.desktop.library_root.is_none());
 
     let mut storage = MemoryStorage::default();
     app.save(&mut storage);
@@ -272,22 +289,22 @@ fn confirmed_manual_disk_directory_is_restored_and_falls_back_independently() {
     context.storage = Some(&storage);
     let reopened = EmulatorApp::new(&context);
     assert_eq!(
-        reopened.file_history.disk_picker_directory(),
+        reopened.file_history().disk_picker_directory(),
         Some(directory.as_path())
     );
     assert_eq!(
-        reopened.file_history.rom_picker_directory(),
+        reopened.file_history().rom_picker_directory(),
         Some(rom_directory.as_path())
     );
     std::fs::remove_file(disk).unwrap();
     std::fs::remove_dir(&directory).unwrap();
     assert_eq!(
-        reopened.file_history.disk_picker_directory(),
+        reopened.file_history().disk_picker_directory(),
         directory.parent()
     );
-    assert_eq!(reopened.file_history.disk_directory, Some(directory));
+    assert_eq!(reopened.file_history().disk_directory, Some(directory));
     assert_eq!(
-        reopened.file_history.rom_picker_directory(),
+        reopened.file_history().rom_picker_directory(),
         Some(rom_directory.as_path())
     );
 }

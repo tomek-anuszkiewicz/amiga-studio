@@ -4,7 +4,7 @@ mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::{kittest::Queryable, Harness};
-use gui::host_commands::{HostCommand, HostObservation, HostValue};
+use gui::host_commands::{HostCommand, HostObservation, HostValue, StudioCommand};
 use gui::{EmulatorApp, ViewMode};
 
 fn inspection_app() -> EmulatorApp {
@@ -21,8 +21,8 @@ fn inspection_app() -> EmulatorApp {
     session.studio.temporal.set_recording(true);
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::Developer);
-    app.hex_base_addr = 0x3000;
-    app.disassembly_view_addr = Some(0x3000);
+    app.studio.hex_base_addr = 0x3000;
+    app.studio.disassembly_view_addr = Some(0x3000);
     app
 }
 
@@ -218,7 +218,10 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
         0x1000,
         debugger::BreakpointCondition::eq(debugger::ConditionRegister::D(0), 0x112234),
     );
-    common::command(&mut app, HostCommand::SetBreakpoints(breakpoints));
+    common::command(
+        &mut app,
+        HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
+    );
     let ctx = egui::Context::default();
     let render = |app: &mut EmulatorApp, events| {
         ctx.run_test_ui(
@@ -292,7 +295,7 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     let files = tempfile::tempdir().unwrap();
     let rom_path = files.path().join("inspection.rom");
     std::fs::write(&rom_path, &rom).unwrap();
-    app.player.library_root = Some(library.path().to_owned());
+    app.player.desktop.library_root = Some(library.path().to_owned());
     app.import_kickstart(&rom_path).unwrap();
     let mut replacement = debugger::DebuggerSession::new();
     save_state::launch::install_rom(
@@ -378,7 +381,7 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
     );
     common::command(&mut game, HostCommand::Pause);
     common::wait(&mut game, &ctx, |app| !app.host.status.running);
-    let rejected = common::command(&mut game, HostCommand::Inspect);
+    let rejected = common::command(&mut game, HostCommand::Studio(StudioCommand::Inspect));
     assert!(rejected.value.is_err());
     assert!(game.host.data.is_none());
     game.host.queue(HostCommand::Run);
@@ -430,7 +433,7 @@ fn outgoing_studio_remains_visible_while_its_switch_awaits_the_owner() {
 #[test]
 fn run_keeps_an_open_editor_inactive_across_keyboard_input_and_resize() {
     let mut app = inspection_app();
-    app.active_reg_edit = Some((gui::EditRegister::D(7), "DEADBEEF".to_string()));
+    app.studio.active_reg_edit = Some((gui::EditRegister::D(7), "DEADBEEF".to_string()));
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1920.0, 1080.0))
         .build_ui_state(
@@ -456,11 +459,11 @@ fn run_keeps_an_open_editor_inactive_across_keyboard_input_and_resize() {
     common::settle_harness(&mut harness);
     assert_eq!(live_execution(harness.state_mut(), 7, None), (0, None));
     assert_eq!(
-        harness.state().active_reg_edit.as_ref().unwrap().1,
+        harness.state().studio.active_reg_edit.as_ref().unwrap().1,
         "DEADBEEF"
     );
-    assert_eq!(harness.state().hex_base_addr, 0x3000);
-    assert_eq!(harness.state().disassembly_view_addr, Some(0x3000));
+    assert_eq!(harness.state().studio.hex_base_addr, 0x3000);
+    assert_eq!(harness.state().studio.disassembly_view_addr, Some(0x3000));
     harness.get_by_label("$00112233");
     assert!(harness
         .state()
@@ -491,7 +494,10 @@ fn a_delayed_inspection_cannot_reappear_after_two_view_switches() {
     // executes one CCK. Neither this loop nor the next two requests polls it.
     let deadline = Instant::now() + Duration::from_secs(10);
     let runtime = app.host.runtime.as_mut().unwrap();
-    while runtime.submit(HostCommand::StepCck).is_err() {
+    while runtime
+        .submit(HostCommand::Studio(StudioCommand::StepCck))
+        .is_err()
+    {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }

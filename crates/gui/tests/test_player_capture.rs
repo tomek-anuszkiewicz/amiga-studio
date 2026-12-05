@@ -2,7 +2,7 @@
 mod common;
 use common::TestContext as _;
 use egui_kittest::kittest::NodeT;
-use gui::host_commands::{HostCommand, HostValue};
+use gui::host_commands::{HostCommand, HostValue, StudioCommand};
 use gui::{EmulatorApp, ViewMode};
 
 fn running() -> (EmulatorApp, egui::Context) {
@@ -663,6 +663,15 @@ fn pad(sender: &gui::host_runtime::HostInputSender, generation: u64, pressed: bo
 }
 
 fn pad_buttons(sender: &gui::host_runtime::HostInputSender, generation: u64, pressed: &[usize]) {
+    gamepad_sample(sender, generation, pressed, true);
+}
+
+fn gamepad_sample(
+    sender: &gui::host_runtime::HostInputSender,
+    generation: u64,
+    pressed: &[usize],
+    focused: bool,
+) {
     let mut buttons = vec![false; 16];
     for &index in pressed {
         buttons[index] = true;
@@ -675,7 +684,7 @@ fn pad_buttons(sender: &gui::host_runtime::HostInputSender, generation: u64, pre
             axes: vec![0.0, 0.0],
             buttons: buttons.clone(),
         };
-        if sender.try_gamepads(vec![sample], generation, true) {
+        if sender.try_gamepads(vec![sample], generation, focused) {
             return;
         }
         assert!(std::time::Instant::now() < deadline);
@@ -838,7 +847,7 @@ fn view_change_releases_gameplay(start: ViewMode, via_toolbar: bool) {
 
     if expected_view == ViewMode::Developer {
         // The machine samples the released contacts on the next CCK.
-        let step = common::idle_command(&mut app, HostCommand::StepCck);
+        let step = common::idle_command(&mut app, HostCommand::Studio(StudioCommand::StepCck));
         assert!(
             matches!(step.value, Ok(HostValue::Done)),
             "Single CCK step failed: {:?}",
@@ -910,6 +919,90 @@ fn game_view_button_releases_gameplay_until_fresh_input() {
 fn f12_view_switches_release_gameplay_until_fresh_input() {
     view_change_releases_gameplay(ViewMode::Developer, false);
     view_change_releases_gameplay(ViewMode::ScreenOnly, false);
+}
+
+#[test]
+fn configured_developer_button_opens_studio_on_a_focused_press_edge() {
+    use gui::player_config::{FrontendAction, GamepadShortcut, InputSource, NamedConfiguration};
+
+    const DEVELOPER: usize = 8;
+    let mut configuration = NamedConfiguration::default();
+    configuration.controls.ports[1].source = InputSource::Gamepad {
+        identity: "pad".into(),
+        mapping: "arrows".into(),
+    };
+    configuration.controls.host.gamepad_shortcuts = vec![GamepadShortcut {
+        identity: "pad".into(),
+        button: DEVELOPER,
+        action: FrontendAction::Debug,
+    }];
+    let (mut app, ctx) = running_with(ViewMode::ScreenOnly, true, configuration);
+    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let initial = app.host.status;
+    let generation = initial.generation;
+
+    // Sample a press with the window inactive, then keep holding it on focus return.
+    let _ = ctx.run_test_ui(
+        egui::RawInput {
+            focused: false,
+            ..Default::default()
+        },
+        |ui| app.update_ui(ui),
+    );
+    gamepad_sample(&sender, generation, &[], false);
+    gamepad_sample(&sender, generation, &[DEVELOPER], false);
+    draw(&mut app, &ctx, None);
+    pad_buttons(&sender, generation, &[DEVELOPER]);
+    delivered_after_input_read(&mut app, &ctx);
+    assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+    assert_eq!(app.host.status.view_epoch, initial.view_epoch);
+    assert!(app.host.status.gameplay_enabled());
+
+    pad_buttons(&sender, generation, &[]);
+    pad(&sender, generation, true);
+    window_keys(&mut app, &ctx, &[("KeyA", true, generation)]);
+    wait_guest_key(&mut app, &ctx, 0x20, true);
+    delivered_after_input_read(&mut app, &ctx);
+    assert!(observed_fire(&mut app));
+    app.player.captured = true;
+    draw(&mut app, &ctx, None);
+    assert!(app.player.captured);
+
+    pad_buttons(&sender, generation, &[0, 12, DEVELOPER]);
+    common::wait(&mut app, &ctx, |app| {
+        app.host.status.view == ViewMode::Developer && !app.host.status.running
+    });
+    let studio = app.host.status;
+    assert_eq!(studio.generation, generation);
+    assert_eq!(studio.view_epoch, initial.view_epoch + 1);
+    assert!(!app.player.captured);
+    let stopped = owner_snapshot(&mut app);
+    assert!(stopped.denise.frame_cursor.field_finished);
+    assert!(!saved_key_held(&stopped, 0x20));
+    assert!(!stopped.game_ports.fire1_port2());
+    assert_eq!(app.host.data.as_ref().unwrap().cck, stopped.cck);
+
+    click_view_toolbar(&mut app, &ctx);
+    common::settle(&mut app, &ctx);
+    assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+    assert_eq!(app.host.status.generation, generation);
+    assert_eq!(app.host.status.cck, stopped.cck);
+    assert!(!app.host.status.running);
+    let returned_epoch = app.host.status.view_epoch;
+
+    common::command(&mut app, HostCommand::Run);
+    delivered_after_input_read(&mut app, &ctx);
+    pad_buttons(&sender, generation, &[0, 12, DEVELOPER]);
+    delivered_after_input_read(&mut app, &ctx);
+    assert_eq!(app.host.status.view_epoch, returned_epoch);
+    assert!(
+        !observed_fire(&mut app),
+        "The held pad must first go neutral"
+    );
+    pad_buttons(&sender, generation, &[]);
+    pad(&sender, generation, true);
+    delivered_after_input_read(&mut app, &ctx);
+    assert!(observed_fire(&mut app));
 }
 
 #[test]
@@ -1314,7 +1407,7 @@ fn a_consumed_quick_save_press_cannot_type_when_an_editor_gains_focus() {
     assert!(!forward(egui::Key::B, "KeyB", true, false, "b"));
     assert!(!forward(egui::Key::B, "KeyB", false, false, "b"));
     common::settle(&mut app, &ctx);
-    assert_eq!(app.memory_search_state.query, "b");
+    assert_eq!(app.studio.memory_search_state.query, "b");
     assert!(repeat_consumed && release_consumed);
     assert!(!guest_key_held(&mut app, 0x20));
     assert!(!guest_key_held(&mut app, 0x35));
@@ -1362,7 +1455,7 @@ fn a_text_field_receives_the_first_character_in_the_same_batch_as_its_click() {
     let mut events = editor_click(position);
     events.push(egui::Event::Text("a".into()));
     ui_frame(&mut app, &ctx, events);
-    assert_eq!(app.memory_search_state.query, "a");
+    assert_eq!(app.studio.memory_search_state.query, "a");
     common::settle(&mut app, &ctx);
     assert!(!app.host.status.has_quicksave);
 }
@@ -1443,8 +1536,8 @@ fn save_description_harness(
     saved.header.association.game_id = Some(game.manifest.id.clone());
     saved.header.screenshot_png.clear();
     gui::game_library::persist_save(&game, &saved.to_json().unwrap()).unwrap();
-    app.player.saves = gui::game_library::saves(&game).unwrap().entries;
-    app.player.active_game = Some(game);
+    app.player.desktop.saves = gui::game_library::saves(&game).unwrap().entries;
+    app.player.desktop.active_game = Some(game);
     egui_kittest::Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(common::show_full_viewport, app)

@@ -3,8 +3,15 @@
 use crate::host_input::KeyboardEvent;
 use crate::host_keys::{amiga_key_code, frontend_key_position};
 use crate::player_config::{FrontendAction, FrontendBindings};
-use crate::shortcuts::{ShortcutModifier, FIXED_SHORTCUTS};
 use std::collections::HashMap;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod desktop;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use desktop::{begin_editor_collection, text_edit};
+#[cfg(not(target_arch = "wasm32"))]
+pub use desktop::{receive_pointer_press, StudioKeyCommand, StudioKeyboardPolicy};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct PhysicalKey {
@@ -18,17 +25,11 @@ pub struct PhysicalKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyCommand {
     Release,
-    ToggleView,
     Pause,
     QuickSave,
     QuickLoad,
-    StepInstruction,
-    HistoryBack,
-    StepCck,
-    StepField,
-    StepLine,
-    Microcode,
-    Recording,
+    #[cfg(not(target_arch = "wasm32"))]
+    Studio(StudioKeyCommand),
     SaveState,
     LoadState,
     ZoomIn,
@@ -51,8 +52,8 @@ pub struct KeyboardPolicy {
     pub session: bool,
     pub running: bool,
     pub pause_pending: bool,
-    pub developer: bool,
-    pub can_edit: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub studio: StudioKeyboardPolicy,
     pub native_mouse_captured: bool,
     pub bindings: FrontendBindings,
     pub additional_guest_positions: Vec<String>,
@@ -134,64 +135,6 @@ pub fn receive_focus(ctx: &egui::Context, focused: bool, generation: Option<u64>
     with_inbox(ctx, |inbox| inbox.set_focus(focused, generation));
 }
 
-const TEXT_EDITORS_ID: &str = "session_text_editors";
-
-pub(crate) fn begin_editor_collection(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.remove_temp::<Vec<EditorRegion>>(egui::Id::unique(TEXT_EDITORS_ID)));
-}
-
-#[derive(Clone)]
-struct EditorRegion {
-    id: egui::Id,
-    rect: egui::Rect,
-    layer: egui::LayerId,
-}
-
-pub(crate) fn text_edit(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
-    let response = ui.add(edit);
-    if response.enabled() && response.interact_rect.is_positive() {
-        ui.ctx().data_mut(|data| {
-            data.get_temp_mut_or_default::<Vec<EditorRegion>>(egui::Id::unique(TEXT_EDITORS_ID))
-                .push(EditorRegion {
-                    id: response.id,
-                    rect: response.interact_rect,
-                    layer: response.layer_id,
-                });
-        });
-    }
-    response
-}
-
-/// Give a visible editor the first key even when the click and key precede the next frame.
-pub fn receive_pointer_press(ctx: &egui::Context, position: egui::Pos2) {
-    let layer = ctx.layer_id_at(position);
-    let editor_id = ctx.data(|data| {
-        data.get_temp::<Vec<EditorRegion>>(egui::Id::unique(TEXT_EDITORS_ID))
-            .and_then(|editors| {
-                editors
-                    .iter()
-                    .find(|editor| Some(editor.layer) == layer && editor.rect.contains(position))
-                    .map(|editor| editor.id)
-            })
-    });
-    if let Some(id) = editor_id {
-        // TextEdit processes text before applying focus from a click in the same frame.
-        ctx.memory_mut(|memory| memory.request_focus(id));
-        with_inbox(ctx, |inbox| {
-            if let Some(policy) = &mut inbox.policy {
-                policy.gui_owns_input = true;
-                inbox.router.suspend();
-                inbox.pending.retain(|decision| {
-                    !matches!(
-                        decision.route,
-                        KeyRoute::Gameplay(KeyboardEvent::Key { .. })
-                    )
-                });
-            }
-        });
-    }
-}
-
 impl KeyboardInbox {
     #[cfg(windows)]
     pub(crate) fn native_capture_active(&self) -> bool {
@@ -220,45 +163,38 @@ impl KeyboardInbox {
         }
     }
 
-    pub fn set_policy(&mut self, mut policy: KeyboardPolicy, generation: u64) {
+    pub fn set_policy(&mut self, policy: KeyboardPolicy, generation: u64) {
         if self.generation != generation {
             self.cancel_recording();
             self.router.suspend();
             self.pending.clear();
             self.generation = generation;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let policy = self.retain_queued_view(policy);
         if let Some(previous) = &self.policy {
-            // At ingress F12 already changed routing for the rest of the batch.
-            // Keep that view until the GUI processes the queued command.
-            if previous.developer != policy.developer
-                && self.pending.iter().any(|decision| {
-                    matches!(
-                        decision.route,
-                        KeyRoute::Command {
-                            action: KeyCommand::ToggleView,
-                            pressed: true
-                        }
-                    )
-                })
-            {
-                policy.developer = previous.developer;
-            }
+            let context_changed = (previous.frontend_active() && !policy.frontend_active())
+                || (previous.gameplay_active() && !policy.gameplay_active());
+            #[cfg(not(target_arch = "wasm32"))]
+            let context_changed =
+                context_changed || previous.studio.developer != policy.studio.developer;
             if previous.focused && !policy.focused {
                 self.set_focus(false, None);
-            } else if previous.developer != policy.developer
-                || (previous.frontend_active() && !policy.frontend_active())
-                || (previous.gameplay_active() && !policy.gameplay_active())
-            {
-                self.router.suspend();
-                self.pending.retain(|decision| {
-                    !matches!(
-                        decision.route,
-                        KeyRoute::Gameplay(KeyboardEvent::Key { .. })
-                    )
-                });
+            } else if context_changed {
+                self.suspend_guest();
             }
         }
         self.policy = Some(policy);
+    }
+
+    fn suspend_guest(&mut self) {
+        self.router.suspend();
+        self.pending.retain(|decision| {
+            !matches!(
+                decision.route,
+                KeyRoute::Gameplay(KeyboardEvent::Key { .. })
+            )
+        });
     }
 
     fn set_focus(&mut self, focused: bool, generation: Option<u64>) {
@@ -315,23 +251,15 @@ impl KeyboardInbox {
             } => {
                 use KeyCommand::*;
                 match action {
-                    ToggleView => {
-                        if !policy.developer {
-                            policy.pause_pending = true;
-                        }
-                        self.router.suspend();
-                        policy.developer = !policy.developer;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Studio(StudioKeyCommand::ToggleView) => {
+                        self.router.switch_view(policy);
                     }
                     Pause => {
                         policy.pause_pending = true;
                         self.router.suspend();
                     }
-                    LoadState => {
-                        policy.gui_owns_input = true;
-                        self.router.suspend();
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    SaveState => {
+                    command if command.opens_keyboard_dialog() => {
                         policy.gui_owns_input = true;
                         self.router.suspend();
                     }
@@ -425,6 +353,10 @@ impl KeyboardRouter {
                 "gui_owns_input"
             });
         }
+        #[cfg(target_arch = "wasm32")]
+        if key.physical == F12_POSITION {
+            return KeyRoute::Consumed;
+        }
         let is_gameplay_key = amiga_key_code(&key.physical).is_some()
             || policy.additional_guest_positions.contains(&key.physical);
         if key.repeat || (key.pressed && previous.is_some()) {
@@ -475,24 +407,21 @@ impl KeyboardRouter {
     }
 
     fn command(&self, physical: &str, policy: &KeyboardPolicy) -> Option<KeyCommand> {
-        let control = ["ControlLeft", "ControlRight"]
-            .into_iter()
-            .any(|key| self.held(key));
+        #[cfg(not(target_arch = "wasm32"))]
+        if physical == F12_POSITION {
+            return Some(KeyCommand::Studio(StudioKeyCommand::ToggleView));
+        }
+        let control = self.held("ControlLeft") || self.held("ControlRight");
         let command = control
             || (!(cfg!(windows) && policy.native_capture_active())
-                && ["MetaLeft", "MetaRight"]
-                    .into_iter()
-                    .any(|key| self.held(key)));
-        let fixed = FIXED_SHORTCUTS.iter().find(|shortcut| {
-            shortcut.position == physical
-                && match shortcut.modifier {
-                    ShortcutModifier::None => true,
-                    ShortcutModifier::Command => command,
-                    _ => false,
-                }
-        });
-        if let Some(shortcut) = fixed {
-            return Some(shortcut.action);
+                && (self.held("MetaLeft") || self.held("MetaRight")));
+        if command {
+            if let Some((_, action)) = COMMAND_SHORTCUTS
+                .iter()
+                .find(|(position, _)| *position == physical)
+            {
+                return Some(*action);
+            }
         }
         if let Some(action) = FrontendAction::EDITABLE_KEYS.into_iter().find(|action| {
             frontend_key_position(policy.bindings.binding(*action)) == Some(physical)
@@ -500,25 +429,46 @@ impl KeyboardRouter {
                     && physical == "Escape"
                     && policy.native_capture_active())
         }) {
-            return Some(action.into());
+            return action.key_command();
         }
-        if policy.developer && !policy.running && policy.can_edit {
-            let shift = self.held("ShiftLeft") || self.held("ShiftRight");
-            let alt = self.held("AltLeft") || self.held("AltRight");
-            return FIXED_SHORTCUTS.iter().find_map(|shortcut| {
-                (shortcut.position == physical
-                    && match shortcut.modifier {
-                        ShortcutModifier::Debugger => true,
-                        ShortcutModifier::DebuggerUnshifted => !shift,
-                        ShortcutModifier::DebuggerShift => shift,
-                        ShortcutModifier::DebuggerAlt => alt,
-                        _ => false,
-                    })
-                .then_some(shortcut.action)
-            });
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(command) = self.studio_command(physical, policy) {
+            return Some(KeyCommand::Studio(command));
         }
         None
     }
 }
 
-pub(crate) const VIEW_SWITCH_KEY: &str = "F12";
+impl KeyCommand {
+    fn opens_keyboard_dialog(self) -> bool {
+        let opens_dialog = self == Self::LoadState;
+        #[cfg(not(target_arch = "wasm32"))]
+        let opens_dialog = opens_dialog || self == Self::SaveState;
+        opens_dialog
+    }
+}
+
+impl FrontendAction {
+    pub(crate) fn key_command(self) -> Option<KeyCommand> {
+        match self {
+            Self::Release => Some(KeyCommand::Release),
+            Self::Pause => Some(KeyCommand::Pause),
+            Self::Save => Some(KeyCommand::QuickSave),
+            Self::Load => Some(KeyCommand::QuickLoad),
+            Self::Debug => None,
+        }
+    }
+}
+
+pub(crate) const F12_POSITION: &str = "F12";
+
+pub(crate) const COMMAND_SHORTCUTS: &[(&str, KeyCommand)] = &[
+    ("KeyS", KeyCommand::SaveState),
+    ("KeyL", KeyCommand::LoadState),
+    ("Equal", KeyCommand::ZoomIn),
+    ("NumpadAdd", KeyCommand::ZoomIn),
+    ("Minus", KeyCommand::ZoomOut),
+    ("NumpadSubtract", KeyCommand::ZoomOut),
+    ("Digit0", KeyCommand::NormalZoom),
+    ("Numpad0", KeyCommand::NormalZoom),
+];

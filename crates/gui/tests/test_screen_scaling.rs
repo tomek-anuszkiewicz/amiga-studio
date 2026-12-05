@@ -16,7 +16,7 @@ use gui::{EmulatorApp, ScreenScale, ViewMode};
 fn appearance(app: &mut EmulatorApp, view: ViewMode) -> &mut gui::ViewAppearance {
     match view {
         ViewMode::ScreenOnly => &mut app.game_appearance,
-        ViewMode::Developer => &mut app.studio_appearance,
+        ViewMode::Developer => &mut app.studio.appearance,
     }
 }
 
@@ -313,7 +313,7 @@ fn check_filter_changes(
 
 #[test]
 fn switches_replay_the_current_image_only_into_the_incoming_texture() {
-    use gui::host_commands::HostCommand;
+    use gui::host_commands::{HostCommand, StudioCommand};
 
     let ctx = Context::default();
     let mut session = Box::new(debugger::DebuggerSession::new());
@@ -352,7 +352,8 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     assert_eq!(studio.pixels, game.pixels);
 
     // Step a complete field in Studio, then return to the paused machine in Game.
-    app.host.queue(HostCommand::StepField);
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::StepField));
     let output = common::wait(&mut app, &ctx, |app| {
         app.host.presented.is_some_and(|info| {
             !app.host.status.running

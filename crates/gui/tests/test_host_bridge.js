@@ -171,44 +171,42 @@ test('document keyboard focus and mouse release leave gamepad polling independen
         const admittedPad = JSON.parse(events.at(-1)[1]).devices[0];
         assert.deepEqual(admittedPad.axes, [0, 0]);
         assert.deepEqual(admittedPad.buttons, [false]);
+        const beforeHeld = events.length;
         backendReady = false;
         controller.axes[0] = -1;
         controller.buttons[0].pressed = true;
         poll();
+        assert.equal(events.length, beforeHeld, 'The backend cannot admit a contended sample');
         assert.equal(bridge.host_release_pending(), false);
-        const beforeHeldViewSwitch = events.length;
-        backendReady = true;
-        const heldAtSwitch = bridge.discard_buffered_host_controls();
-        assert.ok(heldAtSwitch, 'View release must observe a held pad even when its callback was contended');
-        assert.deepEqual(JSON.parse(heldAtSwitch), [{...admittedPad, axes: [-1, 0], buttons: [true]}]);
-        assert.equal(events.length, beforeHeldViewSwitch, 'View release must not call the backend while its mailbox is held');
-        poll();
-        assert.deepEqual(events.slice(beforeHeldViewSwitch).map(event => event[0]), ['pads']);
-
         controller.axes[0] = 0;
         controller.buttons[0].pressed = false;
-        const neutralAtSwitch = bridge.discard_buffered_host_controls();
-        assert.deepEqual(JSON.parse(neutralAtSwitch), [admittedPad],
-            'View release must see neutral even before the next poll');
+        backendReady = true;
+        bridge.set_host_input_enabled(false, true, 6, 2n);
+        poll();
+        const afterGeneration = events.slice(beforeHeld);
+        assert.deepEqual(afterGeneration.map(event => [event[0], event[5]]), [['mouse-release', 2n], ['pads', 2n]],
+            'A new machine must receive only the current pad sample');
+        assert.deepEqual(JSON.parse(afterGeneration[1][1]).devices, [admittedPad]);
 
         backendReady = false;
+        const beforeBlur = events.length;
+        poll();
         focused = false;
         window.fire('blur');
         focused = true;
         window.fire('focus');
-        poll();
         controller.buttons[0].pressed = true;
         poll();
-        const beforeViewSwitch = events.length;
-        bridge.discard_buffered_host_controls();
         assert.equal(bridge.host_release_pending(), true);
         backendReady = true;
         poll();
-        assert.deepEqual(events.slice(beforeViewSwitch).map(event => event[0]), ['release', 'pads']);
-        assert.equal(JSON.parse(events.at(-1)[1]).devices[0].buttons[0], true);
+        const afterFocus = events.slice(beforeBlur);
+        assert.deepEqual(afterFocus.map(event => event[0]), ['focus', 'focus', 'release', 'pads', 'pads']);
+        assert.deepEqual(afterFocus.slice(3).map(event => JSON.parse(event[1]).devices[0].buttons),
+            [[true], [true]], 'Focus loss must discard earlier samples and preserve the release before fresh input');
         assert.equal(bridge.host_release_pending(), false);
 
-        bridge.set_host_input_enabled(false, false, 6, 1n);
+        bridge.set_host_input_enabled(false, false, 6, 2n);
         document.pointerLockElement = canvas;
         document.fire('pointerlockchange');
         assert.equal(document.pointerLockElement, null, 'A late lock completion cannot capture the mouse again');

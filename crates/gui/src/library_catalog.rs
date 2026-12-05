@@ -302,7 +302,7 @@ impl crate::EmulatorApp {
                     });
                     match legacy.migrate() {
                         Ok(()) => {
-                            self.player.migrated_legacy = true;
+                            self.player.desktop.migrated_legacy = true;
                             self.player.settings_dirty = true;
                         }
                         Err(error) => migration_error = Some(error),
@@ -315,16 +315,16 @@ impl crate::EmulatorApp {
             }
         }
         let settings = previous.or(settings).unwrap_or_default();
-        self.player.migrated_legacy |= settings.migrated_legacy;
-        self.player.library_root = settings.root;
+        self.player.desktop.migrated_legacy |= settings.migrated_legacy;
+        self.player.desktop.library_root = settings.root;
         self.player.catalog.selected = settings.selected;
-        self.player.migration_error = migration_error.map(|error| {
+        self.player.desktop.migration_error = migration_error.map(|error| {
             format!("Previous configurations could not be moved: {error}. The original settings are still available.")
         });
     }
 
     pub(crate) fn reload_library_catalog(&mut self) {
-        let loaded = self.player.library_root.as_ref().map_or_else(
+        let loaded = self.player.desktop.library_root.as_ref().map_or_else(
             || Ok((ConfigurationCatalog::default(), None)),
             |root| open(root, &self.player.catalog.selected),
         );
@@ -334,23 +334,26 @@ impl crate::EmulatorApp {
     }
 
     pub(crate) fn reconcile_library_catalog(&mut self, loaded: CatalogRead, ctx: &egui::Context) {
-        if self.player.migration_error.is_some() {
+        if self.player.desktop.migration_error.is_some() {
             return;
         }
         match loaded {
             Ok((catalog, source)) => {
-                if self.player.library_error.is_some() || self.player.catalog_source != source {
+                if self.player.desktop.library_error.is_some()
+                    || self.player.desktop.catalog_source != source
+                {
                     self.install_library_catalog(Ok((catalog, source)));
                     self.refresh_clean_configuration_draft(ctx);
                 }
             }
-            Err(error) => self.player.library_error = Some(error),
+            Err(error) => self.player.desktop.library_error = Some(error),
         }
     }
 
     fn install_library_catalog(&mut self, loaded: CatalogRead) {
         let loaded = self
             .player
+            .desktop
             .migration_error
             .as_ref()
             .map_or(loaded, |error| Err(error.clone()));
@@ -365,13 +368,13 @@ impl crate::EmulatorApp {
                     catalog.selected.clone_from(selected);
                 }
                 self.player.catalog = catalog;
-                self.player.catalog_source = source;
-                self.player.library_error = None;
+                self.player.desktop.catalog_source = source;
+                self.player.desktop.library_error = None;
             }
             Err(error) => {
                 self.player.catalog = empty_catalog();
-                self.player.catalog_source = None;
-                self.player.library_error = Some(error);
+                self.player.desktop.catalog_source = None;
+                self.player.desktop.library_error = Some(error);
             }
         }
     }
@@ -382,13 +385,13 @@ impl crate::EmulatorApp {
         catalog: ConfigurationCatalog,
         source: Option<Vec<u8>>,
     ) {
-        self.player.library_sync = None;
+        self.player.desktop.library_sync = None;
         self.player.clear_library_listing();
-        self.player.library_root = Some(root);
+        self.player.desktop.library_root = Some(root);
         self.player.catalog = catalog;
-        self.player.catalog_source = source;
-        self.player.library_error = None;
-        self.player.migration_error = None;
+        self.player.desktop.catalog_source = source;
+        self.player.desktop.library_error = None;
+        self.player.desktop.migration_error = None;
         self.player.manual_kickstart = None;
         self.player.manage_kickstarts = false;
         self.player.delete_kickstart = None;
@@ -398,26 +401,26 @@ impl crate::EmulatorApp {
     }
 
     pub(crate) fn adopt_shared_kickstart(&mut self) {
-        self.player.kickstart_adoption_error = None;
-        if !self.player.library_available() || self.player.catalog_source.is_none() {
+        self.player.desktop.kickstart_adoption_error = None;
+        if !self.player.library_available() || self.player.desktop.catalog_source.is_none() {
             return;
         }
-        let Some(root) = self.player.library_root.as_deref() else {
+        let Some(root) = self.player.desktop.library_root.as_deref() else {
             return;
         };
         match crate::kickstarts::native::adopt_shared(
             root,
             &mut self.player.catalog,
-            self.player.catalog_source.as_deref(),
+            self.player.desktop.catalog_source.as_deref(),
         ) {
             Ok(Some(bytes)) => {
-                self.player.catalog_source = Some(bytes);
-                if let Some(sync) = &mut self.player.library_sync {
+                self.player.desktop.catalog_source = Some(bytes);
+                if let Some(sync) = &mut self.player.desktop.library_sync {
                     sync.changed_locally();
                 }
             }
             Ok(None) => {}
-            Err(error) => self.player.kickstart_adoption_error = Some(error),
+            Err(error) => self.player.desktop.kickstart_adoption_error = Some(error),
         }
     }
 }

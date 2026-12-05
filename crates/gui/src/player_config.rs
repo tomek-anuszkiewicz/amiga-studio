@@ -157,11 +157,12 @@ pub enum FrontendAction {
 }
 
 impl FrontendAction {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const CONTROLLER_ACTIONS: &[Self] = &[
         Self::Release,
         Self::Pause,
         Self::Save,
         Self::Load,
+        #[cfg(not(target_arch = "wasm32"))]
         Self::Debug,
     ];
     pub(crate) const EDITABLE_KEYS: [Self; 4] =
@@ -173,7 +174,10 @@ impl FrontendAction {
             Self::Pause => "Pause / Resume",
             Self::Save => "Quick save",
             Self::Load => "Quick load",
+            #[cfg(not(target_arch = "wasm32"))]
             Self::Debug => "Open developer view",
+            #[cfg(target_arch = "wasm32")]
+            Self::Debug => "Unavailable in this build",
         }
     }
 }
@@ -572,7 +576,7 @@ impl ControlConfiguration {
             }
             if matches!(host, HostKey::Position(position)
                 if !HostKey::valid_position(position)
-                    || position == crate::keyboard_input::VIEW_SWITCH_KEY)
+                    || position == crate::keyboard_input::F12_POSITION)
             {
                 return Err("Choose an available physical key other than F12.".into());
             }
@@ -607,10 +611,8 @@ impl ControlConfiguration {
                 )
             })?;
             let name = frontend_binding_name(key);
-            if position == crate::keyboard_input::VIEW_SWITCH_KEY {
-                return Err(
-                    "F12 remains reserved for switching between Game and Developer Studio.".into(),
-                );
+            if position == crate::keyboard_input::F12_POSITION {
+                return Err("F12 is reserved. Choose another key.".into());
             }
             if let Some((_, previous)) = assigned.iter().find(|(used, _)| *used == position) {
                 return Err(format!(

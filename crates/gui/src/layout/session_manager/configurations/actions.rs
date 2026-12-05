@@ -80,8 +80,7 @@ impl EmulatorApp {
             self.discard_configuration_navigation();
         } else if keep {
             if let Some(editor) = &mut self.player.editor {
-                editor.destination = None;
-                editor.destination_developer = false;
+                editor.clear_destination();
             }
         }
     }
@@ -91,7 +90,7 @@ impl EmulatorApp {
         let Some(editor) = &mut self.player.editor else {
             return;
         };
-        let Some(deletion) = &mut editor.deletion else {
+        let Some(deletion) = &mut editor.desktop.deletion else {
             return;
         };
         let Some(target) = editor
@@ -100,7 +99,7 @@ impl EmulatorApp {
             .iter()
             .find(|cfg| cfg.id == deletion.target)
         else {
-            editor.deletion = None;
+            editor.desktop.deletion = None;
             return;
         };
         let mut confirm = false;
@@ -144,7 +143,7 @@ impl EmulatorApp {
                 });
             });
         if dialog.should_close() || cancel {
-            editor.deletion = None;
+            editor.desktop.deletion = None;
         } else if confirm {
             self.delete_configuration();
         }

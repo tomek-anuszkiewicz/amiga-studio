@@ -11,7 +11,7 @@ pub mod trace_log;
 pub mod workspace;
 
 pub use appearance::{apply as apply_theme, tokens};
-pub use screen::StudioTexture;
+use screen::StudioTexture;
 
 use self::left_dock::engine_status::render_engine_status;
 use self::left_dock::microcode::render_microcode;
@@ -19,18 +19,117 @@ use self::left_dock::registers::render_registers;
 use self::right_dock::breakpoints_panel::render_breakpoints_panel;
 use self::right_dock::memory_hex::render_memory_hex;
 use self::right_dock::memory_search::render_memory_search;
+use self::right_dock::{breakpoints_panel::BreakpointFormState, memory_search::MemorySearchState};
 use self::screen::render_screen;
 use self::trace_log::render_trace_log;
 use self::workspace::disassembly::render_disassembly;
+use self::workspace::disassembly::DisasmEditState;
 use self::workspace::split_pane;
 use self::workspace::temporal_bar::render_temporal_bar;
-use crate::app::{EmulatorApp, LayoutTier};
-use crate::host_commands::HostCommand;
+use crate::app::{EmulatorApp, ViewAppearance};
+use crate::host_commands::{HostCommand, StudioCommand};
 use crate::host_inspection::{HistoryInspection, HostInspection};
 use crate::inspection::Inspection;
 use crate::layout::help::{Guide, Placement};
 use crate::theme::ColorTokens;
+use crate::EditRegister;
+use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;
 use egui::{Align, Layout, Rect, Ui, UiBuilder};
+
+const WIDE_LAYOUT_MIN_WIDTH: f32 = 1680.0;
+const DESKTOP_LAYOUT_MIN_WIDTH: f32 = 1200.0;
+
+/// Responsive layout tier based on viewport width
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LayoutTier {
+    /// Full HD and Ultrawide ($W \ge 1680\text{px}$): 4-pane Studio Workbench layout
+    FullHdWide,
+    /// Standard desktop ($1200\text{px} \le W < 1680\text{px}$): adaptive 3-column layout
+    StandardDesktop,
+    /// Compact / Small displays ($W < 1200\text{px}$): dense 3-column layout with scrollbars
+    Compact,
+}
+
+impl LayoutTier {
+    fn from_width(width: f32) -> Self {
+        if width >= WIDE_LAYOUT_MIN_WIDTH {
+            LayoutTier::FullHdWide
+        } else if width >= DESKTOP_LAYOUT_MIN_WIDTH {
+            LayoutTier::StandardDesktop
+        } else {
+            LayoutTier::Compact
+        }
+    }
+}
+
+pub fn default_disasm_pane_width() -> f32 {
+    460.0
+}
+
+pub fn default_crt_pane_height() -> f32 {
+    380.0
+}
+
+pub fn default_right_dock_bottom_height() -> f32 {
+    260.0
+}
+
+/// Presentation and editor state for the native Developer Studio view.
+#[derive(Debug)]
+pub struct StudioView {
+    texture: StudioTexture,
+    pub(crate) inspection: Option<Box<Inspection>>,
+    pub appearance: ViewAppearance,
+    // Interactive Edit states
+    pub active_reg_edit: Option<(EditRegister, String)>,
+    pub active_disasm_edit: Option<DisasmEditState>,
+
+    // Resizable Splitter Sizes
+    pub disasm_pane_width: f32,
+    pub crt_pane_height: f32,
+    pub right_dock_bottom_height: f32,
+
+    // Selection & Stream Navigation
+    pub memory_selected_addr: Option<u32>,
+    pub disassembly_view_addr: Option<u32>,
+    pub disassembly_selected_addr: Option<u32>,
+
+    // UI Panel States
+    pub show_microcode: bool,
+    pub hex_base_addr: u32,
+    pub hex_edit_buffer: (u32, String),
+    pub memory_search_state: MemorySearchState,
+    pub goto_addr_str: String,
+    pub target_cck_input: String,
+    pub temporal_capacity_selection: usize,
+    pub breakpoint_form: BreakpointFormState,
+}
+
+impl Default for StudioView {
+    fn default() -> Self {
+        Self {
+            texture: StudioTexture::default(),
+            inspection: None,
+            appearance: ViewAppearance::default(),
+            active_reg_edit: None,
+            active_disasm_edit: None,
+            disasm_pane_width: default_disasm_pane_width(),
+            crt_pane_height: default_crt_pane_height(),
+            right_dock_bottom_height: default_right_dock_bottom_height(),
+            memory_selected_addr: None,
+            disassembly_view_addr: None,
+            disassembly_selected_addr: None,
+            show_microcode: true,
+            hex_base_addr: 0x000000,
+            hex_edit_buffer: (0, String::new()),
+            memory_search_state: MemorySearchState::default(),
+            goto_addr_str: "000000".to_string(),
+            target_cck_input: String::new(),
+            temporal_capacity_selection: DEFAULT_TEMPORAL_CAPACITY,
+            breakpoint_form: BreakpointFormState::default(),
+        }
+    }
+}
 
 const SIDE_HELP_MIN_WINDOW_WIDTH: f32 = 1700.0;
 const MIN_WORKSPACE_WIDTH: f32 = 220.0;
@@ -56,13 +155,38 @@ fn dock_bounds(ui: &mut Ui) -> Rect {
 }
 
 impl EmulatorApp {
-    pub(crate) fn update_studio(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {
+    pub(crate) fn invalidate_inspection(&mut self) {
+        if let Some(inspection) = &mut self.studio.inspection {
+            inspection.ready = false;
+        }
+    }
+
+    pub(crate) fn render_studio_view(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {
+        use crate::app::preferences::AppearanceTarget;
+
+        self.synchronize_appearance(ui, AppearanceTarget::Studio, apply_theme);
+        self.update_studio(ui, first_pass)
+    }
+
+    pub(crate) fn update_studio_status(&mut self, previous: crate::host_commands::HostStatus) {
+        let status = self.host.status;
+        if previous.view_epoch != status.view_epoch {
+            self.studio.inspection = None;
+        }
+        if previous.generation != status.generation && self.host.data.is_none() {
+            self.invalidate_inspection();
+        }
+        if previous.running && !status.running {
+            self.studio.disassembly_view_addr = None;
+        }
+    }
+
+    fn update_studio(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {
         let ctx = ui.ctx().clone();
         dialogs::limit_error_focus(self, &ctx);
-        #[cfg(not(target_arch = "wasm32"))]
         dialogs::render_undo(self, ui);
 
-        self.inspection.get_or_insert_with(Box::default);
+        self.studio.inspection.get_or_insert_with(Box::default);
         self.help.retain_for(Some(Guide::Studio));
         let finish_register_edit = toolbar::render_toolbar(self, ui);
         let placement = if ui.available_width() >= SIDE_HELP_MIN_WINDOW_WIDTH {
@@ -82,7 +206,6 @@ impl EmulatorApp {
         }
         let capture_requested = capture_requested && self.host.studio_active(self.view_mode);
         self.poll_window_actions(&ctx, first_pass);
-        #[cfg(not(target_arch = "wasm32"))]
         dialogs::render_native_dialogs(self, &ctx);
         dialogs::render_error(self, &ctx);
         capture_requested
@@ -90,14 +213,15 @@ impl EmulatorApp {
 
     fn present_studio(&mut self, ui: &mut egui::Ui, finish_register_edit: bool) -> bool {
         let ctx = ui.ctx().clone();
-        self.studio_texture
-            .set_scale(self.studio_appearance.screen_scale);
+        self.studio
+            .texture
+            .set_scale(self.studio.appearance.screen_scale);
         if let Some(frame) = self
             .latest_video
             .as_ref()
             .filter(|frame| frame.matches(self.host.status))
         {
-            self.studio_texture.present(&ctx, frame);
+            self.studio.texture.present(&ctx, frame);
             self.host.presented = Some(frame.info);
         }
         ui.push_id("studio_workspace", |ui| {
@@ -107,7 +231,7 @@ impl EmulatorApp {
     }
 
     fn render_studio_docks(&mut self, ui: &mut egui::Ui, finish_register_edit: bool) -> bool {
-        let Some(mut inspection) = self.inspection.take() else {
+        let Some(mut inspection) = self.studio.inspection.take() else {
             return false;
         };
         let switching_view = self.host.switch_pending();
@@ -121,20 +245,20 @@ impl EmulatorApp {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.label("Preparing debugger inspection...");
             });
-            self.inspection = Some(inspection);
+            self.studio.inspection = Some(inspection);
             return false;
         };
         let original_breakpoints = data.debugger.breakpoints.clone();
         if !inspection.frozen {
             inspection.refresh_status(&data);
             inspection.engine.refresh(&data);
-            if self.show_microcode {
+            if self.studio.show_microcode {
                 inspection
                     .microcode
                     .refresh(&data.cpu, data.memory.chip_ram_blocked);
             }
         }
-        let tokens = tokens(self.studio_appearance.theme);
+        let tokens = tokens(self.studio.appearance.theme);
 
         let available_width = ui.available_width();
         let layout_tier = LayoutTier::from_width(available_width);
@@ -206,12 +330,12 @@ impl EmulatorApp {
                             &data.cpu,
                             &mut self.host.commands,
                             data.previous_cpu.as_ref(),
-                            &mut self.active_reg_edit,
+                            &mut self.studio.active_reg_edit,
                             finish_register_edit,
                         );
                         ui.add_space(3.0);
                         render_engine_status(ui, &tokens, &inspection.engine);
-                        if self.show_microcode {
+                        if self.studio.show_microcode {
                             ui.add_space(3.0);
                             render_microcode(ui, &inspection.microcode);
                         }
@@ -238,6 +362,7 @@ impl EmulatorApp {
                 }
                 // The tools can scroll, so limit their height to leave room for the memory editor.
                 let tools_height = self
+                    .studio
                     .right_dock_bottom_height
                     .clamp(50.0, 420.0)
                     .min(bounds.height() * 0.5);
@@ -256,15 +381,15 @@ impl EmulatorApp {
                             render_memory_search(
                                 ui,
                                 &data.memory,
-                                &mut self.hex_base_addr,
-                                &mut self.memory_search_state,
+                                &mut self.studio.hex_base_addr,
+                                &mut self.studio.memory_search_state,
                             );
                             ui.add_space(6.0);
                             render_breakpoints_panel(
                                 &mut data.debugger.breakpoints,
                                 &mut inspection.breakpoints,
                                 !inspection.frozen,
-                                &mut self.breakpoint_form,
+                                &mut self.studio.breakpoint_form,
                                 ui,
                             );
                             if layout_tier != LayoutTier::FullHdWide {
@@ -274,10 +399,10 @@ impl EmulatorApp {
                         });
                         let measured_h = tools_resp.response.rect.height();
                         if measured_h > 30.0 {
-                            self.right_dock_bottom_height = measured_h + 8.0;
+                            self.studio.right_dock_bottom_height = measured_h + 8.0;
                             let tools_h_id = egui::Id::unique("right_dock_tools_measured_h");
                             ui.data_mut(|d| {
-                                d.insert_temp(tools_h_id, self.right_dock_bottom_height)
+                                d.insert_temp(tools_h_id, self.studio.right_dock_bottom_height)
                             });
                         }
                     });
@@ -293,9 +418,9 @@ impl EmulatorApp {
                     &data.memory,
                     &mut self.host.commands,
                     &mut data.debugger.breakpoints,
-                    &mut self.hex_base_addr,
-                    &mut self.memory_selected_addr,
-                    &mut self.hex_edit_buffer,
+                    &mut self.studio.hex_base_addr,
+                    &mut self.studio.memory_selected_addr,
+                    &mut self.studio.hex_edit_buffer,
                     if !inspection.frozen && data.previous_cpu.is_some() {
                         Some((&data.previous_bytes, data.previous_base))
                     } else {
@@ -325,7 +450,7 @@ impl EmulatorApp {
                             bounds,
                             "disassembly_splitter",
                             0,
-                            &mut self.disasm_pane_width,
+                            &mut self.studio.disasm_pane_width,
                             egui::Rangef::new(280.0, (bounds.width() - 380.0).max(280.0)),
                             &tokens,
                         );
@@ -342,7 +467,7 @@ impl EmulatorApp {
                             monitor_bounds,
                             "monitor_splitter",
                             1,
-                            &mut self.crt_pane_height,
+                            &mut self.studio.crt_pane_height,
                             egui::Rangef::new(200.0, (monitor_bounds.height() - 100.0).max(220.0)),
                             &tokens,
                         );
@@ -366,7 +491,7 @@ impl EmulatorApp {
                             bounds,
                             "monitor_splitter",
                             1,
-                            &mut self.crt_pane_height,
+                            &mut self.studio.crt_pane_height,
                             egui::Rangef::new(200.0, bounds.height() - disassembly_reserve),
                             &tokens,
                         );
@@ -387,23 +512,26 @@ impl EmulatorApp {
                 }
             });
         if data.debugger.breakpoints != original_breakpoints {
-            self.host.queue(HostCommand::SetBreakpoints(
-                data.debugger.breakpoints.clone(),
-            ));
+            self.host
+                .queue(HostCommand::Studio(StudioCommand::SetBreakpoints(
+                    data.debugger.breakpoints.clone(),
+                )));
         }
         if !self.host.status.running
             && self.host.can_edit()
-            && data.previous_base != self.hex_base_addr
+            && data.previous_base != self.studio.hex_base_addr
         {
             self.host
-                .queue(HostCommand::SetMemoryBase(self.hex_base_addr));
+                .queue(HostCommand::Studio(StudioCommand::SetMemoryBase(
+                    self.studio.hex_base_addr,
+                )));
         }
         self.host.data = Some(data);
 
         if !inspection.frozen {
             inspection.ready = true;
         }
-        self.inspection = Some(inspection);
+        self.studio.inspection = Some(inspection);
         capture_requested
     }
 
@@ -424,8 +552,8 @@ impl EmulatorApp {
                 |ui| {
                     render_screen(
                         ui,
-                        self.studio_texture.image(),
-                        self.studio_appearance.screen_scale,
+                        self.studio.texture.image(),
+                        self.studio.appearance.screen_scale,
                     )
                 },
             )
@@ -459,10 +587,10 @@ impl EmulatorApp {
             &mut data.debugger,
             &data.temporal,
             &mut self.host.commands,
-            &mut self.goto_addr_str,
-            &mut self.disassembly_view_addr,
-            &mut self.disassembly_selected_addr,
-            &mut self.active_disasm_edit,
+            &mut self.studio.goto_addr_str,
+            &mut self.studio.disassembly_view_addr,
+            &mut self.studio.disassembly_selected_addr,
+            &mut self.studio.active_disasm_edit,
             tokens,
         );
     }

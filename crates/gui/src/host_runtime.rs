@@ -6,14 +6,13 @@ use crate::host_input::{HostInputEvent, InputQueue};
 use crate::host_owner::MachineOwner;
 use crate::host_video::{FrameInfo, VideoExchange, VideoExchangeError, VideoRead};
 use crate::input_mapping::{GamepadRecorder, GamepadSample};
+#[cfg(target_arch = "wasm32")]
+use browser::Worker;
+#[cfg(not(target_arch = "wasm32"))]
+use native_worker::{Worker, NATIVE_GAMEPADS};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
-#[cfg(not(target_arch = "wasm32"))]
-use worker::{WorkerLoop, WorkerWait};
-
-#[cfg(all(not(target_arch = "wasm32"), panic = "abort"))]
-compile_error!("The native machine owner requires panic=unwind for fatal invariant reporting");
 
 pub(crate) const HOST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(1);
 
@@ -132,13 +131,6 @@ impl Mailboxes {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-static NATIVE_GAMEPADS: Mutex<Option<HostInputSender>> = Mutex::new(None);
-#[cfg(not(target_arch = "wasm32"))]
-static NATIVE_GAMEPAD_LISTENER: std::sync::Once = std::sync::Once::new();
-#[cfg(not(target_arch = "wasm32"))]
-const MAX_NATIVE_SLEEP: std::time::Duration = std::time::Duration::from_millis(1);
-
 #[derive(Debug)]
 struct SharedHost {
     mailboxes: Mutex<Mailboxes>,
@@ -172,14 +164,12 @@ pub enum HostRuntimeError {
 pub struct HostRuntime {
     shared: Arc<SharedHost>,
     repaint: egui::Context,
-    #[cfg(not(target_arch = "wasm32"))]
-    worker: Option<std::thread::JoinHandle<rtc::RtcBattery>>,
-    #[cfg(target_arch = "wasm32")]
-    worker: web_sys::Worker,
+    worker: Worker,
     status: HostStatus,
     disk_write_errors: [Option<Arc<str>>; config::FLOPPY_DRIVE_COUNT],
     next_request: u64,
     generation_barrier: Option<u64>,
+    #[cfg(not(target_arch = "wasm32"))]
     view_barrier: Option<(u64, u64)>,
 }
 
@@ -213,21 +203,16 @@ impl HostRuntime {
         });
         let worker_shared = shared.clone();
         let repaint = context.clone();
-        #[cfg(not(target_arch = "wasm32"))]
-        let worker = std::thread::spawn(move || run_native(owner, worker_shared, context));
-        #[cfg(target_arch = "wasm32")]
-        let worker = start_web(owner, worker_shared, context)?;
+        let worker = Worker::start(owner, worker_shared, context)?;
         Ok(Self {
             shared,
             repaint,
-            #[cfg(not(target_arch = "wasm32"))]
-            worker: Some(worker),
-            #[cfg(target_arch = "wasm32")]
             worker,
             status,
             disk_write_errors: Default::default(),
             next_request: 1,
             generation_barrier: None,
+            #[cfg(not(target_arch = "wasm32"))]
             view_barrier: None,
         })
     }
@@ -250,41 +235,16 @@ impl HostRuntime {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn start_native_gamepads(&self) -> bool {
-        let Ok(mut target) = NATIVE_GAMEPADS.try_lock() else {
-            return false;
-        };
-        *target = Some(self.input_sender());
-        NATIVE_GAMEPAD_LISTENER.call_once(|| {
-            std::thread::spawn(crate::host_gamepads::listen_gamepads);
-        });
-        true
-    }
-
     fn wake_worker(&self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(worker) = &self.worker {
-            worker.thread().unpark();
-        }
-        #[cfg(target_arch = "wasm32")]
-        if self
-            .worker
-            .post_message(&wasm_bindgen::JsValue::NULL)
-            .is_err()
-        {
-            self.shared.failure.mark_failed();
-        }
-    }
-
-    pub(crate) fn view_pending(&self) -> bool {
-        self.view_barrier.is_some()
+        self.worker.wake(&self.shared);
     }
 
     pub fn submit(&mut self, command: HostCommand) -> Result<u64, HostBusy> {
-        let switching = matches!(&command, HostCommand::SwitchView(_));
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.view_pending() && matches!(&command, HostCommand::SwitchView(_)) {
+            return Err(HostBusy(command));
+        }
         if self.generation_barrier.is_some()
-            || (switching && self.view_barrier.is_some())
             || self.status.shutdown
             || self.shared.failure.is_failed()
             || self.shared.stopped.load(Ordering::Acquire)
@@ -315,15 +275,23 @@ impl HostRuntime {
         if changes_generation {
             self.generation_barrier = Some(id);
         }
-        let changing_view =
-            matches!(&command, HostCommand::SwitchView(view) if *view != self.status.view);
-        if changing_view {
-            self.view_barrier = Some((id, self.status.view_epoch));
-            mailboxes.mapping.release_for_view_change();
-        } else if matches!(&command, HostCommand::Pause) {
+        let pausing = matches!(&command, HostCommand::Pause);
+        if pausing {
             mailboxes.mapping.release();
         }
-        if changing_view || matches!(&command, HostCommand::Pause) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let changing_view = if matches!(&command, HostCommand::SwitchView(view) if *view != self.status.view)
+        {
+            self.view_barrier = Some((id, self.status.view_epoch));
+            mailboxes.mapping.release_for_view_change();
+            true
+        } else {
+            false
+        };
+        let release_input = pausing;
+        #[cfg(not(target_arch = "wasm32"))]
+        let release_input = release_input || changing_view;
+        if release_input {
             mailboxes.input.clear();
             mailboxes.input_barrier = Some(id);
         }
@@ -336,16 +304,7 @@ impl HostRuntime {
     }
 
     fn is_worker_finished(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.worker
-                .as_ref()
-                .is_some_and(|worker| worker.is_finished())
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.shared.stopped.load(Ordering::Acquire)
-        }
+        self.worker.is_finished(&self.shared)
     }
 
     pub fn poll(&mut self) -> Result<Vec<HostReply>, HostRuntimeError> {
@@ -408,6 +367,7 @@ impl HostRuntime {
                 self.status = reply.status;
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some((id, epoch)) = self.view_barrier {
             if self.status.view_epoch != epoch
                 || replies
@@ -478,39 +438,7 @@ impl HostRuntime {
         if self.shared.failure.is_failed() {
             return Err(self.shared.failure.error());
         }
-        #[cfg(target_arch = "wasm32")]
-        return Ok(self
-            .shared
-            .stopped
-            .load(Ordering::Acquire)
-            .then_some(self.status.battery));
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if !self
-                .worker
-                .as_ref()
-                .is_some_and(|worker| worker.is_finished())
-            {
-                return Ok(None);
-            }
-            match self.worker.take().map(|worker| worker.join()) {
-                Some(Ok(battery)) => {
-                    // Completion can race the GUI's last nonblocking poll. A
-                    // caught fatal panic also returns normally from the thread.
-                    if self.shared.failure.is_failed() {
-                        return Err(self.shared.failure.error());
-                    }
-                    self.status.shutdown = true;
-                    self.status.running = false;
-                    self.status.continuous_run = false;
-                    self.status.pause_pending = false;
-                    self.status.battery = battery;
-                    Ok(Some(battery))
-                }
-                Some(Err(_)) => Err(HostRuntimeError::WorkerStopped),
-                None => Ok(None),
-            }
-        }
+        self.worker.finish_shutdown(&self.shared, &mut self.status)
     }
 }
 
@@ -527,60 +455,147 @@ impl Drop for HostRuntime {
         }
         self.shared.stop.store(true, Ordering::Release);
         self.wake_worker();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.worker.join();
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn run_native(
-    owner: MachineOwner,
-    shared: Arc<SharedHost>,
-    context: egui::Context,
-) -> rtc::RtcBattery {
-    let clock = std::time::Instant::now();
-    let mut worker = WorkerLoop::new(owner);
-    // The battery belongs to the last healthy owner boundary. Never inspect or
-    // publish the partially advanced machine after a fatal failure.
-    let battery = worker.battery();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loop {
-        let started = std::time::Instant::now();
-        let (notify, wait) = worker.tick(&shared, clock.elapsed().as_secs_f64(), || {
-            started.elapsed().as_secs_f64()
-        });
-        if notify {
-            context.request_repaint();
-        }
-        match wait {
-            WorkerWait::Event => std::thread::park(),
-            // Windows address-based timed parking has a coarse timer quantum.
-            // Sleep uses the high-resolution timer; bound waits to service commands.
-            WorkerWait::Delay(delay) if !delay.is_zero() => {
-                std::thread::sleep(delay.min(MAX_NATIVE_SLEEP))
-            }
-            WorkerWait::Delay(_) => {}
-            WorkerWait::Stop => return worker.battery(),
-        }
-    }));
-    let battery = match result {
-        Ok(battery) => battery,
-        Err(payload) => {
-            let message = if let Some(message) = payload.downcast_ref::<String>() {
-                message.clone()
-            } else if let Some(message) = payload.downcast_ref::<&str>() {
-                (*message).to_owned()
-            } else {
-                "Machine owner panicked without a text diagnostic".to_owned()
-            };
-            shared.failure.record(message);
-            battery
-        }
+mod native_worker {
+    use super::worker::{WorkerLoop, WorkerWait};
+    use super::{
+        Arc, HostInputSender, HostRuntime, HostRuntimeError, HostStatus, MachineOwner, Mutex,
+        Ordering, SharedHost,
     };
-    shared.stopped.store(true, Ordering::Release);
-    context.request_repaint();
-    battery
+
+    #[cfg(panic = "abort")]
+    compile_error!("The native machine owner requires panic=unwind for fatal invariant reporting");
+
+    pub(super) static NATIVE_GAMEPADS: Mutex<Option<HostInputSender>> = Mutex::new(None);
+    static NATIVE_GAMEPAD_LISTENER: std::sync::Once = std::sync::Once::new();
+    const MAX_NATIVE_SLEEP: std::time::Duration = std::time::Duration::from_millis(1);
+
+    impl HostRuntime {
+        pub(crate) fn start_native_gamepads(&self) -> bool {
+            let Ok(mut target) = NATIVE_GAMEPADS.try_lock() else {
+                return false;
+            };
+            *target = Some(self.input_sender());
+            NATIVE_GAMEPAD_LISTENER.call_once(|| {
+                std::thread::spawn(crate::host_gamepads::listen_gamepads);
+            });
+            true
+        }
+
+        pub(crate) fn view_pending(&self) -> bool {
+            self.view_barrier.is_some()
+        }
+    }
+
+    #[derive(Debug)]
+    pub(super) struct Worker(Option<std::thread::JoinHandle<rtc::RtcBattery>>);
+
+    impl Worker {
+        pub(super) fn start(
+            owner: MachineOwner,
+            shared: Arc<SharedHost>,
+            context: egui::Context,
+        ) -> Result<Self, HostRuntimeError> {
+            Ok(Self(Some(std::thread::spawn(move || {
+                run_native(owner, shared, context)
+            }))))
+        }
+
+        pub(super) fn wake(&self, _shared: &SharedHost) {
+            if let Some(worker) = &self.0 {
+                worker.thread().unpark();
+            }
+        }
+
+        pub(super) fn is_finished(&self, _shared: &SharedHost) -> bool {
+            self.0.as_ref().is_some_and(|worker| worker.is_finished())
+        }
+
+        pub(super) fn finish_shutdown(
+            &mut self,
+            shared: &SharedHost,
+            status: &mut HostStatus,
+        ) -> Result<Option<rtc::RtcBattery>, HostRuntimeError> {
+            if !self.is_finished(shared) {
+                return Ok(None);
+            }
+            match self.0.take().map(|worker| worker.join()) {
+                Some(Ok(battery)) => {
+                    // Completion can race the GUI's last nonblocking poll. A
+                    // caught fatal panic also returns normally from the thread.
+                    if shared.failure.is_failed() {
+                        return Err(shared.failure.error());
+                    }
+                    status.shutdown = true;
+                    status.running = false;
+                    status.continuous_run = false;
+                    status.pause_pending = false;
+                    status.battery = battery;
+                    Ok(Some(battery))
+                }
+                Some(Err(_)) => Err(HostRuntimeError::WorkerStopped),
+                None => Ok(None),
+            }
+        }
+
+        pub(super) fn join(&mut self) {
+            if let Some(worker) = self.0.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
+    fn run_native(
+        owner: MachineOwner,
+        shared: Arc<SharedHost>,
+        context: egui::Context,
+    ) -> rtc::RtcBattery {
+        let clock = std::time::Instant::now();
+        let mut worker = WorkerLoop::new(owner);
+        // The battery belongs to the last healthy owner boundary. Never inspect or
+        // publish the partially advanced machine after a fatal failure.
+        let battery = worker.battery();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loop {
+            let started = std::time::Instant::now();
+            let (notify, wait) = worker.tick(&shared, clock.elapsed().as_secs_f64(), || {
+                started.elapsed().as_secs_f64()
+            });
+            if notify {
+                context.request_repaint();
+            }
+            match wait {
+                WorkerWait::Event => std::thread::park(),
+                // Windows address-based timed parking has a coarse timer quantum.
+                // Sleep uses the high-resolution timer; bound waits to service commands.
+                WorkerWait::Delay(delay) if !delay.is_zero() => {
+                    std::thread::sleep(delay.min(MAX_NATIVE_SLEEP))
+                }
+                WorkerWait::Delay(_) => {}
+                WorkerWait::Stop => return worker.battery(),
+            }
+        }));
+        let battery = match result {
+            Ok(battery) => battery,
+            Err(payload) => {
+                let message = if let Some(message) = payload.downcast_ref::<String>() {
+                    message.clone()
+                } else if let Some(message) = payload.downcast_ref::<&str>() {
+                    (*message).to_owned()
+                } else {
+                    "Machine owner panicked without a text diagnostic".to_owned()
+                };
+                shared.failure.record(message);
+                battery
+            }
+        };
+        shared.stopped.store(true, Ordering::Release);
+        context.request_repaint();
+        battery
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -589,8 +604,6 @@ mod browser;
 pub(crate) use browser::host_now;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use browser::{host_release_pending, host_window_active, take_pointer_capture_loss};
-#[cfg(target_arch = "wasm32")]
-use browser::{set_host_input_enabled, start_web};
 
 mod input;
 mod worker;

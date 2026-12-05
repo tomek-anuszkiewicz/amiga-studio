@@ -72,10 +72,10 @@ impl EmulatorApp {
 
     fn render_game_help(&mut self, ui: &mut egui::Ui, placement: Placement) {
         let mut configure = false;
-        let switching_view = self.host.switch_pending();
+        let configure_enabled = !self.host.switch_pending();
         self.help.show(ui, placement, |ui| {
             configure = ui
-                .add_enabled(!switching_view, egui::Button::new("Open Configurations"))
+                .add_enabled(configure_enabled, egui::Button::new("Open Configurations"))
                 .on_hover_text("Pause the current machine and open Configurations.")
                 .clicked();
         });

@@ -22,8 +22,11 @@ Choose **Pause** to stop at the end of the current video field, or
 and starts running. A library game returns to its startup disks, and a game
 started from **Manual setup** keeps the disks already inserted. If a library
 startup disk cannot be mounted, Game View reports why and keeps the current
-game. In the desktop app and standard browser app, press `F12` to open
-Developer Studio. The Studio opens paused.
+game.
+
+In the browser, **Amiga 500 Player** opens **Manual setup**. Choose **Start**
+after supplying your Kickstart and any disks you want to use. Open **Help**
+in Game View for play and in **Configurations** for setup.
 
 ## Adjust the display
 
@@ -65,11 +68,11 @@ from it. The default shortcuts are `F6` and `F9`. When you quicksave a
 desktop library game, its previous quicksave stays in the saved progress
 list. **Quick load** opens the latest quicksave. For a game launched from
 **Manual setup**, the app keeps one quicksave in memory. Starting a new machine
-or closing the app clears it. Use **Export state…** to keep that progress in a
-file after closing the app.
+or closing the app clears it.
 
-For a file you can keep or move, choose **Export state…**. Choose
-**Import state…** to open that file, then choose **Resume** to continue.
+Choose **Export state…** in Game View on desktop or in a browser Manual
+session to make a file you can keep or move. Choose **Import state…** to open a compatible file,
+then choose **Resume** to continue.
 A load restores the saved drives and their **Read only** settings. It
 rereads the current disk images. Keep the saved disks available and keep
 the exact copy of Kickstart, the Amiga's startup firmware, used to create

@@ -1,14 +1,15 @@
 //! Prepare and install complete player sessions from file or Manual progress.
 
 use super::{MachineOwner, ManualQuickSave};
-#[cfg(target_arch = "wasm32")]
-use crate::host_commands::DiskFile;
-use crate::host_commands::{HostValue, RestoreMedia, ViewMode};
+use crate::host_commands::{HostValue, RestoreMedia};
 use crate::host_media::BoundAdf;
 use config::FLOPPY_DRIVE_COUNT;
 use machine_loop::A500State;
 use save_state::disk_image::DiskImageFormats;
 use save_state::{launch, MediaSources, SaveAssociation, SaveState, SavedDrive};
+
+#[cfg(target_arch = "wasm32")]
+mod browser;
 
 enum PlayerProgress<'a> {
     File(SaveState),
@@ -130,9 +131,7 @@ impl MachineOwner {
         self.machine.load_owned_state(*restore.state);
         self.sources = restore.sources;
         self.reset_tracking(false);
-        if self.view == ViewMode::Developer {
-            self.studio_control().synchronize_inspection();
-        }
+        self.synchronize_restored_view();
         self.association = restore.association;
         self.disks.read_only = restore.read_only;
         self.disks.managed = [true; FLOPPY_DRIVE_COUNT];
@@ -176,49 +175,5 @@ impl MachineOwner {
         let restore = self.prepare_player_restore(PlayerProgress::Manual(saved), &media)?;
         let keep_sources = restore.association.game_id == self.association.game_id;
         Ok(self.install_player_restore(restore, ports, true, keep_sources))
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn file_restore_files(
-        &self,
-        json: &str,
-        game_id: Option<&str>,
-        kind: FileLoad,
-        media: &RestoreMedia,
-    ) -> Vec<DiskFile> {
-        let Ok(saved) = self.file_save_for_restore(json, game_id, kind) else {
-            return Vec::new();
-        };
-        self.player_restore_files(PlayerProgress::File(saved), media)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn manual_restore_files(&self, media: &RestoreMedia) -> Vec<DiskFile> {
-        let Ok(saved) = self.manual_save_for_restore() else {
-            return Vec::new();
-        };
-        self.player_restore_files(PlayerProgress::Manual(saved), media)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn player_restore_files(
-        &self,
-        saved: PlayerProgress<'_>,
-        media: &RestoreMedia,
-    ) -> Vec<DiskFile> {
-        let (drives, association) = saved.disk_references();
-        let Ok(choices) = self.player_disk_choices(
-            drives,
-            association,
-            media,
-            matches!(&saved, PlayerProgress::Manual(_)),
-        ) else {
-            return Vec::new();
-        };
-        choices
-            .into_iter()
-            .flatten()
-            .filter_map(|disk| disk.file.cloned())
-            .collect()
     }
 }

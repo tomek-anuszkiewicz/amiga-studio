@@ -18,11 +18,11 @@ impl LibraryGame {
 
 impl EmulatorApp {
     pub(crate) fn apply_active_library_game(&mut self, game: &LibraryGame, ctx: &egui::Context) {
-        let Some(active) = &self.player.active_game else {
+        let Some(active) = &self.player.desktop.active_game else {
             return;
         };
         if active.directory == game.directory && active.manifest == game.manifest {
-            self.player.active_game = Some(game.clone());
+            self.player.desktop.active_game = Some(game.clone());
             return;
         }
         let disks = match game.session_disks() {
@@ -46,8 +46,8 @@ impl EmulatorApp {
         }
         let renamed = active.manifest.title != game.manifest.title;
         self.player.disks = disks;
-        self.player.active_library_root = game.directory.parent().map(Path::to_path_buf);
-        self.player.active_game = Some(game.clone());
+        self.player.desktop.active_library_root = game.directory.parent().map(Path::to_path_buf);
+        self.player.desktop.active_game = Some(game.clone());
         if renamed {
             self.sync_session_title(ctx);
         }

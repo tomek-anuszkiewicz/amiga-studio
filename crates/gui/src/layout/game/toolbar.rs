@@ -7,6 +7,22 @@ use crate::layout::help::Guide;
 use crate::player::PlayerScreen;
 use crate::{AppTheme, ScreenScale};
 
+fn render_setup_action(app: &mut EmulatorApp, ui: &mut egui::Ui) {
+    if app.host.switch_pending() {
+        ui.label("Switching view…");
+        return;
+    }
+    if ui
+        .button("Manual setup")
+        .on_hover_text(
+            "Pause this session and open setup. Return to session opens the same machine.",
+        )
+        .clicked()
+    {
+        app.navigate_player(PlayerScreen::Setup);
+    }
+}
+
 const ZOOM_SELECTION_TOLERANCE: f32 = 0.01;
 
 pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
@@ -20,14 +36,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.visuals_mut().button_frame = true;
-                if app.host.switch_pending() {
-                    ui.label("Switching view…");
-                } else if ui.button("Manual setup")
-                    .on_hover_text("Pause this session and open setup. Return to session opens the same machine.")
-                    .clicked()
-                {
-                    app.navigate_player(PlayerScreen::Setup);
-                }
+                render_setup_action(app, ui);
 
                 app.help.button(ui, Guide::Game);
                 render_machine_status(app, ui);

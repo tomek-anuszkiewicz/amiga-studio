@@ -146,6 +146,7 @@ impl InputMapping {
             .extend(self.available.iter().map(|p| p.identity.clone()));
         self.pads.clear();
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn release_for_view_change(&mut self) {
         self.held.clear();
         self.pads.retain(|_, contacts| *contacts == [false; 6]);
@@ -291,7 +292,10 @@ impl InputMapping {
             return;
         };
         for shortcut in &configuration.host.gamepad_shortcuts {
-            if shortcut.identity != identity {
+            if shortcut.identity != identity
+                || !crate::player_config::FrontendAction::CONTROLLER_ACTIONS
+                    .contains(&shortcut.action)
+            {
                 continue;
             }
             let pressed = buttons.get(shortcut.button).copied().unwrap_or(false);

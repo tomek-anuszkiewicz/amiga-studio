@@ -5,6 +5,13 @@ use crate::host_commands::RestoreMedia;
 use config::FLOPPY_DRIVE_COUNT;
 use save_state::{SaveAssociation, SavedDrive, SourceImage};
 
+#[cfg(target_arch = "wasm32")]
+#[path = "restore/browser/platform.rs"]
+mod platform;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "restore/native/platform.rs"]
+mod platform;
+
 type ResolvedDisks = (
     DriveArray<Option<SourceImage>>,
     DriveArray<Option<BoundAdf>>,
@@ -31,14 +38,6 @@ impl<'a> DiskChoice<'a> {
 
     pub fn source_image(&self) -> Option<&'a SourceImage> {
         self.image
-    }
-
-    fn filename(&self) -> Option<&str> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(DiskFile::Native(path)) = self.file {
-            return path.file_name()?.to_str();
-        }
-        self.image?.name.as_deref()
     }
 }
 
@@ -124,8 +123,7 @@ impl MachineOwner {
                     }
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            for (id, binding) in &self.disks.authorized {
+            for (id, binding) in platform::additional_authorized_files(&self.disks) {
                 if !available.iter().any(|disk| disk.id == Some(id)) {
                     available.push(DiskChoice {
                         drive: None,
@@ -164,7 +162,7 @@ impl MachineOwner {
             let name = source_locator(
                 association.game_id.as_deref(),
                 disk.id,
-                disk.filename().map(str::to_owned),
+                platform::filename(&disk).map(str::to_owned),
                 disk.file,
             )?;
             let bytes = disk
@@ -175,15 +173,8 @@ impl MachineOwner {
                 self.disks
                     .resolve(disk.file, bytes, name)
                     .map_err(|error| {
-                        let label = disk.file.map_or_else(
-                            || drives[drive].locator.unwrap_or("ADF").to_owned(),
-                            |file| match file {
-                                #[cfg(not(target_arch = "wasm32"))]
-                                DiskFile::Native(path) => path.display().to_string(),
-                                #[cfg(target_arch = "wasm32")]
-                                DiskFile::Browser(_) => disk.filename().unwrap_or("ADF").to_owned(),
-                            },
-                        );
+                        let label = platform::file_label(&disk)
+                            .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
                         format!("Disk source {label} for DF{drive} is unavailable: {error}")
                     })?;
             disks[drive] = source;
@@ -223,36 +214,16 @@ pub fn select_manual_disks<'a>(
             .flatten();
         let setup_id = candidates.manual_assignments[drive].as_deref();
         let saved_id = association.mounted[drive].as_deref();
-        let locator = saved.locator;
-        let label = locator.unwrap_or("without a name");
-        #[cfg(not(target_arch = "wasm32"))]
-        let native_path = locator.filter(|locator| locator.contains(['/', '\\', ':']));
-        #[cfg(not(target_arch = "wasm32"))]
-        let saved_selection = saved_id.filter(|_| from_ram && native_path.is_none());
-        // A file from this page can refer to the original selection. Across
-        // pages, the filename and current drive assignments identify it.
-        #[cfg(target_arch = "wasm32")]
-        let saved_selection = saved_id.filter(|id| {
-            from_ram
-                || (!candidates.browser_selection_prefix.is_empty()
-                    && id.starts_with(&candidates.browser_selection_prefix))
-        });
+        let label = saved.locator.unwrap_or("without a name");
+        let (locator, saved_selection) =
+            platform::interpret_locator(saved.locator, saved_id, candidates, from_ram);
 
         let mut matching = available.iter().copied().filter(|disk| {
             if saved_selection.is_some_and(|id| disk.id != Some(id)) {
                 return false;
             }
-            if let Some(locator) = locator {
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(path) = native_path {
-                    let path = std::path::Path::new(path);
-                    return disk.file.is_some_and(|DiskFile::Native(selected)| {
-                        std::path::absolute(selected).is_ok_and(|absolute| absolute == path)
-                    });
-                }
-                #[cfg(target_arch = "wasm32")]
-                let locator = locator.rsplit(['/', '\\']).next().unwrap_or(locator);
-                return disk.filename() == Some(locator);
+            if let Some(locator) = &locator {
+                return locator.matches(disk);
             }
             if disk.file.is_some() || disk.image.is_none_or(|image| image.name.is_some()) {
                 return false;
@@ -268,8 +239,10 @@ pub fn select_manual_disks<'a>(
         let selected = matching
             .next()
             .ok_or_else(|| format!("Disk source {label} for DF{drive} is unavailable"))?;
-        #[cfg(not(target_arch = "wasm32"))]
-        if native_path.is_some() {
+        if locator
+            .as_ref()
+            .is_some_and(platform::Locator::is_exact_path)
+        {
             // All matches name the same path. Preserve the saved selection
             // when the player picked that path under more than one ID.
             *choice = Some(

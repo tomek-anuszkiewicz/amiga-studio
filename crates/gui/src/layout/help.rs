@@ -14,6 +14,7 @@ pub(super) enum Guide {
     #[cfg(not(target_arch = "wasm32"))]
     Library,
     Configurations,
+    #[cfg(not(target_arch = "wasm32"))]
     Studio,
 }
 
@@ -24,6 +25,7 @@ impl Guide {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Library => include_str!("../../../../docs/game-library.md"),
             Self::Configurations => include_str!("../../../../docs/configurations.md"),
+            #[cfg(not(target_arch = "wasm32"))]
             Self::Studio => include_str!("../../../../docs/debugger.md"),
         }
     }

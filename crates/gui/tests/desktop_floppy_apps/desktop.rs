@@ -120,7 +120,7 @@ impl Desktop {
             common::settle_harness(&mut self.harness);
             self.frontend_button("Add Kickstart");
             self.wait_desktop("Kickstart import", |app| {
-                app.file_history.rom_picker_directory() == Some(case.directory.as_path())
+                app.file_history().rom_picker_directory() == Some(case.directory.as_path())
             })?;
             let managed = fs::read(library.join(KICKSTART_REFERENCE))
                 .map_err(|error| format!("Read managed Kickstart: {error}"))?;
@@ -168,7 +168,7 @@ impl Desktop {
             .catalog
             .selected()
             .ok_or("No saved named configuration")?;
-        if app.player.library_root.as_ref() != Some(&library)
+        if app.player.desktop.library_root.as_ref() != Some(&library)
             || profile.name != "Standard A500"
             || profile.launch.rom != KICKSTART_REFERENCE
             || profile.launch.drives != [true, true, true, false]
@@ -335,9 +335,9 @@ impl Desktop {
         };
         for (_, delta) in uploads {
             let egui::ImageData::Color(image) = delta.image;
-            if delta.pos.is_none() && image.size == [info.width, info.height] {
+            if delta.pos.is_none() && image.resolution() == [info.width, info.height] {
                 let pixels = image
-                    .pixels
+                    .pixels()
                     .iter()
                     .map(|pixel| u32::from_be_bytes([pixel.a(), pixel.r(), pixel.g(), pixel.b()]))
                     .collect();

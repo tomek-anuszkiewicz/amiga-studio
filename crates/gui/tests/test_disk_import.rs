@@ -222,7 +222,7 @@ fn mixed_sources_preserve_original_basenames_and_boot_after_relocation() {
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
     source(root, "kick.rom", &rom);
     let mut app = EmulatorApp::default();
-    app.player.library_root = Some(root.into());
+    app.player.desktop.library_root = Some(root.into());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(reopened, None, true);
     let state = common::snapshot(&mut app);

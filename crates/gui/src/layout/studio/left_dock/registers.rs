@@ -2,7 +2,7 @@
 //!
 //! Live D0-D7, A0-A7, PC, SR, CCR condition code LED toggles, interactive editing, and diff highlighting.
 
-use crate::host_commands::{EditRegister, HostCommand};
+use crate::host_commands::{EditRegister, HostCommand, StudioCommand};
 use crate::theme::ColorTokens;
 use cpu::CpuState;
 use egui::{Color32, RichText, Ui};
@@ -178,10 +178,12 @@ pub(in crate::layout::studio) fn render_registers(
                                         resp.surrender_focus();
                                         let clean = buf.trim().trim_start_matches('$');
                                         if let Ok(new_val) = u32::from_str_radix(clean, 16) {
-                                            commands.push(HostCommand::SetRegister {
-                                                register: EditRegister::D(i),
-                                                value: new_val,
-                                            });
+                                            commands.push(HostCommand::Studio(
+                                                StudioCommand::SetRegister {
+                                                    register: EditRegister::D(i),
+                                                    value: new_val,
+                                                },
+                                            ));
                                         }
                                         *active_reg_edit = None;
                                     }
@@ -284,10 +286,12 @@ pub(in crate::layout::studio) fn render_registers(
                                         resp.surrender_focus();
                                         let clean = buf.trim().trim_start_matches('$');
                                         if let Ok(new_val) = u32::from_str_radix(clean, 16) {
-                                            commands.push(HostCommand::SetRegister {
-                                                register: EditRegister::A(i),
-                                                value: new_val,
-                                            });
+                                            commands.push(HostCommand::Studio(
+                                                StudioCommand::SetRegister {
+                                                    register: EditRegister::A(i),
+                                                    value: new_val,
+                                                },
+                                            ));
                                         }
                                         *active_reg_edit = None;
                                     }
@@ -385,15 +389,19 @@ pub(in crate::layout::studio) fn render_registers(
                                 let clean = buf.trim().trim_start_matches('$');
                                 if let Ok(new_val) = u32::from_str_radix(clean, 16) {
                                     if is_supervisor {
-                                        commands.push(HostCommand::SetRegister {
-                                            register: EditRegister::USP,
-                                            value: new_val,
-                                        });
+                                        commands.push(HostCommand::Studio(
+                                            StudioCommand::SetRegister {
+                                                register: EditRegister::USP,
+                                                value: new_val,
+                                            },
+                                        ));
                                     } else {
-                                        commands.push(HostCommand::SetRegister {
-                                            register: EditRegister::SSP,
-                                            value: new_val,
-                                        });
+                                        commands.push(HostCommand::Studio(
+                                            StudioCommand::SetRegister {
+                                                register: EditRegister::SSP,
+                                                value: new_val,
+                                            },
+                                        ));
                                     }
                                 }
                                 *active_reg_edit = None;
@@ -527,7 +535,7 @@ pub(in crate::layout::studio) fn render_registers(
                                 resp.surrender_focus();
                                 let clean = buf.trim().trim_start_matches('$');
                                 if let Ok(new_sr) = u16::from_str_radix(clean, 16) {
-                                    commands.push(HostCommand::SetRegister { register: EditRegister::SR, value: u32::from(new_sr) });
+                                    commands.push(HostCommand::Studio(StudioCommand::SetRegister { register: EditRegister::SR, value: u32::from(new_sr) }));
                                 }
                                 *active_reg_edit = None;
                             }
@@ -609,7 +617,7 @@ pub(in crate::layout::studio) fn render_registers(
                         }
 
                         if ui.add(btn).on_hover_text(desc).clicked() {
-                            commands.push(HostCommand::ToggleStatusFlag(mask));
+                            commands.push(HostCommand::Studio(StudioCommand::ToggleStatusFlag(mask)));
                         }
                     }
                 });
@@ -626,9 +634,9 @@ pub(in crate::layout::studio) fn render_registers(
     });
 
     if let Some(target_pc) = pc_to_set {
-        commands.push(HostCommand::SetRegister {
+        commands.push(HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::PC,
             value: target_pc,
-        });
+        }));
     }
 }

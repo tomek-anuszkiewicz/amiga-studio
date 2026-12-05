@@ -21,11 +21,14 @@ impl EmulatorApp {
         active: bool,
     ) {
         let (saves, error) = if active {
-            (&self.player.saves, &self.player.session_save_error)
+            (
+                &self.player.desktop.saves,
+                &self.player.desktop.session_save_error,
+            )
         } else {
             (
-                &self.player.selected_saves,
-                &self.player.selected_save_error,
+                &self.player.desktop.selected_saves,
+                &self.player.desktop.selected_save_error,
             )
         };
         if let Some(error) = error {
@@ -60,13 +63,14 @@ impl EmulatorApp {
                     ui.label(format!("Saved progress ({name})"));
                 }
                 if let Some(timestamp) = save.timestamp() {
-                    ui.label(self.player.save_catalog.times.label(timestamp));
+                    ui.label(self.player.desktop.save_catalog.times.label(timestamp));
                 }
                 if let Some(problem) = &save.problem {
                     ui.colored_label(ui.visuals().error_fg_color, problem);
                 }
                 save_preview(ui, save);
-                if let Some(deadline) = self.player.save_catalog.deadline(game, &save.path) {
+                if let Some(deadline) = self.player.desktop.save_catalog.deadline(game, &save.path)
+                {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!(
                             "Deletes in {:.0} s",
@@ -143,7 +147,7 @@ impl EmulatorApp {
             Some(RowAction::Load(path)) => self.load_catalog_save(game.clone(), path, false),
             Some(RowAction::Edit(path, text)) => {
                 self.player.captured = false;
-                self.player.save_catalog.description = Some(DescriptionDraft {
+                self.player.desktop.save_catalog.description = Some(DescriptionDraft {
                     game: game.clone(),
                     path,
                     text,

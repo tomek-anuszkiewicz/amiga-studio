@@ -85,8 +85,8 @@ connection if your controller is no longer listed. Release held controls
 after reconnecting or returning focus before pressing them again.
 
 - To change a binding, select it and press the new key or move the requested control. **Cancel recording** keeps the current assignment.
-- Under **Emulator shortcuts**, assign **Pause / Resume**, quick actions or a mouse release key. The middle mouse button also releases capture. Choose a key other than `Escape` for the extra release binding. `F12` is reserved for switching views.
-- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut.
+- Under **Emulator shortcuts**, assign **Pause / Resume**, quick actions or a mouse release key. The middle mouse button also releases capture. Choose a key other than `Escape` for the extra release binding. `F12` is reserved.
+- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut. The browser keeps existing desktop-only controller bindings when you save other changes to a profile.
 - Open **Amiga keyboard remapping**, choose an **Amiga key**, then select **Add key override** and press an unused host key. Use **Remove override** to restore the usual mapping.
 
 If a keyboard joystick uses the arrows, change its bindings or select

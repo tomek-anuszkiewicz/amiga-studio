@@ -132,12 +132,10 @@ let gamepadsEnabled = false;
 let resetInput;
 let releaseMouse;
 let awaitingFullRelease;
-let discardBufferedControls;
 let captureLost = false;
 let lockRequest = 0;
 export function take_pointer_capture_loss() { const lost = captureLost; captureLost = false; return lost; }
 export function host_release_pending() { return awaitingFullRelease?.() ?? false; }
-export function discard_buffered_host_controls() { return discardBufferedControls?.() ?? '[]'; }
 export function host_window_active() { return document.hasFocus() && !document.hidden; }
 let updateInputTimer;
 let pollMilliseconds = 0;
@@ -178,10 +176,6 @@ function startInput(collect) {
     const listeners = [];
     let pending = [];
     awaitingFullRelease = () => pending.some(event => event[0] === 'release');
-    discardBufferedControls = () => {
-        pending = pending.filter(event => event[0] === 'release');
-        return JSON.stringify(host_window_active() ? sampleGamepads() : []);
-    };
 
     let retry;
     let timer;
@@ -218,13 +212,6 @@ function startInput(collect) {
             event.preventDefault();
             // Eframe otherwise turns this DOM event into a widget key event.
             event.stopImmediatePropagation();
-        }
-    }, true);
-    listen(canvas, 'pointerdown', event => {
-        if (event.button === 0 && host_window_active()) {
-            const rect = canvas.getBoundingClientRect();
-            collect('primary-press', '', Math.round(event.clientX - rect.left),
-                Math.round(event.clientY - rect.top), 0, inputGeneration);
         }
     }, true);
     listen(canvas, 'pointermove', event => {
@@ -312,7 +299,17 @@ function startInput(collect) {
         timer = setTimeout(() => sampling.port2.postMessage(token), Math.max(0, Math.ceil(nextPoll - performance.now())));
     };
     updateInputTimer();
-    return () => { clearTimeout(timer); clearTimeout(retry); sampling.port1.close(); sampling.port2.close(); listeners.forEach(remove => remove()); resetInput = undefined; releaseMouse = undefined; awaitingFullRelease = undefined; discardBufferedControls = undefined; updateInputTimer = undefined; };
+    return () => {
+        clearTimeout(timer);
+        clearTimeout(retry);
+        sampling.port1.close();
+        sampling.port2.close();
+        listeners.forEach(remove => remove());
+        resetInput = undefined;
+        releaseMouse = undefined;
+        awaitingFullRelease = undefined;
+        updateInputTimer = undefined;
+    };
 }
 
 export function host_now() {

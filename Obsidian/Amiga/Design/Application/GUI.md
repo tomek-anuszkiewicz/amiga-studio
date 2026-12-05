@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-04
+updated: 2026-12-05
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -18,15 +18,18 @@ on the host into machine input. Playback of the machine's audio is planned.
 The emulation core owns machine behavior and runs independently of the window
 or browser.
 
-The native desktop application and the browser build use the same frontend.
-Both offer two views of the same emulated machine.
+Both builds share the Game view and its emulation path. Every browser GUI
+build runs the Player, which opens **Manual setup**. The native application
+offers Game and Developer Studio on the same live machine.
 
 - **Game view** presents the framed Amiga screen and player controls. The
   toolbar offers Manual setup, machine status, speed, measured
   FPS, theme, interface zoom, image scale and mouse capture help. The controls
   share one row when space permits and wrap as needed. Inspection panels and
   debugger shortcuts are inactive.
-- **Developer Studio** places the screen in a debugging workspace with execution controls and state inspection. The [debugger specification](Debugger.md) defines the behavior behind those controls.
+- On desktop, **Developer Studio** places the screen in a workspace with
+  execution controls and state inspection. The debugger specification defines
+  the behavior behind those controls. [Debugger specification](Debugger.md)
 
 The desktop opens the game library at startup. In Configurations, the player
 chooses a library directory under Application settings and commits it with Save.
@@ -190,9 +193,8 @@ After the machine owner confirms a library launch or restore, the main caption
 shows the full title recorded in the game's manifest. Saving a rename of that
 entry updates the caption. Browsing and edits to other entries preserve the
 active title. If a launch is underway, canceled or fails, the current title
-stays on screen. Startup and manual sessions use **Amiga 500 Developer Studio**.
-In a browser, the caption is the document title and Manual setup supplies the
-application title.
+stays on screen. Desktop startup and Manual sessions use **Amiga 500 Developer
+Studio**. The browser document title is **Amiga 500 Player**.
 
 **Reset** in the player panel cold-resets the current machine and starts
 execution, including when the player paused before clicking it. For a library
@@ -304,19 +306,26 @@ the last sequence available to a delayed GUI. The GUI lights the drive for
 clear prior activity and the visible hold. The first event after either
 boundary starts a new hold even if the GUI missed the initial idle report.
 
-Game and Developer Studio each own their layout, controls, dialogs, screen
-drawing and display texture. The application routes window events and supplies
+On desktop, Game and Developer Studio each own their layout, controls,
+dialogs, screen drawing and display texture. The application routes window
+events and supplies
 machine status and video to the active view. It retains the latest coherent
 image so the incoming view can display it while the machine is paused. A new
 image updates the active texture. The inactive texture only catches up when
 its view returns. Both views operate the same machine.
 
-Press **F12** on the keyboard to switch views. To switch with a controller,
-use the button assigned to **Open developer view** under **Controller shortcuts**
-in Configurations.
-Developer Studio also offers **Game View**.
-The owner keeps the live machine, media and save resources across views.
-Each switch keeps the runtime generation and has its own acknowledgement.
+On desktop, press **F12** to switch views. A controller can switch views with
+the button assigned to **Open developer view** under **Controller shortcuts**
+in Configurations. Developer Studio also offers **Game View**.
+
+The browser build runs the Player and its Web Worker. Studio layouts, commands,
+inspection and the debugger crate belong to the desktop build. A saved Studio
+preference opens the normal Player entry. F12 remains reserved, and a button
+assigned to **Open developer view** leaves the Player in its current view and
+execution state.
+
+On desktop, the owner keeps the live machine, media and save resources across
+views. Each switch keeps the runtime generation and has its own acknowledgement.
 Requesting a switch immediately blocks new guest input, releases capture and
 held controls, and discards queued gameplay input. Playback stops immediately.
 A held control needs a fresh press. A selected gamepad first needs to return
@@ -463,9 +472,9 @@ events and waits for a held controller input to return to neutral before
 recording it. A rejected input explains what to change so the player can
 try another. **Save** validates and publishes the configuration draft.
 
-**Emulator shortcuts** lists F12 for switching views and middle mouse for
-releasing the mouse. A new configuration has no additional mouse release
-key. F12 is reserved. The editor rejects Escape as a new mouse release key
+**Emulator shortcuts** lists middle mouse for releasing the mouse and, on
+desktop, F12 for switching views. A new configuration has no additional mouse
+release key. F12 is reserved. The editor rejects Escape as a new mouse release key
 and marks a saved Escape mouse release binding as inactive during native
 captured gameplay. The stored binding remains until the player reassigns or
 unassigns it.
@@ -474,6 +483,8 @@ an available controller, the section explains why editing is disabled and
 retains the saved assignments. When a controller is available, the player
 can select it in place of an unavailable saved connection. Quick save and
 Quick load use the running session for both controller and keyboard shortcuts.
+Only the desktop editor offers **Open developer view**. The browser preserves
+saved assignments for this action when editing other settings.
 
 **Amiga keyboard remapping** sends an alternate host key to a named Amiga key
 in one direction. For example, select Amiga Escape and record a spare key.
@@ -601,7 +612,9 @@ before opening the restored game. They keep the current execution state if
 validation fails. **Load** on a named start state opens that entry in the same
 way after validation. If its configuration reference needs repair,
 **Save reference and continue** retries the selected entry.
-The Game controls offer **Import state** and **Export state** for snapshot files.
+The Game controls offer **Import state** for snapshot files on both hosts.
+The desktop also offers **Export state**. The browser Manual player retains
+that action until the browser save changes in [roadmap item 7.3](../../../../ROADMAP.md#task-7-3).
 
 **Delete save** disables that row and offers **Undo** for ten seconds of host
 time. The deadline follows the selected game and save through navigation,
@@ -784,11 +797,12 @@ same key. Machine snapshots exclude the offset.
 
 ## Contextual help
 
-Game View, Game Library, Configurations and Developer Studio each offer **Help**
-in their toolbar or navigation. Each view opens its own bundled guide from the
-same Markdown used in the repository. The guides are available offline. Manual
-setup points to Help in Configurations for choosing a Kickstart and Help in
-Game View for playing. A browser product exposes help for the views it provides.
+Game View and Configurations each offer **Help** on both hosts. Manual setup
+points to Help in Configurations for choosing a Kickstart and Help in Game View
+for playing. The Game Library and Developer Studio offer their own Help on
+desktop, where Studio also has its appearance settings. Each view opens a
+bundled guide from the same Markdown used in the repository. The guides are
+available offline.
 
 If there is room for the view and its essential controls, Help opens a
 scrollable side panel beside the content. In a tighter layout it opens a

@@ -10,7 +10,7 @@ use egui_kittest::{
     Harness,
 };
 use gui::game_library::{GameLibrary, GameManifest};
-use gui::host_commands::HostCommand;
+use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::player_config::{ConfigurationCatalog, NamedConfiguration};
 use gui::EmulatorApp;
@@ -239,7 +239,13 @@ fn try_delete_first_kickstart(harness: &mut Harness<'_, EmulatorApp>) {
 fn assert_session(harness: &mut Harness<'_, EmulatorApp>, title: &str, disk: &str, marker: u8) {
     let app = harness.state_mut();
     assert_eq!(
-        app.player.active_game.as_ref().unwrap().manifest.title,
+        app.player
+            .desktop
+            .active_game
+            .as_ref()
+            .unwrap()
+            .manifest
+            .title,
         title
     );
     assert_eq!(app.player.mounted[0].as_deref(), Some(disk));
@@ -290,12 +296,12 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
     let mut storage = MemoryStorage::default();
     app.save(&mut storage);
     let mut app = reopen(&storage);
-    assert_eq!(app.file_history.disk_picker_directory(), disk.parent());
-    assert_eq!(app.file_history.rom_picker_directory(), source_b.parent());
+    assert_eq!(app.file_history().disk_picker_directory(), disk.parent());
+    assert_eq!(app.file_history().rom_picker_directory(), source_b.parent());
     fs::remove_file(&source_a).unwrap();
     fs::remove_file(&source_b).unwrap();
     fs::remove_dir(source_b.parent().unwrap()).unwrap();
-    assert_eq!(app.file_history.rom_picker_directory(), Some(temp.path()));
+    assert_eq!(app.file_history().rom_picker_directory(), Some(temp.path()));
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = harness(app);
     choose_rom(&mut h, "same.rom");
@@ -435,20 +441,20 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
     stop_and_check(&mut h, 0x31);
     common::edit_fixture(
         h.state_mut(),
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: SLOW_RAM_ADDRESS,
             bytes: RAM_MARKER.to_vec(),
             restart_instruction: false,
-        },
+        }),
     )
     .value
     .unwrap();
     common::edit_fixture(
         h.state_mut(),
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: gui::EditRegister::D(7),
             value: 0x3132_3334,
-        },
+        }),
     )
     .value
     .unwrap();
@@ -606,7 +612,7 @@ fn exact_size_custom_kickstarts_keep_the_preceding_selection_and_history() {
     let good = write(&temp.path().join("kickstart-1.3.rom"), rom(0x41));
     let mut app = open(&root);
     app.import_kickstart(&good).unwrap();
-    let prior_history = app.file_history.clone();
+    let prior_history = app.file_history().clone();
     let selection = app.player.catalog.selected().unwrap().clone();
     let unchanged = common::snapshot(&mut app);
     for size in [262_143, 262_145, 524_288] {
@@ -615,7 +621,7 @@ fn exact_size_custom_kickstarts_keep_the_preceding_selection_and_history() {
         assert!(
             error.contains("expected 262144 bytes") && error.contains(&format!("got {size} bytes"))
         );
-        assert_eq!(app.file_history, prior_history);
+        assert_eq!(app.file_history(), &prior_history);
         assert_eq!(app.player.catalog.selected().unwrap(), &selection);
         assert_eq!(common::snapshot(&mut app), unchanged);
         assert_eq!(fs::read_dir(root.join("kickstarts")).unwrap().count(), 1);
@@ -677,7 +683,7 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
     click(&mut h, "Manual setup");
     choose_rom(&mut h, "A.rom");
     click(&mut h, "Library");
-    common::wait_harness(&mut h, |app| !app.player.library.games.is_empty());
+    common::wait_harness(&mut h, |app| !app.player.desktop.library.games.is_empty());
     click(&mut h, "Ordinary boot");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x2b);
@@ -805,13 +811,20 @@ fn add_game_with_disk(h: &mut Harness<'_, EmulatorApp>, title: &str, disk: &Path
         .type_text(title);
     common::settle_harness(h);
     assert_eq!(
-        h.state().player.library_editor.as_ref().unwrap().name,
+        h.state()
+            .player
+            .desktop
+            .library_editor
+            .as_ref()
+            .unwrap()
+            .name,
         title
     );
     // The native picker returns this prepared disk to the open game form.
     let issues = h
         .state_mut()
         .player
+        .desktop
         .library_editor
         .as_mut()
         .unwrap()
@@ -827,6 +840,7 @@ fn add_game_with_disk(h: &mut Harness<'_, EmulatorApp>, title: &str, disk: &Path
     assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
     common::wait_harness(h, |app| {
         app.player
+            .desktop
             .library
             .games
             .iter()
@@ -946,11 +960,11 @@ fn imports_preserve_original_names_and_refuse_duplicate_sources() {
             fs::read(&a).unwrap()
         );
         assert_eq!(h.state().player.catalog.selected(), Some(&profile));
-        assert_eq!(h.state().file_history.rom_picker_directory(), a.parent());
+        assert_eq!(h.state().file_history().rom_picker_directory(), a.parent());
     }
     add_kickstart(&mut h, &renamed).unwrap();
     assert_eq!(
-        h.state().file_history.rom_picker_directory(),
+        h.state().file_history().rom_picker_directory(),
         renamed.parent()
     );
     assert_eq!(
@@ -1051,7 +1065,7 @@ fn deletion_removes_the_record_only_after_all_saved_choices_and_the_draft_releas
         );
     };
     click(&mut h, "Library");
-    common::wait_harness(&mut h, |app| !app.player.library.games.is_empty());
+    common::wait_harness(&mut h, |app| !app.player.desktop.library.games.is_empty());
     click(&mut h, "Playing");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x31);

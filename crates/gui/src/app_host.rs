@@ -1,12 +1,23 @@
 //! GUI-owned command bookkeeping; the machine is moved once at first update.
 
 use crate::file_actions::FileCompletion;
-use crate::host_commands::{HostCommand, HostReply, HostStatus, HostValue, ViewMode};
+use crate::host_commands::{HostCommand, HostReply, HostStatus};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::host_commands::{StudioCommand, ViewMode};
+use crate::host_input::KeyboardEvent;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::host_inspection::HostInspection;
 use crate::host_owner::MachineOwner;
-use crate::host_runtime::{HostRuntime, HostRuntimeError, HOST_RETRY_DELAY};
-use crate::player::PlayerEffect;
+use crate::host_runtime::{HostInputSender, HostRuntime, HostRuntimeError, HOST_RETRY_DELAY};
+use crate::input_mapping::GamepadRecording;
+use crate::player::{PlayerEffect, PlayerState};
 use std::collections::{HashMap, VecDeque};
+
+#[cfg_attr(target_arch = "wasm32", path = "app_host/browser/platform.rs")]
+#[cfg_attr(not(target_arch = "wasm32"), path = "app_host/native/platform.rs")]
+mod platform;
+#[cfg(not(target_arch = "wasm32"))]
+mod studio;
 
 #[derive(Debug)]
 pub(crate) enum HostEffect {
@@ -14,6 +25,7 @@ pub(crate) enum HostEffect {
     Run,
     Pause,
     Command,
+    #[cfg(not(target_arch = "wasm32"))]
     Inspection,
     File(FileCompletion),
     Player(PlayerEffect),
@@ -24,25 +36,22 @@ pub(crate) enum HostEffect {
 
 #[derive(Debug)]
 pub struct AppHost {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) native_gamepads: bool,
-    pub(crate) keyboard_pending: VecDeque<(crate::host_input::KeyboardEvent, u64)>,
-    view_release_generation: Option<u64>,
+    pub(crate) keyboard_pending: VecDeque<(KeyboardEvent, u64)>,
     capture_requested: bool,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) pointer: crate::window_pointer::WindowPointer,
-    #[cfg(not(target_arch = "wasm32"))]
-    pending_pointer: crate::host_input::InputQueue,
+    native_input: platform::NativeInput,
     pub status: HostStatus,
+    #[cfg(not(target_arch = "wasm32"))]
     pub data: Option<Box<HostInspection>>,
     pub presented: Option<crate::host_video::FrameInfo>,
     pub runtime: Option<HostRuntime>,
     startup: Option<MachineOwner>,
     queued: VecDeque<(HostCommand, HostEffect)>,
     pending: HashMap<u64, HostEffect>,
-    inspector_request: bool,
-    pub(crate) studio_capacity: Option<usize>,
+    #[cfg(not(target_arch = "wasm32"))]
+    inspection: studio::InspectionRequests,
     activation_pending: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) inspector_revision: Option<u64>,
     pub(crate) commands: Vec<HostCommand>,
     pub(crate) error: Option<HostRuntimeError>,
@@ -54,9 +63,12 @@ impl AppHost {
         self.queued.clear();
         self.pending.clear();
         self.commands.clear();
-        self.inspector_request = false;
         self.activation_pending = false;
-        self.view_release_generation = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.inspection.requested = false;
+            self.native_input.release_generation = None;
+        }
         self.status.running = false;
         self.status.continuous_run = false;
         self.status.pause_pending = false;
@@ -64,47 +76,32 @@ impl AppHost {
 
     pub(crate) fn accept_status(&mut self, status: HostStatus) {
         if status.generation != self.status.generation {
-            if !status.continuous_run {
-                self.data = None;
-            }
             self.presented = None;
-            self.inspector_revision = None;
             self.keyboard_pending.clear();
-            self.view_release_generation = None;
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                self.pointer.release();
-                self.pending_pointer.clear();
-            }
         }
-        if status.view_epoch != self.status.view_epoch {
-            self.data = None;
-            self.inspector_revision = None;
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.accept_native_status(status);
         self.status = status;
     }
 
     pub(crate) fn new(owner: MachineOwner) -> Self {
         Self {
-            #[cfg(not(target_arch = "wasm32"))]
-            native_gamepads: false,
             keyboard_pending: VecDeque::new(),
-            view_release_generation: None,
             capture_requested: false,
             #[cfg(not(target_arch = "wasm32"))]
-            pointer: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            pending_pointer: Default::default(),
+            native_input: Default::default(),
             status: owner.status(),
+            #[cfg(not(target_arch = "wasm32"))]
             data: None,
             presented: None,
             runtime: None,
             startup: Some(owner),
             queued: VecDeque::new(),
             pending: HashMap::new(),
-            inspector_request: false,
-            studio_capacity: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            inspection: Default::default(),
             activation_pending: false,
+            #[cfg(not(target_arch = "wasm32"))]
             inspector_revision: None,
             commands: Vec::new(),
             error: None,
@@ -123,43 +120,23 @@ impl AppHost {
 
     pub fn is_idle(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.pending_pointer.is_empty() {
+        if !self.native_input.pending.is_empty() || self.native_input.release_generation.is_some() {
             return false;
         }
         self.queued.is_empty()
             && self.pending.is_empty()
             && self.commands.is_empty()
             && self.keyboard_pending.is_empty()
-            && self.view_release_generation.is_none()
             && !self.status.pause_pending
-            && !self.switch_pending()
             && !self.activation_pending
-    }
-
-    pub(crate) fn switch_view(&mut self, view: ViewMode) {
-        self.capture_requested = false;
-        self.keyboard_pending.clear();
-        self.commands.clear();
-        self.view_release_generation = Some(self.status.generation);
-        self.queue(HostCommand::SwitchView(view));
-    }
-
-    pub(crate) fn switch_pending(&self) -> bool {
-        self.status.switch_pending
-            || self.runtime.as_ref().is_some_and(HostRuntime::view_pending)
-            || self
-                .queued
-                .iter()
-                .any(|(command, _)| matches!(command, HostCommand::SwitchView(_)))
-    }
-
-    pub(crate) fn studio_active(&self, view: ViewMode) -> bool {
-        view == ViewMode::Developer && self.status.view == view && !self.switch_pending()
+            && !self.switch_pending()
     }
 
     pub(crate) fn can_edit(&self) -> bool {
+        if self.switch_pending() {
+            return false;
+        }
         self.error.is_none()
-            && !self.switch_pending()
             && self
                 .queued
                 .iter()
@@ -181,18 +158,6 @@ impl AppHost {
                 .pending
                 .values()
                 .any(|effect| matches!(effect, HostEffect::Pause))
-    }
-
-    pub(crate) fn continuous_requested(&self) -> bool {
-        self.status.continuous_run
-            || self
-                .queued
-                .iter()
-                .any(|(_, effect)| matches!(effect, HostEffect::Run))
-            || self
-                .pending
-                .values()
-                .any(|effect| matches!(effect, HostEffect::Run))
     }
 
     pub(crate) fn refresh_utc(&mut self, utc: i64) {
@@ -229,20 +194,27 @@ impl AppHost {
         let Some(runtime) = &mut self.runtime else {
             return;
         };
-        while let Some((mut command, mut effect)) = self.queued.pop_front() {
-            let run = matches!(&command, HostCommand::Run);
-            let launch = matches!(&effect, HostEffect::Player(PlayerEffect::Launch { .. }));
-            // Let an earlier handoff finish before starting or replacing its machine.
-            if (run || launch) && (runtime.view_pending() || self.status.switch_pending) {
-                self.queued.push_front((command, effect));
-                break;
-            }
-            if run && self.status.view == ViewMode::Developer && !self.inspector_request {
-                self.queued.push_front((command, effect));
-                command = HostCommand::Inspect;
-                effect = HostEffect::Inspection;
-                self.inspector_request = true;
-            }
+        while let Some((command, effect)) = self.queued.pop_front() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let (command, effect) = {
+                let run = matches!(&command, HostCommand::Run);
+                let launch = matches!(&effect, HostEffect::Player(PlayerEffect::Launch { .. }));
+                // Let an earlier handoff finish before starting or replacing its machine.
+                if (run || launch) && (runtime.view_pending() || self.status.switch_pending) {
+                    self.queued.push_front((command, effect));
+                    break;
+                }
+                if run && self.status.view == ViewMode::Developer && !self.inspection.requested {
+                    self.queued.push_front((command, effect));
+                    self.inspection.requested = true;
+                    (
+                        HostCommand::Studio(StudioCommand::Inspect),
+                        HostEffect::Inspection,
+                    )
+                } else {
+                    (command, effect)
+                }
+            };
             match runtime.submit(command) {
                 Ok(id) => {
                     self.pending.insert(id, effect);
@@ -261,108 +233,49 @@ impl AppHost {
         }
     }
 
-    pub(crate) fn poll(
-        &mut self,
-        context: &egui::Context,
-        view: ViewMode,
-    ) -> Vec<(HostEffect, HostReply)> {
+    fn start_runtime(&mut self, context: &egui::Context) -> Result<bool, ()> {
         if self.error.is_some() {
-            return Vec::new();
+            return Err(());
         }
-        if let Some(owner) = self.startup.take() {
-            match HostRuntime::start(owner, context.clone()) {
-                Ok(runtime) => {
-                    self.runtime = Some(runtime);
-                    if self.studio_active(view) {
-                        // Capture stopped data before an initially queued Run.
-                        self.queued
-                            .push_front((HostCommand::Inspect, HostEffect::Inspection));
-                        self.inspector_request = true;
-                    }
-                }
-                Err(error) => {
-                    self.fail(error);
-                    return Vec::new();
-                }
+        let Some(owner) = self.startup.take() else {
+            return Ok(false);
+        };
+        match HostRuntime::start(owner, context.clone()) {
+            Ok(runtime) => {
+                self.runtime = Some(runtime);
+                Ok(true)
+            }
+            Err(error) => {
+                self.fail(error);
+                Err(())
             }
         }
-        let mut completed = Vec::new();
+    }
+
+    fn collect_replies(&mut self, mut complete: impl FnMut(&mut Self, HostEffect, HostReply)) {
         if let Some(runtime) = &mut self.runtime {
             match runtime.poll() {
                 Ok(replies) => {
                     let status = runtime.status();
                     self.accept_status(status);
                     for reply in replies {
-                        let Some(effect) = self.pending.remove(&reply.id) else {
-                            continue;
-                        };
-                        if matches!(&effect, HostEffect::Inspection) {
-                            self.inspector_request = false;
-                            if self.studio_active(view)
-                                && reply.status.generation == self.status.generation
-                                && reply.status.view_epoch == self.status.view_epoch
-                            {
-                                if let Ok(HostValue::Inspection(data)) = reply.value {
-                                    self.data = Some(data);
-                                    self.inspector_revision = Some(reply.status.revision);
-                                }
-                            }
-                        } else {
-                            completed.push((effect, reply));
+                        if let Some(effect) = self.pending.remove(&reply.id) {
+                            complete(self, effect, reply);
                         }
                     }
                 }
-                Err(error) => {
-                    self.fail(error);
-                }
+                Err(error) => self.fail(error),
             }
         }
-        if self.studio_active(view) {
-            if let Some(capacity) = self.studio_capacity.take() {
-                self.queued.push_front((
-                    HostCommand::History(crate::host_commands::HistoryCommand::Capacity(capacity)),
-                    HostEffect::Command,
-                ));
-            }
-        }
-        self.flush();
-        if self.studio_active(view)
-            && !self.status.running
-            && !self.status.shutdown
-            && !self.inspector_request
-            && self.inspector_revision != Some(self.status.revision)
-            && self.queued.is_empty()
-            && self.error.is_none()
-        {
-            self.queue_effect(HostCommand::Inspect, HostEffect::Inspection);
-            self.inspector_request = true;
-            self.flush();
-        }
-        completed
     }
 }
 
 impl crate::EmulatorApp {
     pub(crate) fn poll_host(&mut self, ctx: &egui::Context, first_pass: bool) {
         #[cfg(not(target_arch = "wasm32"))]
-        if ctx.input(|input| input.viewport().close_requested()) && !self.close_ready {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if !self.closing && self.finish_start_state_deletions(true) {
-                self.closing = true;
-                self.host.queue(HostCommand::Shutdown);
-            }
-        }
+        self.poll_close_request(ctx);
         let previous = self.host.status;
-        let previous_inspection = self.host.inspector_revision;
-        let completed = self.host.poll(ctx, self.view_mode);
-        if previous.view_epoch != self.host.status.view_epoch {
-            self.inspection = None;
-        }
-        if previous_inspection != self.host.inspector_revision
-            && (self.host.inspector_revision.is_some() || self.host.data.is_none())
-        {
-            self.invalidate_inspection();
-        }
+        let completed = self.poll_machine(ctx);
         for (effect, reply) in completed {
             #[cfg(feature = "fps-benchmark")]
             if let Some(run) = &mut self.game_fps {
@@ -383,37 +296,18 @@ impl crate::EmulatorApp {
                         self.file_error = Some(error);
                     }
                 }
-                HostEffect::Inspection | HostEffect::Clock => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                HostEffect::Inspection => {}
+                HostEffect::Clock => {}
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.closing {
-            if let Some(runtime) = &mut self.host.runtime {
-                match runtime.finish_shutdown() {
-                    Ok(Some(battery)) => {
-                        self.host.status = runtime.status();
-                        self.host.status.battery = battery;
-                        self.close_ready = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Err(error) => {
-                        self.file_error = Some(format!("Machine worker failed: {error:?}"));
-                        self.close_ready = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Ok(None) => ctx.request_repaint_after(HOST_RETRY_DELAY),
-                }
-            }
-        }
+        self.poll_close_completion(ctx);
         if previous.generation != self.host.status.generation {
             self.player.captured = false;
         }
-        if previous.running && !self.host.status.running {
-            self.disassembly_view_addr = None;
-        }
-        if previous.generation != self.host.status.generation && self.host.data.is_none() {
-            self.invalidate_inspection();
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.update_studio_status(previous);
         if let Some(error) = &self.host.error {
             self.file_error = Some(match error {
                 HostRuntimeError::Fatal(message) => message.clone(),
@@ -436,7 +330,7 @@ impl crate::EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         crate::window_keyboard::with_artwork_paste(ctx, |paste| {
             paste.active = self.player.screen == crate::player::PlayerScreen::Library
-                && self.player.library_editor.is_some()
+                && self.player.desktop.library_editor.is_some()
                 && !self.editing_start_state_name()
                 && !self.editing_save_description()
                 && self.file_error.is_none();
@@ -466,10 +360,13 @@ impl crate::EmulatorApp {
             if let Some(runtime) = &self.host.runtime {
                 for action in runtime.input_sender().take_frontend_actions() {
                     use crate::player_config::FrontendAction;
+                    #[cfg(not(target_arch = "wasm32"))]
                     if action == FrontendAction::Debug {
                         self.set_view_mode(crate::ViewMode::Developer);
-                    } else {
-                        self.apply_key_command(action.into(), ctx);
+                        continue;
+                    }
+                    if let Some(command) = action.key_command() {
+                        self.apply_key_command(command, ctx);
                     }
                     if action == FrontendAction::Load {
                         break;
@@ -481,16 +378,8 @@ impl crate::EmulatorApp {
 
     fn update_host_input(&mut self, ctx: &egui::Context, capture_requested: bool) {
         let mut policy = self.keyboard_policy(ctx);
-        self.player.captured = policy.gameplay_active()
-            && self.host.view_release_generation.is_none()
-            && (self.player.captured || capture_requested);
-        if ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Middle)) {
-            self.player.captured = false;
-        }
-        #[cfg(target_arch = "wasm32")]
-        if crate::host_runtime::take_pointer_capture_loss() {
-            self.player.captured = false;
-        }
+        let capture = policy.gameplay_active() && (self.player.captured || capture_requested);
+        self.player.captured = self.host.resolve_pointer_capture(ctx, capture);
         if self.player.captured {
             if let Some(error) =
                 self.player
@@ -507,13 +396,12 @@ impl crate::EmulatorApp {
                 policy.gui_owns_input = true;
             }
         }
-        let mouse = self.player.captured;
-        policy.native_mouse_captured = cfg!(not(target_arch = "wasm32")) && mouse;
+        policy.native_mouse_captured = platform::NATIVE_POINTER_CAPTURE && self.player.captured;
         let gameplay = policy.gameplay_active();
         if !gameplay {
             self.host
                 .keyboard_pending
-                .retain(|(event, _)| *event == crate::host_input::KeyboardEvent::ReleaseAll);
+                .retain(|(event, _)| *event == KeyboardEvent::ReleaseAll);
         }
         let frontend = policy.frontend_active();
         crate::keyboard_input::with_inbox(ctx, |inbox| {
@@ -528,84 +416,56 @@ impl crate::EmulatorApp {
             }
         });
 
-        if self.host.error.is_some() {
-            return;
+        if self.host.error.is_none() {
+            self.publish_host_input(ctx, gameplay, frontend);
         }
-        if let Some(runtime) = &self.host.runtime {
-            let sender = runtime.input_sender();
-            let configuration_applied =
-                self.player
-                    .active_configuration
-                    .as_ref()
-                    .is_none_or(|configuration| {
-                        sender.configure(&configuration.controls, self.player.current_mappings())
-                    });
-            if let Some(pads) = sender.gamepads() {
-                self.player.gamepads = pads;
-            }
-            let activation_applied = configuration_applied
-                && sender.apply_input_activation(
-                    gameplay,
-                    mouse,
-                    gameplay,
-                    Some(frontend),
-                    self.host.view_release_generation,
-                    self.player
-                        .editor
-                        .as_ref()
-                        .and_then(|editor| editor.gamepad_recording()),
-                );
-            self.host.activation_pending = !configuration_applied || !activation_applied;
-            if self.host.activation_pending {
-                ctx.request_repaint_after(HOST_RETRY_DELAY);
-            } else {
-                self.host.view_release_generation = None;
-                while let Some((event, generation)) = self.host.keyboard_pending.front() {
-                    #[cfg(target_arch = "wasm32")]
-                    if crate::host_runtime::host_release_pending() {
-                        ctx.request_repaint_after(HOST_RETRY_DELAY);
-                        break;
-                    }
-                    if !sender.try_keyboard_event(event, *generation) {
-                        ctx.request_repaint_after(HOST_RETRY_DELAY);
-                        break;
-                    }
-                    self.host.keyboard_pending.pop_front();
-                }
-            }
+    }
+}
 
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if mouse {
-                    egui::CursorGrab::Locked
-                } else {
-                    egui::CursorGrab::None
-                }));
-                ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!mouse));
-                if mouse {
-                    for event in ctx.input(|input| input.events.clone()) {
-                        if let Some(event) = self.host.pointer.translate(&event, true) {
-                            self.host.pending_pointer.push(event);
-                        }
-                    }
-                    if !self.host.activation_pending {
-                        while let Some(event) = self.host.pending_pointer.first() {
-                            if !sender.try_host_event(event, self.host.status.generation) {
-                                ctx.request_repaint_after(HOST_RETRY_DELAY);
-                                break;
-                            }
-                            self.host.pending_pointer.pop();
-                        }
-                    }
-                } else {
-                    self.host.pointer.release();
-                    self.host.pending_pointer.clear();
-                }
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            if self.host.native_gamepads && !runtime.start_native_gamepads() {
-                ctx.request_repaint_after(HOST_RETRY_DELAY);
-            }
+fn middle_button_pressed(ctx: &egui::Context) -> bool {
+    ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Middle))
+}
+
+fn activate_host_input(
+    ctx: &egui::Context,
+    player: &mut PlayerState,
+    sender: &HostInputSender,
+    pending: &mut bool,
+    apply: impl FnOnce(Option<&GamepadRecording>) -> bool,
+) -> bool {
+    let configured = player
+        .active_configuration
+        .as_ref()
+        .is_none_or(|configuration| {
+            sender.configure(&configuration.controls, player.current_mappings())
+        });
+    if let Some(pads) = sender.gamepads() {
+        player.gamepads = pads;
+    }
+    let activated = configured
+        && apply(
+            player
+                .editor
+                .as_ref()
+                .and_then(|editor| editor.gamepad_recording()),
+        );
+    *pending = !activated;
+    if *pending {
+        ctx.request_repaint_after(HOST_RETRY_DELAY);
+    }
+    activated
+}
+
+fn publish_pending_keys(
+    ctx: &egui::Context,
+    pending: &mut VecDeque<(KeyboardEvent, u64)>,
+    mut send: impl FnMut(&KeyboardEvent, u64) -> bool,
+) {
+    while let Some((event, generation)) = pending.front() {
+        if !send(event, *generation) {
+            ctx.request_repaint_after(HOST_RETRY_DELAY);
+            break;
         }
+        pending.pop_front();
     }
 }

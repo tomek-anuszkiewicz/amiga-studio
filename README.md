@@ -1,8 +1,8 @@
 # Amiga 500 Cycle-Exact Emulator in Rust
 
 A cycle-exact, high-performance emulator for the **Commodore Amiga 500** (OCS).
-It is written in Rust and targets native executables for Windows, Linux and
-macOS, as well as WebAssembly for play directly in the browser.
+The native app for Windows, Linux and macOS includes Game View and Developer
+Studio. The WebAssembly build runs **Amiga 500 Player** in the browser.
 
 The project focuses on playing games from floppy disk (`DF0:`, `.adf`). Hard
 drives and larger expansions are outside its scope. The project grew through
@@ -16,11 +16,12 @@ the test harness evolved.
 - Play, change disks or save progress in [Game View](docs/player.md).
 - Add a desktop game or pick a start state in the [Game Library](docs/game-library.md).
 - Set up Kickstart, hardware or controls in [Configurations](docs/configurations.md).
-- Inspect registers or set breakpoints in [Developer Studio](docs/debugger.md).
+- Inspect registers or set breakpoints on desktop in [Developer Studio](docs/debugger.md).
 - Follow the [developer orientation](docs/developers.md) to build or change the
   emulator and the [verification overview](docs/testing.md) to check the result.
 
-Open **Help** in any of the four views to read its guide while you work.
+Open **Help** in Game View or **Configurations** on either platform. The desktop
+Game Library and Developer Studio also offer Help.
 See the [documentation index](docs/README.md) for architecture and project
 references.
 
@@ -102,7 +103,8 @@ Run this command from the source directory.
 docker compose -f tools/docker/compose.yaml up web
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) to reach **Manual setup**.
+Go to [http://127.0.0.1:8080/](http://127.0.0.1:8080/) to open **Amiga 500
+Player** at **Manual setup**.
 The server sends the headers that let the background emulator use shared
 WebAssembly memory in the browser. Press Ctrl+C in the serving shell to stop the server.
 You can restart it with the same files.

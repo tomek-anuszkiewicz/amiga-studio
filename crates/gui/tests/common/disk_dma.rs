@@ -1,6 +1,8 @@
 use crate::common;
 use config::custom_reg::{agnus, paula};
-use gui::host_commands::{HostCommand, HostObservation, HostValue, MAX_INSPECTION_BYTES};
+use gui::host_commands::{
+    HostCommand, HostObservation, HostValue, StudioCommand, MAX_INSPECTION_BYTES,
+};
 use gui::{EditRegister, EmulatorApp};
 use std::time::{Duration, Instant};
 
@@ -75,30 +77,30 @@ pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512]
     program.extend([0x70 | (COMPLETION_REGISTER << 1), DMA_COMPLETE, 0x60, 0xfe]);
     common::edit_fixture(
         app,
-        HostCommand::WriteMemory {
+        HostCommand::Studio(StudioCommand::WriteMemory {
             address: PROGRAM_ADDRESS,
             bytes: program,
             restart_instruction: false,
-        },
+        }),
     )
     .value
     .unwrap();
     common::edit_fixture(
         app,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::PC,
             value: PROGRAM_ADDRESS,
-        },
+        }),
     )
     .value
     .unwrap();
     let completion_register = usize::from(COMPLETION_REGISTER);
     common::edit_fixture(
         app,
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::D(completion_register),
             value: 0,
-        },
+        }),
     )
     .value
     .unwrap();

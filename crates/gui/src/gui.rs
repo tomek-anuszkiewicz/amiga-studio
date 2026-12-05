@@ -1,4 +1,4 @@
-//! Amiga 500 Developer Studio & Interactive Debugger GUI
+//! Amiga 500 Player and native Developer Studio
 //!
 //! Immediate-mode user interface using eframe and egui for native desktop and WebAssembly.
 //! Acts purely as the visual presentation and interaction layer (View), delegating
@@ -13,6 +13,7 @@ mod configuration_delete;
 pub mod configuration_edit;
 mod disk_import;
 pub mod file_actions;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod game_library;
 mod host_clock;
 pub mod host_commands;
@@ -20,6 +21,7 @@ mod host_failure;
 #[cfg(not(target_arch = "wasm32"))]
 mod host_gamepads;
 pub mod host_input;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod host_inspection;
 pub mod host_keys;
 mod host_media;
@@ -27,6 +29,7 @@ pub mod host_owner;
 pub mod host_runtime;
 pub mod host_video;
 pub mod input_mapping;
+#[cfg(not(target_arch = "wasm32"))]
 mod inspection;
 pub mod keyboard_input;
 mod kickstarts;
@@ -53,8 +56,12 @@ pub mod window_keyboard;
 pub mod window_pointer;
 
 pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
+#[cfg(not(target_arch = "wasm32"))]
 pub use host_commands::{EditRegister, ViewMode};
-pub use layout::studio::workspace::disassembly::DisasmEditState;
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop-app-tests"))]
+pub use host_media::{delay_native_adf_acknowledgement, DelayedAdfAcknowledgement};
+#[cfg(not(target_arch = "wasm32"))]
+pub use layout::studio::{workspace::disassembly::DisasmEditState, StudioView};
 pub use theme::AppTheme;
 pub use video_frame::ScreenScale;
 

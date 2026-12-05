@@ -4,7 +4,7 @@
 //! and in-place instruction editing with byte size invariance enforcement.
 
 use super::super::address_scrollbar::AddressScrollbar;
-use crate::host_commands::{HistoryCommand, HostCommand};
+use crate::host_commands::{HistoryCommand, HostCommand, StudioCommand};
 use crate::host_inspection::HistoryInspection;
 use crate::theme::ColorTokens;
 use crate::EditRegister;
@@ -91,7 +91,7 @@ pub(in crate::layout::studio) fn render_disassembly(
             let clean = goto_addr_str.trim().trim_start_matches('$');
             if let Ok(addr) = u32::from_str_radix(clean, 16) {
                 let target = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-                commands.push(HostCommand::SetRegister { register: EditRegister::PC, value: target });
+                commands.push(HostCommand::Studio(StudioCommand::SetRegister { register: EditRegister::PC, value: target }));
                 *view_addr = None;
                 *selected_addr = Some(target);
             }
@@ -361,13 +361,13 @@ pub(in crate::layout::studio) fn render_disassembly(
                                                         new_len / 2
                                                     ));
                                                 } else {
-                                                    commands.push(HostCommand::WriteMemory {
+                                                    commands.push(HostCommand::Studio(StudioCommand::WriteMemory {
                                                         address: cur_addr,
                                                         bytes: words.iter().flat_map(|word| word.to_be_bytes()).collect(),
                                                         restart_instruction: is_current,
-                                                    });
+                                                    }));
                                                     if is_current {
-                                                        commands.push(HostCommand::SetRegister { register: EditRegister::PC, value: cur_addr });
+                                                        commands.push(HostCommand::Studio(StudioCommand::SetRegister { register: EditRegister::PC, value: cur_addr }));
                                                     }
                                                     *active_edit = None;
                                                 }
@@ -461,7 +461,7 @@ pub(in crate::layout::studio) fn render_disassembly(
                                     .clicked()
                                 {
                                     if let Some((last_idx, _)) = historical_passes.last() {
-                                        commands.push(HostCommand::History(HistoryCommand::Index(*last_idx)));
+                                        commands.push(HostCommand::Studio(StudioCommand::History(HistoryCommand::Index(*last_idx))));
                                     }
                                 }
                             }
@@ -469,7 +469,7 @@ pub(in crate::layout::studio) fn render_disassembly(
                             // Right-click Context Menu
                             line_label.context_menu(|ui| {
                                 if ui.button("📍 Set PC here").clicked() {
-                                    commands.push(HostCommand::SetRegister { register: EditRegister::PC, value: cur_addr });
+                                    commands.push(HostCommand::Studio(StudioCommand::SetRegister { register: EditRegister::PC, value: cur_addr }));
                                     *view_addr = None;
                                     *selected_addr = Some(cur_addr);
                                     ui.close_kind(egui::UiKind::Menu);
@@ -503,7 +503,7 @@ pub(in crate::layout::studio) fn render_disassembly(
                                     for (pass_num, (hist_idx, cck)) in historical_passes.iter().enumerate() {
                                         let item_label = format!("Pass #{} (CCK: {})", pass_num + 1, cck);
                                         if ui.button(item_label).clicked() {
-                                            commands.push(HostCommand::History(HistoryCommand::Index(*hist_idx)));
+                                            commands.push(HostCommand::Studio(StudioCommand::History(HistoryCommand::Index(*hist_idx))));
                                             ui.close_kind(egui::UiKind::Menu);
                                         }
                                     }

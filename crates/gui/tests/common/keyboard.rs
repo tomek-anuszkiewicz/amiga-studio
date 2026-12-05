@@ -1,6 +1,8 @@
 use gui::host_input::{HostInputEvent, KeyboardEvent};
 use gui::input_mapping::InputMapping;
-use gui::keyboard_input::{KeyRoute, KeyboardPolicy, KeyboardRouter, PhysicalKey};
+use gui::keyboard_input::{
+    KeyRoute, KeyboardPolicy, KeyboardRouter, PhysicalKey, StudioKeyboardPolicy,
+};
 
 pub fn policy() -> KeyboardPolicy {
     KeyboardPolicy {
@@ -9,8 +11,10 @@ pub fn policy() -> KeyboardPolicy {
         session: true,
         running: true,
         pause_pending: false,
-        developer: false,
-        can_edit: true,
+        studio: StudioKeyboardPolicy {
+            developer: false,
+            can_edit: true,
+        },
         native_mouse_captured: false,
         bindings: Default::default(),
         additional_guest_positions: Vec::new(),

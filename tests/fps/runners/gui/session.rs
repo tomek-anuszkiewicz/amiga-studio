@@ -29,7 +29,9 @@ use crate::app_host::HostEffect;
 use crate::disk_import::{DiskImage, DiskSelection};
 use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
-use crate::{EmulatorApp, ViewMode};
+use crate::EmulatorApp;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ViewMode;
 #[cfg(not(target_arch = "wasm32"))]
 use focus::native as native_focus;
 use mixed_load_fps::window::{Boot, Progress, Sample, Sampler};
@@ -685,10 +687,10 @@ fn check_manual_launch(app: &EmulatorApp, previous: u64) -> Result<(), String> {
 }
 
 fn check_running_game(app: &EmulatorApp) -> Result<(), String> {
-    progress::validate_game_view(
-        app.player.screen == PlayerScreen::Session && app.view_mode == ViewMode::ScreenOnly,
-        app.host.pause_requested(),
-    )?;
+    let game_visible = app.player.screen == PlayerScreen::Session;
+    #[cfg(not(target_arch = "wasm32"))]
+    let game_visible = game_visible && app.view_mode == ViewMode::ScreenOnly;
+    progress::validate_game_view(game_visible, app.host.pause_requested())?;
     validate_running(app.host.status)
 }
 

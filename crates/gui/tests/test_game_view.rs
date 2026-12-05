@@ -7,7 +7,9 @@ use egui_kittest::{
     kittest::{by, Queryable},
     Harness,
 };
-use gui::host_commands::{HistoryCommand, HostCommand, HostObservation, HostValue};
+use gui::host_commands::{
+    HistoryCommand, HostCommand, HostObservation, HostValue, StudioCommand, StudioValue,
+};
 use gui::{EmulatorApp, ViewMode};
 
 #[test]
@@ -25,10 +27,10 @@ fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() 
     let exchange = gui::host_video::VideoExchange::new(vec![0; owner.video_storage_len()]);
     owner.publish(&exchange).unwrap();
     let game = owner.status();
-    let rejected = owner.execute(game.request(1, HostCommand::Inspect));
+    let rejected = owner.execute(game.request(1, HostCommand::Studio(StudioCommand::Inspect)));
     assert!(rejected.value.is_err());
     assert_eq!(rejected.status, game);
-    let rejected = owner.execute(game.request(2, HostCommand::StepCck));
+    let rejected = owner.execute(game.request(2, HostCommand::Studio(StudioCommand::StepCck)));
     assert!(rejected.value.is_err());
     assert_eq!(rejected.status.cck, 0);
     let redundant = owner.execute(game.request(3, HostCommand::SwitchView(ViewMode::ScreenOnly)));
@@ -50,7 +52,8 @@ fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() 
     assert!(!pending.status.gameplay_enabled());
     assert_eq!(pending.status.view, ViewMode::ScreenOnly);
     assert_eq!(pending.status.view_epoch, game.view_epoch);
-    let rejected = owner.execute(started.request(6, HostCommand::StepInstruction));
+    let rejected =
+        owner.execute(started.request(6, HostCommand::Studio(StudioCommand::StepInstruction)));
     assert!(rejected.value.is_err());
     assert_eq!(rejected.status.cck, started.cck);
 
@@ -66,8 +69,8 @@ fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() 
     assert_eq!(studio.view_epoch, game.view_epoch + 1);
     assert_eq!(studio.field_number, 1);
     assert!(!studio.running);
-    let reply = owner.execute(studio.request(7, HostCommand::Inspect));
-    let Ok(HostValue::Inspection(data)) = reply.value else {
+    let reply = owner.execute(studio.request(7, HostCommand::Studio(StudioCommand::Inspect)));
+    let Ok(HostValue::Studio(StudioValue::Inspection(data))) = reply.value else {
         panic!("Missing acknowledged Studio inspection");
     };
     assert_eq!(data.cck, studio.cck);
@@ -88,9 +91,9 @@ fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() 
     let before = owner
         .execute(studio_again.request(10, HostCommand::Observe(HostObservation::MachineState)));
     for command in [
-        HostCommand::StepCck,
-        HostCommand::History(HistoryCommand::ToggleRecording),
-        HostCommand::Inspect,
+        HostCommand::Studio(StudioCommand::StepCck),
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::ToggleRecording)),
+        HostCommand::Studio(StudioCommand::Inspect),
     ] {
         let stale = owner.execute(studio.request(11, command));
         assert!(stale.value.is_err());
@@ -118,17 +121,25 @@ fn leaving_historical_inspection_restores_the_live_cpu_and_retains_history() {
         let reply = owner.execute(owner.status().request(1, command));
         (reply.status, reply.value.unwrap())
     };
-    execute(HostCommand::History(HistoryCommand::ToggleRecording));
-    execute(HostCommand::StepInstruction);
-    execute(HostCommand::StepInstruction);
-    let (live, HostValue::Inspection(live_data)) = execute(HostCommand::Inspect) else {
+    execute(HostCommand::Studio(StudioCommand::History(
+        HistoryCommand::ToggleRecording,
+    )));
+    execute(HostCommand::Studio(StudioCommand::StepInstruction));
+    execute(HostCommand::Studio(StudioCommand::StepInstruction));
+    let (live, HostValue::Studio(StudioValue::Inspection(live_data))) =
+        execute(HostCommand::Studio(StudioCommand::Inspect))
+    else {
         panic!("Missing live Studio inspection");
     };
     assert_eq!(live_data.cpu.d_long(0), 2);
     assert_eq!(live_data.temporal.len(), 2);
 
-    execute(HostCommand::History(HistoryCommand::Index(0)));
-    let (_, HostValue::Inspection(historical)) = execute(HostCommand::Inspect) else {
+    execute(HostCommand::Studio(StudioCommand::History(
+        HistoryCommand::Index(0),
+    )));
+    let (_, HostValue::Studio(StudioValue::Inspection(historical))) =
+        execute(HostCommand::Studio(StudioCommand::Inspect))
+    else {
         panic!("Missing historical Studio inspection");
     };
     assert_eq!(historical.temporal.scrub_cursor, Some(0));
@@ -152,7 +163,9 @@ fn leaving_historical_inspection_restores_the_live_cpu_and_retains_history() {
     assert!(!studio.running && !studio.switch_pending);
     assert_eq!(studio.generation, live.generation);
     assert_eq!(studio.cck, live.cck);
-    let (_, HostValue::Inspection(returned)) = execute(HostCommand::Inspect) else {
+    let (_, HostValue::Studio(StudioValue::Inspection(returned))) =
+        execute(HostCommand::Studio(StudioCommand::Inspect))
+    else {
         panic!("Missing restored Studio inspection");
     };
     assert_eq!(returned.cpu, live_data.cpu);
@@ -168,6 +181,7 @@ fn leaving_historical_inspection_restores_the_live_cpu_and_retains_history() {
 #[test]
 fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
     const COUNTER_ADDRESS: u32 = 0x1008;
+    const LOOP_ADDRESS: u32 = 0x1006;
 
     // MOVEQ #1,D0; ADDQ.W #1,$1008.W; BRA.S *; counter initialized to zero.
     let mut app = common::app_with_program(&[0x70, 1, 0x52, 0x78, 0x10, 0x08, 0x60, 0xfe, 0, 0]);
@@ -183,6 +197,13 @@ fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
         harness.get_by_label("⏭ Step Inst").click_accesskit();
         common::settle_harness(&mut harness);
     }
+    let mut breakpoints = debugger::BreakpointManager::new();
+    breakpoints.add_pc_breakpoint(LOOP_ADDRESS);
+    common::command(
+        harness.state_mut(),
+        HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints.clone())),
+    );
+    common::settle_harness(&mut harness);
     let live = harness.state().host.data.as_ref().unwrap();
     assert_eq!(live.cpu.d_long(0), 1);
     assert_eq!(live.memory.read_word_debug(COUNTER_ADDRESS), 1);
@@ -225,6 +246,7 @@ fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
     assert_eq!(studio.generation, live_status.generation);
     let returned = harness.state().host.data.as_ref().unwrap();
     assert_eq!(returned.cck, studio.cck);
+    assert_eq!(returned.debugger.breakpoints, breakpoints);
     assert!(returned.instructions_executed > live_instructions);
     assert_eq!(returned.cpu.d_long(0), 1);
     assert_eq!(
@@ -245,6 +267,92 @@ fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
     let historical = harness.state().host.data.as_ref().unwrap();
     assert_eq!(historical.temporal.scrub_cursor, Some(0));
     assert_eq!(historical.cpu.d_long(0), 0);
+}
+
+#[test]
+fn physical_step_waits_for_studio_and_advances_one_color_clock_after_acknowledgement() {
+    let mut app = common::app_with_program(&[0x60, 0xfe]);
+    app.set_view_mode(ViewMode::ScreenOnly);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 720.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut harness);
+    harness.get_by_label("Resume").click_accesskit();
+    common::wait_harness(&mut harness, |app| app.host.status.field_number > 0);
+    let running = harness.state().host.status;
+
+    // Keep the worker handle aside while the app requests Studio and receives F11.
+    let runtime = harness.state_mut().host.runtime.take().unwrap();
+    assert!(queue_physical(&harness.ctx, running.generation, "F12"));
+    harness.step();
+    assert_eq!(harness.state().view_mode, ViewMode::Developer);
+    assert_eq!(harness.state().host.status.view, ViewMode::ScreenOnly);
+    assert!(!harness.state().host.is_idle());
+    queue_physical(&harness.ctx, running.generation, "F11");
+    harness.step();
+    assert_eq!(harness.state().host.status.view_epoch, running.view_epoch);
+    assert!(harness.state().host.data.is_none());
+
+    harness.state_mut().host.runtime = Some(runtime);
+    common::settle_harness(&mut harness);
+    let stopped = harness.state().host.status;
+    assert_eq!(stopped.view, ViewMode::Developer);
+    assert_eq!(stopped.view_epoch, running.view_epoch + 1);
+    assert_eq!(stopped.generation, running.generation);
+    assert!(!stopped.running);
+    assert_eq!(harness.state().host.data.as_ref().unwrap().cck, stopped.cck);
+    assert!(
+        common::snapshot(harness.state_mut())
+            .denise
+            .frame_cursor
+            .field_finished
+    );
+
+    tap_physical(&mut harness, "F11");
+    let stepped = harness.state().host.status;
+    assert!(!stepped.running);
+    assert_eq!(stepped.cck, stopped.cck + 1);
+    assert_eq!(stepped.generation, running.generation);
+    assert_eq!(harness.state().host.data.as_ref().unwrap().cck, stepped.cck);
+
+    const PAL_LINE_CCKS: u16 = 227;
+    let mid_line = common::snapshot(harness.state_mut());
+    assert!((1..PAL_LINE_CCKS).contains(&mid_line.agnus.hpos));
+    harness.get_by_label("Step Line").click_accesskit();
+    common::settle_harness(&mut harness);
+    let line = common::snapshot(harness.state_mut());
+    assert_eq!(
+        line.cck,
+        stepped.cck + u64::from(PAL_LINE_CCKS - mid_line.agnus.hpos)
+    );
+    assert_eq!(line.agnus.hpos, 0);
+    assert_eq!(line.agnus.vpos, mid_line.agnus.vpos + 1);
+    harness.get_by_label("🎮 Game View").click_accesskit();
+    common::settle_harness(&mut harness);
+    let paused = harness.state().host.status;
+    assert_eq!(paused.view, ViewMode::ScreenOnly);
+    assert!(!paused.running);
+    assert!(common::snapshot(harness.state_mut()) == line);
+
+    // Send both requests before the owner can acknowledge either of them.
+    let runtime = harness.state_mut().host.runtime.take().unwrap();
+    for requested in [ViewMode::Developer, ViewMode::ScreenOnly] {
+        assert!(queue_physical(&harness.ctx, paused.generation, "F12"));
+        harness.step();
+        assert_eq!(harness.state().view_mode, requested);
+        assert_eq!(harness.state().host.status.view_epoch, paused.view_epoch);
+    }
+    harness.state_mut().host.runtime = Some(runtime);
+    common::settle_harness(&mut harness);
+    queue_physical(&harness.ctx, paused.generation, "F11");
+    common::settle_harness(&mut harness);
+    let returned = harness.state().host.status;
+    assert_eq!(returned.view, ViewMode::ScreenOnly);
+    assert_eq!(returned.view_epoch, paused.view_epoch + 2);
+    assert_eq!(returned.generation, paused.generation);
+    assert!(!returned.running);
+    assert!(common::snapshot(harness.state_mut()) == line);
+    assert!(harness.state().file_error.is_none());
 }
 
 #[test]
@@ -365,10 +473,10 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     tap_physical(&mut harness, "F12");
     let edit = common::command(
         harness.state_mut(),
-        HostCommand::SetRegister {
+        HostCommand::Studio(StudioCommand::SetRegister {
             register: gui::EditRegister::D(0),
             value: 123,
-        },
+        }),
     );
     assert!(edit.value.is_ok());
     assert_eq!(common::inspect(harness.state_mut()).cpu.d_long(0), 123);
@@ -442,7 +550,7 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     tap_physical(&mut harness, "F12");
     assert_eq!(harness.state().view_mode, ViewMode::Developer);
     assert_eq!(
-        harness.state().studio_appearance,
+        harness.state().studio.appearance,
         gui::ViewAppearance::default()
     );
     assert_eq!(harness.ctx.zoom_factor(), 1.0);
@@ -464,15 +572,15 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     common::settle_harness(&mut harness);
     harness.get_by_label("150%").click_accesskit();
     common::settle_harness(&mut harness);
-    assert_eq!(harness.state().studio_appearance.zoom_factor, 1.5);
+    assert_eq!(harness.state().studio.appearance.zoom_factor, 1.5);
 
     tap_physical(&mut harness, "F12");
     assert_eq!(harness.state().view_mode, ViewMode::ScreenOnly);
     assert_eq!(harness.ctx.zoom_factor(), 1.25);
     assert!(!harness.ctx.global_style().visuals.dark_mode);
     assert_eq!(harness.state().game_appearance.theme, gui::AppTheme::Light);
-    assert_eq!(harness.state().studio_appearance.theme, gui::AppTheme::Dark);
-    assert_eq!(harness.state().studio_appearance.zoom_factor, 1.5);
+    assert_eq!(harness.state().studio.appearance.theme, gui::AppTheme::Dark);
+    assert_eq!(harness.state().studio.appearance.zoom_factor, 1.5);
 }
 
 #[test]
@@ -709,7 +817,7 @@ fn game_shortcuts_cannot_start_debugger_work() {
         .trace
         .entries()
         .is_empty());
-    assert!(app.show_microcode);
+    assert!(app.studio.show_microcode);
 }
 
 #[test]
@@ -791,7 +899,7 @@ fn shortcut_hover_shows_active_bindings_and_only_applicable_equivalents() {
     let library = tempfile::tempdir().unwrap();
     #[cfg(not(target_arch = "wasm32"))]
     {
-        app.player.library_root = Some(library.path().to_path_buf());
+        app.player.desktop.library_root = Some(library.path().to_path_buf());
     }
     app.player.activate_selected_configuration();
     let mut h = Harness::builder()
@@ -858,12 +966,18 @@ fn shortcut_hover_shows_active_bindings_and_only_applicable_equivalents() {
 
 fn tap_physical(h: &mut Harness<'_, EmulatorApp>, key: &str) {
     let generation = h.state().host.status.generation;
-    for pressed in [true, false] {
-        assert!(gui::keyboard_input::receive_key(
-            &h.ctx,
-            common::keyboard::key(key, pressed),
-            Some(generation)
-        ));
-    }
+    assert!(queue_physical(&h.ctx, generation, key));
     common::settle_harness(h);
+}
+
+fn queue_physical(ctx: &egui::Context, generation: u64, key: &str) -> bool {
+    let mut handled = true;
+    for pressed in [true, false] {
+        handled &= gui::keyboard_input::receive_key(
+            ctx,
+            common::keyboard::key(key, pressed),
+            Some(generation),
+        );
+    }
+    handled
 }

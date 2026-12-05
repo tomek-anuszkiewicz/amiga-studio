@@ -177,50 +177,51 @@ impl NativeLibrary {
 
 impl crate::player::PlayerState {
     pub(crate) fn clear_library_listing(&mut self) {
-        self.library = GameLibrary::default();
-        self.selected_game = None;
+        self.desktop.library = GameLibrary::default();
+        self.desktop.selected_game = None;
         self.set_selected_details(None);
-        self.library_editor = None;
-        self.missing_configuration = None;
+        self.desktop.library_editor = None;
+        self.desktop.missing_configuration = None;
     }
 
     pub(crate) fn selected_entry(&self) -> Option<&crate::game_library::LibraryGame> {
-        let id = self.selected_game.as_ref()?;
-        self.library
+        let id = self.desktop.selected_game.as_ref()?;
+        self.desktop
+            .library
             .games
             .iter()
             .find(|game| &game.manifest.id == id)
     }
 
     fn set_selected_details(&mut self, details: Option<SelectedGameDetails>) {
-        self.save_catalog.times.changed();
+        self.desktop.save_catalog.times.changed();
         let (saves, unavailable_start_states) = details.map_or_else(
             || (Ok(SaveCatalog::default()), Default::default()),
             |details| (details.saves, details.unavailable_start_states),
         );
-        self.unavailable_start_states = unavailable_start_states;
+        self.desktop.unavailable_start_states = unavailable_start_states;
         match saves {
             Ok(saves) => {
-                self.selected_saves = saves.entries;
-                self.selected_save_error = saves.warning;
+                self.desktop.selected_saves = saves.entries;
+                self.desktop.selected_save_error = saves.warning;
             }
             Err(error) => {
-                self.selected_saves.clear();
-                self.selected_save_error = Some(error);
+                self.desktop.selected_saves.clear();
+                self.desktop.selected_save_error = Some(error);
             }
         }
     }
 
     pub(crate) fn set_session_saves(&mut self, result: Result<SaveCatalog, String>) {
-        self.save_catalog.times.changed();
+        self.desktop.save_catalog.times.changed();
         match result {
             Ok(saves) => {
-                self.saves = saves.entries;
-                self.session_save_error = saves.warning;
+                self.desktop.saves = saves.entries;
+                self.desktop.session_save_error = saves.warning;
             }
             Err(error) => {
-                self.saves.clear();
-                self.session_save_error = Some(error);
+                self.desktop.saves.clear();
+                self.desktop.session_save_error = Some(error);
             }
         }
     }
@@ -233,7 +234,7 @@ impl crate::player::PlayerState {
 
 impl crate::EmulatorApp {
     pub(crate) fn refresh_player_saves(&mut self) {
-        if let Some(game) = &self.player.active_game {
+        if let Some(game) = &self.player.desktop.active_game {
             let saves = game_library::saves(game);
             self.player.set_session_saves(saves);
         }
@@ -241,14 +242,19 @@ impl crate::EmulatorApp {
 
     pub(crate) fn poll_library(&mut self, ctx: &egui::Context) {
         if self.closing {
-            self.player.library_sync = None;
+            self.player.desktop.library_sync = None;
             return;
         }
-        let setting = self.player.library_root.as_ref();
-        let watched = self.player.library_sync.as_ref().map(|sync| &sync.setting);
+        let setting = self.player.desktop.library_root.as_ref();
+        let watched = self
+            .player
+            .desktop
+            .library_sync
+            .as_ref()
+            .map(|sync| &sync.setting);
         if watched != setting {
             let setting = setting.cloned();
-            if self.player.library_sync.take().is_some() {
+            if self.player.desktop.library_sync.take().is_some() {
                 self.player.clear_library_listing();
             }
             if let Some(setting) = setting {
@@ -257,33 +263,35 @@ impl crate::EmulatorApp {
                     sync.scan(
                         ctx,
                         true,
-                        self.player.selected_game.clone(),
-                        self.player.active_game.as_ref(),
+                        self.player.desktop.selected_game.clone(),
+                        self.player.desktop.active_game.as_ref(),
                     );
                 }
-                self.player.library_sync = Some(sync);
+                self.player.desktop.library_sync = Some(sync);
             }
             return;
         }
-        let selection = self.player.selected_game.clone();
-        let active = self.player.active_game.as_ref();
-        let Some(sync) = &mut self.player.library_sync else {
+        let selection = self.player.desktop.selected_game.clone();
+        let active = self.player.desktop.active_game.as_ref();
+        let Some(sync) = &mut self.player.desktop.library_sync else {
             return;
         };
         match sync.poll(ctx, selection, active) {
             Some(Ok(discovered)) => {
                 sync.read_error = None;
                 sync.canonical_root = discovered.canonical_root;
-                self.player.library = discovered.library;
+                self.player.desktop.library = discovered.library;
                 self.reconcile_library_catalog(discovered.catalog, ctx);
                 self.install_kickstarts(discovered.kickstarts);
                 match discovered.selected {
-                    Some((id, details)) if self.player.selected_game.as_ref() == Some(&id) => {
+                    Some((id, details))
+                        if self.player.desktop.selected_game.as_ref() == Some(&id) =>
+                    {
                         self.player.set_selected_details(Some(details));
                     }
                     _ if self.player.selected_entry().is_some() => {
                         // The player picked another entry while discovery was in flight.
-                        if let Some(sync) = &self.player.library_sync {
+                        if let Some(sync) = &self.player.desktop.library_sync {
                             if sync.schedule.notifications().changed() {
                                 ctx.request_repaint();
                             }
@@ -294,12 +302,13 @@ impl crate::EmulatorApp {
                 if let Some(details) = discovered.active {
                     if self
                         .player
+                        .desktop
                         .active_game
                         .as_ref()
                         .is_some_and(|game| details.target.matches(game))
                     {
                         if self.player.busy {
-                            if let Some(sync) = &mut self.player.library_sync {
+                            if let Some(sync) = &mut self.player.desktop.library_sync {
                                 if sync.schedule.notifications().changed() {
                                     ctx.request_repaint();
                                 }
@@ -315,7 +324,7 @@ impl crate::EmulatorApp {
             }
             Some(Err(error)) => {
                 sync.read_error = Some(error);
-                self.player.library = GameLibrary::default();
+                self.player.desktop.library = GameLibrary::default();
                 self.player.set_selected_details(None);
             }
             None => {}

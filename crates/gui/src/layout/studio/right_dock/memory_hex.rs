@@ -468,7 +468,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                                             } else if should_commit_edit() {
                                                 let clean = edit_buffer.1.trim();
                                                 if let Ok(val) = u8::from_str_radix(clean, 16) {
-                                                    commands.push(crate::host_commands::HostCommand::WriteMemory { address: byte_addr, bytes: vec![val], restart_instruction: false });
+                                                    commands.push(crate::host_commands::HostCommand::Studio(crate::host_commands::StudioCommand::WriteMemory { address: byte_addr, bytes: vec![val], restart_instruction: false }));
                                                     if ui.input(|i| {
                                                         i.key_pressed(egui::Key::Tab)
                                                             || i.key_pressed(egui::Key::Enter)

@@ -37,7 +37,6 @@ config = { path = "../config" }
 rtc = { path = "../rtc" }
 physical_memory = { path = "../physical_memory" }
 cpu = { path = "../cpu" }
-debugger = { workspace = true }
 machine_loop = { workspace = true }
 save_state = { workspace = true }
 keyboard = { path = "../keyboard" }
@@ -49,6 +48,7 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2
 sevenz-rust2 = { version = "0.27.0", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+debugger = { workspace = true }
 eframe = { version = "0.38", default-features = false, features = ["wgpu"] }
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 async-channel = "2.5"

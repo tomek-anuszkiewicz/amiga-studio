@@ -1,74 +1,27 @@
 //! One keyboard pipeline: platform ingress, GUI command policy, then guest input.
 
-use crate::host_commands::{HistoryCommand, HostCommand};
 use crate::host_input::{KeyboardEvent, INPUT_QUEUE_CAPACITY};
 use crate::host_keys::{
     amiga_key_code, frontend_binding_name, frontend_key_position, host_key_name, HostKey,
 };
-use crate::keyboard_input::{with_inbox, KeyCommand, KeyRoute, KeyboardPolicy};
+use crate::keyboard_input::{with_inbox, KeyCommand, KeyRoute, KeyboardPolicy, COMMAND_SHORTCUTS};
 use crate::player_config::FrontendAction;
-use crate::{EmulatorApp, ViewMode};
+use crate::EmulatorApp;
 
-impl From<FrontendAction> for KeyCommand {
-    fn from(action: FrontendAction) -> Self {
-        match action {
-            FrontendAction::Release => Self::Release,
-            FrontendAction::Pause => Self::Pause,
-            FrontendAction::Save => Self::QuickSave,
-            FrontendAction::Load => Self::QuickLoad,
-            FrontendAction::Debug => Self::ToggleView,
-        }
-    }
+#[cfg(not(target_arch = "wasm32"))]
+mod desktop;
+
+#[cfg(target_arch = "wasm32")]
+mod browser;
+
+struct HostKeyboardState {
+    focused: bool,
+    dialog_open: bool,
+    pause_pending: bool,
+    native_mouse_captured: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    studio: crate::keyboard_input::StudioKeyboardPolicy,
 }
-
-#[derive(Clone, Copy)]
-pub enum ShortcutModifier {
-    None,
-    Command,
-    Debugger,
-    DebuggerUnshifted,
-    DebuggerShift,
-    DebuggerAlt,
-}
-
-pub struct FixedShortcut {
-    pub(crate) action: KeyCommand,
-    pub(crate) position: &'static str,
-    pub(crate) modifier: ShortcutModifier,
-}
-
-impl FixedShortcut {
-    const fn new(action: KeyCommand, position: &'static str, modifier: ShortcutModifier) -> Self {
-        Self {
-            action,
-            position,
-            modifier,
-        }
-    }
-}
-
-pub const FIXED_SHORTCUTS: &[FixedShortcut] = {
-    use crate::keyboard_input::VIEW_SWITCH_KEY;
-    use KeyCommand::*;
-    use ShortcutModifier::*;
-    &[
-        FixedShortcut::new(ToggleView, VIEW_SWITCH_KEY, None),
-        FixedShortcut::new(SaveState, "KeyS", Command),
-        FixedShortcut::new(LoadState, "KeyL", Command),
-        FixedShortcut::new(ZoomIn, "Equal", Command),
-        FixedShortcut::new(ZoomIn, "NumpadAdd", Command),
-        FixedShortcut::new(ZoomOut, "Minus", Command),
-        FixedShortcut::new(ZoomOut, "NumpadSubtract", Command),
-        FixedShortcut::new(NormalZoom, "Digit0", Command),
-        FixedShortcut::new(NormalZoom, "Numpad0", Command),
-        FixedShortcut::new(StepInstruction, "F10", DebuggerUnshifted),
-        FixedShortcut::new(HistoryBack, "F10", DebuggerShift),
-        FixedShortcut::new(StepCck, "F11", DebuggerUnshifted),
-        FixedShortcut::new(StepField, "F11", DebuggerShift),
-        FixedShortcut::new(Microcode, "F8", Debugger),
-        FixedShortcut::new(Recording, "KeyT", DebuggerAlt),
-    ]
-};
 
 const ZOOM_STEP: f32 = 0.25;
 const MIN_ZOOM: f32 = 0.75;
@@ -76,12 +29,14 @@ const MAX_ZOOM: f32 = 2.5;
 
 impl EmulatorApp {
     pub(crate) fn execution_help(&self) -> &'static str {
+        #[cfg(not(target_arch = "wasm32"))]
         if self.host.status.running
             && !self.host.status.continuous_run
             && !self.host.status.pause_pending
         {
-            "Cancel the raster line step at the end of the current slice."
-        } else if self.host.status.running {
+            return "Cancel the raster line step at the end of the current slice.";
+        }
+        if self.host.status.running {
             "Pause after the current video field completes."
         } else {
             "Resume the same machine and mounted disks at the selected speed."
@@ -107,38 +62,24 @@ impl EmulatorApp {
 
     fn shortcut_names(&self, action: KeyCommand) -> Vec<String> {
         let bindings = self.active_frontend_bindings();
-        let debugger_shortcuts = self.host.studio_active(self.view_mode)
-            && !self.host.status.running
-            && self.host.can_edit();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let KeyCommand::Studio(command) = action {
+            let studio_active = self.host.studio_active(self.view_mode)
+                && !self.host.status.running
+                && self.host.can_edit();
+            return command
+                .shortcut_name(studio_active, &bindings)
+                .into_iter()
+                .collect();
+        }
         let mut names = Vec::new();
-        for fixed in FIXED_SHORTCUTS
-            .iter()
-            .filter(|fixed| fixed.action == action)
-        {
-            let key = host_key_name(fixed.position);
-            match fixed.modifier {
-                ShortcutModifier::None => names.push(key),
-                ShortcutModifier::Command => {
-                    names.extend([format!("Ctrl+{key}"), format!("Command+{key}")]);
-                }
-                modifier if debugger_shortcuts => {
-                    if FrontendAction::EDITABLE_KEYS.into_iter().any(|action| {
-                        frontend_key_position(bindings.binding(action)) == Some(fixed.position)
-                    }) {
-                        continue;
-                    }
-                    names.push(match modifier {
-                        ShortcutModifier::DebuggerShift => format!("Shift+{key}"),
-                        ShortcutModifier::DebuggerAlt => format!("Alt+{key}"),
-                        _ => key,
-                    });
-                }
-                _ => {}
-            }
+        for (position, _) in COMMAND_SHORTCUTS.iter().filter(|(_, key)| *key == action) {
+            let key = host_key_name(position);
+            names.extend([format!("Ctrl+{key}"), format!("Command+{key}")]);
         }
         if let Some(frontend) = FrontendAction::EDITABLE_KEYS
             .into_iter()
-            .find(|frontend| KeyCommand::from(*frontend) == action)
+            .find(|frontend| frontend.key_command() == Some(action))
         {
             let binding = bindings.binding(frontend);
             if frontend_key_position(binding).is_some() {
@@ -168,8 +109,12 @@ impl EmulatorApp {
                     }
                 }
                 KeyRoute::Gameplay(event @ KeyboardEvent::Key { .. })
-                    if !self.editing_save_description() && !self.host.switch_pending() =>
+                    if !self.editing_save_description() =>
                 {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if self.host.switch_pending() {
+                        continue;
+                    }
                     if self.host.keyboard_pending.len() == INPUT_QUEUE_CAPACITY {
                         self.host.keyboard_pending.clear();
                         self.host
@@ -195,16 +140,11 @@ impl EmulatorApp {
         let focused_text = ctx
             .memory(|memory| memory.focused())
             .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        let host = self.host_keyboard_state(ctx);
         let dialog = self.editing_save_description()
             || self.file_error.is_some()
-            || self.file_picker_open()
+            || host.dialog_open
             || ctx.memory(|memory| memory.top_modal_layer().is_some());
-        #[cfg(not(target_arch = "wasm32"))]
-        let dialog = dialog || self.player.missing_configuration.is_some();
-        #[cfg(not(target_arch = "wasm32"))]
-        let focused = ctx.input(|input| input.focused);
-        #[cfg(target_arch = "wasm32")]
-        let focused = crate::host_runtime::host_window_active();
         let additional_guest_positions = self
             .player
             .active_configuration
@@ -218,31 +158,18 @@ impl EmulatorApp {
             })
             .collect();
         KeyboardPolicy {
-            focused,
+            focused: host.focused,
             gui_owns_input: focused_text || dialog,
             session: self.player.screen == crate::player::PlayerScreen::Session
                 && self.host.error.is_none()
                 && !self.host.status.shutdown,
             running: self.host.status.running,
-            pause_pending: self.host.pause_requested()
-                || self.host.switch_pending()
-                || (self.host.status.running && !self.host.status.continuous_run),
-            developer: self.host.studio_active(self.view_mode),
-            can_edit: self.host.can_edit(),
-            native_mouse_captured: cfg!(not(target_arch = "wasm32")) && self.player.captured,
+            pause_pending: host.pause_pending,
+            #[cfg(not(target_arch = "wasm32"))]
+            studio: host.studio,
+            native_mouse_captured: host.native_mouse_captured,
             bindings: self.active_frontend_bindings(),
             additional_guest_positions,
-        }
-    }
-
-    fn file_picker_open(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.browser_file_task.is_some()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.player.dialog.is_some()
         }
     }
 
@@ -260,42 +187,14 @@ impl EmulatorApp {
         }
         match action {
             Release => self.player.captured = false,
-            ToggleView => self.set_view_mode(if self.view_mode == ViewMode::ScreenOnly {
-                ViewMode::Developer
-            } else {
-                ViewMode::ScreenOnly
-            }),
+            #[cfg(not(target_arch = "wasm32"))]
+            Studio(command) => self.apply_studio_key_command(command),
             Pause => {
                 self.player.captured = false;
                 self.toggle_run();
             }
             QuickSave => self.quick_save(),
             QuickLoad => self.quick_load(),
-            StepInstruction => {
-                self.disassembly_view_addr = None;
-                self.host.queue(HostCommand::StepInstruction);
-            }
-            HistoryBack => {
-                self.disassembly_view_addr = None;
-                self.host
-                    .queue(HostCommand::History(HistoryCommand::Backward));
-            }
-            StepCck => {
-                self.disassembly_view_addr = None;
-                self.host.queue(HostCommand::StepCck);
-            }
-            StepLine => {
-                self.disassembly_view_addr = None;
-                self.host.queue(HostCommand::StepLine);
-            }
-            StepField => {
-                self.disassembly_view_addr = None;
-                self.host.queue(HostCommand::StepField);
-            }
-            Microcode => self.show_microcode = !self.show_microcode,
-            Recording => self
-                .host
-                .queue(HostCommand::History(HistoryCommand::ToggleRecording)),
             SaveState => self.open_save_state_dialog(),
             LoadState => self.open_load_state_dialog(),
             ZoomIn => self.set_interface_zoom((ctx.zoom_factor() + ZOOM_STEP).min(MAX_ZOOM), ctx),

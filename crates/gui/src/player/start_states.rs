@@ -1,5 +1,6 @@
 //! Named start-state actions in the native player.
 
+use super::desktop::Player;
 use crate::game_library::{add_start_state, GameManifest, LibraryGame};
 use crate::start_state_storage::{self, StartStateTarget};
 use crate::EmulatorApp;
@@ -7,6 +8,35 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const UNDO_PERIOD: Duration = Duration::from_secs(10);
+
+pub(super) struct StartStateDeletionClock(Box<dyn FnMut() -> Instant + Send + Sync>);
+
+impl Default for StartStateDeletionClock {
+    fn default() -> Self {
+        Self(Box::new(Instant::now))
+    }
+}
+
+impl std::fmt::Debug for StartStateDeletionClock {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StartStateDeletionClock")
+            .finish_non_exhaustive()
+    }
+}
+
+impl Player {
+    pub(crate) fn set_start_state_deletion_clock(
+        &mut self,
+        now: impl FnMut() -> Instant + Send + Sync + 'static,
+    ) {
+        self.start_state_deletion_clock = StartStateDeletionClock(Box::new(now));
+    }
+
+    pub(crate) fn start_state_deletion_time(&mut self) -> Instant {
+        (self.start_state_deletion_clock.0)()
+    }
+}
 
 #[derive(Debug)]
 pub struct NameEdit {
@@ -47,7 +77,7 @@ impl EmulatorApp {
         source: PathBuf,
         quicksave: bool,
     ) {
-        self.player.start_state_name = Some(NameEdit {
+        self.player.desktop.start_state_name = Some(NameEdit {
             action: NameAction::Promote {
                 directory: game.directory,
                 game_id: game.manifest.id,
@@ -61,7 +91,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn editing_start_state_name(&self) -> bool {
-        self.player.start_state_name.is_some()
+        self.player.desktop.start_state_name.is_some()
     }
 
     pub(crate) fn complete_start_state_name(&mut self, mut edit: NameEdit, confirm: bool) {
@@ -87,7 +117,7 @@ impl EmulatorApp {
                 Err(error) => edit.error = Some(format!("Could not save the start state: {error}")),
             }
         }
-        self.player.start_state_name = Some(edit);
+        self.player.desktop.start_state_name = Some(edit);
     }
 
     pub(crate) fn begin_start_state_rename(
@@ -96,7 +126,7 @@ impl EmulatorApp {
         id: String,
         name: String,
     ) {
-        self.player.start_state_name = Some(NameEdit {
+        self.player.desktop.start_state_name = Some(NameEdit {
             action: NameAction::Rename(StartStateTarget::new(game, id)),
             name,
             error: None,
@@ -110,12 +140,15 @@ impl EmulatorApp {
         id: String,
         name: &str,
     ) {
-        let deadline = self.start_state_deletion_time() + UNDO_PERIOD;
-        self.player.start_state_deletions.push(PendingDeletion {
-            target: StartStateTarget::new(game, id),
-            label: format!("{} / {name}", game.manifest.title),
-            deadline,
-        });
+        let deadline = self.player.desktop.start_state_deletion_time() + UNDO_PERIOD;
+        self.player
+            .desktop
+            .start_state_deletions
+            .push(PendingDeletion {
+                target: StartStateTarget::new(game, id),
+                label: format!("{} / {name}", game.manifest.title),
+                deadline,
+            });
     }
 
     pub(crate) fn start_named_state(&mut self, mut game: LibraryGame, id: String) {
@@ -140,9 +173,9 @@ impl EmulatorApp {
                     if let Err(error) =
                         crate::game_library::read_associated_save(&path, &game.manifest)
                     {
-                        self.player.missing_configuration = None;
+                        self.player.desktop.missing_configuration = None;
                         self.file_error = Some(format!("Could not load the start state: {error}"));
-                    } else if let Some(repair) = &mut self.player.missing_configuration {
+                    } else if let Some(repair) = &mut self.player.desktop.missing_configuration {
                         repair.start_state = Some(target.id);
                     }
                 } else {
@@ -156,18 +189,23 @@ impl EmulatorApp {
     }
 
     pub(crate) fn start_state_pending(&self, game: &LibraryGame, id: &str) -> bool {
-        self.player.start_state_deletions.iter().any(|pending| {
-            pending.target.game_id == game.manifest.id
-                && pending.target.directory == game.directory
-                && pending.target.id == id
-        })
+        self.player
+            .desktop
+            .start_state_deletions
+            .iter()
+            .any(|pending| {
+                pending.target.game_id == game.manifest.id
+                    && pending.target.directory == game.directory
+                    && pending.target.id == id
+            })
     }
 
     pub(crate) fn finish_start_state_deletions(&mut self, closing: bool) -> bool {
-        let now = self.start_state_deletion_time();
+        let now = self.player.desktop.start_state_deletion_time();
         if !closing
             && self
                 .player
+                .desktop
                 .start_state_deletions
                 .iter()
                 .all(|pending| now < pending.deadline)
@@ -175,9 +213,9 @@ impl EmulatorApp {
             return true;
         }
         let mut errors = Vec::new();
-        for pending in std::mem::take(&mut self.player.start_state_deletions) {
+        for pending in std::mem::take(&mut self.player.desktop.start_state_deletions) {
             if now < pending.deadline {
-                self.player.start_state_deletions.push(pending);
+                self.player.desktop.start_state_deletions.push(pending);
                 continue;
             }
             match pending.target.delete() {
@@ -186,7 +224,7 @@ impl EmulatorApp {
                 }
                 Err(error) => {
                     errors.push(format!("Could not delete {}: {error}", pending.label));
-                    if let Some(sync) = &mut self.player.library_sync {
+                    if let Some(sync) = &mut self.player.desktop.library_sync {
                         sync.changed_locally();
                     }
                 }
@@ -194,7 +232,7 @@ impl EmulatorApp {
         }
         if errors.is_empty() {
             if closing {
-                self.player.start_state_deletions.clear();
+                self.player.desktop.start_state_deletions.clear();
             }
             true
         } else {
@@ -208,7 +246,7 @@ impl EmulatorApp {
         original: &LibraryGame,
         game: &LibraryGame,
     ) {
-        for pending in &mut self.player.start_state_deletions {
+        for pending in &mut self.player.desktop.start_state_deletions {
             if pending.target.game_id == original.manifest.id
                 && pending.target.directory == original.directory
             {
@@ -221,10 +259,11 @@ impl EmulatorApp {
         let new_states = &manifest.start_states;
         for game in self
             .player
+            .desktop
             .library
             .games
             .iter_mut()
-            .chain(self.player.active_game.iter_mut())
+            .chain(self.player.desktop.active_game.iter_mut())
         {
             if game.directory == directory && game.manifest.id == manifest.id {
                 game.manifest.start_states.clone_from(new_states);
@@ -232,10 +271,11 @@ impl EmulatorApp {
         }
         if let Some(game) = self.player.selected_entry() {
             if game.directory == directory && game.manifest.id == manifest.id {
-                self.player.unavailable_start_states = start_state_storage::unavailable(game);
+                self.player.desktop.unavailable_start_states =
+                    start_state_storage::unavailable(game);
             }
         }
-        if let Some(sync) = &mut self.player.library_sync {
+        if let Some(sync) = &mut self.player.desktop.library_sync {
             sync.changed_locally();
         }
     }

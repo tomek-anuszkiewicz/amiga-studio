@@ -1,11 +1,16 @@
 //! Browser file selection and snapshot downloads.
 
-use super::{EmulatorApp, FileAction};
+use super::{
+    EmulatorApp, FileAction, FileCompletion, FileResult, FileSelection, TOAST_DURATION_FRAMES,
+};
+use crate::app_host::HostEffect;
 use crate::disk_import::{
     check_disk_source_size, decode_disk_source, is_adf, DiskSelection, MAX_DISK_CHOICES,
 };
 use crate::host_commands::DiskFile;
+use crate::host_commands::{HostCommand, HostValue, RestoreMedia};
 use js_sys::{Array, Promise, Uint8Array};
+use save_state::SaveAssociation;
 use std::{
     future::Future,
     pin::Pin,
@@ -33,22 +38,21 @@ extern "C" {
     fn register_disk_file(handle: &FileSystemFileHandle) -> Result<Promise, JsValue>;
 }
 
-struct SelectedFile {
+pub(super) struct HostFileSelection {
     name: String,
     data: Vec<u8>,
 }
 
-enum SelectedAssets {
-    Single(SelectedFile),
-    Disks(DiskSelection),
-}
-
-type ReadResult = Result<Option<SelectedAssets>, JsValue>;
 const FILE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-pub struct BrowserFileTask {
+struct BrowserFileTask {
     action: FileAction,
-    future: Pin<Box<dyn Future<Output = ReadResult>>>,
+    future: Pin<Box<dyn Future<Output = FileResult>>>,
+}
+
+#[derive(Debug, Default)]
+pub struct FilePicker {
+    pending: Option<BrowserFileTask>,
 }
 
 impl std::fmt::Debug for BrowserFileTask {
@@ -84,26 +88,43 @@ impl BrowserFileTask {
             .collect();
         let multiple = matches!(action, FileAction::SetupDisk(_));
         let selection = pick_file(action.key(), action.title(), &extensions, multiple)?;
-        let future = Box::pin(async move {
-            let selected = JsFuture::from(selection).await?;
-            if selected.is_null() {
-                return Ok(None);
-            }
-            let selected = Array::from(&selected);
-            if multiple {
-                return Ok(Some(SelectedAssets::Disks(
-                    decode_selected_disks(selected).await,
-                )));
-            }
-            let file: web_sys::File = selected.get(0).dyn_into()?;
-            let buffer = JsFuture::from(file.array_buffer()).await?;
-            Ok(Some(SelectedAssets::Single(SelectedFile {
-                name: file.name(),
-                data: Uint8Array::new(&buffer).to_vec(),
-            })))
-        });
+        let future = Box::pin(read_selected_files(action, selection));
         Ok(Self { action, future })
     }
+}
+
+async fn read_selected_files(action: FileAction, selection: Promise) -> FileResult {
+    let selected = JsFuture::from(selection).await.map_err(file_read_error)?;
+    if selected.is_null() {
+        return Ok(None);
+    }
+    let selected = Array::from(&selected);
+    if let FileAction::SetupDisk(drive) = action {
+        return Ok(Some(FileSelection::Disks {
+            drive,
+            selection: decode_selected_disks(selected).await,
+        }));
+    }
+    let file: File = selected.get(0).dyn_into().map_err(file_read_error)?;
+    let buffer = JsFuture::from(file.array_buffer())
+        .await
+        .map_err(file_read_error)?;
+    let name = file.name();
+    let data = Uint8Array::new(&buffer).to_vec();
+    if matches!(action, FileAction::State) {
+        let json =
+            String::from_utf8(data).map_err(|error| format!("Could not load {name}: {error}"))?;
+        Ok(Some(FileSelection::State {
+            json,
+            message: format!("State loaded from {name}"),
+        }))
+    } else {
+        Ok(Some(FileSelection::Host(HostFileSelection { name, data })))
+    }
+}
+
+fn file_read_error(error: JsValue) -> String {
+    format!("Could not read selected file: {error:?}")
 }
 
 async fn decode_selected_disks(sources: Array) -> DiskSelection {
@@ -180,25 +201,83 @@ async fn browser_disk_binding(handle: &FileSystemFileHandle) -> Result<DiskFile,
         .ok_or_else(|| JsValue::from_str("The browser returned an invalid disk file reference."))
 }
 
+#[derive(Debug)]
+pub struct HostFileCompletion;
+
 impl EmulatorApp {
-    pub(crate) fn open_file_dialog(&mut self, action: FileAction) {
-        match BrowserFileTask::new(action) {
-            Ok(task) => self.browser_file_task = Some(task),
-            Err(error) => self.file_error = Some(format!("Could not open file picker: {error:?}")),
+    pub(super) fn prepare_restore_media(
+        &self,
+        association: &SaveAssociation,
+        message: String,
+    ) -> Result<(RestoreMedia, FileCompletion), String> {
+        if association.game_id.is_some() {
+            return Err("Open this save from its game's desktop library".into());
+        }
+        Ok((
+            self.player.manual_restore_media(true),
+            FileCompletion::State(message),
+        ))
+    }
+
+    pub(super) fn complete_host_file_action(
+        &mut self,
+        _action: HostFileCompletion,
+        value: Result<HostValue, String>,
+        _ctx: &egui::Context,
+    ) {
+        if let Ok(HostValue::Snapshot(json)) = value {
+            match download_state(&json) {
+                Ok(()) => {
+                    self.toast_message =
+                        Some(("State download requested.".into(), TOAST_DURATION_FRAMES))
+                }
+                Err(error) => {
+                    self.file_error = Some(format!("Could not download state: {error:?}"))
+                }
+            }
         }
     }
 
-    pub(crate) fn open_save_state_dialog(&mut self) {
-        self.host.queue_effect(
-            crate::host_commands::HostCommand::SaveSnapshot,
-            crate::app_host::HostEffect::File(super::FileCompletion::Download),
+    pub(super) fn accept_host_file_selection(&mut self, selection: HostFileSelection) {
+        match self.supply_browser_kickstart(selection.name, selection.data) {
+            Ok(()) => {
+                self.file_error = None;
+                if let Some(editor) = &mut self.player.editor {
+                    editor.error = None;
+                }
+            }
+            Err(error) => {
+                self.configuration_error(error.clone());
+                self.file_error = Some(error);
+            }
+        }
+    }
+}
+
+impl FilePicker {
+    pub(crate) fn is_open(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn open(app: &mut EmulatorApp, action: FileAction) -> FileResult {
+        // The browser requires the picker call to run during the initiating click.
+        let task = BrowserFileTask::new(action)
+            .map_err(|error| format!("Could not open file picker: {error:?}"))?;
+        app.file_picker.pending = Some(task);
+        Ok(None)
+    }
+
+    pub(super) fn save(app: &mut EmulatorApp) {
+        app.host.queue_effect(
+            HostCommand::SaveSnapshot,
+            HostEffect::File(FileCompletion::Host(HostFileCompletion)),
         );
     }
 
     // Host I/O completion is pulled here; it never calls into the machine asynchronously.
-    pub(crate) fn poll_file_dialog(&mut self, ctx: &egui::Context) {
-        let Some(task) = &mut self.browser_file_task else {
-            return;
+    pub(super) fn poll(app: &mut EmulatorApp, ctx: &egui::Context) -> FileResult {
+        let Some(task) = &mut app.file_picker.pending else {
+            return Ok(None);
         };
         match task
             .future
@@ -206,30 +285,19 @@ impl EmulatorApp {
             .poll(&mut Context::from_waker(Waker::noop()))
         {
             Poll::Ready(result) => {
-                let action = task.action;
-                self.browser_file_task = None;
-                match result {
-                    Ok(Some(SelectedAssets::Single(file))) => {
-                        self.accept_file_data(action, file.name, file.data)
-                    }
-                    Ok(Some(SelectedAssets::Disks(selection))) => {
-                        if let FileAction::SetupDisk(drive) = action {
-                            self.accept_disk_selection(drive, selection);
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        self.file_error = Some(format!("Could not read selected file: {error:?}"))
-                    }
-                }
+                app.file_picker.pending = None;
                 ctx.request_repaint();
+                result
             }
-            Poll::Pending => ctx.request_repaint_after(FILE_POLL_INTERVAL),
+            Poll::Pending => {
+                ctx.request_repaint_after(FILE_POLL_INTERVAL);
+                Ok(None)
+            }
         }
     }
 }
 
-pub(super) fn download_state(json: &str) -> Result<(), JsValue> {
+fn download_state(json: &str) -> Result<(), JsValue> {
     let document = document()?;
     let link: HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
     let parts = Array::of1(&JsValue::from_str(json));

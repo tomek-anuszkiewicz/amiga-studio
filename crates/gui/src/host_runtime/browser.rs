@@ -2,9 +2,43 @@
 
 use super::worker::{WorkerLoop, WorkerWait};
 use super::{
-    HostInputEvent, HostInputSender, HostRuntimeError, MachineOwner, Ordering, SharedHost,
+    HostInputEvent, HostInputSender, HostRuntimeError, HostStatus, MachineOwner, Ordering,
+    SharedHost,
 };
 use std::sync::{Arc, Mutex};
+
+#[derive(Debug)]
+pub(super) struct Worker(web_sys::Worker);
+
+impl Worker {
+    pub(super) fn start(
+        owner: MachineOwner,
+        shared: Arc<SharedHost>,
+        context: egui::Context,
+    ) -> Result<Self, HostRuntimeError> {
+        start_web(owner, shared, context).map(Self)
+    }
+
+    pub(super) fn wake(&self, shared: &SharedHost) {
+        if self.0.post_message(&wasm_bindgen::JsValue::NULL).is_err() {
+            shared.failure.mark_failed();
+        }
+    }
+
+    pub(super) fn is_finished(&self, shared: &SharedHost) -> bool {
+        shared.stopped.load(Ordering::Acquire)
+    }
+
+    pub(super) fn finish_shutdown(
+        &mut self,
+        shared: &SharedHost,
+        status: &mut HostStatus,
+    ) -> Result<Option<rtc::RtcBattery>, HostRuntimeError> {
+        Ok(self.is_finished(shared).then_some(status.battery))
+    }
+
+    pub(super) fn join(&mut self) {}
+}
 
 const WEB_WAIT_FOR_EVENT: f64 = -1.0;
 const WEB_STOPPED: f64 = -2.0;
@@ -14,10 +48,8 @@ struct WebOwner {
     shared: Arc<SharedHost>,
 }
 
-#[cfg(target_arch = "wasm32")]
 static WEB_OWNER: Mutex<Option<WebOwner>> = Mutex::new(None);
 
-#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(module = "/host_bridge.js")]
 extern "C" {
     #[wasm_bindgen(catch)]
@@ -31,7 +63,6 @@ extern "C" {
     pub(crate) fn take_pointer_capture_loss() -> bool;
     pub(crate) fn host_window_active() -> bool;
     pub(crate) fn host_release_pending() -> bool;
-    pub(super) fn discard_buffered_host_controls() -> String;
     pub(super) fn set_host_input_enabled(
         mouse: bool,
         gamepads: bool,
@@ -44,7 +75,6 @@ extern "C" {
 }
 
 /// Installed once by the browser worker before it enters any machine work.
-#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn host_worker_start() {
     std::panic::set_hook(Box::new(|info| {
@@ -52,8 +82,7 @@ pub fn host_worker_start() {
     }));
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(super) fn start_web(
+fn start_web(
     owner: MachineOwner,
     shared: Arc<SharedHost>,
     context: egui::Context,
@@ -82,14 +111,6 @@ pub(super) fn start_web(
             }
             if kind == "key" {
                 return sender.browser_key(&code, generation, bits != 0);
-            }
-            if kind == "primary-press" {
-                let scale = sender.repaint.zoom_factor();
-                crate::keyboard_input::receive_pointer_press(
-                    &sender.repaint,
-                    egui::pos2(dx as f32 / scale, dy as f32 / scale),
-                );
-                return true;
             }
             if kind == "focus" {
                 sender.browser_focus(generation, bits != 0);
@@ -142,7 +163,6 @@ pub(super) fn start_web(
 }
 
 /// Called only by the worker. Negative delays mean event wait or final teardown.
-#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn host_worker_tick() -> Result<f64, wasm_bindgen::JsValue> {
     let mut slot = WEB_OWNER

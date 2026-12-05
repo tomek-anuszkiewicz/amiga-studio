@@ -1,0 +1,76 @@
+//! Desktop application startup and view selection.
+
+use super::EmulatorApp;
+use crate::app_host::AppHost;
+use crate::file_actions::FilePicker;
+use crate::host_commands::ViewMode;
+use crate::host_owner::MachineOwner;
+use crate::player::PlayerScreen;
+use debugger::DebuggerSession;
+use std::time::Instant;
+
+pub const APPLICATION_TITLE: &str = "Amiga 500 Developer Studio";
+
+impl Default for EmulatorApp {
+    fn default() -> Self {
+        let view_mode = match std::env::var("AMIGA_DEV_GUI").as_deref() {
+            Ok("0") | Ok("false") | Ok("off") => ViewMode::ScreenOnly,
+            _ => ViewMode::Developer,
+        };
+        let host = AppHost::new(MachineOwner::new(Self::initial_machine(), view_mode));
+        Self::with_defaults(host)
+    }
+}
+
+impl EmulatorApp {
+    /// Builds the native app with a monotonic clock for named start-state deletions.
+    pub fn with_start_state_deletion_clock(
+        now: impl FnMut() -> Instant + Send + Sync + 'static,
+    ) -> Self {
+        let mut app = Self::default();
+        app.player.desktop.set_start_state_deletion_clock(now);
+        app
+    }
+
+    pub fn with_session(session: Box<DebuggerSession>) -> Self {
+        let mut app = Self::default();
+        app.host = Box::new(AppHost::new(MachineOwner::from_debugger(
+            *session,
+            app.view_mode,
+        )));
+        app
+    }
+
+    /// Initializes the application from the host creation context.
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        Self::with_native_file_picker(cc, rfd::FileDialog::pick_file)
+    }
+
+    /// Uses the host's open-file dialog callback for the application's file actions.
+    pub fn with_native_file_picker(
+        cc: &eframe::CreationContext<'_>,
+        pick_file: impl FnMut(rfd::FileDialog) -> Option<std::path::PathBuf> + Send + Sync + 'static,
+    ) -> Self {
+        let mut app = Self {
+            file_picker: FilePicker::with_callback(pick_file),
+            ..Self::default()
+        };
+        app.host.enable_native_gamepads();
+        let zoom = cc.egui_ctx.zoom_factor();
+        app.game_appearance.zoom_factor = zoom;
+        app.studio.appearance.zoom_factor = zoom;
+        if let Some(storage) = cc.storage {
+            app.load_battery(storage);
+            app.file_picker.restore_history(storage);
+            app.load_preferences(storage, zoom);
+        }
+        app.player.screen = PlayerScreen::Library;
+        app.set_view_mode(ViewMode::ScreenOnly);
+        if let Some(storage) = cc.storage {
+            app.restore_native_player_settings(storage);
+        }
+        app.reload_library_catalog();
+        app.initialize_appearance(&cc.egui_ctx);
+        app
+    }
+}
