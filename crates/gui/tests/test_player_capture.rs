@@ -1467,7 +1467,10 @@ fn a_file_error_without_text_focus_suspends_gameplay_and_shortcuts() {
     window_keys(&mut app, &ctx, &[("KeyA", true, generation)]);
     wait_guest_key(&mut app, &ctx, 0x20, true);
     let directory = tempfile::tempdir().unwrap();
-    app.load_state_file(&directory.path().join("missing.json"));
+    app.player.desktop.library_root = Some(directory.path().to_path_buf());
+    let invalid_rom = directory.path().join("invalid.rom");
+    std::fs::write(&invalid_rom, [0]).unwrap();
+    assert!(app.import_kickstart(&invalid_rom).is_err());
     assert!(app.file_error.is_some());
     draw(&mut app, &ctx, None);
     assert!(ctx.memory(|memory| memory.focused()).is_none());

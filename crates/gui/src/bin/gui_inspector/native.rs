@@ -6,12 +6,14 @@
 //! and metadata JSON dumping for Agent Multimodal Vision inspection.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{pos2, vec2, Event};
 use egui_kittest::kittest::by;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
+use gui::library_edit::GameDraft;
+use gui::player::PlayerScreen;
 use gui::{DisasmEditState, EditRegister, EmulatorApp};
 
 const OWNER_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -21,7 +23,7 @@ fn print_usage() {
     eprintln!(
         "Usage: gui-inspector [OPTIONS]\n\
          Options:\n\
-           --scenario <NAME>       Scenario: baseline, clean_startup, mixed_load_fps, hover_splitter, hover_scrollbar, hover_register, hover_ccr, hover_memory, game_mode, drive_activity, library, library_editor, manual_setup, replace_session, configurations, configuration_dirty, workbench_theme, edit_register, edit_disasm, small_window (default: baseline)\n\
+           --scenario <NAME>       Scenario: baseline, clean_startup, mixed_load_fps, hover_splitter, hover_scrollbar, hover_register, hover_ccr, hover_memory, game_mode, drive_activity, library, library_editor, replace_session, configurations, configuration_dirty, workbench_theme, edit_register, edit_disasm, small_window (default: baseline)\n\
            --width <PIXELS>        Viewport width in points/pixels (default: 1280)\n\
            --height <PIXELS>       Viewport height in points/pixels (default: 720)\n\
            --output <PATH>         Target PNG output file path (default: target/gui_captures/baseline.png)\n\
@@ -53,6 +55,90 @@ fn create_primed_app() -> Result<EmulatorApp, physical_memory::KickstartSizeErro
     session.control().step_instruction();
 
     Ok(EmulatorApp::with_session(session))
+}
+
+fn wait_for_preview(
+    harness: &mut Harness<'_, EmulatorApp>,
+    operation: &str,
+    ready: impl Fn(&EmulatorApp) -> bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let deadline = std::time::Instant::now() + OWNER_REPLY_TIMEOUT;
+    loop {
+        harness.step();
+        let app = harness.state();
+        if let Some(error) = &app.file_error {
+            return Err(format!("{operation}: {error}").into());
+        }
+        if ready(app) {
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("{operation} did not finish").into());
+        }
+        std::thread::sleep(OWNER_POLL_INTERVAL);
+    }
+}
+
+fn replace_preview_session(
+    harness: &mut Harness<'_, EmulatorApp>,
+    library: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ROM: &str = "preview.rom";
+    let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
+    rom[..4].copy_from_slice(&0x0007_0000_u32.to_be_bytes());
+    rom[4..8].copy_from_slice(&(config::address_map::KICKSTART_BASE + 8).to_be_bytes());
+    rom[8..10].copy_from_slice(&[0x60, 0xfe]); // BRA *
+    fs::write(library.join(ROM), rom)?;
+    harness
+        .state_mut()
+        .navigate_player(PlayerScreen::Configuration);
+    wait_for_preview(harness, "Open Configurations", |app| app.host.is_idle())?;
+    let editor = harness
+        .state_mut()
+        .player
+        .editor
+        .as_mut()
+        .ok_or("Missing preview profile")?;
+    let configuration = editor
+        .catalog
+        .configurations
+        .first_mut()
+        .ok_or("Missing Standard A500")?;
+    configuration.launch.rom = ROM.into();
+    let mut draft = GameDraft::new(configuration.id.clone());
+    draft.name = "Preview game".into();
+    let game = draft.save(library, configuration.launch.drives)?.game;
+    harness.step();
+    harness.get_by_label("Save").click_accesskit();
+    wait_for_preview(harness, "Save the preview profile", |app| {
+        app.player.editor.is_none()
+    })?;
+    harness.state_mut().navigate_player(PlayerScreen::Library);
+    wait_for_preview(harness, "Discover the preview game", |app| {
+        app.host.is_idle()
+            && app
+                .player
+                .desktop
+                .library
+                .games
+                .iter()
+                .any(|entry| entry.manifest.id == game.manifest.id)
+    })?;
+    let generation = harness.state().host.status.generation;
+    harness.get_by_label(&draft.name).click_accesskit();
+    harness.run_steps(2);
+    harness.get_by_label("Start game").click_accesskit();
+    wait_for_preview(harness, "Start the preview Library game", |app| {
+        app.player.screen == PlayerScreen::Session
+            && app.host.status.generation == generation.wrapping_add(1)
+            && app.host.status.running
+            && app
+                .player
+                .desktop
+                .active_game
+                .as_ref()
+                .is_some_and(|active| active.manifest.id == game.manifest.id)
+    })
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -199,7 +285,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     match scenario.as_str() {
         "library"
         | "library_editor"
-        | "manual_setup"
         | "replace_session"
         | "configurations"
         | "configuration_dirty" => {
@@ -207,60 +292,35 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 harness.state_mut().player.desktop.library_root =
                     Some(library.path().to_path_buf());
             }
-            let screen = match scenario.as_str() {
-                "library" | "library_editor" => gui::player::PlayerScreen::Library,
-                "manual_setup" | "replace_session" => gui::player::PlayerScreen::Setup,
-                _ => gui::player::PlayerScreen::Configuration,
-            };
-            harness.state_mut().navigate_player(screen);
-            if scenario == "configuration_dirty" {
-                if let Some(editor) = &mut harness.state_mut().player.editor {
-                    editor.catalog.configurations[0].name = "Unsaved draft".into();
-                }
-                harness
-                    .state_mut()
-                    .navigate_player(gui::player::PlayerScreen::Setup);
-            }
-            if scenario == "library_editor" {
-                let mut draft = gui::library_edit::GameDraft::new("standard".into());
-                draft.name = "Example game".into();
-                draft.description = "Optional notes about the game and its disks.".into();
-                harness.state_mut().player.desktop.library_editor = Some(draft);
-            }
             if scenario == "replace_session" {
-                let app = harness.state_mut();
-                app.player.activate_selected_configuration();
-                let Some(library) = &preview_library else {
-                    return Err("The replacement preview needs a library".into());
+                let library = preview_library.as_ref().ok_or("Missing preview Library")?;
+                replace_preview_session(&mut harness, library.path())?;
+            } else {
+                let screen = match scenario.as_str() {
+                    "library" | "library_editor" => PlayerScreen::Library,
+                    _ => PlayerScreen::Configuration,
                 };
-                let path = library.path().join("preview.rom");
-                let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
-                rom[..4].copy_from_slice(&0x0007_0000_u32.to_be_bytes());
-                rom[4..8].copy_from_slice(&(config::address_map::KICKSTART_BASE + 8).to_be_bytes());
-                rom[8..10].copy_from_slice(&[0x60, 0xfe]); // BRA *
-                std::fs::write(path, rom)?;
-                app.player.catalog.configurations[0].launch.rom = "preview.rom".into();
-                harness.step();
-                harness.step();
-                let generation = harness.state().host.status.generation;
-                harness.get_by_label("Start").click_accesskit();
-                let deadline = std::time::Instant::now() + OWNER_REPLY_TIMEOUT;
-                loop {
-                    harness.step();
-                    let app = harness.state();
-                    if app.player.screen == gui::player::PlayerScreen::Session
-                        && app.host.status.generation == generation + 1
-                        && app.host.status.running
-                    {
-                        break;
-                    }
-                    if let Some(error) = &app.file_error {
-                        return Err(format!("Could not start the preview session: {error}").into());
-                    }
-                    if std::time::Instant::now() >= deadline {
-                        return Err("The preview session did not start".into());
-                    }
-                    std::thread::sleep(OWNER_POLL_INTERVAL);
+                harness.state_mut().navigate_player(screen);
+                if scenario == "configuration_dirty" {
+                    let editor = harness
+                        .state_mut()
+                        .player
+                        .editor
+                        .as_mut()
+                        .ok_or("Missing preview profile")?;
+                    let configuration = editor
+                        .catalog
+                        .configurations
+                        .first_mut()
+                        .ok_or("Missing Standard A500")?;
+                    configuration.name = "Unsaved draft".into();
+                    harness.state_mut().navigate_player(PlayerScreen::Library);
+                }
+                if scenario == "library_editor" {
+                    let mut draft = GameDraft::new("standard".into());
+                    draft.name = "Example game".into();
+                    draft.description = "Optional notes about the game and its disks.".into();
+                    harness.state_mut().player.desktop.library_editor = Some(draft);
                 }
             }
             harness.step();
@@ -397,6 +457,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::thread::sleep(OWNER_POLL_INTERVAL);
         }
         harness.run_steps(3);
+    }
+
+    if scenario == "configuration_dirty"
+        && (harness.state().player.screen != PlayerScreen::Configuration
+            || harness
+                .query_by_label("Unsaved configuration changes")
+                .is_none())
+    {
+        return Err("The dirty configuration did not guard Library navigation".into());
     }
 
     if help_panel {

@@ -14,7 +14,7 @@ use save_state::launch::DeviceKind;
 use std::{
     collections::HashMap,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -179,63 +179,210 @@ impl Desktop {
         {
             return Err("The saved Workbench configuration still has a device on port 2".into());
         }
-        self.frontend_button("Manual setup");
-        common::settle_harness(&mut self.harness);
-        let available_media = match phase {
-            Phase::ColdBoot => [Some("boot.adf"), None, Some("target.adf")],
-            Phase::Copy => [Some("boot.adf"), Some("source.adf"), Some("target.adf")],
-        };
-        let media = if case.name == "workbench" {
-            [Some("boot.adf"), None, None]
+        let configuration = profile.id.clone();
+        let startup = if case.name == "workbench" {
+            [Some("boot.adf"), None, None, None]
         } else {
-            available_media
+            [
+                Some("boot.adf"),
+                Some("source.adf"),
+                Some("target.adf"),
+                None,
+            ]
         };
-        for (drive, disk) in available_media.iter().enumerate() {
-            if let Some(disk) = disk {
-                // The native dialog hands the selected path to this application entry point.
-                self.harness
-                    .state_mut()
-                    .load_setup_disk(drive, &case.directory.join(disk));
-                self.check_frontend()?;
-                if media[drive].is_none() {
-                    // Keep the imported file in the session's disk list with its drive empty.
-                    self.select_drive_disk(drive, "Eject / Empty")?;
-                }
-            }
+        if self.harness.state().player.screen != PlayerScreen::Library {
+            self.frontend_button("Library");
         }
-        println!("Starting Manual setup with {KICKSTART_REFERENCE} and {media:?}");
-        self.frontend_button("Start");
-        self.wait_desktop("Start session", |app| {
-            app.player.screen == PlayerScreen::Session && app.host.status.running
+        let game_directory = library.join(&case.name);
+        if phase == Phase::Copy {
+            self.import_game(case, &configuration, &game_directory, startup)?;
+        }
+        self.wait_desktop("Discover the saved Library game", |app| {
+            app.player.desktop.library.games.iter().any(|game| {
+                game.manifest.title == case.name && game.manifest.configuration == configuration
+            })
+        })?;
+        let game = self
+            .harness
+            .state()
+            .player
+            .desktop
+            .library
+            .games
+            .iter()
+            .find(|game| game.manifest.title == case.name)
+            .cloned()
+            .ok_or("Missing the saved Library game")?;
+        if game
+            .directory
+            .canonicalize()
+            .map_err(|error| error.to_string())?
+            != game_directory
+                .canonicalize()
+                .map_err(|error| error.to_string())?
+            || game.manifest.disks.len() != 3
+            || game.manifest.initial_state.is_some()
+        {
+            return Err("The Library listing did not reopen the case's three managed disks".into());
+        }
+        if self.harness.state().player.desktop.selected_game.as_ref() != Some(&game.manifest.id) {
+            self.frontend_button(&case.name);
+        }
+        println!(
+            "Starting Library game {} with {KICKSTART_REFERENCE} and {startup:?}",
+            case.name
+        );
+        self.wait_button("Start game")?;
+        let generation = self.harness.state().host.status.generation;
+        self.frontend_button("Start game");
+        self.wait_desktop("Start Library game", |app| {
+            app.player.screen == PlayerScreen::Session
+                && app.host.status.running
+                && app.host.status.generation == generation.wrapping_add(1)
         })?;
         let app = self.harness.state();
         if app
             .player
-            .active_configuration
+            .desktop
+            .active_game
             .as_ref()
-            .map(|selected| selected.launch.rom.as_str())
-            != Some(KICKSTART_REFERENCE)
+            .map(|active| &active.manifest)
+            != Some(&game.manifest)
+            || app
+                .player
+                .active_configuration
+                .as_ref()
+                .map(|selected| (selected.id.as_str(), selected.launch.rom.as_str()))
+                != Some((configuration.as_str(), KICKSTART_REFERENCE))
         {
-            return Err("The running session did not select the saved Kickstart".into());
+            return Err(
+                "The running session did not start the saved game and configuration".into(),
+            );
         }
         if case.name == "workbench" && app.host.status.ports[1] != DeviceKind::Disconnected {
             return Err("The running Workbench session still has a device on port 2".into());
         }
-        for (drive, disk) in media.iter().enumerate() {
+        for (drive, filename) in startup.iter().enumerate() {
             let status = app.host.status.drives[drive];
-            if status.inserted != disk.is_some() || !status.read_only {
+            let assigned = app.player.mounted[drive].as_ref();
+            let expected_file = filename
+                .map(|name| game_directory.join("disks").join(name).canonicalize())
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            let actual_file = Self::resolved_disk_path(Self::mounted_file(app, drive))?;
+            if status.connected != (drive < 3)
+                || status.inserted != filename.is_some()
+                || (status.connected && !status.read_only)
+                || assigned != game.manifest.mounted[drive].as_ref()
+                || actual_file != expected_file
+            {
                 return Err(format!(
-                    "DF{drive} did not start with the expected protected media: {status:?}"
+                    "DF{drive} did not start with the expected protected Library media. Status: {status:?}, mounted ID: {assigned:?}, file: {actual_file:?}, expected file: {expected_file:?}"
                 ));
             }
         }
         Ok(())
     }
 
+    fn import_game(
+        &mut self,
+        case: &Case,
+        configuration: &str,
+        game_directory: &Path,
+        startup: [Option<&str>; 4],
+    ) -> Result<(), String> {
+        self.wait_button("Add game")?;
+        self.frontend_button("Add game");
+        self.wait_desktop("Open the game draft", |app| {
+            app.player.desktop.library_editor.is_some()
+        })?;
+        let draft = self
+            .harness
+            .state_mut()
+            .player
+            .desktop
+            .library_editor
+            .as_mut()
+            .ok_or("Missing the new game draft")?;
+        draft.name.clone_from(&case.name);
+        if draft.configuration != configuration {
+            return Err("The game draft did not select the saved configuration".into());
+        }
+        let paths = ["boot.adf", "source.adf", "target.adf"].map(|name| case.directory.join(name));
+        let issues = draft.add_disks(&paths);
+        if !issues.is_empty() {
+            return Err(issues.join("\n"));
+        }
+        for (drive, filename) in startup.iter().enumerate() {
+            if let Some(filename) = filename {
+                let disk = draft
+                    .startup_choices()
+                    .find_map(|(disk, name)| (name == *filename).then_some(disk))
+                    .ok_or_else(|| format!("Missing {filename} from the game draft"))?;
+                draft.select_startup_disk(drive, Some(disk));
+            }
+        }
+        self.wait_button("Save game")?;
+        self.frontend_button("Save game");
+        self.wait_desktop("Save the game", |app| {
+            app.player.desktop.library_editor.is_none()
+        })?;
+        for original in paths {
+            let name = original
+                .file_name()
+                .ok_or("Missing original ADF filename")?;
+            let managed = game_directory.join("disks").join(name);
+            if fs::read(&managed).map_err(|error| error.to_string())?
+                != fs::read(&original).map_err(|error| error.to_string())?
+            {
+                return Err(format!(
+                    "The imported disk differs from {}",
+                    original.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn mounted_file(app: &EmulatorApp, drive: usize) -> Option<&DiskFile> {
+        let id = app.player.mounted[drive].as_ref()?;
+        app.player
+            .disks
+            .iter()
+            .find(|disk| &disk.id == id)?
+            .file
+            .as_ref()
+    }
+
+    fn resolved_disk_path(file: Option<&DiskFile>) -> Result<Option<PathBuf>, String> {
+        file.map(|DiskFile::Native(path)| path.canonicalize())
+            .transpose()
+            .map_err(|error| error.to_string())
+    }
+
+    fn wait_button(&mut self, label: &str) -> Result<(), String> {
+        let deadline = Instant::now() + HOST_WAIT;
+        loop {
+            self.step();
+            self.check_frontend()?;
+            if self
+                .harness
+                .query_by_role_and_label(Role::Button, label)
+                .is_some_and(|button| !button.accesskit_node().is_disabled())
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("{label} did not become available"));
+            }
+            thread::sleep(Duration::from_millis(4));
+        }
+    }
+
     fn select_drive_disk(&mut self, drive: usize, menu_label: &str) -> Result<(), String> {
         self.step();
         let label = format!("DF{drive}:");
-        // Setup and session both draw a disk control to the right of the drive label.
+        // The session draws a disk control to the right of the drive label.
         let row = self
             .harness
             .query_all_by_value(&label)
@@ -268,8 +415,24 @@ impl Desktop {
         }
     }
 
-    pub(super) fn mount_protected_disk(&mut self, drive: usize, path: &Path) -> Result<(), String> {
+    pub(super) fn mount_protected_disk(
+        &mut self,
+        drive: usize,
+        filename: &str,
+    ) -> Result<(), String> {
         let app = self.harness.state();
+        let game = app
+            .player
+            .desktop
+            .active_game
+            .as_ref()
+            .ok_or("No active Library game")?;
+        let path = game
+            .directory
+            .join("disks")
+            .join(filename)
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
         let before = app.host.status;
         if before.drives[drive].inserted || !before.drives[drive].connected {
             return Err(format!("Expected DF{drive} to be connected and empty"));
@@ -279,7 +442,10 @@ impl Desktop {
             .disks
             .iter()
             .enumerate()
-            .find(|(_, disk)| disk.file == Some(DiskFile::Native(path.to_path_buf())))
+            .find(|(_, disk)| {
+                Self::resolved_disk_path(disk.file.as_ref())
+                    .is_ok_and(|candidate| candidate.as_ref() == Some(&path))
+            })
             .ok_or_else(|| {
                 format!(
                     "File-backed disk {} is unavailable for DF{drive}",
@@ -295,6 +461,8 @@ impl Desktop {
             |app| {
                 let status = app.host.status.drives[drive];
                 app.player.mounted[drive].as_deref() == Some(&id)
+                    && Self::resolved_disk_path(Self::mounted_file(app, drive))
+                        .is_ok_and(|candidate| candidate.as_ref() == Some(&path))
                     && status.inserted
                     && status.read_only
                     && !status.write_failed
@@ -548,12 +716,12 @@ impl Desktop {
     ) -> Result<(), String> {
         let deadline = Instant::now() + Duration::from_secs(45);
         self.step();
-        self.check_copy_target(drive, protected)?;
+        self.check_copy_target(case, drive, protected)?;
         loop {
             let comparison = case.verify(protected);
             self.step();
             let status = self
-                .check_copy_target(drive, protected)
+                .check_copy_target(case, drive, protected)
                 .map_err(|error| format!("{error}\nLast independent comparison: {comparison:?}"))?;
             let last_error = match comparison {
                 Ok(()) => {
@@ -571,7 +739,7 @@ impl Desktop {
                 format!("{error}\nDF{drive} after comparison: {status:?}\nLast independent comparison: {last_error}")
             })?;
             let status = self
-                .check_copy_target(drive, protected)
+                .check_copy_target(case, drive, protected)
                 .map_err(|error| format!("{error}\nLast independent comparison: {last_error}"))?;
             if Instant::now() >= deadline {
                 return Err(format!(
@@ -581,8 +749,26 @@ impl Desktop {
         }
     }
 
-    fn check_copy_target(&self, drive: usize, protected: bool) -> Result<DriveStatus, String> {
-        let host = &self.harness.state().host;
+    fn check_copy_target(
+        &self,
+        case: &Case,
+        drive: usize,
+        protected: bool,
+    ) -> Result<DriveStatus, String> {
+        let app = self.harness.state();
+        let target = case
+            .directory
+            .join("library")
+            .join(&case.name)
+            .join("disks")
+            .join("target.adf");
+        let mounted = Self::resolved_disk_path(Self::mounted_file(app, drive))?;
+        if mounted != Some(target.canonicalize().map_err(|error| error.to_string())?) {
+            return Err(format!(
+                "DF{drive} does not contain the managed copy target"
+            ));
+        }
+        let host = &app.host;
         let status = host.status.drives[drive];
         if !status.connected
             || !status.inserted

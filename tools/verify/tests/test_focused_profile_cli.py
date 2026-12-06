@@ -11,7 +11,9 @@ import unittest
 from unittest.mock import patch
 
 from test_case_report import init_repository
-from test_cli import BROWSER_COMMANDS, DESKTOP_CASES, WEB_BUILD_COMMAND, desktop_command
+from test_cli import (
+    BROWSER_COMMANDS, BROWSER_OBSERVATION_COMMAND, DESKTOP_CASES, WEB_BUILD_COMMAND, desktop_command,
+)
 from test_coverage_report import REPORTS, llvm_document, scope, write_json
 
 import commands
@@ -49,22 +51,25 @@ class FocusedProfileTests(unittest.TestCase):
         self.assertFalse(results.exists())
         self.assertFalse((self.root / ".agent").exists())
 
-    def test_browser_default_and_each_case_start_with_the_profile_build(self):
-        cases = dict(zip(("save-exchange", "disk-write-back", "worker-runtime"),
+    def test_browser_default_and_each_case_start_with_both_profile_builds(self):
+        cases = dict(zip(("disk-write-back", "worker-runtime"),
                          (command for _, command in BROWSER_COMMANDS)))
         for selector in ([], ["all"], *([key] for key in cases)):
             with self.subTest(selector=selector):
                 expected = [cases[selector[0]]] if selector and selector[0] in cases else list(cases.values())
                 self.assertEqual(self.selected_commands(["test", "browser", *selector]),
-                                 [WEB_BUILD_COMMAND, *expected])
+                                 [WEB_BUILD_COMMAND, BROWSER_OBSERVATION_COMMAND, *expected])
 
     def test_browser_build_failure_prevents_case_execution(self):
-        with (patch.object(verify, "execute_command", return_value=(1, "build failed", 0.1)) as launch,
-              contextlib.redirect_stdout(io.StringIO()) as output):
-            self.assertEqual(verify.main(["test", "browser", "save-exchange"]), 1)
-        launch.assert_called_once()
-        self.assertEqual(launch.call_args.args[0], WEB_BUILD_COMMAND)
-        self.assertIn("[MISSING]", output.getvalue())
+        builds = [WEB_BUILD_COMMAND, BROWSER_OBSERVATION_COMMAND]
+        for index, failed_build in enumerate(builds):
+            with (self.subTest(failed_build=failed_build),
+                  patch.object(verify, "execute_command", side_effect=lambda command, *_a, **_kw: (
+                      int(command == failed_build), "build result", 0.1,
+                  )) as launch, contextlib.redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(verify.main(["test", "browser", "disk-write-back"]), 1)
+            self.assertEqual([call.args[0] for call in launch.call_args_list], builds[:index + 1])
+            self.assertIn("[MISSING]", output.getvalue())
 
     def test_desktop_default_and_each_case_use_the_profile_release_commands(self):
         cases = {label.split()[0]: desktop_command(target, test) for label, target, test in DESKTOP_CASES}
@@ -88,7 +93,7 @@ class FocusedProfileTests(unittest.TestCase):
             ["test", "coverage", "export", "saved", "crate", "cpu"],
             ["test", "coverage", "report", "saved", "crate"],
             ["test", "coverage", "report", "saved", "crate", "test_runner"],
-            ["test", "browser", "save_exchange"],
+            ["test", "browser", "save-exchange"],
             ["test", "desktop", "APP-03"],
         )
         packages = {self.root / "crates/test_runner": "test_runner"}

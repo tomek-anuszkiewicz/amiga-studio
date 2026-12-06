@@ -65,10 +65,9 @@ guest makes an invalid access, the emulator must reproduce the modeled machine's
 response and keep the host process running.
 
 The core can serialize machine state independently of host resources such as
-open files and threads. When a player exports a state file, the file records
-the exact Kickstart and mounted disks by reference. To reopen it, make the
-matching Kickstart and the disk images available to the app. The frontend
-prepares the drives from those sources. [Save state specification](../Obsidian/Amiga/Design/Application/SaveState.md#player-progress)
+open files and threads. A local save references the exact Kickstart and mounted
+disks. When the player loads it, the frontend finds the matching Kickstart and
+prepares the drives from the current disk images. [Save state specification](../Obsidian/Amiga/Design/Application/SaveState.md#player-progress)
 
 Use the [debugger views and controls](debugger.md) to inspect machine state and
 execution history.

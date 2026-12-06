@@ -1,8 +1,9 @@
 # Developer Studio guide
 
-From Game View in the desktop app, press `F12` to open Developer Studio. To
-switch views with a controller, choose **Open developer view** for a button
-under **Controller shortcuts** in **Configurations** and save the profile.
+Start a game from the desktop [Library](game-library.md). From Game View,
+press `F12` to open Developer Studio. To switch views with a controller,
+choose **Open developer view** for a button under **Controller shortcuts**
+in **Configurations** and save the profile.
 The application pauses the same machine as it switches views. Once Studio
 opens, you can inspect the machine, step through an instruction or choose
 where execution should stop next.
@@ -46,18 +47,13 @@ Clear the checkbox next to a breakpoint to disable it, or use **×** to
 remove it. Memory watchpoints highlight configured address ranges.
 The debugger continues running when the Amiga accesses a watched address.
 
-## Switch views or keep a snapshot
+## Switch views
 
 Choose **Game View** or press `F12` to change views. If the machine is running,
 the current view normally waits for the video field to finish. A breakpoint
 in Studio, a CPU halt or a RESET issued by the Amiga program can end the wait
 early. Switching views cancels any line step in progress. The new view opens
 paused. Choose **Run** in Studio or **Resume** in Game View to continue.
-
-Choose **Export state file…** to save the current state to a file
-(`Ctrl+S` or `Command+S` on macOS). To find out which Kickstart ROM and disk
-images you may need when reopening that file, see the save and load section
-of Game View Help.
 
 ## Review earlier execution
 

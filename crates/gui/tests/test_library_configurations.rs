@@ -273,8 +273,8 @@ fn occupied_catalog_preserves_the_draft_and_machine_before_owner_reconfiguration
     library(root.path(), &catalog, 0);
     let mut h = browser();
     common::select_library(&mut h, root.path());
-    h.state_mut().start_manual();
-    common::wait_harness(&mut h, |app| app.player.active_configuration.is_some());
+    game(root.path(), "Catalog test", Some("standard"), None);
+    common::launch_library_game(&mut h, "Catalog test");
     h.state_mut().navigate_player(PlayerScreen::Configuration);
     common::settle_harness(&mut h);
     let before = common::snapshot(h.state_mut());

@@ -155,7 +155,7 @@ impl MachineOwner {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
         let mut disks = DriveArray::<Option<SourceImage>>::default();
         let choices = self.player_disk_choices(drives, association, candidates, from_ram)?;
-        let remapped = ((candidates.remap_manual_ids || from_ram) && association.game_id.is_none())
+        let remapped = (from_ram && association.game_id.is_none())
             .then(|| choices.map(|disk| disk?.id.map(str::to_owned)));
         for (drive, disk) in choices.into_iter().enumerate() {
             let Some(disk) = disk else { continue };
@@ -216,7 +216,7 @@ pub fn select_manual_disks<'a>(
         let saved_id = association.mounted[drive].as_deref();
         let label = saved.locator.unwrap_or("without a name");
         let (locator, saved_selection) =
-            platform::interpret_locator(saved.locator, saved_id, candidates, from_ram);
+            platform::interpret_locator(saved.locator, saved_id, from_ram);
 
         let mut matching = available.iter().copied().filter(|disk| {
             if saved_selection.is_some_and(|id| disk.id != Some(id)) {
@@ -233,7 +233,7 @@ pub fn select_manual_disks<'a>(
                     Some(id) == setup_id
                         || Some(id) == current_id
                         || Some(id) == saved_selection
-                        || (!candidates.remap_manual_ids && Some(id) == saved_id)
+                        || (!from_ram && Some(id) == saved_id)
                 })
         });
         let selected = matching

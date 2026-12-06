@@ -7,19 +7,21 @@ use crate::layout::help::Guide;
 use crate::player::PlayerScreen;
 use crate::{AppTheme, ScreenScale};
 
-fn render_setup_action(app: &mut EmulatorApp, ui: &mut egui::Ui) {
+fn render_setup_navigation(app: &mut EmulatorApp, ui: &mut egui::Ui) {
     if app.host.switch_pending() {
         ui.label("Switching view…");
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let (screen, label) = (PlayerScreen::Library, "Library");
+    #[cfg(target_arch = "wasm32")]
+    let (screen, label) = (PlayerScreen::Setup, "Manual setup");
     if ui
-        .button("Manual setup")
-        .on_hover_text(
-            "Pause this session and open setup. Return to session opens the same machine.",
-        )
+        .button(label)
+        .on_hover_text("Pause this machine. Use Return to session to come back.")
         .clicked()
     {
-        app.navigate_player(PlayerScreen::Setup);
+        app.navigate_player(screen);
     }
 }
 
@@ -36,7 +38,7 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.visuals_mut().button_frame = true;
-                render_setup_action(app, ui);
+                render_setup_navigation(app, ui);
 
                 app.help.button(ui, Guide::Game);
                 render_machine_status(app, ui);

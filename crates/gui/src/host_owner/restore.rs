@@ -1,4 +1,4 @@
-//! Prepare and install complete player sessions from file or Manual progress.
+//! Prepare and install saved Library sessions and in-memory progress.
 
 use super::{MachineOwner, ManualQuickSave};
 use crate::host_commands::{HostValue, RestoreMedia};
@@ -6,12 +6,15 @@ use crate::host_media::BoundAdf;
 use config::FLOPPY_DRIVE_COUNT;
 use machine_loop::A500State;
 use save_state::disk_image::DiskImageFormats;
-use save_state::{launch, MediaSources, SaveAssociation, SaveState, SavedDrive};
+#[cfg(not(target_arch = "wasm32"))]
+use save_state::SaveState;
+use save_state::{launch, MediaSources, SaveAssociation, SavedDrive};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
 
 enum PlayerProgress<'a> {
+    #[cfg(not(target_arch = "wasm32"))]
     File(SaveState),
     Manual(&'a ManualQuickSave),
 }
@@ -19,6 +22,7 @@ enum PlayerProgress<'a> {
 impl PlayerProgress<'_> {
     fn disk_references(&self) -> ([SavedDrive<'_>; FLOPPY_DRIVE_COUNT], &SaveAssociation) {
         match self {
+            #[cfg(not(target_arch = "wasm32"))]
             Self::File(saved) => (saved.saved_drives(), &saved.header.association),
             Self::Manual(saved) => (saved.progress.saved_drives(), &saved.association),
         }
@@ -35,9 +39,10 @@ struct PreparedRestore {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) enum FileLoad {
     Start,
-    Explicit,
+    SavedProgress,
     Quick,
 }
 
@@ -47,6 +52,7 @@ impl MachineOwner {
         launch::reconcile_ports(&mut self.machine, ports);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn file_save_for_restore(
         &self,
         json: &str,
@@ -81,6 +87,7 @@ impl MachineOwner {
         candidates: &RestoreMedia,
     ) -> Result<PreparedRestore, String> {
         let read_only = match &saved {
+            #[cfg(not(target_arch = "wasm32"))]
             PlayerProgress::File(saved) => saved.header.read_only,
             PlayerProgress::Manual(saved) => saved.read_only,
         };
@@ -94,6 +101,7 @@ impl MachineOwner {
         )?;
         let mut sources = MediaSources { rom: None, disks };
         let (state, formats) = match saved {
+            #[cfg(not(target_arch = "wasm32"))]
             PlayerProgress::File(saved) => {
                 if !saved.synthetic_rom() {
                     let mut roms = candidates.roms.iter().chain(&self.sources.rom);
@@ -147,6 +155,7 @@ impl MachineOwner {
         HostValue::PlayerRestored(self.association.clone())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn restore_player_file(
         &mut self,
         json: &str,

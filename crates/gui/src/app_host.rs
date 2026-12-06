@@ -1,6 +1,5 @@
 //! GUI-owned command bookkeeping; the machine is moved once at first update.
 
-use crate::file_actions::FileCompletion;
 use crate::host_commands::{HostCommand, HostReply, HostStatus};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_commands::{StudioCommand, ViewMode};
@@ -27,7 +26,6 @@ pub(crate) enum HostEffect {
     Command,
     #[cfg(not(target_arch = "wasm32"))]
     Inspection,
-    File(FileCompletion),
     Player(PlayerEffect),
     Configuration,
     #[cfg(feature = "fps-benchmark")]
@@ -282,7 +280,6 @@ impl crate::EmulatorApp {
                 run.observe_owner_reply(reply.status);
             }
             match effect {
-                HostEffect::File(action) => self.complete_file_action(action, reply.value, ctx),
                 HostEffect::Player(action) => self.complete_player(action, reply.value, ctx),
                 HostEffect::Configuration => self.complete_configuration_save(reply.value),
                 #[cfg(feature = "fps-benchmark")]

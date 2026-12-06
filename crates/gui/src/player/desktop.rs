@@ -4,12 +4,10 @@ use super::{save_catalog, start_states, PlayerEffect, PlayerScreen, PlayerState,
 use crate::app_host::HostEffect;
 use crate::game_library::LibraryGame;
 use crate::host_commands::{GameStartup, HostCommand, HostValue, RestoreMedia};
-use crate::player_config::NamedConfiguration;
 use crate::{EmulatorApp, ViewMode};
 
 pub type View = ViewMode;
 pub const GAME: View = ViewMode::ScreenOnly;
-pub(super) const KEEP_BYTES_WITH_FILE: bool = false;
 
 #[derive(Debug, Default)]
 pub struct Player {
@@ -43,7 +41,7 @@ pub struct Player {
 
 #[derive(Debug)]
 pub struct LaunchTarget {
-    pub(super) game: Option<LibraryGame>,
+    pub(super) game: LibraryGame,
     pub(super) library_root: Option<std::path::PathBuf>,
 }
 
@@ -93,80 +91,15 @@ impl PlayerState {
                 .is_none_or(|sync| sync.read_error.is_none())
     }
 
-    pub(super) fn restore_roms(&self) -> Vec<save_state::SourceImage> {
-        self.desktop.restore_kickstart.iter().cloned().collect()
-    }
-
-    pub(super) fn prepare_manual_restore(&self, _media: &mut RestoreMedia) {}
-
-    pub(super) fn manual_session(&self) -> bool {
-        self.desktop.active_game.is_none()
+    pub(super) fn restore_media(&self) -> RestoreMedia {
+        RestoreMedia {
+            roms: self.desktop.restore_kickstart.iter().cloned().collect(),
+            ..Default::default()
+        }
     }
 
     pub(crate) fn is_active_library(&self) -> bool {
         self.desktop.active_library_root == self.desktop.library_root
-    }
-
-    pub(super) fn remember_active_library(&mut self) {
-        self.desktop.active_library_root = self.desktop.library_root.clone();
-    }
-
-    pub(super) fn manual_rom_ready(&self, configuration: &NamedConfiguration) -> bool {
-        let reference = self.manual_kickstart(configuration);
-        self.desktop.kickstart_error.is_none()
-            && !reference.is_empty()
-            && self.desktop.library_root.as_deref().is_some_and(|root| {
-                self.kickstarts
-                    .iter()
-                    .any(|entry| entry.matches_reference(reference))
-                    || (reference == configuration.launch.rom
-                        && crate::library_catalog::rom_path(root, reference)
-                            .ok()
-                            .and_then(|path| path.metadata().ok())
-                            .is_some_and(|metadata| {
-                                metadata.is_file()
-                                    && metadata.len() == physical_memory::KICKSTART_ROM_SIZE as u64
-                            }))
-            })
-    }
-
-    pub(super) fn load_manual_rom(
-        &self,
-        configuration: &NamedConfiguration,
-    ) -> Result<save_state::SourceImage, String> {
-        let reference = self.manual_kickstart(configuration);
-        self.desktop
-            .library_root
-            .as_deref()
-            .ok_or_else(|| "Choose a library in Configurations and add a Kickstart".to_owned())
-            .and_then(|root| {
-                crate::kickstarts::native::load(
-                    root,
-                    reference,
-                    reference == configuration.launch.rom,
-                )
-            })
-    }
-
-    pub(super) fn manual_launch_target(&self) -> LaunchTarget {
-        LaunchTarget {
-            game: None,
-            library_root: self.desktop.library_root.clone(),
-        }
-    }
-}
-
-impl PlayerEffect {
-    pub(super) fn keeps_capture(&self) -> bool {
-        matches!(self, Self::QuickSave { .. })
-    }
-
-    pub(super) fn operation_error(&self, error: String) -> String {
-        if matches!(self, Self::QuickSave { .. }) {
-            format!("Could not capture quicksave: {error}")
-        } else {
-            error
-        }
     }
 }
 
@@ -200,7 +133,7 @@ impl EmulatorApp {
     }
 
     pub(super) fn refresh_screen_kickstarts(&mut self, screen: PlayerScreen) {
-        if matches!(screen, PlayerScreen::Setup | PlayerScreen::Configuration) {
+        if screen == PlayerScreen::Configuration {
             self.refresh_kickstarts();
         }
     }
@@ -242,10 +175,8 @@ impl EmulatorApp {
         if let HostValue::Snapshot(json) = value {
             match crate::game_library::persist_quicksave(&game, &json) {
                 Ok(_) => {
-                    self.toast_message = Some((
-                        "Progress saved".into(),
-                        crate::file_actions::TOAST_DURATION_FRAMES,
-                    ))
+                    self.toast_message =
+                        Some(("Progress saved".into(), super::TOAST_DURATION_FRAMES))
                 }
                 Err(error) => self.file_error = Some(error),
             }
@@ -302,7 +233,7 @@ impl EmulatorApp {
             self.player.busy = true;
             self.host.queue_effect(
                 HostCommand::SaveSnapshot,
-                HostEffect::Player(PlayerEffect::QuickSave { game }),
+                HostEffect::Player(PlayerEffect::LibraryQuickSave { game }),
             );
             return true;
         }
@@ -335,12 +266,4 @@ impl EmulatorApp {
     pub(crate) fn editing_save_description(&self) -> bool {
         self.player.desktop.save_catalog.description.is_some()
     }
-
-    pub(super) fn manual_library_ready(&self) -> bool {
-        self.player.desktop.library_root.is_none() || self.player.library_available()
-    }
-}
-
-pub(super) fn manual_disk_id(index: usize) -> String {
-    format!("manual-{index}")
 }

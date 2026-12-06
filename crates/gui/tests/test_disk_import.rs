@@ -6,7 +6,7 @@ mod common;
 use egui_kittest::{kittest::Queryable, Harness};
 use gui::game_library::{GameLibrary, GameManifest};
 use gui::library_edit::{GameDraft, StartupDisk};
-use gui::{EmulatorApp, ViewMode};
+use gui::EmulatorApp;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -297,7 +297,7 @@ fn saved_conflicts_follow_destination_case_rules() {
 }
 
 #[test]
-fn manual_picker_preserves_all_adf_bytes_from_plain_zip_and_seven_zip_sources() {
+fn library_preserves_all_adf_bytes_from_plain_zip_and_seven_zip_sources() {
     let root = tempfile::tempdir().unwrap();
     let expected = adf(0x33);
     let archive = zip(
@@ -307,25 +307,31 @@ fn manual_picker_preserves_all_adf_bytes_from_plain_zip_and_seven_zip_sources() 
         ],
         zip::CompressionMethod::Deflated,
     );
-    let mut app = EmulatorApp::default();
-    for (index, (filename, bytes)) in [
+    for (filename, bytes) in [
         ("Archive Fill.adf", expected.as_slice()),
         ("Archive.zip", archive.as_slice()),
         ("Archive.7z", SINGLE_7Z),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        app.load_setup_disk(0, &source(root.path(), filename, bytes));
-        assert!(app.file_error.is_none(), "{:?}", app.file_error);
-        let disk = &app.player.setup_disks[index];
-        assert_eq!(app.player.setup_mounted[0].as_ref(), Some(&disk.id));
-        assert_eq!(disk.label, "Archive Fill.adf");
+    ] {
+        let path = source(root.path(), &format!("Original/{filename}"), bytes);
+        let mut game = draft(&format!("Imported {filename}"));
+        let issues = game.add_disks(std::slice::from_ref(&path));
+        assert!(issues.is_empty(), "{issues:?}");
+        let (choice, label) = game.startup_choices().next().unwrap();
+        assert_eq!(label, "Archive Fill.adf");
+        game.select_startup_disk(0, Some(choice));
+        let saved = game.save(root.path(), [true; 4]).unwrap();
+        assert!(saved.import_issues.is_empty());
+        let game = saved.game;
+        assert_eq!(game.manifest.disks.len(), 1);
+        let disk = &game.manifest.disks[0];
+        assert_eq!(game.manifest.mounted[0].as_ref(), Some(&disk.id));
+        assert_eq!(disk.filename, "Archive Fill.adf");
         assert_eq!(
-            disk.bytes.as_deref(),
-            Some(expected.as_slice()),
+            fs::read(game.directory.join("disks/Archive Fill.adf")).unwrap(),
+            expected,
             "{filename}"
         );
+        assert_eq!(fs::read(path).unwrap(), bytes);
     }
 }
 
@@ -420,55 +426,87 @@ fn manifest_rejects_extra_disk_fields_and_path_components() {
 }
 
 #[test]
-fn manual_picker_requires_member_choice_and_cancel_retains_the_drive() {
+fn selecting_an_archive_startup_disk_can_be_canceled_then_saved() {
+    use egui::accesskit::Role;
+
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let plain = source(root, "Before.adf", &adf(0x11));
-    let zip_file = source(
-        root,
-        "Choices.zip",
-        &zip(
-            &[
-                ("One/First choice.adf", &adf(0x22)),
-                ("Two/Second choice.adf", &extended_disk()),
-            ],
-            zip::CompressionMethod::Deflated,
-        ),
+    let archive = zip(
+        &[
+            ("One/First choice.adf", &adf(0x22)),
+            ("Two/Second choice.adf", &extended_disk()),
+        ],
+        zip::CompressionMethod::Deflated,
     );
-    let mut app = EmulatorApp::default();
-    app.set_view_mode(ViewMode::ScreenOnly);
-    app.player.screen = gui::player::PlayerScreen::Setup;
-    app.load_setup_disk(0, &plain);
-    let first = app.player.setup_mounted[0].clone();
-    app.load_setup_disk(0, &zip_file);
-    assert_eq!(app.player.setup_mounted[0], first);
-    assert_eq!(app.player.setup_disks.len(), 1);
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1280.0, 800.0))
+    let zip_file = source(root, "Choices.zip", &archive);
+    let mut entry = draft("Archive game");
+    assert!(entry.add_disks(&[plain]).is_empty());
+    let first = entry.startup_choices().next().unwrap().0;
+    entry.select_startup_disk(0, Some(first));
+    let original = entry.save(root, [true; 4]).unwrap().game;
+    let manifest = original.directory.join("game.json");
+    let original_manifest = fs::read(&manifest).unwrap();
+    let (selected, calls) = async_channel::bounded(2);
+    let mut paths = [zip_file.clone(), zip_file.clone()].into_iter();
+    let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+    let mut app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+        selected.try_send(()).unwrap();
+        paths.next()
+    });
+    app.player.desktop.library_root = Some(root.to_owned());
+    app.navigate_player(gui::player::PlayerScreen::Library);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(common::show_full_viewport, app);
-    harness.run_steps(3);
-    harness.get_by_label("Choose a disk for DF0");
-    harness.get_by_label("Cancel").click();
-    harness.run_steps(3);
-    assert_eq!(harness.state().player.setup_mounted[0], first);
-    assert_eq!(harness.state().player.setup_disks.len(), 1);
+    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
+    let click = |h: &mut Harness<'_, EmulatorApp>, name: &str| {
+        h.get_by_role_and_label(Role::Button, name)
+            .click_accesskit();
+        common::settle_harness(h);
+    };
+    click(&mut h, "Archive game");
 
-    harness.state_mut().load_setup_disk(0, &zip_file);
-    harness.run_steps(2);
-    harness
-        .get_by_label(&format!("{} — Two/Second choice.adf", zip_file.display()))
-        .click();
-    harness.run_steps(3);
-    assert_eq!(
-        harness.state().player.setup_mounted[0].as_deref(),
-        Some("manual-1")
-    );
-    assert_eq!(
-        harness.state().player.setup_disks[1].label,
-        "Second choice.adf"
-    );
-    assert_eq!(
-        harness.state().player.setup_disks[1].bytes.as_deref(),
-        Some(extended_disk().as_slice())
-    );
+    for action in ["Cancel", "Save game"] {
+        click(&mut h, "Edit game");
+        click(&mut h, "Add disks...");
+        h.get_by_label("To copy: First choice.adf");
+        h.get_by_label("To copy: Second choice.adf");
+        h.get_by_role_and_label(Role::ComboBox, "DF0").click();
+        common::settle_harness(&mut h);
+        h.get_by_role_and_label(Role::Button, "Second choice.adf")
+            .click();
+        common::settle_harness(&mut h);
+        assert_eq!(fs::read(&manifest).unwrap(), original_manifest);
+        assert_eq!(
+            fs::read_dir(original.directory.join("disks"))
+                .unwrap()
+                .count(),
+            1
+        );
+        click(&mut h, action);
+    }
+
+    assert_eq!(calls.len(), 2);
+    let reopened = GameLibrary::discover(root).unwrap().games.remove(0);
+    assert_eq!(reopened.manifest.disks.len(), 3);
+    let startup_id = reopened.manifest.mounted[0].as_ref().unwrap();
+    let mounted = reopened
+        .manifest
+        .disks
+        .iter()
+        .find(|disk| &disk.id == startup_id)
+        .unwrap();
+    assert_eq!(mounted.filename, "Second choice.adf");
+    for (filename, bytes) in [
+        ("Before.adf", adf(0x11)),
+        ("First choice.adf", adf(0x22)),
+        ("Second choice.adf", extended_disk()),
+    ] {
+        assert_eq!(
+            fs::read(reopened.directory.join("disks").join(filename)).unwrap(),
+            bytes
+        );
+    }
+    assert_eq!(fs::read(zip_file).unwrap(), archive);
 }

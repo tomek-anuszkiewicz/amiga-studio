@@ -673,9 +673,11 @@ fn artwork_paste_routes_only_to_the_active_editor_and_keeps_text_paste_and_cance
         .collect();
     after.sort();
     assert_eq!(after, filenames);
-    h.get_by_label("Manual setup").click_accesskit();
+    h.get_by_label("Configurations").click_accesskit();
     common::settle_harness(&mut h);
-    receive_artwork_paste(&h.ctx, || panic!("Manual setup must not read image paste"));
+    receive_artwork_paste(&h.ctx, || {
+        panic!("Configurations must not read image paste")
+    });
 }
 
 fn cover_tiles_fixture(root: &Path) -> GameManifest {

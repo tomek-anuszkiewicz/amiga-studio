@@ -1,22 +1,9 @@
-//! Find the authorized browser handles needed before restoring a player session.
+//! Find authorized browser handles needed to restore the page's quicksave.
 
-use super::{FileLoad, MachineOwner, PlayerProgress, RestoreMedia};
+use super::{MachineOwner, RestoreMedia};
 use crate::host_commands::DiskFile;
 
 impl MachineOwner {
-    pub(in crate::host_owner) fn file_restore_files(
-        &self,
-        json: &str,
-        game_id: Option<&str>,
-        kind: FileLoad,
-        media: &RestoreMedia,
-    ) -> Vec<DiskFile> {
-        let Ok(saved) = self.file_save_for_restore(json, game_id, kind) else {
-            return Vec::new();
-        };
-        self.player_restore_files(PlayerProgress::File(saved), media)
-    }
-
     pub(in crate::host_owner) fn manual_restore_files(
         &self,
         media: &RestoreMedia,
@@ -24,20 +11,11 @@ impl MachineOwner {
         let Ok(saved) = self.manual_save_for_restore() else {
             return Vec::new();
         };
-        self.player_restore_files(PlayerProgress::Manual(saved), media)
-    }
-
-    fn player_restore_files(
-        &self,
-        saved: PlayerProgress<'_>,
-        media: &RestoreMedia,
-    ) -> Vec<DiskFile> {
-        let (drives, association) = saved.disk_references();
         let Ok(choices) = self.player_disk_choices(
-            drives,
-            association,
+            saved.progress.saved_drives(),
+            &saved.association,
             media,
-            matches!(&saved, PlayerProgress::Manual(_)),
+            true,
         ) else {
             return Vec::new();
         };

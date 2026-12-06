@@ -43,16 +43,20 @@ impl EmulatorApp {
 
     /// Initializes the application from the host creation context.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::with_native_file_picker(cc, rfd::FileDialog::pick_file)
+        Self::with_file_picker(cc, FilePicker::default())
     }
 
-    /// Uses the host's open-file dialog callback for the application's file actions.
+    /// Supplies at most one path per open-file dialog.
     pub fn with_native_file_picker(
         cc: &eframe::CreationContext<'_>,
         pick_file: impl FnMut(rfd::FileDialog) -> Option<std::path::PathBuf> + Send + Sync + 'static,
     ) -> Self {
+        Self::with_file_picker(cc, FilePicker::with_callback(pick_file))
+    }
+
+    fn with_file_picker(cc: &eframe::CreationContext<'_>, file_picker: FilePicker) -> Self {
         let mut app = Self {
-            file_picker: FilePicker::with_callback(pick_file),
+            file_picker,
             ..Self::default()
         };
         app.host.enable_native_gamepads();

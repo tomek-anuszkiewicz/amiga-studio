@@ -392,7 +392,6 @@ impl crate::EmulatorApp {
         self.player.desktop.catalog_source = source;
         self.player.desktop.library_error = None;
         self.player.desktop.migration_error = None;
-        self.player.manual_kickstart = None;
         self.player.manage_kickstarts = false;
         self.player.delete_kickstart = None;
         self.adopt_shared_kickstart();

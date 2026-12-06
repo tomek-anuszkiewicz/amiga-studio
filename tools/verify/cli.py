@@ -15,7 +15,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  ├─ coverage crate NAME|workspace
   │  ├─ coverage export RUN_DIRECTORY
   │  ├─ coverage report RUN_DIRECTORY [crate NAME]
-  │  ├─ browser [all|save-exchange|disk-write-back|worker-runtime]
+  │  ├─ browser [all|disk-write-back|worker-runtime]
   │  ├─ desktop [all|APP-01|APP-02|EXT-06]
   │  ├─ python [directory PATH [file PATTERN] [case FILTER]]
   │  ├─ fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
@@ -112,7 +112,7 @@ Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book review
 and RAG MCP contracts. On Windows, APP-01 Workbench, APP-02 X-Copy DOSCOPY with
 Verify, and EXT-06 Vigilante follow in that order. The milestone then builds the
 production WebAssembly application and, after a successful build, runs the
-Chromium save exchange, disk write-back and worker runtime tests. The milestone
+Chromium disk write-back and worker runtime tests. The milestone
 ends with two Mixed Load FPS and two native floppy Game cases, which require
 a compatible benchmark host and foreground access.
 The full English scan runs through check english. The removals selector checks
@@ -165,7 +165,7 @@ def parser():
     coverage.add_argument("words", nargs="+", metavar="SELECTOR")
     browser = kinds.add_parser("browser", help="Run browser integration cases")
     browser.add_argument("words", nargs="?", default="all",
-                         choices=("all", "save-exchange", "disk-write-back", "worker-runtime"))
+                         choices=("all", "disk-write-back", "worker-runtime"))
     desktop = kinds.add_parser("desktop", help="Run Windows desktop application cases")
     desktop.add_argument("words", nargs="?", default="all",
                          choices=("all", "APP-01", "APP-02", "EXT-06"))

@@ -22,10 +22,11 @@ In the Windows desktop app, if you have not opened a game library yet, open
 directory...**, select a folder for the library and click **Save**.
 
 Open **Configurations**, click **Add Kickstart** and choose a 256 KiB
-Kickstart 1.3 ROM from your own collection. Open **Manual setup** and select
-the added ROM from the **Kickstart** list. Use a PAL configuration with at
-least 512 KiB Chip RAM, insert `mixed_load_fps.adf` in **DF0** and click
-**Start**. Kickstart reads the disk before the guest initializes the display.
+Kickstart 1.3 ROM from your own collection. Select the added ROM in a PAL
+profile with at least 512 KiB Chip RAM, then save the profile. Open **Library**,
+choose **Add game**, import `mixed_load_fps.adf` and select it for the DF0
+startup disk. Save the game and choose **Start game**. Kickstart reads the
+disk before the guest initializes the display.
 The moving sprites and scrolling background then run continuously. An NTSC
 session clips the bottom.
 
@@ -82,10 +83,11 @@ observed events or counters, since register enable bits alone are insufficient.
 ### Run the FPS regression cases
 
 Use the [common FPS commands and host setup](../README.md) to run this suite
-on the engine or Game. The desktop sessions use temporary copies of
-`mixed_load_fps.adf`. The browser receives the verified boot media through
-private page routes. Both use the normal Manual setup and Faster controls.
-The displayed game image continues to update at the normal presentation rate.
+on the engine or Game. Each desktop sample starts a fresh Library game from
+its managed copy of `mixed_load_fps.adf`. Browser Game receives the verified
+boot media through private page routes and uses Manual setup. Both use the
+normal Faster controls. The displayed game image continues to update at the
+normal presentation rate.
 
 The command reports the sample counts, elapsed times and rates, the median
 FPS, reference FPS, signed percentage change and verdict. It saves schema-2
@@ -99,7 +101,9 @@ timing boundaries. The command reads the
 and succeeds when every selected case passes. If a reference is missing or
 the recorded settings differ, the report retains the measured FPS and marks
 the row `unverified`. Compare the case's `compatibility` settings in the
-result with the reference to locate the mismatch.
+result with the reference to locate the mismatch. The current MX-FPS-02
+reference describes a Manual boot. A valid measurement from the Library is
+`unverified` against that reference.
 
 The reference is a JSON object with `schema` set to `2` and `cases` keyed
 by `MX-FPS-01` through `MX-FPS-04`. Each case records its approved

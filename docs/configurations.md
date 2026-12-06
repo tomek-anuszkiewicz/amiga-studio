@@ -33,7 +33,7 @@ Kickstart is the Amiga's startup firmware. Supply your own complete
 1. Choose **Add Kickstart** and select the ROM file.
 2. Select the named profile that will use it. If a failed launch named a profile, select that one.
 3. Choose the added image in the **Kickstart** selector and select **Save**.
-4. Retry **Start game** from the desktop Library, or choose the profile and check the Kickstart choice in **Manual setup** before selecting **Start**.
+4. On desktop, retry **Start game** from the Library. In the browser, choose the profile and check the Kickstart in **Manual setup**, then select **Start**.
 
 The selector shows two labels. **Recognized official release** means the image
 matches the size and SHA-1 digest of Kickstart 1.3 rev 34.5

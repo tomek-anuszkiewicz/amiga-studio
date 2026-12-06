@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "debugger"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-05
+updated: 2026-12-07
 related: ["[General Architecture.md](../General%20Architecture.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[GUI.md](GUI.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)"]
 tracked_paths:
   - "crates/debugger"
@@ -23,7 +23,7 @@ its worker without the debugger. [Machine loop](../Machine%20Loop.md) · [GUI](G
 Studio sends execution commands to the live machine and reads its state. A
 debugger session without a window keeps a separate machine and uses the same
 execution controls. Inspection reads the machine's state without advancing
-emulation.
+emulation. Return to Game View to browse the current game's saved progress.
 
 The [Developer Studio GUI](GUI.md) presents the session's registers, memory,
 disassembly, breakpoints and history. Standalone program injection is available to headless diagnostic

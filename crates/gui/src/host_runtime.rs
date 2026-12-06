@@ -257,11 +257,15 @@ impl HostRuntime {
                 | HostCommand::ResetWarm
                 | HostCommand::ResetPlayer(_)
                 | HostCommand::Launch { .. }
-                | HostCommand::RestorePlayer { .. }
-                | HostCommand::LoadPlayerQuick { .. }
                 | HostCommand::ReconfigurePorts(_)
                 | HostCommand::QuickLoad { .. }
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let changes_generation = changes_generation
+            || matches!(
+                &command,
+                HostCommand::RestorePlayer { .. } | HostCommand::LoadPlayerQuick { .. }
+            );
         let Ok(mut mailboxes) = self.shared.mailboxes.try_lock() else {
             return Err(HostBusy(command));
         };
@@ -607,6 +611,10 @@ pub(crate) use browser::{host_release_pending, host_window_active, take_pointer_
 
 mod input;
 mod worker;
+
+#[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+#[path = "../tests/support/browser_owner_observation.rs"]
+mod browser_owner_observation;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod gamepads;

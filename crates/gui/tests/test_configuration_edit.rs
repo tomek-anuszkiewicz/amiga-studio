@@ -19,10 +19,8 @@ fn editor() -> Harness<'static, EmulatorApp> {
 }
 
 fn editor_with_session(session: Box<debugger::DebuggerSession>) -> Harness<'static, EmulatorApp> {
-    let mut app = EmulatorApp::with_session(session);
     let library = tempfile::tempdir().unwrap();
-    app.player.desktop.library_root = Some(library.path().to_path_buf());
-    app.player.activate_selected_configuration();
+    let mut app = common::with_library_configuration(session, library.path());
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = Harness::builder()
         .with_size(egui::vec2(480.0, 640.0))
@@ -279,7 +277,7 @@ fn dirty_navigation_offers_keep_discard_and_save_at_narrow_size() {
             .catalog
             .configurations[0]
             .name = "Edited".into();
-        h.get_by_label("Manual setup").click_accesskit();
+        h.get_by_label("Library").click_accesskit();
         common::settle_harness(&mut h);
         assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
         h.get_by_label("Unsaved configuration changes");
@@ -295,7 +293,7 @@ fn dirty_navigation_offers_keep_discard_and_save_at_narrow_size() {
             if action == "Keep editing" {
                 PlayerScreen::Configuration
             } else {
-                PlayerScreen::Setup
+                PlayerScreen::Library
             }
         );
         assert_eq!(
@@ -392,7 +390,7 @@ fn return_still_validates_host_sources_and_clean_debug_navigation_leaves_editor(
         identity: "missing".into(),
         mapping: "arrows".into(),
     };
-    h.state_mut().navigate_player(PlayerScreen::Setup);
+    h.state_mut().navigate_player(PlayerScreen::Library);
     h.state_mut().navigate_player(PlayerScreen::Session);
     common::settle_harness(&mut h);
     assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
@@ -421,7 +419,7 @@ fn pending_save_blocks_cancel_navigation_and_duplicate_save() {
     // Commands are still GUI-owned here: exercise the pending transaction
     // before pumping any owner replies, independently of thread scheduling.
     h.state_mut().cancel_configuration_edit();
-    h.state_mut().navigate_player(PlayerScreen::Setup);
+    h.state_mut().navigate_player(PlayerScreen::Library);
     h.state_mut().set_view_mode(ViewMode::Developer);
     h.state_mut().save_configuration_edit();
     assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
@@ -709,10 +707,11 @@ fn input_contention_defers_draft_publication_until_sender_recovers() {
     // The owner repaint context is separate from the GUI frame context, so
     // holding the mailbox in its callback cannot lock the GUI context itself.
     let owner_context = egui::Context::default();
-    let mut app = EmulatorApp::with_session(Box::new(debugger::DebuggerSession::new()));
     let library = tempfile::tempdir().unwrap();
-    app.player.desktop.library_root = Some(library.path().to_path_buf());
-    app.player.activate_selected_configuration();
+    let mut app = common::with_library_configuration(
+        Box::new(debugger::DebuggerSession::new()),
+        library.path(),
+    );
     app.navigate_player(PlayerScreen::Configuration);
     common::settle(&mut app, &owner_context);
     let mut h = Harness::builder()

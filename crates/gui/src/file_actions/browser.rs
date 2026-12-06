@@ -1,16 +1,11 @@
-//! Browser file selection and snapshot downloads.
+//! Browser disk and Kickstart selection.
 
-use super::{
-    EmulatorApp, FileAction, FileCompletion, FileResult, FileSelection, TOAST_DURATION_FRAMES,
-};
-use crate::app_host::HostEffect;
+use super::{EmulatorApp, FileAction, FileResult, FileSelection};
 use crate::disk_import::{
     check_disk_source_size, decode_disk_source, is_adf, DiskSelection, MAX_DISK_CHOICES,
 };
 use crate::host_commands::DiskFile;
-use crate::host_commands::{HostCommand, HostValue, RestoreMedia};
 use js_sys::{Array, Promise, Uint8Array};
-use save_state::SaveAssociation;
 use std::{
     future::Future,
     pin::Pin,
@@ -19,7 +14,7 @@ use std::{
 };
 use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Document, File, FileSystemFileHandle, HtmlAnchorElement};
+use web_sys::{File, FileSystemFileHandle};
 
 #[wasm_bindgen(module = "/src/file_actions/browser_files.js")]
 extern "C" {
@@ -66,17 +61,10 @@ impl std::fmt::Debug for BrowserFileTask {
 impl FileAction {
     fn key(self) -> &'static str {
         match self {
-            Self::State => "state",
             Self::AddKickstart => "add-kickstart",
             Self::SetupDisk(_) => "setup-disk",
         }
     }
-}
-
-fn document() -> Result<Document, JsValue> {
-    web_sys::window()
-        .and_then(|window| window.document())
-        .ok_or_else(|| JsValue::from_str("Browser document is unavailable."))
 }
 
 impl BrowserFileTask {
@@ -111,16 +99,7 @@ async fn read_selected_files(action: FileAction, selection: Promise) -> FileResu
         .map_err(file_read_error)?;
     let name = file.name();
     let data = Uint8Array::new(&buffer).to_vec();
-    if matches!(action, FileAction::State) {
-        let json =
-            String::from_utf8(data).map_err(|error| format!("Could not load {name}: {error}"))?;
-        Ok(Some(FileSelection::State {
-            json,
-            message: format!("State loaded from {name}"),
-        }))
-    } else {
-        Ok(Some(FileSelection::Host(HostFileSelection { name, data })))
-    }
+    Ok(Some(FileSelection::Host(HostFileSelection { name, data })))
 }
 
 fn file_read_error(error: JsValue) -> String {
@@ -201,43 +180,7 @@ async fn browser_disk_binding(handle: &FileSystemFileHandle) -> Result<DiskFile,
         .ok_or_else(|| JsValue::from_str("The browser returned an invalid disk file reference."))
 }
 
-#[derive(Debug)]
-pub struct HostFileCompletion;
-
 impl EmulatorApp {
-    pub(super) fn prepare_restore_media(
-        &self,
-        association: &SaveAssociation,
-        message: String,
-    ) -> Result<(RestoreMedia, FileCompletion), String> {
-        if association.game_id.is_some() {
-            return Err("Open this save from its game's desktop library".into());
-        }
-        Ok((
-            self.player.manual_restore_media(true),
-            FileCompletion::State(message),
-        ))
-    }
-
-    pub(super) fn complete_host_file_action(
-        &mut self,
-        _action: HostFileCompletion,
-        value: Result<HostValue, String>,
-        _ctx: &egui::Context,
-    ) {
-        if let Ok(HostValue::Snapshot(json)) = value {
-            match download_state(&json) {
-                Ok(()) => {
-                    self.toast_message =
-                        Some(("State download requested.".into(), TOAST_DURATION_FRAMES))
-                }
-                Err(error) => {
-                    self.file_error = Some(format!("Could not download state: {error:?}"))
-                }
-            }
-        }
-    }
-
     pub(super) fn accept_host_file_selection(&mut self, selection: HostFileSelection) {
         match self.supply_browser_kickstart(selection.name, selection.data) {
             Ok(()) => {
@@ -267,13 +210,6 @@ impl FilePicker {
         Ok(None)
     }
 
-    pub(super) fn save(app: &mut EmulatorApp) {
-        app.host.queue_effect(
-            HostCommand::SaveSnapshot,
-            HostEffect::File(FileCompletion::Host(HostFileCompletion)),
-        );
-    }
-
     // Host I/O completion is pulled here; it never calls into the machine asynchronously.
     pub(super) fn poll(app: &mut EmulatorApp, ctx: &egui::Context) -> FileResult {
         let Some(task) = &mut app.file_picker.pending else {
@@ -295,16 +231,4 @@ impl FilePicker {
             }
         }
     }
-}
-
-fn download_state(json: &str) -> Result<(), JsValue> {
-    let document = document()?;
-    let link: HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
-    let parts = Array::of1(&JsValue::from_str(json));
-    let blob = web_sys::Blob::new_with_str_sequence(&parts)?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob)?;
-    link.set_href(&url);
-    link.set_download("amiga-state.json");
-    link.click();
-    web_sys::Url::revoke_object_url(&url)
 }

@@ -30,8 +30,6 @@ pub enum KeyCommand {
     QuickLoad,
     #[cfg(not(target_arch = "wasm32"))]
     Studio(StudioKeyCommand),
-    SaveState,
-    LoadState,
     ZoomIn,
     ZoomOut,
     NormalZoom,
@@ -259,10 +257,6 @@ impl KeyboardInbox {
                         policy.pause_pending = true;
                         self.router.suspend();
                     }
-                    command if command.opens_keyboard_dialog() => {
-                        policy.gui_owns_input = true;
-                        self.router.suspend();
-                    }
                     _ => {}
                 }
             }
@@ -439,15 +433,6 @@ impl KeyboardRouter {
     }
 }
 
-impl KeyCommand {
-    fn opens_keyboard_dialog(self) -> bool {
-        let opens_dialog = self == Self::LoadState;
-        #[cfg(not(target_arch = "wasm32"))]
-        let opens_dialog = opens_dialog || self == Self::SaveState;
-        opens_dialog
-    }
-}
-
 impl FrontendAction {
     pub(crate) fn key_command(self) -> Option<KeyCommand> {
         match self {
@@ -463,8 +448,6 @@ impl FrontendAction {
 pub(crate) const F12_POSITION: &str = "F12";
 
 pub(crate) const COMMAND_SHORTCUTS: &[(&str, KeyCommand)] = &[
-    ("KeyS", KeyCommand::SaveState),
-    ("KeyL", KeyCommand::LoadState),
     ("Equal", KeyCommand::ZoomIn),
     ("NumpadAdd", KeyCommand::ZoomIn),
     ("Minus", KeyCommand::ZoomOut),

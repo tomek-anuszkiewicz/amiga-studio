@@ -46,7 +46,7 @@ impl LibraryGame {
 }
 
 impl EmulatorApp {
-    pub(crate) fn library_restore_media(
+    fn library_restore_media(
         &self,
         game: &LibraryGame,
         association: &save_state::SaveAssociation,
@@ -272,10 +272,7 @@ impl EmulatorApp {
                         disks,
                         association,
                         initial_state,
-                        target: super::desktop::LaunchTarget {
-                            game: Some(game),
-                            library_root,
-                        },
+                        target: super::desktop::LaunchTarget { game, library_root },
                     }),
                 );
             }
@@ -290,7 +287,7 @@ impl EmulatorApp {
         }
     }
 
-    pub(crate) fn read_legacy_save_rom(
+    fn read_legacy_save_rom(
         &self,
         root: &std::path::Path,
         configuration: &crate::player_config::NamedConfiguration,

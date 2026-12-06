@@ -24,15 +24,15 @@ built for `wasm32`.
 | Case | Group | Platform | Workload |
 | --- | --- | --- | --- |
 | MX-FPS-01 | Engine | Native | Run Mixed Load in the uncapped machine loop. |
-| MX-FPS-02 | Game | Native | Boot Mixed Load in desktop Game at 4×. |
+| MX-FPS-02 | Game | Native | Boot Mixed Load from the desktop Library and measure Game at 4×. |
 | MX-FPS-03 | Engine | Browser | Run Mixed Load in a headless Chromium worker and check equivalent guest work against MX-FPS-01. |
 | MX-FPS-04 | Game | Browser | Boot Mixed Load in browser Game at 4×. |
 | FL-FPS-01 | Engine | Native | Alternate reads of two known sectors and compare each decoded sector in the guest. |
-| FL-FPS-02 | Game | Native | Boot the read workload in a fresh fullscreen Game at 4×. |
+| FL-FPS-02 | Game | Native | Boot the read workload from the desktop Library and measure fullscreen Game at 4×. |
 | FL-FPS-03 | Engine | Browser | Read the same sectors in a headless Chromium worker. |
 | FL-FPS-04 | Game | Browser | Boot the read workload in a fresh fullscreen browser Game at 4×. |
 | FL-FPS-05 | Engine | Native | Compare outgoing bytes in the guest, write a scratch sector and check the resulting image in memory. |
-| FL-FPS-06 | Game | Native | Boot the write workload in a fresh fullscreen Game at 4×, then check the saved ADF. |
+| FL-FPS-06 | Game | Native | Boot the write workload from the desktop Library, measure fullscreen Game at 4× and verify the managed ADF. |
 | FL-FPS-07 | Engine | Browser | Write and check the scratch sector in a headless Chromium worker. |
 | FL-FPS-08 | Game | Browser | Boot the write workload in a fresh fullscreen browser Game at 4×, then check the saved ADF. |
 | FL-FPS-09 | Engine | Native | Keep a disk inserted with the motor off, READY inactive and the spindle stationary. |
@@ -56,7 +56,9 @@ Both entry points use the shared code directly in `benchmark/`. Each suite's
 ADF builder.
 
 The [GUI runner](runners/gui/session.rs) starts Game on desktop and browser,
-checks focus, speed and display settings, and publishes results. The
+checks focus, speed and display settings, and publishes results. Each native
+launch imports its own managed DF0 disk into a temporary Library. Browser
+Game uses Manual setup. The
 [Mixed Load FPS window code](mixed_load_fps/window.rs) confirms guest boot and progress,
 then measures completed fields. The [floppy window code](floppy_fps/window.rs)
 uses the [engine's sampler](floppy_fps/benchmark/sample.rs) and checks that normal
@@ -123,7 +125,9 @@ in each half, with zero guest faults. The idle cases require advancing fields
 and the stated drive conditions at both boundaries. The windowless write
 checks that the guest completion count agrees with the number of recordings.
 Both writes compare all 512 expected bytes in linear sector 21 and preserve
-the image length and all other bytes. Floppy Game checks fullscreen, focus,
+the image length and all other bytes. Native Game reopens the managed write
+disk and verifies that the original input ADF is unchanged. Floppy Game
+checks fullscreen, focus,
 playback speed and the session through sampling. Any Game sample at 190 FPS
 or higher fails its case before comparison.
 

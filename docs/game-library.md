@@ -7,9 +7,10 @@ library files change.
 
 ## Add or edit a game
 
-To add a game, you need a writable library directory and at least one saved
-configuration in that library. Open **Help** in **Configurations** for
-instructions on choosing the directory or creating and saving a profile.
+Open **Configurations**, choose **Choose library directory...**, select a
+writable folder and choose **Save**. A new library starts with the
+**Standard A500** configuration. Open **Help** in **Configurations** for
+instructions on creating another profile.
 
 1. Choose **Add game**, or select an existing game and choose **Edit game**. Enter a **Game name** and select a saved **Configuration**.
 2. Choose **Add disks...** and select one or more ADF, ZIP or 7z files. The editor lists the disk images it can use. Open the picker again to add more.
@@ -42,11 +43,16 @@ it in **Saved progress** or **Start states**.
 
 If you see **Configuration missing**, choose an existing profile and
 select **Save reference and continue** to save that choice and retry.
-Create a profile in **Configurations** if there are none. If a launch
-asks for Kickstart, see the Kickstart section in **Configurations** Help.
+Create a profile in **Configurations** if there are none. If a launch asks
+for Kickstart, open **Configurations**, use **Add Kickstart** and select
+the image in the named profile. Choose **Save**, then retry **Start game**.
 
 Changing startup disks affects the next normal boot or **Reset**. For a
 disk swap during play, see Help in **Game View**.
+
+Choose **Library** in Game View to pause the current session and browse
+games or open **Configurations**. Choose **Return to session** to reopen
+the same paused machine, then **Resume** to continue playing.
 
 ## Manage saved progress
 

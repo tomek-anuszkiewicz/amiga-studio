@@ -4,21 +4,20 @@ use crate::game_library::{
 };
 
 impl EmulatorApp {
-    pub(crate) fn associate_library_game(&mut self, game: Option<LibraryGame>) {
+    pub(crate) fn associate_library_game(&mut self, game: LibraryGame) {
         if !self
             .player
             .desktop
             .active_game
             .as_ref()
-            .zip(game.as_ref())
-            .is_some_and(|(active, launched)| active.same_entry(launched))
+            .is_some_and(|active| active.same_entry(&game))
         {
             self.game_texture.clear_capture();
             self.player.desktop.saves.clear();
             self.player.desktop.save_catalog.times.changed();
             self.player.desktop.session_save_error = None;
         }
-        self.player.desktop.active_game = game;
+        self.player.desktop.active_game = Some(game);
     }
 
     pub(crate) fn take_game_screenshot(&mut self) {

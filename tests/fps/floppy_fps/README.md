@@ -22,11 +22,15 @@ Each platform runs the same five engine workloads and two Game workloads.
 - The write program waits for DF0 to signal READY and for the disk to be
   writable. It uses the INDEX pulse to start a timer and start writing inside
   sector 10. After timing, Game pauses between writes and the verifier
-  checks the saved ADF.
+  checks the saved ADF. Each desktop Game case boots a managed DF0 copy in
+  a fresh Library. The write case reopens that copy, compares the full scratch
+  sector, and checks all other bytes and the original ADF. Browser Game uses
+  Manual setup with its own disposable input.
 - A case passes if it meets its workload checks and its measured FPS is within
   ±5% of its compatible reference. The verifier reports `unverified` when no
   compatible reference is available. The command succeeds when every selected
-  case passes.
+  case passes. The current native Game references describe Manual boot and
+  are incompatible with Library measurements.
 
 For case selection, browser and ROM requirements, and fixture builds,
 see the [common FPS guide](../README.md).

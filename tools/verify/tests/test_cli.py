@@ -61,8 +61,9 @@ COMPONENT_PERFORMANCE_COMMAND = [sys.executable, 'tools/verify/component_perform
                                  '--case', 'cpu/rle_roundtrip']
 WEB_BUILD_GROUP = 'WebAssembly build'
 WEB_BUILD_COMMAND = [sys.executable, 'tools/web.py', 'build']
+BROWSER_OBSERVATION_BUILD = 'Browser observation build'
+BROWSER_OBSERVATION_COMMAND = [sys.executable, 'crates/gui/tests/browser_test_support.py', 'build']
 BROWSER_COMMANDS = (
-    ('Browser save exchange', [sys.executable, 'crates/gui/tests/browser_save_exchange.py']),
     ('Browser disk write-back', [sys.executable, 'crates/gui/tests/browser_disk_write_back.py']),
     ('Browser worker runtime', [sys.executable, 'crates/gui/tests/browser_worker_runtime.py']),
 )
@@ -161,6 +162,7 @@ def milestone_inventory(results=None):
         *python_inventory(MILESTONE_PYTHON_GROUPS),
         *desktop,
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
+        ('Build checks', BROWSER_OBSERVATION_BUILD, BROWSER_OBSERVATION_COMMAND),
         *(('Browser integration', name, command) for name, command in BROWSER_COMMANDS),
         ('Performance', GAME_FPS_GROUP, fps),
         ('Performance', MILESTONE_FLOPPY_GROUP, floppy),
@@ -708,7 +710,7 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                         expected = ['[PLAN] Preview only; no checks or tests will run.',
                                     f"[PLAN] Verifier logs: {results / 'verify'}"]
                         for phase, name, command in milestone_inventory(results):
-                            if phase == 'Build checks' and host != 'win32':
+                            if name == WEB_BUILD_GROUP and host != 'win32':
                                 expected.append('  [SKIP] The three desktop floppy cases run only on Windows.')
                             expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
                             if name == FULL_SINGLESTEP_GROUP:
@@ -741,7 +743,7 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         with patch.object(sys, 'platform', 'linux'):
             groups = milestone_inventory()
             build_index = next(index for index, (_, name, _) in enumerate(groups) if name == WEB_BUILD_GROUP)
-            for _, failing_name, failing_command in groups[build_index:]:
+            for index, (phase, failing_name, failing_command) in enumerate(groups[build_index:], build_index):
                 with self.subTest(failing_name=failing_name):
                     def substitute(command, overrides, **options):
                         return int(command == failing_command), 'child result', 0.25
@@ -749,7 +751,7 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                     with (patch.object(verify, 'execute_command', side_effect=substitute) as execute,
                           contextlib.redirect_stdout(io.StringIO()) as output):
                         self.assertEqual(verify.main(['milestone']), 1, output.getvalue())
-                    stop = build_index + 1 if failing_name == WEB_BUILD_GROUP else len(groups)
+                    stop = index + 1 if phase == 'Build checks' else len(groups)
                     self.assertEqual([call.args[0] for call in execute.call_args_list],
                                      [command for _, _, command in groups[:stop]])
                     self.assert_profile_report(output.getvalue(), groups, failed=(failing_name,),
@@ -814,11 +816,12 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
                 self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
                                  [desktop_command(target, case) for _, target, case in DESKTOP_CASES])
-                self.assertEqual(observed[-6:], [
-                    WEB_BUILD_COMMAND, *(command for _, command in BROWSER_COMMANDS),
+                expected_tail = [
+                    WEB_BUILD_COMMAND, BROWSER_OBSERVATION_COMMAND, *(command for _, command in BROWSER_COMMANDS),
                     [*GAME_FPS_COMMAND, str(self.root / result)],
                     [*FLOPPY_FPS_COMMAND, 'milestone', str(self.root / result)],
-                ])
+                ]
+                self.assertEqual(observed[-len(expected_tail):], expected_tail)
                 text = output.getvalue()
                 report = self.read_diagnostic_report(text)
                 for name, _, case in DESKTOP_CASES:

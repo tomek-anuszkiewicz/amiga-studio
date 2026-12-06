@@ -200,28 +200,6 @@ impl EmulatorApp {
                 platform::render_capture_buttons(self, ui);
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            if self
-                .shortcut_tooltip(
-                    ui.add_enabled(!self.player.busy, egui::Button::new("Export state…")),
-                    KeyCommand::SaveState,
-                    "Export the current machine to a snapshot file.",
-                )
-                .clicked()
-            {
-                self.apply_key_command(KeyCommand::SaveState, ui.ctx());
-            }
-            if self
-                .shortcut_tooltip(
-                    ui.add_enabled(!self.player.busy, egui::Button::new("Import state…")),
-                    KeyCommand::LoadState,
-                    "Restore a machine from a snapshot file.",
-                )
-                .clicked()
-            {
-                self.apply_key_command(KeyCommand::LoadState, ui.ctx());
-            }
-        });
         for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
             let status = self.host.status.drives[drive];
             if !status.connected || !status.inserted || status.write_failed {
@@ -239,8 +217,7 @@ impl EmulatorApp {
                 });
             }
         }
-        ui.separator();
-        platform::render_library_controls(self, ui);
+        platform::render_saved_progress(self, ui);
     }
 
     fn disk_protection_reason(&self, drive: usize, status: DriveStatus) -> Option<&'static str> {

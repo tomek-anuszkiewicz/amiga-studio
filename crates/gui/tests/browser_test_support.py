@@ -4,6 +4,8 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
@@ -13,6 +15,7 @@ from playwright.sync_api import Error as PlaywrightError
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMP_ROOT = REPO_ROOT / ".agent/tmp"
 DIST = TEMP_ROOT / "web-dist"
+OBSERVATION_DIST = TEMP_ROOT / "web-test-observation"
 VIEWPORT_DEVICE_SCALE_FACTOR = 1
 BROWSER_FLAGS = [
     "--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
@@ -48,6 +51,25 @@ def require_distribution(directory):
         )
 
 
+def build_observation_distribution():
+    env = os.environ.copy()
+    for name in ("TRUNK_CONFIG", "TRUNK_BUILD_EXAMPLE", "TRUNK_BUILD_ALL_FEATURES"):
+        env.pop(name, None)
+    env.update(TRUNK_BUILD_DIST=str(OBSERVATION_DIST), TRUNK_BUILD_FEATURES="browser-test-observation")
+    subprocess.run([sys.executable, "tools/web.py", "build"], cwd=REPO_ROOT, env=env, check=True)
+    worker = OBSERVATION_DIST / "machine_worker.js"
+    source = worker.read_text(encoding="utf-8")
+    marker = "            if (event.data?.type === 'adf-result')"
+    assert source.count(marker) == 1, "The worker message handler changed"
+    injection = "            if (replyToOwnerObservation(event.data)) return;\n"
+    worker.write_text(
+        'import {replyToOwnerObservation} from "./browser_owner_observation.js";\n'
+        + source.replace(marker, injection + marker), encoding="utf-8",
+    )
+    copyfile(Path(__file__).with_name("support") / "browser_owner_observation.js",
+             OBSERVATION_DIST / "browser_owner_observation.js")
+
+
 @contextmanager
 def browser_test_output(name):
     TEMP_ROOT.mkdir(parents=True, exist_ok=True)
@@ -80,3 +102,9 @@ def observed_context(context, output, screenshot="failure.png"):
         raise
     finally:
         context.close()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["build"]:
+        raise SystemExit("Use browser_test_support.py build to prepare the observation distribution")
+    build_observation_distribution()

@@ -1,7 +1,7 @@
 //! Match saved names and selections authorized on the current browser page.
 
 use super::super::PlayerDisks;
-use super::{BoundAdf, DiskChoice, RestoreMedia};
+use super::{BoundAdf, DiskChoice};
 
 pub(super) struct Locator<'a>(&'a str);
 
@@ -19,17 +19,9 @@ impl Locator<'_> {
 pub(super) fn interpret_locator<'a>(
     saved_locator: Option<&'a str>,
     saved_id: Option<&'a str>,
-    candidates: &RestoreMedia,
-    from_ram: bool,
+    _from_ram: bool,
 ) -> (Option<Locator<'a>>, Option<&'a str>) {
-    // A file from this page can refer to the original selection. Across
-    // pages, the filename and current drive assignments identify it.
-    let saved_selection = saved_id.filter(|id| {
-        from_ram
-            || (!candidates.browser_selection_prefix.is_empty()
-                && id.starts_with(&candidates.browser_selection_prefix))
-    });
-    (saved_locator.map(Locator), saved_selection)
+    (saved_locator.map(Locator), saved_id)
 }
 
 pub(super) fn additional_authorized_files(_disks: &PlayerDisks) -> &[(String, BoundAdf)] {

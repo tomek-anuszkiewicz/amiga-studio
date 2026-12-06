@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-05
+updated: 2026-12-07
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -43,7 +43,7 @@ The JSON envelope has a `header` and a `state` object. Frontends and the
 debugger use the same file codec. The loader validates the required fields
 and checks the state against its hardware configuration before restoring it.
 A full internal machine snapshot keeps prepared tracks and the actual ROM bytes.
-The Manual quicksave retains the actual ROM bytes and saved drive state with
+An in-memory quicksave retains the actual ROM bytes and saved drive state with
 disk references. Player loads prepare tracks from the current sources. The
 [internal migration contract](../../../../.agents/references/internal-migrations.md) governs changes to
 the saved format.
@@ -65,7 +65,7 @@ The snapshot records attached drives, their mechanics, connector levels waiting
 to be sampled and the machine reset generation. The [live session](GUI.md) owns
 player activity bits, publication sequences and visible hold times. Restoration
 starts their values at zero. The decoder accepts older files containing
-Paula's former activity counters and recipient flags. Current exports omit
+Paula's former activity counters and recipient flags. New save documents omit
 those members and the live machine's run and instruction tracking.
 
 The snapshot excludes the live RTC and its independent battery offset. It
@@ -134,14 +134,14 @@ A desktop library game designates one save as its quicksave. Each Quick save
 writes a new file before replacing the designation. The previous file remains
 ordinary progress. On first opening legacy data, the app can designate the
 existing save referenced by legacy slot 1. An empty recorded designation keeps
-it cleared across restarts. Manual sessions on both hosts retain one in-memory
-quicksave and can import compatible files. The desktop can export a save file
-from Game or Developer Studio. Browser Manual Game retains file export until
-the browser save changes in [roadmap item 7.3](../../../../ROADMAP.md#task-7-3).
+it cleared across restarts. The Library owns the desktop progress files.
+Browser Manual and desktop sessions outside a Library game each have one
+in-memory quicksave. Browser durable progress is owned by the browser's
+local storage when the catalog is available.
 
-A Manual Quick save replaces a single in-memory slot. A new Manual launch
-clears the slot. The running session selects which Quick save and Quick load
-actions apply. The Manual slot retains the ROM and its source for later export.
+Quick save outside a Library game replaces the in-memory slot. Launching a
+new machine clears the slot. The running session selects which Quick save and
+Quick load actions apply. The slot retains the ROM source for Quick load.
 
 Player loads restore the saved drive connections, disk assignments, disk-change
 latches and mechanics at the saved CCK. A saved empty drive returns empty. The
@@ -151,17 +151,16 @@ supply raw tracks, including sync patterns, gaps and their declared lengths.
 A full internal snapshot preserves the complete emulated surfaces, including
 the phase of each magnetic pulse.
 
-A native Manual load opens its recorded path among the disk sources available
-to the frontend. A library disk ID resolves in the saved game's current
-manifest and points into its disks directory. Normal library boot opens the
-current files for the manifest's startup assignments. For a file restore the
-frontend verifies the Kickstart by size and SHA-256.
+A Library save belongs to the game whose ID it records. The disk ID resolves
+in that game's current manifest and names a file inside its disks directory.
+Normal Library boot opens the current files for the manifest's startup
+assignments. For a saved game, the frontend verifies the Kickstart by size
+and SHA-256. If the matching ROM is missing, **Supply Kickstart for restore**
+in **Configurations** supplies a candidate for the current desktop session.
 
-On a fresh browser page, add the matching Kickstart in **Configurations**
-and select disks in **Manual setup**. Choose **Return to session**, then
-**Import state**. The frontend resolves a recorded filename using current
-selections and their assignments. A picker handle supplies the current file
-when access allows it. A byte-only selection supports reads. Missing or
+Browser Manual Quick load uses the current selections and assignments to
+resolve the disk recorded in the slot. A picker handle supplies the current
+file when access allows it. A byte-only selection supports reads. Missing or
 unresolved ambiguous sources prevent the load.
 
 A file saves the requested **Read only** settings in `header.read_only`, in
@@ -230,8 +229,8 @@ settings. If the types differ, it installs a new device with no controls held,
 or disconnects the port if the settings call for it. If the types match, the
 saved device keeps its emulated phase, such as a mouse's position in its
 quadrature pulse sequence. The chips receiving those signals keep their saved
-state and continue sampling at their original phases. Initial states, library
-saves, imported files and quicksaves share this policy.
+state and continue sampling at their original phases. Initial states, Library
+saves and quicksaves share this policy.
 
 ## 3. Differential Save States (`A500DiffState`)
 
@@ -254,7 +253,7 @@ The ROM reference stores a lowercase SHA-256 digest (`sha256`), an optional
 display name (`name`), and a `synthetic` flag. The frontend checks the
 262,144-byte source against the digest. The debugger can regenerate its
 built-in ROM from deterministic boot vectors and verify the result.
-Exporting a patched ROM requires a source matching its current bytes.
+Saving a machine with a patched ROM requires a source matching its current bytes.
 
 An inserted drive stores a reference object in `track_data` with a single
 `locator` property. The locator is null for anonymous media supplied by drive.

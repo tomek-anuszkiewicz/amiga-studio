@@ -104,8 +104,8 @@ references without opening a visible window.
 
 The separate `milestone` profile scans for potentially unused public Rust
 functions, runs full CPU vectors and a wider set of tool contract tests, and
-builds the production browser application. It runs browser save exchange,
-disk write-back and worker tests, and compares desktop and browser Game View
+builds the production browser application. It runs browser disk write-back
+and worker tests, and compares desktop and browser Game View
 frame rates with their references. The Game View measurements require the
 verified local Kickstart 1.3 ROM and foreground access to a compatible
 graphical desktop throughout the measurement. The graphics backend and display

@@ -7,13 +7,6 @@ use egui_kittest::{kittest::Queryable, Harness};
 use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::EmulatorApp;
-use std::path::PathBuf;
-
-fn fixture_path(name: &str) -> PathBuf {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.agent/tmp");
-    std::fs::create_dir_all(&directory).unwrap();
-    directory.join(format!("kickstart-{name}-{}", std::process::id()))
-}
 
 #[test]
 fn native_add_kickstart_picker_can_cancel_then_import() {
@@ -63,11 +56,13 @@ fn native_add_kickstart_picker_can_cancel_then_import() {
 #[test]
 fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
     let library = tempfile::tempdir().unwrap();
+    common::empty_library_game(library.path(), "Retry boot");
     let source = tempfile::tempdir().unwrap();
     let path = source.path().join("load.rom");
     std::fs::write(&path, vec![0x55; 524288]).unwrap();
     let mut app = EmulatorApp::default();
     app.player.desktop.library_root = Some(library.path().to_owned());
+    app.navigate_player(PlayerScreen::Library);
     app.navigate_player(PlayerScreen::Configuration);
     let before = common::snapshot(&mut app);
     let mut harness = Harness::builder()
@@ -95,10 +90,11 @@ fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
         std::fs::read(library.path().join("kickstarts/load.rom")).unwrap(),
         rom
     );
-    common::choose_manual_kickstart(&mut harness, "load.rom");
+    common::choose_profile_kickstart(&mut harness, "load.rom");
+    harness.get_by_label("Save").click_accesskit();
+    common::settle_harness(&mut harness);
     let generation = harness.state().host.status.generation;
-    harness.get_by_label("Start").click_accesskit();
-    common::wait_harness(&mut harness, |app| app.host.status.running);
+    common::launch_library_game(&mut harness, "Retry boot");
     assert_eq!(harness.state().host.status.generation, generation + 1);
     harness.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut harness, |app| !app.host.status.running);
@@ -112,12 +108,14 @@ fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
 }
 
 #[test]
-fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
-    let path = fixture_path("state.json");
+fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring() {
+    let library = tempfile::tempdir().unwrap();
+    let game = common::empty_library_game(library.path(), "Retry local progress");
     let mut app = EmulatorApp::default();
+    app.player.desktop.library_root = Some(library.path().to_path_buf());
     let before = common::snapshot(&mut app);
     let mut source = debugger::DebuggerSession::new();
-    let rom = vec![0x55; physical_memory::KICKSTART_ROM_SIZE];
+    let rom = boot_rom();
     save_state::launch::install_rom(
         &mut source.machine,
         &mut source.sources,
@@ -128,8 +126,10 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
     )
     .unwrap();
     source.machine.cpu.state.set_d_long(7, 0xcafe_beef);
-    let json = source.save_state_to_json().unwrap();
-    std::fs::write(&path, &json).unwrap();
+    let mut save = save_state::SaveState::capture(&source.machine, &source.sources).unwrap();
+    save.header.association.game_id = Some(game.manifest.id.clone());
+    let json = save.to_json().unwrap();
+    let path = gui::game_library::persist_save(&game, &json).unwrap();
     let ctx = egui::Context::default();
     let generation = app.host.status.generation;
     for size in [0, 262143, 524288, 262144] {
@@ -137,7 +137,7 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
             name: None,
             bytes: vec![0x11; size],
         });
-        app.load_state_file(&path);
+        app.start_library_game(game.clone(), Some(path.clone()), false);
         common::settle(&mut app, &ctx);
         assert_eq!(common::snapshot(&mut app), before);
         assert_eq!(app.host.status.generation, generation);
@@ -154,12 +154,12 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
 
     app.player.desktop.restore_kickstart = Some(save_state::SourceImage {
         name: None,
-        bytes: rom,
+        bytes: rom.clone(),
     });
     let mut broken: serde_json::Value = serde_json::from_str(&json).unwrap();
     broken["state"]["physical_memory"]["kickstart_rom"]["sha256"] = "bad digest".into();
     std::fs::write(&path, broken.to_string()).unwrap();
-    app.load_state_file(&path);
+    app.start_library_game(game.clone(), Some(path.clone()), false);
     common::settle(&mut app, &ctx);
     assert_eq!(common::snapshot(&mut app), before);
     let error = app.file_error.clone().unwrap();
@@ -176,21 +176,25 @@ fn invalid_snapshot_sources_display_a_dismissible_error_without_restoring() {
 
     std::fs::write(&path, &json).unwrap();
     let generation = harness.state().host.status.generation;
-    harness.state_mut().load_state_file(&path);
-    common::settle_harness(&mut harness);
+    harness
+        .state_mut()
+        .start_library_game(game, Some(path.clone()), false);
+    common::wait_harness(&mut harness, |app| app.host.status.running);
     assert!(harness.state().file_error.is_none());
     assert!(harness.state().host.status.generation > generation);
-    assert_eq!(
-        common::snapshot(harness.state_mut()),
-        source.machine.save_state()
-    );
-    std::fs::remove_file(path).unwrap();
+    harness.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut harness, |app| !app.host.status.running);
+    let restored = common::snapshot(harness.state_mut());
+    assert_eq!(restored.cpu.d_long(7), 0xcafe_beef);
+    assert_eq!(restored.physical_memory.kickstart_rom(), rom);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), json);
 }
 
 #[test]
 fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_import() {
     let library = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
+    common::empty_library_game(library.path(), "Reset vectors");
     let first_path = source.path().join("first.rom");
     let path = source.path().join("boot.rom");
     let invalid_path = source.path().join("invalid.rom");
@@ -202,17 +206,18 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     std::fs::write(&first_path, &first_rom).unwrap();
     let mut app = EmulatorApp::default();
     app.player.desktop.library_root = Some(library.path().to_owned());
+    app.navigate_player(PlayerScreen::Library);
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&first_path).unwrap();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 600.0))
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut harness);
-    common::choose_manual_kickstart(&mut harness, "first.rom");
-    harness.get_by_label("Start").click_accesskit();
-    common::wait_harness(&mut harness, |app| app.host.status.running);
-    harness.get_by_label("Manual setup").click_accesskit();
+    common::choose_profile_kickstart(&mut harness, "first.rom");
+    harness.get_by_label("Save").click_accesskit();
     common::settle_harness(&mut harness);
+    common::launch_library_game(&mut harness, "Reset vectors");
+    common::open_configurations(&mut harness);
     assert!(!harness.state().host.status.running);
     assert_eq!(
         common::snapshot(harness.state_mut())
@@ -234,9 +239,11 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
         ]
     );
 
-    common::choose_manual_kickstart(&mut harness, "boot.rom");
+    common::choose_profile_kickstart(&mut harness, "boot.rom");
     assert_eq!(common::snapshot(harness.state_mut()), before);
-    harness.get_by_label("Start").click_accesskit();
+    harness.get_by_label("Save").click_accesskit();
+    common::settle_harness(&mut harness);
+    common::launch_library_game(&mut harness, "Reset vectors");
     common::wait_harness(&mut harness, |app| {
         app.host.status.generation > generation && app.host.status.field_number > 0
     });
@@ -282,14 +289,28 @@ fn boot_rom() -> Vec<u8> {
 }
 
 #[test]
-fn export_with_an_unavailable_patched_rom_leaves_destination_files_intact() {
-    let existing = fixture_path("existing-snapshot.json");
-    let absent = fixture_path("new-snapshot.json");
-    std::fs::write(&existing, b"previous file").unwrap();
-    assert!(!absent.exists());
+fn unavailable_patched_rom_leaves_local_progress_and_quicksave_designation_intact() {
+    let library = tempfile::tempdir().unwrap();
+    let game = common::empty_library_game(library.path(), "Progress with firmware");
+    std::fs::write(library.path().join("boot.rom"), boot_rom()).unwrap();
     let mut app = EmulatorApp::default();
-    common::command(
-        &mut app,
+    app.player.desktop.library_root = Some(library.path().to_path_buf());
+    app.player.catalog.configurations[0].launch.rom = "boot.rom".into();
+    app.start_library_game(game.clone(), None, true);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::wait_harness(&mut h, |app| app.host.status.running);
+    h.get_by_label("Pause").click_accesskit();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    h.get_by_label("Quick save").click_accesskit();
+    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
+    let existing = h.state().player.desktop.saves[0].path.clone();
+    let bytes = std::fs::read(&existing).unwrap();
+    let designation = existing.with_file_name("quicksave.txt");
+    let designated = std::fs::read(&designation).unwrap();
+    common::edit_fixture(
+        h.state_mut(),
         HostCommand::Studio(StudioCommand::WriteMemory {
             address: config::address_map::KICKSTART_BASE + 512,
             bytes: vec![0x25],
@@ -298,21 +319,21 @@ fn export_with_an_unavailable_patched_rom_leaves_destination_files_intact() {
     )
     .value
     .unwrap();
-    let before = common::snapshot(&mut app);
-    let generation = app.host.status.generation;
-    let ctx = egui::Context::default();
-    for path in [&existing, &absent] {
-        app.save_state_file(path);
-        common::settle(&mut app, &ctx);
-        let message = app.file_error.take().unwrap();
-        assert!(
-            message.contains("Kickstart ROM source is unavailable"),
-            "{message}"
-        );
-        assert_eq!(app.host.status.generation, generation);
-        assert_eq!(common::snapshot(&mut app), before);
-    }
-    assert_eq!(std::fs::read(&existing).unwrap(), b"previous file");
-    assert!(!absent.exists());
-    std::fs::remove_file(existing).unwrap();
+    let before = common::snapshot(h.state_mut());
+    let generation = h.state().host.status.generation;
+    h.get_by_label("Quick save").click_accesskit();
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    let message = h.state().file_error.as_deref().unwrap();
+    assert!(
+        message.contains("Could not capture quicksave") && message.contains("Kickstart ROM"),
+        "{message}"
+    );
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+    assert_eq!(std::fs::read(&existing).unwrap(), bytes);
+    assert_eq!(std::fs::read(&designation).unwrap(), designated);
+    let entries = gui::game_library::saves(&game).unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].path, existing);
+    assert!(entries[0].quicksave);
 }

@@ -31,7 +31,7 @@ for associating a report with a task execution.
 | `test coverage workspace` | All ordinary workspace tests with detailed coverage; excludes test_runner |
 | `test coverage export RUN_DIRECTORY` | Export coverage from the raw profiles of a saved run |
 | `test coverage report RUN_DIRECTORY [crate NAME]` | Build coverage reports from the saved export, using the saved scope when omitted |
-| `test browser [all\|save-exchange\|disk-write-back\|worker-runtime]` | Build the browser application and run all or one integration case |
+| `test browser [all\|disk-write-back\|worker-runtime]` | Build the browser application and run all or one integration suite |
 | `test desktop [all\|APP-01\|APP-02\|EXT-06]` | Run all or one of the Windows desktop application cases with the milestone settings |
 | `test python` | Tool contracts affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
@@ -707,23 +707,35 @@ selection and changed-input diagnostics can select from all ten registered suite
 On Windows, after the Python suites, the milestone runs APP-01 Workbench,
 APP-02 X-Copy DOSCOPY with Verify, and EXT-06 Vigilante in that order. It selects
 one exact release test per case. Each case checks its fixtures before launching
-the guest. Vigilante compares its captures with the approved native baseline.
+the guest. Workbench and X-Copy boot from managed Library copies and check
+the mounted outputs and original inputs separately. Vigilante compares its
+captures with the approved native baseline.
 The reference capture command remains available for diagnosis. A missing or
 invalid fixture fails its case before guest launch. If a case fails, Verify
 still runs the remaining cases. The milestone fails if a required case fails
 or runs zero tests. On other hosts Verify reports the cases as Windows-only.
 Routine commit and fast test selections omit these cases.
 
-The milestone then builds the production WebAssembly application from the current
-checkout. After a successful build, it runs three required headless Chromium
-integration suites. The save exchange exports a save from Chromium, edits a CPU
-register in native Studio and loads the native export in a fresh browser
-context. It checks the paused machine and resumes the guest to confirm it reads
-the restored disk. The disk write-back suite checks persistent guest writes
-and saved-media restoration in Chromium. It also runs the native test that
-requests Studio while the owner awaits a real ADF write acknowledgement.
-The worker runtime suite checks startup and lifecycle behavior. A build
-failure skips these suites even when an older web distribution exists.
+The milestone builds the production WebAssembly application and a separate
+Chromium verification build from the current checkout. The verification build
+can read state from the worker that owns the machine. Each build has its own
+output directory. After both builds succeed, Verify runs two required
+headless Chromium integration suites.
+
+- The disk write-back suite holds open a real Chromium file stream and checks
+  that Pause stops advancing the machine while the stream closes. It checks
+  that Quick load restores drive assignments and uses current disk bytes, and
+  that the guest can read selected ZIP and 7z disks. It also runs the native
+  test that requests Studio while the owner awaits acknowledgement for a real
+  ADF write.
+- The worker runtime suite checks startup, presentation, input and failure
+  handling. At both toolbar widths it exercises the production Player's
+  Quick save and Quick load controls and checks that the former state-file
+  shortcuts open no application dialog or download. To also exercise a Rust
+  worker trap, run `python crates/gui/tests/browser_worker_runtime.py --rust-failure`
+  after building both distributions. The trap uses the verification build.
+
+A build failure skips the suites even when an older distribution exists.
 A failed suite fails the milestone.
 
 The browser suites use the Playwright Python package. Set
@@ -731,7 +743,10 @@ The browser suites use the Playwright Python package. Set
 suites select Playwright Chromium or fall back to Google Chrome.
 
 The final phase runs and compares MX-FPS-02 in desktop Game and MX-FPS-04 in browser
-Game at 4×. These cases require the verified local Kickstart 1.3 ROM and
+Game at 4×. Each desktop sample boots its own managed DF0 disk from a
+temporary Library. The approved MX-FPS-02 reference applies to the predecessor's
+Manual boot, so a valid Library measurement is `unverified`. These cases
+require the verified local Kickstart 1.3 ROM and
 foreground access with a compatible graphics backend and display scale through
 warmup and timing. The runner checks viewport stability throughout warmup and
 timing. The report flags a detected local compiler or release build override.
@@ -742,10 +757,13 @@ cases it records the fixed software target `wasm32-unknown-unknown`. Check the
 for the run conditions. Use `test fps mixed_load_fps game` to measure the two
 Game cases, or `test fps mixed_load_fps all` to measure all four cases.
 
-The profile then runs FL-FPS-02 and FL-FPS-06 at full speed in separate
-fullscreen Game sessions. Keep the Game window in the foreground from startup
-until the FPS measurement ends. Each test's measured FPS must be within 5% of
-its saved reference. See the [FPS guide](../../tests/fps/README.md)
+The profile then runs FL-FPS-02 and FL-FPS-06 at 4× in separate fullscreen
+Game sessions with separate managed Library disks. Keep the Game window in
+the foreground from startup until the FPS measurement ends. The write test
+reopens the managed disk and verifies the scratch sector, the rest of the
+disk and the untouched original. Each valid measurement needs a compatible
+reference and must be within 5% of it. The current references describe Manual
+boot. See the [FPS guide](../../tests/fps/README.md)
 for case and platform selection. The two profiles continue to select the
 native floppy cases. Select browser floppy cases manually during calibration.
 

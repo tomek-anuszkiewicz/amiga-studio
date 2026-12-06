@@ -41,7 +41,9 @@ class MilestonePublicProbeTests(unittest.TestCase):
                    "raise SystemExit(bool(sys.argv[1:]))\n")
         # Supply stand-ins so the public scan can run without a browser or WebAssembly toolchain.
         self.write("tools/web.py", "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
-        for script in ("browser_save_exchange", "browser_disk_write_back", "browser_worker_runtime"):
+        self.write("crates/gui/tests/browser_test_support.py",
+                   "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
+        for script in ("browser_disk_write_back", "browser_worker_runtime"):
             self.write(f"crates/gui/tests/{script}.py", "import sys\nraise SystemExit(bool(sys.argv[1:]))\n")
         self.write("tools/verify/fps/mixed_load_fps/__init__.py", "")
         self.write("tools/verify/fps/mixed_load_fps/suite.py", """

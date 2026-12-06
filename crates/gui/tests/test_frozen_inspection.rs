@@ -287,30 +287,36 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     output.append(common::settle(&mut app, &ctx));
     assert!(texts(&output).contains(&"$00112233".to_string()));
 
-    // Import a snapshot of a ROM boot, then Run before another paused repaint.
+    // Restore a snapshot of a ROM boot, then Run before another paused repaint.
     // The ROM executes a tight loop at its reset vector.
     let mut rom = vec![0; 256 * 1024];
     rom[..10].copy_from_slice(&[0, 7, 0, 0, 0, 0xfc, 0, 8, 0x60, 0xfe]);
-    let library = tempfile::tempdir().unwrap();
-    let files = tempfile::tempdir().unwrap();
-    let rom_path = files.path().join("inspection.rom");
-    std::fs::write(&rom_path, &rom).unwrap();
-    app.player.desktop.library_root = Some(library.path().to_owned());
-    app.import_kickstart(&rom_path).unwrap();
     let mut replacement = debugger::DebuggerSession::new();
+    let rom_source = save_state::SourceImage {
+        name: None,
+        bytes: rom.clone(),
+    };
     save_state::launch::install_rom(
         &mut replacement.machine,
         &mut replacement.sources,
-        save_state::SourceImage {
-            name: None,
-            bytes: rom.clone(),
-        },
+        rom_source.clone(),
     )
     .unwrap();
-    let path = files.path().join("inspection.json");
-    std::fs::write(&path, replacement.save_state_to_json().unwrap()).unwrap();
     let generation = app.host.status.generation;
-    app.load_state_file(&path);
+    app.host.queue(HostCommand::RestorePlayer {
+        json: replacement.save_state_to_json().unwrap(),
+        media: gui::host_commands::RestoreMedia {
+            roms: vec![rom_source],
+            ..Default::default()
+        },
+        game_id: None,
+        ports: [
+            save_state::launch::DeviceKind::Mouse,
+            save_state::launch::DeviceKind::Joystick,
+        ],
+        resume: false,
+        start: false,
+    });
     app.host.queue(HostCommand::Run);
     let mut output = render(&mut app, vec![]);
     output.append(common::settle(&mut app, &ctx));

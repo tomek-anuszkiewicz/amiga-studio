@@ -457,6 +457,8 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
         "⏭ Step Inst",
         "▶ Step CCK",
         "⏮ Rewind",
+        "Export state…",
+        "Import state…",
     ] {
         assert!(harness.query_by_label(label).is_none(), "{label}");
     }
@@ -465,8 +467,6 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     assert_eq!(harness.get_all_by_label_contains("FPS: ").count(), 1);
     harness.get_by_label("FPS: 0.0");
     assert!(harness.query_by_label("State").is_none());
-    harness.get_by_label("Export state…");
-    harness.get_by_label("Import state…");
     harness.get_by_label("Quick save").click_accesskit();
     common::settle_harness(&mut harness);
     assert!(harness.state().host.status.has_quicksave);
@@ -555,15 +555,18 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
     );
     assert_eq!(harness.ctx.zoom_factor(), 1.0);
     assert!(harness.ctx.global_style().visuals.dark_mode);
-    for label in ["File", "State", "Snapshot files"] {
+    for label in [
+        "File",
+        "State",
+        "Snapshot files",
+        "Export state file…",
+        "Import state file…",
+    ] {
         assert!(harness.query_by_label(label).is_none(), "{label}");
     }
     assert!(harness.query_by_label_contains("ROM:").is_none());
     harness.get_by_label("Step Line");
     harness.get_by_label("Step Frame");
-    for label in ["Export state file…", "Import state file…"] {
-        harness.get_by_role_and_label(egui::accesskit::Role::Button, label);
-    }
     harness
         .query_all(by().role(egui::accesskit::Role::ComboBox))
         .nth(1)
@@ -584,30 +587,45 @@ fn game_toolbar_and_player_controls_follow_the_machine_owner() {
 }
 
 #[test]
-fn setup_navigation_returns_to_the_same_paused_session() {
+fn library_toolbar_returns_to_the_same_paused_session() {
     use gui::player::PlayerScreen;
 
-    let mut app = EmulatorApp::default();
+    let mut session = Box::new(debugger::DebuggerSession::new());
+    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
+    let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 780.0))
         .build_ui_state(common::show_full_viewport, app);
     common::settle_harness(&mut h);
     let generation = h.state().host.status.generation;
-    let before = common::snapshot(h.state_mut());
-
     for width in [1280.0, 340.0] {
         h.set_size(egui::vec2(width, 780.0));
         common::settle_harness(&mut h);
-        h.get_by_label("Manual setup").click_accesskit();
+        let cck = h.state().host.status.cck;
+        common::command(h.state_mut(), HostCommand::Run)
+            .value
+            .unwrap();
+        common::wait_harness(&mut h, |app| {
+            app.host.status.running && app.host.status.cck > cck
+        });
+        h.state_mut().player.captured = true;
         common::settle_harness(&mut h);
-        assert_eq!(h.state().player.screen, PlayerScreen::Setup);
-        for label in [
-            "Library",
-            "Manual setup",
-            "Configurations",
-            "Return to session",
-        ] {
+        assert!(h.state().player.captured);
+
+        let library = h.get_by_label("Library");
+        assert!(h.ctx.content_rect().contains_rect(library.rect()));
+        assert!(library.rect().top() < 60.0);
+        assert!(h.query_by_label("Manual setup").is_none());
+        library.click_accesskit();
+        common::wait_harness(&mut h, |app| {
+            !app.host.status.running && !app.host.status.pause_pending
+        });
+        assert_eq!(h.state().player.screen, PlayerScreen::Library);
+        assert!(!h.state().player.captured);
+        let paused_cck = h.state().host.status.cck;
+        let before = common::snapshot(h.state_mut());
+        for label in ["Library", "Configurations", "Return to session"] {
             assert!(
                 h.ctx
                     .content_rect()
@@ -616,10 +634,19 @@ fn setup_navigation_returns_to_the_same_paused_session() {
             );
         }
         assert!(h.query_by_label("Debug").is_none());
+        assert!(h.query_by_label("Manual setup").is_none());
+        assert!(h.query_by_label("Start").is_none());
+        h.get_by_label("Configurations").click_accesskit();
+        common::settle_harness(&mut h);
+        assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
+        assert!(h.query_by_label("Manual setup").is_none());
+        assert!(h.query_by_label("Start").is_none());
         h.get_by_label("Return to session").click_accesskit();
         common::settle_harness(&mut h);
         assert_eq!(h.state().player.screen, PlayerScreen::Session);
         assert_eq!(h.state().host.status.generation, generation);
+        assert!(!h.state().host.status.running);
+        assert_eq!(h.state().host.status.cck, paused_cck);
         assert_eq!(common::snapshot(h.state_mut()), before);
     }
 }
@@ -684,6 +711,11 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     common::help::assert_start(&h, TITLE, PASSAGE);
     h.get_by_label("Game controls").click_accesskit();
     common::settle_harness(&mut h);
+    h.get_by_label("Quick save");
+    h.get_by_label("Quick load");
+    for label in ["Export state…", "Import state…"] {
+        assert!(h.query_by_label(label).is_none(), "{label}");
+    }
     assert!(h
         .ctx
         .content_rect()
@@ -855,7 +887,7 @@ fn game_toolbar_uses_one_row_when_wide_and_wraps_at_larger_zoom() {
     common::settle_harness(&mut h);
     let positions = |h: &Harness<'_, EmulatorApp>| {
         [
-            "Manual setup",
+            "Library",
             "PAUSED",
             "−",
             "Speed 1.00x",
@@ -893,15 +925,9 @@ fn shortcut_hover_shows_active_bindings_and_only_applicable_equivalents() {
 
     let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    let mut app = EmulatorApp::with_session(session);
-    app.set_view_mode(ViewMode::ScreenOnly);
-    #[cfg(not(target_arch = "wasm32"))]
     let library = tempfile::tempdir().unwrap();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app.player.desktop.library_root = Some(library.path().to_path_buf());
-    }
-    app.player.activate_selected_configuration();
+    let mut app = common::with_library_configuration(session, library.path());
+    app.set_view_mode(ViewMode::ScreenOnly);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(common::show_full_viewport, app);
