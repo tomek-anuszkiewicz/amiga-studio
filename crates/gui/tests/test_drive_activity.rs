@@ -298,6 +298,7 @@ fn selected_empty_drive_and_deselection_remain_idle_through_restore() {
     let idle = frame(&mut app, &ctx, 1.0);
     let bounds = indicator(&idle, tokens.border_subtle).unwrap();
     assert!(indicator(&idle, tokens.accent_success).is_none());
+    common::settle(&mut app, &ctx);
     step_from_game(&mut app, 2);
     assert_eq!(app.host.status.drives[0].activity_sequence, 0);
     assert_eq!(
