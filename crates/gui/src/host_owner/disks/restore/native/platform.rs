@@ -1,7 +1,7 @@
 //! Match saved paths and previously authorized sources on native hosts.
 
 use super::super::PlayerDisks;
-use super::{BoundAdf, DiskChoice, DiskFile, RestoreMedia};
+use super::{BoundAdf, DiskChoice, DiskFile};
 use std::path::{self, Path};
 
 pub(super) enum Locator<'a> {
@@ -27,7 +27,6 @@ impl Locator<'_> {
 pub(super) fn interpret_locator<'a>(
     saved_locator: Option<&'a str>,
     saved_id: Option<&'a str>,
-    _candidates: &RestoreMedia,
     from_ram: bool,
 ) -> (Option<Locator<'a>>, Option<&'a str>) {
     let locator = saved_locator.map(|locator| {

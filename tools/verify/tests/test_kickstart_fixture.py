@@ -78,22 +78,36 @@ class KickstartFixtureTests(unittest.TestCase):
         for offset in range(0, ADF_BYTES, 512):
             self.assertNotEqual(source[offset:offset + 512], target[offset:offset + 512], offset // 512)
 
-        (output / "target.adf").write_bytes(source)
+        library = output / "library"
+        managed = library / "xcopy-ndos" / "disks"
+        managed.mkdir(parents=True)
+        (library / "kickstarts").mkdir()
+        shutil.copyfile(output / "kickstart.rom", library / "kickstarts/kickstart.rom")
+        shutil.copyfile(output / "boot.adf", managed / "boot.adf")
+        shutil.copyfile(output / "source.adf", managed / "source.adf")
+        (managed / "target.adf").write_bytes(source)
         verify = [APP_MEDIA, "verify", "xcopy-ndos", str(output)]
         result = self.prepare(verify, Mock(), isolated=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"Matched target-before.adf and target.adf: {ADF_BYTES} bytes", result.stdout)
         for name in ("source.adf", "target.adf"):
-            self.assertIn(f"Matched source-before.adf and {name}: {ADF_BYTES} bytes", result.stdout)
+            self.assertIn(f"Matched source-before.adf and library/xcopy-ndos/disks/{name}: "
+                          f"{ADF_BYTES} bytes", result.stdout)
 
-        for name, offset in (("source.adf", 0), ("target.adf", ADF_BYTES - 1)):
-            changed = bytearray(source)
+        for disk, original, offset in (
+            (output / "target.adf", target, 0),
+            (managed / "source.adf", source, 0),
+            (managed / "target.adf", source, ADF_BYTES - 1),
+        ):
+            changed = bytearray(original)
             changed[offset] ^= 0xff
-            (output / name).write_bytes(changed)
+            disk.write_bytes(changed)
         result = self.prepare(verify, Mock(), isolated=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("source-before.adf vs source.adf: first difference at byte offset 0, "
+        self.assertIn("target-before.adf vs target.adf: first difference at byte offset 0", result.stderr)
+        self.assertIn("source-before.adf vs library/xcopy-ndos/disks/source.adf: first difference at byte offset 0, "
                       "sector 0, cylinder 0, side 0, track sector 0 (expected 0xc3, got 0x3c)", result.stderr)
-        self.assertIn("source-before.adf vs target.adf: first difference at byte offset 901119, "
+        self.assertIn("source-before.adf vs library/xcopy-ndos/disks/target.adf: first difference at byte offset 901119, "
                       f"sector 1759, cylinder 79, side 1, track sector 10 "
                       f"(expected 0x{source[-1]:02x}, got 0x{source[-1] ^ 0xff:02x})", result.stderr)
 

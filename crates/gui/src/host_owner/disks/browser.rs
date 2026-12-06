@@ -1,6 +1,5 @@
 //! Stage disk reads and wait for pending writes before executing a worker command.
 
-use super::super::restore::FileLoad;
 use super::MachineOwner;
 use crate::host_commands::HostCommand;
 
@@ -25,23 +24,6 @@ impl MachineOwner {
                 if let Some(Some(binding)) = self.disks.mounted.get(*drive) {
                     files.push(binding.file.clone());
                 }
-            }
-            HostCommand::RestorePlayer {
-                json,
-                media,
-                game_id,
-                ..
-            } => {
-                files =
-                    self.file_restore_files(json, game_id.as_deref(), FileLoad::Explicit, media);
-            }
-            HostCommand::LoadPlayerQuick {
-                json,
-                media,
-                game_id,
-                ..
-            } => {
-                files = self.file_restore_files(json, Some(game_id), FileLoad::Quick, media);
             }
             HostCommand::QuickLoad { media, .. } => {
                 files = self.manual_restore_files(media);

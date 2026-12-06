@@ -10,8 +10,8 @@ from kickstart_fixture import KICKSTART_PATH, read_kickstart
 from repository import REPO_ROOT
 
 from ..execution import (
-    Artifacts, BROWSER_ENV, GAME_FEATURE, LOCAL_OVERRIDES_REASON, Settings, build_game,
-    build_settings, optional_path, positive_number, private_path_pattern, publish_report,
+    Artifacts, BROWSER_ENV, GAME_FEATURE, LOCAL_OVERRIDES_REASON, NATIVE_LIBRARY_BOOT_MODE,
+    Settings, build_game, build_settings, optional_path, positive_number, private_path_pattern, publish_report,
     redact_diagnostics, sha256, source_identity,
 )
 from ..selection import FLOPPY_FPS, FLOPPY_FPS_CASES, select_cases
@@ -48,12 +48,12 @@ def reference_data(path):
     return data["cases"]
 
 
-def check_game_write(disposable, source):
-    content = disposable.read_bytes()
+def check_game_write(saved_adf, source):
+    content = saved_adf.read_bytes()
     old = source.read_bytes()
     end = SCRATCH_OFFSET + SECTOR_BYTES
     if old[SCRATCH_OFFSET:end] == WRITE_PATTERN or content[SCRATCH_OFFSET:end] != WRITE_PATTERN:
-        raise ValueError("The disposable Game ADF did not receive all 512 expected scratch bytes")
+        raise ValueError("The saved Game ADF did not receive all 512 expected scratch bytes")
     if len(content) != len(old) or content[:SCRATCH_OFFSET] != old[:SCRATCH_OFFSET] or content[end:] != old[end:]:
         raise ValueError("Game changed bytes outside the floppy scratch sector")
 
@@ -143,7 +143,7 @@ def case_inputs(case, build):
         "workload": {
             "program_sha256": sha256(program),
             "adf_sha256": sha256(adf),
-            "boot_mode": "manual-setup-df0" if game else "direct-chip-ram",
+            "boot_mode": "direct-chip-ram",
             "model": "A500",
             "memory_mib": 1,
             "standard": "PAL",
@@ -155,6 +155,10 @@ def case_inputs(case, build):
         },
         "build": {**build, "features": [GAME_FEATURE] if game else []},
     }
+    if game:
+        compatibility["workload"]["boot_mode"] = (
+            NATIVE_LIBRARY_BOOT_MODE if definition.platform == "native" else "manual-setup-df0"
+        )
     return adf, compatibility
 
 
@@ -166,7 +170,7 @@ def disposable_adf(directory, case, adf):
     return disposable
 
 
-def record_observations(case, row, raw, *, rom=None, disposable=None, adf=None):
+def record_observations(case, row, raw, *, rom=None, saved_adf=None, adf=None):
     if not isinstance(raw, dict):
         raise ValueError("The floppy runner did not report an observation object")
     row["observations"] = raw
@@ -181,8 +185,23 @@ def record_observations(case, row, raw, *, rom=None, disposable=None, adf=None):
         }
     row["fps"] = validate_sample(case, raw)
     if game and name == "write":
-        check_game_write(disposable, adf)
+        check_game_write(saved_adf, adf)
         row["scratch_matches"] = True
+
+
+def managed_game_disk(report, sample):
+    if not isinstance(report, dict):
+        raise ValueError("The floppy runner did not report an observation object")
+    if report.get("error"):
+        raise ValueError(report["error"])
+    relative = report.get("managed_disk")
+    if report.get("boot_mode") != NATIVE_LIBRARY_BOOT_MODE or not isinstance(relative, str):
+        raise ValueError("Native floppy Game did not report its managed Library disk")
+    path = Path(relative)
+    if (path.is_absolute() or path.drive or ".." in path.parts
+            or len(path.parts) != 4 or path.parts[0] != "library" or path.parts[2] != "disks"):
+        raise ValueError("Native floppy Game reported a disk outside its managed Library")
+    return sample / path
 
 
 def case_for_platform(case, platform):
@@ -202,7 +221,15 @@ def measure(case, row, directory, build, executable, rom):
     if game:
         disposable = disposable_adf(directory, case, adf)
         raw = native_window.measure(executable, disposable, rom, name)
-        record_observations(case, row, raw, rom=rom, disposable=disposable, adf=adf)
+        row["observations"] = raw
+        managed = managed_game_disk(raw, disposable.parent / "game")
+        original_digest = compatibility["workload"]["adf_sha256"]
+        if sha256(adf) != original_digest or sha256(disposable) != original_digest:
+            raise ValueError("The original floppy Game media changed during the sample")
+        row["original_unchanged"] = True
+        if name == "read" and sha256(managed) != original_digest:
+            raise ValueError("The managed read workload disk changed during the sample")
+        record_observations(case, row, raw, rom=rom, saved_adf=managed, adf=adf)
     else:
         raw = native_windowless.measure(executable, name)
         record_observations(case, row, raw)
@@ -229,7 +256,7 @@ def measure_browser(case, row, directory, build, artifacts, executable, rom):
             closed_writes = file_observations["exclusive_writes_closed"]
             if type(closed_writes) is not int or (closed_writes < 1 if name == "write" else closed_writes != 0):
                 raise ValueError("Browser Game did not report the expected exclusive ADF writer closes")
-        record_observations(case, row, raw, rom=rom, disposable=disposable, adf=adf)
+        record_observations(case, row, raw, rom=rom, saved_adf=disposable, adf=adf)
     else:
         raw, compatibility["browser"], row["artifact_sha256"] = browser_windowless.browser_worker(
             artifacts, executable, name,

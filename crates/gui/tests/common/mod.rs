@@ -207,18 +207,94 @@ pub fn select_library(harness: &mut Harness<'_, EmulatorApp>, root: &std::path::
     assert!(harness.state().player.editor.is_none());
 }
 
-pub fn choose_manual_kickstart(harness: &mut Harness<'_, EmulatorApp>, name: &str) {
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_configurations(harness: &mut Harness<'_, EmulatorApp>) {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use gui::player::PlayerScreen;
+
+    if harness.state().player.screen == PlayerScreen::Session {
+        harness.get_by_label("Library").click_accesskit();
+        settle_harness(harness);
+    }
+    if harness.state().player.screen == PlayerScreen::Library {
+        harness
+            .get_by_role_and_label(Role::Button, "Configurations")
+            .click_accesskit();
+        settle_harness(harness);
+    }
+    assert_eq!(harness.state().player.screen, PlayerScreen::Configuration);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn choose_profile_kickstart(harness: &mut Harness<'_, EmulatorApp>, name: &str) {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
 
-    harness.get_by_label("Manual setup").click_accesskit();
-    settle_harness(harness);
+    open_configurations(harness);
     harness
         .get_by_role_and_label(Role::ComboBox, "Kickstart")
         .click();
     settle_harness(harness);
     harness.get_by_role_and_label(Role::Button, name).click();
     settle_harness(harness);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn launch_library_game(harness: &mut Harness<'_, EmulatorApp>, title: &str) {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use gui::player::PlayerScreen;
+
+    if harness.state().player.screen == PlayerScreen::Session {
+        harness.get_by_label("Library").click_accesskit();
+        settle_harness(harness);
+    }
+
+    assert_eq!(harness.state().player.screen, PlayerScreen::Library);
+    wait_harness(harness, |app| {
+        app.player
+            .desktop
+            .library
+            .games
+            .iter()
+            .any(|game| game.manifest.title == title)
+    });
+    harness
+        .get_by_role_and_label(Role::Button, title)
+        .click_accesskit();
+    settle_harness(harness);
+    harness.get_by_label("Start game").click_accesskit();
+    wait_harness(harness, |app| app.host.status.running);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn empty_library_game(root: &Path, title: &str) -> gui::game_library::LibraryGame {
+    let mut draft = gui::library_edit::GameDraft::new("standard".into());
+    draft.name = title.into();
+    draft.save(root, [true; 4]).unwrap().game
+}
+
+/// Associates a library configuration before installing a stopped diagnostic owner fixture.
+pub fn with_library_configuration(
+    session: Box<debugger::DebuggerSession>,
+    library: &Path,
+) -> EmulatorApp {
+    let game = empty_library_game(library, "Configuration fixture");
+    let mut launch = EmulatorApp::default();
+    launch.player.desktop.library_root = Some(library.to_path_buf());
+    let mut save = save_state::SaveState::from_json(&snapshot_json(&mut launch)).unwrap();
+    save.header.association.game_id = Some(game.manifest.id.clone());
+    let path = gui::game_library::persist_save(&game, &save.to_json().unwrap()).unwrap();
+    launch.start_library_game(game, Some(path), false);
+    settle(&mut launch, &Context::default());
+    assert!(launch.file_error.is_none(), "{:?}", launch.file_error);
+    assert!(launch.player.desktop.active_game.take().is_some());
+    launch.player.desktop.saves.clear();
+
+    let mut app = EmulatorApp::with_session(session);
+    app.player = std::mem::take(&mut launch.player);
+    app
 }
 
 /// Uses the production command boundary while the GUI has no outstanding replies.

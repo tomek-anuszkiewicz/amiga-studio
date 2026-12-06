@@ -7,6 +7,8 @@ mod floppy {
     pub(super) mod window;
 }
 mod focus;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_library;
 #[path = "../../mixed_load_fps"]
 mod mixed_load_fps {
     pub(super) mod window;
@@ -26,6 +28,7 @@ pub(crate) use mixed_load_fps::window::observe_boot;
 pub use protocol::{FloppyFpsObservation, FpsCommand, FpsObservation, FpsValue};
 
 use crate::app_host::HostEffect;
+#[cfg(target_arch = "wasm32")]
 use crate::disk_import::{DiskImage, DiskSelection};
 use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
@@ -36,6 +39,8 @@ use crate::ViewMode;
 use focus::native as native_focus;
 use mixed_load_fps::window::{Boot, Progress, Sample, Sampler};
 #[cfg(not(target_arch = "wasm32"))]
+use native_library::Media;
+#[cfg(not(target_arch = "wasm32"))]
 use progress::StartupFocus;
 use progress::{
     validate_running, validate_session, validate_speed, Display, SpeedChange, BOOT_SPEED,
@@ -43,12 +48,14 @@ use progress::{
 };
 use std::time::Duration;
 
+#[cfg(target_arch = "wasm32")]
 #[derive(Debug)]
 pub(crate) struct Media {
     rom: Vec<u8>,
     disk: DiskImage,
 }
 
+#[cfg(target_arch = "wasm32")]
 impl Media {
     fn checked(rom: Vec<u8>, mut disks: DiskSelection) -> Result<Self, String> {
         if !disks.issues.is_empty() {
@@ -56,20 +63,6 @@ impl Media {
         }
         let disk = disks.images.pop().ok_or("Missing benchmark ADF")?;
         Ok(Self { rom, disk })
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn native(rom: &std::path::Path, adf: &std::path::Path) -> Result<Self, String> {
-        if !adf
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(crate::disk_import::is_adf)
-        {
-            return Err("Select the benchmark ADF file".into());
-        }
-        let rom =
-            std::fs::read(rom).map_err(|error| format!("Could not read Kickstart: {error}"))?;
-        Self::checked(rom, crate::disk_import::read_disk_path(adf))
     }
 }
 
@@ -296,6 +289,7 @@ impl GameFps {
         Ok(())
     }
 
+    #[cfg(target_arch = "wasm32")]
     fn start_manual(app: &mut EmulatorApp, media: Media) -> Result<(), String> {
         if app.player.screen != PlayerScreen::Setup {
             app.navigate_player(PlayerScreen::Setup);
@@ -448,11 +442,25 @@ impl GameFps {
                     focus::watch_focus(ctx);
                     browser::publish("amigaGameFpsArmed", wasm_bindgen::JsValue::TRUE);
                 }
-                let media = self.media.take().ok_or("Missing Game FPS media")?;
-                Self::start_manual(app, media)?;
+                #[cfg(not(target_arch = "wasm32"))]
+                self.media
+                    .as_ref()
+                    .ok_or("Missing Game FPS media")?
+                    .start(app);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let media = self.media.take().ok_or("Missing Game FPS media")?;
+                    Self::start_manual(app, media)?;
+                }
                 self.stage = Stage::Launching(status.generation);
             }
             Stage::Launching(previous) if !app.player.busy => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.media
+                    .as_ref()
+                    .ok_or("Missing Game FPS media")?
+                    .confirm(app, *previous)?;
+                #[cfg(target_arch = "wasm32")]
                 check_manual_launch(app, *previous)?;
                 self.generation = Some(status.generation);
                 #[cfg(not(target_arch = "wasm32"))]
@@ -471,7 +479,7 @@ impl GameFps {
                 }
                 self.stage = Stage::Boot(Boot::default());
                 #[cfg(not(target_arch = "wasm32"))]
-                eprintln!("Game launched with the Mixed Load FPS disk in DF0.");
+                eprintln!("Game launched from the Library with the Mixed Load FPS disk in DF0.");
             }
             #[cfg(target_arch = "wasm32")]
             Stage::BrowserSetup { previous, workload }
@@ -643,6 +651,11 @@ impl GameFps {
         });
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let mut report = report;
+            if let Some(media) = self.media.as_ref().filter(|_| self.generation.is_some()) {
+                report["boot_mode"] = serde_json::json!(native_library::BOOT_MODE);
+                report["managed_disk"] = serde_json::json!(media.relative_disk());
+            }
             if let Err(error) = std::fs::write(&self.result_path, report.to_string()) {
                 eprintln!("Could not write Game FPS result: {error}");
             }
@@ -656,6 +669,7 @@ impl GameFps {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn check_manual_configuration(
     launch: &crate::player_config::LaunchConfiguration,
 ) -> Result<(), String> {
@@ -671,12 +685,13 @@ fn check_manual_configuration(
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
 fn check_manual_launch(app: &EmulatorApp, previous: u64) -> Result<(), String> {
     let status = app.host.status;
     if status.generation != previous.wrapping_add(1)
         || !status.drives[0].inserted
         || app.player.mounted[0].is_none()
-        || app.player.mounted[0] != app.player.setup_mounted[0]
+        || app.player.mounted[0] != app.player.manual_setup.mounted[0]
     {
         return Err(
             "Manual Setup did not launch a new Game session with the selected disk in DF0".into(),
@@ -754,7 +769,7 @@ impl NativeStartup {
             || "Unknown native renderer".into(),
             |state| format!("Wgpu {:?}", state.adapter.get_info().backend),
         );
-        let media = Media::native(&self.rom, &self.adf);
+        let media = Media::prepare(app, &self.result_path, &self.rom, &self.adf);
         if media.is_ok() {
             eprintln!(
                 "Waiting for the Game window to gain focus before starting the benchmark session."

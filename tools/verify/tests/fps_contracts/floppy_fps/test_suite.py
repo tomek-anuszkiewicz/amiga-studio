@@ -249,6 +249,21 @@ class FloppyFpsTests(unittest.TestCase):
                                 disposable.write_bytes(disk[:scratch_start] + expected_scratch + disk[scratch_end:])
                             return raw
 
+                        def native_observations(_executable, disposable, rom, name):
+                            self.assertEqual(name, workload)
+                            self.assertEqual(rom.read_bytes(), rom_bytes)
+                            self.assertEqual(disposable.parent.name, case)
+                            disk = disposable.read_bytes()
+                            self.assertEqual(disk, disks[adf_name])
+                            relative = Path("library") / "FPS workload" / "disks" / disposable.name
+                            managed = disposable.parent / "game" / relative
+                            managed.parent.mkdir(parents=True)
+                            if workload == "write":
+                                disk = disk[:scratch_start] + expected_scratch + disk[scratch_end:]
+                            managed.write_bytes(disk)
+                            return {**raw, "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE,
+                                    "managed_disk": str(relative)}
+
                         def browser_observations(row, _artifacts, _executable, rom, disposable, name, **_):
                             row.update(artifact_sha256="wasm digest")
                             row["compatibility"]["browser"] = browser
@@ -262,8 +277,7 @@ class FloppyFpsTests(unittest.TestCase):
                               patch.object(native_engine, "measure", return_value=raw) as native_headless,
                               patch.object(browser_engine, "browser_worker",
                                            return_value=(raw, browser, "wasm digest")) as browser_headless,
-                              patch.object(native_game, "measure",
-                                           side_effect=lambda _, disk, rom, name: game_observations(disk, rom, name))
+                              patch.object(native_game, "measure", side_effect=native_observations)
                               as native_window,
                               patch.object(browser_game, "measure", side_effect=browser_observations)
                               as browser_window):
@@ -287,8 +301,28 @@ class FloppyFpsTests(unittest.TestCase):
                         media = row["compatibility"]["workload"]
                         self.assertEqual(media["program_sha256"], digest(programs[workload]))
                         self.assertEqual(media["adf_sha256"], digest(disks[adf_name]))
-                        self.assertEqual(media["boot_mode"], "manual-setup-df0" if game else "direct-chip-ram")
+                        boot_mode = "direct-chip-ram"
+                        if game:
+                            boot_mode = (execution.NATIVE_LIBRARY_BOOT_MODE if platform == "native"
+                                         else "manual-setup-df0")
+                        self.assertEqual(media["boot_mode"], boot_mode)
+                        if game and platform == "native":
+                            self.assertIs(row["original_unchanged"], True)
+                            self.assertEqual((root / case / case / f"{adf_name}.adf").read_bytes(),
+                                             disks[adf_name])
+                        if game and workload == "write":
+                            self.assertIs(row["scratch_matches"], True)
                         self.assertEqual((fixtures / f"{adf_name}.adf").read_bytes(), disks[adf_name])
+
+    def test_native_floppy_reports_manual_predecessor_reference_as_incompatible(self):
+        for case in ("FL-FPS-02", "FL-FPS-06"):
+            with self.subTest(case=case):
+                _, actual = fps.case_inputs(case, {})
+                approved = {**actual, "workload": {**actual["workload"], "boot_mode": "manual-setup-df0"}}
+                row = {"fps": 125.0, "compatibility": actual}
+                fps.compare(row, {"reference_fps": 125.0, "compatibility": approved})
+                self.assertEqual(row["verdict"], "unverified")
+                self.assertEqual(row["reason"], "The approved FPS reference is incompatible.")
 
     def test_internal_dispatch_rejects_an_id_for_the_opposing_platform_before_preparation(self):
         with tempfile.TemporaryDirectory() as temporary:

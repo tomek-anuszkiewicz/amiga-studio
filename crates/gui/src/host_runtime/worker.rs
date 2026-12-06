@@ -14,6 +14,8 @@ pub(super) struct WorkerLoop {
     processed_control: Option<u64>,
     #[cfg(target_arch = "wasm32")]
     pending_request: Option<HostRequest>,
+    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+    last_quick_restore: Option<Result<String, String>>,
 }
 
 pub(super) enum WorkerWait {
@@ -30,7 +32,20 @@ impl WorkerLoop {
             processed_control: None,
             #[cfg(target_arch = "wasm32")]
             pending_request: None,
+            #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+            last_quick_restore: None,
         }
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+    pub(super) fn observe_browser_owner(&self, quick_restore: bool) -> Result<String, String> {
+        if quick_restore {
+            return self
+                .last_quick_restore
+                .clone()
+                .unwrap_or_else(|| Err("No Manual quick load has completed".into()));
+        }
+        super::browser_owner_observation::capture(&self.owner)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -54,6 +69,8 @@ impl WorkerLoop {
             processed_control,
             #[cfg(target_arch = "wasm32")]
             pending_request,
+            #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+            last_quick_restore,
         } = self;
         let mut notify = false;
         let mut contended = false;
@@ -108,7 +125,14 @@ impl WorkerLoop {
             if releases_input {
                 *processed_control = Some(request.id);
             }
-            *pending_reply = Some(owner.execute(request));
+            #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+            let quick_restore = matches!(&request.command, HostCommand::QuickLoad { .. });
+            let reply = owner.execute(request);
+            #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+            if quick_restore && reply.value.is_ok() {
+                *last_quick_restore = Some(super::browser_owner_observation::capture(owner));
+            }
+            *pending_reply = Some(reply);
             #[cfg(target_arch = "wasm32")]
             owner.clear_disk_reads();
         }

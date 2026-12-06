@@ -24,6 +24,7 @@ BUILD_TIMEOUT = 900
 SAMPLE_TIMEOUT = 90
 BROWSER_ENV = "AMIGA_FPS_BROWSER_EXECUTABLE"
 GAME_FEATURE = "fps-benchmark"
+NATIVE_LIBRARY_BOOT_MODE = "library-start-df0"
 LOCAL_OVERRIDES_REASON = "FPS reference comparison requires the standard release settings."
 
 

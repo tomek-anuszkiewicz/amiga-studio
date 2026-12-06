@@ -182,11 +182,11 @@ def compare(expected, actual, label, *, adf=False):
     raise MediaError(f"{label}: {location} (expected {before}, got {after}). {sizes}.")
 
 
-def verify_workbench(directory, report):
+def verify_workbench(directory, managed, report):
     check_amitools(report)
     evidence = Path(tempfile.mkdtemp(prefix="workbench-readback-", dir=directory))
     report.append(f"Workbench readback evidence: {evidence}")
-    adf = (directory / "target.adf").read_bytes()
+    adf = (managed / "target.adf").read_bytes()
     snapshot = evidence / "target.adf"
     snapshot.write_bytes(adf)
     report.append(f"Mounted target.adf: {len(adf)} bytes, SHA-256 {digest(adf)}")
@@ -222,23 +222,44 @@ def verify_workbench(directory, report):
 
 
 def verify(case, directory, protected, report):
-    comparisons = [("source-before.adf", "source.adf")]
+    library = directory / "library"
+    managed = library / case / "disks"
+    boot_path = WORKBENCH if case == "workbench" else XCOPY
+    comparisons = [
+        (directory / "source-before.adf", directory / "source.adf"),
+        (directory / "target-before.adf", directory / "target.adf"),
+        (directory / "source-before.adf", managed / "source.adf"),
+    ]
     if protected:
-        comparisons.append(("target-before.adf", "target.adf"))
+        comparisons.append((directory / "target-before.adf", managed / "target.adf"))
     elif case != "workbench":
-        comparisons.append(("source-before.adf", "target.adf"))
+        comparisons.append((directory / "source-before.adf", managed / "target.adf"))
 
     errors = []
+
+    def check(expected, observed, expected_name, *, adf):
+        actual = observed.read_bytes()
+        observed_name = observed.relative_to(directory).as_posix()
+        compare(expected, actual, f"{expected_name} vs {observed_name}", adf=adf)
+        report.append(f"Matched {expected_name} and {observed_name}: {len(actual)} bytes, SHA-256 {digest(actual)}")
+
+    try:
+        boot = read_fixed(ROOT, boot_path)
+        check(boot, directory / "boot.adf", boot_path.name, adf=True)
+        check(boot, managed / "boot.adf", boot_path.name, adf=True)
+        kickstart = read_kickstart(ROOT)
+        check(kickstart, directory / "kickstart.rom", KICKSTART_PATH.name, adf=False)
+        check(kickstart, library / "kickstarts/kickstart.rom", KICKSTART_PATH.name, adf=False)
+    except (MediaError, OSError, ValueError) as error:
+        errors.append(str(error))
     for before, after in comparisons:
         try:
-            actual = (directory / after).read_bytes()
-            compare((directory / before).read_bytes(), actual, f"{before} vs {after}", adf=True)
-            report.append(f"Matched {before} and {after}: {len(actual)} bytes, SHA-256 {digest(actual)}")
+            check(before.read_bytes(), after, before.name, adf=True)
         except (MediaError, OSError) as error:
             errors.append(str(error))
     if case == "workbench" and not protected:
         try:
-            verify_workbench(directory, report)
+            verify_workbench(directory, managed, report)
         except (MediaError, OSError, subprocess.TimeoutExpired) as error:
             errors.append(str(error))
     if errors:

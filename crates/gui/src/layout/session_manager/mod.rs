@@ -5,6 +5,7 @@ mod configurations;
 mod dialogs;
 #[cfg(not(target_arch = "wasm32"))]
 mod library;
+#[cfg(target_arch = "wasm32")]
 mod manual_setup;
 
 use crate::layout::help::{Guide, Placement};
@@ -12,6 +13,9 @@ use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
 const SIDE_HELP_MIN_WINDOW_WIDTH: f32 = 940.0;
+
+#[cfg(target_arch = "wasm32")]
+const MANUAL_SETUP_HELP: &str = "Choose a configuration, Kickstart and disks for a manual launch.";
 
 impl EmulatorApp {
     pub(crate) fn update_session_manager(&mut self, ui: &mut egui::Ui, first_pass: bool) {
@@ -22,6 +26,7 @@ impl EmulatorApp {
         if first_pass {
             self.handle_keyboard_input(&ctx);
         }
+        #[cfg(target_arch = "wasm32")]
         self.render_drive_disk_choice(&ctx);
         self.render_session_manager(ui);
         self.poll_window_actions(&ctx, first_pass);
@@ -45,11 +50,10 @@ impl EmulatorApp {
                 {
                     self.navigate_player(PlayerScreen::Library);
                 }
+                #[cfg(target_arch = "wasm32")]
                 if ui
                     .selectable_label(self.player.screen == PlayerScreen::Setup, "Manual setup")
-                    .on_hover_text(
-                        "Choose a configuration, Kickstart and disks for a manual launch.",
-                    )
+                    .on_hover_text(MANUAL_SETUP_HELP)
                     .clicked()
                 {
                     self.navigate_player(PlayerScreen::Setup);
@@ -70,7 +74,7 @@ impl EmulatorApp {
                         egui::Button::new(egui::RichText::new("Return to session").strong())
                             .selected(true),
                     )
-                    .on_hover_text("Open the current machine with its disks and progress.")
+                    .on_hover_text("Return to the same paused machine with its disks and progress.")
                     .clicked()
                 {
                     self.navigate_player(PlayerScreen::Session);
@@ -102,11 +106,10 @@ impl EmulatorApp {
                         .is_some_and(|editor| editor.saving);
                     ui.add_enabled_ui(!saving, |ui| self.render_configuration_editor(ui));
                 }
+                #[cfg(target_arch = "wasm32")]
                 PlayerScreen::Setup => self.render_manual_setup(ui),
-                PlayerScreen::Library => {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    self.render_library(ui);
-                }
+                #[cfg(not(target_arch = "wasm32"))]
+                PlayerScreen::Library => self.render_library(ui),
                 PlayerScreen::Session => {}
             });
         });

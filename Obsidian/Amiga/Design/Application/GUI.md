@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-06
+updated: 2026-12-07
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -26,19 +26,21 @@ build runs the Player, which opens **Manual setup**. The native application
 offers Game and Developer Studio on the same live machine.
 
 - **Game view** presents the framed Amiga screen and player controls. The
-  toolbar offers Manual setup, machine status, speed, measured
-  FPS, theme, interface zoom, image scale and mouse capture help. The controls
-  share one row when space permits and wrap as needed. Inspection panels and
-  debugger shortcuts are inactive.
+  toolbar opens **Library** on desktop and **Manual setup** in the browser.
+  It also shows machine status, speed, measured FPS, theme, interface zoom,
+  image scale and mouse capture help. The controls share one row when space
+  permits and wrap as needed. Inspection panels and debugger shortcuts are
+  inactive.
 - On desktop, **Developer Studio** places the screen in a workspace with
   execution controls and state inspection. The debugger specification defines
   the behavior behind those controls. [Debugger specification](Debugger.md)
 
-The desktop opens the game library at startup. In Configurations, the player
-chooses a library directory under Application settings and commits it with Save.
-Cancel in the directory picker or the editor preserves the committed
-directory. The desktop needs a selected, accessible library for library
-operations. If the directory is unavailable, the desktop directs the player
+The desktop opens the game library at startup. To set up the first game,
+open **Configurations** and use **Choose library directory...** under
+Application settings, then click **Save**. Cancel in the directory picker or
+the editor preserves the committed directory. A new writable library supplies
+the **Standard A500** configuration. Library operations require an accessible
+selected directory. If the directory is unavailable, the desktop directs the player
 to Configurations. It stores the chosen root, last-used picker directories,
 recent Kickstart import paths and presentation preferences in the current
 user's native application storage. The browser opens manual setup and keeps its
@@ -164,27 +166,30 @@ image immediately, independently of the background rescan. Cancel discards the
 image with the draft. The saved image remains available after the source file
 or clipboard contents change.
 
-In manual setup, the user can select a supported ROM and zero to four disks.
-The desktop and browser accept an ADF directly or read ADF members from a ZIP
-or 7z file. When the selection yields several supported images, the player
-chooses one for the requested drive. Browser file pickers allow multiple source
-files and follow the browser's rules for local directory access. The host
-extracts ADF bytes from archives. The disk-image adapter validates those bytes
-and prepares the magnetic tracks that the machine mounts.
+In the desktop **Library**, add a disk to a game and assign it to a startup
+drive. In browser **Manual setup**, select a supported ROM and zero to four
+disks. Both hosts accept an ADF directly or read ADF members from a ZIP or 7z
+file. When a browser selection yields several supported images, choose one for
+the requested drive. Browser pickers allow multiple source files and follow the
+browser's rules for local directory access. The host extracts ADF bytes from
+archives. The disk-image adapter validates those bytes and prepares the magnetic
+tracks that the machine mounts.
 Each **Start**, **Start game** or **Boot normally without initial state** action
 validates the required assets and launches the requested machine. The app
 shows the new game, title and disks after the component running the machine
 confirms that the launch succeeded.
-Returning to setup or the library pauses the machine and releases capture.
-Library, Manual setup and Configurations form the setup navigation group.
-Selecting a game or configuration prepares the next launch. The separate
-**Return to session** action opens the existing machine.
+Opening **Library** on desktop or **Manual setup** in the browser pauses
+the machine and releases capture. The desktop setup screens offer **Library**
+and **Configurations**. The browser setup screens offer **Manual setup** and
+**Configurations**. Selecting a game or configuration prepares the next
+launch. **Return to session** opens the same paused machine. To continue
+playing, choose **Resume**.
 
 The player panel aligns the DF0 through DF3 labels, drive status and disk
 selectors. Connected drives share the available selector width. Hover over a
 selector to read its full filename. Disconnected drives show their status in
 the same column. The panel offers the session's **Pause** or **Resume** action,
-Reset, save/load and desktop Library access. Pause or Resume stays unavailable
+Reset and save/load. Pause or Resume stays unavailable
 while the current machine operation finishes. Drag the vertical divider to
 resize the side panel.
 The frontend remembers its width in host UI storage and bounds it to the
@@ -196,8 +201,8 @@ After the machine owner confirms a library launch or restore, the main caption
 shows the full title recorded in the game's manifest. Saving a rename of that
 entry updates the caption. Browsing and edits to other entries preserve the
 active title. If a launch is underway, canceled or fails, the current title
-stays on screen. Desktop startup and Manual sessions use **Amiga 500 Developer
-Studio**. The browser document title is **Amiga 500 Player**.
+stays on screen. The desktop caption is **Amiga 500 Developer Studio** when
+no Library game is active. The browser document title is **Amiga 500 Player**.
 
 **Reset** in the player panel cold-resets the current machine and starts
 execution, including when the player paused before clicking it. For a library
@@ -205,10 +210,15 @@ game, the owner first restores the active game's startup assignments, including
 empty drives. It prepares the complete set before changing any drive. The
 current hardware configuration stays in effect and each assigned drive must
 already be connected. A failure preserves the current media and execution
-state and reports the cause. A manual session keeps its inserted media.
+state and reports the cause. A machine outside a Library game keeps its
+inserted media.
 
 In the library, **Start game** opens Game and runs the machine with the game's
-saved startup assignments. A game with a legacy initial-state reference launches
+saved startup assignments. When the saved configuration has no Kickstart for
+a normal boot, the app names that configuration. Open **Configurations**,
+use **Add Kickstart** if needed, select the Kickstart for that configuration
+and save. Return to the game and retry **Start game**. When the manifest
+references a legacy initial state, the same action launches
 that snapshot from **Start game**. If it fails to load, the library reports the
 reason. **Boot normally without initial state** remains available. If all four
 startup assignments are empty, normal boot and player Reset leave all drives
@@ -231,9 +241,10 @@ owned file once the deadline expires. Closing before the deadline cancels
 the deletion and keeps the entry and its file. Normal boot and Reset continue
 to use startup assignments.
 
-Manual setup displays a fixed, checked **Read only** box for each drive. Every
-manual start and library start protects all four drives before guest execution,
-including a start from the game's legacy initial state. The running player
+Browser **Manual setup** displays a fixed, checked **Read only** box for each
+drive. Every browser Manual start and Library start protects all four drives
+before guest execution, including a start from the game's legacy initial
+state. The running player
 displays the confirmed checkbox for DF0 through DF3. It explains when a drive
 is disconnected, empty or has no writable file. When the player clears
 **Read only**, the app reopens the mounted ADF, validates the reopened image,
@@ -249,8 +260,8 @@ guest electronic resets retain the protection of media that stay mounted.
 During the library player Reset, a changed startup assignment follows the
 usual insertion or ejection rule.
 
-Desktop manual play uses the selected ADF. Library play uses the library's
-copy and preserves the original import source. A library rename moves the
+Desktop Library play uses the game's copy and preserves the original import
+source. A library rename moves the
 existing disk files, and the player follows their new paths. The browser uses
 write permission for the selected file. Byte-only selections and files without
 write permission remain readable. Several drives can mount the same file
@@ -401,7 +412,7 @@ width-to-height ratio without forcing 4:3.
 
 | Area | Available information and controls |
 | --- | --- |
-| Top bar | Import and export state files. Run, pause at a video field boundary, step one field, raster line, instruction or Color Clock, and step backward through recorded history. Measured video FPS, speed controls and CCK/instruction counters sit beside theme, zoom, image scale and Game View. |
+| Top bar | Run, pause at a video field boundary, step one field, raster line, instruction or Color Clock, and step backward through recorded history. Measured video FPS, speed controls and CCK/instruction counters sit beside theme, zoom, image scale and Game View. |
 | Left dock | CPU data and address registers, program counter, status register and condition flags, followed by engine status such as bus availability and counters. An optional microcode inspector shows the current execution phase and intermediate CPU state; F8 toggles it. |
 | Central workspace | The framed Amiga screen, a history bar for recording and browsing CPU snapshots by step, frame, slider, or CCK position, and a disassembly listing. The listing can follow the current PC or jump to an address, set breakpoints, change the PC, and edit an instruction in place. On wide windows, the trace below the screen lists recent execution; the split between code and screen and the split above the trace are draggable. |
 | Right dock | A hex and ASCII memory viewer with address navigation and byte editing. Below it are memory search and controls for PC breakpoints, register conditions, and read/write watchpoint ranges. On narrower windows, the execution trace is also here. |
@@ -421,18 +432,18 @@ into guest memory. File and snapshot errors remain visible until dismissed.
 An invalid ROM error shows the expected and actual byte counts.
 
 Open **Configurations** and choose **Add Kickstart** to supply a 256 KiB ROM.
-On desktop, Configurations and Manual setup list filenames, recognition and
-support from the library's JSON inventory. The selectors and Manual **Start**
-availability use the selected record without opening its ROM. A recorded
-choice remains visible even if its file disappears. An invalid or unreadable
+Desktop **Configurations** lists filenames, recognition and support from the
+library's JSON inventory. The selector uses the record without opening its ROM.
+A recorded choice remains visible if its file disappears. An invalid or unreadable
 inventory is reported and protected from changes. Its use is required for
 registered choices and ordinary desktop boot. Saved profiles can retain existing
 unregistered references. The browser selectors show the name, recognition
 and support for images supplied on the current page.
 
-Save a choice in a named configuration for games assigned to it. Manual setup
-chooses firmware for its own next **Start**. **Start game** on an ordinary boot
-and **Boot normally without initial state** use the game's saved configuration.
+On desktop, save a choice in the named configuration used by the game. In the
+browser, Manual setup chooses firmware for its next **Start**. On desktop,
+**Start game** on an ordinary boot and **Boot normally without initial state**
+use the game's saved configuration.
 For an empty choice, the launch names that configuration and directs the player
 to add a ROM if needed, select it in Configurations, save and retry. At
 firmware loading, the desktop reads the selected ROM and validates its size
@@ -461,7 +472,7 @@ parent or its default.
 For a [file restore](SaveState.md#4-file-loading-and-restoration), the app verifies the recorded ROM
 and opens the current source for each recorded disk. The [firmware catalog specification](../Configuration.md#named-frontend-configurations)
 describes recorded ROM choices. In the browser, the [host file actions](../../../../crates/gui/src/file_actions.rs)
-handle selection and download outside machine execution.
+handle file selection and import outside machine execution.
 
 ## Edit input bindings
 
@@ -602,8 +613,8 @@ affected list. Failure to perform a requested file operation is reported
 separately.
 
 **Quick save** and **Quick load** use the same actions as their configured
-shortcuts, even after visiting another setup screen. In a Manual session,
-Quick save replaces the in-memory slot. Quick load restores the saved
+shortcuts, even after visiting another setup screen. In a session outside
+a Library game, Quick save replaces the in-memory slot. Quick load restores the saved
 machine and drive assignments and opens the current sources for those disks.
 For an open recording it restores the samples already written by the head.
 Resuming finishes that write through the restored drive and its current access.
@@ -615,9 +626,9 @@ before opening the restored game. They keep the current execution state if
 validation fails. **Load** on a named start state opens that entry in the same
 way after validation. If its configuration reference needs repair,
 **Save reference and continue** retries the selected entry.
-The Game controls offer **Import state** for snapshot files on both hosts.
-The desktop also offers **Export state**. The browser Manual player retains
-that action until the browser save changes in [roadmap item 7.3](../../../../ROADMAP.md#task-7-3).
+Use **Quick save** and **Quick load** in Game View on either host. On desktop,
+use **Saved progress** to browse the Library game's other saves. The Player and
+Developer Studio keep saved progress within their host's existing save actions.
 
 **Delete save** disables that row and offers **Undo** for ten seconds of host
 time. The deadline follows the selected game and save through navigation,
@@ -762,10 +773,10 @@ Before Run, the owner captures an inspection snapshot of the stopped machine.
 During continuous Run, the inspectors keep showing the prepared data. Game
 does not request inspector snapshots.
 
-Register edits, memory patches, breakpoints, history, file restoration and quick actions
-execute as owner commands. File selection, save-state file I/O and downloads
-run through the host UI. The active machine's ROM filename changes after a
-successful owner reply. The Kickstart import picker directory changes after a
+Register edits, memory patches, breakpoints, history, restoration of local
+progress and quick actions execute as owner commands. The host handles asset
+selection and its local save storage. The active machine's ROM filename
+changes after a successful owner reply. The Kickstart import picker directory changes after a
 successful catalog import.
 
 The machine owner collects completed disk recordings after each executed
@@ -800,12 +811,12 @@ same key. Machine snapshots exclude the offset.
 
 ## Contextual help
 
-Game View and Configurations each offer **Help** on both hosts. Manual setup
-points to Help in Configurations for choosing a Kickstart and Help in Game View
-for playing. The Game Library and Developer Studio offer their own Help on
-desktop, where Studio also has its appearance settings. Each view opens a
-bundled guide from the same Markdown used in the repository. The guides are
-available offline.
+Game View and Configurations each offer **Help** on both hosts. Browser
+**Manual setup** points to Help in Configurations for choosing a Kickstart
+and Help in Game View for playing. The Game Library and Developer Studio offer
+their own Help on desktop, where Studio also has its appearance settings.
+Each view opens a bundled guide from the same Markdown used in the repository.
+The guides are available offline.
 
 If there is room for the view and its essential controls, Help opens a
 scrollable side panel beside the content. In a tighter layout it opens a

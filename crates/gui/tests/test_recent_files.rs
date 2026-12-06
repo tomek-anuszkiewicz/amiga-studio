@@ -179,6 +179,7 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     let path = fixture("menu-firmware.bin", &rom());
     let disk_directory = tempfile::tempdir().unwrap();
     let library = tempfile::tempdir().unwrap();
+    common::empty_library_game(library.path(), "Managed firmware");
     let mut app = with_file_history(&FileHistory {
         disk_directory: Some(disk_directory.path().to_owned()),
         ..FileHistory::default()
@@ -206,11 +207,12 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut harness);
     assert!(harness.query_by_label("File").is_none());
-    common::choose_manual_kickstart(&mut harness, "menu-firmware.bin");
+    common::choose_profile_kickstart(&mut harness, "menu-firmware.bin");
+    harness.get_by_label("Save").click_accesskit();
+    common::settle_harness(&mut harness);
     let generation = harness.state().host.status.generation;
     assert_eq!(harness.state().host.status.cck, 1);
-    harness.get_by_label("Start").click_accesskit();
-    common::wait_harness(&mut harness, |app| app.host.status.running);
+    common::launch_library_game(&mut harness, "Managed firmware");
     assert_eq!(harness.state().host.status.generation, generation + 1);
     harness.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut harness, |app| !app.host.status.running);
@@ -264,27 +266,67 @@ fn rom_picker_uses_nearest_existing_parent_without_changing_the_disk_directory()
 }
 
 #[test]
-fn confirmed_manual_disk_directory_is_restored_and_falls_back_independently() {
+fn confirmed_library_disk_directory_is_restored_and_falls_back_independently() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("import").join("selected");
     let rom_directory = root.path().join("ROM");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::create_dir(&rom_directory).unwrap();
-    let disk = directory.join("Manual.adf");
+    let disk = directory.join("Imported.adf");
     std::fs::write(&disk, vec![0x33; 880 * 1024]).unwrap();
-    let mut app = with_file_history(&FileHistory {
-        rom_directory: Some(rom_directory.clone()),
-        ..FileHistory::default()
+    let library = root.path().join("Library");
+    std::fs::create_dir(&library).unwrap();
+    let mut storage = MemoryStorage::default();
+    eframe::set_value(
+        &mut storage,
+        "file_history",
+        &FileHistory {
+            rom_directory: Some(rom_directory.clone()),
+            ..FileHistory::default()
+        },
+    );
+    let (picker_calls, calls) = async_channel::bounded(2);
+    let mut selections = [None, Some(disk.clone())].into_iter();
+    let mut creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+    creation.storage = Some(&storage);
+    let app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+        picker_calls.try_send(()).unwrap();
+        selections.next().expect("Unexpected open-file dialog")
     });
-    app.load_setup_disk(0, &disk);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1024.0, 800.0))
+        .build_ui_state(common::show_full_viewport, app);
+    common::settle_harness(&mut h);
+    common::select_library(&mut h, &library);
+    common::wait_harness(&mut h, |app| app.player.desktop.library_root.is_some());
+    h.get_by_label("Add game").click_accesskit();
+    common::settle_harness(&mut h);
+    h.get_by_label("Add disks...").click_accesskit();
+    common::settle_harness(&mut h);
+    assert_eq!(calls.len(), 1);
+    assert!(h.state().file_history().disk_directory.is_none());
+    assert!(h.state().file_error.is_none());
+
+    h.get_by_label("Add disks...").click_accesskit();
+    common::settle_harness(&mut h);
+    assert_eq!(calls.len(), 2);
     assert_eq!(
-        app.file_history().disk_picker_directory(),
+        h.state().file_history().disk_picker_directory(),
         Some(directory.as_path())
     );
-    assert!(app.player.desktop.library_root.is_none());
+    h.get_by_label("To copy: Imported.adf");
+    h.state_mut()
+        .player
+        .desktop
+        .library_editor
+        .as_mut()
+        .unwrap()
+        .name = "Canceled import".into();
+    h.get_by_label("Cancel").click_accesskit();
+    common::settle_harness(&mut h);
+    assert!(!library.join("Canceled import").exists());
 
-    let mut storage = MemoryStorage::default();
-    app.save(&mut storage);
+    h.state_mut().save(&mut storage);
     let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
     context.storage = Some(&storage);
     let reopened = EmulatorApp::new(&context);

@@ -87,8 +87,9 @@ folder. If the copy lost its executable permission, run
 `chmod +x amiga-studio` first. Check the [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
 for the desktop libraries and drivers.
 
-The desktop app opens the Game Library. Choose your library folder in
-**Configurations** to find and launch games.
+The desktop app opens the Game Library. In **Configurations**, choose
+**Choose library directory...**, select a folder and choose **Save**.
+Return to **Library** to add and launch games.
 
 ### Web Browser
 
@@ -117,17 +118,18 @@ use `export AMIGA_WEB_DIR="$PWD/dist-2/web"`.
 For direct Cargo and Trunk builds, follow the
 [developer build instructions](docs/developers.md#build-and-run).
 
-### Boot a disk directly
+### Boot a disk
 
-On desktop, open **Manual setup**. The browser opens there by default.
-To add the Amiga's startup firmware, follow the
-[Kickstart instructions](docs/configurations.md#kickstart).
+On desktop, choose **Add game** in the Library. Add a bootable ADF or a
+disk image from an unencrypted ZIP or 7z archive, assign it to **DF0** and
+choose **Save game**. Select the game and choose **Start game** to boot its
+managed copy. See the [Library guide](docs/game-library.md).
 
-In **Manual setup**, choose your configuration and an available Kickstart.
-Choose **Select disk...** beside **DF0:** and pick a bootable ADF or an
-unencrypted ZIP or 7z archive containing one. If the picker finds several
-usable images, select the one you want. Choose **Start** to boot into Game
-View. You can also start with empty drives.
+In the browser, choose your configuration and an available Kickstart in
+**Manual setup**. Choose **Select disk...** beside **DF0:** and pick a
+bootable ADF or a supported archive. Select the image you want and choose
+**Start**. You can also start with empty drives. Both apps use a Kickstart
+ROM supplied through [Configurations](docs/configurations.md#kickstart).
 
 For a display and audio test program, see the
 [Mixed Load FPS disk](tests/fps/mixed_load_fps/README.md).

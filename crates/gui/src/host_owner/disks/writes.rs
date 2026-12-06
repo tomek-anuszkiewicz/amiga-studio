@@ -122,10 +122,10 @@ impl MachineOwner {
             | HostCommand::ResetWarm
             | HostCommand::ResetPlayer(_)
             | HostCommand::Launch { .. }
-            | HostCommand::RestorePlayer { .. }
-            | HostCommand::LoadPlayerQuick { .. }
             | HostCommand::QuickLoad { .. }
             | HostCommand::Shutdown => Some(None),
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RestorePlayer { .. } | HostCommand::LoadPlayerQuick { .. } => Some(None),
             _ => None,
         }
     }

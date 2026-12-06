@@ -52,6 +52,10 @@ fn reopen(storage: &MemoryStorage) -> EmulatorApp {
 }
 
 fn open(root: &Path) -> EmulatorApp {
+    open_with_picker(root, None)
+}
+
+fn open_with_picker(root: &Path, disk: Option<PathBuf>) -> EmulatorApp {
     let mut storage = MemoryStorage::default();
     #[derive(serde::Serialize)]
     struct NativeSettings<'a> {
@@ -68,7 +72,13 @@ fn open(root: &Path) -> EmulatorApp {
             migrated_legacy: true,
         },
     );
-    reopen(&storage)
+    if let Some(path) = disk {
+        let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
+        context.storage = Some(&storage);
+        EmulatorApp::with_native_file_picker(&context, move |_| Some(path.clone()))
+    } else {
+        reopen(&storage)
+    }
 }
 
 fn rom(marker: u8) -> Vec<u8> {
@@ -280,7 +290,8 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
     let second_manifest = game(&root, "Second game", "other", None);
     let original_manifests =
         [&first_manifest, &second_manifest].map(|path| fs::read(path).unwrap());
-    let mut app = open(&root);
+    let disk = write(&temp.path().join("disks/disk.adf"), vec![0; 901_120]);
+    let mut app = open_with_picker(&root, Some(disk.clone()));
     app.import_kickstart(&source_a).unwrap();
     app.import_kickstart(&source_b).unwrap();
     assert_eq!(
@@ -291,10 +302,13 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
         fs::read(root.join("kickstarts/other.rom")).unwrap(),
         rom(0x22)
     );
-    let disk = write(&temp.path().join("disks/disk.adf"), vec![0; 901_120]);
-    app.load_setup_disk(0, &disk);
+    let mut h = harness(app);
+    click(&mut h, "Add game");
+    click(&mut h, "Add disks...");
+    h.get_by_label("To copy: disk.adf");
+    click(&mut h, "Cancel");
     let mut storage = MemoryStorage::default();
-    app.save(&mut storage);
+    h.state_mut().save(&mut storage);
     let mut app = reopen(&storage);
     assert_eq!(app.file_history().disk_picker_directory(), disk.parent());
     assert_eq!(app.file_history().rom_picker_directory(), source_b.parent());
@@ -318,10 +332,12 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
     persist(&isolated, &two_profiles("", ""));
     assert!(!isolated.join("kickstarts").exists());
     let mut other = open(&isolated);
-    other.navigate_player(PlayerScreen::Setup);
-    let other = harness(other);
-    other.get_by_label("Add a Kickstart in Configurations.");
-    assert!(other.get_by_label("Start").accesskit_node().is_disabled());
+    other.navigate_player(PlayerScreen::Configuration);
+    let mut other = harness(other);
+    open_rom_choices(&mut other);
+    other.get_by_role_and_label(Role::Button, "None");
+    assert!(other.query_by_label("same.rom").is_none());
+    assert!(other.query_by_label("other.rom").is_none());
     for (path, original) in [first_manifest, second_manifest]
         .into_iter()
         .zip(original_manifests)
@@ -422,22 +438,36 @@ fn transfer_preserves_profiles_and_recovers_from_conflict_and_catalog_write_fail
 }
 
 #[test]
-fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_source() {
+fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_source() {
     // Slow RAM remains visible while this synthetic ROM leaves the boot overlay active.
     const SLOW_RAM_ADDRESS: u32 = 0xc0_0000;
     const RAM_MARKER: [u8; 2] = [0x31, 0x32];
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
     let catalog = persist(&root, &two_profiles("kickstarts/A.rom", "kickstarts/A.rom"));
+    game(&root, "Saved game", "standard", None);
+    let saved_game = GameLibrary::discover(&root).unwrap().games.remove(0);
     let a = write(&temp.path().join("A.rom"), rom(0x31));
     let b = write(&temp.path().join("B.rom"), rom(0x64));
-    let mut app = open(&root);
+    let mut diagnostic = Box::new(debugger::DebuggerSession::new());
+    save_state::launch::install_rom(
+        &mut diagnostic.machine,
+        &mut diagnostic.sources,
+        save_state::SourceImage {
+            name: Some("A.rom".into()),
+            bytes: rom(0x31),
+        },
+    )
+    .unwrap();
+    let mut app = EmulatorApp::with_session(diagnostic);
+    app.set_view_mode(gui::ViewMode::ScreenOnly);
+    app.player.desktop.library_root = Some(root.clone());
+    app.player.catalog = open(&root).player.catalog;
     app.import_kickstart(&a).unwrap();
     app.import_kickstart(&b).unwrap();
-    app.navigate_player(PlayerScreen::Setup);
     let mut h = harness(app);
     assert!(h.query_by_label("Add Kickstart").is_none());
-    click(&mut h, "Start");
+    click(&mut h, "Resume");
     stop_and_check(&mut h, 0x31);
     common::edit_fixture(
         h.state_mut(),
@@ -463,27 +493,28 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
         RAM_MARKER
     );
     let progress = common::snapshot(h.state_mut());
-    let state = write(
-        &temp.path().join("export.json"),
-        common::snapshot_json(h.state_mut()),
-    );
+    let mut saved =
+        save_state::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
+    saved.header.association.game_id = Some(saved_game.manifest.id.clone());
+    let state = gui::game_library::persist_save(&saved_game, &saved.to_json().unwrap()).unwrap();
     let state_bytes = fs::read(&state).unwrap();
     click(&mut h, "Quick save");
     assert!(h.state().host.status.has_quicksave);
 
-    click(&mut h, "Manual setup");
+    common::open_configurations(&mut h);
     choose_rom(&mut h, "B.rom");
     click(&mut h, "Return to session");
+    click(&mut h, "Discard");
     assert_eq!(common::snapshot(h.state_mut()), progress);
     click(&mut h, "Resume");
     stop_and_check(&mut h, 0x31);
     click(&mut h, "Reset");
     stop_and_check(&mut h, 0x31);
-    click(&mut h, "Manual setup");
+    common::open_configurations(&mut h);
     click(&mut h, "Return to session");
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x31]);
 
-    click(&mut h, "Manual setup");
+    click(&mut h, "Library");
     click(&mut h, "Configurations");
     click(&mut h, "Manage Kickstarts");
     h.query_all_by_label("Delete Kickstart")
@@ -541,7 +572,8 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
     );
     assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x3132_3334);
 
-    let mut fresh = open(&root);
+    let renamed = write(&temp.path().join("renamed.bin"), fs::read(&a).unwrap());
+    let mut fresh = open_with_picker(&root, Some(renamed));
     let before = common::snapshot(&mut fresh);
     let status = fresh.host.status;
     let ctx = egui::Context::default();
@@ -549,7 +581,7 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
     let offline_b = temp.path().join("offline-B.rom");
     fs::rename(&managed_b, &offline_b).unwrap();
     for wanted in ["source is unavailable", "content does not match"] {
-        fresh.load_state_file(&state);
+        fresh.start_library_game(saved_game.clone(), Some(state.clone()), false);
         common::settle(&mut fresh, &ctx);
         let error = fresh.file_error.take().unwrap();
         assert!(
@@ -560,20 +592,31 @@ fn managed_deletion_preserves_the_session_and_restores_from_an_explicit_renamed_
         assert_eq!(fresh.host.status.running, status.running);
         assert_eq!(fresh.player.mounted, [None, None, None, None]);
         assert_eq!(common::snapshot(&mut fresh), before);
+        assert_eq!(fs::read(&state).unwrap(), state_bytes);
         if offline_b.exists() {
             fs::rename(&offline_b, &managed_b).unwrap();
         }
     }
-    let renamed = write(&temp.path().join("renamed.bin"), fs::read(&a).unwrap());
-    fresh.supply_restore_kickstart(&renamed).unwrap();
-    fresh.load_state_file(&state);
-    common::settle(&mut fresh, &ctx);
-    assert!(fresh.file_error.is_none(), "{:?}", fresh.file_error);
-    assert_eq!(common::snapshot(&mut fresh), progress);
+    let mut h = harness(fresh);
+    click(&mut h, "Configurations");
+    click(&mut h, "Supply Kickstart for restore");
+    common::wait_harness(&mut h, |app| app.player.desktop.restore_kickstart.is_some());
+    click(&mut h, "Library");
+    click(&mut h, "Saved game");
+    click(&mut h, "Load state");
+    stop_and_check(&mut h, 0x31);
+    assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
+    assert_eq!(h.state().host.status.generation, status.generation + 1);
     assert_eq!(
-        fresh.player.catalog.selected().unwrap().launch.rom,
+        common::read_memory(h.state_mut(), SLOW_RAM_ADDRESS, RAM_MARKER.len()),
+        RAM_MARKER
+    );
+    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x3132_3334);
+    assert_eq!(
+        h.state().player.catalog.selected().unwrap().launch.rom,
         "kickstarts/B.rom"
     );
+    assert_eq!(fs::read(&state).unwrap(), state_bytes);
     assert!(!root.join("kickstarts/A.rom").exists());
 }
 
@@ -626,21 +669,24 @@ fn exact_size_custom_kickstarts_keep_the_preceding_selection_and_history() {
         assert_eq!(common::snapshot(&mut app), unchanged);
         assert_eq!(fs::read_dir(root.join("kickstarts")).unwrap().count(), 1);
     }
-    app.navigate_player(PlayerScreen::Setup);
+    game(&root, "Custom firmware", "standard", None);
+    app.navigate_player(PlayerScreen::Configuration);
     let mut h = harness(app);
     h.get_by_label("Unrecognized / custom");
     h.get_by_label("Emulator support unverified");
-    click(&mut h, "Start");
+    click(&mut h, "Library");
+    common::launch_library_game(&mut h, "Custom firmware");
     stop_and_check(&mut h, 0x41);
 }
 
 #[test]
-fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
+fn library_games_and_legacy_initial_state_use_their_own_firmware() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
     persist(&root, &two_profiles("", ""));
     let a = write(&temp.path().join("A.rom"), rom(0x1a));
     let b = write(&temp.path().join("B.rom"), rom(0x2b));
+    game(&root, "First profile game", "standard", None);
     game_fixture(&root, "Ordinary boot", "other", None, Some(0x2b));
     let manifest = game_fixture(&root, "Demo", "other", Some("initial.json"), Some(0x39));
     let mut recorded = debugger::DebuggerSession::new();
@@ -662,40 +708,27 @@ fn manual_game_and_legacy_initial_state_use_their_own_firmware() {
         snapshot.to_json().unwrap(),
     );
     let mut h = harness(open(&root));
-    click(&mut h, "Manual setup");
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &a).unwrap();
     add_kickstart(&mut h, &b).unwrap();
+    choose_rom(&mut h, "A.rom");
     choose_profile(&mut h, "First profile", "Second profile");
     choose_rom(&mut h, "B.rom");
     click(&mut h, "Save");
-    choose_rom(&mut h, "A.rom");
-    click(&mut h, "Start");
+    common::launch_library_game(&mut h, "First profile game");
     stop_and_check(&mut h, 0x1a);
-    click(&mut h, "Manual setup");
-    choose_rom(&mut h, "B.rom");
+    click(&mut h, "Library");
     let before = h.state().host.status.generation;
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x1a]);
-    click(&mut h, "Start");
+    common::launch_library_game(&mut h, "Ordinary boot");
     stop_and_check(&mut h, 0x2b);
     assert_eq!(h.state().host.status.generation, before + 1);
-
-    click(&mut h, "Manual setup");
-    choose_rom(&mut h, "A.rom");
-    click(&mut h, "Library");
-    common::wait_harness(&mut h, |app| !app.player.desktop.library.games.is_empty());
-    click(&mut h, "Ordinary boot");
-    click(&mut h, "Start game");
-    stop_and_check(&mut h, 0x2b);
     assert_session(&mut h, "Ordinary boot", "startup", 0x2b);
-    click(&mut h, "Manual setup");
-    choose_rom(&mut h, "A.rom");
     click(&mut h, "Library");
     click(&mut h, "Demo");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x1a);
     assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
-    click(&mut h, "Manual setup");
     click(&mut h, "Library");
     click(&mut h, "Demo");
     click(&mut h, "Boot normally without initial state");
@@ -742,6 +775,7 @@ fn recognizes_authorized_kickstart_under_another_filename() {
     let genuine = write(&temp.path().join("renamed.bin"), &bytes);
     bytes[0x200] ^= 1;
     let custom = write(&temp.path().join("kickstart-1.3.rom"), &bytes);
+    game(&root, "Recognized Kickstart", "standard", None);
     let mut h = harness(open(&root));
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &genuine).unwrap();
@@ -768,19 +802,12 @@ fn recognizes_authorized_kickstart_under_another_filename() {
     );
     h.get_by_label("Recognized official release");
     h.get_by_label("Supported (PAL A500 boot)");
-    click(&mut h, "Manual setup");
-    h.get(
-        By::new()
-            .role(Role::ComboBox)
-            .value(expected_choice.as_str()),
-    );
-    h.get_by_label("Recognized official release");
-    h.get_by_label("Supported (PAL A500 boot)");
     choose_rom(&mut h, "kickstart-1.3.rom");
     h.get_by_label("Unrecognized / custom");
     h.get_by_label("Emulator support unverified");
     choose_rom(&mut h, &expected_choice);
-    click(&mut h, "Start");
+    click(&mut h, "Save");
+    common::launch_library_game(&mut h, "Recognized Kickstart");
     common::wait_harness(&mut h, |app| {
         app.host.status.running && app.host.status.cck > 0
     });
@@ -856,7 +883,16 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     let first_disk = write(&temp.path().join("First.adf"), vec![0x11; 901_120]);
     let second_disk = write(&temp.path().join("Second.adf"), vec![0x22; 901_120]);
     let a = write(&temp.path().join("A.rom"), rom(0x31));
-    let mut h = harness(open(&root));
+    let mut settings = MemoryStorage::default();
+    let mut h = harness(reopen(&settings));
+    assert_eq!(h.state().player.screen, PlayerScreen::Library);
+    assert!(h.state().player.desktop.library_root.is_none());
+    h.get_by_label("Choose the library directory in Configurations.");
+    common::select_library(&mut h, &root);
+    assert_eq!(
+        h.state().player.catalog.selected().unwrap().name,
+        "Standard A500"
+    );
     add_game_with_disk(&mut h, "Needs firmware", &first_disk);
     let first = read_json(&root.join("Needs firmware/game.json"));
     assert_eq!(first["configuration"], "standard");
@@ -864,7 +900,12 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     let first_disk_id = first["mounted"][0].as_str().unwrap();
 
     click(&mut h, "Needs firmware");
+    let initial_machine = common::snapshot(h.state_mut());
+    let initial_generation = h.state().host.status.generation;
     click(&mut h, "Start game");
+    assert_eq!(h.state().host.status.generation, initial_generation);
+    assert!(h.state().player.desktop.active_game.is_none());
+    assert_eq!(common::snapshot(h.state_mut()), initial_machine);
     let guidance = concat!(
         "The saved configuration \"Standard A500\" needs a Kickstart. In Configurations, ",
         "use Add Kickstart if needed, select the Kickstart in this configuration, save and try again."
@@ -901,7 +942,24 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     click(&mut h, "Start game");
     h.get_by_label(guidance);
     click(&mut h, "Close");
+    click(&mut h, "Configurations");
+    h.state_mut()
+        .player
+        .editor
+        .as_mut()
+        .unwrap()
+        .catalog
+        .configurations
+        .iter_mut()
+        .find(|profile| profile.id == "standard")
+        .unwrap()
+        .name = "Unsaved profile".into();
     click(&mut h, "Return to session");
+    h.get_by_label("Unsaved configuration changes");
+    click(&mut h, "Keep editing");
+    assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
+    click(&mut h, "Return to session");
+    click(&mut h, "Discard");
     assert_session(&mut h, "Playing", second_disk_id, 0x22);
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(h.state().host.status.cck, cck);
@@ -922,6 +980,43 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x31);
     assert_session(&mut h, "Needs firmware", first_disk_id, 0x11);
+    assert_eq!(
+        h.state().player.active_configuration.as_ref().unwrap().id,
+        "standard"
+    );
+    let managed_disk = root.join("Needs firmware/disks/First.adf");
+    let disk = h
+        .state()
+        .player
+        .disks
+        .iter()
+        .find(|disk| disk.id == first_disk_id)
+        .unwrap();
+    assert_eq!(
+        disk.file,
+        Some(gui::host_commands::DiskFile::Native(managed_disk.clone()))
+    );
+    assert_eq!(fs::read(&managed_disk).unwrap(), vec![0x11; 901_120]);
+    assert_eq!(fs::read(&first_disk).unwrap(), vec![0x11; 901_120]);
+    assert_eq!(fs::read(&second_disk).unwrap(), vec![0x22; 901_120]);
+
+    h.state_mut().save(&mut settings);
+    drop(h);
+    let mut reopened = harness(reopen(&settings));
+    assert_eq!(
+        reopened.state().player.desktop.library_root.as_deref(),
+        Some(root.as_path())
+    );
+    let standard = reopened.state().player.catalog.selected().unwrap();
+    assert_eq!(standard.id, "standard");
+    assert_eq!(standard.launch.rom, "kickstarts/A.rom");
+    common::wait_harness(&mut reopened, |app| {
+        app.player.desktop.library.games.len() == 2
+    });
+    click(&mut reopened, "Needs firmware");
+    click(&mut reopened, "Start game");
+    stop_and_check(&mut reopened, 0x31);
+    assert_session(&mut reopened, "Needs firmware", first_disk_id, 0x11);
 }
 
 #[test]
@@ -998,40 +1093,31 @@ fn reopening_a_library_restores_its_registered_choices_and_metadata() {
     click(&mut h, "Save");
 
     common::select_library(&mut h, &second);
-    for screen in ["Configurations", "Manual setup"] {
-        click(&mut h, screen);
-        open_rom_choices(&mut h);
-        h.get_by_role_and_label(Role::Button, "None").click();
-        common::settle_harness(&mut h);
-        assert!(h.query_by_label("Unrecognized / custom").is_none());
-        assert!(h.query_by_label("Emulator support unverified").is_none());
-        assert!(h.query_by_label("A.bin").is_none());
-        assert!(h.query_by_label("B.rom").is_none());
-    }
+    click(&mut h, "Configurations");
+    open_rom_choices(&mut h);
+    h.get_by_role_and_label(Role::Button, "None").click();
+    common::settle_harness(&mut h);
+    assert!(h.query_by_label("Unrecognized / custom").is_none());
+    assert!(h.query_by_label("Emulator support unverified").is_none());
+    assert!(h.query_by_label("A.bin").is_none());
+    assert!(h.query_by_label("B.rom").is_none());
+
     common::select_library(&mut h, &root);
-    for screen in ["Configurations", "Manual setup"] {
-        click(&mut h, screen);
-        h.get(By::new().role(Role::ComboBox).value("B.rom"));
-        open_rom_choices(&mut h);
-        h.get_by_role_and_label(Role::Button, "A.bin");
-        h.get_by_role_and_label(Role::Button, "B.rom");
-        assert_eq!(h.query_all_by_label("Unrecognized / custom").count(), 3);
-        assert_eq!(
-            h.query_all_by_label("Emulator support unverified").count(),
-            3
-        );
-        let choice = if screen == "Configurations" {
-            "B.rom"
-        } else {
-            "A.bin"
-        };
-        h.get_by_role_and_label(Role::Button, choice).click();
-        common::settle_harness(&mut h);
-    }
-    assert!(!h
-        .get_by_role_and_label(Role::Button, "Start")
-        .accesskit_node()
-        .is_disabled());
+    click(&mut h, "Configurations");
+    h.get(By::new().role(Role::ComboBox).value("B.rom"));
+    open_rom_choices(&mut h);
+    h.get_by_role_and_label(Role::Button, "A.bin");
+    h.get_by_role_and_label(Role::Button, "B.rom");
+    assert_eq!(h.query_all_by_label("Unrecognized / custom").count(), 3);
+    assert_eq!(
+        h.query_all_by_label("Emulator support unverified").count(),
+        3
+    );
+    h.get_by_role_and_label(Role::Button, "B.rom").click();
+    common::settle_harness(&mut h);
+    click(&mut h, "Library");
+    common::launch_library_game(&mut h, "Demo");
+    stop_and_check(&mut h, 0x22);
     assert_eq!(read_json(&game)["configuration"], "standard");
     assert_eq!(
         h.state().player.catalog.selected().unwrap().launch.rom,

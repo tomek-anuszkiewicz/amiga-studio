@@ -429,8 +429,8 @@ fn named_deletion_survives_tab_navigation_and_only_removes_the_file_after_expiry
     click(&mut h, "Delete Intro");
     h.get_by_label("Deleting Start state game / Intro in 10 s");
     assert!(h.get_by_label("Load Intro").accesskit_node().is_disabled());
-    click(&mut h, "Manual setup");
-    assert_eq!(h.state().player.screen, PlayerScreen::Setup);
+    click(&mut h, "Configurations");
+    assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
     clock.try_send(Duration::from_secs(4)).unwrap();
     h.input_mut().time = Some(104.0);
     click(&mut h, "Library");

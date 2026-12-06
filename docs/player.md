@@ -19,10 +19,13 @@ from Game View Help and open Help there to set up a spare key.
 
 Choose **Pause** to stop at the end of the current video field, or
 **Resume** to continue. The default shortcut is `F5`. **Reset** reboots
-and starts running. A library game returns to its startup disks, and a game
-started from **Manual setup** keeps the disks already inserted. If a library
+and starts running. A Library game returns to its startup disks. A browser
+session keeps the disks already inserted. If a library
 startup disk cannot be mounted, Game View reports why and keeps the current
 game.
+
+On desktop, choose **Library** to pause the current session and browse
+games. Choose **Return to session** to go back to that paused machine.
 
 In the browser, **Amiga 500 Player** opens **Manual setup**. Choose **Start**
 after supplying your Kickstart and any disks you want to use. Open **Help**
@@ -45,7 +48,7 @@ add disks or change the startup assignments for a desktop library game,
 see Help in **Library**.
 
 Leave **Read only** checked to protect the mounted disk. If the Amiga needs to
-write and the app has write access, clear the box in Game View. Manual play
+write and the app has write access, clear the box in Game View. Browser play
 writes to the selected ADF. Library play writes to the game's copy. Disks read
 directly from archives stay protected.
 
@@ -66,20 +69,16 @@ continue without that write.
 Use **Quick save** to capture your progress and **Quick load** to resume
 from it. The default shortcuts are `F6` and `F9`. When you quicksave a
 desktop library game, its previous quicksave stays in the saved progress
-list. **Quick load** opens the latest quicksave. For a game launched from
-**Manual setup**, the app keeps one quicksave in memory. Starting a new machine
+list. **Quick load** opens the latest quicksave. In the browser, the app
+keeps one quicksave in memory. Starting a new machine
 or closing the app clears it.
 
-Choose **Export state…** in Game View on desktop or in a browser Manual
-session to make a file you can keep or move. Choose **Import state…** to open a compatible file,
-then choose **Resume** to continue.
-A load restores the saved drives and their **Read only** settings. It
-rereads the current disk images. Keep the saved disks available and keep
-the exact copy of Kickstart, the Amiga's startup firmware, used to create
-the file. A failed restore leaves the current game intact.
-
-- **Desktop**. For an older save, keep the matching Kickstart in the library or supply a copy through **Supply Kickstart for restore** in **Configurations**. To resume an earlier library save from its list, see Help in **Library**.
-- **Browser**. On a fresh page, open **Configurations** and use **Add Kickstart** to supply the matching ROM. Open **Manual setup** and use **Select disk...** to supply the required disks under their original filenames. If you have two disks with the same name, assign each to its saved drive. Choose **Return to session**, then **Import state…** in Game View. This opens the machine in the save file.
+To resume an earlier desktop save, select its game in **Library** and
+choose the entry under **Saved progress**. A load restores the saved drives
+and **Read only** settings using the current disk images. If a Library save
+needs a missing Kickstart, choose **Supply Kickstart for restore** in
+**Configurations** and select the matching ROM. A failed restore leaves the
+current game intact.
 
 ## Capture a screenshot or cover
 
@@ -88,11 +87,12 @@ Amiga image as a new PNG in the game's `Screenshots` folder. Choose **Cover**
 to use the image on the game's Library tile. The new image replaces the
 previous captured cover.
 
-## Boot a disk from Manual setup
+## Boot a disk
 
-To boot from a disk without creating a game entry, open **Manual setup**.
-Choose a configuration and a Kickstart ROM, use **Select disk...** beside
-**DF0:** to supply a boot disk, then choose **Start**.
+On desktop, use [the Library](game-library.md) to add a game and start its
+managed disk. In the browser, choose a configuration and a Kickstart ROM in
+**Manual setup**. Use **Select disk...** beside **DF0:** to supply a boot
+disk, then choose **Start**.
 
 If the ROM selector is empty, open **Configurations**, choose **Add Kickstart**
 and select your ROM file. Return to **Manual setup** and select the added ROM.

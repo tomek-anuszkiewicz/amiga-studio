@@ -18,6 +18,7 @@ mod restore;
 mod views;
 use disks::PlayerDisks;
 pub use disks::{select_manual_disks, DiskChoice};
+#[cfg(not(target_arch = "wasm32"))]
 use restore::FileLoad;
 use std::time::Duration;
 
@@ -53,6 +54,16 @@ pub struct MachineOwner {
 }
 
 impl MachineOwner {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "browser-test-observation"))]
+    pub(crate) fn capture_save(&self) -> Result<save_state::SaveState, String> {
+        let mut saved = save_state::SaveState::capture(&self.machine, &self.sources)
+            .map_err(|error| error.to_string())?;
+        saved.header.timestamp = crate::host_clock::utc_now().max(0) as u64;
+        saved.header.association = self.association.clone();
+        saved.header.read_only = self.disks.read_only;
+        Ok(saved)
+    }
+
     pub fn video_storage_len(&self) -> usize {
         self.machine.denise.frame_builder.storage_len()
     }
@@ -240,8 +251,11 @@ impl MachineOwner {
         self.check_view_request(&request)?;
         let advances_revision = !matches!(
             &request.command,
-            HostCommand::Observe(_) | HostCommand::SupplyUtc(_) | HostCommand::SaveSnapshot
+            HostCommand::Observe(_) | HostCommand::SupplyUtc(_)
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let advances_revision =
+            advances_revision && !matches!(&request.command, HostCommand::SaveSnapshot);
         if advances_revision && !Self::observes_stopped_machine(&request.command) {
             self.revision = self.revision.wrapping_add(1);
         }
@@ -358,17 +372,15 @@ impl MachineOwner {
                 self.release_gameplay();
                 self.shutdown = true;
             }
+            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::SaveSnapshot => {
-                let mut saved = save_state::SaveState::capture(&self.machine, &self.sources)
-                    .map_err(|error| error.to_string())?;
-                saved.header.timestamp = crate::host_clock::utc_now().max(0) as u64;
-                saved.header.association = self.association.clone();
-                saved.header.read_only = self.disks.read_only;
-                return saved
+                return self
+                    .capture_save()?
                     .to_json()
                     .map(HostValue::Snapshot)
-                    .map_err(|e| e.to_string());
+                    .map_err(|error| error.to_string());
             }
+            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::RestorePlayer {
                 json,
                 media,
@@ -380,7 +392,7 @@ impl MachineOwner {
                 let kind = if start {
                     FileLoad::Start
                 } else {
-                    FileLoad::Explicit
+                    FileLoad::SavedProgress
                 };
                 return self.restore_player_file(
                     &json,
@@ -391,6 +403,7 @@ impl MachineOwner {
                     kind,
                 );
             }
+            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::LoadPlayerQuick {
                 json,
                 media,

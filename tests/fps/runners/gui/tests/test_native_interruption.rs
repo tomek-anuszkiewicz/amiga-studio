@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use super::{focus, Display, GameFps, Progress, Sampler, Stage};
+use super::{focus, native_library::Media, Display, GameFps, Progress, Sampler, Stage};
 use crate::host_commands::{HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
 use crate::session::FpsValue;
@@ -8,6 +8,7 @@ use crate::{EmulatorApp, ViewMode};
 use egui::{Context, RawInput, ViewportId};
 use focus::native as native_focus;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 use winit::{
     dpi::PhysicalPosition,
     event::{DeviceId, WindowEvent},
@@ -48,6 +49,24 @@ impl Game {
             }
         });
         output.textures_delta.clear();
+    }
+
+    fn wait_for_owner(&mut self, ready: impl Fn(&EmulatorApp) -> bool) {
+        let context = Context::default();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut output = context.run_ui(RawInput::default(), |ui| self.app.update_ui(ui));
+            output.textures_delta.clear();
+            assert!(self.app.file_error.is_none(), "{:?}", self.app.file_error);
+            if ready(&self.app) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Owner did not acknowledge the command"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn start_game(&mut self, speed: f64) {
@@ -160,20 +179,32 @@ fn game_reports_initial_focus_timeout_only_at_its_deadline() {
 #[test]
 fn loss_of_focus_during_guest_startup_waits_for_the_launch_and_guest_reply() {
     let mut game = Game::new();
-    game.start_game(1.0);
-    game.app.player.busy = true;
-    game.app.host.status.generation = GENERATION - 1;
-    game.run.stage = Stage::Launching(GENERATION - 1);
+    let rom_path = game.directory.path().join("fixture.rom");
+    let disk_path = game.directory.path().join("fixture.adf");
+    let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
+    rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
+    rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
+    rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
+    std::fs::write(&rom_path, rom).unwrap();
+    std::fs::write(&disk_path, vec![0; 901_120]).unwrap();
+    let result_path = game.directory.path().join("result.json");
+    let media = Media::prepare(&mut game.app, &result_path, &rom_path, &disk_path).unwrap();
+    game.app.set_view_mode(ViewMode::ScreenOnly);
+    game.wait_for_owner(|app| app.host.status.view == ViewMode::ScreenOnly && app.host.is_idle());
+    let previous = game.app.host.status.generation;
+    media.start(&mut game.app);
+    assert!(game.app.player.busy);
+    game.run.media = Some(media);
+    game.run.stage = Stage::Launching(previous);
+    native_focus::watch_native_input(&game.ctx);
     game.lose_and_regain_focus();
     game.frame(2.0, true);
     assert!(matches!(game.run.stage, Stage::Launching(_)));
     assert!(!game.app.host.pause_requested());
 
-    game.app.player.busy = false;
-    game.app.host.status.generation = GENERATION;
-    game.app.host.status.drives[0].inserted = true;
-    game.app.player.setup_mounted[0] = Some("fixture".into());
-    game.app.player.mounted[0] = game.app.player.setup_mounted[0].clone();
+    game.wait_for_owner(|app| !app.player.busy && app.host.status.running);
+    let generation = game.app.host.status.generation;
+    assert_eq!(generation, previous.wrapping_add(1));
     game.frame(2.1, true);
     game.acknowledge_pause(2.2, true);
     game.reply(false, 0);
@@ -184,7 +215,7 @@ fn loss_of_focus_during_guest_startup_waits_for_the_launch_and_guest_reply() {
         report["interruption"],
         json!({"event": "focus_lost", "stage": "guest_startup"})
     );
-    assert_eq!(report["generation"], GENERATION);
+    assert_eq!(report["generation"], generation);
     assert!(report["sample"].is_null() && report["error"].is_null());
 }
 

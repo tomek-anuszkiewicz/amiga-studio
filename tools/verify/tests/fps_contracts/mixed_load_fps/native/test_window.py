@@ -29,7 +29,7 @@ class MixedLoadFpsTests(unittest.TestCase):
         adf.write_bytes(b"fixture disk")
         executable = root / "fixture.exe"
         executable.write_bytes(b"fixture application")
-        sample = game_run()
+        sample = {**game_run(), "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE}
         row = {}
 
         def launch(_command, *, env, **_):
@@ -74,7 +74,7 @@ class MixedLoadFpsTests(unittest.TestCase):
 
 
 def rate(fps_value):
-    return game_run(fps_value * 10, 10.0)
+    return {**game_run(fps_value * 10, 10.0), "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE}
 
 
 def interrupted(event="initial_focus_timeout", stage="initial_focus"):
@@ -98,7 +98,7 @@ class NativeLaunchAttempts(unittest.TestCase):
             "workload": {
                 "sha256": execution.sha256(program), "adf_sha256": execution.sha256(adf),
                 "entry": "0x001000", "standard": "PAL", "memory_mib": 1, "model": "A500",
-                "boot_mode": "manual-setup-df0",
+                "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE,
             },
             "build": {"features": ["fps-benchmark"]},
             "sampling": {"series": 3, "warmup": 32, "seconds": 10, "speed": 4.0,
@@ -118,8 +118,10 @@ class NativeLaunchAttempts(unittest.TestCase):
         self.enterContext(patch.object(execution, "request_windows_game_focus", return_value=True))
         self.write_reference()
 
-    def write_reference(self, *, compatible=True):
+    def write_reference(self, *, compatible=True, manual_boot=False):
         settings = deepcopy(self.compatibility)
+        if manual_boot:
+            settings["workload"]["boot_mode"] = "manual-setup-df0"
         if not compatible:
             settings["display"]["screen_scale"] = "One"
         self.reference.write_text(json.dumps({
@@ -229,6 +231,17 @@ class NativeLaunchAttempts(unittest.TestCase):
         self.assertEqual(capped["samples"][1]["fps"], 190)
         self.assertIsNone(capped["reference_fps"])
 
+    def test_library_measurement_remains_unverified_against_manual_boot_reference(self):
+        self.write_reference(manual_boot=True)
+        reference = self.reference.read_bytes()
+        row, report_path = self.run_case([rate(99), rate(100), rate(101)], "library")
+        self.assertEqual(row["verdict"], "unverified")
+        self.assertEqual(row["median_fps"], 100)
+        self.assertEqual(row["reason"], "Reference settings are incompatible")
+        self.assertEqual(row["compatibility"]["workload"]["boot_mode"], execution.NATIVE_LIBRARY_BOOT_MODE)
+        self.assertFalse(json.loads(report_path.read_bytes())["passed"])
+        self.assertEqual(self.reference.read_bytes(), reference)
+
     def test_independent_failures_end_the_case_at_that_launch(self):
         fault = {"error": f"Guest fault while running {self.rom}"}
         fault_with_focus_loss = {**interrupted("focus_lost", "warmup"), **fault}
@@ -249,6 +262,7 @@ class NativeLaunchAttempts(unittest.TestCase):
             (invalid_with_movement, "counters failed to advance"),
             (regressing, "counters went backwards"),
             (resized, "display settings differed between sessions"),
+            ({**rate(100), "boot_mode": "manual-setup-df0"}, "did not confirm a Library launch"),
             ("missing", "exited 2 without a result"),
             ("hanging", "did not finish within 90 seconds"),
         ]:

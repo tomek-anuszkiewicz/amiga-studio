@@ -7,9 +7,6 @@ use crate::EmulatorApp;
 
 impl EmulatorApp {
     pub(crate) fn manual_ready(&self) -> bool {
-        if !self.manual_library_ready() {
-            return false;
-        }
         let Some(configuration) = self.player.catalog.selected() else {
             return false;
         };
@@ -23,13 +20,14 @@ impl EmulatorApp {
         self.player.manual_rom_ready(configuration)
             && self
                 .player
-                .setup_mounted
+                .manual_setup
+                .mounted
                 .iter()
                 .enumerate()
                 .all(|(drive, id)| {
                     id.as_ref().is_none_or(|id| {
                         configuration.launch.drives[drive]
-                            && self.player.setup_disks.iter().any(|disk| {
+                            && self.player.manual_setup.disks.iter().any(|disk| {
                                 &disk.id == id
                                     && disk.bytes.as_ref().is_some_and(|bytes| {
                                         save_state::disk_image::validate_adf(bytes).is_ok()
@@ -39,12 +37,7 @@ impl EmulatorApp {
                 })
     }
 
-    pub fn start_manual(&mut self) {
-        if !self.manual_library_ready() {
-            self.file_error =
-                Some("Check the library directory and profiles in Configurations".into());
-            return;
-        }
+    pub(crate) fn start_manual(&mut self) {
         let Some(configuration) = self.player.catalog.selected().cloned() else {
             self.file_error = Some("Select a configuration".into());
             return;
@@ -76,8 +69,8 @@ impl EmulatorApp {
             self.file_error = Some(error);
             return;
         }
-        let disks = self.player.setup_disks.clone();
-        let mounted = self.player.setup_mounted.clone();
+        let disks = self.player.manual_setup.disks.clone();
+        let mounted = self.player.manual_setup.mounted.clone();
         let selected_disks = mounted.each_ref().map(|id| {
             id.as_ref()
                 .and_then(|id| disks.iter().find(|disk| &disk.id == id))
@@ -118,18 +111,18 @@ impl EmulatorApp {
                 disks,
                 association,
                 initial_state: false,
-                target: self.player.manual_launch_target(),
             }),
         );
     }
 
     pub(crate) fn select_setup_disk(&mut self, drive: usize, image: crate::disk_import::DiskImage) {
-        let Some(mounted) = self.player.setup_mounted.get_mut(drive) else {
+        let setup = &mut self.player.manual_setup;
+        let Some(mounted) = setup.mounted.get_mut(drive) else {
             self.file_error = Some("Invalid drive number".into());
             return;
         };
-        let id = super::platform::manual_disk_id(self.player.setup_disks.len());
-        self.player.setup_disks.push(SessionDisk {
+        let id = format!("browser-{}", setup.disks.len());
+        setup.disks.push(SessionDisk {
             id: id.clone(),
             label: image.filename,
             bytes: Some(image.bytes),

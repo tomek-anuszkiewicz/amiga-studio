@@ -39,18 +39,18 @@ fn physical_sides_keypad_and_command_edges_remain_distinct() {
     }
     router.route(&key("ControlLeft", true), &policy);
     assert_eq!(
-        router.route(&key("KeyS", true), &policy),
+        router.route(&key("Equal", true), &policy),
         KeyRoute::Command {
-            action: KeyCommand::SaveState,
-            pressed: true
+            action: KeyCommand::ZoomIn,
+            pressed: true,
         }
     );
     router.route(&key("ControlLeft", false), &policy);
     assert_eq!(
-        router.route(&key("KeyS", false), &policy),
+        router.route(&key("Equal", false), &policy),
         KeyRoute::Command {
-            action: KeyCommand::SaveState,
-            pressed: false
+            action: KeyCommand::ZoomIn,
+            pressed: false,
         }
     );
 }
@@ -154,8 +154,6 @@ fn standard_commands_accept_both_modifier_sides_and_keypad_aliases_without_captu
     policy.running = false;
     for modifier in ["ControlLeft", "ControlRight", "MetaLeft", "MetaRight"] {
         for (physical, action) in [
-            ("KeyS", KeyCommand::SaveState),
-            ("KeyL", KeyCommand::LoadState),
             ("Equal", KeyCommand::ZoomIn),
             ("NumpadAdd", KeyCommand::ZoomIn),
             ("Minus", KeyCommand::ZoomOut),
@@ -185,18 +183,29 @@ fn standard_commands_accept_both_modifier_sides_and_keypad_aliases_without_captu
 }
 
 #[test]
-fn opening_shortcut_no_longer_routes_a_command() {
+fn retired_file_shortcuts_leave_letter_keys_to_guest_routing() {
     let mut policy = policy();
-    for running in [false, true] {
-        policy.running = running;
-        for modifier in ["ControlLeft", "ControlRight", "MetaLeft", "MetaRight"] {
-            let mut router = KeyboardRouter::default();
-            router.route(&key(modifier, true), &policy);
-            for pressed in [true, false] {
-                assert!(!matches!(
-                    router.route(&key("KeyO", pressed), &policy),
-                    KeyRoute::Command { .. }
-                ));
+    for developer in [false, true] {
+        policy.studio.developer = developer;
+        for running in [false, true] {
+            policy.running = running;
+            for modifier in ["ControlLeft", "ControlRight", "MetaLeft", "MetaRight"] {
+                for position in ["KeyO", "KeyS", "KeyL"] {
+                    let mut router = KeyboardRouter::default();
+                    router.route(&key(modifier, true), &policy);
+                    for pressed in [true, false] {
+                        let expected = if running {
+                            KeyRoute::Gameplay(KeyboardEvent::Key {
+                                position: position.into(),
+                                pressed,
+                            })
+                        } else {
+                            KeyRoute::Rejected("machine_not_running")
+                        };
+                        assert_eq!(router.route(&key(position, pressed), &policy), expected,
+                            "{modifier} {position} pressed={pressed}, running={running}, Studio={developer}");
+                    }
+                }
             }
         }
     }
@@ -255,9 +264,9 @@ fn windows_logo_is_a_guest_modifier_only_during_native_capture() {
         KeyRoute::Gameplay(_)
     ));
     assert_eq!(
-        router.route(&key("KeyS", true), &captured),
+        router.route(&key("Equal", true), &captured),
         KeyRoute::Command {
-            action: KeyCommand::SaveState,
+            action: KeyCommand::ZoomIn,
             pressed: true
         }
     );
@@ -280,9 +289,9 @@ fn windows_logo_is_a_guest_modifier_only_during_native_capture() {
         let mut router = KeyboardRouter::default();
         router.route(&key(position, true), &free);
         assert_eq!(
-            router.route(&key("KeyS", true), &free),
+            router.route(&key("Equal", true), &free),
             KeyRoute::Command {
-                action: KeyCommand::SaveState,
+                action: KeyCommand::ZoomIn,
                 pressed: true
             }
         );

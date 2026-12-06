@@ -212,6 +212,8 @@ def record_native_attempt(row, attempt, report):
     interruption = report.get("interruption")
     if interruption is None:
         sample = game_sample(report)
+        if report.get("boot_mode") != execution.NATIVE_LIBRARY_BOOT_MODE:
+            raise ValueError("Native Game did not confirm a Library launch")
         check_native_game_display(row, report)
         if report.get("display") is None:
             raise ValueError("Missing native Game display settings")
@@ -224,6 +226,8 @@ def record_native_attempt(row, attempt, report):
     if not isinstance(event, str) or not isinstance(stage, str):
         raise ValueError("Unreadable native Game interruption")
     reason = check_interrupted_game(report, event, stage)
+    if stage != "initial_focus" and report.get("boot_mode") != execution.NATIVE_LIBRARY_BOOT_MODE:
+        raise ValueError("Interrupted native Game did not confirm a Library launch")
     check_native_game_display(row, report)
     attempt.update(outcome="interrupted", event=event, stage=stage, reason=reason)
 
@@ -351,6 +355,8 @@ def measure(row, case, directory, settings, native, *, artifacts=None):
         )},
     }
     row["compatibility"] = compatibility
+    if game and not in_browser:
+        compatibility["workload"]["boot_mode"] = execution.NATIVE_LIBRARY_BOOT_MODE
     if in_browser:
         from playwright.sync_api import sync_playwright
 

@@ -18,20 +18,15 @@ impl EmulatorApp {
         let previous = self.player.catalog.selected.clone();
         self.configuration_selector(ui);
         if previous != self.player.catalog.selected {
-            self.player.manual_kickstart = None;
+            self.player.manual_setup.kickstart = None;
         }
         let Some(configuration) = self.player.catalog.selected().cloned() else {
-            #[cfg(not(target_arch = "wasm32"))]
-            ui.label("Choose a library or create a configuration in Configurations.");
             return;
         };
         let mut reference = self.player.manual_kickstart(&configuration).to_owned();
         kickstarts::selector(ui, &mut reference, &self.player.kickstarts);
-        self.player.manual_kickstart = (reference != configuration.launch.rom).then_some(reference);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(error) = &self.player.desktop.kickstart_error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
+        self.player.manual_setup.kickstart =
+            (reference != configuration.launch.rom).then_some(reference);
         for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
                 let drive_label = ui.label(label);
@@ -42,8 +37,8 @@ impl EmulatorApp {
                         disk_dropdown(
                             ui,
                             ("setup_drive", drive),
-                            &mut self.player.setup_mounted[drive],
-                            &self.player.setup_disks,
+                            &mut self.player.manual_setup.mounted[drive],
+                            &self.player.manual_setup.disks,
                             width,
                             "Empty",
                         );
@@ -76,7 +71,7 @@ impl EmulatorApp {
     }
 
     pub(super) fn render_drive_disk_choice(&mut self, ctx: &egui::Context) {
-        let Some(choice) = &mut self.player.drive_disk_choice else {
+        let Some(choice) = &mut self.player.manual_setup.disk_choice else {
             return;
         };
         let mut selected = None;
@@ -100,10 +95,10 @@ impl EmulatorApp {
         if let Some(index) = selected {
             let image = choice.selection.images.swap_remove(index);
             let drive = choice.drive;
-            self.player.drive_disk_choice = None;
+            self.player.manual_setup.disk_choice = None;
             self.select_setup_disk(drive, image);
         } else if dialog.inner || dialog.should_close() {
-            self.player.drive_disk_choice = None;
+            self.player.manual_setup.disk_choice = None;
         }
     }
 }

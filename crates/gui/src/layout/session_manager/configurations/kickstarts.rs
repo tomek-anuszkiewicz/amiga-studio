@@ -123,9 +123,7 @@ impl EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         if ui
             .button("Supply Kickstart for restore")
-            .on_hover_text(
-                "Select an external Kickstart to use when importing or opening a saved state.",
-            )
+            .on_hover_text("Select a Kickstart to use when restoring saved Library progress.")
             .clicked()
         {
             self.open_file_dialog(crate::file_actions::FileAction::RestoreKickstart);

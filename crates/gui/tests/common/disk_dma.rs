@@ -8,6 +8,15 @@ use std::time::{Duration, Instant};
 
 /// Start a fresh guest DMA read on the installed drive, then decode one sector of track zero.
 pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512] {
+    read_sector_with_timeout(app, drive, sector, Duration::from_secs(10))
+}
+
+pub fn read_sector_with_timeout(
+    app: &mut EmulatorApp,
+    drive: usize,
+    sector: u8,
+    timeout: Duration,
+) -> [u8; 512] {
     const PROGRAM_ADDRESS: u32 = 0xc0_1000;
     const BUFFER_ADDRESS: u16 = 0x4000;
     const COMPLETION_REGISTER: u8 = 7;
@@ -107,7 +116,7 @@ pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512]
     let run = common::command(app, HostCommand::Run);
     run.value.unwrap();
     let start_cck = run.status.cck;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + timeout;
     loop {
         let reply = common::idle_command(
             app,

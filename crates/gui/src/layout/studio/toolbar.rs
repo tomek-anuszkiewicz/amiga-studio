@@ -33,7 +33,6 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) -> bool {
                 if app.host.switch_pending() {
                     ui.label("Switching view…");
                 } else {
-                    render_snapshot_files(app, ui);
                     render_debugger_execution(app, ui);
                     if app.shortcut_tooltip(
                         ui.button("🎮 Game View"),
@@ -89,32 +88,6 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) -> bool {
         ui.set_style(ctx.global_style());
     }
     finish_register_edit
-}
-
-fn render_snapshot_files(app: &mut EmulatorApp, ui: &mut egui::Ui) {
-    for (label, action, help) in [
-        (
-            "Export state file…",
-            KeyCommand::SaveState,
-            "Export a snapshot of the current machine.",
-        ),
-        (
-            "Import state file…",
-            KeyCommand::LoadState,
-            "Restore a machine from a snapshot file.",
-        ),
-    ] {
-        if app
-            .shortcut_tooltip(
-                ui.add_enabled(!app.player.busy, egui::Button::new(label)),
-                action,
-                help,
-            )
-            .clicked()
-        {
-            app.apply_key_command(action, ui.ctx());
-        }
-    }
 }
 
 fn render_debugger_execution(app: &mut EmulatorApp, ui: &mut egui::Ui) {

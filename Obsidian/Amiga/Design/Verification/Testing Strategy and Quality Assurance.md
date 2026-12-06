@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-12-06
+updated: 2026-12-07
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -82,7 +82,7 @@ MCP contracts once each in that order. On Windows, Workbench, X-Copy DOSCOPY wit
 Verify, and Vigilante follow in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
 lists the required media and the approved Vigilante reference.
 The profile then builds the production browser application and uses it for
-the save exchange, disk write-back and worker runtime tests in headless Chromium.
+the disk write-back and worker runtime tests in headless Chromium.
 The [browser worker test](../../../../crates/gui/tests/browser_worker_runtime.py)
 serves that application and checks ordinary and delayed startup, shared memory
 and idle notifications.

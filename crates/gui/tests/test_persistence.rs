@@ -437,37 +437,30 @@ fn test_persist_egui_memory_enabled() {
 }
 
 #[test]
-fn test_app_session_save_state_file_json_roundtrip() {
+fn stopped_owner_snapshot_restores_exact_machine_state() {
+    use gui::host_commands::RestoreMedia;
+    use save_state::launch::DeviceKind;
+
     let mut session = Box::new(debugger::DebuggerSession::new());
     session.machine.step_cycles(100);
     let mut app = EmulatorApp::with_session(session);
-    let temp_file =
-        std::env::temp_dir().join(format!("gui_test_save_state_{}.json", std::process::id()));
-    app.save_state_file(&temp_file);
-    common::settle(&mut app, &egui::Context::default());
-    assert!(app.file_error.is_none());
-    assert!(app
-        .toast_message
-        .as_ref()
-        .unwrap()
-        .0
-        .contains("State saved to"));
+    let json = common::snapshot_json(&mut app);
     let mut new_app = EmulatorApp::default();
-    new_app.load_state_file(&temp_file);
-    common::settle(&mut new_app, &egui::Context::default());
-    assert!(new_app.file_error.is_none());
+    let restored = common::command(
+        &mut new_app,
+        HostCommand::RestorePlayer {
+            json,
+            media: RestoreMedia::default(),
+            game_id: None,
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            resume: false,
+            start: false,
+        },
+    );
+    assert!(restored.value.is_ok(), "{:?}", restored.value);
+    assert!(!restored.status.running);
     assert_eq!(app.host.status.cck, new_app.host.status.cck);
     assert_eq!(common::snapshot(&mut app), common::snapshot(&mut new_app));
-    let saved = std::fs::read(&temp_file).unwrap();
-    app.save_state_file(&temp_file.join("unavailable.json"));
-    common::settle(&mut app, &egui::Context::default());
-    assert!(app
-        .file_error
-        .as_ref()
-        .unwrap()
-        .contains("Could not save state"));
-    assert_eq!(std::fs::read(&temp_file).unwrap(), saved);
-    let _ = std::fs::remove_file(&temp_file);
 }
 
 #[test]
@@ -572,7 +565,8 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
     assert_eq!(reopened.player.catalog, app.player.catalog);
     assert_eq!(reopened.player.catalog.configurations[0].id, "standard");
     assert!(reopened.player.desktop.restore_kickstart.is_none());
-    assert!(reopened.player.setup_disks.is_empty());
+    assert!(reopened.player.disks.is_empty());
+    assert_eq!(reopened.player.mounted, [None, None, None, None]);
 
     let destination = tempfile::tempdir().unwrap();
     let moved = destination.path().join("Moved library");

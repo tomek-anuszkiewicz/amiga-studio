@@ -1,7 +1,6 @@
 //! Library controls and disk permission help for desktop Game sessions.
 
 use crate::game_library::{LibraryGame, PlayerSave};
-use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
 pub(super) const DISK_WRITE_ACCESS_REASON: &str = "Write access to this ADF is unavailable.";
@@ -55,14 +54,7 @@ pub(super) fn render_capture_buttons(app: &mut EmulatorApp, ui: &mut egui::Ui) {
     );
 }
 
-pub(super) fn render_library_controls(app: &mut EmulatorApp, ui: &mut egui::Ui) {
-    if ui
-        .button("Library")
-        .on_hover_text("Pause this session and browse the library.")
-        .clicked()
-    {
-        app.navigate_player(PlayerScreen::Library);
-    }
+pub(super) fn render_saved_progress(app: &mut EmulatorApp, ui: &mut egui::Ui) {
     if let Some(game) = app.player.desktop.active_game.clone() {
         render_session_saves(app, ui, &game);
     }

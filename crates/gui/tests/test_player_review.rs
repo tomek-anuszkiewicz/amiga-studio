@@ -137,13 +137,14 @@ fn returning_from_configuration_applies_new_host_bindings_without_replacing_hard
 }
 
 #[test]
-fn imported_save_uses_active_identity_and_current_controls_in_developer_studio() {
+fn local_save_uses_active_identity_and_current_controls() {
     let root = root();
     let mut app = started(&root);
+    let foreign_game = common::empty_library_game(&root, "Foreign game");
+    let active_game = app.player.desktop.active_game.clone().unwrap();
     let saved = common::snapshot_json(&mut app);
     let original = common::snapshot(&mut app);
-    let path = root.join("progress.json");
-    std::fs::write(&path, &saved).unwrap();
+    let path = gui::game_library::persist_save(&active_game, &saved).unwrap();
     app.navigate_player(PlayerScreen::Configuration);
     common::settle(&mut app, &egui::Context::default());
     let draft = &mut app.player.editor.as_mut().unwrap().catalog;
@@ -167,9 +168,36 @@ fn imported_save_uses_active_identity_and_current_controls_in_developer_studio()
         .unwrap()
         .controls
         .clone();
-    app.load_state_file(&path);
+    let before = common::observe_save(&mut app);
+    let status = app.host.status;
+    for game_id in [None, Some(foreign_game.manifest.id)] {
+        let mut rejected = save_state::SaveState::from_json(&saved).unwrap();
+        rejected.header.association.game_id = game_id;
+        let rejected_path = path.with_file_name("rejected.json");
+        let bytes = rejected.to_json().unwrap();
+        std::fs::write(&rejected_path, &bytes).unwrap();
+        app.start_library_game(active_game.clone(), Some(rejected_path.clone()), false);
+        common::settle(&mut app, &egui::Context::default());
+        assert_eq!(
+            app.file_error.as_deref().unwrap(),
+            format!(
+                "Could not load save: {}: Incompatible save: Save belongs to another game",
+                rejected_path.display()
+            )
+        );
+        assert_eq!(app.host.status.generation, status.generation);
+        assert_eq!(app.host.status.running, status.running);
+        let after = common::observe_save(&mut app);
+        assert_eq!(after.state, before.state);
+        assert_eq!(after.header.association, before.header.association);
+        assert_eq!(std::fs::read_to_string(rejected_path).unwrap(), bytes);
+    }
+    app.start_library_game(active_game, Some(path.clone()), false);
     common::settle(&mut app, &egui::Context::default());
     assert!(app.file_error.is_none(), "{:?}", app.file_error);
+    assert_eq!(app.host.status.generation, status.generation + 1);
+    assert!(app.host.status.running);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
     assert_eq!(
         app.player.active_configuration.as_ref().unwrap().id,
         "standard"
@@ -185,11 +213,18 @@ fn imported_save_uses_active_identity_and_current_controls_in_developer_studio()
             save_state::launch::DeviceKind::Mouse
         ]
     );
+    common::command(&mut app, HostCommand::Pause).value.unwrap();
+    common::wait(&mut app, &egui::Context::default(), |app| {
+        !app.host.status.running
+    });
     let restored = common::snapshot(&mut app);
-    assert_eq!(restored.cpu, original.cpu);
-    assert_eq!(restored.cck, original.cck);
-    assert_eq!(restored.physical_memory, original.physical_memory);
-    assert_eq!(restored.floppy, original.floppy);
+    assert!(restored.cck >= original.cck);
+    assert_eq!(restored.cpu.d_long(7), original.cpu.d_long(7));
+    assert!(
+        restored.physical_memory.storage() == original.physical_memory.storage(),
+        "Resuming the local save must preserve the captured RAM banks and Kickstart bytes"
+    );
+    assert!(restored.floppy.drives == original.floppy.drives);
 }
 
 #[test]
@@ -336,9 +371,10 @@ fn editing_native_rom_reference_does_not_boot_cached_previous_rom() {
     let prior = root.join("prior.rom");
     std::fs::write(&prior, rom(0x11)).unwrap();
     app.supply_restore_kickstart(&prior).unwrap();
+    let game = common::empty_library_game(&root, "New firmware");
     app.player.desktop.library_root = Some(root);
     app.player.catalog.configurations[0].launch.rom = "new.rom".into();
-    app.start_manual();
+    app.start_library_game(game, None, true);
     common::settle(&mut app, &egui::Context::default());
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &egui::Context::default(), |app| {
@@ -471,7 +507,7 @@ fn focused_host_text_prevents_frontend_shortcuts() {
 }
 
 #[test]
-fn manual_start_uses_the_selected_kickstart_after_one_click() {
+fn library_replacement_uses_the_saved_kickstart_after_one_click() {
     let root = root();
     let mut app = started(&root);
     let path = root.join("replacement.rom");
@@ -479,11 +515,12 @@ fn manual_start_uses_the_selected_kickstart_after_one_click() {
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&path).unwrap();
     let mut h = harness(app);
-    common::choose_manual_kickstart(&mut h, "replacement.rom");
+    common::choose_profile_kickstart(&mut h, "replacement.rom");
+    h.get_by_label("Save").click_accesskit();
+    common::settle_harness(&mut h);
     let generation = h.state().host.status.generation;
     assert_eq!(common::read_memory(h.state_mut(), 0xfc0200, 1), [0x11]);
-    h.get_by_label("Start").click_accesskit();
-    common::wait_harness(&mut h, |app| app.host.status.running);
+    common::launch_library_game(&mut h, "Review game");
     assert_eq!(h.state().host.status.generation, generation + 1);
     assert!(h.query_by_label("Replace current session?").is_none());
     h.get_by_label("Pause").click_accesskit();

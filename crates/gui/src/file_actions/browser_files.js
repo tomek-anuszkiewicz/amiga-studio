@@ -1,9 +1,3 @@
-let selectionPrefix;
-
-export function disk_selection_prefix() {
-    return selectionPrefix ??= `browser-${crypto.randomUUID()}-`;
-}
-
 export function pick_file(kind, title, extensions, multiple) {
     if (typeof window.showOpenFilePicker === "function") {
         const options = {

@@ -58,16 +58,13 @@ impl EmulatorApp {
             self.kickstarts_changed(entries);
         }
         #[cfg(target_arch = "wasm32")]
-        self.player
-            .kickstarts
-            .retain(|entry| entry.reference != reference);
-        if self
-            .player
-            .manual_kickstart
-            .as_deref()
-            .is_some_and(|selected| super::same_reference(selected, reference))
         {
-            self.player.manual_kickstart = None;
+            self.player
+                .kickstarts
+                .retain(|entry| entry.reference != reference);
+            if self.player.manual_setup.kickstart.as_deref() == Some(reference) {
+                self.player.manual_setup.kickstart = None;
+            }
         }
         Ok(())
     }

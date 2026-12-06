@@ -48,12 +48,19 @@ def desktop_commands(case):
 
 def browser_commands(case):
     cases = (
-        ("save-exchange", "Browser save exchange", "browser_save_exchange.py"),
         ("disk-write-back", "Browser disk write-back", "browser_disk_write_back.py"),
         ("worker-runtime", "Browser worker runtime", "browser_worker_runtime.py"),
     )
     return [(label, [sys.executable, f"crates/gui/tests/{script}"], {})
             for case_id, label, script in cases if case in ("all", case_id)]
+
+
+def browser_build_phases():
+    return [
+        ("Build checks", check_commands("web", [])),
+        ("Build checks", [("Browser observation build",
+                           [sys.executable, "crates/gui/tests/browser_test_support.py", "build"], {})]),
+    ]
 
 
 def coverage_export_command(*args):
@@ -571,7 +578,7 @@ def select_phases(args, changes=(), *, results_dir=None):
                 ("Preflight", unused_commands(["public", "workspace"], results_dir)),
                 ("Verification", [full_singlestep(), *python_commands(profile="milestone")]),
                 (DESKTOP_APPLICATIONS, milestone_desktop_commands()),
-                ("Build checks", check_commands("web", [])),
+                *browser_build_phases(),
                 ("Browser integration", browser_commands("all")),
                 mixed_load_fps_group(results_dir, "game"),
                 floppy_fps_group(results_dir, "milestone"),
@@ -618,7 +625,7 @@ def select_phases(args, changes=(), *, results_dir=None):
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
         if args.kind == "browser":
-            return [("Build checks", check_commands("web", [])), ("Browser integration", browser_commands(args.words))]
+            return [*browser_build_phases(), ("Browser integration", browser_commands(args.words))]
         if sys.platform != "win32":
             raise ValueError("Desktop floppy application tests run only on Windows")
         return [(DESKTOP_APPLICATIONS, desktop_commands(args.words))]

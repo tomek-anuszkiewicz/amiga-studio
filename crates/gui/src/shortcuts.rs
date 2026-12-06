@@ -182,21 +182,17 @@ impl EmulatorApp {
 
     pub(crate) fn apply_key_command(&mut self, action: KeyCommand, ctx: &egui::Context) {
         use KeyCommand::*;
-        if matches!(action, Pause | LoadState) {
-            self.host.keyboard_pending.clear();
-        }
         match action {
             Release => self.player.captured = false,
             #[cfg(not(target_arch = "wasm32"))]
             Studio(command) => self.apply_studio_key_command(command),
             Pause => {
+                self.host.keyboard_pending.clear();
                 self.player.captured = false;
                 self.toggle_run();
             }
             QuickSave => self.quick_save(),
             QuickLoad => self.quick_load(),
-            SaveState => self.open_save_state_dialog(),
-            LoadState => self.open_load_state_dialog(),
             ZoomIn => self.set_interface_zoom((ctx.zoom_factor() + ZOOM_STEP).min(MAX_ZOOM), ctx),
             ZoomOut => self.set_interface_zoom((ctx.zoom_factor() - ZOOM_STEP).max(MIN_ZOOM), ctx),
             NormalZoom => self.set_interface_zoom(1.0, ctx),

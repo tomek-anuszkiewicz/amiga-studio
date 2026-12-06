@@ -12,8 +12,8 @@ const CLEAR_OF_SHELL: (usize, usize) = (480, 420);
 pub(super) fn copy(case: &Case, desktop: &mut Desktop) -> Result<(), String> {
     let topaz = Topaz::read(case)?;
     wait_for_desktop(desktop, &topaz)?;
-    mount_volume(case, desktop, &topaz, 1, "source.adf", "Source")?;
-    mount_volume(case, desktop, &topaz, 2, "target.adf", "Target")?;
+    mount_volume(desktop, &topaz, 1, "source.adf", "Source")?;
+    mount_volume(desktop, &topaz, 2, "target.adf", "Target")?;
     open_shell(desktop, &topaz)?;
 
     desktop.type_command(COPY)?;
@@ -94,7 +94,7 @@ pub(super) fn copy(case: &Case, desktop: &mut Desktop) -> Result<(), String> {
 pub(super) fn cold_boot(case: &Case, desktop: &mut Desktop) -> Result<(), String> {
     let topaz = Topaz::read(case)?;
     wait_for_desktop(desktop, &topaz)?;
-    mount_volume(case, desktop, &topaz, 2, "target.adf", "Target")?;
+    mount_volume(desktop, &topaz, 2, "target.adf", "Target")?;
     open_shell(desktop, &topaz)?;
     desktop.type_command(TYPE)?;
     let type_echo = topaz.pattern(TYPE);
@@ -132,7 +132,6 @@ fn wait_for_desktop(desktop: &mut Desktop, topaz: &Topaz) -> Result<(), String> 
 }
 
 fn mount_volume(
-    case: &Case,
     desktop: &mut Desktop,
     topaz: &Topaz,
     drive: usize,
@@ -140,7 +139,7 @@ fn mount_volume(
     name: &str,
 ) -> Result<(), String> {
     let volume = topaz.pattern(name);
-    desktop.mount_protected_disk(drive, &case.directory.join(file))?;
+    desktop.mount_protected_disk(drive, file)?;
     wait_for_icon(
         desktop,
         topaz,

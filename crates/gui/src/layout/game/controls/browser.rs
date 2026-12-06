@@ -11,4 +11,4 @@ pub(super) fn has_active_library_game(_app: &EmulatorApp) -> bool {
 
 pub(super) fn render_capture_buttons(_app: &mut EmulatorApp, _ui: &mut egui::Ui) {}
 
-pub(super) fn render_library_controls(_app: &mut EmulatorApp, _ui: &mut egui::Ui) {}
+pub(super) fn render_saved_progress(_app: &mut EmulatorApp, _ui: &mut egui::Ui) {}

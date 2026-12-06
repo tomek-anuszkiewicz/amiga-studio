@@ -28,13 +28,11 @@ pub enum DiskFile {
 
 #[derive(Debug, Default)]
 pub struct RestoreMedia {
+    #[cfg(not(target_arch = "wasm32"))]
     pub roms: Vec<save_state::SourceImage>,
     pub disks: Vec<(String, save_state::SourceImage)>,
     pub disk_files: Vec<(String, DiskFile)>,
-    pub remap_manual_ids: bool,
     pub manual_assignments: [Option<String>; config::FLOPPY_DRIVE_COUNT],
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) browser_selection_prefix: String,
 }
 
 #[derive(Debug)]
@@ -83,7 +81,9 @@ pub enum HostCommand {
         disk_files: Vec<(String, DiskFile)>,
     },
     ReconfigurePorts([save_state::launch::DeviceKind; 2]),
+    #[cfg(not(target_arch = "wasm32"))]
     SaveSnapshot,
+    #[cfg(not(target_arch = "wasm32"))]
     RestorePlayer {
         json: String,
         media: RestoreMedia,
@@ -92,6 +92,7 @@ pub enum HostCommand {
         resume: bool,
         start: bool,
     },
+    #[cfg(not(target_arch = "wasm32"))]
     LoadPlayerQuick {
         json: String,
         media: RestoreMedia,
@@ -223,6 +224,7 @@ pub enum HostValue {
     Fps(crate::session::FpsValue),
     #[cfg(not(target_arch = "wasm32"))]
     Studio(StudioValue),
+    #[cfg(not(target_arch = "wasm32"))]
     Snapshot(String),
     PlayerRestored(save_state::SaveAssociation),
     PlayerReset([Option<String>; config::FLOPPY_DRIVE_COUNT]),

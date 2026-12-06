@@ -1,7 +1,7 @@
 # Windows floppy application tests
 
 The Windows milestone runs three cases with Kickstart 1.3. The first two
-use the native desktop player.
+boot from the desktop Game Library.
 
 - APP-01 Workbench attempts to copy files to a write-protected disk, then copies
   files and subdirectories to a writable disk. A fresh player process reads the
@@ -47,9 +47,14 @@ should use an interpreter other than `python` from `PATH`.
 ## Run on Windows
 
 All three commands run without opening windows. For Workbench and X-Copy,
-the native player harness activates **Add Kickstart** and supplies the selected
-ROM path without opening the Windows file picker. After Workbench boots, the
-harness inserts the data disks one at a time and waits for their volume icons.
+the native player harness opens a temporary library and uses **Add Kickstart**
+and **Add game**. It supplies paths to the import actions without opening the
+Windows picker, saves the named configuration and starts the game from its
+Library entry. Each game boots its managed ADF in DF0. X-Copy also starts with
+the source and destination inserted. After Workbench boots, the harness inserts
+the game's data disks one at a time and waits for their volume icons. The
+fresh Workbench process reopens the same saved game and mounts the destination
+that the first process wrote.
 
 ```powershell
 python tools/verify/verify.py test desktop APP-01
@@ -77,8 +82,11 @@ Workbench source contains `known.txt`, a 65,537-byte `payload.bin` and
 `nested/note.txt`. The X-Copy DOSCOPY preparation checks that the destination
 starts out different from the source in every sector.
 
-The Workbench protected-attempt report compares both mounted ADFs with
-their original copies. The writable-copy report checks the source again
+The library lives under `library/CASE/` in the case directory. The helper
+checks the import sources separately from the disks under the game's
+`disks/` directory. The Workbench protected-attempt report compares both
+mounted ADFs with their original bytes. The writable-copy report checks the
+managed source again
 and records the `xdftool` extraction of the mounted destination as it
 existed before the player ejected the disk or exited. The helper compares
 each extracted file with the Windows original saved under `expected/`
