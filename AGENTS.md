@@ -9,6 +9,11 @@ versions, user data and other work in progress. This is a private project before
 release. Choose the simplest implementation that meets current requirements and
 finish internal migrations in the same change.
 
+Start implementation or repair only when the engineer explicitly requests a
+change. Treat questions, objections, feedback and requests for explanations as
+discussion, with read-only inspection as needed. When the engineer pauses work
+for discussion, resume edits only after they explicitly ask to continue.
+
 Read the relevant requirements before designing or editing. Use nearby code for
 examples. Base decisions about behavior on the specifications and what hardware
 sources establish. The standards for your work apply even if you have not opened
