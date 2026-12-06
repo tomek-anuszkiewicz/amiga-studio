@@ -9,6 +9,10 @@ versions, user data and other work in progress. This is a private project before
 release. Choose the simplest implementation that meets current requirements and
 finish internal migrations in the same change.
 
+Before the first public release, development builds may reject save states
+created by earlier builds. Add migration support for those saves only when
+the engineer explicitly requests it.
+
 Start implementation or repair only when the engineer explicitly requests a
 change. Treat questions, objections, feedback and requests for explanations as
 discussion, with read-only inspection as needed. When the engineer pauses work
