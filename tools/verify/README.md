@@ -397,7 +397,7 @@ finalization; the launcher prints build/reuse time separately.
 
 ## Component performance benchmarks
 
-See the [component benchmark catalog](../../tests/component_performance.md) for
+See the [component benchmark catalog](component_performance.md) for
 each case's workload, timing unit and output checks.
 
 The benchmark tool builds the native targets and runs one case at a time.

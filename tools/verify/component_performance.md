@@ -9,7 +9,7 @@ and checks in each fixture.
 
 Run these commands from the repository root. Set up the pinned assembler
 before running the CPU case or the full inventory. See the
-[assembler setup](../tools/verify/README.md#cpu-benchmark-entry-point).
+[assembler setup](README.md#cpu-benchmark-entry-point).
 
 ```powershell
 python tools/verify/verify.py runner bench components inventory
@@ -29,16 +29,16 @@ an `attempts.json` summary. The raw report gives elapsed host time and verified
 work counts. Divide elapsed nanoseconds by completed units to read time per
 unit. The tables list the unit for each variant. A CCK is one emulated color
 clock. For compatible reference comparisons and custom result locations, see the
-[verifier guide](../tools/verify/README.md#component-performance-benchmarks).
+[verifier guide](README.md#component-performance-benchmarks).
 
 The commit profile automatically compares only the CPU round trip against
-the [approved reference](../benchmarks/component_performance_reference.json).
+the [approved reference](../../benchmarks/component_performance_reference.json).
 Every case below can be measured on demand.
 
 ## CPU
 
-Select `component cpu`. The [round-trip runner](../crates/test_runner/benches/bench_instructions/runner/rle_roundtrip.rs)
-executes the [guest program](../benchmarks/cpu_workloads/rle_roundtrip/program.s)
+Select `component cpu`. The [round-trip runner](../../crates/test_runner/benches/bench_instructions/runner/rle_roundtrip.rs)
+executes the [guest program](../../benchmarks/cpu_workloads/rle_roundtrip/program.s)
 on the cycle-stepped CPU with mapped memory.
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
@@ -47,10 +47,10 @@ on the cycle-stepped CPU with mapped memory.
 
 ## Blitter and Copper with supplied grants
 
-Select `component agnus` to run the [Blitter and Copper fixtures](../crates/agnus/benches/bench_agnus/bench_agnus_workloads.rs).
+Select `component agnus` to run the [Blitter and Copper fixtures](../../crates/agnus/benches/bench_agnus/bench_agnus_workloads.rs).
 The Blitter block cases check the complete RAM image, including surrounding
 bytes, transfer counts, final pointers and completion. The line cases also
-check the read and write slots against the [expected line coordinates](../crates/agnus/benches/bench_agnus/bench_agnus_blitter_line.rs).
+check the read and write slots against the [expected line coordinates](../../crates/agnus/benches/bench_agnus/bench_agnus_blitter_line.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -71,10 +71,10 @@ known fill boundaries.
 
 ## Copper, Agnus and DMA
 
-Select `component machine_loop`. The fixtures cover [Copper list execution](../crates/machine_loop/benches/bench_components/agnus_workloads/copper.rs),
-[bus arbitration and beam progression](../crates/machine_loop/benches/bench_components/agnus_workloads.rs),
-[video transfers](../crates/machine_loop/benches/bench_components/agnus_workloads/video_dma.rs)
-and [audio and disk transfers through the machine](../crates/machine_loop/benches/bench_components/agnus_workloads/peripheral_dma.rs).
+Select `component machine_loop`. The fixtures cover [Copper list execution](../../crates/machine_loop/benches/bench_components/agnus_workloads/copper.rs),
+[bus arbitration and beam progression](../../crates/machine_loop/benches/bench_components/agnus_workloads.rs),
+[video transfers](../../crates/machine_loop/benches/bench_components/agnus_workloads/video_dma.rs)
+and [audio and disk transfers through the machine](../../crates/machine_loop/benches/bench_components/agnus_workloads/peripheral_dma.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ and [audio and disk transfers through the machine](../crates/machine_loop/benche
 
 ## Paula
 
-Select `component machine_loop` for the [Paula fixtures](../crates/machine_loop/benches/bench_components/paula_workloads.rs).
+Select `component machine_loop` for the [Paula fixtures](../../crates/machine_loop/benches/bench_components/paula_workloads.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -108,7 +108,7 @@ Select `component machine_loop` for the [Paula fixtures](../crates/machine_loop/
 
 ## Memory and CIAs
 
-Select `component machine_loop` for the [CIA and memory fixtures](../crates/machine_loop/benches/bench_components/cia_memory_workloads.rs).
+Select `component machine_loop` for the [CIA and memory fixtures](../../crates/machine_loop/benches/bench_components/cia_memory_workloads.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -121,7 +121,7 @@ Select `component machine_loop` for the [CIA and memory fixtures](../crates/mach
 
 ## Input connectors
 
-Select `component machine_loop` for the [game-port and keyboard fixtures](../crates/machine_loop/benches/bench_components/input_workloads.rs).
+Select `component machine_loop` for the [game-port and keyboard fixtures](../../crates/machine_loop/benches/bench_components/input_workloads.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -132,9 +132,9 @@ Select `component machine_loop` for the [game-port and keyboard fixtures](../cra
 
 ## Denise and frame builder
 
-Select `component denise`. The [Denise fixture](../crates/denise/benches/bench_denise/bench_denise_rendering.rs)
+Select `component denise`. The [Denise fixture](../../crates/denise/benches/bench_denise/bench_denise_rendering.rs)
 steps the receiver and checks the resulting raster. The
-[frame builder fixture](../crates/denise/benches/bench_denise/bench_denise_frame_buffer.rs)
+[frame builder fixture](../../crates/denise/benches/bench_denise/bench_denise_frame_buffer.rs)
 starts with composed color samples and measures writing and finishing fields.
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
