@@ -31,9 +31,40 @@ unit. The tables list the unit for each variant. A CCK is one emulated color
 clock. For compatible reference comparisons and custom result locations, see the
 [verifier guide](README.md#component-performance-benchmarks).
 
-The commit profile automatically compares only the CPU round trip against
-the [approved reference](../../benchmarks/component_performance_reference.json).
-Every case below can be measured on demand.
+The explicit component check uses the [approved CPU reference](../../benchmarks/component_performance_reference.json)
+with its median-based protocol. The final performance selection in the commit
+profile includes every case below.
+
+## Final performance measurements
+
+Run a focused calibration session with the final protocol.
+
+```powershell
+python tools/verify/verify.py runner bench final-performance case MEM-01-stride
+```
+
+Each case warms up for 250 ms and observes batches over 2.5 seconds of wall
+time. Each batch resets or prepares the fixture, times its execution and checks
+the observed work. For every verified batch boundary, the verifier uses the
+first boundary at least 250 ms later, through the end of the observation. It
+finds the window with the lowest execution time per verified unit. Reset,
+setup and validation count toward the wall-time limits. A batch that crosses
+the deadline is checked for correctness and excluded from the window search.
+
+The report records the selected window, total work, fixture, build and source
+identity. The case directory retains the prepared and measured workload
+descriptions and the complete binary trace. The trace starts with an
+eight-byte format signature followed by the actual warmup duration as an
+unsigned 64-bit little-endian integer. Each subsequent record contains
+three integers with the same encoding. They give the batch's ending wall time
+since the start of observation, its execution duration and its verified units.
+The wall time and execution duration are in nanoseconds. The first batch starts
+at wall time zero. Each later batch starts at the preceding batch's end.
+
+Calibration records measurements after checking the workload. Acceptance
+requires separately approved component references for this protocol and the
+selected fixtures and build settings. The acceptance report retains the
+reference identity and the time-per-unit verdict.
 
 ## CPU
 

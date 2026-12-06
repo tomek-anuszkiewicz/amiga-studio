@@ -187,6 +187,7 @@ maxsize
 mdit
 menuitem
 menuitemradio
+memoryview
 metavar
 mimetypes
 minmax

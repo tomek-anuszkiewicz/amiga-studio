@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from ...execution import (
     SAMPLE_TIMEOUT, WEB_GAME, chromium_launch_options, chromium_settings, distribution_server,
+    install_peak_game_input,
 )
 
 
@@ -27,12 +28,14 @@ def wait_for_stage(page, condition, message, *, timeout=10_000, allow_failed_rep
 
     try:
         page.wait_for_function(
-            f"{condition} || window.amigaGameFpsResult || workerReport.failures.length",
+            f"{condition} || window.amigaGameFpsResult || window.amigaGameFpsInput || workerReport.failures.length",
             polling=100,
             timeout=timeout,
         )
     except TimeoutError as error:
         raise RuntimeError(message) from error
+    if page.evaluate("Boolean(window.amigaGameFpsInput)"):
+        raise RuntimeError("Browser Game received input during the measurement")
     failures = page.evaluate("workerReport.failures")
     if failures:
         raise RuntimeError(f"Browser machine worker failed: {failures[0]}")
@@ -90,7 +93,7 @@ def count_closed_writes(observations):
     return len(modes)
 
 
-def browser_floppy_game(url, chromium, executable, rom_path, adf_path, workload):
+def browser_floppy_game(url, chromium, executable, rom_path, adf_path, workload, *, peak=False):
     from browser_player_workflow import (
         VIEWPORT_DEVICE_SCALE_FACTOR,
         click,
@@ -108,6 +111,8 @@ def browser_floppy_game(url, chromium, executable, rom_path, adf_path, workload)
         )
         try:
             install_fullscreen_shortcut(context)
+            if peak:
+                install_peak_game_input(context)
             context.add_init_script(f"window.amigaFloppyGameWorkload = {json.dumps(workload)};")
             errors = []
             page = start_page(context, url, errors)

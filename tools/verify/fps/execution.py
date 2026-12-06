@@ -82,18 +82,19 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def source_identity():
+def source_identity(*, excluded_dirs=()):
     revision = git(REPO_ROOT, "rev-parse", "HEAD").decode().strip()
     diff = git(REPO_ROOT, "diff", "--no-ext-diff", "--binary", "HEAD")
     untracked = git(REPO_ROOT, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0")
     active_log = os.environ.get(VERIFIER_LOG_PATH)
     active_log = Path(active_log).resolve() if active_log else None
+    excluded = tuple(Path(directory).resolve() for directory in excluded_dirs)
     digest = hashlib.sha256(diff)
     dirty = bool(diff)
     for name in sorted(filter(None, untracked)):
         path = REPO_ROOT / name.decode("utf-8")
         # A redirected command log can grow inside the checkout during this run.
-        if path == active_log:
+        if path == active_log or any(path.is_relative_to(directory) for directory in excluded):
             continue
         dirty = True
         digest.update(name + b"\0")
@@ -195,6 +196,7 @@ def native_game(executable, directory, rom, *, adf, extra_env=None):
     env = {**os.environ, "AMIGA_GAME_FPS_ROM": str(rom), "AMIGA_GAME_FPS_ADF": str(adf),
            "AMIGA_GAME_FPS_RESULT": str(output)}
     env.pop("AMIGA_FLOPPY_FPS", None)
+    env.pop("AMIGA_GAME_FPS_PEAK", None)
     env.update(extra_env or {})
     with log.open("wb") as stream, subprocess.Popen(
         [executable], cwd=REPO_ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT,
@@ -220,6 +222,7 @@ def native_game(executable, directory, rom, *, adf, extra_env=None):
             raise TimeoutError(f"{message}\n{detail}" if detail else message) from error
         except BaseException:
             process.kill()
+            process.wait()
             raise
     if code or not output.is_file():
         raise RuntimeError(f"Game application exited {code} without a result\n"
@@ -362,6 +365,21 @@ def browser_bench(url, browser, worker, *, inputs=None):
         return result["report"]
     finally:
         page.close()
+
+
+def install_peak_game_input(target):
+    target.add_init_script("""
+        window.amigaGameFpsPeak = true;
+        const interruptGameFps = event => {
+            if (event.isTrusted && window.amigaGameFpsArmed && !window.amigaGameFpsResult) {
+                window.amigaGameFpsInput = true;
+            }
+        };
+        for (const event of ['pointermove', 'pointerdown', 'pointerup', 'wheel',
+                             'keydown', 'keyup', 'touchstart', 'drop']) {
+            window.addEventListener(event, interruptGameFps, true);
+        }
+    """)
 
 
 def publish_report(report, path):

@@ -7,10 +7,15 @@ mod floppy {
     pub(super) mod window;
 }
 mod focus;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::NativeStartup;
 #[path = "../../mixed_load_fps"]
 mod mixed_load_fps {
     pub(super) mod window;
 }
+mod peak;
 mod progress;
 mod protocol;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -23,7 +28,10 @@ pub use floppy_window::{stopped_floppy_flushed, validate_writable_df0};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use focus::native::observe_native_event;
 pub(crate) use mixed_load_fps::window::observe_boot;
-pub use protocol::{FloppyFpsObservation, FpsCommand, FpsObservation, FpsValue};
+pub(crate) use peak::PeakMeasurement;
+pub use protocol::{
+    FloppyFpsObservation, FpsCommand, FpsObservation, FpsValue, PeakResult, PeakWorkload,
+};
 
 use crate::app_host::HostEffect;
 use crate::disk_import::{DiskImage, DiskSelection};
@@ -140,6 +148,9 @@ pub(crate) struct GameFps {
     boot: Option<(Progress, Progress)>,
     after: Option<Progress>,
     sample: Option<Sample>,
+    peak: bool,
+    peak_started: bool,
+    field_boundaries_ns: Option<Vec<(u64, u64)>>,
     display: Option<Display>,
     error: Option<String>,
 }
@@ -175,6 +186,9 @@ impl GameFps {
             boot: None,
             after: None,
             sample: None,
+            peak: false,
+            peak_started: false,
+            field_boundaries_ns: None,
             display: None,
             error,
         }
@@ -267,6 +281,18 @@ impl GameFps {
                 )?;
             }
             (Stage::SettingSpeed(change), HostValue::Done) => change.acknowledge(status)?,
+            (Stage::Sampling(_), HostValue::Fps(FpsValue::PeakStarted)) if self.peak => {
+                self.peak_started = true;
+            }
+            (Stage::Sampling(sampler), HostValue::Fps(FpsValue::Peak(result))) if self.peak => {
+                if let Some(result) = result.filter(|_| !interrupted) {
+                    if result.floppy.is_some() {
+                        return Err("Unexpected floppy sample in Mixed Load FPS".into());
+                    }
+                    self.sample = Some(sampler.peak_sample(&result.boundaries)?);
+                    self.field_boundaries_ns = Some(result.boundaries);
+                }
+            }
             (
                 Stage::ReadingAfter { early_boot },
                 HostValue::Fps(FpsValue::MixedLoadBoot {
@@ -358,7 +384,7 @@ impl GameFps {
             return Err("Manual Setup did not start with DF0 write protected".into());
         }
         self.generation = Some(status.generation);
-        let mut run = floppy_window::Run::new(workload, now);
+        let mut run = floppy_window::Run::new(workload, now, self.peak);
         run.set_disk(disk);
         self.floppy = Some(run);
         self.stage = Stage::BrowserFullscreen;
@@ -397,6 +423,17 @@ impl GameFps {
                 return Err("The floppy Game window left fullscreen".into());
             }
             run.check_startup_timeout(elapsed)?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.peak && self.floppy.is_some() && !waiting_for_foreground {
+            if let Some(interruption) =
+                native_focus::native_interruption(ctx, native_focus::Phase::Timing)
+            {
+                return Err(format!(
+                    "Floppy Game interrupted by {:?}",
+                    interruption.event
+                ));
+            }
         }
         let focused = focus::focused(ctx);
         let ready_to_launch = if matches!(self.stage, Stage::WaitingForFocus) {
@@ -438,7 +475,7 @@ impl GameFps {
             Stage::WaitingForFocus if ready_to_launch => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    if native_mixed_load {
+                    if native_mixed_load || self.peak {
                         native_focus::watch_native_input(ctx);
                     }
                     eprintln!("The Game window gained focus. Starting the benchmark session.");
@@ -535,11 +572,27 @@ impl GameFps {
                     .as_ref()
                     .ok_or("Missing Game display settings at warmup")?
                     .validate(&Display::current(ctx, app.game_appearance.screen_scale))?;
-                if let Some(wake) = sampler.observe(status.field_number, now)? {
-                    ctx.request_repaint_after(wake);
+                if self.peak {
+                    if self.sample.is_none()
+                        && !interrupted
+                        && sampler.ready_for_peak(status.field_number, now)?
+                        && !self.reply_pending
+                    {
+                        let command = if self.peak_started {
+                            HostCommand::Observe(HostObservation::Fps(FpsObservation::Peak))
+                        } else {
+                            HostCommand::Fps(FpsCommand::StartPeak(PeakWorkload::MixedLoad))
+                        };
+                        self.request_reply(app, command);
+                    }
+                    ctx.request_repaint_after(Duration::from_millis(20));
+                } else {
+                    if let Some(wake) = sampler.observe(status.field_number, now)? {
+                        ctx.request_repaint_after(wake);
+                    }
+                    self.sample = sampler.sample.filter(|_| !interrupted);
                 }
-                if let Some(sample) = sampler.sample.filter(|_| !interrupted) {
-                    self.sample = Some(sample);
+                if self.sample.is_some() && !interrupted {
                     #[cfg(not(target_arch = "wasm32"))]
                     native_focus::stop_watching_native_input(ctx);
                     app.host.queue(HostCommand::Pause);
@@ -618,6 +671,7 @@ impl GameFps {
             "error": error,
             "generation": self.generation.unwrap_or_default(),
             "sample": self.sample,
+            "field_boundaries_ns": self.field_boundaries_ns,
             "boot_first": self.boot.map(|(first, _)| first),
             "guest_before": self.boot.map(|(_, before)| before),
             "guest_after": self.after,
@@ -705,65 +759,5 @@ pub(crate) fn update(app: &mut EmulatorApp, ctx: &egui::Context) {
             }
         }
         app.game_fps = Some(run);
-    }
-}
-
-/// Inputs for launching the desktop application in benchmark mode.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug)]
-pub struct NativeStartup {
-    rom: std::path::PathBuf,
-    adf: std::path::PathBuf,
-    result_path: std::path::PathBuf,
-    floppy: Option<floppy_window::Workload>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl NativeStartup {
-    pub fn configure(
-        mut options: eframe::NativeOptions,
-    ) -> Result<(eframe::NativeOptions, Option<Self>), &'static str> {
-        let startup = match (
-            std::env::var_os("AMIGA_GAME_FPS_ROM"),
-            std::env::var_os("AMIGA_GAME_FPS_ADF"),
-            std::env::var_os("AMIGA_GAME_FPS_RESULT"),
-            std::env::var_os("AMIGA_FLOPPY_FPS"),
-        ) {
-            (None, None, None, None) => return Ok((options, None)),
-            (Some(rom), Some(adf), Some(result_path), floppy) => Self {
-                rom: rom.into(),
-                adf: adf.into(),
-                result_path: result_path.into(),
-                floppy: floppy
-                    .as_deref()
-                    .map(floppy_window::Workload::try_from)
-                    .transpose()?,
-            },
-            _ => return Err("Game FPS requires ROM, ADF and result paths"),
-        };
-        if startup.floppy.is_some() {
-            options.viewport = options.viewport.with_fullscreen(true);
-        }
-        options.persist_window = false;
-        options.persistence_path = Some(startup.result_path.with_extension("ron"));
-        Ok((options, Some(startup)))
-    }
-
-    pub fn attach(self, app: &mut EmulatorApp, cc: &eframe::CreationContext<'_>) {
-        let renderer = cc.wgpu_render_state.as_ref().map_or_else(
-            || "Unknown native renderer".into(),
-            |state| format!("Wgpu {:?}", state.adapter.get_info().backend),
-        );
-        let media = Media::native(&self.rom, &self.adf);
-        if media.is_ok() {
-            eprintln!(
-                "Waiting for the Game window to gain focus before starting the benchmark session."
-            );
-        }
-        let mut run = GameFps::new(media.map(Some), renderer, self.result_path);
-        run.floppy = self
-            .floppy
-            .map(|workload| floppy_window::Run::new(workload, run.clock.elapsed()));
-        run.attach(app, &cc.egui_ctx);
     }
 }

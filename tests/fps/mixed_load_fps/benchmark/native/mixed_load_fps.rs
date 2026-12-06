@@ -29,11 +29,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 1 || args.iter().any(|arg| arg == "--help") {
         println!(
-            "Usage: mixed_load_fps audit|bench [--fields N] [--warmup N] [--series N] [--ntsc] [--output DIRECTORY]\n\
+            "Usage: mixed_load_fps audit|bench|peak [--fields N] [--warmup N] [--series N] [--ntsc] [--output DIRECTORY]\n\
              Defaults: 32 warmup fields, audit 32 fields or bench 120 fields x 3 series.\n\
              Output: JSON report and final PPM image, outside the timed interval.\n\
              DMA counts are selected owner CCKs; CPU ownership includes unclaimed slots.\n\
              Benchmark includes deterministic input and audio draining, excludes GUI/pacing."
+        );
+        return Ok(());
+    }
+    if args[1] == "peak" {
+        if args.len() != 2 {
+            return Err("Peak FPS uses the fixed PAL workload and observation horizon".into());
+        }
+        let standard = VideoStandard::Pal;
+        let mut machine = host::machine(standard);
+        let origin = Instant::now();
+        println!(
+            "{}",
+            host::peak(&mut machine, standard, || Ok(origin.elapsed()))?
         );
         return Ok(());
     }
@@ -137,4 +150,53 @@ fn audit_scene(
         "halted": machine.cpu.state.is_halted(),
         "stopped": machine.cpu.state.is_stopped(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, time::Duration};
+
+    #[test]
+    fn peak_trace_keeps_every_field_and_the_same_work_as_the_fixed_run() -> Result<(), &'static str>
+    {
+        let standard = VideoStandard::Pal;
+        let mut machine = host::machine(standard);
+        let at = Cell::new(Duration::ZERO);
+        let report = host::peak(&mut machine, standard, || {
+            let time = at.get();
+            at.set(time + Duration::from_millis(200));
+            Ok(time)
+        })
+        .map_err(|_| "Peak machine execution failed")?;
+        let mut fixed_machine = host::machine(standard);
+        let fixed_at = Cell::new(0.0);
+        let fixed = host::benchmark(
+            &mut fixed_machine,
+            standard,
+            host::WARMUP_FIELDS,
+            host::BENCH_FIELDS,
+            1,
+            || {
+                let time = fixed_at.get();
+                fixed_at.set(time + 1.0);
+                time
+            },
+        )?;
+        let fields = report["field_boundaries_ns"]
+            .as_array()
+            .ok_or("Missing field data")?;
+        assert_eq!(fields.len(), host::BENCH_FIELDS as usize + 1);
+        assert_eq!(
+            fields.last().ok_or("Missing final field")?[1],
+            24_000_000_000u64
+        );
+        assert_eq!(report["guest_before"], fixed["guest_before"]);
+        assert_eq!(report["checkpoint"]["guest"], fixed["guest_after"]);
+        assert_eq!(
+            report["checkpoint"]["emulated_ccks"],
+            fixed["emulated_ccks_per_series"]
+        );
+        Ok(())
+    }
 }

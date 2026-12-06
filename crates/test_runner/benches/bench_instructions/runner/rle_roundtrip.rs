@@ -1,13 +1,14 @@
 //! Validated block compression and decompression for the component performance benchmark.
 
+use super::super::component_benchmark_trace::{self, Request};
 use super::{
     assemble_program, assembler, execute_on_bus, mapped_memory, measure_series, repository_root,
-    sha256, AssembledProgram, Assembler, ExecutionCounts, Fixture, ProgramIdentity,
+    run_program, sha256, AssembledProgram, Assembler, ExecutionCounts, Fixture, ProgramIdentity,
     ProgramMeasurement, SeriesTiming, END_MARKER, FAST_RAM_BASE,
 };
 use cpu::Cpu;
 use physical_memory::{A500Config, A500Preset, PhysicalMemory, VideoStandard};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -301,11 +302,11 @@ fn execution_profile(fixture: &Fixture, workload: &RoundTrip) -> Result<Executio
     Ok(profile)
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct FixtureIdentity {
     #[serde(flatten)]
     program: ProgramIdentity,
-    machine_setup: &'static str,
+    machine_setup: String,
     assembler_release: String,
     input_sha256: String,
     packets_sha256: String,
@@ -365,11 +366,20 @@ fn prepare_roundtrip(
         &source,
         &source,
     )?;
+    identify_roundtrip(workload, image, identity, assembler.release.clone())
+}
+
+fn identify_roundtrip(
+    workload: RoundTrip,
+    image: Vec<u8>,
+    identity: ProgramIdentity,
+    assembler_release: String,
+) -> Result<(RoundTrip, Fixture, FixtureIdentity), String> {
     let fixture = workload.initialize(image, identity.entry, identity.program_end)?;
     let identity = FixtureIdentity {
         program: identity,
-        machine_setup: MACHINE_SETUP,
-        assembler_release: assembler.release.clone(),
+        machine_setup: MACHINE_SETUP.to_owned(),
+        assembler_release,
         input_sha256: sha256(&workload.source),
         packets_sha256: sha256(&workload.packets),
         input_bytes: workload.source.len(),
@@ -388,6 +398,101 @@ fn prepare_roundtrip(
     Ok((workload, fixture, identity))
 }
 
+fn pinned_assembler(root: &Path) -> Result<Assembler, String> {
+    assembler(root).map_err(|_| {
+        "pinned assembler unavailable or failed validation. Run ./tools/bootstrap/bootstrap.ps1 -Assembler"
+            .to_owned()
+    })
+}
+
+#[derive(Deserialize, Serialize)]
+struct FinalWorkload {
+    case_id: String,
+    unit: String,
+    expected_per_batch: FinalCounts,
+    fixture: FixtureIdentity,
+    assembler_sha256: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct FinalCounts {
+    units: u64,
+    instructions: usize,
+    clocks: u64,
+}
+
+pub fn final_roundtrip(request: &Request) -> Result<(), RoundTripError> {
+    let root = repository_root()?;
+    let (workload, fixture, identity, assembler_sha256) = if request.measure {
+        let prepared: FinalWorkload = serde_json::from_slice(
+            &fs::read(request.directory.join("workload.json"))
+                .map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        let image =
+            fs::read(request.directory.join("program.bin")).map_err(|error| error.to_string())?;
+        let directory = root.join(FIXTURE_DIRECTORY);
+        let source = fs::read(directory.join("program.s")).map_err(|error| error.to_string())?;
+        if prepared.fixture.program.image_sha256 != sha256(&image)
+            || prepared.fixture.program.source_sha256 != sha256(&source)
+        {
+            return Err("prepared CPU workload source or guest image changed"
+                .to_owned()
+                .into());
+        }
+        let packets =
+            fs::read_to_string(directory.join("packets.hex")).map_err(|error| error.to_string())?;
+        let (workload, fixture, identity) = identify_roundtrip(
+            RoundTrip::from_packets(&packets)?,
+            image,
+            prepared.fixture.program,
+            prepared.fixture.assembler_release,
+        )?;
+        (workload, fixture, identity, prepared.assembler_sha256)
+    } else {
+        let assembler = pinned_assembler(&root)?;
+        let (workload, fixture, identity) =
+            prepare_roundtrip(&root, &request.directory, &assembler)?;
+        let mut cpu = fixture.initial_cpu.clone();
+        let mut bus = fixture.initial_bus.clone();
+        let counts = execute_on_bus(&fixture, &mut cpu, &mut bus, |_, _, _| {})
+            .map_err(RoundTripError::GuestWork)?;
+        workload
+            .validate(&fixture, &cpu, &bus, counts)
+            .map_err(RoundTripError::GuestWork)?;
+        (workload, fixture, identity, assembler.sha256)
+    };
+    if request.measure {
+        let mut measurement = ProgramMeasurement::new(&fixture);
+        component_benchmark_trace::measure(&request.directory, || {
+            let (elapsed, counts) = run_program(
+                &fixture,
+                Some(EXPECTED_COUNTS),
+                &mut measurement.cpu,
+                &mut measurement.bus,
+                &mut measurement.peripherals,
+            )?;
+            workload.validate(&fixture, &measurement.cpu, &measurement.bus, counts)?;
+            Ok((elapsed, 1))
+        })
+        .map_err(RoundTripError::GuestWork)?;
+    }
+    let report = FinalWorkload {
+        case_id: ROUND_TRIP_CASE_ID.to_owned(),
+        unit: "block round trip".to_owned(),
+        expected_per_batch: FinalCounts {
+            units: 1,
+            instructions: EXPECTED_COUNTS.total,
+            clocks: EXPECTED_COUNTS.clocks,
+        },
+        fixture: identity,
+        assembler_sha256,
+    };
+    let json = serde_json::to_string(&report).map_err(|error| error.to_string())?;
+    request.write_workload(&json)?;
+    Ok(())
+}
+
 pub fn measure_roundtrip(
     duration_ms: u64,
     series: usize,
@@ -399,10 +504,7 @@ pub fn measure_roundtrip(
         .join(std::process::id().to_string())
         .join(ROUND_TRIP_CASE_ID);
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
-    let assembler = assembler(&root).map_err(|_| {
-        "pinned assembler unavailable or failed validation. Run ./tools/bootstrap/bootstrap.ps1 -Assembler"
-            .to_owned()
-    })?;
+    let assembler = pinned_assembler(&root)?;
     let (workload, fixture, identity) = prepare_roundtrip(&root, &output, &assembler)?;
     let mut measurement = ProgramMeasurement::new(&fixture);
     let target_ns = u128::from(duration_ms) * 1_000_000;

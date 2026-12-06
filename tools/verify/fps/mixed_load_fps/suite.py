@@ -119,7 +119,7 @@ def check_game_advances(before, after):
         raise ValueError("Game boot or post-timing counters failed to advance")
 
 
-def game_sample(result):
+def game_sample(result, *, seconds_required=SECONDS):
     if result.get("error"):
         raise RuntimeError(result["error"])
     generation, sample = result.get("generation"), result.get("sample")
@@ -131,8 +131,8 @@ def game_sample(result):
     seconds = sample.get("seconds")
     if not all(unsigned_64(field) for field in (warmup_start, start, end)):
         raise ValueError("Expected completed-field boundary counts for the Game interval")
-    if not positive_number(seconds) or seconds < SECONDS:
-        raise ValueError(f"Expected a Game interval of at least {SECONDS} seconds")
+    if not positive_number(seconds) or seconds < seconds_required:
+        raise ValueError(f"Expected a Game interval of at least {seconds_required} seconds")
     if sample.get("speed") != GAME_SPEED:
         raise ValueError("Expected the Game interval at 4x speed")
 

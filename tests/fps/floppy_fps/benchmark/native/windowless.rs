@@ -6,11 +6,18 @@ mod workload;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), String> {
-    let name = std::env::args()
-        .nth(1)
-        .ok_or("Pass a floppy workload name")?;
+    let mut args = std::env::args().skip(1);
+    let name = args.next().ok_or("Pass a floppy workload name")?;
+    let peak = match args.next().as_deref() {
+        Some("--peak") => true,
+        None => false,
+        Some(_) => return Err("Pass --peak for the final measurement protocol".into()),
+    };
+    if args.next().is_some() {
+        return Err("Unexpected floppy benchmark argument".into());
+    }
     let origin = std::time::Instant::now();
-    let report = workload::measure(&name, || Ok(origin.elapsed()))?;
+    let report = workload::measure(&name, peak, || Ok(origin.elapsed()))?;
     println!("{report}");
     Ok(())
 }

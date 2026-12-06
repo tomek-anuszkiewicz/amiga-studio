@@ -43,38 +43,11 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.write("tools/web.py", "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
         for script in ("browser_save_exchange", "browser_disk_write_back", "browser_worker_runtime"):
             self.write(f"crates/gui/tests/{script}.py", "import sys\nraise SystemExit(bool(sys.argv[1:]))\n")
-        self.write("tools/verify/fps/mixed_load_fps/__init__.py", "")
-        self.write("tools/verify/fps/mixed_load_fps/suite.py", """
-FPS_SCOPES = {"game": ("MX-FPS-02", "MX-FPS-04")}
-
-def run(results_dir, *, scope):
-    return int(scope != "game")
-""")
-        self.write("tools/verify/fps/floppy_fps/__init__.py", "")
-        self.write("tools/verify/fps/floppy_fps/suite.py", """
-SCOPES = {"milestone": ("FL-FPS-02", "FL-FPS-06")}
-
-def run(results_dir, *, scope):
-    return int(scope != "milestone")
-""")
-        self.write("tools/verify/run_singlestep.py", """
-import json
-import os
-from pathlib import Path
-import sys
-
-results = Path(os.environ["SINGLESTEP_RESULTS_DIR"])
-reports = [json.loads(path.read_text(encoding="utf-8"))
-           for path in results.parent.glob("unused-public-workspace-*/*/report.json")]
-with Path(".agent/singlestep.jsonl").open("a", encoding="utf-8") as log:
-    log.write(json.dumps({"args": sys.argv[1:], "full": os.environ["SINGLESTEP_FULL"],
-                          "limit": os.environ["SINGLESTEP_LIMIT"], "results": str(results),
-                          "completed_packages": sorted(report["package"] for report in reports
-                                                       if report["state"] == "completed")}) + "\\n")
-raise SystemExit(int(os.environ["FIXTURE_SINGLESTEP_STATUS"]))
-""")
+        # A mistaken automatic vector launch leaves a marker and fails.
+        self.write("tools/verify/run_singlestep.py", "from pathlib import Path\n"
+                   "Path('.agent/singlestep-launched').touch()\nraise SystemExit(9)\n")
         self.results = self.root / ".agent/results with spaces"
-        self.singlestep = self.root / ".agent/singlestep.jsonl"
+        self.singlestep_marker = self.root / ".agent/singlestep-launched"
 
     def write(self, name, data, *, append=False):
         path = self.root / name
@@ -82,18 +55,21 @@ raise SystemExit(int(os.environ["FIXTURE_SINGLESTEP_STATUS"]))
         with path.open("a" if append else "w", encoding="utf-8") as stream:
             stream.write(data)
 
-    def milestone(self, *, results=True, status=0):
+    def milestone(self, *, results=True):
         args = [sys.executable, "tools/verify/verify.py", "milestone"]
         if results:
             args.extend(["--results-dir", str(self.results)])
         env = {key: value for key, value in os.environ.items() if key not in case_report.CONTEXT.values()}
-        env["FIXTURE_SINGLESTEP_STATUS"] = str(status)
         return subprocess.run(args, cwd=self.root, env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=90)
 
     def read_reports(self, directory):
         return {path: json.loads(path.read_text(encoding="utf-8"))
                 for path in directory.glob("unused-public-workspace-*/*/report.json")}
+
+    def assert_no_singlestep_launch(self, run):
+        self.assertNotIn("[RUN] Full SingleStepTests", run.stdout)
+        self.assertFalse(self.singlestep_marker.exists())
 
     def test_sweep_passes_for_expected_visibility_failure_and_no_eligible_functions(self):
         run = self.milestone()
@@ -107,20 +83,18 @@ raise SystemExit(int(os.environ["FIXTURE_SINGLESTEP_STATUS"]))
         self.assertEqual(batches["empty"]["state"], "skipped")
         self.assertEqual(batches["service"]["failure_kind"], "visibility")
         self.assertTrue(all(report["candidates"] == [] for report in reports.values()))
-        calls = [json.loads(line) for line in self.singlestep.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(calls, [{"args": ["--profile", "verification"], "full": "1", "limit": "all",
-                                  "results": str(self.results / "singlestep"),
-                                  "completed_packages": ["empty", "service"]}])
+        self.assert_no_singlestep_launch(run)
         self.assertLess(run.stdout.index("[PASS] Workspace unused public Rust functions"),
-                        run.stdout.index("[RUN] Full SingleStepTests"))
+                        run.stdout.index("[RUN] Bootstrap contracts"))
 
-    def test_sweep_prints_candidates_from_successful_probes_and_stops_singlestep(self):
+    def test_sweep_prints_candidates_and_blocks_later_checks(self):
         self.write("empty/src/lib.rs", "pub fn empty_candidate() {}\n", append=True)
         self.write("service/src/lib.rs", "\npub fn service_candidate() {}\n", append=True)
         run = self.milestone(results=False)
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertNotIn("[RUN] Full SingleStepTests", run.stdout)
-        self.assertFalse(self.singlestep.exists())
+        self.assertIn("[FAIL] Workspace unused public Rust functions", run.stdout)
+        self.assertNotIn("[RUN] Bootstrap contracts", run.stdout)
+        self.assert_no_singlestep_launch(run)
         reports = self.read_reports(self.root / ".agent/tmp/verify")
         self.assertCountEqual([report["package"] for report in reports.values()], ["empty", "service"])
         for path, report in reports.items():
@@ -168,14 +142,13 @@ sweep.probe_package = probe
 raise SystemExit(sweep.main())
 """)
 
-    def test_incomplete_sweep_stops_and_a_fresh_success_runs_singlestep(self):
+    def test_incomplete_sweep_blocks_later_checks_until_a_fresh_success(self):
         self.substitute_probe()
         self.write(".agent/mode", "pass")
-        run = self.milestone(status=9)
-        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        run = self.milestone()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("[PASS] Workspace unused public Rust functions", run.stdout)
-        self.assertIn("[FAIL] Full SingleStepTests", run.stdout)
-        self.assertIn("command exited with code 9", run.stdout)
+        self.assert_no_singlestep_launch(run)
         original_reports = self.read_reports(self.results)
         self.assertCountEqual([report["package"] for report in original_reports.values()], ["empty", "service"])
 
@@ -187,20 +160,20 @@ raise SystemExit(sweep.main())
                 self.write(".agent/mode", mode)
                 existing = set(self.results.glob("unused-public-workspace-*"))
                 run = self.milestone()
-                self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(run.returncode, 130 if mode == "interrupt" else 1, run.stdout + run.stderr)
                 self.assertIn(error, run.stdout)
-                self.assertNotIn("[RUN] Full SingleStepTests", run.stdout)
+                self.assertNotIn("[RUN] Bootstrap contracts", run.stdout)
+                self.assert_no_singlestep_launch(run)
                 fresh, = set(self.results.glob("unused-public-workspace-*")) - existing
                 self.assertEqual(len(list(fresh.glob("service-*/report.json"))), int(mode != "interrupt"))
                 if mode == "partial":
                     log, = fresh.glob("empty-*/*-batch.log")
                     self.assertIn(f"[INFO] Diagnostic log: {log}", run.stdout)
 
-        self.assertEqual(len(self.singlestep.read_text(encoding="utf-8").splitlines()), 1)
         self.write(".agent/mode", "pass")
         run = self.milestone()
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("[PASS] Full SingleStepTests", run.stdout)
-        self.assertEqual(len(self.singlestep.read_text(encoding="utf-8").splitlines()), 2)
+        self.assertIn("[PASS] Bootstrap contracts", run.stdout)
+        self.assert_no_singlestep_launch(run)
         for path, report in original_reports.items():
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), report)

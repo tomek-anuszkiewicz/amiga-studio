@@ -36,22 +36,44 @@ The engineer can run focused checks or select the `commit` or `milestone` profil
 Both forms of the commit profile run preflight quality checks, Clippy, the
 production browser build, ordinary workspace Rust tests and the standard harness
 in that order. They then run Artifact report contracts, Verification CLI
-contracts and Workflow capture contracts once each in that order. They then run
-MX-FPS-01 and MX-FPS-03, the two uncapped Mixed Load engine cases, followed by
-five native floppy engine cases and `cpu/rle_roundtrip`. The browser case runs
-without a visible window. An empty standard harness fails commit selection.
+contracts and Workflow capture contracts once each in that order. An empty standard harness fails commit selection.
 
-Both forms require the CPU measurement even when no related files changed.
-The case measures host time per verified compression and decompression round
-trip. It starts with three one-second series and adds up to three more series
-if the measurements are disturbed. A stable result outside the approved band
-in either direction requires independent confirmation and fails the check when
-confirmed. Missing or incompatible inputs, incorrect guest work and unresolved
-measurements also prevent a pass. The gate checks the recorded workload,
-measurement protocol and build settings against the
-[approved reference](../../../../benchmarks/component_performance_reference.json).
-See the [component performance instructions](../../../../tools/verify/README.md#component-performance-benchmarks)
-for the focused Verify commands and report locations.
+Both forms finish with all registered FPS cases in published order, followed by
+every exact ID in the component inventory. Each case runs once. The verifier
+prepares all required inputs and release artifacts before starting the first
+case. The preparations include the authorized ROM, the pinned CPU assembler and
+its guest program, the native engine and Game builds, the browser distributions
+and tooling, the component executables, and writable disposable media where
+required. Each case finishes warmup, observation, validation and reporting before
+the next starts. Required builds, tests, coverage, checks, reviews and corrections
+finish before timing. A failed, missing, interrupted or invalid prerequisite
+leaves performance pending. Later independent ordinary checks still run where
+applicable. A failed or interrupted case ends acceptance and retains earlier
+results. A separate recovery identifies why it ran and which evidence it replaces.
+
+A standalone commit profile runs its own prerequisites and obtains fresh timing
+evidence. A workflow with review or correction stages collects the same ordinary
+results first and finalizes performance after its other obligations. When it also
+requires milestone checks, those checks finish before timing. The workflow
+identifies the candidate, ordinary results and reviews that authorize this
+handoff. It reports success after both phases pass.
+
+A component case warms up for 250 ms and observes one continuous interval of
+2.5 seconds. For every verified batch boundary, use the first boundary at least
+250 ms later. Both endpoints must lie in the interval. The case reports the
+minimum execution time per verified unit across these windows. Reset, setup and
+validation count toward elapsed wall time. The rate uses verified units and
+execution time. An incorrect batch invalidates the run even outside the winning
+window. The report retains the batch boundaries, counts and execution durations,
+including the observations needed to reproduce the winning window.
+
+Both performance groups retain the candidate and build identities, protocol,
+fixtures, runtime, launch mode, workload checks and reference verdicts. A valid
+comparison requires an approved reference with compatible inputs and units.
+The bands include both endpoints. FPS uses a 5% band in fields per second and
+the CPU round trip uses a 10% band in time per verified unit. Incompatible
+historical references remain available for their own protocols. New references
+require explicit approval after independent calibration starts.
 
 Bare `python tools/verify/verify.py commit` runs all ordinary workspace
 Rust tests under coverage, including integration tests, and excludes the separate
@@ -75,8 +97,7 @@ A missing or unreadable image fails the test. The Mixed Load FPS engine
 measurements run without a Kickstart ROM.
 
 The milestone profile starts with the workspace scan for potentially unused
-public Rust functions. If the scan passes, it runs the full SingleStep CPU tests.
-It then runs Bootstrap contracts, Graphify contracts, Conversion contracts, HTML
+public Rust functions. It then runs Bootstrap contracts, Graphify contracts, Conversion contracts, HTML
 conversion contracts, PDF conversion contracts, Book review contracts and RAG
 MCP contracts once each in that order. On Windows, Workbench, X-Copy DOSCOPY with
 Verify, and Vigilante follow in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
@@ -87,10 +108,8 @@ The [browser worker test](../../../../crates/gui/tests/browser_worker_runtime.py
 serves that application and checks ordinary and delayed startup, shared memory
 and idle notifications.
 
-The profile ends with MX-FPS-02 and MX-FPS-04, the two foreground Mixed Load
-Game cases, and the two native floppy Game cases.
-The engineer can also request all vectors to diagnose a problem or run
-benchmarks to measure performance. The engineer must authorize committing,
+The engineer can request the complete CPU vector suite or run focused benchmarks.
+The engineer must authorize committing,
 publishing and closing the task. They can ask to close and publish the
 work in the same request.
 The whole-machine capture comparator is unavailable to either profile.
@@ -127,10 +146,17 @@ paths of a rename.
   govern implementation assessment. The [coverage reference](../../../../tools/verify/README.md#coverage-guided-testing)
   defines the diagnostic measurements and artifacts.
 - Failed, missing, interrupted or invalidated groups cannot count as passed.
-  Each invocation reruns every selected check, even if a saved result shows
-  that a group passed earlier. The caller keeps the tested source and execution
-  conditions stable and reports interference. The final verdict applies only
-  to the complete selected candidate.
+  The caller keeps the tested source and execution conditions stable and reports
+  interference. The final verdict applies to the complete selected candidate.
+  For a workflow that reuses performance evidence, preserve the original report,
+  raw observations and source identity. Identify the later candidate, actual
+  differences, original selection, and affected build and source dependencies,
+  verification policy, fixtures, protocol, environment and references. A document
+  formatting change outside those inputs preserves the measurements and verdict
+  after the applicable checks and reviews. Changes to a measured artifact,
+  workload, protocol or environment require new affected observations. A
+  comparison change requires a fresh verdict and requires timing again when the
+  existing observations cannot support it.
 - For integrated work, the main session identifies the delivered commit range and
   any selected working changes, including merge resolutions. Checks and reviews
   run in the selected checkout. Ordinary Git integration follows the
@@ -204,68 +230,50 @@ platform or group fails selection. The `floppy_fps` suite defaults to the
 seven native cases. The `mixed_load_fps` and `all` suites default to both
 platforms. The existing suite and platform spellings remain available.
 
-The commit profile selects MX-FPS-01, MX-FPS-03, FL-FPS-01, FL-FPS-05,
-FL-FPS-09, FL-FPS-11 and FL-FPS-13. The milestone profile selects MX-FPS-02,
-MX-FPS-04, FL-FPS-02 and FL-FPS-06. MX-FPS-03 verifies equivalent guest
-work against MX-FPS-01. When MX-FPS-01 is absent from the selection, its
-measurement appears in the combined report as supporting evidence only.
-A missing, failed or unverified required result makes the command unsuccessful.
+The commit profile selects all cases in this order on both platforms. The
+milestone profile ends with browser integration. MX-FPS-03 verifies equivalent
+guest work against MX-FPS-01 at a fixed field count. The comparison covers
+guest counters, color clocks, program counter and emulated geometry. For a
+focused selection without MX-FPS-01, identify the native observation separately
+as supporting evidence.
 
-The Game cases require
-`tests/kickstarts/kickstart-1.3.rom` in the checkout. Before measuring Game, the
-runner checks the ROM size and SHA-256 against the [tracked manifest](../../../../tests/kickstarts/manifest.json).
-A missing,
-unreadable, wrong-size or wrong-checksum file fails a selection that requires
-Game. The desktop floppy application tests use the same ROM check.
-All four Mixed Load cases count completed emulated fields per host second. The Game cases
-boot the same workload from DF0 with the local ROM and confirm guest progress.
-The report records three samples per case and compares each median with its
-compatible reference. The measurements require a matching release toolchain
-and runtime, including the browser launch mode. Game comparisons use the
-recorded graphics backend and display scale and skip any historical monitor
-refresh rate. The report flags a detected local compiler or release build
-override. An otherwise valid measurement with that flag is `unverified`.
-Keep the desktop window and browser tab in the foreground during the Game
-measurements. The Game view, speed, session generation and focus must stay
-valid through warmup and timing. The runner checks that the viewport and
-scale stay stable throughout. Final guest observations must confirm
-continued progress without faults.
+For Game, validate the size and SHA-256 of
+`tests/kickstarts/kickstart-1.3.rom` against the
+[tracked fixture manifest](../../../../tests/kickstarts/manifest.json) before
+timing. Boot the expected workload. Keep desktop Game and browser Game in
+the foreground at 4x and the headless browser engine and native engine uncapped.
+Observe focus, input interruption, renderer, viewport stability, session and
+speed through warmup and timing. Require compatible release toolchain and
+runtime settings, including the browser launch mode, and record a local release
+build override as unverified. Game comparisons include the graphics backend
+and display scale. Reject a Game peak of 190 FPS or higher.
 
-Native Mixed Load Game (MX-FPS-02) starts up to six fresh Game processes to collect
-three valid samples. Each process waits for steady foreground focus before
-starting the guest, even if the operating system refuses the activation request.
-From steady focus through completion of timing, Game observes events delivered
-to its window. A confirmed initial focus timeout, a loss of window focus or
-foreground status, or delivered input can interrupt a launch. Actual pointer
-movement counts even when the window stays focused. Initial cursor placement
-and repeated positions leave the sample running.
+For native Mixed Load Game, wait for steady foreground focus before starting
+the guest, including when the operating system refuses the activation request.
+After steady focus, a loss of window focus or foreground status or actual
+delivered input interrupts the run. Pointer movement counts when the window
+still has focus. Initial cursor placement and repeated positions allow the
+run to continue. Report an initial focus timeout, delivered input and focus
+loss with the stage observed by Game. A process timeout without a Game
+result leaves the stage unknown. Invalid boot or progress evidence, guest
+faults and changed display settings also prevent acceptance.
 
-The runner records each launch in order with its outcome and evidence. An
-interruption identifies the event and the stage Game observed. Reports omit
-pointer coordinates and input content and redact private paths. A guest fault,
-invalid boot or progress evidence, changed display settings, a missing result
-or an unexplained process timeout ends the case, even when Game also reports an
-interruption. A process timeout without an explicit Game result leaves the stage
-unknown. The runner keeps the first three valid samples in arrival order,
-including slow ones. Six launches with fewer than three valid samples fail the
-case without a median. Reference compatibility still uses three samples. A
-diagnostic rerun starts a fresh series and can save a separate report.
+After the case's warmup, record the initial field boundary and each completed
+field boundary for one continuous 24-second interval. Use the emulator's or
+browser worker's monotonic clock before presentation. For each boundary, use
+the first one at least one second later. Divide the number of fields between
+them by their wall time and report the highest unrounded rate. Include both
+endpoints of the observation interval. Finish the field that reaches or
+crosses the interval end. Use an overshooting field for validity evidence
+and exclude it from the window search. An incomplete trace or the absence of
+a complete window leaves the result unusable.
 
-The [Mixed Load FPS benchmark](../../../../tests/fps/README.md#read-the-results)
-accepts a difference of up to 5% in either direction, including both endpoints.
-Any valid Game sample of at least 190 FPS
-fails its case before reference comparison because it approaches the 4x PAL
-playback limit.
-
-The floppy Game cases start in fresh fullscreen sessions. The
-[FPS command](../../../../tests/fps/README.md) selects the browser floppy cases
-through explicit selections. The floppy cases settle for one second, then count
-completed fields over four host seconds. Transfer cases require successful
-guest operations in both halves with zero faults. Idle cases check the
-expected drive state at both boundaries. Write cases compare the resulting
-disk image with the expected scratch sector and pristine surrounding bytes.
-Each case compares its measured rate with its own compatible platform reference
-using the inclusive 5% tolerance.
+Floppy cases settle before observation. Transfer cases require progress and
+zero faults in both halves. Idle cases check the expected drive state at
+the boundaries. Check the write count where applicable, the entire expected
+scratch sector, and the surrounding pristine image. Game writes must complete
+publication through the application save path. Reports identify interruptions
+and omit pointer coordinates, input content and private paths.
 
 Engineers continue to assess graphical output and other pacing behavior manually. Independent CPU, chip, bus, input, host-lifecycle,
 display-state and continuation tests remain available. Audio captures still
@@ -451,7 +459,7 @@ Debugger history stores CPU states. Rewinding the full machine remains future wo
 
 ### Tier 3: Generated CPU Reference Vectors and Verification Harness (L3)
 - **Scope**: CPU state, instruction clocks and timed callbacks against external 68000 vectors. Ordinary crate tests own focused waiting invariants.
-- **Execution Commands**: `python tools/verify/verify.py test runner singlestep` for explicit diagnosis; automatic full-suite selection occurs at milestones.
+- **Execution Commands**: `python tools/verify/verify.py test runner singlestep` for explicit diagnosis, or add `full` for the complete vector suite.
 - **Key Verification Suites**:
   - **Tom Harte SingleStepTests ([`crates/test_runner/tests/test_singlestep.rs`](../../../../crates/test_runner/tests/test_singlestep.rs))**: Every executed vector compares state, instruction clocks and timed bus callbacks. Sampling changes input count only; abstract callback and state-comparison limits remain explicit (see [CPU SingleStepTests.md](CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)).
 
@@ -474,8 +482,8 @@ using a validated method.
 
 Whole-machine capture execution and comparison are still unavailable. The
 roadmap tracks them under [external hardware verification](../../../../ROADMAP.md#external-hardware-verification).
-The `commit` and `milestone` profiles exclude captures and chipset throughput
-measurements.
+Both completion profiles exclude whole-machine hardware captures. The commit
+profile measures host execution of its selected emulated workloads.
 
 A requested integration sweep uses the available production machine tests.
 Classify failures by observed mechanism, repair demonstrated causes, and rerun

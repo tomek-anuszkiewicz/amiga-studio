@@ -84,11 +84,25 @@ class ComponentCliTests(unittest.TestCase):
                          ["cpu", "agnus", "machine_loop", "denise"])
         self.assertCountEqual([line.strip() for line in lines if line.startswith("  ")], performance.CASES.keys())
 
-    def test_canonical_gate_checks_the_approved_cpu_case_and_report_parent(self):
+    def test_focused_check_keeps_the_historical_cpu_reference_and_report_parent(self):
         results = Path("a results folder")
         self.assertEqual(command(["check"], results),
                          [*GATE, "--reference", "benchmarks/component_performance_reference.json", "--case", CPU,
                           "--results-parent", str(results / "component-performance")])
+
+    def test_final_calibration_preview_supports_an_exact_component_case_without_writing(self):
+        prefix = ["runner", "bench", "final-performance"]
+        with tempfile.TemporaryDirectory() as directory:
+            results = Path(directory) / "calibration"
+            with (patch.object(verify, "execute_command") as execute,
+                  patch.object(verify, "run_reported") as archive, redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(verify.main([*prefix, "case", "MEM-01-stride", "--results-dir", str(results),
+                                              "--plan"]), 0)
+            execute.assert_not_called()
+            archive.assert_not_called()
+            self.assertFalse(results.exists())
+            self.assertIn("Calibration: MEM-01-stride (native, machine_loop)", output.getvalue())
+            self.assertNotIn("CIA-01-cascade", output.getvalue())
 
     def test_custom_check_uses_explicit_cases_or_the_chosen_reference_only(self):
         with tempfile.TemporaryDirectory() as directory:

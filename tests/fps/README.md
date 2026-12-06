@@ -42,10 +42,10 @@ built for `wasm32`.
 | FL-FPS-13 | Engine | Native | Eject after READY. Confirm that the empty drive keeps turning with READY inactive and both INDEX and READ DATA high. |
 | FL-FPS-14 | Engine | Browser | Turn the empty drive after ejecting the disk in a headless Chromium worker. |
 
-The commit profile runs MX-FPS-01, MX-FPS-03, FL-FPS-01, FL-FPS-05,
-FL-FPS-09, FL-FPS-11 and FL-FPS-13. The milestone profile runs MX-FPS-02,
-MX-FPS-04, FL-FPS-02 and FL-FPS-06. Select browser floppy cases explicitly
-to measure them.
+Both forms of \`commit\` prepare and run all 18 cases in the order shown
+after their other verification checks pass. Use \`runner bench final-performance\`
+for a separate calibration run, or append \`case ID\` to calibrate one case.
+Milestone ends with browser integration.
 
 ## Source layout
 
@@ -95,7 +95,32 @@ Chromium, use a visible window, a disposable external ADF and a writable file
 handle. Browser Game must finish saving through that handle before the
 verifier can reopen the external file and check it.
 
-## Read the results
+## Read final performance results
+
+Each case keeps its existing warmup and then records one continuous
+24-second observation. The engine or Game machine owner timestamps each
+completed emulated field before presentation. For each boundary, the verifier
+uses the first one at least one second later. It compares the largest
+field count divided by elapsed time across those windows. The report retains
+the winning endpoints and all boundary timestamps. The field that first
+reaches or crosses 24 seconds completes the observation. An endpoint after
+24 seconds contributes to workload checks and falls outside the peak search.
+
+Read the raw trace and workload evidence together with the verdict. The two
+Mixed Load engines compare guest state after the same 120 fields. Their final
+field counts may differ. The Floppy transfer cases verify progress and zero
+faults in each half. The idle cases check drive conditions at both boundaries.
+Game at 190 FPS or higher fails. Browser Game writes must complete through the
+application's file handle before the verifier checks the scratch sector and
+the surrounding bytes on disk.
+
+Acceptance requires an approved reference matching the case's protocol,
+workload, standard release settings and launch environment. The comparison
+includes both ends of a 5% band in fields per second. Calibration records
+measurements and evidence for a reference proposal. The existing suite
+references apply to focused diagnostics.
+
+## Read focused diagnostic results
 
 The verifier runs selected cases serially and counts completed emulated fields
 per actual host second. Mixed Load FPS engine runs three timed 120-field samples

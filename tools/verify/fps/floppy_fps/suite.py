@@ -58,17 +58,17 @@ def check_game_write(disposable, source):
         raise ValueError("Game changed bytes outside the floppy scratch sector")
 
 
-def validate_sample(case, raw):
+def validate_sample(case, raw, *, sample_seconds=SAMPLE_SECONDS, peak_fps=None):
     definition = CASES[case]
     name, game = definition.workload, definition.group == "game"
     if error := raw.get("error"):
         raise ValueError(error)
     sample = raw["sample"]
     midpoint_time, elapsed = sample["midpoint_seconds"], sample["seconds"]
-    midpoint = SAMPLE_SECONDS / 2
+    midpoint = sample_seconds / 2
     if (not positive_number(midpoint_time) or not positive_number(elapsed)
             or not midpoint <= midpoint_time <= midpoint + BOUNDARY_TOLERANCE_SECONDS
-            or not SAMPLE_SECONDS <= elapsed <= SAMPLE_SECONDS + BOUNDARY_TOLERANCE_SECONDS):
+            or not sample_seconds <= elapsed <= sample_seconds + BOUNDARY_TOLERANCE_SECONDS):
         raise ValueError("The sample is missing a timely start, midpoint or end")
     points = [sample[key] for key in ("start", "midpoint", "end")]
     fields = [point["field"] for point in points]
@@ -102,8 +102,9 @@ def validate_sample(case, raw):
                 or not 0 < transfers[0] < transfers[1] < transfers[2]):
             raise ValueError("The requested transfer workload did not advance in both halves")
         if game:
-            if fps >= GAME_CAP:
-                raise ValueError(f"Game reached {fps:.3f} FPS, too close to the 4× PAL playback limit")
+            checked_fps = fps if peak_fps is None else peak_fps
+            if checked_fps >= GAME_CAP:
+                raise ValueError(f"Game reached {checked_fps:.3f} FPS, too close to the 4× PAL playback limit")
             if (raw["fullscreen"] is not True or raw["workload"] != name
                     or not positive_number(raw["scene_field"]) or not raw["renderer"]
                     or not raw["display"]):
@@ -208,6 +209,15 @@ def measure(case, row, directory, build, executable, rom):
         record_observations(case, row, raw)
 
 
+def check_browser_file(raw, workload):
+    file_observations = raw["browser_file"]
+    if file_observations["permission"] != "granted":
+        raise ValueError("The ADF file handle did not receive read and write permission")
+    closed_writes = file_observations["exclusive_writes_closed"]
+    if type(closed_writes) is not int or (closed_writes < 1 if workload == "write" else closed_writes != 0):
+        raise ValueError("Browser Game did not report the expected exclusive ADF writer closes")
+
+
 def measure_browser(case, row, directory, build, artifacts, executable, rom):
     definition = case_for_platform(case, "browser")
     from playwright.sync_api import sync_playwright
@@ -223,12 +233,7 @@ def measure_browser(case, row, directory, build, artifacts, executable, rom):
         )
         if isinstance(raw, dict) and not raw.get("error"):
             row["observations"] = raw
-            file_observations = raw["browser_file"]
-            if file_observations["permission"] != "granted":
-                raise ValueError("The ADF file handle did not receive read and write permission")
-            closed_writes = file_observations["exclusive_writes_closed"]
-            if type(closed_writes) is not int or (closed_writes < 1 if name == "write" else closed_writes != 0):
-                raise ValueError("Browser Game did not report the expected exclusive ADF writer closes")
+            check_browser_file(raw, name)
         record_observations(case, row, raw, rom=rom, disposable=disposable, adf=adf)
     else:
         raw, compatibility["browser"], row["artifact_sha256"] = browser_windowless.browser_worker(

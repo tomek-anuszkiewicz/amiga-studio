@@ -58,11 +58,11 @@ prescribed scope even when the review covers only part of the history.
    Preserve unrelated changes and index entries. If a scan error or a required
    language finding remains unresolved, report it as blocking readiness.
 3. For the initial round, have `TA-test-runner` run the ordinary tests and
-   required gates from the `commit --no-coverage` profile directly on master
+   required gates from `commit --no-coverage --ordinary-only` directly on master
    through [TA-WF-Step-verify-commit](../TA-WF-Step-verify-commit/SKILL.md).
    Use this default even for a prose-only delivery. Narrow the checks only
-   when the engineer selected narrower scope. Run milestone vectors here only when
-   expressly selected. The verifier's Python regression tests may exercise
+   when the engineer selected narrower scope. Run full CPU vectors here only
+   when expressly selected. The verifier's Python regression tests may exercise
    their isolated coverage fixtures. Master readiness uses ordinary test
    outcomes, gates and source assessment. Keep implementation coverage reports
    with the implementation results. Use the
@@ -95,8 +95,8 @@ For shared verification, follow the
 [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)
 to update each affected plan before reporting.
 
-When the required checks and reviews cover all delivered changes and establish
-readiness, record the exact verified commit.
+When the required ordinary checks and reviews cover all delivered changes,
+proceed to the final performance invocation for the selected scope.
 Otherwise, group supported in-scope fixes into at most two corrective passes
 using [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md).
 Send the implementer the finding IDs, failures, approved behavior and write
@@ -119,8 +119,8 @@ After either pass, including the second:
    Match the selection to what changed. An isolated affected case may need
    only its exact selection. A shared fixture can affect its suite. A shared
    build input can affect every consumer. Use
-   `commit --no-coverage` when the required checks cover the full profile,
-   including checks the implementer runs in this stage. If a wording correction
+   `commit --no-coverage --ordinary-only` when the required checks cover the full
+   profile, including checks the implementer runs in this stage. If a wording correction
    leaves test and gate inputs and conclusions intact, retain those results and
    record why. Review the changed wording and references, run the English
    operation and complete the prescribed recursive Design link and metadata
@@ -137,12 +137,30 @@ If the remaining passes cannot settle a finding or confirm a result, record
 the affected scope and the decision, check or record that still prevents
 confirming its readiness.
 
+## Finish the performance phase
+
+When the full commit profile is due, use Verify Commit's final invocation
+after all agreed reviews, challenges, corrections and checks pass on the
+candidate. If the engineer also selected the milestone scope, finish its
+ordinary checks before timing. Prepare the required release artifacts, media,
+tools and approved references. Run one serial batch on the ready candidate.
+
+When an unrelated document formatting correction permits reuse, keep the
+original report and identify the new candidate and the actual differences.
+Record the original selection, covered checks, artifacts, source and build
+dependencies, fixtures, protocol, environment, comparison policy and
+references. Repeat the affected checks and reviews. Evaluate compatible raw
+observations again after comparison-only changes. Measure affected cases again
+when their inputs or required raw evidence change. Record the final performance
+verdict and any missing, incompatible or interrupted result before deciding
+readiness.
+
 <a id="record-the-verified-cutoff"></a>
 
 ## Record the verified master commit
 
-Before recording the master commit as verified, check that the required tests
-and gates passed and that those outcomes, reviews and decisions about findings
+Before recording the master commit as verified, check that the required tests,
+gates and applicable performance comparisons passed and that those outcomes, reviews and decisions about findings
 cover the exact commit. For each result, compare the inputs it actually used
 with the files at that commit, accounting for uncommitted changes in any files
 the check or review read. Record relevant differences in source, tests, fixtures,

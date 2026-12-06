@@ -38,6 +38,8 @@ pub struct MachineOwner {
     studio: views::StudioOwner,
     #[cfg(all(not(target_arch = "wasm32"), feature = "fps-benchmark"))]
     floppy_clock: std::time::Instant,
+    #[cfg(feature = "fps-benchmark")]
+    fps_peak: Option<crate::session::PeakMeasurement>,
     playback: Playback,
     generation: u64,
     publication: u64,
@@ -71,6 +73,8 @@ impl MachineOwner {
             drive_reset_sequence: 0,
             sources: MediaSources::default(),
             playback: Playback::default(),
+            #[cfg(feature = "fps-benchmark")]
+            fps_peak: None,
             generation,
             publication: 0,
             pending_image: true,
@@ -316,6 +320,10 @@ impl MachineOwner {
     }
 
     fn new_generation(&mut self) {
+        #[cfg(feature = "fps-benchmark")]
+        {
+            self.fps_peak = None;
+        }
         self.release_gameplay();
         self.generation = self.generation.wrapping_add(1);
         self.pair = InterlacedPair::default();
@@ -506,7 +514,17 @@ impl MachineOwner {
             && !self.disks.waiting_for_write()
         {
             let previous_field = self.machine.denise.frame_builder.frame_number;
-            let slice = self.advance_playback(now, elapsed);
+            let slice = self.advance_playback(now, &elapsed);
+            #[cfg(feature = "fps-benchmark")]
+            if self.machine.denise.frame_builder.frame_number != previous_field
+                && self.fps_peak.as_ref().is_some_and(|peak| peak.observing())
+            {
+                let boundary = Duration::try_from_secs_f64(now + elapsed())
+                    .map_err(|error| format!("Invalid field completion time: {error}"));
+                if let Some(peak) = &mut self.fps_peak {
+                    peak.record(&self.machine, boundary);
+                }
+            }
             self.present_image |= slice;
             let frame = &self.machine.denise.frame_builder;
             if frame.frame_number != previous_field {
@@ -629,6 +647,12 @@ impl MachineOwner {
         let machine = &self.machine;
         match observation {
             FpsObservation::MixedLoadBoot => Ok(session::observe_boot(&machine.physical_memory)),
+            FpsObservation::Peak => self
+                .fps_peak
+                .as_ref()
+                .ok_or_else(|| "The FPS observation was not started".to_owned())?
+                .result()
+                .map(FpsValue::Peak),
             FpsObservation::Floppy => {
                 let observed_at = self.floppy_observed_at()?;
                 let drive = machine.floppy.drive(0);
@@ -655,6 +679,16 @@ impl MachineOwner {
         use crate::session::{self, FpsCommand, FpsValue};
 
         match command {
+            FpsCommand::StartPeak(workload) => {
+                if self.fps_peak.is_some() {
+                    return Err("The session already started an FPS observation".into());
+                }
+                if !self.gameplay_enabled() || self.playback.speed() != crate::playback::MAX_SPEED {
+                    return Err("Peak FPS requires continuous 4x Game playback".into());
+                }
+                self.fps_peak = Some(session::PeakMeasurement::new(workload));
+                Ok(FpsValue::PeakStarted)
+            }
             FpsCommand::PauseBetweenFloppyWrites => {
                 session::validate_floppy_playback(self.status())?;
                 let guest = session::observe_floppy_guest(&self.machine.physical_memory);

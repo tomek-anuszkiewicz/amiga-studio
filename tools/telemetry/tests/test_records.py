@@ -94,6 +94,7 @@ class PreservationTests(unittest.TestCase):
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
@@ -103,9 +104,22 @@ import verify
 profile, child_status = sys.argv[2:]
 command = [sys.executable, "-c", f"raise SystemExit({int(child_status)})"]
 phases = [("Fixture", [("Controlled child", command, {})])]
+
+# Keep the commit handoff and aggregate report real while replacing benchmark execution.
+def prepare(*args, **kwargs):
+    inputs = {"fixture": "controlled benchmark"}
+
+    def run_case(case):
+        case_id = case if isinstance(case, str) else case.id
+        return {"case_id": case_id, "inputs": inputs, "verdict": "passed"}
+
+    return SimpleNamespace(evidence_inputs=lambda case: inputs, run_case=run_case)
+
+backend = SimpleNamespace(prepare=prepare)
 with (patch.object(verify, "REPO_ROOT", Path.cwd()),
       patch.object(execution, "REPO_ROOT", Path.cwd()),
-      patch.object(verify, "select_phases", return_value=phases)):
+      patch.object(verify, "select_phases", return_value=phases),
+      patch.dict(sys.modules, {"fps.final": backend, "component_performance_final": backend})):
     sys.exit(verify.select_and_run([profile], time.perf_counter()))
 """
         for profile, code, outcome, child_result in (("commit", 0, "passed", "executed"),
@@ -125,6 +139,23 @@ with (patch.object(verify, "REPO_ROOT", Path.cwd()),
                 self.assertIn(f"Profile: `{profile}`".encode(), data)
                 self.assertIn(f"| {child_result} |".encode(), data)
                 self.assertEqual(producer_digest, sha256(data).hexdigest())
+                performance_paths = re.findall(r"^\[INFO\] Performance report: (.+)$", result.stdout, re.MULTILINE)
+                if profile == "commit":
+                    performance_path, = performance_paths
+                    performance = json.loads((self.source / performance_path).read_bytes())
+                    self.assertEqual(performance["mode"], "acceptance")
+                    self.assertEqual(performance["status"], "passed")
+                    self.assertEqual(performance["pending"], [])
+                    self.assertEqual({row["status"] for row in performance["cases"]}, {"passed"})
+                    ordinary = performance["ordinary"]
+                    ordinary_data = (self.source / ordinary["path"]).read_bytes()
+                    self.assertEqual(ordinary["sha256"], sha256(ordinary_data).hexdigest())
+                    record = json.loads(ordinary_data)
+                    self.assertEqual(record["status"], "passed")
+                    self.assertEqual(performance["source"], record["source"])
+                    self.assertEqual(record["source"]["revision"], self.base)
+                else:
+                    self.assertEqual(performance_paths, [])
                 selection = {"task_id": TASK, "profile": profile, "attempt": report.parent.name,
                              "candidate": self.base, "outcome": outcome,
                              "path": report.relative_to(self.source).as_posix(), "sha256": producer_digest}

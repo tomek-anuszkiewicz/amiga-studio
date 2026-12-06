@@ -121,12 +121,11 @@ python tools/verify/verify.py test runner singlestep case test_add_b sample 50
 python tools/verify/verify.py test runner singlestep full
 ```
 
-[Milestone verification](Testing%20Strategy%20and%20Quality%20Assurance.md#completion-entry-point)
-runs the full SingleStep suite. Engineers can also run
-it on explicit request or for diagnosis. Ordinary commit verification runs
-standard test targets when a change affects `test_runner` or calls for full
-Rust verification. The full reference dataset is outside that profile. Sampled
-and full SingleStep runs use the same state, clock and bus comparisons.
+Select `test runner singlestep full` explicitly to run the complete suite.
+Sampled and full runs use the same state, clock and bus comparisons. The
+[completion profiles](Testing%20Strategy%20and%20Quality%20Assurance.md#completion-entry-point)
+exclude the full reference dataset. The commit profile still runs the
+ordinary standard harness, including the JSON mutation and override tests.
 
 ## 4. Checks around the comparator
 
@@ -160,8 +159,7 @@ python tools/verify/verify.py test rust crate cpu
 
 For a failure, the runner identifies the JSON file and vector and reports
 expected and actual CPU state, clock count and bus-transaction differences.
-Status flags and register differences help locate the mismatch. Standalone and
-milestone runs default to `.agent/tmp/singlestep/` when `SINGLESTEP_RESULTS_DIR`
+Status flags and register differences help locate the mismatch. Explicit vector runs default to `.agent/tmp/singlestep/` when `SINGLESTEP_RESULTS_DIR`
 is unset. Pass `--results-dir PATH` to the verifier to save SingleStep reports
 in `PATH/singlestep/`. The [verification reference](../../../../tools/verify/README.md#saved-singlestep-reports)
 explains where to find archived reports.

@@ -1,5 +1,9 @@
 //! One monotonic host-time sample with observations at all three boundaries.
 
+#[path = "../../runners/field_trace.rs"]
+mod field_trace;
+
+pub use field_trace::FieldTrace;
 use serde::Serialize;
 use std::time::Duration;
 
@@ -61,6 +65,7 @@ pub struct Sampler {
     transfer_marker: Option<u16>,
     stage: Stage,
     last_observed_at: Duration,
+    trace: Option<FieldTrace>,
 }
 
 impl Sampler {
@@ -69,7 +74,17 @@ impl Sampler {
             transfer_marker,
             stage: Stage::Waiting,
             last_observed_at: Duration::ZERO,
+            trace: None,
         }
+    }
+
+    pub fn with_peak(mut self) -> Self {
+        self.trace = Some(FieldTrace::default());
+        self
+    }
+
+    pub fn take_trace(&mut self) -> Option<Vec<(u64, u64)>> {
+        self.trace.take().map(FieldTrace::into_boundaries)
     }
 
     pub fn sampling_started(&self) -> bool {
@@ -93,9 +108,22 @@ impl Sampler {
                 return Err("DF0 or the guest transfer workload stopped during the sample".into());
             }
         }
+        let window = if self.trace.is_some() {
+            field_trace::HORIZON
+        } else {
+            WINDOW
+        };
+        let midpoint_cutoff = if self.trace.is_some() {
+            window / 2
+        } else {
+            MIDPOINT
+        };
         match &mut self.stage {
             Stage::Waiting => self.stage = Stage::Settling(now),
             Stage::Settling(since) if now - *since >= SETTLING => {
+                if let Some(trace) = &mut self.trace {
+                    trace.record(point.field, now)?;
+                }
                 self.stage = Stage::Measuring {
                     start: (now, point),
                     midpoint: None,
@@ -103,15 +131,18 @@ impl Sampler {
             }
             Stage::Measuring { start, midpoint } => {
                 let elapsed = now - start.0;
-                if midpoint.is_none() && elapsed >= MIDPOINT {
-                    if elapsed > MIDPOINT + BOUNDARY_TOLERANCE {
+                if let Some(trace) = &mut self.trace {
+                    trace.record(point.field, now)?;
+                }
+                if midpoint.is_none() && elapsed >= midpoint_cutoff {
+                    if elapsed > midpoint_cutoff + BOUNDARY_TOLERANCE {
                         return Err("The runner missed the midpoint of the floppy sample".into());
                     }
                     check_progress(start.1, point, self.transfer_marker.is_some())?;
                     *midpoint = Some((now, point));
                 }
-                if elapsed >= WINDOW {
-                    if elapsed > WINDOW + BOUNDARY_TOLERANCE {
+                if elapsed >= window {
+                    if elapsed > window + BOUNDARY_TOLERANCE {
                         return Err("The runner missed the end of the floppy sample".into());
                     }
                     let midpoint = midpoint.ok_or("Missing floppy sample midpoint")?;

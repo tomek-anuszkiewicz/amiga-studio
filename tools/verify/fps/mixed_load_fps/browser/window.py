@@ -3,7 +3,7 @@
 import json
 
 from ... import execution
-from ...execution import SAMPLE_TIMEOUT
+from ...execution import SAMPLE_TIMEOUT, install_peak_game_input
 
 
 def measure(compatibility, url, playwright, settings, adf, series, record_sample):
@@ -45,8 +45,10 @@ def install_browser_media(page, url, rom_bytes, adf):
     """.replace("ROM_URL", json.dumps(rom_url)).replace("DISK_URL", json.dumps(disk_url)))
 
 
-def browser_game(url, browser, rom_bytes, adf):
+def browser_game(url, browser, rom_bytes, adf, *, peak=False):
     page = browser.new_page(no_viewport=True)
+    if peak:
+        install_peak_game_input(page)
     errors, workers = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("worker", lambda worker: workers.append(worker.url))
@@ -63,10 +65,12 @@ def browser_game(url, browser, rom_bytes, adf):
         install_browser_media(page, url, rom_bytes, adf)
         page.goto(url, timeout=SAMPLE_TIMEOUT * 1000)
         page.bring_to_front()
-        page.wait_for_function("window.amigaGameFpsResult || window.amigaGameFpsLostFocus", polling=250,
+        page.wait_for_function("window.amigaGameFpsResult || window.amigaGameFpsLostFocus || window.amigaGameFpsInput", polling=250,
                                timeout=SAMPLE_TIMEOUT * 1000)
         if page.evaluate("Boolean(window.amigaGameFpsLostFocus)"):
             raise RuntimeError("Browser Game lost focus")
+        if peak and page.evaluate("Boolean(window.amigaGameFpsInput)"):
+            raise RuntimeError("Browser Game received input during the measurement")
         result = json.loads(page.evaluate("window.amigaGameFpsResult"))
         if result.get("error"):
             return result

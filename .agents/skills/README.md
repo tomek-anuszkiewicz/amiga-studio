@@ -140,7 +140,9 @@ flowchart TD
     Review --> CheckResults["Reconcile source review and actual results.<br/>Challenge findings and reported failures"]
     Checks --> CheckResults
     CheckResults --> Ready{"Do the required check and review results and decisions still apply?"}
-    Ready -->|Yes| Result["Record the verified master commit"]
+    Ready -->|Yes| Performance["Finish the performance phase when required"]
+    Performance -->|Passed or outside selection| Result["Record the verified master commit"]
+    Performance -->|Failed or pending| Report
     Ready -->|No| CanRepair{"Supported in-scope repair and a pass available?"}
     CanRepair -->|No| Report["Name the failed check, missing result or finding that blocks readiness"]
     CanRepair -->|Yes| Repair["Apply one of up to two corrective passes"]
@@ -154,12 +156,12 @@ Use [Correct English](TA-WF-Step-correct-english/SKILL.md),
 profile, [Review Code](TA-WF-Step-review-code/SKILL.md),
 [Challenge Findings](TA-WF-Step-challenge-findings/SKILL.md) and
 [Commit Changes](TA-WF-Main-commit-changes/SKILL.md) for scoped commits on master.
-The default `commit --no-coverage` profile runs ordinary workspace tests, the
-standard harness and the Artifact report, Verification CLI and Workflow capture
-contracts, alongside the required gates and engine FPS cases.
-Select the [milestone profile](../../tools/verify/README.md#completion-verification)
-here only when requested. It runs seven other Python suites after the full
-SingleStepTests.
+The ordinary portion of `commit --no-coverage` runs the workspace tests, the
+standard harness, the Artifact report, Verification CLI and Workflow capture
+contracts, and the required gates. Finish the serial FPS and component batch
+after all agreed reviews, repairs and checks. When the engineer also selects
+the [milestone profile](../../tools/verify/README.md#completion-verification),
+finish its checks before timing. Select the full CPU vectors explicitly.
 
 ### Close task
 
@@ -216,7 +218,7 @@ flowchart TD
     Scope["Select exact completed roadmap scope"] --> Scan["Scan every workspace package for candidate<br/>unused public functions"]
     Scan --> ScanPassed{"Workspace scan passed?"}
     ScanPassed -->|No| Keep["Keep roadmap and diary in place<br/>and report the findings or failure"]
-    ScanPassed -->|Yes| Tests["Run full SingleStepTests, Python suites and<br/>remaining milestone checks"]
+    ScanPassed -->|Yes| Tests["Run the Python suites, applicable desktop cases<br/>and browser integration"]
     Tests --> Passed{"Milestone profile passed?"}
     Passed -->|No| Keep
     Passed -->|Yes| Remove["Remove verified completed scope<br/>and check the roadmap and affected references"]

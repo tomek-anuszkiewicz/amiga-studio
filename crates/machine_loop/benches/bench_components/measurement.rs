@@ -1,11 +1,14 @@
+#[path = "../../../component_benchmark_trace.rs"]
+pub mod component_benchmark_trace;
+
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::hint::black_box;
 use std::time::Instant;
 
-pub struct Options {
-    pub min_ms: u64,
-    pub series: usize,
+pub enum Options {
+    Diagnostic { min_ms: u64, series: usize },
+    Final(component_benchmark_trace::Request),
 }
 
 pub struct Workload {
@@ -45,35 +48,64 @@ pub fn measure<State, Observation>(
         .as_u64()
         .filter(|&value| value != 0)
         .ok_or("workload must declare a positive number of units")?;
-    let minimum = u128::from(options.min_ms) * 1_000_000;
-    let mut execute_batch = || {
-        let started = Instant::now();
+    let mut execute_batch = |timed: bool| {
+        let started = timed.then(Instant::now);
         let mut state = prepare()?;
-        let setup_ns = started.elapsed().as_nanos();
+        let setup_ns = started.map_or(0, |time| time.elapsed().as_nanos());
 
-        let started = Instant::now();
+        let started = timed.then(Instant::now);
         let observed = black_box(run(black_box(&mut state))?);
-        let elapsed_ns = started.elapsed().as_nanos();
+        let elapsed_ns = started.map_or(0, |time| time.elapsed().as_nanos());
 
-        let started = Instant::now();
+        let started = timed.then(Instant::now);
         let work = verify(&state, &observed)?;
-        let validation_ns = started.elapsed().as_nanos();
+        let validation_ns = started.map_or(0, |time| time.elapsed().as_nanos());
         if work["units"].as_u64() != Some(expected_units) {
             return Err("measured work does not match the expected batch size".to_owned());
         }
         Ok((elapsed_ns, setup_ns, validation_ns, work))
     };
 
+    let (min_ms, series) = match options {
+        Options::Diagnostic { min_ms, series } => (*min_ms, *series),
+        Options::Final(request) => {
+            if request.measure {
+                component_benchmark_trace::measure(&request.directory, || {
+                    let (elapsed, _, _, _) = execute_batch(true)?;
+                    Ok((elapsed, expected_units))
+                })?;
+            } else {
+                execute_batch(false)?;
+            }
+            request.write_workload(
+                &json!({
+                    "case_id": workload.id,
+                    "fixture": {"id": workload.fixture},
+                    "unit": workload.unit,
+                    "expected_per_batch": workload.expected,
+                })
+                .to_string(),
+            )?;
+            return Ok(Report {
+                id: workload.id,
+                fixture_id: workload.fixture,
+                unit: workload.unit,
+                expected_per_batch: workload.expected,
+                samples: Vec::new(),
+            });
+        }
+    };
+    let minimum = u128::from(min_ms) * 1_000_000;
     // Warm up through one complete and verified batch.
-    execute_batch()?;
-    let mut samples = Vec::with_capacity(options.series);
-    for _ in 0..options.series {
+    execute_batch(true)?;
+    let mut samples = Vec::with_capacity(series);
+    for _ in 0..series {
         let mut elapsed_ns = 0;
         let mut setup_ns = 0;
         let mut validation_ns = 0;
         let mut batches = 0;
         let verified_batch = loop {
-            let (elapsed, setup, validation, work) = execute_batch()?;
+            let (elapsed, setup, validation, work) = execute_batch(true)?;
             elapsed_ns += elapsed;
             setup_ns += setup;
             validation_ns += validation;

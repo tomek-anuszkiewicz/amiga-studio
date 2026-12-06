@@ -6,7 +6,7 @@ mod input_workloads;
 mod measurement;
 mod paula_workloads;
 
-use measurement::{Options, Report};
+use measurement::{component_benchmark_trace, Options, Report};
 use serde_json::json;
 use std::env;
 use std::fs::OpenOptions;
@@ -22,7 +22,14 @@ const WORKLOADS: &[(&[&str], RunCase)] = &[
     (paula_workloads::CASES, paula_workloads::run),
 ];
 
-fn parse(mut args: Vec<String>) -> Result<Option<(String, Options, PathBuf)>, String> {
+struct Diagnostic {
+    case: String,
+    min_ms: u64,
+    series: usize,
+    output: PathBuf,
+}
+
+fn parse(mut args: Vec<String>) -> Result<Option<Diagnostic>, String> {
     if args.last().is_some_and(|argument| argument == "--bench") {
         args.pop();
     }
@@ -55,18 +62,51 @@ fn parse(mut args: Vec<String>) -> Result<Option<(String, Options, PathBuf)>, St
         .ok()
         .filter(|&value| value > 0)
         .ok_or("--series must be positive")?;
-    Ok(Some((
-        case.clone(),
-        Options { min_ms, series },
-        PathBuf::from(output),
-    )))
+    Ok(Some(Diagnostic {
+        case: case.clone(),
+        min_ms,
+        series,
+        output: PathBuf::from(output),
+    }))
+}
+
+fn run_case(case: &str, options: &Options) -> Result<Report, String> {
+    let (_, run) = WORKLOADS
+        .iter()
+        .find(|(cases, _)| cases.contains(&case))
+        .ok_or_else(|| format!("Unknown case {case}"))?;
+    run(case, options)
 }
 
 fn main() -> ExitCode {
-    let (case, options, output) = match parse(env::args().skip(1).collect()) {
+    let args: Vec<_> = env::args().skip(1).collect();
+    match component_benchmark_trace::Request::parse(&args) {
+        Ok(Some(request)) => {
+            let case = request.case.clone();
+            return match run_case(&case, &Options::Final(request)) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{case} failed: {error}");
+                    ExitCode::from(3)
+                }
+            };
+        }
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(2);
+        }
+    }
+    let Diagnostic {
+        case,
+        min_ms,
+        series,
+        output,
+    } = match parse(args) {
         Ok(Some(request)) => request,
         Ok(None) => {
             println!("Usage: bench_components --case CASE --min-ms MILLISECONDS --series COUNT --output PATH");
+            println!("Final protocol: --prepare-final CASE DIRECTORY, then --measure-final CASE DIRECTORY");
             for (cases, _) in WORKLOADS {
                 println!("{}", cases.join(", "));
             }
@@ -77,14 +117,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Some((_, run)) = WORKLOADS
+    if !WORKLOADS
         .iter()
-        .find(|(cases, _)| cases.contains(&case.as_str()))
-    else {
+        .any(|(cases, _)| cases.contains(&case.as_str()))
+    {
         eprintln!("Unknown case {case}");
         return ExitCode::from(2);
-    };
-    let report = match run(&case, &options) {
+    }
+    let report = match run_case(&case, &Options::Diagnostic { min_ms, series }) {
         Ok(report) => report,
         Err(error) => {
             eprintln!("{case} failed guest verification: {error}");
@@ -94,8 +134,8 @@ fn main() -> ExitCode {
     let bytes = json!({
         "schema_version": 1,
         "protocol": "component-workload-v1",
-        "min_ms": options.min_ms,
-        "series": options.series,
+        "min_ms": min_ms,
+        "series": series,
         "cases": [report],
     })
     .to_string();

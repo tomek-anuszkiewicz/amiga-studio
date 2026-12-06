@@ -17,11 +17,17 @@ directory if requested.
    selected profile. If an input is missing, report its path or configuration
    and the checks that depend on it. Keep concurrent runs from writing to the
    same build or coverage outputs.
-2. Run `python tools/verify/verify.py commit --no-coverage` for a full
-   Verify Master round. For a standalone coverage-enabled profile, run
-   `python tools/verify/verify.py commit`. Add `--results-dir <path>` when
-   requested. Both forms select the same checks and tests. Verify Master runs
-   the Rust tests in the ordinary build without measuring delivery coverage.
+2. Run `python tools/verify/verify.py commit` for the standalone profile.
+   Use `--no-coverage` when the selected operation requires the ordinary Rust
+   build. For a workflow that still owes reviews, repairs or additional
+   checks, use `commit --ordinary-only --results-dir PATH` and report
+   performance as pending. The calling workflow establishes that its due
+   results describe the final candidate before requesting
+   `commit --performance-only --results-dir PATH` with the same coverage
+   selection. Confirm the performance verdict before reporting full success.
+   Keep the required preparations and timing isolated from competing work.
+   For an eligible correction, use `--reuse-performance REPORT` on the final
+   invocation and retain the evidence that supports reuse.
 3. Give the main session the actual commands, exit status, test selection,
    output paths, failures and unrun checks. Identify working files the commands
    read that could affect the results so the main session can tell which

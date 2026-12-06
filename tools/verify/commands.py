@@ -460,7 +460,7 @@ def component_benchmark_commands(args, results_dir):
     if args == ["inventory"]:
         return [("Component benchmark inventory", [*measure, "--inventory"], {})]
     if args == ["check"]:
-        return component_performance_group(results_dir)[1]
+        args = ["check", "reference", "benchmarks/component_performance_reference.json", "case", "cpu/rle_roundtrip"]
     if args[:1] == ["check"]:
         if len(args) < 3 or args[1] != "reference" or not args[2].strip():
             raise ValueError("Use runner bench components check [reference FILE [case ID]...]")
@@ -531,15 +531,6 @@ def floppy_fps_group(results_dir, scope, *, labels=None):
     return ("Performance", [(name, command, {})])
 
 
-def component_performance_group(results_dir):
-    command = [sys.executable, "tools/verify/component_performance_gate.py",
-               "--reference", "benchmarks/component_performance_reference.json",
-               "--case", "cpu/rle_roundtrip"]
-    if results_dir is not None:
-        command.extend(("--results-parent", str(results_dir / "component-performance")))
-    return ("Performance", [("Component performance", command, {})])
-
-
 def select_fps_group(args, results_dir):
     from fps.selection import FLOPPY_FPS, GROUPS, MIXED_LOAD_FPS, resolve_selection, select_cases
 
@@ -564,17 +555,13 @@ def select_phases(args, changes=(), *, results_dir=None):
     if args.command in ("commit", "milestone"):
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        if len(set(args.sets)) != len(args.sets) or set(args.sets) - {"singlestep"}:
-            raise ValueError("Completion profiles accept singlestep at most once")
         if args.command == "milestone":
             return [
                 ("Preflight", unused_commands(["public", "workspace"], results_dir)),
-                ("Verification", [full_singlestep(), *python_commands(profile="milestone")]),
+                ("Verification", python_commands(profile="milestone")),
                 (DESKTOP_APPLICATIONS, milestone_desktop_commands()),
                 ("Build checks", check_commands("web", [])),
                 ("Browser integration", browser_commands("all")),
-                mixed_load_fps_group(results_dir, "game"),
-                floppy_fps_group(results_dir, "milestone"),
             ]
         harness = standard_harness(REPO_ROOT)
         if not harness:
@@ -591,9 +578,6 @@ def select_phases(args, changes=(), *, results_dir=None):
             ("Build checks", [item for item in quality if item[0] in build_checks]),
             rust_phase,
             ("Verification", [*harness, *python_commands(profile="commit")]),
-            mixed_load_fps_group(results_dir, "engine"),
-            floppy_fps_group(results_dir, "commit"),
-            component_performance_group(results_dir),
         ]
     if args.command == "check":
         if args.exact:
@@ -602,6 +586,8 @@ def select_phases(args, changes=(), *, results_dir=None):
     elif args.command == "runner":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
+        if args.action == "bench" and args.words[:1] == ["final-performance"]:
+            return []
         if args.action in ("rust", "unittest", "python", "kickstart"):
             selected = direct_runner_commands(args.action, args.words)
         else:

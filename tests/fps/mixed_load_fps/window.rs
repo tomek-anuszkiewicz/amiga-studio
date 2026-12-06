@@ -189,6 +189,37 @@ impl Sampler {
         }
     }
 
+    pub(in super::super) fn ready_for_peak(
+        &mut self,
+        field: u64,
+        now: f64,
+    ) -> Result<bool, String> {
+        if field < self.last_field {
+            return Err("The owner's completed-field counter went backwards".into());
+        }
+        self.last_field = field;
+        if field - self.warmup_start_field < WARMUP_FIELDS {
+            return Ok(false);
+        }
+        self.start.get_or_insert((field, now));
+        Ok(true)
+    }
+
+    pub(in super::super) fn peak_sample(
+        &self,
+        boundaries: &[(u64, u64)],
+    ) -> Result<Sample, String> {
+        let &(start_field, _) = boundaries.first().ok_or("Missing peak FPS start field")?;
+        let &(end_field, end_ns) = boundaries.last().ok_or("Missing peak FPS end field")?;
+        Ok(Sample {
+            warmup_start_field: self.warmup_start_field,
+            start_field,
+            end_field,
+            seconds: Duration::from_nanos(end_ns).as_secs_f64(),
+            speed: MEASUREMENT_SPEED,
+        })
+    }
+
     /// Return the time until the deadline, even if the next status shows the same field.
     pub(in super::super) fn observe(
         &mut self,

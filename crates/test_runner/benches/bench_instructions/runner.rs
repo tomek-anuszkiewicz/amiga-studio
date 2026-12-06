@@ -4,7 +4,7 @@ mod platform_bus;
 mod rle_roundtrip;
 mod workload_source;
 
-pub use rle_roundtrip::{measure_roundtrip, RoundTripError, ROUND_TRIP_CASE_ID};
+pub use rle_roundtrip::{final_roundtrip, measure_roundtrip, RoundTripError, ROUND_TRIP_CASE_ID};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -179,7 +179,7 @@ struct Report {
     results: Vec<ProgramResult>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct ProgramIdentity {
     source_sha256: String,
     assembly_source_sha256: String,

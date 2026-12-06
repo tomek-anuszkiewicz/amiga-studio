@@ -12,6 +12,7 @@ use sample::{observe_guest, Observation, Sampler, READ_MARKER, WRITE_MARKER};
 use save_state::disk_image::{prepare_adf, DiskImageFormat, SECTOR_DATA_BYTES};
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const READ_ADF: &[u8] = include_bytes!("../fixtures/read.adf");
@@ -19,7 +20,7 @@ const WRITE_ADF: &[u8] = include_bytes!("../fixtures/write.adf");
 const SCRATCH_SECTOR: usize = 21;
 const PAL: VideoStandard = VideoStandard::Pal;
 const SETUP_TIMEOUT: Duration = Duration::from_secs(12);
-const SAMPLE_TIMEOUT: Duration = Duration::from_secs(8);
+const SAMPLE_TIMEOUT: Duration = Duration::from_secs(25);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,6 +295,19 @@ fn verify_write(
     {
         return Err("A recording changed bytes outside the floppy scratch sector".into());
     }
+    let digest = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    report["writeback"]["guest_transfers"] = json!(transfers);
+    report["writeback"]["output_adf"] = json!({
+        "bytes": adf.len(),
+        "prefix_sha256": digest(&adf[..offset]),
+        "scratch_sha256": digest(&adf[offset..scratch_end]),
+        "suffix_sha256": digest(&adf[scratch_end..]),
+    });
     report["writeback"]["scratch_matches"] = json!(true);
     Ok(())
 }
@@ -303,14 +317,17 @@ fn run(
     work: Workload,
     report: &mut Value,
     now: &impl Fn() -> Result<Duration, String>,
+    peak: bool,
 ) -> Result<(), String> {
-    let mut sampler = Sampler::new(work.transfer().then_some(work.marker()));
+    let sampler = Sampler::new(work.transfer().then_some(work.marker()));
+    let mut sampler = if peak { sampler.with_peak() } else { sampler };
     let mut writes = Vec::new();
     let mut setup_complete = false;
     let mut sample_started = None;
     let setup_deadline = now()? + SETUP_TIMEOUT;
     loop {
         field(machine)?;
+        let boundary_at = if peak { Some(now()?) } else { None };
         let mut point = observe(machine);
         if work == Workload::Write {
             collect(machine, &mut writes);
@@ -353,7 +370,10 @@ fn run(
                 );
             }
         }
-        let observed_at = now()?;
+        let observed_at = match boundary_at {
+            Some(at) => at,
+            None => now()?,
+        };
         let sample = sampler.observe(observed_at, point)?;
         if sampler.sampling_started() && sample_started.is_none() {
             sample_started = Some(observed_at);
@@ -364,6 +384,9 @@ fn run(
         }
         if let Some(sample) = sample {
             report["sample"] = json!(sample);
+            if let Some(trace) = sampler.take_trace() {
+                report["field_boundaries_ns"] = json!(trace);
+            }
             if !work.transfer() {
                 report["state_at_end"] = serde_json::to_value(drive_boundary(machine, work)?)
                     .map_err(|error| error.to_string())?;
@@ -382,10 +405,14 @@ fn run(
     Ok(())
 }
 
-pub fn measure(name: &str, now: impl Fn() -> Result<Duration, String>) -> Result<Value, String> {
+pub fn measure(
+    name: &str,
+    peak: bool,
+    now: impl Fn() -> Result<Duration, String>,
+) -> Result<Value, String> {
     let work = Workload::parse(name)?;
     let mut machine = prepare(work)?;
     let mut report = json!({});
-    report["error"] = json!(run(&mut machine, work, &mut report, &now).err());
+    report["error"] = json!(run(&mut machine, work, &mut report, &now, peak).err());
     Ok(report)
 }

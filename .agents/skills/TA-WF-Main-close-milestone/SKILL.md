@@ -19,11 +19,7 @@ to close and keep any unfinished requirements.
    to confirm that the local tools and fixtures are available for the full
    profile. Check that the web build toolchain is installed and that Playwright
    and a supported browser are available for the three headless integration
-   suites. For the desktop and browser Game FPS comparisons, check the
-   [Game measurement requirements](../../../tests/fps/README.md#prepare-the-host).
-   Confirm that the verified Kickstart 1.3 ROM is available and that you can keep
-   the game window or browser tab in the foreground through warmup and timing
-   with the required renderer, viewport and scale. On Windows, confirm the
+   suites. On Windows, confirm the verified Kickstart 1.3 ROM and
    [floppy fixtures](../../../tests/apps/README.md), including the approved
    Vigilante baseline.
 

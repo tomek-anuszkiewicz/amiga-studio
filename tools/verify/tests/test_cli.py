@@ -14,7 +14,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from git_fixtures import restore_repository
-from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_PATH, write_manifest
 from verifier_fixtures import copy_verifier_cli
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli import parse_args
@@ -22,7 +21,10 @@ from commands import select_phases
 import verify
 import commands as selection
 import execution
-from fps.mixed_load_fps import suite as fps
+from fps.selection import CASES as FPS_CASES
+import component_performance
+import commit_handoff
+import final_performance
 from repository import git
 from timing_report import REPORT_NAME
 import timing_report
@@ -44,7 +46,6 @@ COMMIT_PYTHON_GROUPS = (
     ('Workflow capture contracts', 'tools/telemetry/tests'),
 )
 PYTHON_GROUPS = (*MILESTONE_PYTHON_GROUPS, *COMMIT_PYTHON_GROUPS)
-FULL_SINGLESTEP_GROUP = 'Full SingleStepTests'
 FULL_SINGLESTEP_ENV = {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}
 FPS_GROUP = 'Mixed Load FPS'
 FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_mixed-load-fps']
@@ -53,12 +54,6 @@ ENGINE_FPS_COMMAND = [*FPS_COMMAND, 'engine']
 GAME_FPS_GROUP = f'{FPS_GROUP} (game)'
 GAME_FPS_COMMAND = [*FPS_COMMAND, 'game']
 FLOPPY_FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_floppy-fps']
-COMMIT_FLOPPY_GROUP = 'Floppy FPS (commit)'
-MILESTONE_FLOPPY_GROUP = 'Floppy FPS (milestone)'
-COMPONENT_PERFORMANCE_GROUP = 'Component performance'
-COMPONENT_PERFORMANCE_COMMAND = [sys.executable, 'tools/verify/component_performance_gate.py',
-                                 '--reference', 'benchmarks/component_performance_reference.json',
-                                 '--case', 'cpu/rle_roundtrip']
 WEB_BUILD_GROUP = 'WebAssembly build'
 WEB_BUILD_COMMAND = [sys.executable, 'tools/web.py', 'build']
 BROWSER_COMMANDS = (
@@ -110,18 +105,34 @@ def coverage_inventory(package=None, run_directory=None):
     ]
 
 
-def commit_inventory(*, ordinary=False, run_directory=None, results=None):
+def successful_profile_command(command, overrides, **options):
+    if "tools/verify/coverage_report.py" in command:
+        directory = Path(command[command.index("--run-dir") + 1])
+        for name in commit_handoff.COVERAGE_FILES:
+            content = '{"data":[{}]}\n' if name.endswith('.json') else '# Ordinary Rust coverage gaps\n'
+            (directory / name).write_text(content, encoding='utf-8')
+    return 0, 'ok', 0.25
+
+
+class SyntheticBenchmark:
+    def evidence_inputs(self, case):
+        return {"artifact": "unchanged benchmark"}
+
+    def run_case(self, case):
+        return {"case_id": case if isinstance(case, str) else case.id,
+                "inputs": self.evidence_inputs(case), "verdict": "passed",
+                "raw": [0, 1000000000]}
+
+
+def synthetic_backends(directory, cases, calibration, report):
+    return {"fps": SyntheticBenchmark(), "component": SyntheticBenchmark()}
+
+
+def commit_inventory(*, ordinary=False, run_directory=None):
     python = sys.executable
     checks = 'tools/verify/check'
     rust_tests = ([('Rust tests', ORDINARY_TEST_GROUP, ORDINARY_NEXTEST_COMMAND)] if ordinary
                   else coverage_inventory(run_directory=run_directory))
-    fps = ENGINE_FPS_COMMAND
-    floppy = [*FLOPPY_FPS_COMMAND, 'commit']
-    component = COMPONENT_PERFORMANCE_COMMAND
-    if results is not None:
-        fps = [*fps, str(results)]
-        floppy += [str(results)]
-        component = [*component, '--results-parent', str(results / 'component-performance')]
     return [
         ('Preflight', 'Obsidian Frontmatter', [python, f'{checks}/check_obsidian_frontmatter.py']),
         ('Preflight', 'Formatting', ['cargo', 'fmt', '--all', '--', '--check']),
@@ -136,34 +147,23 @@ def commit_inventory(*, ordinary=False, run_directory=None, results=None):
           '--test', 'test_benchmark_workloads', '--test', 'test_singlestep_mutations',
           '--test', 'test_singlestep_overrides', '--test', 'test_transactions', '--', '--quiet']),
         *python_inventory(COMMIT_PYTHON_GROUPS),
-        ('Performance', ENGINE_FPS_GROUP, fps),
-        ('Performance', COMMIT_FLOPPY_GROUP, floppy),
-        ('Performance', COMPONENT_PERFORMANCE_GROUP, component),
     ]
 
 
 def milestone_inventory(results=None):
     sweep = [sys.executable, 'tools/verify/unused_public_workspace.py']
-    fps = GAME_FPS_COMMAND
-    floppy = [*FLOPPY_FPS_COMMAND, 'milestone']
     if results is not None:
         sweep += ['--results-dir', str(results)]
-        fps = [*fps, str(results)]
-        floppy += [str(results)]
     desktop = [
         ('Windows desktop applications', name, desktop_command(target, case))
         for name, target, case in DESKTOP_CASES
     ] if sys.platform == 'win32' else []
     return [
         ('Preflight', 'Workspace unused public Rust functions', sweep),
-        ('Verification', FULL_SINGLESTEP_GROUP,
-         [sys.executable, 'tools/verify/run_singlestep.py', '--profile', 'verification']),
         *python_inventory(MILESTONE_PYTHON_GROUPS),
         *desktop,
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         *(('Browser integration', name, command) for name, command in BROWSER_COMMANDS),
-        ('Performance', GAME_FPS_GROUP, fps),
-        ('Performance', MILESTONE_FLOPPY_GROUP, floppy),
     ]
 
 
@@ -184,7 +184,7 @@ class SelectionTests(unittest.TestCase):
                     _, args = parse_args(argv)
                     self.assertIsNone(args)
             help_text = output.getvalue()
-            for command in ('commit [--no-coverage]', 'milestone [singlestep]', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [profile test|verification|release] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
+            for command in ('commit [--no-coverage]', 'milestone\n', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [profile test|verification|release] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
                             'check unused dependencies\n', 'check unused dependencies crate cpu\n',
                             'check unused public crate cpu\n'):
                 self.assertIn(command, help_text)
@@ -325,10 +325,10 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(commands[0][1], ['cargo', 'test', '--no-fail-fast', '-p', 'test_runner',
                                               '--test', 'test_reports', '--', '--quiet'])
 
-    def test_explicit_singlestep_runs_once_alongside_automatic_selection(self):
-        commands = selected('milestone singlestep', ['crates/cpu/src/cpu.rs'])
-        self.assertEqual(sum(('tools/verify/run_singlestep.py' in item[1] for item in commands)), 1)
-        self.assertEqual(selected('test runner silicon')[0][1:], selected('test runner singlestep')[0][1:])
+    def test_full_vectors_are_selected_only_by_explicit_diagnostics(self):
+        explicit, = selected('test runner singlestep full')
+        self.assertEqual(explicit[2], FULL_SINGLESTEP_ENV)
+        self.assertEqual(selected('test runner silicon')[0][1:], explicit[1:])
 
     def test_ordinary_cpu_wait_tests_remain_in_normal_selection(self):
         changes = ['crates/cpu/tests/test_cck_bus.rs']
@@ -355,13 +355,11 @@ class SelectionTests(unittest.TestCase):
 
     def test_milestone_retains_separate_scope(self):
         for host in ('linux', 'win32'):
-            for profile in ('milestone', 'milestone singlestep'):
-                with self.subTest(host=host, profile=profile), patch.object(sys, 'platform', host):
-                    expected = [(name, command, FULL_SINGLESTEP_ENV if name == FULL_SINGLESTEP_GROUP else {})
-                                for _, name, command in milestone_inventory()]
-                    for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md'],
-                                    ['tools/bootstrap/conversion/client.py']):
-                        self.assertEqual(selected(profile, changes), expected)
+            with self.subTest(host=host), patch.object(sys, 'platform', host):
+                expected = [(name, command, {}) for _, name, command in milestone_inventory()]
+                for changes in ([], ['crates/cpu/src/cpu.rs'], ['docs/testing.md'],
+                                ['tools/bootstrap/conversion/client.py']):
+                    self.assertEqual(selected('milestone', changes), expected)
 
     def test_native_floppy_fps_keeps_the_suite_and_case_report_routes(self):
         self.assertEqual(selected('test fps floppy_fps all'), [('Floppy FPS', [*FLOPPY_FPS_COMMAND, 'all'], {})])
@@ -442,9 +440,11 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(selected('runner gui -- --frames 10')[0][1][-2:], ['--frames', '10'])
 
     def test_invalid_sentences_are_rejected(self):
-        for sentence in ('test rust suite missing', 'test rust crate cpu crate gui', 'test python directory missing', 'test runner dma', 'test runner harness', 'test runner dma sample 50', 'milestone dma', 'test runner singlestep sample 0', 'test runner singlestep sample 50 full', 'milestone singlestep singlestep', 'check english case name', 'runner bench -- --quick', 'runner bench measure retry', 'runner bench duration-ms 0', 'runner bench series 0', 'runner bench case add/add_w_d1_d0 mnemonic ADD', 'runner bench measure filter ADD', 'runner bench measure unroll 500', 'runner bench measure passes 9', 'runner bench measure output reports', 'runner bench measure pin off', 'runner bench unroll'):
+        for sentence in ('test rust suite missing', 'test rust crate cpu crate gui', 'test python directory missing', 'test runner dma', 'test runner harness', 'test runner dma sample 50', 'test runner singlestep sample 0', 'test runner singlestep sample 50 full', 'check english case name', 'runner bench -- --quick', 'runner bench measure retry', 'runner bench duration-ms 0', 'runner bench series 0', 'runner bench case add/add_w_d1_d0 mnemonic ADD', 'runner bench measure filter ADD', 'runner bench measure unroll 500', 'runner bench measure passes 9', 'runner bench measure output reports', 'runner bench measure pin off', 'runner bench unroll'):
             with self.subTest(sentence=sentence), self.assertRaises(ValueError):
                 selected(sentence)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parse_args(['milestone', 'dma'])
 
     def test_removals_requires_exactly_one_proposal_path(self):
         for extra in ([], [' '], ['proposal.json', 'other.json']):
@@ -643,47 +643,25 @@ class ExecutionTests(unittest.TestCase):
 
     def test_milestone_executes_each_advertised_group_once(self):
         self.prepare_profile_checkout()
-        native = verify.execute_command
         for host in ('linux', 'win32'):
-            for arguments in (['milestone'], ['milestone', 'singlestep']):
-                with self.subTest(host=host, arguments=arguments), patch.object(sys, 'platform', host):
-                    results = self.root / '.agent/tmp/profile-test' / f'{host}-{len(arguments)}'
-                    reports = results / 'singlestep'
-                    groups = milestone_inventory(results)
-                    environment = {**FULL_SINGLESTEP_ENV, 'SINGLESTEP_RESULTS_DIR': str(reports)}
-
-                    def substitute(command, overrides, **options):
-                        if host == 'linux' and 'tools/verify/run_singlestep.py' in command:
-                            child = """
-import os
-from pathlib import Path
-
-out = Path(os.environ['SINGLESTEP_RESULTS_DIR'])
-out.mkdir(parents=True)
-for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
-    (out / name).write_text('{}', encoding='utf-8')
-"""
-                            return native([sys.executable, '-c', child], overrides, **options)
-                        return 0, 'ok', 0.25
-
-                    with (patch.object(verify, 'execute_command', side_effect=substitute) as execute,
-                          patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
-                          patch.object(execution, 'REPO_ROOT', self.root),
-                          patch.object(subprocess, 'check_output', return_value='rustc 1.99.0') as compiler_probe,
-                          patch('urllib.request.urlopen') as release_probe,
-                          contextlib.redirect_stdout(io.StringIO()) as output):
-                        release_probe.return_value.__enter__.return_value.read.return_value = (
-                            b'[pkg.rust]\nversion = "1.100.0"\n')
-                        self.assertEqual(verify.main([*arguments, '--results-dir', str(results)]), 0,
-                                         output.getvalue())
-                    compiler_probe.assert_not_called()
-                    release_probe.assert_not_called()
-                    self.assertNotIn('Stable update', output.getvalue())
-                    self.assertEqual([call.args for call in execute.call_args_list], [
-                        (command, environment if name == FULL_SINGLESTEP_GROUP else {})
-                        for _, name, command in groups
-                    ])
-                    self.assert_profile_report(output.getvalue(), groups)
+            with self.subTest(host=host), patch.object(sys, 'platform', host):
+                results = self.root / '.agent/tmp/profile-test' / host
+                groups = milestone_inventory(results)
+                with (patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+                      patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
+                      patch.object(final_performance, 'prepare_backends') as prepare,
+                      patch.object(subprocess, 'check_output') as compiler_probe,
+                      patch('urllib.request.urlopen') as release_probe,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(verify.main(['milestone', '--results-dir', str(results)]), 0,
+                                     output.getvalue())
+                prepare.assert_not_called()
+                compiler_probe.assert_not_called()
+                release_probe.assert_not_called()
+                self.assertEqual([call.args for call in execute.call_args_list], [
+                    (command, {}) for _, _, command in groups
+                ])
+                self.assert_profile_report(output.getvalue(), groups)
 
     def test_milestone_preview_leaves_all_checks_and_media_preparation_unexecuted(self):
         self.prepare_profile_checkout()
@@ -692,32 +670,37 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
         (self.root / source).write_text('baseline\n', encoding='utf-8')
         git(self.root, 'add', '.')
         git(self.root, 'commit', '--quiet', '-m', 'Add integrated fixture changes')
-        environment = {**FULL_SINGLESTEP_ENV, 'SINGLESTEP_RESULTS_DIR': str(results / 'singlestep')}
         for changed in (False, True):
             if changed:
                 (self.root / source).write_text('edited\n', encoding='utf-8')
             status = git(self.root, 'status', '--porcelain', '--untracked-files=all')
             self.assertEqual(status.replace(b'\r\n', b'\n'), f' M {source}\n'.encode() if changed else b'')
             for host in ('linux', 'win32'):
-                for arguments in (['milestone'], ['milestone', 'singlestep']):
-                    with (self.subTest(changed=changed, host=host, arguments=arguments),
-                          patch.object(sys, 'platform', host),
-                          patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
-                          patch.object(verify, 'execute_command') as execute,
-                          contextlib.redirect_stdout(io.StringIO()) as output):
-                        expected = ['[PLAN] Preview only; no checks or tests will run.',
-                                    f"[PLAN] Verifier logs: {results / 'verify'}"]
-                        for phase, name, command in milestone_inventory(results):
-                            if phase == 'Build checks' and host != 'win32':
-                                expected.append('  [SKIP] The three desktop floppy cases run only on Windows.')
-                            expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
-                            if name == FULL_SINGLESTEP_GROUP:
-                                expected.append(f'    Environment: {environment}')
-                        self.assertEqual(verify.main([*arguments, '--results-dir', str(results), '--plan']), 0)
-                        self.assertEqual(output.getvalue().splitlines(), expected)
-                    execute.assert_not_called()
-                    self.assertFalse(results.exists())
-                    self.assertFalse((self.root / '.agent').exists())
+                with (self.subTest(changed=changed, host=host), patch.object(sys, 'platform', host),
+                      patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
+                      patch.object(verify, 'execute_command') as execute,
+                      contextlib.redirect_stdout(io.StringIO()) as output):
+                    expected = ['[PLAN] Preview only; no checks or tests will run.',
+                                f"[PLAN] Verifier logs: {results / 'verify'}"]
+                    for phase, name, command in milestone_inventory(results):
+                        if phase == 'Build checks' and host != 'win32':
+                            expected.append('  [SKIP] The three desktop floppy cases run only on Windows.')
+                        expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
+                    self.assertEqual(verify.main(['milestone', '--results-dir', str(results), '--plan']), 0)
+                    self.assertEqual(output.getvalue().splitlines(), expected)
+                execute.assert_not_called()
+                self.assertFalse(results.exists())
+                self.assertFalse((self.root / '.agent').exists())
+
+    def test_profiles_reject_the_obsolete_vector_selector_before_launch(self):
+        for profile in ('commit', 'milestone'):
+            for plan in ([], ['--plan']):
+                with (self.subTest(profile=profile, plan=plan), patch.object(verify, 'execute_command') as execute,
+                      contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as exit):
+                    verify.main([profile, 'singlestep', *plan])
+                self.assertEqual(exit.exception.code, 2)
+                self.assertIn('test runner singlestep full', errors.getvalue())
+                execute.assert_not_called()
 
     def test_failed_milestone_scan_prevents_all_later_checks(self):
         self.prepare_profile_checkout()
@@ -732,7 +715,7 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                                    failed=('Workspace unused public Rust functions',),
                                    missing=[name for _, name, _ in groups[1:]])
 
-    def test_milestone_requires_current_build_browser_suites_and_game_fps(self):
+    def test_milestone_requires_current_build_and_browser_suites(self):
         self.prepare_profile_checkout()
         stale_index = self.root / '.agent/tmp/web-dist/index.html'
         stale_index.parent.mkdir(parents=True)
@@ -814,11 +797,7 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
                 self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
                                  [desktop_command(target, case) for _, target, case in DESKTOP_CASES])
-                self.assertEqual(observed[-6:], [
-                    WEB_BUILD_COMMAND, *(command for _, command in BROWSER_COMMANDS),
-                    [*GAME_FPS_COMMAND, str(self.root / result)],
-                    [*FLOPPY_FPS_COMMAND, 'milestone', str(self.root / result)],
-                ])
+                self.assertEqual(observed[-4:], [WEB_BUILD_COMMAND, *(command for _, command in BROWSER_COMMANDS)])
                 text = output.getvalue()
                 report = self.read_diagnostic_report(text)
                 for name, _, case in DESKTOP_CASES:
@@ -952,6 +931,11 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                           contextlib.redirect_stdout(io.StringIO()) as output):
                         self.assertEqual(verify.main(['commit', *flags, '--plan']), 0)
                     execute.assert_not_called()
+                    expected.append('  Performance: Prepare every selected benchmark before the first case')
+                    expected.extend(f'  Performance: {case.id} ({case.platform}, {case.group})' for case in FPS_CASES)
+                    expected.extend(f'  Performance: {case} (native, {name})'
+                                    for name, (_, case_ids) in component_performance.COMPONENTS.items()
+                                    for case in case_ids)
                     self.assertEqual(output.getvalue().splitlines(), expected)
                     self.assertFalse((self.root / '.agent').exists())
                 if tool in edits:
@@ -977,22 +961,32 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
                 before = set(coverage.glob('*'))
                 with (self.subTest(pending=pending, flags=flags),
                       patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
-                      patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+                      patch.object(verify, 'execute_command', side_effect=successful_profile_command) as execute,
+                      patch.object(final_performance, 'prepare_backends', side_effect=synthetic_backends),
                       contextlib.redirect_stdout(io.StringIO()) as output):
                     self.assertEqual(verify.main(['commit', *flags, *options]), 0, output.getvalue())
                 new_runs = set(coverage.glob('*')) - before
                 if flags:
                     self.assertEqual(new_runs, set())
                     self.assertNotIn('WITH coverage instrumentation', output.getvalue())
-                    groups = commit_inventory(ordinary=True, results=results)
+                    groups = commit_inventory(ordinary=True)
                 else:
                     run_directory, = new_runs
                     self.assertTrue(run_directory.is_dir())
-                    groups = commit_inventory(run_directory=run_directory, results=results)
+                    groups = commit_inventory(run_directory=run_directory)
                 self.assertEqual([call.args[0] for call in execute.call_args_list],
                                  [command for _, _, command in groups])
                 self.assertIn(f'[TIMING] {len(groups)} executed', output.getvalue())
                 self.assert_profile_report(output.getvalue(), groups)
+                lines = output.getvalue().splitlines()
+                performance, = (line.removeprefix('[INFO] Performance report: ') for line in lines
+                                if line.startswith('[INFO] Performance report: '))
+                report = json.loads((self.root / performance).read_text(encoding="utf-8"))
+                expected = [case.id for case in FPS_CASES] + list(component_performance.CASES)
+                self.assertEqual(len(expected), 71)
+                self.assertEqual([row["id"] for row in report["cases"]], expected)
+                self.assertEqual([row["status"] for row in report["cases"]], ["passed"] * 71)
+                self.assertEqual([case for case in expected if case == "cpu/rle_roundtrip"], ["cpu/rle_roundtrip"])
 
     def test_fps_preview_keeps_private_settings_inherited_and_runs_nothing(self):
         results = self.root / 'fps-check'
@@ -1009,92 +1003,6 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
             '    ' + subprocess.list2cmdline([*FPS_COMMAND, 'all', str(results)]),
         ])
         self.assertFalse(results.exists())
-
-    def test_commit_uses_current_performance_process_failure(self):
-        self.prepare_profile_checkout()
-        coverage = self.root / '.agent/tmp/coverage'
-        for flags in COMMIT_FORMS:
-            for name, failing, code in ((ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND, 1),
-                                        (COMPONENT_PERFORMANCE_GROUP, COMPONENT_PERFORMANCE_COMMAND, 1),
-                                        (COMPONENT_PERFORMANCE_GROUP, COMPONENT_PERFORMANCE_COMMAND, 2)):
-                before = set(coverage.glob('run-*'))
-
-                def substitute(command, overrides, **options):
-                    return code if command == failing else 0, 'child result', 0.25
-
-                with (self.subTest(flags=flags, name=name, code=code),
-                      patch.object(verify, 'execute_command', side_effect=substitute) as execute,
-                      contextlib.redirect_stdout(io.StringIO()) as output):
-                    self.assertEqual(verify.main(['commit', *flags]), 1, output.getvalue())
-                    new_runs = set(coverage.glob('run-*')) - before
-                    if flags:
-                        self.assertEqual(new_runs, set())
-                        inventory = commit_inventory(ordinary=True)
-                    else:
-                        run_directory, = new_runs
-                        inventory = commit_inventory(run_directory=run_directory)
-                    self.assertEqual([call.args[0] for call in execute.call_args_list],
-                                     [command for _, _, command in inventory])
-                    self.assert_profile_report(output.getvalue(), inventory, failed=(name,))
-
-    def test_milestone_checks_fixed_rom_when_the_game_group_runs(self):
-        self.prepare_profile_checkout()
-        self.assertNotEqual(Path.cwd(), self.root)
-        rom = self.root / ROM_PATH
-        write_manifest(self.root)
-        decoy = self.root / 'decoy.rom'
-        decoy.write_bytes(bytes(262144))
-
-        def substitute(command, overrides, **options):
-            if command != GAME_FPS_COMMAND:
-                return 0, 'ok', 0.25
-            self.assertEqual(overrides, {})
-            with contextlib.redirect_stdout(io.StringIO()) as child:
-                code = verify.main(command[2:])
-            return code, child.getvalue().strip(), 0.25
-
-        for contents, issue in (
-            (None, 'The file is missing or unreadable'),
-            (bytes(262143), 'Found 262143 bytes'),
-            (bytes(262145), 'Found 262145 bytes'),
-            (MATCHING_ROM, None),
-            (ALTERED_ROM, 'SHA-256 checksum failed'),
-        ):
-            with (
-                self.subTest(issue=issue, input_start=contents[:1] if contents else None),
-                patch.dict(os.environ, {'AMIGA_FPS_KICKSTART_ROM': str(decoy),
-                                        'AMIGA_FPS_BROWSER_EXECUTABLE': ''}),
-                patch.object(fps, 'REPO_ROOT', self.root),
-                patch.object(fps, 'run_measurement', return_value=0) as benchmark,
-                patch.object(fps, 'command') as build,
-                patch.object(fps, 'measure') as measure,
-                patch.object(verify, 'execute_command', side_effect=substitute) as execute,
-                contextlib.redirect_stdout(io.StringIO()) as output,
-            ):
-                if contents is not None:
-                    rom.write_bytes(contents)
-                self.assertEqual(verify.main(['milestone']), int(issue is not None), output.getvalue())
-                self.assertEqual([call.args[0] for call in execute.call_args_list[-2:]],
-                                 [GAME_FPS_COMMAND, [*FLOPPY_FPS_COMMAND, 'milestone']])
-                report = self.read_diagnostic_report(output.getvalue())
-                if issue is None:
-                    benchmark.assert_called_once()
-                    self.assertEqual(benchmark.call_args.args[1].kickstart_rom, rom.resolve())
-                    self.assertEqual(benchmark.call_args.args[1].kickstart_bytes, MATCHING_ROM)
-                    self.assertEqual(benchmark.call_args.kwargs, {'scope': 'game'})
-                    self.assertRegex(report, rf'\| {re.escape(GAME_FPS_GROUP)} \| .* \| executed \|')
-                else:
-                    benchmark.assert_not_called()
-                    build.assert_not_called()
-                    measure.assert_not_called()
-                    console = output.getvalue()
-                    self.assertIn('tests/kickstarts/kickstart-1.3.rom', console)
-                    self.assertIn('262144-byte Kickstart 1.3 ROM', console)
-                    self.assertIn('tests/kickstarts/manifest.json', console)
-                    self.assertIn(issue, console)
-                    self.assertNotIn(str(rom), console)
-                    self.assertNotIn(str(decoy), console)
-                    self.assertRegex(report, rf'\| {re.escape(GAME_FPS_GROUP)} \| .* \| failed \|')
 
     def assert_missing_suite_fails_only_its_profile(self, owner, other, name, suite):
         self.prepare_profile_checkout()
@@ -1113,7 +1021,8 @@ for name in ('run.json', 'timing.json', 'summary.json', 'execution.log'):
 
         for flags in COMMIT_FORMS if other == 'commit' else ((),):
             with (self.subTest(profile=other, flags=flags),
-                  patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
+                  patch.object(verify, 'execute_command', side_effect=successful_profile_command) as execute,
+                  patch.object(final_performance, 'prepare_backends', side_effect=synthetic_backends),
                   contextlib.redirect_stdout(io.StringIO()) as output):
                 self.assertEqual(verify.main([other, *flags]), 0, output.getvalue())
             if other == 'milestone':

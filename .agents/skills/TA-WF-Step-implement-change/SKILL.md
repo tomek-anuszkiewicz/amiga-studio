@@ -117,7 +117,7 @@ authored text or other verification configuration keep their normal requirements
    Report which earlier results still apply and any unresolved check failures. Use
    `verify.py test python` for affected Python contracts and shared inputs.
    For master repairs select ordinary tests and due gates. Use
-   `commit --no-coverage` when the full profile is due. Coordinate the checks
+   `commit --no-coverage --ordinary-only` when the full profile is due. Coordinate the checks
    with the main session so the check results still apply after the round's
    English operation and scoped commits.
    To diagnose one Python test suite, name its directory. For GUI, workspace-manifest

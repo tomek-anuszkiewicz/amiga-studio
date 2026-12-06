@@ -16,9 +16,17 @@ extern "C" {
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn run_mixed_load_fps() -> Result<String, JsValue> {
+pub fn run_mixed_load_fps(peak: bool) -> Result<String, JsValue> {
     let standard = config::VideoStandard::Pal;
     let mut machine = host::machine(standard);
+    if peak {
+        return host::peak(&mut machine, standard, || {
+            std::time::Duration::try_from_secs_f64(performance_now() / 1000.0)
+                .map_err(|error| error.to_string())
+        })
+        .map(|report| report.to_string())
+        .map_err(|error| JsValue::from_str(&error));
+    }
     host::benchmark(
         &mut machine,
         standard,

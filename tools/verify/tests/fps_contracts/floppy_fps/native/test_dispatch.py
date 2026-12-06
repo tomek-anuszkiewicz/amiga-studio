@@ -33,10 +33,14 @@ class FloppyFpsTests(unittest.TestCase):
             reference = staging / "reference.json"
             if references is not None:
                 reference.write_text(json.dumps({"schema": 1, "cases": references}), encoding="utf-8")
-            _, parsed = parse_args(command)
-            workers = [argv for _, group in select_phases(parsed, results_dir=staging)
-                       for _, argv, _ in group if argv[2:3] == ["--_floppy-fps"]]
-            self.assertEqual(len(workers), 1)
+            workers = []
+            if command is not None:
+                _, parsed = parse_args(command)
+                workers = [argv[2:] for _, group in select_phases(parsed, results_dir=staging)
+                           for _, argv, _ in group if argv[2:3] == ["--_floppy-fps"]]
+                self.assertEqual(len(workers), 1)
+            else:
+                workers = [["--_floppy-fps", scope, str(staging)]]
 
             def measure(case, row, _directory, _build, _executable, _rom):
                 raw = observations[case]
@@ -52,7 +56,7 @@ class FloppyFpsTests(unittest.TestCase):
                   patch.object(fps, "measure", side_effect=measure) as measured,
                   patch.object(fps, "REFERENCE", reference),
                   patch.object(fps, "TEMP_ROOT", staging / "samples")):
-                exit_code = verify_main(workers[0][2:])
+                exit_code = verify_main(workers[0])
             name = "result.json" if scope == "all" else f"{scope}.json"
             report = json.loads((staging / "floppy-fps" / name).read_bytes())
             self.assertEqual(report["scope"], scope)
@@ -62,14 +66,14 @@ class FloppyFpsTests(unittest.TestCase):
             auxiliary.assert_not_called()
             return exit_code, report, console.getvalue()
 
-    def test_profile_and_diagnostic_commands_use_only_selected_case_references(self):
+    def test_legacy_worker_scopes_and_focused_commands_use_selected_references(self):
         rates = {case: 100.0 + 10 * index for index, case in enumerate(NATIVE_CASES)}
         references = {case: {"reference_fps": rate - 1, "compatibility": compatibility(case)}
                       for case, rate in rates.items()}
         observations = {case: case_observations(case, rate) for case, rate in rates.items()}
         for command, scope, selected in (
-            (["commit"], "commit", COMMIT_CASES),
-            (["milestone"], "milestone", MILESTONE_CASES),
+            (None, "commit", COMMIT_CASES),
+            (None, "milestone", MILESTONE_CASES),
             (["test", "fps", "floppy_fps", "all"], "all", NATIVE_CASES),
             (["test", "fps", "FL-FPS-09", "engine", "--platform", "native"], "FL-FPS-09", ("FL-FPS-09",)),
         ):
@@ -111,7 +115,7 @@ class FloppyFpsTests(unittest.TestCase):
             self.assertEqual(row["verdict"], "unverified")
             self.assertNotIn("reference_fps", row)
 
-    def test_one_idle_failure_or_missing_entry_fails_commit(self):
+    def test_one_idle_failure_or_missing_entry_fails_legacy_engine_scope(self):
         idle = "FL-FPS-09"
         for rate, missing, expected in ((94.75, False, "failed"), (100.0, True, "unverified")):
             with self.subTest(verdict=expected):
@@ -119,7 +123,7 @@ class FloppyFpsTests(unittest.TestCase):
                                 for case in COMMIT_CASES}
                 references = {case: {"reference_fps": 100.0, "compatibility": compatibility(case)}
                               for case in COMMIT_CASES if not (missing and case == idle)}
-                code, report, _ = self.run_worker(["commit"], "commit", observations, references)
+                code, report, _ = self.run_worker(None, "commit", observations, references)
                 self.assertEqual(code, 1)
                 self.assertFalse(report["passed"])
                 self.assertEqual(tuple(report["cases"]), COMMIT_CASES)

@@ -173,3 +173,42 @@ fn guest_observation_reads_the_write_signature_counter_fault_and_pause_flag() {
         "DF0 or the guest transfer workload stopped during the sample"
     );
 }
+
+#[test]
+fn peak_sampler_uses_the_first_completed_midpoint_and_overshoot_fields() {
+    let at = Duration::from_millis;
+    let mut sampler = Sampler::new(Some(READ_MARKER)).with_peak();
+    assert!(sampler.observe(at(0), observation(3, 1)).unwrap().is_none());
+    assert!(sampler
+        .observe(at(1_002), observation(4, 2))
+        .unwrap()
+        .is_none());
+    for elapsed in (1_102..=24_902).step_by(100) {
+        let fields = (elapsed - 1002) / 100;
+        assert!(sampler
+            .observe(at(elapsed), observation(4 + fields, 2 + fields as u16))
+            .unwrap()
+            .is_none());
+    }
+    let sample = sampler
+        .observe(at(25_003), observation(244, 242))
+        .unwrap()
+        .unwrap();
+    let trace = sampler.take_trace().unwrap();
+    assert_eq!(sample.start.field, 4);
+    assert_eq!(sample.midpoint.field, 124);
+    assert_eq!(sample.end.field, 244);
+    assert_eq!(trace.len(), 241);
+    assert_eq!(trace.first(), Some(&(4, 0)));
+    assert_eq!(trace.last(), Some(&(244, 24_001_000_000)));
+}
+
+#[test]
+fn peak_sampler_rejects_an_unobserved_field_even_when_guest_progress_continues() {
+    let mut sampler = Sampler::new(Some(READ_MARKER)).with_peak();
+    let at = Duration::from_millis;
+    sampler.observe(at(0), observation(3, 1)).unwrap();
+    sampler.observe(at(1_000), observation(4, 2)).unwrap();
+    let error = sampler.observe(at(1_100), observation(6, 3)).err().unwrap();
+    assert!(error.contains("Missing completed field"));
+}

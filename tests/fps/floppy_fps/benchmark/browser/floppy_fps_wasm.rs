@@ -16,8 +16,8 @@ mod browser {
     }
 
     #[wasm_bindgen]
-    pub fn run_floppy(name: &str) -> Result<String, JsValue> {
-        super::workload::measure(name, || {
+    pub fn run_floppy(name: &str, peak: bool) -> Result<String, JsValue> {
+        super::workload::measure(name, peak, || {
             Duration::try_from_secs_f64(performance_now() / 1000.0)
                 .map_err(|error| error.to_string())
         })
