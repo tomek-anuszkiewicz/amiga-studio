@@ -1,23 +1,27 @@
 """Check Chromium Player controls, worker startup, video, drives and failures.
 
-Run through Verify to build and serve the production and observation
-distributions. Use --dist or --url for another production build or server.
-Use --observation-dist for an existing test build and --browser-executable
-to select an explicit Chromium executable.
-With an explicit executable and no distribution or URL, the test uses the
-existing server at http://127.0.0.1:8080/.
+Run through Verify to build the standard browser distributions and compile
+the worker suite's synthetic Library fixture. Use --dist or --url for the
+release startup and progress checks with another packaged Player.
+Use --observation-dist for an existing observation build of the worker guest,
+and --browser-executable to select an explicit Chromium executable.
+With an explicit executable and no --dist or --url, serve the release case
+at http://127.0.0.1:8080/ before running this script.
 Use --rust-failure to also exercise a real Rust trap in the observation build.
 """
 
 import argparse
 from base64 import b64encode
 from contextlib import nullcontext
+from io import BytesIO
 import json
 from pathlib import Path
 from struct import pack
 import sys
+from time import monotonic
 from urllib.parse import urlparse
 
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -26,23 +30,38 @@ sys.path.insert(0, str(ROOT / "crates/gui/tests"))
 
 from browser_test_server import serve_distribution
 from browser_support import (
-    DIST, OBSERVATION_DIST, VIEWPORT_DEVICE_SCALE_FACTOR, browser_test_output, chromium_options, observed_context,
-    require_distribution,
+    DIST, VIEWPORT_DEVICE_SCALE_FACTOR, browser_test_output, build_browser_distribution,
+    chromium_options, observed_context, require_distribution, write_library_fixture,
 )
 from browser_player_workflow import (
-    APPLICATION_TITLE, VIEWPORT, check_offline_help, check_player_controls, check_restored_state,
+    APPLICATION_TITLE, VIEWPORT, browser_record, check_offline_help, check_player_controls, check_restored_state,
     click, capture_state, observe_owner, observe_player_context, player_context, start_page,
-    supply_kickstart, wait_for_gui_draw, wait_gameplay_input, wait_generation,
+    wait_for_gui_draw, wait_gameplay_input, wait_generation,
 )
 
 
 FIRST_FIELD_COLOR = 0xF00
 DRIVE_SELECTION_FIELD = 20
 DRIVE_SEEK_FIELD = 23
+# Canvas controls in the worker fixture at the one-to-one viewport scale.
+WORKER_HELP = {"Game Help": (260, 17), "Game Close Help": (793, 47)}
+CONFIGURATION_HELP = {"Configurations Help": (335, 12), "Configurations Close Help": (1013, 37)}
+INPUT_POINTS = {
+    "mouse sensitivity": (137, 68),
+    "joystick source": (127, 150),
+    "keyboard source": (90, 177),
+    "controller shortcuts": (65, 349),
+    "add controller shortcut": (331, 421),
+    "keyboard remapping": (64, 372),
+    "add key override": (260, 415),
+    "arrow keys mapping": (50, 431),
+    "keyboard up binding": (85, 522),
+    "controller up binding": (160, 522),
+}
 
 
 def check_startup(browser, url, delayed, output):
-    with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
+    with observed_context(player_context(browser), output) as context:
         if delayed:
             def delay_initialization(route):
                 response = route.fetch()
@@ -57,48 +76,60 @@ def check_startup(browser, url, delayed, output):
         errors, console = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda message: console.append({"type": message.type, "text": message.text}))
-        page.add_init_script("""
-            const OriginalWorker = Worker;
-            window.workerReport = {created:0, outputs:0, failures:[], shared:false};
-            window.Worker = class extends OriginalWorker {
+        page.add_init_script("""(() => {
+            const StartupWorker = Worker;
+            window.startupWorker = {created:0, shared:false};
+            window.Worker = class extends StartupWorker {
                 constructor(url, options) {
                     super(url, options);
-                    workerReport.created++;
-                    this.addEventListener('message', event => {
-                        if (event.data.type === 'output') workerReport.outputs++;
-                        if (event.data.type === 'failed') workerReport.failures.push(event.data.message);
-                    });
+                    startupWorker.created++;
                 }
                 postMessage(message, ...transfer) {
-                    if (message?.memory) workerReport.shared = message.memory.buffer instanceof SharedArrayBuffer;
+                    if (message?.memory) startupWorker.shared = message.memory.buffer instanceof SharedArrayBuffer;
                     return super.postMessage(message, ...transfer);
                 }
             };
-        """)
-        with page.expect_response(lambda response: urlparse(response.url).path.endswith("/gui_bg.wasm")) as wasm:
+        })();""")
+        with page.expect_response(lambda response: urlparse(response.url).path.endswith("/index.wasm")) as wasm:
             document = page.goto(url)
-        page.wait_for_function("workerReport.outputs > 0 || workerReport.failures.length > 0", timeout=30000)
         assert f"<title>{APPLICATION_TITLE}</title>" in document.text()
         assert page.title() == APPLICATION_TITLE
+        assert page.evaluate("crossOriginIsolated"), "The Player page was not isolated"
         check_player_controls(wasm.value.body())
+        wait_gameplay_input(page, True)
+        wait_for_playback(page)
         initial = page.evaluate("workerReport")
         assert not initial["failures"], initial
-        assert initial["created"] == 1 and initial["shared"], initial
+        startup = page.evaluate("startupWorker")
+        assert startup == {"created": 1, "shared": True}, startup
+
+        # A fresh package runs as soon as its game starts. Stop that machine
+        # before measuring whether its worker and the window both settle.
+        page.locator("#amiga_canvas").focus()
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, False)
         page.wait_for_timeout(300)
-        before = page.evaluate("workerReport.outputs")
+        before = page.evaluate("workerReport")
         page.wait_for_timeout(300)
-        after = page.evaluate("workerReport.outputs")
-        assert before == after, "Paused worker repeatedly notified the GUI"
+        after = page.evaluate("workerReport")
+        assert before == after, f"Paused machine exchanged worker messages: {before}, {after}"
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, True)
+        wait_for_playback(page)
+        resumed = page.evaluate("workerReport")
+        assert resumed["wakes"] > after["wakes"] and resumed["outputs"] > after["outputs"], resumed
+        assert not resumed["failures"], resumed
+
         exported_probe_hooks = page.evaluate("""async () => {
-            const module = await WebAssembly.compileStreaming(fetch('gui_bg.wasm'));
+            const module = await WebAssembly.compileStreaming(fetch('index.wasm'));
             return WebAssembly.Module.exports(module).filter(
-                item => /runtimeprobe|worker_observe/i.test(item.name));
+                item => /runtimeprobe|worker_observe|worker_test_panic/i.test(item.name));
         }""")
         assert not exported_probe_hooks, "Production artifact contains diagnostic exports"
         assert not errors, errors
         assert not any(message["type"] == "error" for message in console), console
-        result = {"delayed_initialization": delayed, "initial": initial, "idle_outputs": after,
-                  "page_errors": errors, "console": console}
+        result = {"delayed_initialization": delayed, "startup": startup, "initial": initial,
+                  "idle": after, "resumed": resumed, "page_errors": errors, "console": console}
         return result
 
 
@@ -123,16 +154,9 @@ def check_unread_video(browser, url, directory):
                 for (const callback of pending.splice(0)) request(callback);
             };
         """)
-        rom = directory / "unread-video.rom"
-        image = bytearray(256 * 1024)
-        image[:8] = pack(">II", 0x7F000, 0xF80100)
-        # Set D0 to $2A, set COLOR00 to RGB $19E, then loop without using a disk.
-        image[0x100:0x10C] = bytes.fromhex("702a 33fc 019e 00dff180 60fe")
-        rom.write_bytes(image)
         page = start_page(context, url, errors)
-        supply_kickstart(page, rom)
-        click(page, "Start")
-        wait_generation(page, 2)
+        wait_gameplay_input(page, True)
+        started = observe_owner(page)["snapshot"]["state"]["denise"]["frame_builder"]["frame_number"]
         page.evaluate("holdGui = true")
         page.wait_for_function("heldGuiFrames > 0", timeout=30000, polling=20)
         start = page.evaluate("workerReport.outputs")
@@ -141,20 +165,21 @@ def check_unread_video(browser, url, directory):
         outputs = page.evaluate("workerReport.outputs") - start
         page.evaluate("releaseGui()")
         page.keyboard.press("F5")
-        page.wait_for_timeout(400)
+        wait_gameplay_input(page, False)
+        owner_is_paused(page, page.evaluate("observedGeneration"), speed=1.0)
         saved = capture_state(page, directory / "paused.json")
         frame = saved["state"]["denise"]["frame_builder"]
         frame_number = frame["frame_number"]
         d0 = saved["state"]["cpu"]["d"][0]
-        assert frame_number >= 5, f"Only {frame_number} fields completed before pause"
+        assert frame_number >= started + 5, f"Only {frame_number - started} fields completed after starting the hold"
         assert d0 == 0x2A, f"Guest did not set D0 to $2A (observed ${d0:X})"
         assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
         assert not errors and not page.evaluate("workerReport.failures"), errors
-        return {"outputs_while_window_held": outputs, "paused_field": frame_number}
+        return {"outputs_while_window_held": outputs, "starting_field": started, "paused_field": frame_number, "d0": d0}
 
 
-def write_field_color_rom(path, *, field_actions=()):
-    """Write a disk-free PAL guest that marks each field with a new COLOR00."""
+def field_color_rom(*, field_actions=()):
+    """Prepare a disk-free PAL guest that marks D0 and each complete field."""
     rom = bytearray(256 * 1024)
     rom[:8] = pack(">II", 0x7F000, 0xF80100)
     next_field = bytes.fromhex(
@@ -172,16 +197,17 @@ def write_field_color_rom(path, *, field_actions=()):
         bytes.fromhex("5242"),  # ADDQ.W #1,D2
     ))
     program = b"".join((
+        bytes.fromhex("702a"),  # MOVEQ #$2A,D0
         pack(">HH", 0x343C, FIRST_FIELD_COLOR),  # MOVE.W #color,D2
         field_loop,
         pack(">Bb", 0x60, -len(field_loop) - 2),  # BRA.S back to the field loop.
     ))
     rom[0x100:0x100 + len(program)] = program
-    path.write_bytes(rom)
+    return bytes(rom)
 
 
-def write_drive_activity_rom(path):
-    write_field_color_rom(path, field_actions=(
+def drive_activity_rom():
+    return field_color_rom(field_actions=(
         # Release all outputs, enable the CIA-B data direction, then select
         # empty DF0 with MOTOR off and inward direction established.
         (DRIVE_SELECTION_FIELD, bytes.fromhex(
@@ -239,10 +265,14 @@ def capture_play_controls(page, path, *, up=False, mouse=False):
 
 PAD_ID = "00000000-0000-4000-8000-000000000001"
 PAD_NAME = "Player fixture controller"
+PAD_IDENTITY = f"{PAD_ID}:0:{PAD_NAME}"
 DEBUG_BUTTON = 8
 UP_BUTTON = 12
-STORED_NAME = "Previously saved A500"
-UPDATED_NAME = "Renamed Player A500"
+EDITED_UP_BUTTON = 3
+MOUSE_RELEASE_BUTTON = 9
+AMIGA_ESCAPE = 0x45
+CONTROL_GAME = "worker-controls"
+VIDEO_GAME = "worker-video"
 DARK_GAME_APPEARANCE = "(theme:Dark,theme_selected:true,screen_scale:Fit,zoom_factor:1.0)"
 SAVED_GAME_APPEARANCE = "(theme:Light,theme_selected:true,screen_scale:Half,zoom_factor:1.25)"
 NESTED_PREFERENCES = (
@@ -257,20 +287,39 @@ FLAT_PREFERENCES = (
 )
 PANEL_SAMPLE = {"x": 1225, "y": 440, "width": 8, "height": 8}
 STORED_CONFIGURATIONS = (
-    f'(configurations:[(id:"standard",name:"{STORED_NAME}",preset:Standard1Mb,video:Pal,rom:"",'
-    f'drives:(true,false,false,false),ports:((device:Mouse,source:SystemMouse),'
-    f'(device:Joystick,source:Gamepad(identity:"{PAD_ID}:0:{PAD_NAME}",mapping:"arrows"))),'
-    f'mouse_sensitivity:1.25,keyboard:[],frontend:(release:"",pause:"F5",save:"F6",load:"F9"),'
-    f'gamepad_shortcuts:[(identity:"{PAD_ID}:0:{PAD_NAME}",button:{DEBUG_BUTTON},action:Debug)])],'
+    '(configurations:[(id:"standard",name:"Previously saved A500",preset:Standard1Mb,video:Pal,rom:"",'
+    'drives:(true,false,false,false),ports:((device:Mouse,source:SystemMouse),'
+    f'(device:Joystick,source:Gamepad(identity:"{PAD_IDENTITY}",mapping:"arrows"))),'
+    'mouse_sensitivity:1.25,keyboard:[],frontend:(release:"",pause:"F8",save:"F6",load:"F9"),'
+    f'gamepad_shortcuts:[(identity:"{PAD_IDENTITY}",button:{DEBUG_BUTTON},action:Debug)])],'
     'mappings:[(id:"arrows",name:"Arrow keys",keys:(76,77,79,78,49,50),buttons:(12,13,14,15,0,1),'
     'axes:(0,1),threshold:0.5),(id:"wasd",name:"WASD",keys:(17,33,32,34,38,39),buttons:(12,13,14,15,0,1),'
     'axes:(0,1),threshold:0.5)],selected:"standard",next_mapping_id:1)'
 )
 
 
+def build_worker_games(directory, *, observation):
+    video_game = write_library_fixture(directory / "video-library", VIDEO_GAME,
+                                       "Worker field colors", drive_activity_rom())
+    video_dist = directory / "site" / "video"
+    build_browser_distribution(video_dist, game=video_game)
+    if observation is None:
+        control_game = write_library_fixture(
+            directory / "control-library", CONTROL_GAME, "Worker input", field_color_rom(),
+            configuration={
+                "ports": [
+                    {"device": "Mouse", "source": "SystemMouse"},
+                    {"device": "Joystick", "source": {"Gamepad": {"identity": PAD_IDENTITY, "mapping": "arrows"}}},
+                ],
+                "gamepad_shortcuts": [{"identity": PAD_IDENTITY, "button": DEBUG_BUTTON, "action": "Debug"}],
+            },
+        )
+        build_browser_distribution(directory / "site" / "controls", game=control_game, observation=True)
+
+
 def install_legacy_player_inputs(context, url):
-    # Supply the earlier storage format and a deterministic controller identity.
-    # Production still polls navigator.getGamepads and routes its edges.
+    # Seed stale configuration and appearance settings. The packaged profile
+    # uses F5 to pause, while this retired catalog would map the action to F8.
     seed = json.dumps({
         "url": url, "preferences": NESTED_PREFERENCES.format(appearance=DARK_GAME_APPEARANCE),
         "configurations": STORED_CONFIGURATIONS,
@@ -284,16 +333,21 @@ def install_legacy_player_inputs(context, url):
             localStorage.setItem('player_configurations', fixture.configurations);
             sessionStorage.setItem('playerFixtureSeeded', 'true');
         }}
+        // Host RTC updates can request worker work independently of a resize.
         const utc = Date.now();
         Date.now = () => utc;
-        crypto.randomUUID = () => fixture.padId;
+        const uuid = crypto.randomUUID.bind(crypto);
+        let sampling = false;
+        crypto.randomUUID = () => sampling ? fixture.padId : uuid();
         const pad = {{
             index: 0, id: fixture.padName, connected: true, axes: [0, 0],
             buttons: Array.from({{length: 16}}, () => ({{pressed: false}})),
         }};
-        window.playerPad = {{samples: 0, buttons: pad.buttons}};
+        window.playerPad = {{samples: 0, pad}};
         Object.defineProperty(navigator, 'getGamepads', {{value: () => {{
             playerPad.samples++;
+            sampling = true;
+            queueMicrotask(() => {{ sampling = false; }});
             return [pad];
         }}}});
     }})();""")
@@ -301,7 +355,7 @@ def install_legacy_player_inputs(context, url):
 
 def set_pad_buttons(page, *pressed):
     samples = page.evaluate("""pressed => {
-        playerPad.buttons.forEach((button, index) => { button.pressed = pressed.includes(index); });
+        playerPad.pad.buttons.forEach((button, index) => { button.pressed = pressed.includes(index); });
         return playerPad.samples;
     }""", list(pressed))
     page.wait_for_function("count => playerPad.samples > count", arg=samples, timeout=30000)
@@ -330,14 +384,24 @@ def check_focus_loss(context, page, directory):
         other_page.bring_to_front()
         page.wait_for_function("!document.hasFocus() && !document.pointerLockElement", timeout=30000,
                                polling=100)
+        deadline = monotonic() + 30
+        while True:
+            background_state = observe_owner(page)
+            guest = background_state["snapshot"]["state"]
+            if not (guest["keyboard"]["held"][0] or guest["game_ports"]["state"]["port1"]["Mouse"]["left_button"]):
+                break
+            assert monotonic() < deadline, "The background tab did not release its held keys and mouse buttons"
+            page.wait_for_timeout(100)
+        assert background_state["running"] and not background_state["pause_pending"], background_state
         page.keyboard.press("b")
         page.mouse.up()
         page.bring_to_front()
         page.wait_for_function("document.hasFocus()", timeout=30000)
-        capture_game(page)
         wait_for_playback(page)
         stale = capture_state(page, directory / "after-focus-loss.json")
         assert_play_controls(stale)
+        assert stale["state"]["cck"] > background_state["cck"]
+        capture_game(page)
         page.keyboard.up("a")
         set_pad_buttons(page)
         page.keyboard.down("a")
@@ -348,21 +412,39 @@ def check_focus_loss(context, page, directory):
         page.keyboard.up("a")
         set_pad_buttons(page)
     finally:
-        other_page.close()
         foreground.detach()
+        background.detach()
+        other_page.close()
+
+
+def check_fullscreen_release(page):
+    page.mouse.click(640, 425, button="middle")
+    page.wait_for_function("!document.pointerLockElement", timeout=30000)
+    click(page, (109, 17))
+    page.wait_for_function("document.fullscreenElement !== null", timeout=30000)
+    capture_game(page)
+    fullscreen = observe_owner(page)
+    page.evaluate("document.exitFullscreen()")
+    page.wait_for_function("!document.fullscreenElement && !document.pointerLockElement", timeout=30000)
+    wait_for_playback(page)
+    windowed = observe_owner(page)
+    assert windowed["running"] and windowed["generation"] == fullscreen["generation"]
+    assert windowed["cck"] > fullscreen["cck"], "Game did not advance after leaving fullscreen"
+    return {"fullscreen_cck": fullscreen["cck"], "windowed_cck": windowed["cck"]}
 
 
 def check_game_controls_at_both_widths(context, page, directory, paused):
-    check_offline_help(context, page, "Game", 2, directory,
-                       {"x": 768, "y": 70, "width": 280, "height": 475})
+    generation = page.evaluate("observedGeneration")
+    check_offline_help(context, page, "Game", generation, directory,
+                       {"x": 768, "y": 70, "width": 280, "height": 475}, points=WORKER_HELP)
     outputs = page.evaluate("workerReport.outputs")
     page.set_viewport_size({"width": 800, "height": 800})
     wait_for_gui_draw(page)
     assert page.evaluate("workerReport.outputs") == outputs, "Game resize requested owner work"
     compact = directory / "compact"
     compact.mkdir()
-    compact_help = {"Game Help": (129, 17), "Game Close Help": (31, 597)}
-    check_offline_help(context, page, "Game", 2, compact,
+    compact_help = {**WORKER_HELP, "Game Close Help": (31, 601)}
+    check_offline_help(context, page, "Game", generation, compact,
                        {"x": 8, "y": 635, "width": 600, "height": 150}, points=compact_help, below=True)
 
     # Open the supported collapsed control panel and scroll to its progress actions.
@@ -374,19 +456,46 @@ def check_game_controls_at_both_widths(context, page, directory, paused):
     compact_state = capture_state(page, compact / "paused-controls.json")
     check_restored_state(compact_state, paused)
 
-    click(page, "Game Manual setup")
+    click(page, "Game Library")
     click(page, "Configurations")
-    compact_configuration_help = {"Configurations Help": (610, 12), "Configurations Close Help": (31, 573)}
-    check_offline_help(context, page, "Configurations", 2, compact,
+    compact_configuration_help = {**CONFIGURATION_HELP, "Configurations Close Help": (31, 573)}
+    check_offline_help(context, page, "Configurations", generation, compact,
                        {"x": 8, "y": 611, "width": 600, "height": 145},
                        points=compact_configuration_help, below=True)
-    page.set_viewport_size({"width": 1280, "height": 800})
+    # Keep side placement and give the browser-specific guide a short pane so
+    # the wide check exercises scrolling even with its concise instructions.
+    page.set_viewport_size({"width": 1280, "height": 300})
     wait_for_gui_draw(page)
-    check_offline_help(context, page, "Configurations", 2, directory,
-                       {"x": 988, "y": 59, "width": 275, "height": 390})
+    check_offline_help(context, page, "Configurations", generation, directory,
+                       {"x": 988, "y": 59, "width": 275, "height": 210}, points=CONFIGURATION_HELP)
+    page.set_viewport_size(VIEWPORT)
+    wait_for_gui_draw(page)
+    click(page, "Configuration Cancel")
+    click(page, "Return to session")
+    after_navigation = observe_owner(page)
+    assert not after_navigation["running"] and after_navigation["generation"] == generation
+    assert after_navigation["cck"] == paused["state"]["cck"]
 
 
-def check_production_progress(browser, url, directory, rom):
+def wait_quick_save(page, *, game_id=None, previous=None):
+    deadline = monotonic() + 30
+    while monotonic() < deadline:
+        if game_id is None:
+            keys = browser_record(page, "progress", None)
+            quick_keys = [key for key in keys if key[1] == "quick"]
+            assert len(quick_keys) < 2, quick_keys
+            key = next(iter(quick_keys), None)
+        else:
+            key = [game_id, "quick"]
+        if key is not None:
+            record = browser_record(page, "progress", key)
+            if record is not None and record != previous:
+                return record
+        page.wait_for_timeout(100)
+    raise AssertionError("Quick Save did not publish a new capture")
+
+
+def check_production_progress(browser, url, directory):
     with observed_context(player_context(browser), directory) as context:
         errors = []
         page = start_page(context, url, errors)
@@ -398,27 +507,25 @@ def check_production_progress(browser, url, directory, rom):
             unexpected_pickers.append(chooser.element.get_attribute("accept"))
             chooser.set_files([])
 
-        supply_kickstart(page, rom)
-        click(page, "Start")
-        wait_generation(page, 2)
         wait_gameplay_input(page, True)
         page.keyboard.press("F5")
         wait_gameplay_input(page, False)
         page.on("filechooser", record_picker)
 
         worker = page.request.get(url + "machine_worker.js")
-        glue = page.request.get(url + "gui.js")
+        glue = page.request.get(url + "index.js")
         assert worker.ok and glue.ok
         assert "browser_owner_observation.js" not in worker.text()
         assert "host_worker_observe" not in glue.text()
         assert "host_worker_test_panic" not in glue.text()
 
-        generation = 2
+        generation = page.evaluate("observedGeneration")
         layouts = (
-            ("wide", (1119, 355), "Quick save", "Quick load"),
-            ("compact", (72, 778), (50, 754), (126, 754)),
+            ("wide", "Quick save", "Quick load", True),
+            ("compact", (50, 754), (126, 754), False),
         )
-        for width, former_import, quick_save, quick_load in layouts:
+        quick_save_record = None
+        for width, quick_save, quick_load, running in layouts:
             if width == "compact":
                 page.set_viewport_size({"width": 640, "height": 800})
                 wait_for_gui_draw(page)
@@ -428,13 +535,28 @@ def check_production_progress(browser, url, directory, rom):
                 wait_for_gui_draw(page)
             page.screenshot(path=str(directory / f"{width}-progress.png"))
             click(page, quick_save)
+            quick_save_record = wait_quick_save(page, previous=quick_save_record)
+            if running:
+                page.keyboard.press("F5")
+                wait_gameplay_input(page, True)
             generation += 1
             click(page, quick_load)
             wait_generation(page, generation)
-            wait_gameplay_input(page, True)
-            page.keyboard.press("F5")
+            wait_gameplay_input(page, running)
+            if running:
+                page.keyboard.press("F5")
             wait_gameplay_input(page, False)
-            click(page, former_import)
+            files = page.evaluate_handle("""() => {
+                const transfer = new DataTransfer();
+                transfer.items.add(new File(['retired input'], 'retired.rom'));
+                transfer.items.add(new File(['retired input'], 'retired.adf'));
+                transfer.items.add(new File(['retired input'], 'retired.json'));
+                return transfer;
+            }""")
+            try:
+                page.locator("#amiga_canvas").dispatch_event("drop", {"dataTransfer": files})
+            finally:
+                files.dispose()
             for shortcut in ("Control+s", "Meta+s", "Control+l", "Meta+l"):
                 page.keyboard.press(shortcut)
                 wait_for_gui_draw(page)
@@ -448,32 +570,267 @@ def check_production_progress(browser, url, directory, rom):
                 "generation": generation}
 
 
-def check_configuration_round_trip(page):
-    click(page, "Configuration Name")
+def open_configuration(page):
+    click(page, "Game Library")
+    click(page, "Configurations")
+
+
+def record_pause_binding(page, key, *, keyboard_joystick=False):
+    click(page, (122, 252 if keyboard_joystick else 276))
+    page.keyboard.press(key)
+    wait_for_gui_draw(page)
+
+
+def record_pad_button(page, control, button):
+    click(page, control)
+    set_pad_buttons(page, button)
+    set_pad_buttons(page)
+
+
+def edit_game_inputs(page):
+    click(page, INPUT_POINTS["mouse sensitivity"])
     page.keyboard.press("Control+a")
-    page.keyboard.type(UPDATED_NAME)
+    page.keyboard.type("2.0")
+    page.keyboard.press("Enter")
+
+    click(page, INPUT_POINTS["keyboard remapping"])
+    click(page, INPUT_POINTS["add key override"])  # The editor initially selects Amiga Escape.
+    page.keyboard.press("b")
+    wait_for_gui_draw(page)
+    click(page, INPUT_POINTS["keyboard remapping"])
+
+    click(page, INPUT_POINTS["controller shortcuts"])
+    record_pad_button(page, INPUT_POINTS["add controller shortcut"], MOUSE_RELEASE_BUTTON)
+    click(page, INPUT_POINTS["controller shortcuts"])
+
+    click(page, INPUT_POINTS["arrow keys mapping"])
+    record_pad_button(page, INPUT_POINTS["controller up binding"], EDITED_UP_BUTTON)
+    click(page, INPUT_POINTS["keyboard up binding"])
+    page.keyboard.press("w")
+    wait_for_gui_draw(page)
+    click(page, INPUT_POINTS["arrow keys mapping"])
+
+
+def check_mouse_movement(page, *, counts):
+    # Pointer lock also delivers desktop motion to this canvas. Isolate the
+    # measured event while keeping the real capture and guest input path.
+    motion_guard = page.evaluate_handle("""() => {
+        const canvas = document.getElementById('amiga_canvas');
+        const guard = new AbortController();
+        canvas.addEventListener('pointermove', event => {
+            if (event.isTrusted) event.stopImmediatePropagation();
+        }, {capture:true, signal:guard.signal});
+        return guard;
+    }""")
+    try:
+        # Let any input accepted before the guard reach the guest first.
+        wait_for_playback(page)
+        before = observe_owner(page)["snapshot"]["state"]["denise"]["joy0dat"]
+        page.evaluate("""() => {
+            const canvas = document.getElementById('amiga_canvas');
+            canvas.dispatchEvent(new PointerEvent('pointermove', {movementX:8, movementY:0}));
+        }""")
+        wait_for_playback(page)
+        after = observe_owner(page)["snapshot"]["state"]["denise"]["joy0dat"]
+    finally:
+        motion_guard.evaluate("guard => guard.abort()")
+        motion_guard.dispose()
+    assert ((after - before) & 0xFF) == counts, f"Amiga mouse X changed from {before} to {after}"
+    assert after >> 8 == before >> 8, "Horizontal movement changed the Amiga mouse Y counter"
+
+
+def check_edited_inputs(page, directory):
+    capture_game(page)
+    check_mouse_movement(page, counts=16)
+    page.keyboard.down("b")
+    set_pad_buttons(page, UP_BUTTON)
+    wait_for_playback(page)
+    previous = observe_owner(page)["snapshot"]["state"]
+    assert previous["game_ports"]["state"]["port2"]["Joystick"]["direction_contacts"] == 0
+    set_pad_buttons(page, EDITED_UP_BUTTON)
+    wait_for_playback(page)
+    edited = capture_state(page, directory / "edited-guest-inputs.json")["state"]
+    held = edited["keyboard"]["held"]
+    assert held[AMIGA_ESCAPE // 64] & (1 << (AMIGA_ESCAPE % 64)), "Host B did not press Amiga Escape"
+    assert not held[0] & (1 << 0x35), "The unedited Amiga B mapping remained active"
+    assert edited["game_ports"]["state"]["port2"]["Joystick"]["direction_contacts"] == 1
+    page.keyboard.up("b")
+    set_pad_buttons(page, MOUSE_RELEASE_BUTTON)
+    page.wait_for_function("!document.pointerLockElement", timeout=30000)
+    assert observe_owner(page)["running"], "The controller shortcut paused Game instead of releasing the mouse"
+    set_pad_buttons(page)
+
+
+def owner_is_paused(page, generation, *, speed):
+    deadline = monotonic() + 30
+    while True:
+        owner = observe_owner(page)
+        assert owner["generation"] == generation, owner["generation"]
+        if not owner["running"] and not owner["pause_pending"]:
+            break
+        assert monotonic() < deadline, "The owner did not settle paused"
+        page.wait_for_timeout(50)
+    assert owner["speed"] == speed, owner["speed"]
+    return owner
+
+
+def wait_preferences(page, *, previous=None):
+    deadline = monotonic() + 30
+    while monotonic() < deadline:
+        candidate = browser_record(page, "preferences", CONTROL_GAME)
+        if candidate is not None and candidate != previous:
+            return candidate
+        page.wait_for_timeout(100)
+    raise AssertionError("Save did not commit the edited input")
+
+
+def check_keyboard_joystick(page):
+    for key, contacts in (("ArrowUp", 0), ("w", 1)):
+        page.keyboard.down(key)
+        wait_for_playback(page)
+        state = observe_owner(page)["snapshot"]["state"]["game_ports"]["state"]
+        assert state["port2"]["Joystick"]["direction_contacts"] == contacts, (key, state["port2"])
+        page.keyboard.up(key)
+
+
+def switch_to_keyboard(page, preferences, generation):
+    page.evaluate("playerPad.pad.connected = false")
+    set_pad_buttons(page)
+    open_configuration(page)
+    click(page, INPUT_POINTS["joystick source"])
+    click(page, INPUT_POINTS["keyboard source"])
     click(page, "Configuration Save")
-    expected = STORED_CONFIGURATIONS.replace(STORED_NAME, UPDATED_NAME)
-    assert page.evaluate("localStorage.getItem('player_configurations')") == expected
-    # Compare the reopened name and ID fields against the same editor after Save.
-    click(page, "Configurations")
-    page.mouse.move(0, 0)
+    changed = wait_preferences(page, previous=preferences)
+    assert json.loads(changed)["controls"]["ports"][1] == {
+        "device": "Joystick", "source": {"Keyboard": "arrows"},
+    }
+    click(page, "Return to session")
+    owner_is_paused(page, generation, speed=2.0)
+    page.keyboard.press("F7")
+    wait_gameplay_input(page, True)
+    check_keyboard_joystick(page)
+    page.keyboard.press("F7")
+    wait_gameplay_input(page, False)
+    return changed
+
+
+def check_configuration_round_trip(page, directory, generation):
+    # Apply a live speed change and capture progress under the configured input
+    # mapping before editing it. Loading that progress must keep later edits.
+    assert owner_is_paused(page, generation, speed=1.0)
+    click(page, (465, 17))
+    initial = owner_is_paused(page, generation, speed=2.0)
+    page.keyboard.press("F6")
+    quick = wait_quick_save(page, game_id=CONTROL_GAME)
+    assert json.loads(quick["document"])["state"]["cck"] == initial["cck"]
+    assert browser_record(page, "preferences", CONTROL_GAME) is None
+
+    # Cancel returns to the same paused machine with the compiled binding active.
+    click(page, "Game Resume")
+    wait_gameplay_input(page, True)
+    capture_game(page)
+    check_mouse_movement(page, counts=8)
+    page.mouse.click(640, 425, button="middle")
+    page.wait_for_function("!document.pointerLockElement", timeout=30000)
+    open_configuration(page)
+    wait_gameplay_input(page, False)
+    editing = owner_is_paused(page, generation, speed=2.0)
+    assert editing["cck"] > initial["cck"]
+    record_pause_binding(page, "F7")
+    click(page, "Configuration Cancel")
+    click(page, "Return to session")
+    cancelled = owner_is_paused(page, generation, speed=2.0)
+    assert cancelled["cck"] == editing["cck"]
+    assert browser_record(page, "preferences", CONTROL_GAME) is None
+    page.keyboard.press("F7")
     wait_for_gui_draw(page)
-    clip = {"x": 8, "y": 105, "width": 280, "height": 59}
-    edited = page.screenshot(clip=clip)
+    assert owner_is_paused(page, generation, speed=2.0)["cck"] == editing["cck"]
+    page.keyboard.press("F5")
+    wait_gameplay_input(page, True)
+    wait_for_playback(page)
+    page.keyboard.press("F5")
+    wait_gameplay_input(page, False)
+
+    before_edit = owner_is_paused(page, generation, speed=2.0)
+    open_configuration(page)
+    record_pause_binding(page, "F7")
+    edit_game_inputs(page)
+    page.screenshot(path=str(directory / "edited-configuration.png"))
+    click(page, "Configuration Save")
+    preferences = wait_preferences(page)
+    committed = json.loads(preferences)
+    host = committed["controls"]["host"]
+    assert host["frontend"]["pause"] == "F7"
+    assert host["mouse_sensitivity"] == 2.0
+    assert [guest for _, guest in host["keyboard"]] == [AMIGA_ESCAPE]
+    assert {"identity": PAD_IDENTITY, "button": MOUSE_RELEASE_BUTTON, "action": "Release"} in host["gamepad_shortcuts"]
+    arrows = next(mapping for mapping in committed["mappings"] if mapping["id"] == "arrows")
+    assert arrows["keys"][0] == 0x11 and arrows["buttons"][0] == EDITED_UP_BUTTON
+    click(page, "Return to session")
+    assert owner_is_paused(page, generation, speed=2.0)["cck"] == before_edit["cck"]
+    page.keyboard.press("F5")
+    wait_for_gui_draw(page)
+    assert owner_is_paused(page, generation, speed=2.0)["cck"] == before_edit["cck"]
+
+    page.keyboard.press("F7")
+    wait_gameplay_input(page, True)
+    page.keyboard.press("F9")
+    generation += 1
+    wait_generation(page, generation)
+    wait_gameplay_input(page, True)
+    wait_for_playback(page)
+    check_edited_inputs(page, directory)
+    page.keyboard.press("F7")
+    wait_gameplay_input(page, False)
+    restored = owner_is_paused(page, generation, speed=2.0)
+    assert restored["cck"] > initial["cck"]
+    assert page.evaluate("localStorage.getItem('player_configurations')") == STORED_CONFIGURATIONS
+    preferences = switch_to_keyboard(page, preferences, generation)
+
+    open_configuration(page)
+    record_pause_binding(page, "F8", keyboard_joystick=True)
+    click(page, "Configuration Cancel")
+    click(page, "Return to session")
+    assert browser_record(page, "preferences", CONTROL_GAME) == preferences
+
+    # Reopen with the quick slot present and start from the compiled drives.
+    # The new page starts at normal speed and reads the committed input edits.
     page.reload()
-    wait_generation(page, 1)
-    click(page, "Configurations")
-    page.mouse.move(0, 0)
+    page.locator("#amiga_canvas").wait_for()
     wait_for_gui_draw(page)
-    assert page.screenshot(clip=clip) == edited, "Configuration editor did not reopen the saved values"
-    assert page.evaluate("localStorage.getItem('player_configurations')") == expected
+    assert browser_record(page, "preferences", CONTROL_GAME) == preferences
+    click(page, (32, 68))
+    wait_gameplay_input(page, True)
+    check_keyboard_joystick(page)
+    page.keyboard.press("F7")
+    wait_gameplay_input(page, False)
+    reopened = owner_is_paused(page, page.evaluate("observedGeneration"), speed=1.0)
+    assert reopened["snapshot"]["header"]["association"]["game_id"] == CONTROL_GAME
+    return {"pause_binding": "F7", "mouse_sensitivity": 2.0, "joystick_source": "keyboard",
+            "cancelled_cck": cancelled["cck"], "restored_speed": restored["speed"],
+            "reopened_speed": reopened["speed"], "reopened_preferences_match": True}
+
+
+def check_other_game_preferences(page, url):
+    if urlparse(page.url).netloc != urlparse(url).netloc:
+        return {"status": "not_run", "reason": "The supplied observation package has a separate origin"}
+    original = browser_record(page, "preferences", CONTROL_GAME)
+    page.goto(url)
+    wait_gameplay_input(page, True)
+    page.locator("#amiga_canvas").focus()
+    page.keyboard.press("F7")
+    wait_for_playback(page)
+    page.keyboard.press("F5")
+    wait_gameplay_input(page, False)
+    assert browser_record(page, "preferences", VIDEO_GAME) is None
+    assert browser_record(page, "preferences", CONTROL_GAME) == original
+    return {"status": "passed", "game": VIDEO_GAME, "pause_binding": "F5"}
 
 
 def reload_preferences(page, expected):
     # Reload through Chromium's normal save-on-unload and startup path.
     page.reload()
-    wait_generation(page, 1)
+    wait_gameplay_input(page, True)
     wait_for_gui_draw(page)
     saved = page.evaluate("localStorage.getItem('app')")
     assert saved == f"(game_appearance:{expected})", saved
@@ -514,44 +871,42 @@ def check_nested_preferences(browser, url, directory):
                           directory) as context:
         errors = []
         page = start_page(context, url, errors)
-
-        # The Manual setup navigation border is at y=30 with 125% interface zoom.
-        border = {"x": 850, "y": 30, "width": 8, "height": 1}
-        assert displayed_colors(page, border) == ["208,208,208"], "Expected Manual setup at 125% zoom"
+        wait_gameplay_input(page, True)
+        wait_for_playback(page)
+        assert displayed_colors(page, PANEL_SAMPLE) == ["238,242,246"], "Expected the saved Light palette"
+        at_saved_zoom = check_half_scale(page)
         saved = reload_preferences(page, SAVED_GAME_APPEARANCE)
-        assert displayed_colors(page, border) == ["208,208,208"], "Interface zoom changed after reload"
+        wait_for_playback(page)
+        assert check_half_scale(page) == at_saved_zoom, "Interface zoom changed after reload"
 
-        # Reset interface zoom to use the standard Manual setup controls.
-        click(page, (348, 15))  # Return to session at 125% zoom.
+        page.locator("#amiga_canvas").focus()
         page.keyboard.press("Control+0")
         wait_for_gui_draw(page)
-        click(page, "Game Manual setup")
-        assert displayed_colors(page, border) == ["238,242,246"], "Expected Manual setup at 100% zoom"
-
-        rom = directory / "appearance.rom"
-        write_field_color_rom(rom)
-        supply_kickstart(page, rom)
-        click(page, "Start")
-        wait_generation(page, 2)
-        wait_gameplay_input(page, True)
         assert displayed_colors(page, PANEL_SAMPLE) == ["238,242,246"], "Expected the saved Light palette"
-        wait_for_playback(page)
-        check_half_scale(page)
+        normal_zoom = check_half_scale(page)
+        assert normal_zoom > at_saved_zoom, "Restoring 100% zoom did not narrow the Game control panel"
         worker_failures = page.evaluate("workerReport.failures")
         assert not errors and not worker_failures, (errors, worker_failures)
         return {"saved_preferences": saved, "panel_rgb": "238,242,246", "picture_width": 360}
 
 
 def check_half_scale(page):
-    # Half of the 720-pixel PAL picture fits between the two inner bezel edges.
-    picture = displayed_colors(page, {"x": 350, "y": 445, "width": 360, "height": 1})
-    assert len(picture) == 1 and picture[0] not in {"15,16,20", "238,242,246"}, picture
-    for edge in (349, 710):
-        bezel = displayed_colors(page, {"x": edge, "y": 445, "width": 1, "height": 1})
-        assert bezel == ["15,16,20"], f"Expected bezel beside the half-scale picture at x={edge}, saw {bezel}"
+    # Locate both physical edges of the centered, solid-color guest picture.
+    png = page.screenshot(clip={"x": 0, "y": 445, "width": 1280, "height": 1})
+    with Image.open(BytesIO(png)) as image:
+        row = list(image.convert("RGB").getdata())
+    middle = 500
+    bezel = (15, 16, 20)
+    picture = row[middle]
+    assert picture not in (bezel, (238, 242, 246)), picture
+    left = next((x for x in range(middle, 0, -1) if row[x - 1] != picture), 0)
+    right = next((x for x in range(middle, len(row)) if row[x] != picture), len(row))
+    assert right - left == 360, f"Half of the 720-pixel PAL picture: observed {right - left} pixels"
+    assert row[left - 1] == row[right] == bezel, (row[left - 1], row[right])
+    return left
 
 
-def check_game_controls(browser, url, directory):
+def check_game_controls(browser, url, directory, other_game_url):
     """Keep playing through old Studio controls and preserve the saved assignment."""
     with observed_context(browser.new_context(
         viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
@@ -560,15 +915,12 @@ def check_game_controls(browser, url, directory):
         observe_player_context(context)
         install_legacy_player_inputs(context, url)
         errors = []
-        rom = directory / "game-controls.rom"
-        write_field_color_rom(rom)
         page = start_page(context, url, errors)
         assert page.title() == APPLICATION_TITLE
-        supply_kickstart(page, rom)
-        click(page, "Start")
-        wait_generation(page, 2)
         wait_gameplay_input(page, True)
+        generation = page.evaluate("observedGeneration")
         assert displayed_colors(page, PANEL_SAMPLE) == ["22,27,34"], "Expected the saved Dark palette"
+        assert observe_owner(page)["snapshot"]["header"]["association"]["game_id"] == CONTROL_GAME
 
         capture_game(page)
         page.mouse.down()
@@ -588,7 +940,7 @@ def check_game_controls(browser, url, directory):
         assert after_debug["state"]["cck"] > after_f12["state"]["cck"]
         assert_play_controls(after_debug, key=True, mouse=True)
         assert page.evaluate("document.hasFocus() && document.pointerLockElement?.id === 'amiga_canvas'")
-        wait_generation(page, 2)
+        wait_generation(page, generation)
         page.keyboard.up("a")
         page.keyboard.down("a")
         set_pad_buttons(page, DEBUG_BUTTON, UP_BUTTON)
@@ -596,9 +948,11 @@ def check_game_controls(browser, url, directory):
         capture_play_controls(page, directory / "following-input.json", up=True, mouse=True)
 
         check_focus_loss(context, page, directory)
+        fullscreen = check_fullscreen_release(page)
         page.keyboard.press("F5")
         wait_gameplay_input(page, False)
         page.wait_for_function("!document.pointerLockElement", timeout=30000)
+        owner_is_paused(page, generation, speed=1.0)
         paused = capture_state(page, directory / "paused.json")
         assert paused["state"]["denise"]["frame_cursor"]["field_finished"]
         assert_play_controls(paused)
@@ -611,16 +965,19 @@ def check_game_controls(browser, url, directory):
         paused_debug = capture_state(page, directory / "paused-after-debug.json")
         check_restored_state(paused_debug, paused)
         set_pad_buttons(page)
-        assert page.evaluate("observedGeneration") == 2
+        assert page.evaluate("observedGeneration") == generation
 
         check_game_controls_at_both_widths(context, page, directory, paused)
-        check_configuration_round_trip(page)
+        configuration = check_configuration_round_trip(page, directory, generation)
+        worker_failures = page.evaluate("workerReport.failures")
+        assert not errors and not worker_failures, (errors, worker_failures)
+        other_preferences = check_other_game_preferences(page, other_game_url)
         worker_failures = page.evaluate("workerReport.failures")
         assert not errors and not worker_failures, (errors, worker_failures)
         return {"running_cck": running["state"]["cck"], "after_f12_cck": after_f12["state"]["cck"],
                 "after_debug_cck": after_debug["state"]["cck"], "paused_cck": paused["state"]["cck"],
-                "generation": 2, "configuration_preserved": True,
-                "focus_release_and_recapture": True, "player_widths": ["wide", "compact"]}
+                "generation": generation, "configuration": configuration, "other_game_preferences": other_preferences,
+                "focus_release_and_recapture": True, "fullscreen": fullscreen, "player_widths": ["wide", "compact"]}
 
 
 
@@ -786,12 +1143,8 @@ def check_latest_video_after_window_resumes(browser, url, directory):
                 });
             });
         """)
-        rom = directory / "field-colors.rom"
-        write_drive_activity_rom(rom)
         page = start_page(context, url, errors)
-        supply_kickstart(page, rom)
-        click(page, "Start")
-        wait_generation(page, 2)
+        wait_gameplay_input(page, True)
         # Startup replies also notify the window. Identify the first visible
         # marker from the screenshot once the worker has stopped ticking.
         page.wait_for_function("window.videoWorkerHeldAt === 12", timeout=30000)
@@ -902,7 +1255,7 @@ def check_rust_failure(browser, url, output, screenshot):
             marker = "const delay = host_worker_tick();"
             assert source.count(marker) == 1, "Worker execution boundary changed"
             source = source.replace(marker, "const delay = host_worker_test_panic();")
-            source = 'import {host_worker_test_panic} from "./gui.js";\n' + source
+            source = 'import {host_worker_test_panic} from "./index.js";\n' + source
             route.fulfill(response=response, body=observe_worker_cleanup(source))
 
         context.route("**/machine_worker.js", fail_first_tick)
@@ -932,7 +1285,8 @@ def main():
     origin = parser.add_mutually_exclusive_group()
     origin.add_argument("--url")
     origin.add_argument("--dist", type=Path)
-    parser.add_argument("--observation-dist", type=Path, default=OBSERVATION_DIST)
+    parser.add_argument("--observation-dist", type=Path,
+                        help="Use an existing observation package of the worker input fixture")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--rust-failure", action="store_true")
     args = parser.parse_args()
@@ -947,15 +1301,20 @@ def main():
         dist = args.dist or DIST
         require_distribution(dist)
         application = serve_distribution(dist)
-    require_distribution(args.observation_dist)
+    if args.observation_dist is not None:
+        require_distribution(args.observation_dist)
     with browser_test_output("browser-worker-runtime") as output:
-        with (application as url, serve_distribution(args.observation_dist) as observation_url,
-              sync_playwright() as playwright):
+        build_worker_games(output, observation=args.observation_dist)
+        observation = (serve_distribution(args.observation_dist) if args.observation_dist is not None
+                       else nullcontext(None))
+        with (application as url, serve_distribution(output / "site") as fixture_url,
+              observation as observation_url, sync_playwright() as playwright):
             browser = playwright.chromium.launch(
                 **chromium_options(playwright.chromium, args.browser_executable, visible=args.visible),
             )
             try:
-                results = run_cases(browser, url, observation_url, output, args.output, args.rust_failure)
+                results = run_cases(browser, url, fixture_url + "video/", observation_url or fixture_url + "controls/",
+                                    output, args.output, args.rust_failure)
             finally:
                 browser.close()
     encoded = json.dumps(results, indent=2)
@@ -964,23 +1323,20 @@ def main():
     print(encoded)
 
 
-def run_cases(browser, url, observation_url, output, report, rust_failure):
-    controls = output / "game-controls"
+def run_cases(browser, url, video_url, observation_url, output, report, rust_failure):
     results = {
         "browser": browser.version,
         "cases": [
             check_startup(browser, url, False, output / "startup"),
             check_startup(browser, url, True, output / "delayed-startup"),
         ],
-        "game_controls": check_game_controls(browser, observation_url, controls),
-        "production_progress": check_production_progress(
-            browser, url, output / "production-progress", controls / "game-controls.rom",
-        ),
-        "nested_preferences": check_nested_preferences(browser, url, output / "nested-preferences"),
-        "flat_preferences": check_flat_preferences(browser, url, output / "flat-preferences"),
+        "game_controls": check_game_controls(browser, observation_url, output / "game-controls", video_url),
+        "production_progress": check_production_progress(browser, url, output / "production-progress"),
+        "nested_preferences": check_nested_preferences(browser, video_url, output / "nested-preferences"),
+        "flat_preferences": check_flat_preferences(browser, video_url, output / "flat-preferences"),
         "unread_video": check_unread_video(browser, observation_url, output / "unread-video"),
         "latest_video_after_window_resumes": check_latest_video_after_window_resumes(
-            browser, url, output / "latest-video",
+            browser, video_url, output / "latest-video",
         ),
         "failure": check_failure_delivery(
             browser, url, output / "injected-failure", report.with_suffix(".png") if report else None,

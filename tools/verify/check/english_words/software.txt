@@ -28,7 +28,6 @@ aerr
 agu
 alt
 amix
-antialiasing
 anticausal
 api
 app
@@ -858,3 +857,8 @@ unformatted
 winapi
 xcopy
 xdftool
+antialiased
+autosave
+autosaves
+autosaving
+indexeddb

@@ -1,0 +1,374 @@
+//! The native package builder and the default guest use their production paths.
+
+#![cfg(not(target_arch = "wasm32"))]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use config::A500Config;
+use gui::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
+use machine_loop::A500Machine;
+use save_state::launch::{DeviceKind, MachineSetup};
+use save_state::SaveState;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use tempfile::TempDir;
+
+const START_ID: &str = "start-0123456789abcdef";
+const FRAME_MAGIC: &[u8] = b"AMIGAGAME\x01";
+const DEMO_LIBRARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/disk-patrol");
+
+fn demo_media() -> (Vec<u8>, Vec<u8>) {
+    let library = Path::new(DEMO_LIBRARY);
+    (
+        fs::read(library.join("kickstarts/Disk Patrol")).unwrap(),
+        fs::read(library.join("Disk Patrol/disks/Disk Patrol.adf")).unwrap(),
+    )
+}
+
+struct Fixture {
+    _temporary: TempDir,
+    game: PathBuf,
+    library: PathBuf,
+    output: PathBuf,
+    receipt: PathBuf,
+    rom: Vec<u8>,
+    disk: Vec<u8>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let temporary = tempfile::tempdir().unwrap();
+        let (rom, disk) = demo_media();
+        let library = temporary.path().join("Library with spaces");
+        let game = library.join("Packaged title");
+        fs::create_dir_all(library.join("kickstarts")).unwrap();
+        fs::create_dir_all(game.join("disks")).unwrap();
+        fs::create_dir_all(game.join("initial_states")).unwrap();
+        fs::create_dir_all(game.join("saves")).unwrap();
+        fs::write(library.join("kickstarts/demo.rom"), &rom).unwrap();
+        fs::write(game.join("disks/board.adf"), &disk).unwrap();
+        fs::write(
+            game.join("description.txt"),
+            "A board from the selected Library.",
+        )
+        .unwrap();
+        fs::write(game.join("saves/personal.json"), "private ordinary save").unwrap();
+        fs::write(game.join("saves/.quicksave"), "private quick slot").unwrap();
+        fs::write(game.join("saves/.autosave"), "private auto slot").unwrap();
+        fs::write(game.join("legacy.json"), "legacy startup snapshot").unwrap();
+
+        let mut catalog = ConfigurationCatalog::default();
+        let configuration = catalog.configurations.first_mut().unwrap();
+        configuration.launch.rom = "kickstarts/demo.rom".into();
+        configuration.launch.drives[1] = true;
+        configuration.controls.host.frontend.release = "Escape".into();
+        configuration.controls.host.frontend.save = "F11".into();
+        configuration.controls.host.frontend.load = "F12".into();
+        write_json(
+            &library.join("configurations.json"),
+            &json!({"configurations": catalog.configurations, "mappings": catalog.mappings}),
+        );
+
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([4, 17, 99, 255]))
+            .save(game.join("cover.png"))
+            .unwrap();
+        let output = temporary.path().join("game.frame");
+        let receipt = temporary.path().join("build receipt.json");
+        let fixture = Self {
+            _temporary: temporary,
+            game,
+            library,
+            output,
+            receipt,
+            rom,
+            disk,
+        };
+        fixture.manifest(fixture.manifest_value());
+        fixture
+    }
+
+    fn manifest_value(&self) -> Value {
+        json!({
+            "id": "test-game",
+            "title": "Packaged title",
+            "configuration": "standard",
+            "disks": [{
+                "id": "board",
+                "filename": "board.adf",
+                "allow_writing": true
+            }],
+            "mounted": ["board", null, null, null],
+            "description": "description.txt"
+        })
+    }
+
+    fn manifest(&self, manifest: Value) {
+        write_json(&self.game.join("game.json"), &manifest);
+    }
+
+    fn start_state(&self, game: &str, disk: &str, rom: Vec<u8>) -> Vec<u8> {
+        let mut manifest = self.manifest_value();
+        manifest["start_states"] = json!([{"id": START_ID, "name": "At the board"}]);
+        self.manifest(manifest);
+        let prepared = setup(rom, self.disk.clone()).prepare().unwrap();
+        let mut state = SaveState::capture(&prepared.machine, &prepared.sources).unwrap();
+        state.header.association.game_id = Some(game.into());
+        state.header.association.mounted[0] = Some(disk.into());
+        let bytes = state.to_json().unwrap().into_bytes();
+        fs::write(
+            self.game.join(format!("initial_states/{START_ID}.json")),
+            &bytes,
+        )
+        .unwrap();
+        bytes
+    }
+
+    fn build(&self) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_browser-package"))
+            .args([&self.game, &self.output, &self.receipt])
+            .output()
+            .unwrap()
+    }
+
+    fn assert_rejected(&self, cause: &str) {
+        let output = self.build();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{error}");
+        assert!(error.contains(cause), "Expected {cause:?}, got {error:?}");
+        assert!(!self.output.exists());
+        assert!(!self.receipt.exists());
+    }
+}
+
+fn write_json(path: &Path, value: &Value) {
+    fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
+}
+
+fn setup(rom: Vec<u8>, disk: Vec<u8>) -> MachineSetup {
+    MachineSetup {
+        config: A500Config::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+        drives: [true, true, false, false],
+        rom,
+        disks: [Some(disk), None, None, None],
+    }
+}
+
+fn segment<'a>(input: &mut &'a [u8]) -> &'a [u8] {
+    let (length, rest) = input.split_at(4);
+    let count = u32::from_le_bytes(length.try_into().unwrap()) as usize;
+    let (segment, remainder) = rest.split_at(count);
+    *input = remainder;
+    segment
+}
+
+#[test]
+fn example_library_packages_disk_patrol_with_its_original_controls_and_media() {
+    let temporary = tempfile::tempdir().unwrap();
+    let output = temporary.path().join("game.frame");
+    let game = Path::new(DEMO_LIBRARY).join("Disk Patrol");
+    let result = Command::new(env!("CARGO_BIN_EXE_browser-package"))
+        .args([&game, &output])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let package = fs::read(output).unwrap();
+    let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
+    let manifest: Value = serde_json::from_slice(segment(&mut contents)).unwrap();
+    let mut configuration = NamedConfiguration::default();
+    configuration.launch.rom = "Disk Patrol".into();
+    let mut arrows = JoystickMapping::default();
+    arrows.keys[4] = 0x40; // Amiga Space key.
+    assert_eq!(
+        manifest,
+        json!({
+            "id": "amiga-disk-patrol",
+            "title": "Disk Patrol",
+            "configuration": configuration,
+            "mappings": [arrows],
+            "disks": [{"id": "board", "filename": "Disk Patrol.adf", "allow_writing": false}],
+            "mounted": ["board", null, null, null],
+            "start_states": [],
+            "has_artwork": false,
+            "description": "Move with the arrow keys and press Space to fire."
+        })
+    );
+    let (rom, disk) = demo_media();
+    assert_eq!(segment(&mut contents), rom);
+    assert_eq!(segment(&mut contents), disk);
+    assert!(contents.is_empty());
+}
+
+#[test]
+fn package_includes_ordered_library_assets_and_keeps_browser_warning_bindings() {
+    let fixture = Fixture::new();
+    let state = fixture.start_state("test-game", "board", fixture.rom.clone());
+    let output = fixture.build();
+    let warnings = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{warnings}");
+    for (key, action) in [
+        ("Esc", "Release mouse"),
+        ("F5", "Pause / Resume"),
+        ("F11", "Quick save"),
+        ("F12", "Quick load"),
+    ] {
+        assert!(
+            warnings.lines().any(|line| line.contains(key)
+                && line.contains(action)
+                && line.contains("may conflict")
+                && line.contains("Try this binding")),
+            "Missing {key} warning in {warnings}"
+        );
+    }
+
+    let package = fs::read(&fixture.output).unwrap();
+    let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
+    let manifest: Value = serde_json::from_slice(segment(&mut contents)).unwrap();
+    assert_eq!(manifest["title"], "Packaged title");
+    assert_eq!(manifest["id"], "test-game");
+    assert_eq!(
+        manifest["description"],
+        "A board from the selected Library."
+    );
+    assert_eq!(
+        manifest["disks"],
+        json!([{"id":"board","filename":"board.adf","allow_writing":true}])
+    );
+    assert_eq!(manifest["mounted"], json!(["board", null, null, null]));
+    assert_eq!(
+        manifest["start_states"],
+        json!([{"id":START_ID,"name":"At the board"}])
+    );
+    let configuration: NamedConfiguration =
+        serde_json::from_value(manifest["configuration"].clone()).unwrap();
+    assert_eq!(configuration.launch.rom, "demo.rom");
+    assert_eq!(configuration.launch.drives, [true, true, false, false]);
+    let keys = configuration.controls.host.frontend;
+    assert_eq!(
+        [keys.release, keys.pause, keys.save, keys.load],
+        ["Escape", "F5", "F11", "F12"]
+    );
+    assert_eq!(segment(&mut contents), fixture.rom);
+    assert_eq!(segment(&mut contents), fixture.disk);
+    assert_eq!(segment(&mut contents), state);
+    assert_eq!(
+        segment(&mut contents),
+        fs::read(fixture.game.join("cover.png")).unwrap()
+    );
+    assert!(
+        contents.is_empty(),
+        "Personal and legacy saves must stay out of the package"
+    );
+}
+
+#[test]
+fn missing_and_invalid_declared_assets_fail_with_their_identity() {
+    let fixture = Fixture::new();
+    fs::remove_file(fixture.library.join("kickstarts/demo.rom")).unwrap();
+    fixture.assert_rejected("demo.rom");
+    fs::write(fixture.library.join("kickstarts/demo.rom"), [1, 2, 3]).unwrap();
+    fixture.assert_rejected("expected 262144 bytes");
+    fs::write(fixture.library.join("kickstarts/demo.rom"), &fixture.rom).unwrap();
+    fs::write(fixture.game.join("disks/board.adf"), [1, 2, 3]).unwrap();
+    fixture.assert_rejected("Disk board (board.adf) is invalid");
+    fs::write(fixture.game.join("disks/board.adf"), &fixture.disk).unwrap();
+    fs::write(fixture.game.join("cover.png"), "invalid image").unwrap();
+    fixture.assert_rejected("Cover");
+    fs::remove_file(fixture.game.join("cover.png")).unwrap();
+    fs::remove_file(fixture.game.join("description.txt")).unwrap();
+    fixture.assert_rejected("Description description.txt");
+}
+
+#[test]
+fn invalid_manifests_and_named_state_associations_fail_before_publishing() {
+    let fixture = Fixture::new();
+    let mut manifest = fixture.manifest_value();
+    manifest["configuration"] = json!("missing profile");
+    fixture.manifest(manifest);
+    fixture.assert_rejected("Unknown game configuration");
+
+    let mut manifest = fixture.manifest_value();
+    manifest["mounted"] = json!([null, null, "board", null]);
+    fixture.manifest(manifest);
+    fixture.assert_rejected("Startup DF2 is disconnected");
+
+    let mut manifest = fixture.manifest_value();
+    let disk = manifest["disks"][0].clone();
+    manifest["disks"].as_array_mut().unwrap().push(disk);
+    fixture.manifest(manifest);
+    fixture.assert_rejected("Disk IDs must be nonempty and unique");
+
+    fixture.start_state("another game", "board", fixture.rom.clone());
+    fixture.assert_rejected("Save belongs to another game");
+    fixture.start_state("test-game", "another disk", fixture.rom.clone());
+    fixture.assert_rejected("Save refers to an unknown disk");
+    let mut wrong_rom = fixture.rom.clone();
+    wrong_rom[0x1000] ^= 0x80;
+    fixture.start_state("test-game", "board", wrong_rom);
+    fixture.assert_rejected("Kickstart differs");
+    fs::write(
+        fixture.game.join(format!("initial_states/{START_ID}.json")),
+        b"{",
+    )
+    .unwrap();
+    fixture.assert_rejected("At the board");
+}
+
+fn run_fields(machine: &mut A500Machine, fields: usize) {
+    for _ in 0..fields {
+        machine.run_slice(72_000);
+    }
+}
+
+fn pixel(machine: &A500Machine, x: usize, y: usize) -> u32 {
+    let screen = &machine.denise.frame_builder;
+    screen.frame_buffer()[y * screen.row_stride() + x]
+}
+
+#[test]
+fn changing_the_adf_sector_changes_the_screen_with_the_same_demo_rom() {
+    let (rom, original_disk) = demo_media();
+    for (first_cell, color, first_word) in [(1, 0xFF22_4488, 0x0102), (3, 0xFF44_77CC, 0x0302)] {
+        let mut disk = original_disk.clone();
+        disk[0] = first_cell;
+        let mut machine = setup(rom.clone(), disk).prepare().unwrap().machine;
+        machine.run();
+        run_fields(&mut machine, 40);
+        assert!(!machine.cpu.state.is_halted());
+        assert_eq!(
+            machine.physical_memory.read_chip_word_debug(0x5500),
+            first_word
+        );
+        assert_eq!(machine.physical_memory.read_chip_word_debug(0x5502), 0x0300);
+        assert_eq!(pixel(&machine, 138, 118), color);
+        assert_eq!(pixel(&machine, 170, 118), 0xFF33_66AA);
+        assert_eq!(pixel(&machine, 202, 118), 0xFF44_77CC);
+
+        let background = pixel(&machine, 80, 80);
+        let ship = machine.physical_memory.read_chip_word_debug(0x6100);
+        machine
+            .game_ports
+            .set_joystick(1, [true, false, true, false, false, false]);
+        run_fields(&mut machine, 10);
+        let moved = machine.physical_memory.read_chip_word_debug(0x6100);
+        assert!((moved >> 8) < (ship >> 8));
+        assert!((moved & 0xFF) < (ship & 0xFF));
+        assert_ne!(pixel(&machine, 80, 80), background);
+
+        machine
+            .game_ports
+            .set_joystick(1, [false, false, false, false, true, false]);
+        run_fields(&mut machine, 5);
+        let shot = machine.physical_memory.read_chip_word_debug(0x6140);
+        assert_eq!(shot & 0xFF, moved & 0xFF);
+        assert!(shot >> 8 < moved >> 8);
+        let projectile_color = 0xFFFF_FFDD;
+        assert!((220..244).any(|y| (330..340).any(|x| pixel(&machine, x, y) == projectile_color)));
+    }
+}

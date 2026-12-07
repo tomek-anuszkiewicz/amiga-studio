@@ -19,7 +19,7 @@ class ChangedInputTests(unittest.TestCase):
 
     def test_ignored_working_inputs_do_not_count_as_changed_paths(self):
         restore_repository("empty", self.root)
-        ignore = (Path(__file__).resolve().parents[2] / ".gitignore").read_bytes()
+        ignore = (ROOT / ".gitignore").read_bytes()
         (self.root / ".gitignore").write_bytes(ignore)
         git(self.root, "add", ".gitignore")
         git(self.root, "commit", "--amend", "--no-edit", "-q")

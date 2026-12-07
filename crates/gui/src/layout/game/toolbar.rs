@@ -12,10 +12,7 @@ fn render_setup_navigation(app: &mut EmulatorApp, ui: &mut egui::Ui) {
         ui.label("Switching view…");
         return;
     }
-    #[cfg(not(target_arch = "wasm32"))]
     let (screen, label) = (PlayerScreen::Library, "Library");
-    #[cfg(target_arch = "wasm32")]
-    let (screen, label) = (PlayerScreen::Setup, "Manual setup");
     if ui
         .button(label)
         .on_hover_text("Pause this machine. Use Return to session to come back.")
@@ -39,7 +36,11 @@ pub(super) fn render_toolbar(app: &mut EmulatorApp, ui: &mut egui::Ui) {
             ui.horizontal_wrapped(|ui| {
                 ui.visuals_mut().button_frame = true;
                 render_setup_navigation(app, ui);
+                #[cfg(target_arch = "wasm32")]
+                if ui.button("Fullscreen").on_hover_text("Toggle fullscreen for this game.").clicked() { toggle_game_fullscreen(); }
 
+                #[cfg(target_arch = "wasm32")]
+                if let Some(game) = app.player.packaged_game() { ui.strong(&game.title); }
                 app.help.button(ui, Guide::Game);
                 render_machine_status(app, ui);
                 render_speed(app, ui);
@@ -209,4 +210,10 @@ fn image_scale_label(scale: ScreenScale) -> &'static str {
         ScreenScale::Two => "2x",
         ScreenScale::Four => "4x",
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/host_bridge.js")]
+extern "C" {
+    fn toggle_game_fullscreen();
 }

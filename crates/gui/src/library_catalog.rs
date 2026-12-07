@@ -63,7 +63,15 @@ pub fn open(root: &Path, selected: &str) -> CatalogRead {
     read(root, selected)
 }
 
+pub fn read_for_package(root: &Path, selected: &str) -> CatalogRead {
+    read_profiles(root, selected, true)
+}
+
 pub fn read(root: &Path, selected: &str) -> CatalogRead {
+    read_profiles(root, selected, false)
+}
+
+fn read_profiles(root: &Path, selected: &str, browser: bool) -> CatalogRead {
     let path = root.join(CATALOG_NAME);
     let source =
         read_optional(&path).map_err(|error| format!("Could not read {CATALOG_NAME}: {error}"))?;
@@ -73,7 +81,7 @@ pub fn read(root: &Path, selected: &str) -> CatalogRead {
     let data: Contents = serde_json::from_slice(bytes)
         .map_err(|error| format!("Could not read {CATALOG_NAME}: {error}"))?;
     let mut catalog = data.catalog(selected);
-    validate(&catalog).map_err(|error| format!("Invalid {CATALOG_NAME}: {error}"))?;
+    validate(&catalog, browser).map_err(|error| format!("Invalid {CATALOG_NAME}: {error}"))?;
     catalog.introduce_keyboard_presets();
     Ok((catalog, source))
 }
@@ -87,8 +95,8 @@ pub fn empty_catalog() -> ConfigurationCatalog {
     }
 }
 
-fn validate(catalog: &ConfigurationCatalog) -> Result<(), String> {
-    catalog.validate_all()?;
+fn validate(catalog: &ConfigurationCatalog, browser: bool) -> Result<(), String> {
+    catalog.validate_controls_for(browser)?;
     for configuration in &catalog.configurations {
         if !configuration.launch.rom.is_empty() {
             rom_path(Path::new(""), &configuration.launch.rom)?;
@@ -114,6 +122,28 @@ pub fn rom_path(root: &Path, reference: &str) -> Result<PathBuf, String> {
 }
 
 #[derive(Debug)]
+pub enum CatalogWriteError {
+    Validation(String),
+    Conflict(String),
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for CatalogWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Validation(error) | Self::Conflict(error) => f.write_str(error),
+            Self::Io(error) => error.fmt(f),
+        }
+    }
+}
+
+impl From<std::io::Error> for CatalogWriteError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+#[derive(Debug)]
 pub struct CatalogWrite {
     path: PathBuf,
     expected: Option<Vec<u8>>,
@@ -126,24 +156,28 @@ impl CatalogWrite {
         root: &Path,
         expected: Option<&[u8]>,
         catalog: &ConfigurationCatalog,
-    ) -> Result<Self, String> {
-        validate(catalog)?;
-        let root = root.canonicalize().map_err(|error| error.to_string())?;
+    ) -> Result<Self, CatalogWriteError> {
+        validate(catalog, false).map_err(CatalogWriteError::Validation)?;
+        let root = root.canonicalize()?;
         let path = root.join(CATALOG_NAME);
         check_source(&path, expected)?;
         if path
             .metadata()
             .is_ok_and(|metadata| metadata.permissions().readonly())
         {
-            return Err(format!("{CATALOG_NAME} is read-only"));
+            return Err(std::io::Error::new(
+                ErrorKind::PermissionDenied,
+                format!("{CATALOG_NAME} is read-only"),
+            )
+            .into());
         }
         let contents = Contents {
             configurations: catalog.configurations.clone(),
             mappings: catalog.mappings.clone(),
             next_mapping_id: catalog.next_mapping_id,
         };
-        let bytes = serde_json::to_vec_pretty(&contents).map_err(|error| error.to_string())?;
-        let pending = stage(&root, &bytes).map_err(|error| error.to_string())?;
+        let bytes = serde_json::to_vec_pretty(&contents).map_err(std::io::Error::other)?;
+        let pending = stage(&root, &bytes)?;
         Ok(Self {
             path,
             expected: expected.map(<[u8]>::to_vec),
@@ -152,27 +186,23 @@ impl CatalogWrite {
         })
     }
 
-    pub(crate) fn publish(self) -> Result<Vec<u8>, String> {
+    pub(crate) fn publish(self) -> Result<Vec<u8>, CatalogWriteError> {
         check_source(&self.path, self.expected.as_deref())?;
         let result = if self.expected.is_some() {
             self.pending.persist(&self.path)
         } else {
             self.pending.persist_noclobber(&self.path)
         };
-        result.map_err(|error| error.error.to_string())?;
+        result.map_err(|error| error.error)?;
         Ok(self.bytes)
     }
 }
 
-fn check_source(path: &Path, expected: Option<&[u8]>) -> Result<(), String> {
-    if read_optional(path)
-        .map_err(|error| error.to_string())?
-        .as_deref()
-        != expected
-    {
-        return Err(format!(
+fn check_source(path: &Path, expected: Option<&[u8]>) -> Result<(), CatalogWriteError> {
+    if read_optional(path)?.as_deref() != expected {
+        return Err(CatalogWriteError::Conflict(format!(
             "{CATALOG_NAME} changed on disk. Reopen Configurations after the library updates."
-        ));
+        )));
     }
     Ok(())
 }
@@ -242,7 +272,7 @@ impl LegacyCatalog {
                 .ok_or("The Kickstart filename cannot be stored as text")?
                 .replace('\\', "/");
         }
-        validate(&catalog)?;
+        validate(&catalog, false)?;
         catalog.introduce_keyboard_presets();
         let installed =
             read_optional(&root.join(CATALOG_NAME)).map_err(|error| error.to_string())?;
@@ -250,7 +280,7 @@ impl LegacyCatalog {
             // The library write can complete before native preferences are flushed.
             if serde_json::from_slice::<Contents>(&bytes).is_ok_and(|contents| {
                 let mut current = contents.catalog(&catalog.selected);
-                if validate(&current).is_err() {
+                if validate(&current, false).is_err() {
                     return false;
                 }
                 current.introduce_keyboard_presets();
@@ -262,7 +292,9 @@ impl LegacyCatalog {
                 "{CATALOG_NAME} already exists in the previous library"
             ));
         }
-        CatalogWrite::prepare(&root, None, &catalog)?.publish()?;
+        CatalogWrite::prepare(&root, None, &catalog)
+            .and_then(CatalogWrite::publish)
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 }

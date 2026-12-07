@@ -89,7 +89,7 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
     let launch = &mut app.player.catalog.configurations[0].launch;
     launch.rom = "kick.rom".into();
     launch.drives = [true, true, true, false];
-    app.start_library_game(game.clone(), None, true);
+    app.start_library_game(game.clone(), None);
     common::settle(&mut app, &egui::Context::default());
     assert!(app
         .file_error
@@ -98,7 +98,7 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
         .contains("DF3 is disconnected"));
     assert!(app.player.native.active_game.is_none());
     app.player.catalog.configurations[0].launch.drives[3] = true;
-    app.start_library_game(game, None, true);
+    app.start_library_game(game, None);
     let state = common::snapshot(&mut app);
     assert_eq!(app.player.mounted, expected_ids);
     let mut expected = debugger::DebuggerSession::new();
@@ -133,7 +133,7 @@ fn create_import_and_rename_preserve_media_ids_saved_progress_and_other_files() 
         !root.join(&draft.name).exists(),
         "Picking files must not publish a game"
     );
-    let mut game = draft.save(&root, [true; 4]).unwrap().game;
+    let game = draft.save(&root, [true; 4]).unwrap().game;
     assert_eq!(game.directory.file_name().unwrap(), "A new game");
     assert_eq!(game.description, draft.description);
     assert_eq!(
@@ -162,7 +162,6 @@ fn create_import_and_rename_preserve_media_ids_saved_progress_and_other_files() 
     std::fs::write(game.directory.join("saves/retained.txt"), b"saved progress").unwrap();
     std::fs::write(game.directory.join("initial.json"), b"initial state").unwrap();
     std::fs::write(game.directory.join("notes.txt"), b"user notes").unwrap();
-    game.manifest.initial_state = Some("initial.json".into());
     std::fs::write(
         game.directory.join("game.json"),
         serde_json::to_vec(&game.manifest).unwrap(),
@@ -179,7 +178,6 @@ fn create_import_and_rename_preserve_media_ids_saved_progress_and_other_files() 
     assert_eq!(updated.manifest.id, id);
     assert_eq!(&updated.manifest.disks[..2], before_disks);
     assert_eq!(updated.manifest.mounted, game.manifest.mounted);
-    assert_eq!(updated.manifest.initial_state, game.manifest.initial_state);
     assert_eq!(updated.description, "Edited description");
     for (path, content) in [
         ("saves/retained.txt", b"saved progress".as_slice()),
@@ -939,7 +937,7 @@ fn startup_editor_clears_removed_import_and_rejects_disconnected_drive() {
         ]
     );
 
-    h.get_by_label("Close").click_accesskit();
+    h.get_by_label("OK").click_accesskit();
     common::settle_harness(&mut h);
     select_startup(&mut h, "DF3", "Empty");
     h.get_by_label("Save game").click_accesskit();
@@ -976,7 +974,7 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     app.player.native.library_root = Some(root.clone());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.player.catalog.configurations[0].launch.drives[1] = true;
-    app.start_library_game(game.clone(), None, false);
+    app.start_library_game(game.clone(), None);
     common::settle(&mut app, &egui::Context::default());
     app.player.native.selected_game = Some(game.manifest.id.clone());
     app.navigate_player(gui::player::PlayerScreen::Library);

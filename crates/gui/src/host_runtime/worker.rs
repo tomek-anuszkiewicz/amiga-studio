@@ -43,9 +43,14 @@ impl WorkerLoop {
             return self
                 .last_quick_restore
                 .clone()
-                .unwrap_or_else(|| Err("No Manual quick load has completed".into()));
+                .unwrap_or_else(|| Err("No progress restore has completed".into()));
         }
         super::browser_owner_observation::capture(&self.owner)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn set_game_overlap(&mut self, overlapping: bool) {
+        self.owner.set_game_overlap(overlapping);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -118,7 +123,12 @@ impl WorkerLoop {
                 *pending_request = Some(request);
                 break;
             }
-            let releases_input = matches!(&request.command, HostCommand::Pause);
+            let releases_input = matches!(
+                &request.command,
+                HostCommand::Pause
+                    | HostCommand::PauseForNavigation
+                    | HostCommand::SuspendForStorage
+            );
             #[cfg(not(target_arch = "wasm32"))]
             let releases_input = releases_input
                 || matches!(&request.command, HostCommand::SwitchView(view) if *view != owner.status().view);
@@ -126,7 +136,12 @@ impl WorkerLoop {
                 *processed_control = Some(request.id);
             }
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-            let quick_restore = matches!(&request.command, HostCommand::QuickLoad { .. });
+            let quick_restore = matches!(
+                &request.command,
+                HostCommand::QuickLoad { .. }
+                    | HostCommand::RestorePlayer { .. }
+                    | HostCommand::LoadPlayerQuick { .. }
+            );
             let reply = owner.execute(request);
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
             if quick_restore && reply.value.is_ok() {
@@ -188,12 +203,9 @@ impl WorkerLoop {
                     .replies
                     .back()
                     .is_some_and(|reply| reply.status.revision > mailboxes.status.revision);
-                notify |=
-                    mailboxes.status.drive_reset_sequence != status.drive_reset_sequence
-                        || mailboxes.status.drives.iter().zip(status.drives).any(
-                            |(before, after)| before.activity_sequence != after.activity_sequence,
-                        );
-                mailboxes.publish_status(status, owner);
+                notify |= mailboxes.status.drive_reset_sequence != status.drive_reset_sequence
+                    || mailboxes.status.drives != status.drives;
+                notify |= mailboxes.publish_status(status, owner);
             }
             Err(TryLockError::WouldBlock) => contended = true,
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
@@ -205,11 +217,6 @@ impl WorkerLoop {
             notify |= previous.view_epoch != status.view_epoch
                 || previous.switch_pending != status.switch_pending;
         }
-        notify |= previous
-            .drives
-            .iter()
-            .zip(status.drives)
-            .any(|(before, after)| before.write_failed != after.write_failed);
         if owner.status().shutdown && pending_reply.is_none() {
             return (notify, WorkerWait::Stop);
         }

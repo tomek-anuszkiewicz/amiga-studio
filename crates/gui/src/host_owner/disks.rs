@@ -24,6 +24,7 @@ type DriveArray<T> = [T; FLOPPY_DRIVE_COUNT];
 pub(super) struct PlayerDisks {
     pub(super) read_only: DriveArray<bool>,
     pub(super) managed: DriveArray<bool>,
+    pub(super) write_failed: DriveArray<bool>,
     mounted: DriveArray<Option<BoundAdf>>,
     // Keep the grid used to prepare the mounted tracks when a file is reopened.
     mounted_formats: DiskImageFormats,
@@ -64,6 +65,7 @@ impl PlayerDisks {
                 .drives()
                 .map(|drive| !drive.disk_inserted || drive.write_protected),
             managed: [false; FLOPPY_DRIVE_COUNT],
+            write_failed: [false; FLOPPY_DRIVE_COUNT],
             mounted: Default::default(),
             mounted_formats: Default::default(),
             authorized: Vec::new(),
@@ -75,9 +77,10 @@ impl PlayerDisks {
     fn authorize(&mut self, id: Option<&str>, file: Option<&BoundAdf>) {
         if let (Some(id), Some(file)) = (id, file) {
             if let Some((_, existing)) = self.authorized.iter_mut().find(|(key, _)| key == id) {
-                existing.clone_from(file);
+                *existing = file.authorization_copy();
             } else {
-                self.authorized.push((id.to_owned(), file.clone()));
+                self.authorized
+                    .push((id.to_owned(), file.authorization_copy()));
             }
         }
     }
@@ -106,6 +109,10 @@ impl PlayerDisks {
             })
     }
 
+    pub(super) fn write_source(&self, drive: usize) -> bool {
+        self.mounted[drive].is_some()
+    }
+
     pub(super) fn write_access(&self, drive: usize) -> bool {
         self.mounted[drive]
             .as_ref()
@@ -116,7 +123,7 @@ impl PlayerDisks {
         !self.read_only[drive]
             && self.mounted[drive]
                 .as_ref()
-                .is_some_and(|file| file.writable && self.duplicate(drive, file).is_some())
+                .is_some_and(|file| self.duplicate(drive, file).is_some())
     }
 
     fn resolve(
@@ -124,9 +131,23 @@ impl PlayerDisks {
         file: Option<&DiskFile>,
         bytes: Option<Vec<u8>>,
         name: Option<String>,
+        read_only: bool,
+        retain_mounted: bool,
     ) -> Result<OpenDisk, String> {
         if let Some(file) = file {
-            let opened = self.reads.open(file)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let opened = if retain_mounted {
+                self.reads
+                    .open_retaining(file, !read_only, self.mounted.iter().flatten())?
+            } else {
+                self.reads.open(file, !read_only)?
+            };
+            #[cfg(target_arch = "wasm32")]
+            let opened = {
+                let _ = retain_mounted;
+                self.reads.open(file, !read_only)?
+            };
+
             return Ok((
                 Some(SourceImage {
                     name,
@@ -145,8 +166,7 @@ impl MachineOwner {
             if self.disks.managed[index] && self.machine.floppy.drive(index).disk_inserted {
                 self.machine.floppy.drive_mut(index).write_protected = self.disks.read_only[index]
                     || !self.disks.write_access(index)
-                    || self.disks.write_conflict(index)
-                    || self.disks.error(index).is_some();
+                    || self.disks.write_conflict(index);
             }
         }
     }
@@ -177,6 +197,7 @@ impl MachineOwner {
             self.disks.authorize(id.as_deref(), binding.as_ref());
         }
         self.disks.mounted = bindings;
+        self.disks.write_failed.fill(false);
         self.disks.mounted_formats = formats;
         self.refresh_disk_protection();
     }
@@ -187,23 +208,25 @@ impl MachineOwner {
         association: &SaveAssociation,
         disk_names: &mut DriveArray<Option<String>>,
         disk_files: &DriveArray<Option<DiskFile>>,
+        read_only: DriveArray<bool>,
     ) -> Result<DriveArray<Option<BoundAdf>>, String> {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
         for (index, file) in disk_files.iter().enumerate() {
             let name = disk_names[index].clone();
             if let Some(file) = file {
-                let (source, binding) =
-                    self.disks
-                        .resolve(Some(file), None, None)
-                        .map_err(|error| {
-                            if association.game_id.is_some() {
-                                let name = name.as_deref().unwrap_or("ADF");
-                                format!("Startup disk {name} for DF{index} is unavailable: {error}")
-                            } else {
-                                format!("Could not open DF{index}: {error}")
-                            }
-                        })?;
+                let (source, binding) = self
+                    .disks
+                    .resolve(Some(file), None, None, read_only[index], true)
+                    .map_err(|error| {
+                        if association.game_id.is_some() {
+                            let name = name.as_deref().unwrap_or("ADF");
+                            format!("Startup disk {name} for DF{index} is unavailable: {error}")
+                        } else {
+                            format!("Could not open DF{index}: {error}")
+                        }
+                    })?;
                 setup.disks[index] = source.map(|source| source.bytes);
+                check_prepared_writer(index, binding.as_ref(), &bindings)?;
                 bindings[index] = binding;
             }
             disk_names[index] = source_locator(
@@ -234,14 +257,25 @@ impl MachineOwner {
         disk_id: Option<String>,
         name: Option<String>,
         file: Option<DiskFile>,
+        read_only: bool,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
         if self.same_mounted_disk(drive, disk_id.as_deref(), file.as_ref()) {
             return Ok(());
         }
-        let file = file
-            .as_ref()
-            .or_else(|| self.disks.authorized_file(disk_id.as_deref()));
+        if disk_id.is_none()
+            && bytes.is_none()
+            && file.is_none()
+            && !self.machine.floppy.drive(drive).disk_inserted
+        {
+            return Ok(());
+        }
+        let file = file.or_else(|| self.disks.authorized_file(disk_id.as_deref()).cloned());
+        self.eject_for_replacement(drive)?;
+        if disk_id.is_none() && bytes.is_none() && file.is_none() {
+            return Ok(());
+        }
+        let file = file.as_ref();
         let locator = source_locator(
             self.association.game_id.as_deref(),
             disk_id.as_deref(),
@@ -250,7 +284,7 @@ impl MachineOwner {
         )?;
         let (source, binding) = self
             .disks
-            .resolve(file, bytes, locator)
+            .resolve(file, bytes, locator, read_only, false)
             .map_err(|error| format!("Could not open DF{drive}: {error}"))?;
         if disk_id.is_some() && source.is_none() {
             return Err(format!(
@@ -259,10 +293,8 @@ impl MachineOwner {
         }
         if let Some(binding) = &binding {
             if let Some(other) = self.disks.duplicate(drive, binding) {
-                if !self.disks.read_only[other] && self.disks.write_access(other) {
-                    return Err(format!(
-                        "DF{drive} cannot mount the ADF because DF{other} has it open for writing"
-                    ));
+                if binding.writable || self.disks.write_access(other) {
+                    return Err(format!("DF{drive} cannot mount this ADF because DF{other} also uses it and one mount requests writing"));
                 }
             }
         }
@@ -275,9 +307,25 @@ impl MachineOwner {
         self.disks.authorize(disk_id.as_deref(), binding.as_ref());
         self.disks.mounted[drive] = binding;
         self.disks.managed[drive] = true;
-        self.disks.read_only[drive] = true;
+        self.disks.read_only[drive] = read_only;
         self.association.mounted[drive] = disk_id;
         self.refresh_disk_protection();
+        Ok(())
+    }
+
+    pub(super) fn eject_for_replacement(&mut self, drive: usize) -> Result<(), String> {
+        self.check_disk_drive(drive)?;
+        if self.machine.floppy.drive(drive).disk_inserted {
+            launch::mount_prepared(&mut self.machine, &mut self.sources, drive, None)?;
+        } else if !self.machine.floppy.drive(drive).connected {
+            return Err(format!("DF{drive} is disconnected in this session"));
+        }
+        self.disks.mounted_formats[drive] = None;
+        self.disks.mounted[drive] = None;
+        self.disks.write_failed[drive] = false;
+        self.disks.managed[drive] = true;
+        self.disks.read_only[drive] = true;
+        self.association.mounted[drive] = None;
         Ok(())
     }
 
@@ -292,13 +340,24 @@ impl MachineOwner {
             return Err(format!("DF{drive} has no mounted disk"));
         }
         let was_write_protected = physical.write_protected;
-        if !read_only {
+        if read_only {
+            if let Some(binding) = &mut self.disks.mounted[drive] {
+                binding.release_write();
+            }
+        } else if was_write_protected {
             let binding = self.disks.mounted[drive]
                 .as_ref()
                 .ok_or_else(|| format!("DF{drive} has no writable ADF file"))?;
-            let reopened = self.disks.reads.open(&binding.file).map_err(|error| {
-                format!("Could not open DF{drive} ({}): {error}", binding.name())
-            })?;
+            if let Some(other) = self.disks.duplicate(drive, binding) {
+                return Err(format!("DF{other} already has the ADF open for writing"));
+            }
+            let reopened = self
+                .disks
+                .reads
+                .open(&binding.file, true)
+                .map_err(|error| {
+                    format!("Could not open DF{drive} ({}): {error}", binding.name())
+                })?;
             validate_adf(&reopened.bytes).map_err(|error| {
                 format!("Could not open DF{drive} ({}): {error}", binding.name())
             })?;
@@ -308,14 +367,7 @@ impl MachineOwner {
                 ));
             }
             if !reopened.binding.writable {
-                self.disks.mounted[drive] = Some(reopened.binding);
-                self.refresh_disk_protection();
                 return Err(format!("The ADF in DF{drive} does not allow writing"));
-            }
-            if let Some(other) = self.disks.duplicate(drive, &reopened.binding) {
-                return Err(format!(
-                    "DF{drive} cannot enable writing because DF{other} also has this ADF mounted"
-                ));
             }
             self.disks.mounted[drive] = Some(reopened.binding);
         }
@@ -326,6 +378,13 @@ impl MachineOwner {
             physical.signal_disk_change();
         }
         Ok(())
+    }
+
+    pub(super) fn release_disk_writers(&mut self) {
+        for binding in self.disks.mounted.iter_mut().flatten() {
+            binding.release_write();
+        }
+        self.refresh_disk_protection();
     }
 
     pub(super) fn restore_startup_disks(&mut self, startup: GameStartup) -> Result<(), String> {
@@ -355,7 +414,13 @@ impl MachineOwner {
                 .or_else(|| self.disks.authorized_file(Some(&disk.id)));
             let (source, binding) = self
                 .disks
-                .resolve(file, disk.bytes.clone(), Some(disk.id.clone()))
+                .resolve(
+                    file,
+                    disk.bytes.clone(),
+                    Some(disk.id.clone()),
+                    startup.read_only[drive],
+                    true,
+                )
                 .map_err(|error| {
                     format!(
                         "Startup disk {} for DF{drive} is unavailable: {error}",
@@ -366,10 +431,21 @@ impl MachineOwner {
                 .ok_or_else(|| format!("Startup disk {} for DF{drive} is unavailable", disk.id))?;
             let disk = launch::prepare_disk(source)
                 .map_err(|error| format!("Startup disk {} for DF{drive}: {error}", disk.id))?;
+            if let Some(binding) = binding.as_ref().filter(|binding| binding.writable) {
+                if let Some(other) = prepared.iter().position(|(_, other)| {
+                    other
+                        .as_ref()
+                        .is_some_and(|other| other.writable && other.same_file(binding))
+                }) {
+                    return Err(format!(
+                        "DF{other} also requests write access to this startup ADF"
+                    ));
+                }
+            }
             prepared[drive] = (Some(disk), binding);
         }
         for (drive, (_, binding)) in prepared.iter().enumerate() {
-            if let Some(binding) = binding {
+            if let Some(binding) = binding.as_ref().filter(|binding| binding.writable) {
                 for (other, was_unchanged) in unchanged.into_iter().enumerate() {
                     if drive != other
                         && was_unchanged
@@ -392,11 +468,31 @@ impl MachineOwner {
                 launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
             self.disks.authorize(ids[drive], binding.as_ref());
             self.disks.mounted[drive] = binding;
+            self.disks.write_failed[drive] = false;
             self.disks.managed[drive] = true;
-            self.disks.read_only[drive] = true;
+            self.disks.read_only[drive] = startup.read_only[drive];
         }
         self.association.mounted = startup.disks.map(|disk| disk.map(|disk| disk.id));
         self.refresh_disk_protection();
         Ok(())
     }
+}
+
+fn check_prepared_writer(
+    drive: usize,
+    binding: Option<&BoundAdf>,
+    prepared: &DriveArray<Option<BoundAdf>>,
+) -> Result<(), String> {
+    if let Some(binding) = binding.filter(|binding| binding.writable) {
+        if let Some(other) = prepared.iter().position(|other| {
+            other
+                .as_ref()
+                .is_some_and(|other| other.writable && other.same_file(binding))
+        }) {
+            return Err(format!(
+                "DF{drive} and DF{other} both request write access to the same ADF"
+            ));
+        }
+    }
+    Ok(())
 }

@@ -347,10 +347,6 @@ impl KeyboardRouter {
                 "gui_owns_input"
             });
         }
-        #[cfg(target_arch = "wasm32")]
-        if key.physical == F12_POSITION {
-            return KeyRoute::Consumed;
-        }
         let is_gameplay_key = amiga_key_code(&key.physical).is_some()
             || policy.additional_guest_positions.contains(&key.physical);
         if key.repeat || (key.pressed && previous.is_some()) {

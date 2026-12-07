@@ -55,7 +55,9 @@ impl Media {
         let mut draft = GameDraft::new(profile.id.clone());
         draft.name = "FPS workload".into();
         let launch = profile.launch.clone();
-        let source = CatalogWrite::prepare(&root, None, &catalog)?.publish()?;
+        let source = CatalogWrite::prepare(&root, None, &catalog)
+            .and_then(CatalogWrite::publish)
+            .map_err(|error| error.to_string())?;
         app.commit_library_root(root.clone(), catalog, Some(source));
         if !adf
             .file_name()
@@ -94,7 +96,7 @@ impl Media {
     }
 
     pub(super) fn start(&self, app: &mut EmulatorApp) {
-        app.start_library_game(self.game.clone(), None, false);
+        app.start_library_game(self.game.clone(), None);
     }
 
     pub(super) fn confirm(&self, app: &EmulatorApp, previous: u64) -> Result<(), String> {
@@ -116,7 +118,7 @@ impl Media {
         let disk = app.player.disks.iter().find(|disk| &disk.id == mounted);
         if status.generation != previous.wrapping_add(1)
             || !active.same_entry(&self.game)
-            || active.manifest.initial_state.is_some()
+            || !active.manifest.start_states.is_empty()
             || profile.id != active.manifest.configuration
             || profile.launch != self.profile
             || active.manifest.mounted != self.game.manifest.mounted

@@ -1,8 +1,8 @@
 //! Game-owned start-state files and manifest updates.
 
 use crate::game_library::{
-    current_quicksave, read_associated_save, same_save, write_manifest_if_current, GameManifest,
-    GameStartState, LibraryGame,
+    current_quicksave, ordinary_save_path, read_associated_save, same_save,
+    write_manifest_if_current, GameManifest, GameStartState, LibraryGame,
 };
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
@@ -82,15 +82,15 @@ pub fn add_start_state(
     name: String,
 ) -> Result<GameManifest, String> {
     let (before, mut manifest) = read_manifest(directory, game_id)?;
-    if source.parent() != Some(directory.join("saves").as_path()) {
-        return Err("Choose a save from this game".into());
-    }
-    if quicksave
-        && !current_quicksave(directory)?
+    if quicksave {
+        if !current_quicksave(directory)?
             .as_deref()
             .is_some_and(|selected| same_save(selected, source))
-    {
-        return Err("The current quicksave changed. Select it again.".into());
+        {
+            return Err("The current quicksave changed. Select it again.".into());
+        }
+    } else if !ordinary_save_path(directory, source) {
+        return Err("Choose a save from this game".into());
     }
     let (bytes, _) = read_associated_save(source, &manifest)?;
 
@@ -178,7 +178,7 @@ fn entry_index(manifest: &GameManifest, id: &str) -> Result<usize, String> {
     }
 }
 
-fn entry_path(directory: &Path, manifest: &GameManifest, id: &str) -> Result<PathBuf, String> {
+pub fn entry_path(directory: &Path, manifest: &GameManifest, id: &str) -> Result<PathBuf, String> {
     entry_index(manifest, id)?;
     if !id.strip_prefix("start-").is_some_and(|suffix| {
         suffix.len() == 16 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
@@ -188,11 +188,7 @@ fn entry_path(directory: &Path, manifest: &GameManifest, id: &str) -> Result<Pat
     let name = format!("{id}.json");
     let relative = Path::new(START_STATES_DIRECTORY).join(&name);
     // Managed disks have their own directory and ADF filenames.
-    let existing_assets = [
-        &manifest.initial_state,
-        &manifest.artwork,
-        &manifest.description,
-    ];
+    let existing_assets = [&manifest.artwork, &manifest.description];
     if existing_assets.into_iter().flatten().any(|asset| {
         let mut parts = Path::new(asset)
             .components()

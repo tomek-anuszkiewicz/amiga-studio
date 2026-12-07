@@ -173,6 +173,7 @@ impl NativeWindow {
             disks: Default::default(),
         };
         self.owner(HostCommand::Launch {
+            read_only: [true; 4],
             setup,
             association: Default::default(),
             rom_name: Some("kick.rom".into()),
@@ -222,6 +223,13 @@ impl NativeWindow {
         }
     }
 
+    fn register_draft_focused(&self, ctx: &egui::Context) -> bool {
+        self.app.studio.active_reg_edit.is_some()
+            && ctx
+                .memory(|memory| memory.focused())
+                .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
+    }
+
     fn execute(
         &mut self,
         request: Request,
@@ -251,8 +259,9 @@ impl NativeWindow {
                             "write_failed": drive.write_failed, "write_conflict": drive.write_conflict,
                             "mounted": mounted})
                     }).collect::<Vec<_>>(),
-                    "quicksave": status.has_quicksave || self.app.player.native.saves.iter().any(|entry| entry.quicksave),
+                    "quicksave": status.has_quicksave || self.app.player.native.saves.iter().any(|entry| entry.quicksave()),
                     "draft": self.app.studio.active_reg_edit.as_ref().map(|(_, text)| text),
+                    "draft_focused": self.register_draft_focused(ctx),
                     "error": self.app.file_error,
                 }));
             }
@@ -277,7 +286,7 @@ impl NativeWindow {
                     .find(|game| &game.manifest.id == selected)
                     .cloned()
                     .ok_or("Selected game is unavailable")?;
-                self.app.start_library_game(game, None, false);
+                self.app.start_library_game(game, None);
             }
             Request::Click { label, contains } => {
                 let controls = ctx.plugin::<Controls>();
@@ -333,6 +342,9 @@ impl NativeWindow {
                 }
             }
             Request::RegisterDraft { text } => {
+                if !self.register_draft_focused(ctx) {
+                    return Err("The Studio register editor has not taken focus".into());
+                }
                 for pressed in [true, false] {
                     input.events.push(Event::Key {
                         key: Key::A,

@@ -5,7 +5,7 @@ from pathlib import Path
 from tools.repository import REPO_ROOT
 from tools.web import WEB_ENVIRONMENT
 
-from ..execution import NATIVE_LIBRARY_BOOT_MODE, build_settings, positive_number, sha256
+from ..execution import BROWSER_PACKAGE_BOOT_MODE, NATIVE_LIBRARY_BOOT_MODE, build_settings, positive_number, sha256
 from ..field_trace import HORIZON_NS, SECOND_NS
 from ..selection import FLOPPY_FPS_CASES
 
@@ -93,7 +93,7 @@ def case_inputs(case):
     }
     if game:
         workload["boot_mode"] = (
-            NATIVE_LIBRARY_BOOT_MODE if definition.platform == "native" else "manual-setup-df0"
+            NATIVE_LIBRARY_BOOT_MODE if definition.platform == "native" else BROWSER_PACKAGE_BOOT_MODE
         )
     return adf, workload
 
@@ -121,13 +121,11 @@ def managed_game_disk(report, sample):
     return sample / path
 
 
-def check_browser_file(raw, workload):
-    file_observations = raw["browser_file"]
-    if file_observations["permission"] != "granted":
-        raise ValueError("The ADF file handle did not receive read and write permission")
-    closed_writes = file_observations["exclusive_writes_closed"]
-    if type(closed_writes) is not int or (closed_writes < 1 if workload == "write" else closed_writes != 0):
-        raise ValueError("Browser Game did not report the expected exclusive ADF writer closes")
+def expected_write_adf(pristine):
+    end = SCRATCH_OFFSET + SECTOR_BYTES
+    if pristine[SCRATCH_OFFSET:end] == WRITE_PATTERN:
+        raise ValueError("The pristine ADF already contains the expected scratch sector.")
+    return pristine[:SCRATCH_OFFSET] + WRITE_PATTERN + pristine[end:]
 
 
 def wasm_build_settings():

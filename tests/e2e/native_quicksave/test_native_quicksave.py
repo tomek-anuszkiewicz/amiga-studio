@@ -58,7 +58,8 @@ def check_quicksave(window, launch):
     window.wait(view="Developer", idle=True)
     window.request("edit_fixture", register=INITIAL_REGISTER, byte=SAVED_BYTE)
     paused_fixture(window, INITIAL_REGISTER, SAVED_BYTE)
-    window.click("12345678", contains=True)
+    window.click(f"{INITIAL_REGISTER:08X}", contains=True)
+    window.wait(draft=f"{INITIAL_REGISTER:08X}", draft_focused=True, idle=True)
     window.request("register_draft", text=f"{SAVED_REGISTER:08X}")
     window.wait(draft=f"{SAVED_REGISTER:08X}", idle=True)
     paused_fixture(window, INITIAL_REGISTER, SAVED_BYTE)
@@ -76,9 +77,11 @@ def check_quicksave(window, launch):
     window.click("Game View", contains=True)
     window.wait(view="ScreenOnly", running=False, idle=True)
     window.click("Quick load")
-    window.wait(view="ScreenOnly", running=True, generation=state["generation"] + 1, idle=True)
-    window.click("Pause")
-    window.wait(running=False, idle=True)
+    running = launch == "diagnostic"
+    window.wait(view="ScreenOnly", running=running, generation=state["generation"] + 1, idle=True)
+    if running:
+        window.click("Pause")
+        window.wait(running=False, idle=True)
     paused_fixture(window, SAVED_REGISTER, SAVED_BYTE)
     print("Quick Load restored the saved RAM byte and CPU register", flush=True)
 

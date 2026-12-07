@@ -120,8 +120,8 @@
         "launch_mode": "headless-module-worker",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -149,7 +149,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -184,8 +184,8 @@
         "launch_mode": "foreground-persistent-fullscreen",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -198,11 +198,14 @@
         "workload": {
           "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
           "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
-          "boot_mode": "manual-setup-df0",
+          "boot_mode": "package-start-df0",
           "model": "A500",
           "memory_mib": 1,
           "standard": "PAL",
-          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53",
+          "game_id": "fl-fps-04",
+          "df0": "benchmark-df0",
+          "storage": "indexeddb"
         },
         "sampling": {
           "settling_seconds": 1,
@@ -217,14 +220,19 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": false,
           "window_size": [
             1600,
             1000
           ],
-          "normal_background_throttling": true
+          "normal_background_throttling": true,
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "device_scale_factor": 1
         }
       },
       "runtime": {
@@ -365,8 +373,8 @@
         "launch_mode": "headless-module-worker",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -394,7 +402,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -429,8 +437,8 @@
         "launch_mode": "foreground-persistent-fullscreen",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -443,11 +451,14 @@
         "workload": {
           "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
           "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
-          "boot_mode": "manual-setup-df0",
+          "boot_mode": "package-start-df0",
           "model": "A500",
           "memory_mib": 1,
           "standard": "PAL",
-          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53",
+          "game_id": "fl-fps-08",
+          "df0": "benchmark-df0",
+          "storage": "indexeddb"
         },
         "sampling": {
           "settling_seconds": 1,
@@ -462,14 +473,19 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": false,
           "window_size": [
             1600,
             1000
           ],
-          "normal_background_throttling": true
+          "normal_background_throttling": true,
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "device_scale_factor": 1
         }
       },
       "runtime": {
@@ -552,8 +568,8 @@
         "launch_mode": "headless-module-worker",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -581,7 +597,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -664,8 +680,8 @@
         "launch_mode": "headless-module-worker",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -693,7 +709,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -776,8 +792,8 @@
         "launch_mode": "headless-module-worker",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -805,7 +821,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [

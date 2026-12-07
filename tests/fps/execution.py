@@ -24,6 +24,11 @@ SAMPLE_TIMEOUT = 90
 BROWSER_ENV = "AMIGA_FPS_BROWSER_EXECUTABLE"
 GAME_FEATURE = "fps-benchmark"
 NATIVE_LIBRARY_BOOT_MODE = "library-start-df0"
+BROWSER_PACKAGE_BOOT_MODE = "package-start-df0"
+BROWSER_DISK_STORAGE = "indexeddb"
+BROWSER_DF0_ID = "benchmark-df0"
+FLOPPY_VIEWPORT = {"width": 1280, "height": 800}
+FLOPPY_DEVICE_SCALE = 1
 LOCAL_OVERRIDES_REASON = "FPS reference comparison requires the standard release settings."
 
 
@@ -236,7 +241,6 @@ class WebTarget:
     example: str | None = None
 
 
-WEB_GAME = WebTarget("gui")
 WEB_MIXED_LOAD_FPS = WebTarget(
     "machine_loop",
     "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps.html",
@@ -276,21 +280,72 @@ def build_game():
 
 
 def web_build(dist, target, *, root=REPO_ROOT, execute=command, timeout=BUILD_TIMEOUT):
-    env = os.environ.copy()
-    for name in ("TRUNK_CONFIG", "TRUNK_BUILD_EXAMPLE", "TRUNK_BUILD_FEATURES"):
-        env.pop(name, None)
-    env.update(TRUNK_BUILD_DIST=str(dist), TRUNK_SKIP_VERSION_CHECK="true")
-    if target.example is None:
-        env["TRUNK_BUILD_FEATURES"] = GAME_FEATURE
-    else:
-        html = root / target.html
-        config = dist.with_suffix(".toml")
-        config.write_text(f"[build]\ntarget = {json.dumps(html.as_posix())}\n"
-                          "filehash = false\ninject_scripts = false\n", encoding="utf-8")
-        env.update(TRUNK_CONFIG=str(config), TRUNK_BUILD_EXAMPLE=target.example)
-    execute([sys.executable, str(root / WEB_LAUNCHER), "build"],
-            env=env, timeout=timeout, windows_process_tree=True, build_wasm=True)
+    config = dist.with_suffix(".toml")
+    html = root / target.html
+    config.write_text(f"[build]\ntarget = {json.dumps(html.as_posix())}\n"
+                      "filehash = false\ninject_scripts = false\n", encoding="utf-8")
+    run_web_build(root, ["--engine-config", str(config), "--engine-example", target.example,
+                         "--output", str(dist)], execute, timeout)
     return sha256(dist / f"{target.module}_bg.wasm")
+
+
+def run_web_build(root, arguments, execute, timeout):
+    env = os.environ.copy()
+    for name in tuple(env):
+        if name.startswith("TRUNK_"):
+            del env[name]
+    env["TRUNK_SKIP_VERSION_CHECK"] = "true"
+    execute([sys.executable, str(root / WEB_LAUNCHER), "build", *arguments],
+            env=env, timeout=timeout, windows_process_tree=True, build_wasm=True)
+
+
+def build_browser_game(dist, case_id, adf, rom, *, writable,
+                       root=REPO_ROOT, execute=command, timeout=BUILD_TIMEOUT):
+    """Build the case through the production Library package command."""
+    game_id = case_id.lower()
+    with tempfile.TemporaryDirectory(dir=dist.parent, prefix="library-") as directory:
+        library = Path(directory)
+        game = library / game_id
+        disks = game / "disks"
+        disks.mkdir(parents=True)
+        (library / "kickstarts").mkdir()
+        (library / "kickstarts" / "kickstart.rom").write_bytes(rom)
+        disk = disks / adf.name
+        disk.write_bytes(adf.read_bytes())
+        manifest = {
+            "id": game_id, "title": f"{case_id} FPS workload", "configuration": "standard",
+            "disks": [{"id": BROWSER_DF0_ID, "filename": disk.name, "allow_writing": writable}],
+            "mounted": [BROWSER_DF0_ID, None, None, None], "start_states": [],
+        }
+        configuration = {
+            "id": "standard", "name": "Standard A500", "preset": "Standard1Mb", "video": "Pal",
+            "rom": "kickstarts/kickstart.rom", "drives": [True, False, False, False],
+            "ports": [{"device": "Mouse", "source": "SystemMouse"},
+                      {"device": "Joystick", "source": {"Keyboard": "arrows"}}],
+            "mouse_sensitivity": 1.0, "keyboard": [], "gamepad_shortcuts": [],
+            "frontend": {"release": "", "pause": "F5", "save": "F6", "load": "F9"},
+        }
+        arrows = {
+            "id": "arrows", "name": "Arrow keys", "keys": [0x4C, 0x4D, 0x4F, 0x4E, 0x31, 0x32],
+            "buttons": [12, 13, 14, 15, 0, 1], "axes": [0, 1], "threshold": 0.5,
+        }
+        catalog = {"configurations": [configuration], "mappings": [arrows]}
+        (game / "game.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (library / "configurations.json").write_text(json.dumps(catalog), encoding="utf-8")
+        receipt = library / "receipt.json"
+        run_web_build(root, [str(game), "--output", str(dist), "--features", GAME_FEATURE,
+                             "--receipt", str(receipt)], execute, timeout)
+        observed = json.loads(receipt.read_bytes())
+        expected = {
+            "game_id": game_id,
+            "rom_sha256": sha256(library / "kickstarts" / "kickstart.rom"),
+            "disks": [{"id": BROWSER_DF0_ID, "filename": disk.name, "sha256": sha256(adf)}],
+            "start_states": [],
+            "module_sha256": sha256(dist / "index.wasm"),
+        }
+        if any(observed.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"{case_id} package receipt does not match the verified ROM, ADF and module.")
+    return dist
 
 
 def distribution_server():
@@ -336,7 +391,8 @@ def browser_bench(url, browser, worker, *, inputs=None):
         page.close()
 
 
-def install_peak_game_input(target):
+def install_peak_game_input(target, game_id):
+    target.add_init_script(f"window.amigaGameFpsGame = {json.dumps(game_id)};")
     target.add_init_script("""
         window.amigaGameFpsPeak = true;
         const interruptGameFps = event => {
@@ -349,3 +405,14 @@ def install_peak_game_input(target):
             window.addEventListener(event, interruptGameFps, true);
         }
     """)
+
+
+def validate_browser_game(page, errors, workers):
+    if errors or not any(url.endswith("/machine_worker.js") for url in workers):
+        raise RuntimeError(f"Browser Game worker or page failed. Workers {workers}. Errors {errors}.")
+    return page.evaluate("""() => {
+        const canvas = document.getElementById('amiga_canvas');
+        const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+        if (!gl) throw new Error('Game canvas has no WebGL renderer');
+        return devicePixelRatio;
+    }""")

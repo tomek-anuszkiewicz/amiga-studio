@@ -24,13 +24,17 @@ Each platform runs the same five engine workloads and two Game workloads.
   sector 10. After timing, Game pauses between writes and the verifier
   checks the saved ADF. Each native Game case boots a managed DF0 copy in
   a fresh Library. The write case reopens that copy, compares the full scratch
-  sector, and checks all other bytes and the original ADF. Browser Game uses
-  Manual setup with its own disposable input.
+  sector and checks all other bytes and the original ADF. Each browser Game
+  case starts a separate package in a fresh profile. After timing, the
+  verifier opens a new connection to IndexedDB and reads the stored disk
+  record. The write case requires the full committed image. The read case
+  requires the packaged image to match the original byte for byte and the
+  changed disk record to be absent.
 - A case passes if it meets its workload checks and its measured FPS is within
   ±5% of its compatible reference. The verifier reports `unverified` when no
   compatible reference is available. The command succeeds when every selected
-  case passes. The current native Game references describe Manual boot and
-  are incompatible with Library measurements.
+  case passes. The current Game references describe Manual boot. Both the
+  native Library and browser package launch differ from those references.
 
 For case selection, browser and ROM requirements, and fixture builds,
 see the [common FPS guide](../README.md).
@@ -56,7 +60,9 @@ the guest write count. Both include writes from before timing began.
 The test decodes each recording and applies sector changes to the in-memory
 disk image. `interpreted_sectors` counts those changes, so a later write can
 count again when it changes the same sector's bytes. In the engine write
-cases, `raw.writeback.output_adf` identifies the updated image. For Game,
-`raw.external_adf` identifies the saved file. The verifier checks the image
+cases, `raw.writeback.output_adf` identifies the updated image. For native
+Game, `raw.external_adf` identifies the saved file. For browser Game,
+`raw.reopened_adf` records the source and image digests, with the committed
+revision for a write. The verifier checks the image
 length, all 512 expected bytes in scratch sector 21 and the data on both
 sides of that sector.

@@ -9,8 +9,7 @@ use crate::EmulatorApp;
 mod active_library;
 #[cfg(not(target_arch = "wasm32"))]
 mod library_launch;
-#[cfg(target_arch = "wasm32")]
-mod manual_setup;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod save_catalog;
 #[cfg(not(target_arch = "wasm32"))]
@@ -32,10 +31,7 @@ const TOAST_DURATION_FRAMES: usize = 180;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlayerScreen {
-    #[cfg(not(target_arch = "wasm32"))]
     Library,
-    #[cfg(target_arch = "wasm32")]
-    Setup,
     Configuration,
     #[default]
     Session,
@@ -45,22 +41,53 @@ pub enum PlayerScreen {
 pub struct SessionDisk {
     pub id: String,
     pub label: String,
+    pub read_only: bool,
     pub bytes: Option<Vec<u8>>,
     pub file: Option<crate::host_commands::DiskFile>,
 }
 
+/// Real running time since the last Game autosave. The first observation after
+/// a pause accounts for the time spent playing up to that observation.
+#[derive(Debug, Default)]
+pub(crate) struct AutosaveClock {
+    previous: Option<f64>,
+    elapsed: f64,
+}
+
+impl AutosaveClock {
+    const INTERVAL: f64 = 10.0;
+
+    pub(crate) fn tick(&mut self, now: f64, running: bool) -> bool {
+        if let Some(previous) = self.previous.take() {
+            self.elapsed += (now - previous).max(0.0);
+        }
+        self.previous = running.then_some(now);
+        running && self.elapsed >= Self::INTERVAL
+    }
+
+    pub(crate) fn started(&mut self) {
+        self.elapsed %= Self::INTERVAL;
+    }
+
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct PlayerState {
+    pub(crate) autosave: AutosaveClock,
     #[cfg(not(target_arch = "wasm32"))]
     pub native: native::Player,
     #[cfg(target_arch = "wasm32")]
-    pub(crate) manual_setup: browser::ManualSetup,
+    pub(crate) browser: browser::PackagedPlayer,
     pub(crate) drive_activity:
         [crate::layout::game::drive_activity::DriveActivity; config::FLOPPY_DRIVE_COUNT],
     pub screen: PlayerScreen,
     pub catalog: ConfigurationCatalog,
     pub editor: Option<crate::configuration_edit::ConfigurationEdit>,
     pub(crate) settings_dirty: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) kickstarts: Vec<crate::kickstarts::Entry>,
     pub(crate) manage_kickstarts: bool,
     pub(crate) delete_kickstart: Option<String>,
@@ -69,7 +96,6 @@ pub struct PlayerState {
     pub active_configuration: Option<NamedConfiguration>,
     pub active_mappings: Vec<JoystickMapping>,
     pub captured: bool,
-    pub initial_error: bool,
     pub busy: bool,
     pub gamepads: Vec<crate::input_mapping::GamepadInfo>,
 }
@@ -81,30 +107,35 @@ pub(crate) enum PlayerEffect {
         mappings: Vec<JoystickMapping>,
         disks: Vec<SessionDisk>,
         association: save_state::SaveAssociation,
-        initial_state: bool,
         #[cfg(not(target_arch = "wasm32"))]
         target: native::LaunchTarget,
     },
     Mount {
         drive: usize,
         id: Option<String>,
+        lookup_error: Option<String>,
     },
     DiskControl,
     Reset,
+    #[cfg(target_arch = "wasm32")]
+    PackageSave(&'static str),
     LocalQuickSave,
     LocalQuickLoad,
     #[cfg(not(target_arch = "wasm32"))]
-    LibraryQuickSave {
+    LibraryProgress {
         game: crate::game_library::LibraryGame,
+        kind: crate::game_library::SaveKind,
     },
 }
 
 impl PlayerEffect {
     fn keeps_capture(&self) -> bool {
         match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::PackageSave(_) => true,
             Self::LocalQuickSave => true,
             #[cfg(not(target_arch = "wasm32"))]
-            Self::LibraryQuickSave { .. } => true,
+            Self::LibraryProgress { .. } => true,
             _ => false,
         }
     }
@@ -113,8 +144,6 @@ impl PlayerEffect {
         match self {
             Self::LocalQuickSave => format!("Could not capture quicksave: {error}"),
             Self::LocalQuickLoad => format!("Could not restore quicksave: {error}"),
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::LibraryQuickSave { .. } => format!("Could not capture quicksave: {error}"),
             _ => error,
         }
     }
@@ -133,9 +162,11 @@ impl PlayerState {
 impl EmulatorApp {
     pub fn navigate_player(&mut self, screen: PlayerScreen) {
         self.player.captured = false;
-        self.host.queue(HostCommand::Pause);
         if self.guard_configuration_navigation(screen) {
             return;
+        }
+        if self.player.screen == PlayerScreen::Session && screen != PlayerScreen::Session {
+            self.host.queue(HostCommand::PauseForNavigation);
         }
         self.enter_player_screen(screen, platform::GAME);
     }
@@ -176,13 +207,27 @@ impl EmulatorApp {
         let value = match value {
             Ok(value) => value,
             Err(error) => {
-                self.file_error = Some(match effect {
-                    PlayerEffect::Launch { initial_state, .. } => {
-                        self.player.initial_error = initial_state;
-                        error
-                    }
-                    _ => effect.operation_error(error),
-                });
+                if self.host.storage_exhausted() {
+                    return;
+                }
+                #[cfg(target_arch = "wasm32")]
+                if let PlayerEffect::PackageSave(slot) = &effect {
+                    self.player.browser.autosaving = false;
+                    self.record_storage_failure(crate::host_commands::StorageFailure::unpublished(
+                        format!("Capture {slot} save"),
+                        error,
+                    ));
+                    return;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if let PlayerEffect::LibraryProgress { kind, .. } = &effect {
+                    self.record_storage_failure(crate::host_commands::StorageFailure::unpublished(
+                        kind.operation(),
+                        format!("Could not capture progress: {error}"),
+                    ));
+                    return;
+                }
+                self.file_error = Some(effect.operation_error(error));
                 return;
             }
         };
@@ -194,7 +239,6 @@ impl EmulatorApp {
                 mappings,
                 disks,
                 mut association,
-                initial_state: _,
                 #[cfg(not(target_arch = "wasm32"))]
                 target,
             } => {
@@ -208,15 +252,31 @@ impl EmulatorApp {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.associate_player_launch(target);
                 self.player.screen = PlayerScreen::Session;
-                self.player.initial_error = false;
                 self.sync_session_title(ctx);
                 self.finish_player_launch();
             }
-            PlayerEffect::Mount { drive, id } => self.player.mounted[drive] = id,
+            PlayerEffect::Mount {
+                drive,
+                id,
+                lookup_error,
+            } => {
+                self.player.mounted[drive] = id;
+                self.file_error = lookup_error;
+            }
             PlayerEffect::DiskControl => {}
             PlayerEffect::Reset => {
                 if let HostValue::PlayerReset(mounted) = value {
                     self.player.mounted = mounted;
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        self.player.screen = PlayerScreen::Session;
+                    }
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            PlayerEffect::PackageSave(slot) => {
+                if let HostValue::Snapshot(json) = value {
+                    self.store_package_save(slot, &json);
                 }
             }
             PlayerEffect::LocalQuickSave => {
@@ -224,7 +284,9 @@ impl EmulatorApp {
             }
             PlayerEffect::LocalQuickLoad => self.finish_local_quick_load(value),
             #[cfg(not(target_arch = "wasm32"))]
-            PlayerEffect::LibraryQuickSave { game } => self.finish_library_quicksave(game, value),
+            PlayerEffect::LibraryProgress { game, kind } => {
+                self.finish_library_progress(game, kind, value)
+            }
         }
     }
 
@@ -234,20 +296,10 @@ impl EmulatorApp {
                 if self.player.disks.iter().any(|disk| &disk.id == id) {
                     continue;
                 }
-                #[cfg(target_arch = "wasm32")]
-                if let Some(disk) = self
-                    .player
-                    .manual_setup
-                    .disks
-                    .iter()
-                    .find(|disk| &disk.id == id)
-                {
-                    self.player.disks.push(disk.clone());
-                    continue;
-                }
                 self.player.disks.push(SessionDisk {
                     id: id.clone(),
                     label: id.clone(),
+                    read_only: true,
                     bytes: None,
                     file: None,
                 });
@@ -314,27 +366,30 @@ impl EmulatorApp {
                 .map(Some)
                 .ok_or_else(|| "Disk is unavailable; return to setup".into())
         };
-        let disk = match lookup() {
-            Ok(disk) => disk,
-            Err(error) => {
-                self.file_error = Some(error);
-                return;
-            }
+        let (disk, lookup_error) = match lookup() {
+            Ok(disk) => (disk, None),
+            Err(error) => (None, Some(format!("Could not open DF{drive}: {error}"))),
         };
-        let (bytes, name, file) = disk.map_or((None, None, None), |disk| {
-            (disk.bytes, Some(disk.label), disk.file)
+        let id = id.filter(|_| lookup_error.is_none());
+        let (bytes, name, file, read_only) = disk.map_or((None, None, None, true), |disk| {
+            (disk.bytes, Some(disk.label), disk.file, disk.read_only)
         });
         self.player.captured = false;
         self.player.busy = true;
         self.host.queue_effect(
             HostCommand::MountDisk {
+                read_only,
                 drive,
                 bytes,
                 disk_id: id.clone(),
                 name,
                 file,
             },
-            HostEffect::Player(PlayerEffect::Mount { drive, id }),
+            HostEffect::Player(PlayerEffect::Mount {
+                drive,
+                id,
+                lookup_error,
+            }),
         );
     }
 
@@ -360,7 +415,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn quick_save(&mut self) {
-        if self.player.busy {
+        if self.player.busy || self.host.storage_exhausted() {
             return;
         }
         if self.try_library_quicksave() {
@@ -396,9 +451,6 @@ impl EmulatorApp {
         self.player.busy = true;
         self.host.queue_effect(
             HostCommand::QuickLoad {
-                #[cfg(target_arch = "wasm32")]
-                media: self.player.manual_restore_media(),
-                #[cfg(not(target_arch = "wasm32"))]
                 media: Default::default(),
                 ports,
             },

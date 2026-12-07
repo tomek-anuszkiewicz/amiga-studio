@@ -166,6 +166,16 @@ fn start_web(
     }
 }
 
+/// Suspend the owner between slices even when the browser stops painting a hidden tab.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn host_worker_overlap(overlapping: bool) {
+    if let Ok(mut slot) = WEB_OWNER.try_lock() {
+        if let Some(owner) = slot.as_mut() {
+            owner.worker.set_game_overlap(overlapping);
+        }
+    }
+}
+
 /// Called only by the worker. Negative delays mean event wait or final teardown.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn host_worker_tick() -> Result<f64, wasm_bindgen::JsValue> {

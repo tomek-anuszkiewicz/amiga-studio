@@ -128,10 +128,15 @@ the required size remain selectable as custom firmware. The image with SHA-256
 recorded PAL A500 OCS boots with the original cross1 ADF. The support label
 applies to that boot operation. [WinUAE ROM database](https://github.com/tonioni/WinUAE/blob/ee784914c8d61bb503d137e358b22fcc4758a294/rommgr.cpp#L151) · [Recorded boots](../../../DIARY.md#16-native-kickstart-and-disk-program-execution)
 
-The browser saves named settings in browser storage. Configurations holds
-firmware bytes for the life of the current page. A fresh page requires the player
-to supply the Kickstart again in Configurations and any required disks in Manual
-setup.
+The browser build resolves one native Library configuration and compiles its
+hardware, firmware, port types and input settings. Game-specific input edits
+in the browser cover mouse sensitivity, emulator and controller shortcuts,
+Amiga keyboard remapping and the configured joystick's source and mappings.
+A disconnected gamepad leaves the selected source available for manual change.
+**Save** applies the edit and stores it in IndexedDB for the same game, origin
+and profile. **Cancel** preserves the previous settings. The browser editor
+keeps the packaged hardware and port types and uses existing mapping entries.
+Loading progress keeps the committed input settings.
 
 The user edits configurations in the [GUI](Application/GUI.md), which also
 validates their launch choices. The saved machine hardware, ROM and drive
@@ -143,10 +148,8 @@ user selects another profile or library for a future launch. When loading into
 that session, the player uses its committed controls and mappings to determine
 port attachments and host input, even if the captured device types differ.
 The native app exposes the controller action **Open developer view** and uses it
-to switch between Game and Studio. Browser configurations read and preserve
-an existing assignment for this action when the player edits other settings.
-Pressing that button in the browser leaves the active Player session running
-or paused as before.
+to switch between Game and Studio. The browser Player exposes only the
+shortcuts that apply to Game and its available views.
 Host paths, controller identities, mappings and presentation preferences stay
 outside the machine snapshot.
 

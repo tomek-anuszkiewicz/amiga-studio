@@ -146,17 +146,11 @@ fn persist(root: &Path, catalog: &ConfigurationCatalog) -> PathBuf {
     write(&root.join("configurations.json"), data.to_string())
 }
 
-fn game(root: &Path, id: &str, profile: &str, initial_state: Option<&str>) -> PathBuf {
-    game_fixture(root, id, profile, initial_state, None)
+fn game(root: &Path, id: &str, profile: &str) -> PathBuf {
+    game_fixture(root, id, profile, None)
 }
 
-fn game_fixture(
-    root: &Path,
-    id: &str,
-    profile: &str,
-    initial_state: Option<&str>,
-    disk_marker: Option<u8>,
-) -> PathBuf {
+fn game_fixture(root: &Path, id: &str, profile: &str, disk_marker: Option<u8>) -> PathBuf {
     let directory = root.join(id);
     let (disks, mounted) = if let Some(marker) = disk_marker {
         write(&directory.join("disks/Startup.adf"), vec![marker; 901_120]);
@@ -173,7 +167,6 @@ fn game_fixture(
         "configuration": profile,
         "disks": disks,
         "mounted": mounted,
-        "initial_state": initial_state,
     }))
     .unwrap();
     write(
@@ -291,8 +284,8 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
     persist(&root, &two_profiles("", ""));
     let source_a = write(&temp.path().join("first/same.rom"), rom(0x11));
     let source_b = write(&temp.path().join("second/other.rom"), rom(0x22));
-    let first_manifest = game(&root, "First game", "standard", None);
-    let second_manifest = game(&root, "Second game", "other", None);
+    let first_manifest = game(&root, "First game", "standard");
+    let second_manifest = game(&root, "Second game", "other");
     let original_manifests =
         [&first_manifest, &second_manifest].map(|path| fs::read(path).unwrap());
     let disk = write(&temp.path().join("disks/disk.adf"), vec![0; 901_120]);
@@ -355,7 +348,7 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
     let library = GameLibrary::discover(&moved).unwrap();
     for (game, expected) in library.games.into_iter().zip([0x11, 0x22]) {
         let mut app = open(&moved);
-        app.start_library_game(game, None, false);
+        app.start_library_game(game, None);
         let mut h = harness(app);
         stop_and_check(&mut h, expected);
     }
@@ -376,7 +369,7 @@ fn transfer_preserves_profiles_and_recovers_from_conflict_and_catalog_write_fail
     baseline.configurations.push(unrelated);
     let catalog = persist(root, &baseline);
     let original = fs::read(&catalog).unwrap();
-    let manifest = game(root, "Assigned game", "other", None);
+    let manifest = game(root, "Assigned game", "other");
     let original_manifest = fs::read(&manifest).unwrap();
     let conflict = write(&root.join(ADOPTED), rom(0x72));
     let missing = open(root);
@@ -430,7 +423,7 @@ fn transfer_preserves_profiles_and_recovers_from_conflict_and_catalog_write_fail
     assert_eq!(fs::read_dir(root.join("kickstarts")).unwrap().count(), 1);
     let mut app = app;
     let game = GameLibrary::discover(root).unwrap().games.remove(0);
-    app.start_library_game(game, None, false);
+    app.start_library_game(game, None);
     stop_and_check(&mut harness(app), 0x61);
 
     for profile in &mut expected.configurations[..2] {
@@ -451,7 +444,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
     let catalog = persist(&root, &two_profiles("kickstarts/A.rom", "kickstarts/A.rom"));
-    game(&root, "Saved game", "standard", None);
+    game(&root, "Saved game", "standard");
     let saved_game = GameLibrary::discover(&root).unwrap().games.remove(0);
     let a = write(&temp.path().join("A.rom"), rom(0x31));
     let b = write(&temp.path().join("B.rom"), rom(0x64));
@@ -587,7 +580,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     let offline_b = temp.path().join("offline-B.rom");
     fs::rename(&managed_b, &offline_b).unwrap();
     for wanted in ["source is unavailable", "content does not match"] {
-        fresh.start_library_game(saved_game.clone(), Some(state.clone()), false);
+        fresh.start_library_game(saved_game.clone(), Some(state.clone()));
         common::settle(&mut fresh, &ctx);
         let error = fresh.file_error.take().unwrap();
         assert!(
@@ -675,7 +668,7 @@ fn exact_size_custom_kickstarts_keep_the_preceding_selection_and_history() {
         assert_eq!(common::snapshot(&mut app), unchanged);
         assert_eq!(fs::read_dir(root.join("kickstarts")).unwrap().count(), 1);
     }
-    game(&root, "Custom firmware", "standard", None);
+    game(&root, "Custom firmware", "standard");
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = harness(app);
     h.get_by_label("Unrecognized / custom");
@@ -686,15 +679,15 @@ fn exact_size_custom_kickstarts_keep_the_preceding_selection_and_history() {
 }
 
 #[test]
-fn library_games_and_legacy_initial_state_use_their_own_firmware() {
+fn library_cold_boot_uses_the_configured_firmware_and_leaves_the_legacy_snapshot() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("library");
     persist(&root, &two_profiles("", ""));
     let a = write(&temp.path().join("A.rom"), rom(0x1a));
     let b = write(&temp.path().join("B.rom"), rom(0x2b));
-    game(&root, "First profile game", "standard", None);
-    game_fixture(&root, "Ordinary boot", "other", None, Some(0x2b));
-    let manifest = game_fixture(&root, "Demo", "other", Some("initial.json"), Some(0x39));
+    game(&root, "First profile game", "standard");
+    game_fixture(&root, "Ordinary boot", "other", Some(0x2b));
+    let manifest = game_fixture(&root, "Demo", "other", Some(0x39));
     let mut recorded = debugger::DebuggerSession::new();
     save_state::launch::install_rom(
         &mut recorded.machine,
@@ -709,10 +702,12 @@ fn library_games_and_legacy_initial_state_use_their_own_firmware() {
     let mut snapshot =
         save_state::SaveState::capture(&recorded.machine, &recorded.sources).unwrap();
     snapshot.header.association.game_id = Some("Demo".into());
-    write(
-        &manifest.with_file_name("initial.json"),
-        snapshot.to_json().unwrap(),
-    );
+    let legacy_bytes = snapshot.to_json().unwrap();
+    let legacy = manifest.with_file_name("initial.json");
+    write(&legacy, &legacy_bytes);
+    let mut metadata = read_json(&manifest);
+    metadata["initial_state"] = "initial.json".into();
+    write(&manifest, serde_json::to_vec(&metadata).unwrap());
     let mut h = harness(open(&root));
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &a).unwrap();
@@ -732,15 +727,14 @@ fn library_games_and_legacy_initial_state_use_their_own_firmware() {
     assert_session(&mut h, "Ordinary boot", "startup", 0x2b);
     click(&mut h, "Library");
     click(&mut h, "Demo");
+    assert!(h
+        .query_by_label("Boot normally without initial state")
+        .is_none());
     click(&mut h, "Start game");
-    stop_and_check(&mut h, 0x1a);
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
-    click(&mut h, "Library");
-    click(&mut h, "Demo");
-    click(&mut h, "Boot normally without initial state");
     stop_and_check(&mut h, 0x2b);
     assert_ne!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
     assert_session(&mut h, "Demo", "startup", 0x39);
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), legacy_bytes);
 }
 
 #[test]
@@ -781,7 +775,7 @@ fn recognizes_authorized_kickstart_under_another_filename() {
     let genuine = write(&temp.path().join("renamed.bin"), &bytes);
     bytes[0x200] ^= 1;
     let custom = write(&temp.path().join("kickstart-1.3.rom"), &bytes);
-    game(&root, "Recognized Kickstart", "standard", None);
+    game(&root, "Recognized Kickstart", "standard");
     let mut h = harness(open(&root));
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &genuine).unwrap();
@@ -902,7 +896,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     add_game_with_disk(&mut h, "Needs firmware", &first_disk);
     let first = read_json(&root.join("Needs firmware/game.json"));
     assert_eq!(first["configuration"], "standard");
-    assert_eq!(first["initial_state"], Value::Null);
+    assert!(first.get("initial_state").is_none());
     let first_disk_id = first["mounted"][0].as_str().unwrap();
 
     click(&mut h, "Needs firmware");
@@ -917,7 +911,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
         "use Add Kickstart if needed, select the Kickstart in this configuration, save and try again."
     );
     h.get_by_label(guidance);
-    click(&mut h, "Close");
+    click(&mut h, "OK");
 
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &a).unwrap();
@@ -947,7 +941,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     );
     click(&mut h, "Start game");
     h.get_by_label(guidance);
-    click(&mut h, "Close");
+    click(&mut h, "OK");
     click(&mut h, "Configurations");
     h.state_mut()
         .player
@@ -1054,7 +1048,7 @@ fn imports_preserve_original_names_and_refuse_duplicate_sources() {
         assert!(h
             .query_all_by_label(&error)
             .any(|label| !label.accesskit_node().is_hidden()));
-        click(&mut h, "Close");
+        click(&mut h, "OK");
         assert_eq!(fs::read(&inventory_path).unwrap(), original);
         assert_eq!(fs::read_dir(root.join("kickstarts")).unwrap().count(), 1);
         assert_eq!(
@@ -1091,7 +1085,7 @@ fn reopening_a_library_restores_its_registered_choices_and_metadata() {
     fs::create_dir(&second).unwrap();
     let a = write(&temp.path().join("A.bin"), rom(0x11));
     let b = write(&temp.path().join("B.rom"), rom(0x22));
-    let game = game(&root, "Demo", "standard", None);
+    let game = game(&root, "Demo", "standard");
     let mut h = harness(open(&root));
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &a).unwrap();
@@ -1139,7 +1133,7 @@ fn deletion_removes_the_record_only_after_all_saved_choices_and_the_draft_releas
     let catalog = persist(&root, &two_profiles("", ""));
     let a = write(&temp.path().join("A.rom"), rom(0x31));
     let b = write(&temp.path().join("B.rom"), rom(0x64));
-    let manifest = game_fixture(&root, "Playing", "standard", None, Some(0x42));
+    let manifest = game_fixture(&root, "Playing", "standard", Some(0x42));
     let original_manifest = fs::read(&manifest).unwrap();
     let mut h = harness(open(&root));
     click(&mut h, "Configurations");

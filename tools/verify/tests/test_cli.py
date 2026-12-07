@@ -45,12 +45,11 @@ COMMIT_PYTHON_GROUPS = (
     ('Artifact report contracts', 'tools/artifacts/tests'),
     ('Verification CLI contracts', 'tools/verify/tests'),
     ('Workflow capture contracts', 'tools/telemetry/tests'),
-    ('Application and repository contracts', 'tools/test'),
-    ('Repository change contracts', 'tests/repository'),
+    ('Application and repository contracts', 'tools/tests'),
     ('Worktree contracts', 'tools/worktree/test'),
     ('Test launcher contracts', 'tools/test_launchers/tests'),
     ('Kickstart copy contracts', 'tests/kickstarts/tests'),
-    ('Vigilante checkpoint contracts', 'tests/vigilante'),
+    ('Vigilante checkpoint contracts', 'tests/e2e/vigilante'),
     ('Floppy media contracts', 'tests/media'),
     ('FPS contracts', 'tests/fps'),
     ('Design vault contracts', 'tools/scripts/tests'),
@@ -276,12 +275,13 @@ class SelectionTests(unittest.TestCase):
 
     def test_default_python_selection_covers_owned_code_and_shared_dependencies(self):
         parallel_suites = {'Verification CLI contracts', 'Workflow capture contracts'}
-        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/query.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_graph_refresh.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report_artifact_disk_usage.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/telemetry/records.py', {'Workflow capture contracts'}), ('tools/telemetry/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verify/tests/git_fixtures.py', parallel_suites), ('tools/artifacts/verification_case_report.py', parallel_suites | {'Artifact report contracts', 'Test launcher contracts'}),
-                 ('tools/repository.py', parallel_suites | {'Application and repository contracts',
-                                                            'Repository change contracts'}),
+        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/query.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_graph_refresh.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report_artifact_disk_usage.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/telemetry/records.py', {'Workflow capture contracts'}), ('tools/telemetry/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verify/tests/git_fixtures.py', parallel_suites | {'Application and repository contracts'}), ('tools/artifacts/verification_case_report.py', parallel_suites | {'Artifact report contracts', 'Test launcher contracts'}),
+                 ('tools/verify/tests/fixtures/repositories.zip',
+                  {'Verification CLI contracts', 'Application and repository contracts'}),
+                 ('tools/repository.py', parallel_suites | {'Application and repository contracts'}),
                  ('tools/verify/commands.py', {'Verification CLI contracts'}),
                  ('tools/web.py', {'Verification CLI contracts', 'Application and repository contracts',
-                                   'Repository change contracts', 'FPS contracts'}))
+                                   'FPS contracts'}))
         for path, expected in cases:
             with self.subTest(path=path):
                 self.assertEqual({item[0] for item in selected('test python changed', [path])}, expected)
@@ -290,7 +290,7 @@ class SelectionTests(unittest.TestCase):
         for path, suites in (
             ('tools/verify/verify.py', ('Verification CLI contracts',)),
             ('tests/media/test_floppy_copy_media.py', ('Floppy media contracts',)),
-            ('tests/vigilante/test_checkpoint.py', ('Vigilante checkpoint contracts',)),
+            ('tests/e2e/vigilante/test_checkpoint.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
             ('tests/e2e/vigilante/test_vigilante.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
             ('tests/e2e/floppy_copy_media.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
             ('tests/apps/manifest.json', ('Verification CLI contracts', 'Vigilante checkpoint contracts',
@@ -303,7 +303,10 @@ class SelectionTests(unittest.TestCase):
             ('tools/verify/audit_semantic_sync.py', ('Verification CLI contracts',)),
             ('tools/scripts/audit_vault.py', ('Verification CLI contracts', 'Design vault contracts')),
             ('tools/worktree/test/test_worktree.py', ('Worktree contracts',)),
-            ('tests/repository/test_repository.py', ('Repository change contracts',)),
+            ('tools/tests/test_repository.py', ('Application and repository contracts',)),
+            ('tools/tests/test_app.py', ('Application and repository contracts',)),
+            ('tools/tests/test_web_launcher.py', ('Application and repository contracts',)),
+            ('examples/disk-patrol/Disk Patrol/game.json', ('Application and repository contracts',)),
         ):
             with self.subTest(path=path):
                 self.assertEqual(tuple(name for name, _, _ in selected('test python changed', [path])), suites)
@@ -311,7 +314,7 @@ class SelectionTests(unittest.TestCase):
     def test_default_python_selects_consumers_of_root_ignore_rules(self):
         changes = ['.gitignore']
         consumers = {'Verification CLI contracts', 'Workflow capture contracts',
-                     'Application and repository contracts', 'Repository change contracts'}
+                     'Application and repository contracts'}
         self.assertEqual({name for name, _, _ in selected('test python changed', changes)}, consumers)
 
     def test_full_and_sampled_silicon_runs_override_inherited_selection(self):

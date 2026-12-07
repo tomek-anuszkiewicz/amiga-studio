@@ -120,8 +120,7 @@ impl EmulatorApp {
                 Ok(Some(selected)) if game_library::same_save(&selected, &path) => {}
                 Ok(_) => {
                     self.file_error = Some(
-                        "The quicksave designation changed. Check saved progress and try again."
-                            .into(),
+                        "The quicksave slot changed. Check saved progress and try again.".into(),
                     );
                     self.refresh_player_saves();
                     return;
@@ -135,7 +134,7 @@ impl EmulatorApp {
         }
         let directory = game.directory.clone();
         let game_id = game.manifest.id.clone();
-        self.open_library_game(game, Some(path), false, quick);
+        self.open_library_game(game, Some(path), quick);
         if !self.player.busy && self.file_error.is_some() {
             self.refresh_game_saves(&directory, &game_id);
         }

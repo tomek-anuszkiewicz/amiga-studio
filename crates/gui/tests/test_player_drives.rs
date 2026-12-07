@@ -163,6 +163,7 @@ fn mount(owner: &mut MachineOwner, drive: usize, id: Option<&str>, source: Optio
     execute(
         owner,
         HostCommand::MountDisk {
+            read_only: true,
             file: None,
             name: None,
             drive,
@@ -404,6 +405,7 @@ fn raw_tracks(state: &machine_loop::A500State, drive: usize) -> serde_json::Valu
 
 fn file_mount(drive: usize, id: &str, path: &Path) -> HostCommand {
     HostCommand::MountDisk {
+        read_only: true,
         drive,
         disk_id: Some(id.into()),
         file: Some(DiskFile::Native(path.to_owned())),
@@ -450,6 +452,7 @@ fn guest_disk_status(owner: &mut MachineOwner, control_levels: &[u8]) -> u8 {
 
 fn game_reset(disks: [Option<(&str, &Path)>; 4]) -> HostCommand {
     HostCommand::ResetPlayer(Some(GameStartup {
+        read_only: [true; 4],
         game_id: "game".into(),
         disk_files: disks.map(|disk| disk.map(|(_, path)| DiskFile::Native(path.to_owned()))),
         disks: disks.map(|disk| {
@@ -469,13 +472,14 @@ fn pause(owner: &mut MachineOwner) {
 }
 
 /// AmigaDOS sector zero of track zero, including an optional label.
-fn sector_zero(data: &[u8; 512], label: u32) -> Vec<u8> {
+fn sector_at_index(surface: u8, data: &[u8; 512], label: u32) -> Vec<u8> {
     const MASK: u32 = 0x5555_5555;
     fn pair(word: u32) -> [u32; 2] {
         [(word >> 1) & MASK, word & MASK]
     }
     let mut header = Vec::new();
-    for word in [0xff00_000b, label, 0, 0, 0] {
+    let info = u32::from_be_bytes([0xff, surface, 0, 11]);
+    for word in [info, label, 0, 0, 0] {
         header.extend(pair(word));
     }
     let data_words = data
@@ -509,17 +513,46 @@ fn sector_zero(data: &[u8; 512], label: u32) -> Vec<u8> {
     bytes
 }
 
-fn indexed_sector_write(data: &[u8; 512]) -> (Vec<u8>, Vec<u8>) {
+fn indexed_sector_write(surface: u8, data: &[u8; 512]) -> (Vec<u8>, Vec<u8>) {
     use config::custom_reg::{agnus, paula};
-    let sector = sector_zero(data, 0x1234_5678);
+    let sector = sector_at_index(surface, data, 0x1234_5678);
     let length = 0xc000 | sector.len() as u16 / 2;
+    let head_select = 0x77 & !(surface << 2);
     let mut program = vec![
-        0x13, 0xfc, 0, 0x77, 0x00, 0xbf, 0xd1, 0x00, // Select DF0, lower head.
-        0x08, 0x39, 0x00, 0x05, 0x00, 0xbf, 0xe0, 0x01, // Test active-low READY.
-        0x66, 0xf6, // Wait for spin-up.
-        0x10, 0x39, 0x00, 0xbf, 0xdd, 0x00, // Clear an earlier CIA-B INDEX interrupt.
-        0x08, 0x39, 0x00, 0x04, 0x00, 0xbf, 0xdd, 0x00, // Test pending INDEX.
-        0x67, 0xf6, // Wait for a new index pulse.
+        0x13,
+        0xfc,
+        0,
+        head_select,
+        0x00,
+        0xbf,
+        0xd1,
+        0x00, // Select DF0 and its requested head.
+        0x08,
+        0x39,
+        0x00,
+        0x05,
+        0x00,
+        0xbf,
+        0xe0,
+        0x01, // Test active-low READY.
+        0x66,
+        0xf6, // Wait for spin-up.
+        0x10,
+        0x39,
+        0x00,
+        0xbf,
+        0xdd,
+        0x00, // Clear an earlier CIA-B INDEX interrupt.
+        0x08,
+        0x39,
+        0x00,
+        0x04,
+        0x00,
+        0xbf,
+        0xdd,
+        0x00, // Test pending INDEX.
+        0x67,
+        0xf6, // Wait for a new index pulse.
     ];
     for (register, value) in [
         (paula::REGISTER_DSKLEN, 0),
@@ -539,7 +572,11 @@ fn indexed_sector_write(data: &[u8; 512]) -> (Vec<u8>, Vec<u8>) {
 }
 
 fn write_at_index(owner: &mut MachineOwner, data: &[u8; 512]) {
-    let (sector, program) = indexed_sector_write(data);
+    write_sector_on_surface(owner, 0, data);
+}
+
+fn write_sector_on_surface(owner: &mut MachineOwner, surface: u8, data: &[u8; 512]) {
+    let (sector, program) = indexed_sector_write(surface, data);
     execute(
         owner,
         HostCommand::Studio(StudioCommand::WriteMemory {
@@ -591,7 +628,6 @@ fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assig
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
-            start: false,
             json: initial.document.to_json().unwrap(),
             media: RestoreMedia::default(),
             game_id: Some("game".into()),
@@ -731,101 +767,220 @@ fn writable_mount_excludes_other_disk_ids_for_the_same_file() {
     assert!(!owner.status().drives[1].read_only);
 }
 
-#[test]
-fn failed_adf_update_preserves_the_file_and_blocks_replacement_until_retry_or_discard() {
-    for retry in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("source.adf");
-        let other = directory.path().join("replacement.adf");
-        let original = vec![0x11; ADF_BYTES];
-        let replacement = vec![0x22; ADF_BYTES];
-        fs::write(&path, &original).unwrap();
-        fs::write(&other, &replacement).unwrap();
-        let mut owner = owner_with_latched_motors();
-        execute(&mut owner, file_mount(0, "source", &path));
-        execute(&mut owner, read_only(0, false));
-        let writable = fs::metadata(&path).unwrap().permissions();
-        let mut blocked = writable.clone();
-        blocked.set_readonly(true);
-        fs::set_permissions(&path, blocked).unwrap();
-        let data = [0x93; 512];
-        write_at_index(&mut owner, &data);
-        let failed = owner.status().drives[0];
-        assert!(failed.write_failed && failed.inserted && !failed.read_only);
-        assert_eq!(fs::read(&path).unwrap(), original);
-        for command in [
-            file_mount(0, "replacement", &other),
-            HostCommand::MountDisk {
-                drive: 0,
-                disk_id: None,
-                file: None,
-                bytes: None,
-                name: None,
-            },
-        ] {
-            let reply = request(&mut owner, command);
-            let error = reply.value.unwrap_err();
-            assert!(
-                error.contains("DF0") && error.contains("source.adf"),
-                "{error}"
-            );
-            assert_eq!(reply.status.drives[0], failed);
-        }
+#[cfg(windows)]
+fn assert_complete_adf(path: &Path, expected: &[u8]) {
+    let actual = fs::read(path).unwrap();
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(
+        actual.iter().zip(expected).position(|(a, b)| a != b),
+        None,
+        "First differing ADF byte"
+    );
+}
 
-        // Capture after DMA finishes but while the host still owns the failed update.
-        execute(&mut owner, HostCommand::QuickSave);
-        let captured = saved_machine(&mut owner);
-        assert_eq!(captured.header.read_only, [false, true, true, true]);
-        let generation = owner.status().generation;
-        let captured_drive = owner.status().drives[0];
-        for view in [gui::ViewMode::ScreenOnly, gui::ViewMode::Developer] {
-            execute(&mut owner, HostCommand::SwitchView(view));
-            let current = owner.status();
-            assert_eq!(current.view, view);
-            assert_eq!(current.generation, generation);
-            assert_eq!(current.cck, captured.state.cck);
-            assert_eq!(current.drives[0], captured_drive);
-            assert!(current.has_quicksave);
-            assert_eq!(fs::read(&path).unwrap(), original);
-        }
-        assert_eq!(
-            saved_machine(&mut owner).header.association,
-            captured.header.association
-        );
-        execute(
-            &mut owner,
-            HostCommand::Studio(StudioCommand::SetRegister {
-                register: EditRegister::D(7),
-                value: 0xb16b_00b5,
-            }),
-        );
-        let before_load = captured_state(&mut owner);
-        let load = quick_load(&owner, &[("source", &path)]);
-        let reply = request(&mut owner, load);
-        assert!(reply.value.unwrap_err().contains("Retry or discard"));
-        assert_eq!(reply.status.generation, generation);
-        assert_eq!(reply.status.drives[0], failed);
-        assert_eq!(captured_state(&mut owner), before_load);
-        assert_eq!(fs::read(&path).unwrap(), original);
-        fs::set_permissions(&path, writable).unwrap();
-        let mut expected = original;
-        if retry {
-            execute(&mut owner, HostCommand::RetryDiskWrite { drive: 0 });
-            expected[..512].copy_from_slice(&data);
-            let load = quick_load(&owner, &[("source", &path)]);
-            execute(&mut owner, load);
-            assert_eq!(owner.status().generation, generation + 1);
-            assert_eq!(captured_state(&mut owner).cpu, captured.state.cpu);
-            pause(&mut owner);
-            assert!(!owner.status().drives[0].write_failed);
-        } else {
-            execute(&mut owner, HostCommand::DiscardDiskWrite { drive: 0 });
-        }
-        assert_eq!(fs::read(&path).unwrap(), expected);
-        execute(&mut owner, file_mount(0, "replacement", &other));
-        assert_eq!(fs::read(&other).unwrap(), replacement);
-        assert!(owner.status().drives[0].read_only);
+#[cfg(windows)]
+#[test]
+fn failed_atomic_publication_reports_once_and_does_not_replay() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("source.adf");
+    let other = directory.path().join("replacement.adf");
+    let original = vec![0x11; ADF_BYTES];
+    let replacement = vec![0x22; ADF_BYTES];
+    fs::write(&path, &original).unwrap();
+    fs::write(&other, &replacement).unwrap();
+    let mut owner = owner_with_latched_motors();
+    execute(&mut owner, file_mount(0, "source", &path));
+    execute(&mut owner, read_only(0, false));
+
+    // This reader permits the current writable handle and excludes atomic replacement.
+    const FILE_SHARE_READ_WRITE: u32 = 3;
+    let blocking = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ_WRITE)
+        .open(&path)
+        .unwrap();
+    let failed_payload = [0x93; 512];
+    write_at_index(&mut owner, &failed_payload);
+    let status = owner.status().drives[0];
+    assert!(status.write_failed && status.inserted && !status.read_only && status.write_access);
+    assert_complete_adf(&path, &original);
+    let mounted_after_failure = captured_state(&mut owner);
+    assert_eq!(
+        tracks_match_adf(&mounted_after_failure.floppy.drives[0], &original),
+        Some(false)
+    );
+    assert_eq!(guest_read_sector_zero(&mut owner, 0), [0x9393_9393; 128]);
+    let reports = owner.take_storage_reports();
+    assert_eq!(reports.len(), 1);
+    let failure = &reports[0];
+    assert_eq!(failure.operation, "Publish disk recording");
+    assert_eq!(failure.drive, Some(0));
+    assert_eq!(failure.medium.as_deref(), Some("source.adf"));
+    assert_eq!(
+        failure.outcome,
+        gui::host_commands::StorageOutcome::NotPublished
+    );
+    assert!(!failure.space_exhausted && !failure.cause.is_empty());
+
+    execute(&mut owner, HostCommand::QuickSave);
+    let captured = saved_machine(&mut owner);
+    assert_eq!(captured.header.read_only, [false, true, true, true]);
+    let generation = owner.status().generation;
+    for view in [gui::ViewMode::ScreenOnly, gui::ViewMode::Developer] {
+        execute(&mut owner, HostCommand::SwitchView(view));
+        let current = owner.status();
+        assert_eq!(current.generation, generation);
+        assert_eq!(current.cck, captured.state.cck);
+        assert!(current.has_quicksave);
+        assert_complete_adf(&path, &original);
+        assert!(owner.take_storage_reports().is_empty());
     }
+    drop(blocking);
+    let second = [0x31; 512];
+    write_sector_on_surface(&mut owner, 1, &second);
+    let mut expected = original.clone();
+    let sector = 11 * 512;
+    expected[sector..sector + 512].copy_from_slice(&second);
+    assert_complete_adf(&path, &expected);
+    assert!(owner.take_storage_reports().is_empty());
+
+    let load = quick_load(&owner, &[("source", &path)]);
+    execute(&mut owner, load);
+    assert_eq!(owner.status().generation, generation + 1);
+    pause(&mut owner);
+    execute(&mut owner, file_mount(0, "replacement", &other));
+    assert_complete_adf(&path, &expected);
+    assert_complete_adf(&other, &replacement);
+    assert!(owner.status().drives[0].read_only);
+}
+
+#[test]
+fn native_writer_follows_the_published_file_and_releases_on_mount_end() {
+    let directory = tempfile::tempdir().unwrap();
+    let disk = directory.path().join("managed.adf");
+    let original = vec![0x11; ADF_BYTES];
+    fs::write(&disk, &original).unwrap();
+    let mut owner = owner_with_latched_motors();
+    let mut other = owner_with_latched_motors();
+    execute(&mut owner, file_mount(0, "disk", &disk));
+    execute(&mut other, file_mount(0, "disk", &disk));
+    execute(&mut owner, read_only(0, false));
+    let refusal = request(&mut other, read_only(0, false));
+    assert!(refusal.value.is_err());
+    assert!(refusal.status.drives[0].inserted && refusal.status.drives[0].read_only);
+    assert_eq!(guest_disk_status(&mut other, &[0x76, 0x77]), 0x04);
+
+    let data = [0x72; 512];
+    write_at_index(&mut owner, &data);
+    let mut expected = original;
+    expected[..512].copy_from_slice(&data);
+    assert_eq!(fs::read(&disk).unwrap(), expected);
+    assert!(owner.status().drives[0].write_access);
+    assert!(request(&mut other, read_only(0, false)).value.is_err());
+
+    execute(&mut owner, read_only(0, true));
+    assert!(!owner.status().drives[0].write_access);
+    // Reinsert the new file into the other owner's protected mount to validate its identity.
+    mount(&mut other, 0, None, None);
+    execute(&mut other, file_mount(0, "disk", &disk));
+    execute(&mut other, read_only(0, false));
+    execute(&mut other, HostCommand::Shutdown);
+    mount(&mut owner, 0, None, None);
+    execute(&mut owner, file_mount(0, "disk", &disk));
+    execute(&mut owner, read_only(0, false));
+    assert!(owner.status().drives[0].write_access);
+}
+
+#[test]
+fn refused_writable_replacement_ejects_the_drive_and_refused_startup_releases_only_candidates() {
+    let directory = tempfile::tempdir().unwrap();
+    let paths =
+        ["mounted.adf", "early.adf", "contended.adf"].map(|name| directory.path().join(name));
+    for (path, fill) in paths.iter().zip([0x12, 0x34, 0x56]) {
+        fs::write(path, vec![fill; ADF_BYTES]).unwrap();
+    }
+    let mut owner = owner_with_latched_motors();
+    let mut initial = saved_machine(&mut owner).document;
+    initial.header.association.game_id = Some("game".into());
+    let ports = owner.status().ports;
+    execute(
+        &mut owner,
+        HostCommand::RestorePlayer {
+            json: initial.to_json().unwrap(),
+            media: RestoreMedia::default(),
+            game_id: Some("game".into()),
+            ports,
+            resume: false,
+        },
+    );
+    let writable_mount = |drive, id: &str, path: &Path| HostCommand::MountDisk {
+        drive,
+        disk_id: Some(id.into()),
+        name: Some(id.into()),
+        file: Some(DiskFile::Native(path.to_owned())),
+        bytes: None,
+        read_only: false,
+    };
+    let mut competitor = owner_with_latched_motors();
+    execute(&mut competitor, writable_mount(0, "external", &paths[2]));
+    execute(&mut owner, writable_mount(0, "mounted", &paths[0]));
+    let refused = request(&mut owner, writable_mount(0, "contended", &paths[2]));
+    assert!(refused.value.unwrap_err().contains("DF0"));
+    assert!(!refused.status.drives[0].inserted);
+    assert!(refused.status.drives[0].read_only);
+    assert!(!refused.status.drives[0].write_access);
+    assert!(saved_machine(&mut owner).header.association.mounted[0].is_none());
+    execute(&mut competitor, writable_mount(1, "released", &paths[0]));
+    execute(&mut competitor, read_only(1, true));
+
+    execute(&mut owner, writable_mount(0, "mounted", &paths[0]));
+    let make_startup = || {
+        let HostCommand::ResetPlayer(Some(mut startup)) = game_reset([
+            Some(("early", paths[1].as_path())),
+            None,
+            Some(("contended", paths[2].as_path())),
+            None,
+        ]) else {
+            panic!("Missing startup disks")
+        };
+        startup.read_only = [false, true, false, true];
+        HostCommand::ResetPlayer(Some(startup))
+    };
+    let previous = owner.status();
+    let snapshot = captured_state(&mut owner);
+    let refused = request(&mut owner, make_startup());
+    let error = refused.value.unwrap_err();
+    assert!(
+        error.contains("contended") && error.contains("DF2"),
+        "{error}"
+    );
+    assert_eq!(refused.status.generation, previous.generation);
+    assert_eq!(refused.status.drives, previous.drives);
+    assert_eq!(refused.status.running, previous.running);
+    assert_eq!(captured_state(&mut owner), snapshot);
+    assert!(request(&mut competitor, read_only(1, false)).value.is_err());
+
+    execute(&mut competitor, writable_mount(2, "early", &paths[1]));
+    execute(&mut competitor, read_only(2, true));
+    execute(&mut competitor, read_only(0, true));
+    let reset = request(&mut owner, make_startup());
+    let HostValue::PlayerReset(mounted) = reset.value.unwrap() else {
+        panic!("Missing reset drive IDs")
+    };
+    assert_eq!(
+        mounted,
+        [Some("early".into()), None, Some("contended".into()), None]
+    );
+    assert!(reset.status.running);
+    assert_eq!(
+        reset.status.drives.map(|drive| drive.write_access),
+        [true, false, true, false]
+    );
+    assert_eq!(fs::read(&paths[0]).unwrap(), vec![0x12; ADF_BYTES]);
+    assert_eq!(fs::read(&paths[1]).unwrap(), vec![0x34; ADF_BYTES]);
+    assert_eq!(fs::read(&paths[2]).unwrap(), vec![0x56; ADF_BYTES]);
 }
 
 #[test]
@@ -1018,6 +1173,7 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
     execute(
         &mut owner,
         HostCommand::Launch {
+            read_only: [true; 4],
             disk_files: Default::default(),
             rom_name: None,
             disk_names: [None, None, None, None],
@@ -1154,6 +1310,7 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
     execute(
         &mut owner,
         HostCommand::Launch {
+            read_only: [true; 4],
             disk_files: Default::default(),
             rom_name: None,
             disk_names: [None, None, None, None],
@@ -1192,7 +1349,6 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
             generation,
             view_epoch: 0,
             command: HostCommand::RestorePlayer {
-                start: false,
                 media: gui::host_commands::RestoreMedia::default(),
                 json: before.clone(),
                 game_id,
@@ -1230,7 +1386,6 @@ fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
-            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: saved.to_json().unwrap(),
             game_id: Some("current".into()),

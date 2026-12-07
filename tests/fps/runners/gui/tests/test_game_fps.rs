@@ -184,6 +184,7 @@ fn floppy_write_owner(idle: u16, gate_open: bool) -> (MachineOwner, tempfile::Te
     let mut owner = MachineOwner::from_debugger(session, gui::ViewMode::ScreenOnly);
     for (index, command) in [
         HostCommand::MountDisk {
+            read_only: true,
             drive: 0,
             bytes: None,
             disk_id: Some("private".into()),

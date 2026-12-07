@@ -175,10 +175,21 @@ impl EmulatorApp {
         if ctx.input(|input| input.viewport().close_requested()) && !self.close_ready {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if !self.closing && self.finish_start_state_deletions(true) {
-                self.closing = true;
-                self.host.queue(HostCommand::Shutdown);
+                self.begin_native_shutdown();
             }
         }
+    }
+
+    pub(crate) fn close_after_storage_failure(&mut self) {
+        if !self.closing {
+            self.player.native.start_state_deletions.clear();
+            self.begin_native_shutdown();
+        }
+    }
+
+    fn begin_native_shutdown(&mut self) {
+        self.closing = true;
+        self.host.queue(HostCommand::Shutdown);
     }
 
     pub(super) fn poll_close_completion(&mut self, ctx: &egui::Context) {

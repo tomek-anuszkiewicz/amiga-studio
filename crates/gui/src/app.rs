@@ -4,6 +4,7 @@
 //! to the resident machine owner.
 
 use crate::app_host::AppHost;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::file_actions::FilePicker;
 use crate::host_commands::HostCommand;
 use crate::layout::{game::GameTexture, help::Help};
@@ -38,6 +39,7 @@ pub struct EmulatorApp {
     pub player: Box<crate::player::PlayerState>,
     #[cfg(feature = "fps-benchmark")]
     pub(crate) game_fps: Option<Box<crate::session::GameFps>>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) file_picker: FilePicker,
 
     // UI Configuration & Themes
@@ -77,6 +79,7 @@ impl EmulatorApp {
             player: Default::default(),
             #[cfg(feature = "fps-benchmark")]
             game_fps: None,
+            #[cfg(not(target_arch = "wasm32"))]
             file_picker: FilePicker::default(),
             game_appearance: ViewAppearance::default(),
             #[cfg(not(target_arch = "wasm32"))]

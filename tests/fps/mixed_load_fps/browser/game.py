@@ -1,45 +1,86 @@
 """Launch a foreground browser for a Mixed Load FPS Game observation."""
 
+from contextlib import contextmanager, nullcontext
 import json
+import sys
+import time
 
-from ...execution import SAMPLE_TIMEOUT, install_peak_game_input
+from ... import execution
 
 
-def install_browser_media(page, url, rom_bytes, adf):
-    # Serve the inputs only to this page. The distribution and loopback server
-    # directory contain only built assets.
-    rom_url = url + "game-fps-input/rom"
-    disk_url = url + "game-fps-input/disk"
+@contextmanager
+def watch_windows_foreground(browser, page):
+    import ctypes
+    from ctypes import wintypes
 
+    connection = browser.new_browser_cdp_session()
     try:
-        disk_bytes = adf.read_bytes()
-    except OSError:
-        raise FileNotFoundError("Game boot media became unreadable before browser launch.") from None
+        processes = connection.send("SystemInfo.getProcessInfo")["processInfo"]
+        pid = next((process["id"] for process in processes if process["type"] == "browser"), None)
+    finally:
+        connection.detach()
+    window = execution.windows_game_window(pid) if pid is not None else None
+    if window is None:
+        raise RuntimeError("Could not find the Windows browser Game window")
 
-    def serve(route, body):
-        route.fulfill(body=body, content_type="application/octet-stream",
-                      headers={"cache-control": "no-store"})
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    page.bring_to_front()
+    execution.request_windows_game_focus(window)
+    if user32.GetForegroundWindow() != window:
+        print("[INFO] Bring the Mixed Load FPS browser window to the foreground.", flush=True)
+        deadline = time.monotonic() + 5
+        while user32.GetForegroundWindow() != window:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Browser Game did not gain Windows foreground focus")
+            time.sleep(0.05)
 
-    page.route(rom_url, lambda route: serve(route, rom_bytes))
-    page.route(disk_url, lambda route: serve(route, disk_bytes))
-    page.add_init_script("""
-        if (window === window.top) {
-            const readMedia = async (url, label) => {
-                const response = await fetch(url, {cache: 'no-store'});
-                if (!response.ok) throw new Error(`Unable to load ${label}`);
-                return new Uint8Array(await response.arrayBuffer());
-            };
-            window.amigaGameFpsMedia = Promise.all([
-                readMedia(ROM_URL, 'Kickstart ROM'),
-                readMedia(DISK_URL, 'Mixed Load FPS ADF'),
-            ]).then(([rom, disk]) => ({rom, disk}));
-        }
-    """.replace("ROM_URL", json.dumps(rom_url)).replace("DISK_URL", json.dumps(disk_url)))
+    event_system_foreground = 3
+    winevent_outofcontext = 0
+    pm_remove = 1
+    callback_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+                                      wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+    user32.SetWinEventHook.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, callback_type,
+                                      wintypes.DWORD, wintypes.DWORD, wintypes.DWORD)
+    user32.SetWinEventHook.restype = wintypes.HANDLE
+    user32.UnhookWinEvent.argtypes = (wintypes.HANDLE,)
+    user32.PeekMessageW.argtypes = (ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT,
+                                  wintypes.UINT, wintypes.UINT)
+    user32.DispatchMessageW.argtypes = (ctypes.POINTER(wintypes.MSG),)
+    user32.DispatchMessageW.restype = wintypes.LPARAM
+    lost_focus = False
+
+    @callback_type
+    def foreground_changed(_hook, _event, foreground, _object, _child, _thread, _time):
+        nonlocal lost_focus
+        if foreground != window:
+            lost_focus = True
+
+    def verify_foreground():
+        # Windows queues foreground events for this thread. Drain them as well
+        # as checking the current window so a brief switch still invalidates the run.
+        message = wintypes.MSG()
+        while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, pm_remove):
+            user32.DispatchMessageW(ctypes.byref(message))
+        if lost_focus or user32.GetForegroundWindow() != window:
+            raise RuntimeError("Browser Game lost Windows foreground focus")
+
+    # Playwright emulates document focus, so the DOM listeners cannot rule out
+    # a foreground transfer to a different application.
+    hook = user32.SetWinEventHook(event_system_foreground, event_system_foreground, None,
+                                 foreground_changed, 0, 0, winevent_outofcontext)
+    if not hook:
+        raise RuntimeError("Could not observe the Windows browser Game foreground window")
+    try:
+        verify_foreground()
+        yield verify_foreground
+    finally:
+        user32.UnhookWinEvent(hook)
 
 
-def browser_game(url, browser, rom_bytes, adf):
+def browser_game(url, browser, game_id):
     page = browser.new_page(no_viewport=True)
-    install_peak_game_input(page)
+    execution.install_peak_game_input(page, game_id)
     errors, workers = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("worker", lambda worker: workers.append(worker.url))
@@ -53,11 +94,15 @@ def browser_game(url, browser, rom_bytes, adf):
         document.addEventListener('visibilitychange', () => { if (document.hidden) checkFocus(); });
     """)
     try:
-        install_browser_media(page, url, rom_bytes, adf)
-        page.goto(url, timeout=SAMPLE_TIMEOUT * 1000)
-        page.bring_to_front()
-        page.wait_for_function("window.amigaGameFpsResult || window.amigaGameFpsLostFocus || window.amigaGameFpsInput", polling=250,
-                               timeout=SAMPLE_TIMEOUT * 1000)
+        foreground = watch_windows_foreground(browser, page) if sys.platform == "win32" else nullcontext()
+        with foreground as verify_foreground:
+            page.goto(url, timeout=execution.SAMPLE_TIMEOUT * 1000)
+            if verify_foreground is None:
+                page.bring_to_front()
+            page.wait_for_function("window.amigaGameFpsResult || window.amigaGameFpsLostFocus || window.amigaGameFpsInput",
+                                   polling=250, timeout=execution.SAMPLE_TIMEOUT * 1000)
+            if verify_foreground is not None:
+                verify_foreground()
         if page.evaluate("Boolean(window.amigaGameFpsLostFocus)"):
             raise RuntimeError("Browser Game lost focus")
         if page.evaluate("Boolean(window.amigaGameFpsInput)"):
@@ -65,13 +110,7 @@ def browser_game(url, browser, rom_bytes, adf):
         result = json.loads(page.evaluate("window.amigaGameFpsResult"))
         if result.get("error"):
             return result
-        if errors or not any(url.endswith("/machine_worker.js") for url in workers):
-            raise RuntimeError(f"Browser Game worker or page failed. Workers {workers}. Errors {errors}.")
-        page.evaluate("""() => {
-            const canvas = document.getElementById('amiga_canvas');
-            const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
-            if (!gl) throw new Error('Game canvas has no WebGL renderer');
-        }""")
+        result["browser_device_scale_factor"] = execution.validate_browser_game(page, errors, workers)
         return result
     finally:
         page.close()

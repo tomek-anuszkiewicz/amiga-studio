@@ -78,8 +78,6 @@ def browser_preflight(executable, *, headless, fullscreen):
 
 
 def web_target(case):
-    if case.group == "game":
-        return execution.WEB_GAME
     return execution.WEB_MIXED_LOAD_FPS if case.suite == selection.MIXED_LOAD_FPS else execution.WEB_FLOPPY
 
 
@@ -102,7 +100,7 @@ def case_workload(case, settings):
         adf = mixed.ADF if game else None
         boot_mode = "direct-chip-ram"
         if game:
-            boot_mode = execution.NATIVE_LIBRARY_BOOT_MODE if case.platform == "native" else "manual-setup-df0"
+            boot_mode = execution.NATIVE_LIBRARY_BOOT_MODE
         workload = {"program_sha256": execution.sha256(mixed.PROGRAM), "entry": "0x001000",
                     "standard": "PAL", "memory_mib": 1, "model": "A500",
                      "boot_mode": boot_mode}
@@ -116,6 +114,9 @@ def case_workload(case, settings):
     if game:
         workload["rom_sha256"] = hashlib.sha256(settings.kickstart_bytes).hexdigest()
         sampling["speed"] = mixed.GAME_SPEED
+        if case.platform == "browser":
+            workload.update(boot_mode=execution.BROWSER_PACKAGE_BOOT_MODE, game_id=case.id.lower(),
+                            df0=execution.BROWSER_DF0_ID, storage=execution.BROWSER_DISK_STORAGE)
     return adf, workload, sampling
 
 
@@ -209,18 +210,15 @@ class Prepared:
         executable = self.settings.browser_executable
         with execution.distribution_server()(setup.artifact) as url, sync_playwright() as playwright:
             if game and floppy_case:
-                with self.private_rom() as rom:
-                    raw, version, device_scale = floppy_browser_game.browser_floppy_game(
-                        url, playwright.chromium, executable, rom, setup.disposable, case.workload,
-                    )
-                raw["browser_device_scale_factor"] = device_scale
+                raw, version = floppy_browser_game.browser_floppy_game(
+                    url, playwright.chromium, executable, self.directory,
+                    case.id.lower(), case.workload, setup.adf.read_bytes(),
+                )
             else:
                 with execution.chromium(playwright, executable, headless=not game) as browser:
                     version = browser.version
                     if game:
-                        raw = mixed_browser_game.browser_game(
-                            url, browser, self.settings.kickstart_bytes, setup.adf,
-                        )
+                        raw = mixed_browser_game.browser_game(url, browser, case.id.lower())
                     elif floppy_case:
                         raw = floppy_browser_engine.measure(url, browser, case.workload)
                     else:
@@ -238,14 +236,12 @@ class Prepared:
         result["raw"] = json_observation(raw)
         if (setup.disposable is not None and isinstance(raw, dict)
                 and not raw.get("error") and not raw.get("interruption")):
-            saved_adf = setup.disposable
-            if case.platform == "native":
-                original_digest = setup.inputs["workload"]["adf_sha256"]
-                if execution.sha256(setup.disposable) != original_digest:
-                    raise ValueError("The original floppy Game media changed during the sample.")
-                saved_adf = floppy.managed_game_disk(raw, setup.disposable.parent / "game")
-                if case.workload == "read" and execution.sha256(saved_adf) != original_digest:
-                    raise ValueError("The managed read workload disk changed during the sample.")
+            original_digest = setup.inputs["workload"]["adf_sha256"]
+            if execution.sha256(setup.disposable) != original_digest:
+                raise ValueError("The original floppy Game media changed during the sample.")
+            saved_adf = floppy.managed_game_disk(raw, setup.disposable.parent / "game")
+            if case.workload == "read" and execution.sha256(saved_adf) != original_digest:
+                raise ValueError("The managed read workload disk changed during the sample.")
             if case.workload == "write":
                 raw["external_adf"] = observations.disk_observations(saved_adf.read_bytes())
         self.verify_inputs(case)
@@ -253,12 +249,16 @@ class Prepared:
     def validate(self, case, result):
         raw = result["raw"]
         setup = self.setups[case]
-        pristine = setup.adf.read_bytes() if setup.adf is not None and case.workload == "write" else None
+        verify_disk = case.workload == "write" or (
+            case.platform == "browser" and case.group == "game" and case.workload == "read"
+        )
+        pristine = setup.adf.read_bytes() if setup.adf is not None and verify_disk else None
         peak, runtime = observations.validate(case, raw, pristine)
         if case.platform == "browser":
             if raw.get("browser_version") != setup.inputs["browser"]["version"]:
                 raise ValueError("The browser version changed after FPS preparation.")
-            if case.suite == selection.FLOPPY_FPS and case.group == "game":
+            if case.group == "game":
+                observations.validate_package(case, raw, setup.inputs["workload"])
                 scale = raw.get("browser_device_scale_factor")
                 if not execution.positive_number(scale):
                     raise ValueError("Missing browser Game device scale.")
@@ -424,7 +424,14 @@ def prepare_case(directory, case, settings, artifacts, native_support):
         inputs["browser"] = artifacts.get(("browser-preflight", case.group, fullscreen), lambda: browser_preflight(
             settings.browser_executable, headless=not game, fullscreen=fullscreen,
         ))
-        artifact, _ = artifacts.web(web_target(case))
+        if game:
+            artifact = execution.build_browser_game(directory / case.id, case.id, adf,
+                                                    settings.kickstart_bytes, writable=floppy_case)
+            if fullscreen:
+                inputs["browser"] = {**inputs["browser"], "viewport": execution.FLOPPY_VIEWPORT,
+                                     "device_scale_factor": execution.FLOPPY_DEVICE_SCALE}
+        else:
+            artifact, _ = artifacts.web(web_target(case))
     elif game:
         artifact = artifacts.get("native-game", execution.build_game)
     else:
@@ -434,7 +441,7 @@ def prepare_case(directory, case, settings, artifacts, native_support):
     if case == MIXED_BROWSER:
         inputs["native_support"] = reference.compatibility(native_support.inputs)
         inputs["artifact"] = {**inputs["artifact"], "native_support": native_support.inputs["artifact"]}
-    disposable = floppy.disposable_adf(directory, case.id, adf) if game and floppy_case else None
+    disposable = floppy.disposable_adf(directory, case.id, adf) if game and floppy_case and not browser else None
     if disposable is not None:
         with disposable.open("r+b"):
             pass

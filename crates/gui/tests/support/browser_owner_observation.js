@@ -1,5 +1,5 @@
 // Reply at the worker boundary without changing the owner or scheduling a tick.
-import {host_worker_observe} from "./gui.js";
+import {host_worker_observe} from "./index.js";
 
 export function replyToOwnerObservation(message) {
     if (message?.type !== "observe-owner") return false;

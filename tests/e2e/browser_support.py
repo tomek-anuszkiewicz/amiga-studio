@@ -45,31 +45,83 @@ def chromium_options(chromium, executable=None, *, visible=False):
 
 
 def require_distribution(directory):
-    if not (directory / "index.html").is_file():
+    required = ("index.html", "index.js", "index.wasm", "machine_worker.js")
+    missing = [name for name in required if not (directory / name).is_file()]
+    if missing:
         build = ("python tests/e2e/browser_support.py build" if directory == OBSERVATION_DIST else
-                 "python tools/app.py browser build")
+                 "python tools/web.py build")
         raise FileNotFoundError(
-            f"Browser distribution missing at {directory}. Build it with {build}"
+            f"Browser distribution at {directory} is missing {', '.join(missing)}. Build it with {build}"
         )
 
 
-def build_observation_distribution():
-    env = os.environ.copy()
-    for name in ("TRUNK_CONFIG", "TRUNK_BUILD_EXAMPLE", "TRUNK_BUILD_ALL_FEATURES"):
-        env.pop(name, None)
-    env.update(TRUNK_BUILD_DIST=str(OBSERVATION_DIST), TRUNK_BUILD_FEATURES="browser-test-observation")
-    subprocess.run([sys.executable, "tools/app.py", "browser", "build"], cwd=REPO_ROOT, env=env, check=True)
-    worker = OBSERVATION_DIST / "machine_worker.js"
+def write_library_fixture(root, game_id, title, rom, *, disks=(), mounted=(None, None, None, None),
+                          configuration=None, mappings=None, manifest=None):
+    """Prepare one native Library with synthetic firmware and declared media."""
+    game = root / game_id
+    media = game / "disks"
+    media.mkdir(parents=True)
+    kickstarts = root / "kickstarts"
+    kickstarts.mkdir()
+    (kickstarts / "fixture.rom").write_bytes(rom)
+
+    profile = {
+        "id": "standard", "name": "Standard A500", "preset": "Standard1Mb", "video": "Pal",
+        "rom": "kickstarts/fixture.rom", "drives": [True, False, False, False],
+        "ports": [
+            {"device": "Mouse", "source": "SystemMouse"},
+            {"device": "Joystick", "source": {"Keyboard": "arrows"}},
+        ],
+        "mouse_sensitivity": 1.0, "keyboard": [],
+        "frontend": {"release": "", "pause": "F5", "save": "F6", "load": "F9"},
+        "gamepad_shortcuts": [],
+        **(configuration or {}),
+    }
+    if mappings is None:
+        mappings = [{
+            "id": "arrows", "name": "Arrow keys", "keys": [76, 77, 79, 78, 49, 50],
+            "buttons": [12, 13, 14, 15, 0, 1], "axes": [0, 1], "threshold": 0.5,
+        }]
+    (root / "configurations.json").write_text(json.dumps({
+        "configurations": [profile], "mappings": mappings, "next_mapping_id": 1,
+    }), encoding="utf-8")
+
+    entries = []
+    for disk, contents in disks:
+        (media / disk["filename"]).write_bytes(contents)
+        entries.append(disk)
+    (game / "game.json").write_text(json.dumps({
+        "id": game_id, "title": title, "configuration": profile["id"],
+        "disks": entries, "mounted": mounted, **(manifest or {}),
+    }), encoding="utf-8")
+    return game
+
+
+def build_browser_distribution(directory, *, game=None, observation=False):
+    command = [sys.executable, "tools/web.py", "build"]
+    if game is not None:
+        command.append(str(game.resolve()))
+    command += ["--output", str(directory.resolve())]
+    if observation:
+        command += ["--features", "browser-test-observation"]
+    subprocess.run(command, cwd=REPO_ROOT, check=True)
+    require_distribution(directory)
+    if observation:
+        add_owner_observation(directory)
+
+
+def add_owner_observation(directory):
+    worker = directory / "machine_worker.js"
     source = worker.read_text(encoding="utf-8")
-    marker = "            if (event.data?.type === 'adf-result')"
+    marker = "        onmessage = event => {\n"
     assert source.count(marker) == 1, "The worker message handler changed"
     injection = "            if (replyToOwnerObservation(event.data)) return;\n"
     worker.write_text(
         'import {replyToOwnerObservation} from "./browser_owner_observation.js";\n'
-        + source.replace(marker, injection + marker), encoding="utf-8",
+        + source.replace(marker, marker + injection), encoding="utf-8",
     )
     copyfile(REPO_ROOT / "crates/gui/tests/support/browser_owner_observation.js",
-             OBSERVATION_DIST / "browser_owner_observation.js")
+             directory / "browser_owner_observation.js")
 
 
 @contextmanager
@@ -109,4 +161,4 @@ def observed_context(context, output, screenshot="failure.png"):
 if __name__ == "__main__":
     if sys.argv[1:] != ["build"]:
         raise SystemExit("Use python tests/e2e/browser_support.py build to prepare the observation distribution")
-    build_observation_distribution()
+    build_browser_distribution(OBSERVATION_DIST, observation=True)

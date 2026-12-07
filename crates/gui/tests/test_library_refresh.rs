@@ -72,7 +72,6 @@ fn write_game(directory: &Path, id: &str, title: &str) {
         configuration: "standard".into(),
         disks: Vec::new(),
         mounted: [None, None, None, None],
-        initial_state: None,
         start_states: Vec::new(),
         artwork: None,
         description: Some("assets/description.md".into()),
@@ -213,7 +212,7 @@ fn native_library_refreshes_while_paused_and_preserves_filter_selection_and_draf
     });
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     let active = app.player.native.library.games[0].clone();
-    app.start_library_game(active, None, true);
+    app.start_library_game(active, None);
     common::wait(&mut app, &ctx, |app| app.host.status.running);
     fs::write(alpha.join("assets/description.md"), "Changed during run").unwrap();
     common::wait(&mut app, &ctx, |app| {

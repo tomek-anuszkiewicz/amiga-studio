@@ -1,21 +1,19 @@
 //! Session manager navigation and tab composition.
 
+#[cfg(not(target_arch = "wasm32"))]
 mod configuration_selector;
 mod configurations;
 mod dialogs;
 #[cfg(not(target_arch = "wasm32"))]
 mod library;
 #[cfg(target_arch = "wasm32")]
-mod manual_setup;
+mod packaged_library;
 
 use crate::layout::help::{Guide, Placement};
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
 const SIDE_HELP_MIN_WINDOW_WIDTH: f32 = 940.0;
-
-#[cfg(target_arch = "wasm32")]
-const MANUAL_SETUP_HELP: &str = "Choose a configuration, Kickstart and disks for a manual launch.";
 
 impl EmulatorApp {
     pub(crate) fn update_session_manager(&mut self, ui: &mut egui::Ui, first_pass: bool) {
@@ -26,8 +24,7 @@ impl EmulatorApp {
         if first_pass {
             self.handle_keyboard_input(&ctx);
         }
-        #[cfg(target_arch = "wasm32")]
-        self.render_drive_disk_choice(&ctx);
+
         self.render_session_manager(ui);
         self.poll_window_actions(&ctx, first_pass);
         #[cfg(not(target_arch = "wasm32"))]
@@ -42,7 +39,6 @@ impl EmulatorApp {
     fn render_session_manager(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("player_navigation").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                #[cfg(not(target_arch = "wasm32"))]
                 if ui
                     .selectable_label(self.player.screen == PlayerScreen::Library, "Library")
                     .on_hover_text("Browse the game library.")
@@ -50,27 +46,25 @@ impl EmulatorApp {
                 {
                     self.navigate_player(PlayerScreen::Library);
                 }
-                #[cfg(target_arch = "wasm32")]
-                if ui
-                    .selectable_label(self.player.screen == PlayerScreen::Setup, "Manual setup")
-                    .on_hover_text(MANUAL_SETUP_HELP)
-                    .clicked()
-                {
-                    self.navigate_player(PlayerScreen::Setup);
-                }
                 if ui
                     .selectable_label(
                         self.player.screen == PlayerScreen::Configuration,
-                        "Configurations",
+                        if cfg!(target_arch = "wasm32") {
+                            "Configuration"
+                        } else {
+                            "Configurations"
+                        },
                     )
-                    .on_hover_text("Manage Kickstarts and edit hardware and input settings.")
+                    .on_hover_text("Edit input settings.")
                     .clicked()
                 {
                     self.navigate_player(PlayerScreen::Configuration);
                 }
                 ui.separator();
                 if ui
-                    .add(
+                    .add_enabled(
+                        cfg!(not(target_arch = "wasm32"))
+                            || self.player.active_configuration.is_some(),
                         egui::Button::new(egui::RichText::new("Return to session").strong())
                             .selected(true),
                     )
@@ -79,6 +73,7 @@ impl EmulatorApp {
                 {
                     self.navigate_player(PlayerScreen::Session);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
                 self.render_kickstart_actions(ui);
                 let guide = manager_guide(self.player.screen);
                 self.help.retain_for(guide);
@@ -106,21 +101,18 @@ impl EmulatorApp {
                         .is_some_and(|editor| editor.saving);
                     ui.add_enabled_ui(!saving, |ui| self.render_configuration_editor(ui));
                 }
-                #[cfg(target_arch = "wasm32")]
-                PlayerScreen::Setup => self.render_manual_setup(ui),
-                #[cfg(not(target_arch = "wasm32"))]
                 PlayerScreen::Library => self.render_library(ui),
                 PlayerScreen::Session => {}
             });
         });
         self.render_binding_recording(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
         self.render_kickstart_dialogs(ui.ctx());
     }
 }
 
 fn manager_guide(screen: PlayerScreen) -> Option<Guide> {
     match screen {
-        #[cfg(not(target_arch = "wasm32"))]
         PlayerScreen::Library => Some(Guide::Library),
         PlayerScreen::Configuration => Some(Guide::Configurations),
         _ => None,

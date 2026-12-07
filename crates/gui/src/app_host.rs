@@ -1,6 +1,6 @@
 //! GUI-owned command bookkeeping; the machine is moved once at first update.
 
-use crate::host_commands::{HostCommand, HostReply, HostStatus};
+use crate::host_commands::{HostCommand, HostReply, HostStatus, StorageFailure, StorageFailures};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_commands::{StudioCommand, ViewMode};
 use crate::host_input::KeyboardEvent;
@@ -12,6 +12,9 @@ use crate::input_mapping::GamepadRecording;
 use crate::player::{PlayerEffect, PlayerState};
 use std::collections::{HashMap, VecDeque};
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../tests/support/app_host_storage.rs"]
+mod app_host_storage;
 #[cfg_attr(target_arch = "wasm32", path = "app_host/browser/platform.rs")]
 #[cfg_attr(not(target_arch = "wasm32"), path = "app_host/native/platform.rs")]
 mod platform;
@@ -53,6 +56,9 @@ pub struct AppHost {
     pub(crate) inspector_revision: Option<u64>,
     pub(crate) commands: Vec<HostCommand>,
     pub(crate) error: Option<HostRuntimeError>,
+    pub(crate) storage_reports: StorageFailures,
+    pub(crate) storage_panel_open: bool,
+    storage_modal_seen: bool,
 }
 
 impl AppHost {
@@ -103,14 +109,33 @@ impl AppHost {
             inspector_revision: None,
             commands: Vec::new(),
             error: None,
+            storage_reports: Default::default(),
+            storage_panel_open: false,
+            storage_modal_seen: false,
         }
+    }
+
+    fn accept_storage_failure(&mut self, failure: StorageFailure) {
+        if failure.space_exhausted {
+            if self.storage_modal_seen {
+                return;
+            }
+            self.storage_modal_seen = true;
+        } else {
+            self.storage_panel_open = true;
+        }
+        self.storage_reports.push(failure);
+    }
+
+    pub(crate) fn storage_exhausted(&self) -> bool {
+        self.storage_modal_seen || self.status.storage_exhausted
     }
 
     pub fn queue(&mut self, command: HostCommand) {
         let effect = match &command {
             HostCommand::SupplyUtc(_) => HostEffect::Clock,
             HostCommand::Run => HostEffect::Run,
-            HostCommand::Pause => HostEffect::Pause,
+            HostCommand::Pause | HostCommand::PauseForNavigation => HostEffect::Pause,
             _ => HostEffect::Command,
         };
         self.queue_effect(command, effect);
@@ -255,7 +280,11 @@ impl AppHost {
             match runtime.poll() {
                 Ok(replies) => {
                     let status = runtime.status();
+                    let failures = runtime.take_storage_failures();
                     self.accept_status(status);
+                    for failure in failures.reports.into_iter().chain(failures.exhausted) {
+                        self.accept_storage_failure(failure);
+                    }
                     for reply in replies {
                         if let Some(effect) = self.pending.remove(&reply.id) {
                             complete(self, effect, reply);
@@ -269,6 +298,14 @@ impl AppHost {
 }
 
 impl crate::EmulatorApp {
+    pub(crate) fn record_storage_failure(&mut self, failure: StorageFailure) {
+        if failure.space_exhausted && !self.host.storage_exhausted() {
+            self.player.captured = false;
+            self.host.queue(HostCommand::SuspendForStorage);
+        }
+        self.host.accept_storage_failure(failure);
+    }
+
     pub(crate) fn poll_host(&mut self, ctx: &egui::Context, first_pass: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_close_request(ctx);
@@ -300,8 +337,13 @@ impl crate::EmulatorApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_close_completion(ctx);
-        if previous.generation != self.host.status.generation {
+        if previous.generation != self.host.status.generation || self.host.storage_exhausted() {
             self.player.captured = false;
+        }
+        for (drive, status) in self.host.status.drives.iter().enumerate() {
+            if !status.inserted {
+                self.player.mounted[drive] = None;
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.update_studio_status(previous);
@@ -347,6 +389,7 @@ impl crate::EmulatorApp {
 
     pub(crate) fn poll_window_actions(&mut self, ctx: &egui::Context, first_pass: bool) {
         if first_pass {
+            #[cfg(not(target_arch = "wasm32"))]
             self.poll_file_dialog(ctx);
             self.handle_gamepad_actions(ctx);
         }

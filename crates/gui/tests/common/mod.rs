@@ -286,7 +286,7 @@ pub fn with_library_configuration(
     let mut save = save_state::SaveState::from_json(&snapshot_json(&mut launch)).unwrap();
     save.header.association.game_id = Some(game.manifest.id.clone());
     let path = gui::game_library::persist_save(&game, &save.to_json().unwrap()).unwrap();
-    launch.start_library_game(game, Some(path), false);
+    launch.start_library_game(game, Some(path));
     settle(&mut launch, &Context::default());
     assert!(launch.file_error.is_none(), "{:?}", launch.file_error);
     assert!(launch.player.native.active_game.take().is_some());

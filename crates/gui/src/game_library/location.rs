@@ -80,7 +80,7 @@ pub(super) fn duplicate_id_error(id: &str) -> String {
     format!("Duplicate game ID: {id}")
 }
 
-fn has_duplicate_id(errors: &[String], id: &str) -> bool {
+pub(super) fn has_duplicate_id(errors: &[String], id: &str) -> bool {
     let duplicate = duplicate_id_error(id);
     errors.iter().any(|error| error.ends_with(&duplicate))
 }

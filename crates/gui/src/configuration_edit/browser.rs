@@ -6,7 +6,9 @@ use crate::player::{PlayerScreen, PlayerState, PlayerView};
 use crate::EmulatorApp;
 
 #[derive(Debug)]
-pub struct Transaction;
+pub struct Transaction {
+    pub(crate) persisted: bool,
+}
 
 impl Transaction {
     pub(super) fn origin_view(&self) -> PlayerView {
@@ -43,7 +45,7 @@ impl ConfigurationEdit {
 
 impl EmulatorApp {
     pub(super) fn begin_configuration_transaction(&self) -> Transaction {
-        Transaction
+        Transaction { persisted: false }
     }
 
     pub(super) fn restore_configuration_view(&mut self, _mode: PlayerView) {}
@@ -51,11 +53,24 @@ impl EmulatorApp {
     pub(super) fn reload_configuration_transaction(&self, _transaction: &mut Transaction) {}
 
     pub(super) fn precheck_configuration_save(&mut self) -> bool {
-        true
+        !self.player.busy && !self.host.storage_exhausted() && !self.player.browser.overlap
     }
 
     pub(super) fn prepare_configuration_write(&mut self) -> bool {
-        true
+        if let Some(editor) = &mut self.player.editor {
+            if std::mem::take(&mut editor.transaction.persisted) {
+                return true;
+            }
+        }
+        match self.save_package_preferences() {
+            Ok(()) => {
+                if let Some(editor) = &mut self.player.editor {
+                    editor.saving = true;
+                }
+            }
+            Err(error) => self.configuration_error(error),
+        }
+        false
     }
 
     pub(super) fn publish_configuration_write(

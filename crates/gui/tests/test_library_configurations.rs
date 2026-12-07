@@ -48,11 +48,11 @@ fn game(root: &Path, title: &str, configuration: Option<&str>, startup: Option<u
         title: title.into(),
         configuration: configuration.unwrap_or_default().into(),
         disks: vec![GameDisk {
+            allow_writing: false,
             id: "disk-1".into(),
             filename: "disk.adf".into(),
         }],
         mounted: [None, None, None, None],
-        initial_state: None,
         start_states: Vec::new(),
         artwork: None,
         description: None,

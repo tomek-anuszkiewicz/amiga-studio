@@ -5,13 +5,10 @@ from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-REPOSITORY = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPOSITORY / "tests/e2e/vigilante"))
-from test_vigilante import verify_checkpoint
+from test_vigilante import ROOT, verify_checkpoint
 
 
 class VigilanteCheckpointTests(unittest.TestCase):
@@ -27,7 +24,7 @@ class VigilanteCheckpointTests(unittest.TestCase):
             "files": {name: {"bytes": len(data), "sha256": sha256(data).hexdigest()}
                       for name, data in captures.items()},
         }
-        root = REPOSITORY / ".agent/tmp"
+        root = ROOT / ".agent/tmp"
         root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root) as temporary, redirect_stdout(StringIO()):
             directory = Path(temporary)

@@ -246,21 +246,27 @@ fn permission_refresh_keeps_the_mounted_image_format_for_writes() {
     let payload = [0x93; 512];
     write_at_index(&mut owner, &payload);
     assert!(owner.status().drives[0].write_failed);
-    let retry = || HostCommand::RetryDiskWrite { drive: 0 };
-    let error = request(&mut owner, retry()).value.unwrap_err();
-    assert!(error.contains("The bound disk image format changed during recording"));
+    let reports = owner.take_storage_reports();
+    assert_eq!(reports.len(), 1);
+    assert!(reports[0]
+        .cause
+        .contains("The bound disk image format changed during recording"));
     assert_image(&fs::read(&path).unwrap(), &extended);
 
+    execute(&mut owner, read_only(0, true));
     ordinary[512..1024].fill(0x33);
     fs::write(&path, &ordinary).unwrap();
-    execute(&mut owner, retry());
-    assert!(!owner.status().drives[0].write_failed);
-    ordinary[..512].copy_from_slice(&payload);
+    execute(&mut owner, read_only(0, false));
     assert_image(&fs::read(&path).unwrap(), &ordinary);
+    let later = [0xb4; 512];
+    write_at_index(&mut owner, &later);
+    ordinary[..512].copy_from_slice(&later);
+    assert_image(&fs::read(&path).unwrap(), &ordinary);
+    assert!(owner.take_storage_reports().is_empty());
 }
 
 #[test]
-fn retry_preserves_the_mounted_grid_after_a_raw_track_length_change() {
+fn raw_track_length_change_rejects_the_recording_without_replay() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("target.adf");
     let mut original = extended_adf(&[(0, vec![0x5a; BYTES])]);
@@ -284,25 +290,22 @@ fn retry_preserves_the_mounted_grid_after_a_raw_track_length_change() {
             restart_instruction: false,
         }),
     );
-    let origin = start_write(&mut owner, 0, 4, index_cck);
-
-    changed_grid[20..24].copy_from_slice(&((BITS - 16) as u32).to_be_bytes());
-    fs::write(&path, &changed_grid).unwrap();
+    start_write(&mut owner, 0, 4, index_cck);
     finish_transfer(&mut owner, 1, Some(4));
     assert!(owner.status().drives[0].write_failed);
-    let retry = || HostCommand::RetryDiskWrite { drive: 0 };
-    let error = request(&mut owner, retry()).value.unwrap_err();
-    assert!(error.contains("The current UAE-1ADF raw track length changed during recording"));
+    let reports = owner.take_storage_reports();
+    assert_eq!(reports.len(), 1);
+    assert!(reports[0]
+        .cause
+        .contains("The current UAE-1ADF raw track length changed during recording"));
     assert_image(&fs::read(&path).unwrap(), &changed_grid);
 
+    execute(&mut owner, read_only(0, true));
     original[TABLE_END + BYTES / 2] ^= 0x81;
     fs::write(&path, &original).unwrap();
-    let expected_track = expected_recording(&original[TABLE_END..], &payload, origin);
-    assert_ne!(&original[TABLE_END..], expected_track.as_slice());
-    original[TABLE_END..].copy_from_slice(&expected_track);
-    execute(&mut owner, retry());
-    assert!(!owner.status().drives[0].write_failed);
+    execute(&mut owner, read_only(0, false));
     assert_image(&fs::read(&path).unwrap(), &original);
+    assert!(owner.take_storage_reports().is_empty());
 }
 
 #[test]
@@ -354,6 +357,7 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
         let value = bit(&current[TABLE_END..], outside);
         set_bit(&mut current[TABLE_END..], outside, !value);
     }
+    execute(&mut owner, read_only(0, true));
     fs::write(&path, &current).unwrap();
     let expected_track = expected_recording(&current[TABLE_END..], &payload, origin);
     let mut expected = current.clone();
@@ -390,6 +394,7 @@ fn short_write_before_replacement(view: gui::ViewMode) {
     let other = directory.path().join("replacement.adf");
     let mut original = extended_adf(&[(0, vec![0x5a; BYTES])]);
     let replacement = extended_adf(&[(0, vec![0xaa; BYTES])]);
+    original[TABLE_END + BYTES / 2] ^= 0x81;
     fs::write(&path, &original).unwrap();
     fs::write(&other, &replacement).unwrap();
 
@@ -409,8 +414,6 @@ fn short_write_before_replacement(view: gui::ViewMode) {
         }),
     );
     let origin = start_write(&mut owner, 0, 4, index_cck);
-    original[TABLE_END + BYTES / 2] ^= 0x81;
-    fs::write(&path, &original).unwrap();
     let expected_track = expected_recording(&original[TABLE_END..], &payload, origin);
     let mut expected = original.clone();
     expected[TABLE_END..].copy_from_slice(&expected_track);

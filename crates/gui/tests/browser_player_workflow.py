@@ -1,18 +1,9 @@
-"""Exercise Manual setup, local quick saves and disk swaps in Chromium.
+"""Exercise the packaged browser Player, saved progress and durable disk images."""
 
-Build the observation distribution with python tests/e2e/browser_support.py build, then
-provide local ROM/ADF files and an installed Chromium executable.
-File selection exercises the HTML input fallback and the picker adapter.
-The write-back regression supplies real external file handles through that
-adapter and checks Chromium's permissions and the operating system file.
-
-The media case records the paused owner state and generated inputs in the
-output's media directory.
-"""
 import argparse
 from base64 import b64decode, b64encode
 from copy import deepcopy
-from functools import partial, reduce
+from functools import reduce
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -20,55 +11,41 @@ from pathlib import Path
 from operator import xor
 from struct import iter_unpack, pack
 import sys
-from tempfile import TemporaryDirectory
+from time import monotonic, time
+from tempfile import TemporaryDirectory, mkdtemp
 from urllib.parse import urlparse
-from zipfile import ZIP_DEFLATED, ZipFile
 
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests/e2e"))
+TESTS_ROOT = Path(__file__).resolve().parents[3] / "tests"
+sys.path.insert(0, str(TESTS_ROOT / "e2e"))
+sys.path.insert(0, str(TESTS_ROOT / "browser_demo"))
 from browser_support import (
-    OBSERVATION_DIST, VIEWPORT_DEVICE_SCALE_FACTOR, chromium_options,
-    fixed_viewport_launch_options, observed_context, require_distribution,
+    VIEWPORT_DEVICE_SCALE_FACTOR, build_browser_distribution, chromium_options,
+    fixed_viewport_launch_options, observed_context, write_library_fixture,
 )
 
 
-# eframe renders these controls into one canvas without individual browser
-# accessibility nodes. Use visible control targets in the one-to-one canvas at 100% zoom.
+# eframe renders these controls into one canvas. These points select the visible
+# controls for the fixed 1280 by 800, one-to-one diagnostic canvas.
 VIEWPORT = {"width": 1280, "height": 800}
 APPLICATION_TITLE = "Amiga 500 Player"
+FIRST_GAME_GENERATION = 2
+GAME_ID = "browser-player-fixture"
+GAME_TITLE = "Packaged Player fixture"
 CONTROL_POINTS = {
-    "Setup Kickstart": (106, 108),
-    "Setup first Kickstart": (106, 158),
-    # The first ROM's recognition and support labels wrap above this option.
-    "Setup replacement Kickstart": (130, 227),
-    "Configuration Kickstart": (106, 330),
-    "Configuration first Kickstart": (106, 381),
-    "Add Kickstart": (399, 12),
-    "Manage Kickstarts": (506, 12),
-    "Delete Kickstart": (540, 417),
-    "Confirm deletion": (480, 430),
-    "Manage Kickstarts Done": (513, 412),
-    "Setup tab": (48, 12),
-    "Select disk": (204, 131),
-    "Start": (30, 223),
-    "Quick save": (1107, 331),
-    "Quick load": (1191, 331),
-    "Game Manual setup": (47, 17),
-    "Game Help": (111, 17),
+    "Game Library": (30, 17),
+    "Game Help": (86, 17),
     "Game Close Help": (793, 47),
     "Configurations Help": (610, 12),
     "Configurations Close Help": (1012, 37),
-    "Configurations": (161, 12),
-    "Configuration Name": (148, 149),
+    "Configurations": (120, 12),
     "Configuration Cancel": (86, 788),
     "Pause / Resume binding": (122, 610),
-    "Amiga port 2 device": (58, 484),
-    "Amiga port 2 Disconnected": (62, 512),
     "Configuration Save": (29, 788),
-    "Return to session": (278, 12),
+    "Return to session": (245, 12),
     "DF0 dropdown": (1154, 79),
     "DF0 Eject / Empty": (1154, 105),
     "DF0 first disk": (1154, 128),
@@ -77,19 +54,13 @@ CONTROL_POINTS = {
     "DF1 dropdown": (1154, 130),
     "DF1 second disk": (1154, 204),
     "Reset": (1093, 307),
-}
-# Visible text and its pixel mask in the fixed viewport at 100% zoom.
-WRITE_PROTECTION_REASONS = {
-    "denied": (
-        "The browser has not granted write permission for this ADF.",
-        839,
-        "ae2532c3b55ce018b9df4b33a33f6ecead0346945fb06b384538e77613938f8f",
-    ),
-    "byte-only": (
-        "This disk has no writable ADF file.",
-        987,
-        "d6e38d9280597b28c627365cd5dc763b8b51f3d9b95ee62582cb3c31b3062260",
-    ),
+    "Quick save": (1107, 331),
+    "Quick load": (1177, 331),
+    "Save progress": (1095, 358),
+    "Game Resume": (1090, 285),
+    "Game faster": (362, 17),
+    "Game Fullscreen": (109, 17),
+    "Library Reset": (32, 68),
 }
 
 
@@ -143,22 +114,22 @@ def check_standard_encoding(page, snapshot):
     assert result == {"width": 720, "height": 568}, result
 
 
-def check_source(snapshot, rom, disk, mounted_id=None, *, df1_connected=False):
+def check_source(snapshot, rom, disk, mounted_id=None, *, df1_connected=False, game_id=GAME_ID):
     current_id = snapshot["header"]["association"]["mounted"][0]
     assert isinstance(current_id, str) and current_id
     if mounted_id is not None:
         assert current_id == mounted_id
     assert snapshot["header"]["association"] == {
-        "game_id": None, "mounted": [current_id, None, None, None],
+        "game_id": game_id, "mounted": [current_id, None, None, None],
     }
     rom_reference = snapshot["state"]["physical_memory"]["kickstart_rom"]
-    assert rom_reference == {
-        "sha256": sha256(rom.read_bytes()).hexdigest(), "name": rom.name, "synthetic": False,
-    }
+    assert rom_reference["sha256"] == sha256(rom.read_bytes()).hexdigest()
+    assert Path(rom_reference["name"]).name == rom.name
+    assert rom_reference["synthetic"] is False
     drives = snapshot["state"]["floppy"]["drives"]
     assert len(drives) == 4
     assert drives[0]["connected"] and drives[0]["disk_inserted"]
-    assert disk_reference(snapshot) == {"locator": disk.name}
+    assert disk_reference(snapshot) == {"locator": current_id}
     for index, drive in enumerate(drives[1:], 1):
         assert drive["connected"] == (index == 1 and df1_connected)
         assert not drive["disk_inserted"] and drive["track_data"] is None
@@ -180,13 +151,13 @@ def check_restored_state(actual, expected):
     assert actual["header"]["screenshot_png"] == expected["header"]["screenshot_png"]
 
 
-def check_quick_restore_boundary(page, saved, generation, output, *, protected=None):
+def check_quick_restore_boundary(page, saved, generation, output, *, protected=None, running=True):
     observed = observe_owner(page, quick_restore=True)
     restored = observed["snapshot"]
     output.write_text(json.dumps(restored), encoding="utf-8")
     assert observed["generation"] == generation
     assert observed["cck"] == saved["state"]["cck"]
-    assert observed["running"] and observed["has_quicksave"]
+    assert observed["running"] is running
     assert restored["header"]["read_only"] == saved["header"]["read_only"]
     assert restored["header"]["association"] == saved["header"]["association"]
     assert restored["state"]["cpu"] == saved["state"]["cpu"]
@@ -195,9 +166,10 @@ def check_quick_restore_boundary(page, saved, generation, output, *, protected=N
         expected_state["floppy"]["drives"][0]["write_protected"] = protected
     # Resuming discards queued speaker samples before the first CCK. The
     # sample storage, synthesis state and disk transfer state stay as saved.
-    output_queue = expected_state["paula"]["audio"]["output"]
-    output_queue["read_pos"] = output_queue["write_pos"]
-    output_queue["sample_count"] = 0
+    if running:
+        output_queue = expected_state["paula"]["audio"]["output"]
+        output_queue["read_pos"] = output_queue["write_pos"]
+        output_queue["sample_count"] = 0
     restored_state = restored["state"]
     if restored_state != expected_state:
         changed = expected_state.keys() ^ restored_state.keys()
@@ -229,7 +201,6 @@ def observe_player_context(context):
 
     context.route("**/host_bridge.js", observe_input)
     context.add_init_script("""
-        window.showOpenFilePicker = undefined;
         const OriginalWorker = Worker;
         let machineWorker;
         let observationId = 0;
@@ -249,12 +220,13 @@ def observe_player_context(context):
             machineWorker.addEventListener('message', receive);
             machineWorker.postMessage({type: 'observe-owner', id, quickRestore});
         });
-        window.workerReport = {outputs:0, wakes:0, failures:[]};
+        window.workerReport = {outputs: 0, wakes: 0, failures: [], startups: 0};
         window.Worker = class extends OriginalWorker {
             constructor(url, options) {
                 super(url, options);
                 if (new URL(url, location.href).pathname.endsWith('/machine_worker.js')) {
                     machineWorker = this;
+                    workerReport.startups++;
                 }
                 this.addEventListener('message', event => {
                     if (event.data.type === 'output') workerReport.outputs++;
@@ -279,84 +251,6 @@ def click(page, control):
     page.wait_for_timeout(120)
     page.mouse.click(x, y, delay=80)
     page.wait_for_timeout(100)
-
-
-def select_file(page, control, path):
-    with page.expect_file_chooser() as chooser:
-        click(page, control)
-    if control == "Add Kickstart":
-        entry = chooser.value.element
-        assert entry.get_attribute("accept") == ".rom,.bin"
-        assert not chooser.value.is_multiple()
-    chooser.value.set_files(path)
-    if control == "Add Kickstart":
-        assert not page.locator('input[type="file"]').count()
-
-
-def check_kickstart_picker(page, output):
-    page.evaluate("""() => {
-        window.showOpenFilePicker = options => {
-            window.kickstartPicker = {
-                options,
-                active: navigator.userActivation.isActive,
-            };
-            return Promise.reject(new DOMException("Canceled", "AbortError"));
-        };
-    }""")
-    click(page, "Add Kickstart")
-    assert page.evaluate("window.kickstartPicker") == {
-        "active": True,
-        "options": {
-            "id": "amiga-add-kickstart",
-            "multiple": False,
-            "types": [{"description": "Add Kickstart",
-                       "accept": {"application/octet-stream": [".rom", ".bin"]}}],
-        },
-    }
-    assert page.evaluate("observedGeneration") == 1
-
-    page.evaluate("""() => {
-        window.showOpenFilePicker = () => {
-            const error = new DOMException("Picker read denied", "NotAllowedError");
-            error.stack = "";
-            return Promise.reject(error);
-        };
-    }""")
-    click(page, "Add Kickstart")
-    read_file_error(page, "Picker read denied", output / "kickstart-picker-error.png")
-
-    page.evaluate("""() => {
-        window.showOpenFilePicker = () => Promise.resolve([{
-            getFile: async () => new File(["ROM"], "picked.rom"),
-        }]);
-    }""")
-    click(page, "Add Kickstart")
-    read_file_error(page, "expected 262144 bytes (256 KiB), got 3 bytes",
-                    output / "kickstart-picker-selection.png")
-    assert page.evaluate("observedGeneration") == 1
-
-    page.evaluate("""() => {
-        window.showOpenFilePicker = undefined;
-        const originalClick = HTMLInputElement.prototype.click;
-        HTMLInputElement.prototype.click = function () {
-            if (this.type !== "file") return originalClick.call(this);
-            HTMLInputElement.prototype.click = originalClick;
-            window.kickstartFallbackCanceled = true;
-            this.dispatchEvent(new Event("cancel"));
-        };
-    }""")
-    click(page, "Add Kickstart")
-    assert page.evaluate("window.kickstartFallbackCanceled")
-    assert not page.locator('input[type="file"]').count()
-
-
-def supply_kickstart(page, path):
-    click(page, "Configurations")
-    select_file(page, "Add Kickstart", path)
-    page.wait_for_timeout(400)
-    click(page, "Setup tab")
-    click(page, "Setup Kickstart")
-    click(page, "Setup first Kickstart")
 
 
 def observe_owner(page, *, quick_restore=False):
@@ -432,30 +326,6 @@ def select_disk(page, option, description, *, previous_label=None):
     raise AssertionError(f"DF0 did not confirm {description}")
 
 
-def check_remount(page, snapshot, rom, disk, replacement, generation, output, *, df1_connected=False):
-    mounted_id = check_source(snapshot, rom, disk, df1_connected=df1_connected)
-    mounted_label = drive_label(page)
-    replacement_label = select_disk(page, "DF0 first disk", "the replacement disk")
-    replacement_state = capture_state(page, output / "replacement-disk.json")
-    replacement_id = check_source(replacement_state, rom, replacement, df1_connected=df1_connected)
-    assert replacement_id != mounted_id
-    assert replacement_state["state"]["cck"] == snapshot["state"]["cck"]
-    assert page.evaluate("observedGeneration") == generation
-
-    empty_label = select_disk(page, "DF0 Eject / Empty", "ejection")
-    assert len({mounted_label, replacement_label, empty_label}) == 3
-    empty = capture_state(page, output / "ejected-disk.json")
-    check_empty_drive(empty)
-    assert empty["state"]["cck"] == snapshot["state"]["cck"]
-    assert select_disk(page, "DF0 second disk", "reinsertion") == mounted_label
-    assert page.evaluate("observedGeneration") == generation, "Disk swap replaced the machine"
-    remounted = capture_state(page, output / "remounted.json")
-    check_source(remounted, rom, disk, mounted_id, df1_connected=df1_connected)
-    assert remounted["state"]["cck"] == snapshot["state"]["cck"]
-    return {"cck": remounted["state"]["cck"], "generation": generation, "ejected": True,
-            "replacement_drive_id": replacement_id, "remounted_drive_id": mounted_id}
-
-
 def check_offline_help(context, page, view, generation, output, panel, *, points=CONTROL_POINTS, below=False):
     """Check the Close control and scrollable body on the offline canvas."""
     label = f"{view} Help"
@@ -524,13 +394,13 @@ def check_player_controls(application):
     # Canvas controls have no individual DOM nodes. Check the actual served Wasm
     # for the labels, guides and identifiers associated with each supported host.
     for label in (
-        "Quick save", "Quick load", "Add Kickstart",
+        "Quick save", "Quick load", "Library",
         "Game View player guide", "Configurations guide",
     ):
         assert label.encode() in application, f"Player label missing from browser Wasm: {label}"
     for label in (
         "Step Frame", "Debug View", "Developer Studio guide", "Open developer view",
-        "Switching view…", "Game Library guide", "amiga-game-screenshot-button",
+        "Switching view\u2026", "Manual setup", "Add Kickstart", "amiga-game-screenshot-button",
         "amiga-game-cover-button", "Load Binary from File", "Load Binary into Memory",
         "Recent binaries", "Load ROM from File", "Replace current session?",
         "Replace session", "Keep current session",
@@ -540,303 +410,14 @@ def check_player_controls(application):
         assert label.encode() not in application, f"Unsupported label found in browser Wasm: {label}"
 
 
-def check_workflow(browser, url, rom, disk, output):
-    context = player_context(browser)
-    page = context.new_page()
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    press = partial(click, page)
-    save = partial(capture_state, page)
-
-    stage = "startup"
-    try:
-        with page.expect_response(
-            lambda response: urlparse(response.url).path.endswith("/gui_bg.wasm")
-        ) as wasm:
-            page.goto(url)
-        page.wait_for_function("globalThis.observedGeneration === 1", timeout=30000)
-        assert page.title() == APPLICATION_TITLE
-        page.wait_for_timeout(800)
-        counts = []
-        for _ in range(3):
-            page.wait_for_timeout(1100)
-            counts.append(page.evaluate("workerReport.outputs"))
-        assert len(set(counts)) == 1, f"Paused notifications continued without input: {counts}"
-        page.screenshot(path=str(output / "setup.png"))
-        stage = "persist the initial configuration"
-        # Save a known catalog before checking Cancel. Otherwise the first periodic
-        # framework save can create the storage key during the Cancel check.
-        initial_name = "Browser Player fixture"
-        press("Configurations")
-        press("Configuration Name")
-        page.keyboard.press("Control+a")
-        page.keyboard.type(initial_name)
-        press("Configuration Save")
-        page.wait_for_function("name => localStorage.getItem('player_configurations')?.includes(name)",
-                               arg=initial_name, timeout=30000)
-        assert page.evaluate("observedGeneration") == 1
-        stage = "reject wrong-sized Kickstarts"
-        press("Configurations")
-        check_kickstart_picker(page, output)
-        for size in (262143, 262145, 524288):
-            select_file(page, "Add Kickstart", {
-                "name": "invalid.rom",
-                "mimeType": "application/octet-stream",
-                "buffer": bytes(size),
-            })
-            read_file_error(page, f"expected 262144 bytes (256 KiB), got {size} bytes",
-                            output / f"unsupported-kickstart-{size}.png")
-            assert page.evaluate("observedGeneration") == 1
-        press("Setup tab")
-        stage = "ROM selection"
-        supply_kickstart(page, rom)
-        stage = "disk selection"
-        original_disk = disk.read_bytes()
-        disk_digest = sha256(original_disk).digest()
-        with page.expect_file_chooser() as chooser:
-            press("Select disk")
-        replacement = disk.with_name("replacement.adf" if disk.name != "replacement.adf" else "other.adf")
-        chooser.value.set_files({
-            "name": replacement.name,
-            "mimeType": "application/octet-stream",
-            "buffer": bytes([original_disk[0] ^ 0xFF]) * (880 * 1024),
-        })
-        page.wait_for_timeout(400)
-        select_file(page, "Select disk", disk)
-        page.wait_for_timeout(400)
-        page.screenshot(path=str(output / "ready.png"))
-        stage = "manual start"
-        page.evaluate("document.title = 'Before manual start'")
-        press("Start")
-        page.wait_for_function("globalThis.observedGeneration === 2", timeout=30000)
-        page.wait_for_timeout(600)
-        assert page.title() == APPLICATION_TITLE
-        page.screenshot(path=str(output / "game.png"))
-        stage = "browser toolbar eligibility"
-        check_player_controls(wasm.value.body())
-        stage = "paused owner capture"
-        wait_gameplay_input(page, True)
-        page.keyboard.press("F5")
-        page.wait_for_function("""async () => {
-            const owner = JSON.parse(await observeMachineOwner(false));
-            return !owner.running && !owner.pause_pending &&
-                owner.snapshot.state.denise.frame_cursor.field_finished;
-        }""", polling=250, timeout=30000)
-        saved_path = output / "paused-fixture.json"
-        saved = save(saved_path)
-        check_standard_encoding(page, saved)
-        saved_id = check_source(saved, rom, disk)
-        assert saved["state"]["cck"] > 0
-        stage = "local quick save"
-        page.keyboard.press("F9")
-        wait_for_gui_draw(page)
-        assert page.evaluate("observedGeneration") == 2, "Quick Load ran without a saved slot"
-        check_restored_state(save(output / "no-manual-quicksave.json"), saved)
-        press("Quick save")
-        page.wait_for_function("() => observeMachineOwner(false).then(value => JSON.parse(value).has_quicksave)",
-                               timeout=30000)
-        assert page.evaluate("observedGeneration") == 2
-        stage = "retired program inputs"
-        unexpected_pickers = []
-
-        def reject_program_picker(chooser):
-            unexpected_pickers.append("file chooser")
-            chooser.set_files({
-                "name": "retired.bin",
-                "mimeType": "application/octet-stream",
-                "buffer": bytes([0x60, 0xFE]),
-            })
-
-        page.on("filechooser", reject_program_picker)
-        try:
-            page.keyboard.press("Control+o")
-            page.evaluate('''() => {
-                const transfer = new DataTransfer();
-                transfer.items.add(new File([new Uint8Array([0x60, 0xfe])], "retired.bin"));
-                document.querySelector("canvas").dispatchEvent(new DragEvent("drop", {
-                    dataTransfer: transfer, bubbles: true, cancelable: true,
-                }));
-            }''')
-            page.wait_for_timeout(400)
-        finally:
-            page.remove_listener("filechooser", reject_program_picker)
-        assert not unexpected_pickers, "Retired program shortcut opened a picker"
-        assert page.evaluate("observedGeneration") == 2
-        after_retired_inputs = save(output / "after-retired-inputs.json")
-        assert after_retired_inputs["state"] == saved["state"], "Retired program inputs changed the machine"
-        stage = "offline Game help"
-        check_offline_help(context, page, "Game", 2, output,
-                           {"x": 768, "y": 70, "width": 280, "height": 475})
-        after_help = save(output / "after-help.json")
-        assert after_help["state"] == saved["state"], "Reading Help changed the paused machine"
-        stage = "configuration Cancel"
-        stored_before_edit = page.evaluate("localStorage.getItem('player_configurations')")
-        assert initial_name in stored_before_edit
-        press("Game Manual setup")  # The existing machine remains paused.
-        page.wait_for_timeout(300)
-        press("Configurations")
-        page.wait_for_timeout(300)
-        page.screenshot(path=str(output / "configuration.png"))
-        stage = "offline Configurations help"
-        check_offline_help(context, page, "Configurations", 2, output,
-                           {"x": 988, "y": 59, "width": 275, "height": 390})
-        stage = "configuration Cancel"
-        press("Configuration Name")
-        page.keyboard.press("Control+a")
-        page.keyboard.type("Cancelled edit")
-        press("Configuration Cancel")
-        page.wait_for_timeout(400)
-        assert page.evaluate("localStorage.getItem('player_configurations')") == stored_before_edit
-        assert page.evaluate("observedGeneration") == 2, "Cancel changed the machine generation"
-        stage = "record browser keyboard shortcut"
-        press("Configurations")
-        page.wait_for_timeout(300)
-        page.screenshot(path=str(output / "shortcut-editor.png"))
-        press("Pause / Resume binding")  # Initially F5.
-        page.screenshot(path=str(output / "shortcut-recording.png"))
-        page.keyboard.press("F7")
-        page.wait_for_timeout(300)
-        stage = "configuration Save and changed-port return"
-        press("Amiga port 2 device")
-        page.wait_for_timeout(200)
-        page.screenshot(path=str(output / "port-options.png"))
-        press("Amiga port 2 Disconnected")
-        press("Configuration Kickstart")
-        press("Configuration first Kickstart")
-        press("Configuration Save")
-        page.wait_for_function("globalThis.observedGeneration === 3", timeout=30000)
-        page.wait_for_timeout(300)
-        press("Return to session")
-        page.wait_for_timeout(300)
-        changed = save(output / "changed-ports.json")
-        expected = deepcopy(saved)
-        expected["state"]["game_ports"]["state"]["port2"] = "None"
-        check_restored_state(changed, expected)
-        stage = "load old progress with current controls"
-        press("Quick load")
-        wait_generation(page, 4)
-        current = check_quick_restore_boundary(page, expected, 4, output / "current-controls-boundary.json")
-        assert page.title() == APPLICATION_TITLE
-        page.keyboard.press("F7")
-        wait_gameplay_input(page, False)
-        paused = save(output / "current-controls-load.json")
-        assert paused["state"]["game_ports"]["state"]["port2"] == "None"
-        page.screenshot(path=str(output / "current-controls-load.png"))
-        stage = "remount the saved ADF"
-        remount = check_remount(page, paused, rom, disk, replacement, 4, output)
-        assert remount["remounted_drive_id"] == saved_id
-        assert sha256(disk.read_bytes()).digest() == disk_digest, "The original ADF changed"
-        stage = "dispatch rebound browser shortcut"
-        stored = page.evaluate("localStorage.getItem('player_configurations')")
-        assert stored and 'pause:"F7"' in stored, "Recorded key was not published"
-        paused = save(output / "before-rebound-shortcut.json")
-        updates = page.evaluate("workerReport.outputs")
-        page.keyboard.press("F7")
-        page.wait_for_function("updates => workerReport.outputs > updates + 3", arg=updates)
-        page.keyboard.press("F7")
-        page.wait_for_timeout(300)
-        advanced = save(output / "after-rebound-shortcut.json")
-        assert advanced["state"]["cck"] > paused["state"]["cck"]
-        page.wait_for_timeout(300)
-        stopped = page.evaluate("workerReport.outputs")
-        page.wait_for_timeout(500)
-        assert page.evaluate("workerReport.outputs") == stopped, "F7 did not pause"
-
-        stage = "Manual quick actions restore the saved disk or empty drive"
-        check_source(advanced, rom, disk, saved_id)
-        saved_label = drive_label(page)
-        press("Quick save")
-        replacement_label = select_disk(page, "DF0 first disk", "replacement before quick load")
-        assert replacement_label != saved_label
-        generation = page.evaluate("observedGeneration")
-        updates = page.evaluate("workerReport.outputs")
-        page.keyboard.press("F9")
-        wait_generation(page, generation + 1)
-        check_quick_restore_boundary(page, advanced, generation + 1, output / "quick-button-boundary.json")
-        page.wait_for_function("updates => workerReport.outputs > updates + 3", arg=updates)
-        page.keyboard.press("F7")
-        page.wait_for_timeout(300)
-        restored_quick = save(output / "quick-button-save.json")
-        check_source(restored_quick, rom, disk, saved_id)
-        assert drive_label(page) == saved_label
-        assert restored_quick["state"]["cck"] > advanced["state"]["cck"]
-        assert page.evaluate("observedGeneration") == generation + 1
-
-        empty_label = select_disk(page, "DF0 Eject / Empty", "ejection before F6")
-        empty_saved = save(output / "quick-empty-before-save.json")
-        check_empty_drive(empty_saved)
-        page.keyboard.press("F6")
-        assert select_disk(page, "DF0 first disk", "insertion after saving empty") == replacement_label
-        generation = page.evaluate("observedGeneration")
-        updates = page.evaluate("workerReport.outputs")
-        press("Quick load")
-        wait_generation(page, generation + 1)
-        check_quick_restore_boundary(page, empty_saved, generation + 1, output / "quick-empty-boundary.json")
-        page.wait_for_function("updates => workerReport.outputs > updates + 3", arg=updates)
-        page.keyboard.press("F7")
-        page.wait_for_timeout(300)
-        restored_quick = save(output / "quick-shortcut-save.json")
-        check_empty_drive(restored_quick)
-        assert drive_label(page) == empty_label
-        assert restored_quick["state"]["cck"] > empty_saved["state"]["cck"]
-        assert page.evaluate("observedGeneration") == generation + 1
-
-        stage = "configuration persistence"
-        assert rom.name in stored, "Selected configuration was not persisted before reopening"
-        page.reload()
-        page.wait_for_function("globalThis.observedGeneration === 1", timeout=30000)
-        page.wait_for_timeout(500)
-        page.screenshot(path=str(output / "reopened.png"))
-        assert not observe_owner(page)["has_quicksave"], "A fresh page retained the previous quicksave"
-        assert page.evaluate("localStorage.getItem('player_configurations')") == stored
-        press("Start")
-        assert page.evaluate("observedGeneration") == 1, "Stored Kickstart selection started without file bytes"
-        assert not errors, errors
-        assert not page.evaluate("workerReport.failures")
-        return {"browser": browser.version, "paused_notifications": counts,
-                "saved_cck": saved["state"]["cck"], "restored_cck": current["state"]["cck"],
-                "current_ports": current["state"]["game_ports"]["state"]["port2"],
-                "configuration_cancel": True, "stopped_configuration_save": True,
-                "retired_program_inputs_ignored": True,
-                "recorded_keyboard_shortcut": True,
-                "shared_quicksave_buttons_and_shortcuts": True,
-                "disk_remount": remount,
-                "manual_setup_and_restore_title": APPLICATION_TITLE,
-                "offline_help": ["Game", "Configurations"],
-                "native_screenshot_action_excluded": True,
-                "native_cover_action_excluded": True,
-                "stored_kickstart_required_resupply": True, "errors": errors}
-    except Exception:
-        page.screenshot(path=str(output / "failure.png"))
-        print(f"Failed browser workflow stage: {stage}")
-        print(json.dumps({"errors": errors, "worker": page.evaluate("workerReport")}, indent=2))
-        raise
-    finally:
-        context.close()
-
-
-def create_media_fixtures(directory):
-    rom = disk_recording_rom()
-    replacement_rom = bytearray(256 * 1024)
-    replacement_rom[:8] = pack(">II", 0x7F000, 0xFC0100)
-    replacement_rom[0x100:0x104] = bytes.fromhex("7053 60fe")
-    files = {"test.rom": rom, "replacement.rom": replacement_rom,
-             "first.adf": bytes([0x31]) * (880 * 1024),
-             "second.adf": bytes([0xA6]) * (880 * 1024)}
-    for name, contents in files.items():
-        path = directory / name
-        if path.exists():
-            assert path.read_bytes() == contents, f"Fixture contents differ at {path}"
-        else:
-            path.write_bytes(contents)
-    return tuple(directory / name for name in files)
-
-
-def start_page(context, url, errors):
+def start_page(context, url, errors, *, generation=None):
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url)
-    wait_generation(page, 1)
+    if generation is None:
+        page.wait_for_function("typeof globalThis.observedGeneration === 'number'", timeout=30000)
+    else:
+        wait_generation(page, generation)
     # Check the premise of all fixed control targets before using them.
     canvas = page.locator("#amiga_canvas")
     geometry = canvas.evaluate("""canvas => {
@@ -848,13 +429,6 @@ def start_page(context, url, errors):
     assert geometry == expected, f"Browser fixture needs a one-to-one canvas: {geometry}"
     page.wait_for_timeout(500)
     return page
-
-
-def setup_files(page, rom, disks):
-    supply_kickstart(page, rom)
-    for disk in disks:
-        select_file(page, "Select disk", disk)
-        page.wait_for_timeout(400)
 
 
 def read_file_error(page, expected_text, screenshot):
@@ -905,191 +479,6 @@ def read_file_error(page, expected_text, screenshot):
     page.mouse.click(x + 18, clip["y"] + bounds["bottom"] + 14, delay=80)
     page.wait_for_timeout(250)
     return text
-
-
-def check_media_restore(browser, url, output):
-    output.mkdir(parents=True, exist_ok=True)
-    rom, replacement_rom, first, second = create_media_fixtures(output)
-    original_digests = {
-        path: sha256(path.read_bytes()).digest() for path in (rom, replacement_rom, first, second)
-    }
-    saved_path = output / "paused-fixture.json"
-    context = player_context(browser)
-    errors = []
-    page = start_page(context, url, errors)
-    try:
-        # Save the normal profile, then open a fresh page with the same profile
-        # configured for a second drive. Its tray starts empty.
-        click(page, "Configurations")
-        click(page, "Configuration Save")
-        settings = page.wait_for_function(
-            "localStorage.getItem('player_configurations')", timeout=30000,
-        ).json_value()
-        original_drives = "drives:(true,false,false,false)"
-        assert settings.count(original_drives) == 1
-        settings = settings.replace(original_drives, "drives:(true,true,false,false)")
-        page.close()
-        context.add_init_script(f"localStorage.setItem('player_configurations', {json.dumps(settings)});")
-        page = start_page(context, url, errors)
-        setup_files(page, rom, (first, second))
-        click(page, "Start")
-        wait_generation(page, 2)
-        saved = checked_guest_read(page, saved_path, second.read_bytes()[:512])
-        check_standard_encoding(page, saved)
-        saved_id = check_source(saved, rom, second, df1_connected=True)
-        assert saved["state"]["cck"] > 0
-        assert saved["state"]["cpu"]["d"][0] == 0x2A
-        frame = decode_base64(saved["state"]["denise"]["frame_builder"]["buffer"])
-        assert pack("<I", 0xFF1199EE) in frame
-        check_restored_state(capture_state(page, output / "browser-still-paused.json"), saved)
-
-        saved_label = drive_label(page)
-        click(page, "Quick save")
-        select_disk(page, "DF0 first disk", "the replacement ADF")
-        page.keyboard.press("F5")
-        swapped = checked_guest_read(page, output / "manual-byte-only-swapped.json", first.read_bytes()[:512])
-        swapped_id = check_source(swapped, rom, first, df1_connected=True)
-        assert swapped_id != saved_id
-        click(page, "DF1 dropdown")
-        click(page, "DF1 second disk")
-        before_load = capture_state(page, output / "manual-before-quick-load.json")
-        assert before_load["header"]["association"]["mounted"] == [swapped_id, saved_id, None, None]
-        assert before_load["state"]["floppy"]["drives"][1]["disk_inserted"]
-        assert before_load["state"]["floppy"]["drives"][1]["track_data"] == {"locator": second.name}
-        page.keyboard.press("F9")
-        generation = 3
-        wait_generation(page, generation)
-        restored = check_quick_restore_boundary(page, saved, generation, output / "manual-byte-only-boundary.json")
-        check_source(restored, rom, second, saved_id, df1_connected=True)
-        loaded = checked_guest_read(
-            page, output / "manual-byte-only-restored.json", second.read_bytes()[:512],
-            after_reads=guest_completed_reads(saved),
-        )
-        check_source(loaded, rom, second, saved_id, df1_connected=True)
-        assert loaded["state"]["floppy"]["drives"][0]["write_protected"]
-        assert loaded["header"]["read_only"] == [True] * 4
-        assert loaded["state"]["cck"] > saved["state"]["cck"]
-        assert drive_label(page) == saved_label
-        assert page.evaluate("observedGeneration") == generation
-        remount = check_remount(page, loaded, rom, second, first, generation, output, df1_connected=True)
-        assert remount["replacement_drive_id"] == swapped_id
-
-        click(page, "Game Manual setup")
-        click(page, "Configurations")
-        select_file(page, "Add Kickstart", replacement_rom)
-        page.wait_for_timeout(400)
-        click(page, "Setup tab")
-        click(page, "Setup Kickstart")
-        click(page, "Setup replacement Kickstart")
-        select_file(page, "Select disk", first)
-        page.wait_for_timeout(400)
-        assert page.evaluate("observedGeneration") == generation
-        click(page, "Start")
-        generation += 1
-        wait_generation(page, generation)
-        updates = page.evaluate("workerReport.outputs")
-        page.wait_for_function("updates => workerReport.outputs > updates + 3",
-                               arg=updates, timeout=30000)
-        page.keyboard.press("F5")
-        page.wait_for_timeout(400)
-        replacement = capture_state(page, output / "browser-manual-replacement.json")
-        assert page.evaluate("observedGeneration") == generation
-        assert replacement["state"]["cck"] > 0
-        assert replacement["state"]["cpu"]["d"][0] == 0x53
-        check_source(replacement, replacement_rom, first, df1_connected=True)
-        page.keyboard.press("F9")
-        page.wait_for_timeout(300)
-        assert page.evaluate("observedGeneration") == generation, "A new launch retained its previous quicksave"
-        after_quick_load = capture_state(page, output / "browser-new-launch-no-quicksave.json")
-        check_restored_state(after_quick_load, replacement)
-        assert after_quick_load["header"]["association"] == replacement["header"]["association"]
-        assert not observe_owner(page)["has_quicksave"]
-        page.close()
-        page = start_page(context, url, errors)
-        assert not observe_owner(page)["has_quicksave"], "A fresh page retained the previous quicksave"
-        click(page, "Start")
-        assert page.evaluate("observedGeneration") == 1, "A fresh page started without its own media"
-        assert not errors and not page.evaluate("workerReport.failures"), errors
-    except Exception:
-        page.screenshot(path=str(output / "paused-capture-failure.png"))
-        raise
-    finally:
-        context.close()
-
-    for path, digest in original_digests.items():
-        assert sha256(path.read_bytes()).digest() == digest, f"Media changed at {path}"
-    return {"saved_cck": saved["state"]["cck"], "restored_drive_id": saved_id,
-            "replacement_drive_id": swapped_id, "saved_df1_empty": True, "disk_remount": remount,
-            "manual_replacement_generation": generation}
-
-
-def check_kickstart_removal(page, snapshot, rom, generation, output):
-    click(page, "Game Manual setup")
-    click(page, "Configurations")
-    click(page, "Manage Kickstarts")
-    page.screenshot(path=str(output / "browser-kickstart-catalog.png"))
-    click(page, "Delete Kickstart")
-    page.screenshot(path=str(output / "browser-kickstart-delete.png"))
-    click(page, "Confirm deletion")
-    click(page, "Manage Kickstarts Done")
-    click(page, "Setup tab")
-    click(page, "Start")
-    assert page.evaluate("observedGeneration") == generation, "Removal changed the current machine"
-    click(page, "Return to session")
-    after = capture_state(page, output / "kickstart-removed.json")
-    check_restored_state(after, snapshot)
-    assert after["header"]["association"] == snapshot["header"]["association"]
-    assert sha256(rom.read_bytes()).hexdigest() == after["state"]["physical_memory"]["kickstart_rom"]["sha256"]
-
-
-def check_archive_imports(browser, url, output):
-    """Boot three source formats and compare the first guest DMA sector."""
-    expected = bytes([0x33]) * (880 * 1024)
-    rom = output / "archive-reader.rom"
-    rom.write_bytes(disk_recording_rom())
-    zipped = BytesIO()
-    with ZipFile(zipped, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("disks/Archive Fill.adf", expected)
-        archive.writestr("readme.txt", "Ignore this member")
-    seven_z = Path(__file__).parent / "fixtures/disk-import/single-disk.7z"
-    results = {}
-    for filename, contents in (
-        ("Archive Fill.adf", expected),
-        ("Browser ZIP.zip", zipped.getvalue()),
-        ("Browser 7z.7z", seven_z.read_bytes()),
-    ):
-        context = player_context(browser)
-        errors = []
-        page = start_page(context, url, errors)
-        try:
-            supply_kickstart(page, rom)
-            with page.expect_file_chooser() as chooser:
-                click(page, "Select disk")
-            assert chooser.value.is_multiple()
-            assert chooser.value.element.get_attribute("accept") == ".adf,.zip,.7z"
-            chooser.value.set_files({
-                "name": filename,
-                "mimeType": "application/octet-stream",
-                "buffer": contents,
-            })
-            page.wait_for_timeout(400)
-            click(page, "Start")
-            wait_generation(page, 2)
-            snapshot = checked_guest_read(page, output / (filename + ".json"), expected[:512])
-            check_source(snapshot, rom, Path("Archive Fill.adf"))
-            assert snapshot["state"]["cck"] > 0
-            results[filename] = sha256(guest_dma_sector(snapshot)).hexdigest()
-            if filename == "Archive Fill.adf":
-                check_kickstart_removal(page, snapshot, rom, 2, output)
-            assert not errors, errors
-            assert not page.evaluate("workerReport.failures")
-        except Exception:
-            page.screenshot(path=str(output / (filename + "-failure.png")))
-            raise
-        finally:
-            context.close()
-    assert len(set(results.values())) == 1, results
-    return results
 
 
 def encode_sector_zero(payload):
@@ -1264,70 +653,6 @@ def resume_guest_for_recording(page):
     page.keyboard.press("z", delay=500)  # Default port 2 joystick fire.
 
 
-def supply_local_disk_handle(context, page, path, permission):
-    # CDP passes a real external file to Chromium. Replace the OS picker for one
-    # selection so the application receives the handle through its normal picker adapter.
-    page.evaluate("""() => {
-        window.testAdfHandle = null;
-        window.testAdfRequest = null;
-        window.addEventListener('dragover', event => event.preventDefault(), {capture: true});
-        window.addEventListener('drop', event => {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            event.dataTransfer.items[0].getAsFileSystemHandle().then(handle => {
-                window.testAdfHandle = handle;
-            });
-        }, {capture: true, once: true});
-    }""")
-    cdp = context.new_cdp_session(page)
-    args = {"x": 40, "y": 390, "data": {
-        "items": [], "files": [str(path.resolve())], "dragOperationsMask": 1,
-    }}
-    try:
-        for event in ("dragEnter", "dragOver", "drop"):
-            cdp.send("Input.dispatchDragEvent", {"type": event, **args})
-        page.wait_for_function("window.testAdfHandle instanceof FileSystemFileHandle")
-    finally:
-        cdp.detach()
-    page.evaluate("""() => {
-        const handle = window.testAdfHandle;
-        const request = handle.requestPermission.bind(handle);
-        handle.requestPermission = async descriptor => {
-            const active = navigator.userActivation.isActive;
-            const result = await request(descriptor);
-            window.testAdfRequest = {mode: descriptor.mode, result, active};
-            return result;
-        };
-        const originalPicker = window.showOpenFilePicker;
-        window.showOpenFilePicker = () => {
-            window.showOpenFilePicker = originalPicker;
-            return Promise.resolve([handle]);
-        };
-    }""")
-    click(page, "Select disk")
-    page.wait_for_function("Boolean(window.testAdfRequest)")
-    assert page.evaluate("window.testAdfRequest") == {
-        "mode": "readwrite", "result": permission, "active": True,
-    }
-    page.wait_for_timeout(300)
-
-
-def persistent_player_context(chromium, executable, profile, write_guard, *, launch_options=None, visible=False):
-    preferences = Path(profile) / "Default" / "Preferences"
-    preferences.parent.mkdir()
-    preferences.write_text(json.dumps({
-        "profile": {"default_content_setting_values": {"file_system_write_guard": write_guard}},
-    }), encoding="utf-8")
-    options = (chromium_options(chromium, executable, visible=visible) if launch_options is None else
-               fixed_viewport_launch_options(launch_options))
-    context = chromium.launch_persistent_context(
-        profile, viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
-        accept_downloads=True, **options,
-    )
-    observe_player_context(context)
-    return context
-
-
 def raw_recording_image(sector):
     # At PAL FAST write speed one turn contains about 101,340 bits. Place
     # sector zero at index and fill the gap with alternating clock pulses.
@@ -1339,426 +664,672 @@ def raw_recording_image(sector):
     return b"UAE-1ADF" + pack(">HH", 0, 160) + descriptor * 160 + track + other_track * 159
 
 
-def check_write_protection_tooltip(page, permission, screenshot):
-    reason, left, expected_mask = WRITE_PROTECTION_REASONS[permission]
-    # Include the left edge of the popup so a longer message with the same
-    # ending changes the mask. The standing DF0 explanation is below this crop.
-    clip = {"x": left, "y": 123, "width": 1194 - left, "height": 19}
-
-    def visible_mask():
-        encoded = b64encode(page.screenshot(clip=clip)).decode("ascii")
-        mask = page.evaluate("""async encoded => {
-            const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
-            const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
-            const {width, height} = bitmap;
-            const context = new OffscreenCanvas(width, height).getContext("2d");
-            context.drawImage(bitmap, 0, 0);
-            bitmap.close();
-            const pixels = context.getImageData(0, 0, width, height).data;
-            return Array.from({length: width * height}, (_, index) => {
-                const offset = index * 4;
-                return Math.max(pixels[offset], pixels[offset + 1], pixels[offset + 2]) < 175 ? 1 : 0;
-            });
-        }""", encoded)
-        return sha256(bytes(mask)).hexdigest()
-
-    x, y = CONTROL_POINTS["DF0 Read only"]
-    page.mouse.move(1040, y)
-    assert visible_mask() != expected_mask, f"DF0 tooltip appeared without hovering: {reason}"
-    page.mouse.move(x, y)
-    for _ in range(20):
-        actual_mask = visible_mask()
-        if actual_mask == expected_mask:
-            break
-        page.wait_for_timeout(100)
-    page.screenshot(path=str(screenshot))
-    assert actual_mask == expected_mask, f"Hovering DF0 Read only did not show: {reason}"
+def wait_for_owner(page, predicate, *, arg=None):
+    sample = f"""async input => {{
+        const owner = JSON.parse(await observeMachineOwner(false));
+        return ({predicate})(owner, input) ? owner : null;
+    }}"""
+    deadline = monotonic() + 30
+    while monotonic() < deadline:
+        owner = page.evaluate(sample, arg)
+        if owner is not None:
+            assert owner["snapshot"]["state"]["cck"] == owner["cck"]
+            return owner
+        page.wait_for_timeout(150)
+    raise AssertionError(f"Machine owner did not satisfy {predicate}")
 
 
-def check_restored_write_protection_reason(page, permission):
-    reason, _, _ = WRITE_PROTECTION_REASONS[permission]
-    # Select the wrapped DF0 explanation below the quick actions.
-    page.evaluate("globalThis.copiedText = ''")
-    page.mouse.move(1103, 352)
-    page.mouse.down()
+def pause_game(page):
+    before = observe_owner(page)
+    if before["running"]:
+        page.keyboard.press("F5")
+    return wait_for_owner(page, "owner => !owner.running && !owner.pause_pending")
+
+
+def assert_single_worker(page, errors):
+    assert not errors, errors
+    observations = page.evaluate("workerReport")
+    assert observations["startups"] == 1, observations
+    assert not observations["failures"], observations
+
+
+def check_retired_program_inputs(page, saved):
+    unexpected_pickers = []
+
+    def reject_program_picker(chooser):
+        unexpected_pickers.append("file chooser")
+        chooser.set_files({"name": "retired.bin", "mimeType": "application/octet-stream",
+                           "buffer": bytes([0x60, 0xFE])})
+
+    page.on("filechooser", reject_program_picker)
+    try:
+        for key in ("Control+o", "F12"):
+            page.keyboard.press(key)
+        page.evaluate('''() => {
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([new Uint8Array([0x60, 0xFE])], 'retired.bin'));
+            document.querySelector('canvas').dispatchEvent(new DragEvent('drop', {
+                dataTransfer: transfer, bubbles: true, cancelable: true,
+            }));
+        }''')
+        wait_for_gui_draw(page)
+        assert not unexpected_pickers, unexpected_pickers
+        check_restored_state(observe_owner(page)["snapshot"], saved)
+    finally:
+        page.remove_listener("filechooser", reject_program_picker)
+
+
+def check_same_game_overlap(context, page, url, errors):
+    before = observe_owner(page)
+    assert before["running"]
+    second = start_page(context, url, errors)
+    try:
+        suspended = wait_for_owner(page, "owner => !owner.running")
+        wait_for_owner(second, "owner => !owner.running")
+        third = start_page(context, url, errors)
+        try:
+            wait_for_owner(third, "owner => !owner.running")
+            second.close()
+            wait_for_gui_draw(page)
+            after_one_close = observe_owner(page)
+            assert not after_one_close["running"]
+            assert after_one_close["cck"] == suspended["cck"]
+        finally:
+            third.close()
+        resumed = wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=suspended["cck"])
+        assert resumed["generation"] == before["generation"]
+    finally:
+        if not second.is_closed():
+            second.close()
+
+
+def persistent_player_context(chromium, executable, profile, *, launch_options=None, visible=False):
+    options = (chromium_options(chromium, executable, visible=visible) if launch_options is None else
+               fixed_viewport_launch_options(launch_options))
+    context = chromium.launch_persistent_context(
+        profile, viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
+        accept_downloads=True, **options,
+    )
+    observe_player_context(context)
+    return context
+
+
+def check_packaged_quick_restore(page, rom, first, second, output):
+    read = checked_guest_read(page, output / "first-disk.json", first.read_bytes()[:512])
+    first_id = check_source(read, rom, first, "first", df1_connected=True)
+    generation = observe_owner(page)["generation"]
+    page.keyboard.press("F9")
     wait_for_gui_draw(page)
-    page.mouse.move(1268, 383, steps=12)
-    page.mouse.up()
-    wait_for_gui_draw(page)
-    page.keyboard.press("Control+c")
-    page.wait_for_function("globalThis.copiedText.length > 0", timeout=5000)
-    text = page.evaluate("globalThis.copiedText")
-    assert " ".join(text.split()) == reason, text
+    assert observe_owner(page)["generation"] == generation, "Quick Load ran without a saved slot"
+    check_restored_state(observe_owner(page)["snapshot"], read)
+    page.keyboard.press("F6")
+    first_slot = check_progress_capture(page, "quick", read)
+    assert first_slot["bases"][first_id] == sha256(first.read_bytes()).hexdigest()
+    check_retired_program_inputs(page, read)
+    label = drive_label(page)
+    second_label = select_disk(page, "DF0 second disk", "replacement before Quick Load")
+    changed = observe_owner(page)["snapshot"]
+    check_source(changed, rom, second, "second", df1_connected=True)
+    assert changed["state"]["cck"] == read["state"]["cck"]
+    assert page.evaluate("observedGeneration") == generation
+
+    page.keyboard.press("F9")
+    wait_generation(page, generation + 1)
+    restored = check_quick_restore_boundary(page, read, generation + 1, output / "quick-restored.json",
+                                             running=False)
+    check_source(restored, rom, first, first_id, df1_connected=True)
+    assert drive_label(page) == label
+    assert not observe_owner(page)["running"]
+
+    empty_label = select_disk(page, "DF0 Eject / Empty", "ejection before saving")
+    assert len({label, second_label, empty_label}) == 3
+    empty = observe_owner(page)["snapshot"]
+    check_empty_drive(empty)
+    page.keyboard.press("F6")
+    check_progress_capture(page, "quick", empty)
+    assert select_disk(page, "DF0 second disk", "reinsertion before Quick Load") == second_label
+    page.keyboard.press("F9")
+    wait_generation(page, generation + 2)
+    restored_empty = check_quick_restore_boundary(page, empty, generation + 2,
+                                                  output / "quick-empty-restored.json", running=False)
+    check_empty_drive(restored_empty)
+    assert drive_label(page) == empty_label
+    return {"mounted": first_id, "saved_cck": read["state"]["cck"], "empty_restored": True}
 
 
-def check_browser_disk_write_back(chromium, executable, url, output, *, visible=False):
-    output.mkdir(parents=True, exist_ok=True)
-    source_sector = bytes(range(256)) * 2
-    changed_sector = bytes(511) + b"\xf1"
-    original = source_sector + b"\x93" * (901120 - 512)
-    expected = changed_sector + original[512:]
-    rom = output / "recording.rom"
-    rom.write_bytes(disk_recording_rom(changed_sector))
-    result = {}
-    for permission, chrome_setting in (("granted", 1), ("denied", 2), ("byte-only", 2), ("extended", 1)):
-        extended = permission == "extended"
-        if extended:
-            original = raw_recording_image(source_sector)
-            rom = output / "extended-recording.rom"
-            rom.write_bytes(disk_recording_rom(changed_sector, guard_recording_edges=True))
-        case = output / permission
-        case.mkdir(exist_ok=True)
-        disk = case / "recording.adf"
-        disk.write_bytes(original)
-        with TemporaryDirectory(prefix="chrome-", dir=case) as profile:
-            context = persistent_player_context(chromium, executable, profile, chrome_setting, visible=visible)
-            with observed_context(context, case, "write-back-failure.png"):
-                errors = []
-                page = start_page(context, url, errors)
-                supply_kickstart(page, rom)
-                if permission == "byte-only":
-                    select_file(page, "Select disk", disk)
-                else:
-                    supply_local_disk_handle(context, page, disk, "granted" if extended else permission)
-                    if permission == "granted":
-                        observe_selected_disk_handle(page)
-                click(page, "Start")
-                wait_generation(page, 2)
-                before_protected = pause_at_guest_write_trigger(page, case / "before-protected-recording.json")
-                if permission in ("denied", "byte-only"):
-                    page.keyboard.press("F6")
-                resume_guest_for_recording(page)
-                protected = checked_guest_recording(page, case / "protected.json", source_sector, True)
-                disk_id = check_source(protected, rom, disk)
-                assert disk.read_bytes() == original, "Protected recording changed the external file"
-
-                if permission == "granted":
-                    before_unlock = page.evaluate("testAdfIo.events.length")
-                click(page, "DF0 Read only")
-                if permission in ("granted", "extended"):
-                    toggled = capture_state(page, case / "toggle.json")
-                    assert toggled["header"]["read_only"] == [False, True, True, True]
-                    assert not toggled["state"]["floppy"]["drives"][0]["write_protected"]
-                    check_source(toggled, rom, disk, disk_id)
-                    if permission == "granted":
-                        reopened = page.evaluate("start => testAdfIo.events.slice(start)", before_unlock)
-                        assert reopened == [["read", disk.name]], reopened
-                        assert disk.read_bytes() == original
-                    click(page, "Reset")
-                    wait_generation(page, 3)
-                    writable_request = pause_at_guest_write_trigger(page, case / "before-writable-recording.json")
-                    assert writable_request["header"]["read_only"] == [False, True, True, True]
-                    if permission == "granted":
-                        page.evaluate("name => Object.assign(testAdfIo, {events: [], delayClose: name})", disk.name)
-                    resume_guest_for_recording(page)
-                    if permission == "granted":
-                        check_pause_during_pending_write(page, case, rom, disk, disk_id, original, expected)
-                        page.keyboard.press("F5")
-                        wait_gameplay_input(page, True)
-                    writable = checked_guest_recording(page, case / "writable.json", changed_sector, False)
-                    if extended:
-                        current = disk.read_bytes()
-                        start = 12 + 160 * 12
-                        end = start + (101340 + 15) // 16 * 2
-                        assert current[:start] == original[:start]
-                        assert current[start:end] != original[start:end]
-                        assert current[end:] == original[end:]
-                        expected = current
-                    assert disk.read_bytes() == expected, "External ADF differs before eject"
-                    check_source(writable, rom, disk, disk_id)
-                    select_disk(page, "DF0 Eject / Empty", "ejection after write-back")
-                    select_disk(page, "DF0 first disk", "reopening the written file")
-                    click(page, "Reset")
-                    wait_generation(page, 4)
-                    pause_at_guest_write_trigger(page, case / "before-reopened-recording.json")
-                    resume_guest_for_recording(page)
-                    reopened = checked_guest_recording(page, case / "reopened.json", changed_sector, True)
-                    check_source(reopened, rom, disk, disk_id)
-                    assert disk.read_bytes() == expected
-                else:
-                    check_write_protection_tooltip(page, permission, case / "write-protection-reason.png")
-                    toggled = capture_state(page, case / "toggle.json")
-                    check_restored_state(toggled, protected)
-                    assert toggled["header"]["read_only"] == [True] * 4
-                    assert disk.read_bytes() == original
-                    click(page, "Quick load")
-                    wait_generation(page, 3)
-                    restored = check_quick_restore_boundary(
-                        page, before_protected, 3, case / "protected-restore-boundary.json",
-                    )
-                    check_source(restored, rom, disk, disk_id)
-                    assert restored["header"]["read_only"] == [True] * 4
-                    assert restored["state"]["floppy"]["drives"][0]["write_protected"]
-                    pause_at_guest_write_trigger(page, case / "before-restored-recording.json")
-                    check_restored_write_protection_reason(page, permission)
-                    assert disk.read_bytes() == original
-                    resume_guest_for_recording(page)
-                    attempted = checked_guest_recording(
-                        page, case / "attempted-recording.json", source_sector, True,
-                    )
-                    check_source(attempted, rom, disk, disk_id)
-                    assert page.evaluate("observedGeneration") == 3
-                    assert disk.read_bytes() == original, "Protected guest write changed the external file"
-                assert not errors and not page.evaluate("workerReport.failures"), errors
-                result[permission] = sha256(disk.read_bytes()).hexdigest()
-    assert result["granted"] != result["denied"] == result["byte-only"]
-    return result
-
-
-def observe_selected_disk_handle(page):
-    """Let the test delay an operation on a real handle without substituting its bytes."""
-    page.evaluate("""() => {
-        const handle = window.testAdfHandle;
-        const name = handle.name;
-        const io = window.testAdfIo ??= {events: []};
-        const getFile = handle.getFile.bind(handle);
-        handle.getFile = async () => {
-            io.events.push(['read', name]);
-            if (io.delayRead === name) await new Promise(resolve => { io.openFile = resolve; });
-            return getFile();
-        };
-        const queryPermission = handle.queryPermission.bind(handle);
-        handle.queryPermission = async descriptor => {
-            // Simulate a grant revoked after capture; all file I/O still uses this handle.
-            if (descriptor.mode === 'readwrite' && io.denyWrite === name) return 'denied';
-            return queryPermission(descriptor);
-        };
-        const createWritable = handle.createWritable.bind(handle);
-        handle.createWritable = async options => {
-            (io.writerModes ??= []).push(options?.mode ?? null);
-            const stream = await createWritable(options);
-            const close = stream.close.bind(stream);
-            stream.close = async () => {
-                io.events.push(['closing', name]);
-                if (io.delayClose === name) await new Promise(resolve => { io.closeFile = resolve; });
-                await close();
-                io.events.push(['committed', name]);
-            };
-            return stream;
-        };
-    }""")
-
-
-def check_pause_during_pending_write(page, output, rom, disk, disk_id, original, expected):
-    page.wait_for_function("typeof testAdfIo.closeFile === 'function'", timeout=30000)
-    pending = [["read", disk.name], ["closing", disk.name]]
-    assert page.evaluate("testAdfIo.events") == pending
-    before_pause = observe_owner(page)
-    assert before_pause["running"] and not before_pause["pause_pending"]
-
+def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expected):
+    page.wait_for_function("adfTransactions?.held === true", timeout=30000)
+    before = observe_owner(page)
+    assert before["running"] and not before["pause_pending"]
     page.keyboard.press("F5")
-    wait_gameplay_input(page, False)
-    for _ in range(10):
-        during_pause = observe_owner(page)
-        if during_pause["pause_pending"]:
-            break
-        page.wait_for_timeout(100)
-    else:
-        raise AssertionError("Owner did not acknowledge the pending Pause")
-    assert during_pause["running"]
-    assert during_pause["cck"] == before_pause["cck"], "Clock advanced during the held file write"
-    assert during_pause["generation"] == before_pause["generation"] == 3
-    held = during_pause["snapshot"]
-    assert page.evaluate("observedGeneration") == 3
-    assert page.evaluate("testAdfIo.events") == pending
-    assert disk.read_bytes() == original, "The delayed file replaced the original before close"
+    during = wait_for_owner(page, "owner => owner.pause_pending")
+    assert during["running"] and during["cck"] == before["cck"]
+    assert during["generation"] == before["generation"]
+    held = during["snapshot"]
     check_source(held, rom, disk, disk_id)
     assert held["header"]["read_only"] == [False, True, True, True]
     assert not held["state"]["floppy"]["drives"][0]["write_protected"]
 
-    page.evaluate("testAdfIo.closeFile()")
-    committed = pending + [["committed", disk.name]]
-    page.wait_for_function("expected => JSON.stringify(testAdfIo.events) === JSON.stringify(expected)",
-                           arg=committed, timeout=30000)
-    # The owner can now finish the video field and acknowledge Pause.
-    for _ in range(4):
-        paused = capture_state(page, output / "paused-after-committed-write.json")
-        if paused["state"]["denise"]["frame_cursor"]["field_finished"]:
+    page.evaluate("adfTransactions.release()")
+    page.wait_for_function("adfTransactions.commits === 1", timeout=30000)
+    wait_for_owner(page, "owner => !owner.running && !owner.pause_pending")
+    paused = capture_state(page, output / "paused-after-commit.json")
+    assert paused["state"]["denise"]["frame_cursor"]["field_finished"]
+    assert paused["state"]["cck"] >= held["state"]["cck"]
+    check_restored_state(observe_owner(page)["snapshot"], paused)
+    row = disk_record(page, GAME_ID, disk_id)
+    assert row is not None and row["base"] == sha256(original).hexdigest()
+    assert row["revision"] == 1 and row["request"]
+    actual = row["bytes"]
+    assert actual != original
+    if expected is not None:
+        assert actual == expected, "IndexedDB committed different bytes from the full expected image"
+    assert page.evaluate("adfTransactions.commits") == 1
+    return actual
+ADF_TRANSACTIONS = """(() => {
+    const put = IDBObjectStore.prototype.put;
+    const get = IDBObjectStore.prototype.get;
+    const post = Worker.prototype.postMessage;
+    window.adfTransactions = {
+        hold: false, held: false, commits: 0, aborts: 0, puts: 0,
+        store: 'disks', slot: null, abortCause: null, delayAck: false, confirmations: 0,
+    };
+    const state = window.adfTransactions;
+    Worker.prototype.postMessage = function(message, ...args) {
+        if (message?.type === 'adf-result' && message.operation === 'write' && Array.isArray(message.result)) {
+            if (message.confirmation) {
+                state.confirmations++;
+            } else if (state.delayAck) {
+                state.delayAck = false;
+                state.releaseAck = () => post.call(this, message, ...args);
+                return;
+            }
+        }
+        return post.call(this, message, ...args);
+    };
+    IDBObjectStore.prototype.put = function(value, key) {
+        const request = put.call(this, value, key);
+        if (this.name !== state.store || (state.slot && key[1] !== state.slot)) return request;
+        const store = this;
+        const transaction = store.transaction;
+        state.puts++;
+        transaction.addEventListener('complete', () => state.commits++, {once: true});
+        transaction.addEventListener('abort', () => {
+            state.abortCause = transaction.error?.name;
+            state.aborts++;
+        }, {once: true});
+        if (state.hold) {
+            state.hold = false;
+            state.held = true;
+            let stop;
+            state.release = () => { stop = 'commit'; };
+            state.abort = () => { stop = 'abort'; };
+            // Queue a request from an IDB callback so Chromium keeps the real
+            // transaction active without holding its acknowledgment alone.
+            const keepActive = () => {
+                if (stop) {
+                    state.held = false;
+                    if (stop === 'abort') transaction.abort();
+                    return;
+                }
+                get.call(store, key).addEventListener('success', keepActive, {once: true});
+            };
+            keepActive();
+        }
+        return request;
+    };
+})()"""
+
+
+def disk_record(page, game_id, disk_id):
+    row = page.evaluate("""async key => {
+        const awaitRequest = request => new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        const database = await awaitRequest(indexedDB.open('amiga-player', 1));
+        try {
+            const store = database.transaction('disks', 'readonly').objectStore('disks');
+            const record = await awaitRequest(store.get(key));
+            if (record === undefined) return null;
+            const {bytes, ...metadata} = record;
+            const data = new Uint8Array(bytes);
+            let binary = '';
+            for (let offset = 0; offset < data.length; offset += 32768) {
+                binary += String.fromCharCode(...data.subarray(offset, offset + 32768));
+            }
+            return {...metadata, bytes: btoa(binary)};
+        } finally {
+            database.close();
+        }
+    }""", [game_id, disk_id])
+    if row is not None:
+        row["bytes"] = decode_base64(row["bytes"])
+    return row
+
+
+def make_recording_fixture(output, *, extended=False, writable=False):
+    source_sector = bytes(range(256)) * 2
+    changed_sector = bytes(511) + b"\xf1"
+    rom = bytes(disk_recording_rom(changed_sector, guard_recording_edges=extended))
+    original = (raw_recording_image(source_sector) if extended else
+                source_sector + b"\x93" * (901120 - 512))
+    game = write_library_fixture(
+        output / "library", GAME_ID, "Packaged disk recording", rom,
+        disks=[({"id": "recording", "filename": "recording.adf", "allow_writing": writable}, original)],
+        mounted=("recording", None, None, None),
+    )
+    dist = output / "dist"
+    build_browser_distribution(dist, game=game, observation=True)
+    return dist, game.parent / "kickstarts" / "fixture.rom", game / "disks" / "recording.adf", original, changed_sector
+
+
+def check_progress_quota(page, client, url, output, disk_id, *, opened_by_script):
+    resume = observe_owner(page)
+    assert resume["snapshot"]["header"]["read_only"][0] is False
+    assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
+    page.evaluate("Object.assign(adfTransactions, {store: 'progress', slot: 'quick'})")
+    origin = url.rstrip("/")
+    try:
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, True)
+        page.keyboard.press("F6")
+        page.wait_for_function("adfTransactions.abortCause === 'QuotaExceededError'", timeout=30000)
+        stopped = wait_for_owner(page, "owner => !owner.running")
+        assert disk_record(page, GAME_ID, disk_id) is None
+        assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
+        assert page.evaluate("adfTransactions.puts") == 1
+        page.screenshot(path=str(output / "quota-exhaustion.png"))
+        if opened_by_script:
+            with page.expect_event("close", timeout=5000):
+                page.mouse.click(466, 453)
+        else:
+            assert page.evaluate("history.length") > 1
+            page.mouse.click(466, 453)
+            wait_for_gui_draw(page)
+            assert not page.is_closed()
+            page.keyboard.press("F5")
+            wait_for_gui_draw(page)
+            actual = observe_owner(page)
+            assert not actual["running"] and actual["cck"] == stopped["cck"]
+            assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
+        return {"cause": "QuotaExceededError", "running": False, "closed": opened_by_script, "committed": False}
+    finally:
+        if not page.is_closed():
+            client.send("Storage.overrideQuotaForOrigin", {"origin": origin})
+            client.detach()
+
+
+def start_quota_page(context, url, errors, kind):
+    host = context.new_page()
+    if kind == "quota-popup":
+        with host.expect_popup() as popup:
+            host.evaluate("window.open('about:blank')")
+        page = popup.value
+    else:
+        # A normal tab with history refuses script closure. A script-opened
+        # popup has no such restriction.
+        host.goto("about:blank#previous")
+        page = host
+    client = context.new_cdp_session(page)
+    # Chromium applies this to the database's first open in the profile.
+    client.send("Storage.overrideQuotaForOrigin", {"origin": url.rstrip("/"), "quotaSize": 1})
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(url)
+    page.bring_to_front()
+    wait_generation(page, FIRST_GAME_GENERATION)
+    wait_gameplay_input(page, True)
+    return page, client
+
+
+def check_browser_disk_write_back(chromium, executable, output, *, visible=True):
+    output.mkdir(parents=True, exist_ok=True)
+    results = {}
+    fixtures = {}
+    for variant in ("ordinary", "extended", "aborted", "quota-tab", "quota-popup"):
+        case = output / variant
+        case.mkdir()
+        extended = variant == "extended"
+        quota_case = variant.startswith("quota-")
+        fixture = (extended, quota_case)
+        if fixture not in fixtures:
+            fixtures[fixture] = make_recording_fixture(case, extended=extended, writable=quota_case)
+        dist, rom, disk, original, changed_sector = fixtures[fixture]
+        expected = None if extended else changed_sector + original[512:]
+        with serve_distribution(dist) as url, TemporaryDirectory(prefix="chrome-", dir=case) as profile:
+            context = persistent_player_context(chromium, executable, profile, visible=visible)
+            context.add_init_script(ADF_TRANSACTIONS)
+            errors = []
+            with observed_context(context, case, "write-back-failure.png"):
+                if quota_case:
+                    page, client = start_quota_page(context, url, errors, variant)
+                    pause_at_guest_write_trigger(page, case / "before-quota-recording.json")
+                    results[variant] = check_progress_quota(
+                        page, client, url, case, "recording", opened_by_script=variant == "quota-popup",
+                    )
+                    continue
+                page = start_page(context, url, errors)
+                wait_generation(page, FIRST_GAME_GENERATION)
+                wait_gameplay_input(page, True)
+                before_protected = pause_at_guest_write_trigger(page, case / "before-protected-recording.json")
+                if variant == "ordinary":
+                    page.keyboard.press("F6")
+                    check_progress_capture(page, "quick", before_protected)
+                resume_guest_for_recording(page)
+                source_sector = bytes(range(256)) * 2
+                protected = checked_guest_recording(page, case / "protected.json", source_sector, True)
+                disk_id = check_source(protected, rom, disk, "recording")
+                assert disk_record(page, GAME_ID, disk_id) is None
+                assert page.evaluate("adfTransactions.puts") == 0
+
+                click(page, "DF0 Read only")
+                toggled = wait_for_owner(page, "owner => owner.snapshot.header.read_only[0] === false")
+                check_source(toggled["snapshot"], rom, disk, disk_id)
+                assert not toggled["snapshot"]["state"]["floppy"]["drives"][0]["write_protected"]
+                generation = toggled["generation"]
+                click(page, "Reset")
+                wait_generation(page, generation + 1)
+                writable = pause_at_guest_write_trigger(page, case / "before-writable-recording.json")
+                assert writable["header"]["read_only"][0] is False
+                page.evaluate("delay => Object.assign(adfTransactions, {hold: true, delayAck: delay})",
+                              variant == "ordinary")
+                resume_guest_for_recording(page)
+                if variant == "aborted":
+                    page.wait_for_function("adfTransactions.held", timeout=30000)
+                    page.evaluate("adfTransactions.abort()")
+                    page.wait_for_function("adfTransactions.aborts === 1", timeout=30000)
+                    failed = checked_guest_recording(page, case / "aborted.json", changed_sector, False)
+                    check_source(failed, rom, disk, disk_id)
+                    assert disk_record(page, GAME_ID, disk_id) is None
+                    assert page.evaluate("adfTransactions.puts") == 1, "The aborted write was attempted again"
+                    assert_single_worker(page, errors)
+                    results[variant] = {"attempts": 1, "committed": False}
+                    continue
+
+                committed = check_pending_disk_commit(page, case, rom, disk, disk_id, original, expected)
+                if variant == "ordinary":
+                    assert page.evaluate("adfTransactions.confirmations") >= 1
+                    select_disk(page, "DF0 Eject / Empty", "ejection after confirmed write")
+                    before_ack = observe_owner(page)["snapshot"]
+                    check_empty_drive(before_ack)
+                    page.evaluate("adfTransactions.releaseAck()")
+                    wait_for_gui_draw(page)
+                    check_restored_state(observe_owner(page)["snapshot"], before_ack)
+                    assert page.evaluate("adfTransactions.puts") == 1
+                if extended:
+                    track = 12 + 160 * 12
+                    after_track = track + (101340 + 15) // 16 * 2
+                    assert committed[:track] == original[:track]
+                    assert committed[track:after_track] != original[track:after_track]
+                    assert committed[after_track:] == original[after_track:]
+                assert disk.read_bytes() == original
+                assert_single_worker(page, errors)
+
+            reopened_context = persistent_player_context(chromium, executable, profile, visible=visible)
+            with observed_context(reopened_context, case, "reopen-failure.png"):
+                page = start_page(reopened_context, url, errors)
+                row = disk_record(page, GAME_ID, "recording")
+                assert row is not None and row["bytes"] == committed
+                if variant == "ordinary":
+                    initial = observe_owner(page)
+                    assert not initial["running"]
+                    load_library_quick(page)
+                    wait_generation(page, initial["generation"] + 1)
+                    restored = check_quick_restore_boundary(
+                        page, before_protected, initial["generation"] + 1, case / "older-quick-restore.json",
+                    )
+                    check_source(restored, rom, disk, disk_id)
+                else:
+                    wait_generation(page, FIRST_GAME_GENERATION)
+                wait_gameplay_input(page, True)
+                pause_at_guest_write_trigger(page, case / "before-reopened-recording.json")
+                resume_guest_for_recording(page)
+                reopened = checked_guest_recording(page, case / "reopened.json", changed_sector, True)
+                check_source(reopened, rom, disk, "recording")
+                assert_single_worker(page, errors)
+                results[variant] = sha256(row["bytes"]).hexdigest()
+    from browser_storage_owner import check_storage_reservations
+
+    results["reservations"] = check_storage_reservations(chromium, executable, fixtures[(False, False)][0], visible=visible)
+    return results
+
+
+def browser_record(page, store, key):
+    return page.evaluate("""async ({store, key}) => {
+        const awaitRequest = request => new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        const database = await awaitRequest(indexedDB.open('amiga-player', 1));
+        try {
+            const objectStore = database.transaction(store, 'readonly').objectStore(store);
+            return key === null ? await awaitRequest(objectStore.getAllKeys()) :
+                (await awaitRequest(objectStore.get(key))) ?? null;
+        } finally {
+            database.close();
+        }
+    }""", {"store": store, "key": key})
+
+
+def load_library_quick(page):
+    # The fixture has no named states. The autosave row, when present, is
+    # listed above the quick slot. Row controls precede the localized date.
+    has_auto = browser_record(page, "progress", [GAME_ID, "auto"]) is not None
+    click(page, (160, 115 if has_auto else 92))
+
+
+def wait_for_progress(page, slot, expected_cck=None, *, association=None):
+    key = [GAME_ID, slot]
+    for _ in range(60):
+        row = browser_record(page, "progress", key)
+        if row is not None:
+            saved = json.loads(row["document"])
+            clock_matches = expected_cck is None or saved["state"]["cck"] == expected_cck
+            media_match = association is None or saved["header"]["association"] == association
+            if clock_matches and media_match:
+                return row, saved
+        page.wait_for_timeout(200)
+    raise AssertionError(f"Progress slot {slot} did not publish the expected capture")
+
+
+def check_progress_capture(page, slot, captured):
+    row, saved = wait_for_progress(
+        page, slot, captured["state"]["cck"], association=captured["header"]["association"],
+    )
+    check_restored_state(saved, captured)
+    check_standard_encoding(page, saved)
+    assert row["timestamp"].endswith("Z")
+    return row
+
+
+def ordinary_slots(page):
+    return {slot for game, slot in browser_record(page, "progress", None)
+            if game == GAME_ID and slot.startswith("save-")}
+
+
+def create_ordinary_save(page, snapshot):
+    before = ordinary_slots(page)
+    click(page, "Save progress")
+    for _ in range(60):
+        created = ordinary_slots(page) - before
+        if created:
+            assert len(created) == 1, created
+            slot, = created
+            return slot, check_progress_capture(page, slot, snapshot)
+        page.wait_for_timeout(200)
+    raise AssertionError("Save did not create an ordinary progress entry")
+
+
+def check_ordinary_and_autosave(page):
+    first_state = pause_game(page)["snapshot"]
+    first_id, first = create_ordinary_save(page, first_state)
+    initial_auto = browser_record(page, "progress", [GAME_ID, "auto"])
+    page.keyboard.press("F5")
+    wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=first_state["state"]["cck"])
+    for _ in range(100):
+        auto = browser_record(page, "progress", [GAME_ID, "auto"])
+        if auto is not None and auto != initial_auto:
             break
         page.wait_for_timeout(200)
     else:
-        raise AssertionError("Game did not pause at a completed field after the write acknowledgement")
-    assert paused["state"]["cck"] >= held["state"]["cck"]
-    still_paused = capture_state(page, output / "game-after-committed-write.json")
-    check_restored_state(still_paused, paused)
-    check_source(still_paused, rom, disk, disk_id)
-    assert still_paused["header"]["read_only"] == [False, True, True, True]
-    assert not still_paused["state"]["floppy"]["drives"][0]["write_protected"]
-    assert page.evaluate("observedGeneration") == 3
-    assert page.evaluate("testAdfIo.events") == committed
-    assert disk.read_bytes() == expected, "Chromium committed unexpected ADF bytes"
+        raise AssertionError("Running in Game did not replace the autosave slot")
+    after = pause_game(page)["snapshot"]
+    auto_document = json.loads(auto["document"])
+    assert first_state["state"]["cck"] < auto_document["state"]["cck"] <= after["state"]["cck"]
+    check_standard_encoding(page, auto_document)
+    second_id, second = create_ordinary_save(page, after)
+    assert first_id != second_id and first != second
+    assert first["timestamp"] == second["timestamp"], "Same-second saves lost the controlled UTC sample"
+    assert {first_id, second_id} <= ordinary_slots(page)
+    assert browser_record(page, "progress", [GAME_ID, "auto"]) == auto
+    return auto
 
 
-def check_manual_restore_with_handles(chromium, executable, url, output, *, visible=False):
-    output.mkdir(parents=True, exist_ok=True)
-    saved_disk = output / "saved-a.adf"
-    live_disk = output / "live-b.adf"
-    rom = output / "manual-restore.rom"
-    recording = bytes(range(256)) * 2
-    edited_sector = bytes([0x7B]) * 512
-    saved_bytes = bytes([0x19]) * 901120
-    live_bytes = bytes([0xD6]) * 901120
-    expected_saved = edited_sector + saved_bytes[512:]
-    expected_live = recording + live_bytes[512:]
-    saved_disk.write_bytes(saved_bytes)
-    live_disk.write_bytes(live_bytes)
-    rom.write_bytes(disk_recording_rom(recording))
+def check_failed_quick_overwrite(page, expected, snapshot):
+    assert json.loads(expected["document"])["state"]["cck"] != snapshot["state"]["cck"]
+    page.evaluate("Object.assign(adfTransactions, {store: 'progress', slot: 'quick', hold: true})")
+    page.keyboard.press("F6")
+    page.wait_for_function("adfTransactions.held", timeout=30000)
+    page.evaluate("adfTransactions.abort()")
+    page.wait_for_function("adfTransactions.aborts === 1", timeout=30000)
+    assert browser_record(page, "progress", [GAME_ID, "quick"]) == expected
+    assert page.evaluate("adfTransactions.puts") == 1
+    check_restored_state(observe_owner(page)["snapshot"], snapshot)
 
-    with TemporaryDirectory(prefix="chrome-", dir=output) as profile:
-        context = persistent_player_context(chromium, executable, profile, 1, visible=visible)
-        with observed_context(context, output, "manual-restore-failure.png"):
-            errors = []
+
+def control_worker_utc(context):
+    timestamp_ms = int(time()) * 1000
+
+    def append_time(route):
+        response = route.fetch()
+        route.fulfill(response=response, body=f"Date.now = () => {timestamp_ms};\n" + response.text())
+
+    context.route("**/machine_worker.js", append_time)
+
+
+def check_prepared_start(chromium, executable, output, game, saved, *, visible):
+    states = game / "initial_states"
+    states.mkdir()
+    state_id = "start-0123456789ABCDEF"
+    document = states / f"{state_id}.json"
+    document.write_text(json.dumps(saved), encoding="utf-8")
+    manifest_path = game / "game.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["start_states"] = [{"id": state_id, "name": "Opening"}]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    site = output / "prepared-dist"
+    build_browser_distribution(site, game=game, observation=True)
+    with serve_distribution(site) as url, TemporaryDirectory(prefix="prepared-", dir=output) as profile:
+        context = persistent_player_context(chromium, executable, profile, visible=visible)
+        errors = []
+        with observed_context(context, output, "start-state-failure.png"):
             page = start_page(context, url, errors)
-            supply_kickstart(page, rom)
-            supply_local_disk_handle(context, page, live_disk, "granted")
-            observe_selected_disk_handle(page)
-            # Keep a same-name copy available alongside the real selection.
-            select_file(page, "Select disk", {
-                "name": saved_disk.name, "mimeType": "application/octet-stream", "buffer": saved_bytes,
-            })
-            page.wait_for_timeout(400)
-            supply_local_disk_handle(context, page, saved_disk, "granted")
-            observe_selected_disk_handle(page)
-            click(page, "Start")
-            wait_generation(page, 2)
-            pause_at_guest_write_trigger(page, output / "before-unlock.json")
-            click(page, "DF0 Read only")
-            saved = capture_state(page, output / "saved-slot.json")
-            saved_id = check_source(saved, rom, saved_disk)
-            assert saved["header"]["read_only"] == [False, True, True, True]
-            assert not saved["state"]["floppy"]["drives"][0]["write_protected"]
-            saved_label = drive_label(page)
-            click(page, "Quick save")
-            after_save = capture_state(page, output / "game-after-quick-save.json")
-            check_restored_state(after_save, saved)
-            check_source(after_save, rom, saved_disk, saved_id)
-            assert page.evaluate("observedGeneration") == 2
-            live_label = select_disk(page, "DF0 first disk", "the live disk B", previous_label=saved_label)
-            assert live_label != saved_label
-            live_label_mask = drive_label_mask(page, live_label)
-            assert live_label_mask != drive_label_mask(page, saved_label)
-            live = capture_state(page, output / "live-before-failed-restore.json")
-            live_id = check_source(live, rom, live_disk)
-            assert live_id != saved_id
-            assert live["header"]["read_only"] == [True] * 4
+            before = observe_owner(page)
+            assert before["generation"] + 1 == FIRST_GAME_GENERATION and not before["running"]
+            assert browser_record(page, "progress", None) == []
+            click(page, (86, 92))  # Preview next to the Opening start state.
+            after_preview = observe_owner(page)
+            assert after_preview["generation"] == before["generation"] and not after_preview["running"]
+            assert after_preview["cck"] == before["cck"]
+            page.screenshot(path=str(output / "prepared-start-preview.png"))
+            click(page, (143, 92))  # Load the same named start state.
+            wait_generation(page, FIRST_GAME_GENERATION)
+            check_quick_restore_boundary(page, saved, FIRST_GAME_GENERATION, output / "prepared-opened.json")
+            assert_single_worker(page, errors)
+    return True
 
-            # A previously working handle becomes unreadable. Neither its stale
-            # selection bytes nor the available same-name copy can take its place.
-            missing = saved_disk.with_suffix(".moved")
-            saved_disk.rename(missing)
-            page.evaluate("testAdfIo.events.length = 0")
-            try:
-                page.keyboard.press("F9")
-                error = read_file_error(page, "is unavailable", output / "missing-handle-file.png")
-                assert "DF0" in error and saved_disk.name in error
-                assert page.evaluate("testAdfIo.events") == [["read", saved_disk.name]]
-                assert page.evaluate("observedGeneration") == 2
-                assert drive_label(page) == live_label
-                after_failure = capture_state(page, output / "live-after-failed-restore.json")
-                check_restored_state(after_failure, live)
-                check_source(after_failure, rom, live_disk, live_id)
-                assert live_disk.read_bytes() == live_bytes
-                assert missing.read_bytes() == saved_bytes
-            finally:
-                missing.rename(saved_disk)
 
-            with saved_disk.open("r+b") as file:
-                file.write(edited_sector)
-            click(page, "DF0 Read only")
-            unlocked = capture_state(page, output / "live-before-recording.json")
-            assert unlocked["header"]["read_only"] == [False, True, True, True]
-            assert not unlocked["state"]["floppy"]["drives"][0]["write_protected"]
-            page.evaluate("""({saved, live}) => Object.assign(testAdfIo, {
-                events: [], delayClose: live, delayRead: saved, denyWrite: saved,
-            })""", {"saved": saved_disk.name, "live": live_disk.name})
-            resume_guest_for_recording(page)
-            page.wait_for_function("typeof testAdfIo.closeFile === 'function'", timeout=30000)
+def check_progress_restart(chromium, executable, output, *, visible=True):
+    output.mkdir(parents=True, exist_ok=True)
+    contents = [bytes([byte]) * (880 * 1024) for byte in (0x31, 0xA6)]
+    disks = [({"id": label, "filename": f"{label}.adf"}, image)
+             for label, image in zip(("first", "second"), contents, strict=True)]
+    game = write_library_fixture(
+        output / "library", GAME_ID, GAME_TITLE, bytes(disk_recording_rom()), disks=disks,
+        mounted=("first", None, None, None), configuration={"drives": [True, True, False, False]},
+    )
+    dist = output / "dist"
+    build_browser_distribution(dist, game=game, observation=True)
+    rom = game.parent / "kickstarts" / "fixture.rom"
+    first, second = [game / "disks" / f"{name}.adf" for name in ("first", "second")]
+    errors = []
+    with serve_distribution(dist) as url, TemporaryDirectory(prefix="chrome-", dir=output) as profile:
+        context = persistent_player_context(chromium, executable, profile, visible=visible)
+        context.add_init_script(ADF_TRANSACTIONS)
+        control_worker_utc(context)
+        with observed_context(context, output):
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            with page.expect_response(lambda response: urlparse(response.url).path.endswith("/index.wasm")) as wasm:
+                page.goto(url)
+            wait_generation(page, FIRST_GAME_GENERATION)
+            wait_gameplay_input(page, True)
+            assert page.title() == APPLICATION_TITLE
+            check_player_controls(wasm.value.body())
+            assert GAME_TITLE.encode() in wasm.value.body()
+            check_same_game_overlap(context, page, url, errors)
+            quick = check_packaged_quick_restore(page, rom, first, second, output)
+            row, saved = wait_for_progress(page, "quick", quick["saved_cck"])
+            assert row["bases"] == {}, row["bases"]
+            check_empty_drive(saved)
+            auto = check_ordinary_and_autosave(page)
+            check_failed_quick_overwrite(page, row, observe_owner(page)["snapshot"])
+            assert_single_worker(page, errors)
+            close_cck = saved["state"]["cck"]
 
-            # The live recording has reached Chromium's writable stream. Quick
-            # Load must wait for its close, then wait for A's current file read.
-            pending_write = [["read", live_disk.name], ["closing", live_disk.name]]
-            assert page.evaluate("testAdfIo.events") == pending_write
-            wakes = page.evaluate("workerReport.wakes")
-            click(page, "Quick load")
-            page.wait_for_function("wakes => workerReport.wakes > wakes", arg=wakes)
-            assert page.evaluate("observedGeneration") == 2
-            assert drive_label_mask(page, drive_label(page)) == live_label_mask
-            assert page.evaluate("testAdfIo.events") == pending_write
-            assert live_disk.read_bytes() == live_bytes
-            assert saved_disk.read_bytes() == expected_saved
+        context = persistent_player_context(chromium, executable, profile, visible=visible)
+        with observed_context(context, output, "progress-restart-failure.png"):
+            page = start_page(context, url, errors)
+            persisted, document = wait_for_progress(page, "quick", close_cck)
+            assert persisted == row
+            assert len(ordinary_slots(page)) == 2
+            assert browser_record(page, "progress", [GAME_ID, "auto"]) == auto
+            check_restored_state(document, saved)
+            unopened = observe_owner(page)
+            assert not unopened["running"]
+            page.screenshot(path=str(output / "library-after-restart.png"))
+            load_library_quick(page)
+            wait_generation(page, unopened["generation"] + 1)
+            restored = check_quick_restore_boundary(page, saved, unopened["generation"] + 1,
+                                                    output / "quick-restored-after-restart.json")
+            check_empty_drive(restored)
+            assert_single_worker(page, errors)
+    prepared = check_prepared_start(chromium, executable, output, game, saved, visible=visible)
+    return {"restored_quick_cck": close_cck, "game": GAME_TITLE, "prepared_start_loaded": prepared}
 
-            page.evaluate("testAdfIo.closeFile()")
-            page.wait_for_function("typeof testAdfIo.openFile === 'function'", timeout=30000)
-            completed_io = pending_write + [["committed", live_disk.name], ["read", saved_disk.name]]
-            assert page.evaluate("testAdfIo.events") == completed_io
-            assert page.evaluate("observedGeneration") == 2
-            assert drive_label_mask(page, drive_label(page)) == live_label_mask
-            assert live_disk.read_bytes() == expected_live
-            page.evaluate("testAdfIo.openFile()")
-            wait_generation(page, 3)
-            boundary = check_quick_restore_boundary(
-                page, saved, 3, output / "handle-restore-boundary.json", protected=True,
+
+def run(browser_executable, output, *, visible=True, write_back_only=False):
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium
+        result = {"disk_write_back": check_browser_disk_write_back(
+            chromium, browser_executable, output / "write-back", visible=visible,
+        )}
+        if not write_back_only:
+            from browser_demo import check_production_demo
+
+            result["demo"] = check_production_demo(
+                chromium, browser_executable, output / "demo", visible=visible,
             )
-            check_source(boundary, rom, saved_disk, saved_id)
-
-            restored = pause_at_guest_write_trigger(page, output / "restored-slot.json")
-            check_source(restored, rom, saved_disk, saved_id)
-            assert restored["state"]["cck"] > saved["state"]["cck"]
-            assert restored["header"]["read_only"] == [False, True, True, True]
-            assert restored["state"]["floppy"]["drives"][0]["write_protected"]
-            assert drive_label(page) == saved_label
-            check_restored_write_protection_reason(page, "denied")
-            resume_guest_for_recording(page)
-            readback = checked_guest_recording(
-                page, output / "restored-guest-read.json", edited_sector, False, protected=True,
+            result["progress_restart"] = check_progress_restart(
+                chromium, browser_executable, output / "progress", visible=visible,
             )
-            check_source(readback, rom, saved_disk, saved_id)
-            assert page.evaluate("observedGeneration") == 3
-            assert page.evaluate("testAdfIo.events") == completed_io
-            assert saved_disk.read_bytes() == expected_saved, "Denied guest write changed disk A"
-            assert live_disk.read_bytes() == expected_live, "Quick Load changed the committed disk B"
-            assert not errors and not page.evaluate("workerReport.failures"), errors
-            return {"generation": 3, "unreadable_source": error, "file_operations": completed_io,
-                    "saved_cck": after_save["state"]["cck"],
-                    "guest_sector": sha256(guest_dma_sector(readback)).hexdigest()}
+        return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--browser-executable", required=True)
-    parser.add_argument("--rom", type=Path)
-    parser.add_argument("--disk", type=Path)
-    parser.add_argument("--dist", type=Path, default=OBSERVATION_DIST)
+    parser.add_argument("--browser-executable")
     parser.add_argument("--output", type=Path, default=Path(".agent/tmp/browser-player"))
-    parser.add_argument("--write-back-only", action="store_true",
-                           help="Run only the browser ADF write-back and handle restoration regressions")
+    parser.add_argument("--write-back-only", action="store_true", help="Run only the disk recording cases")
     args = parser.parse_args()
     if not __debug__:
-        parser.error("The browser player workflow requires Python assertions")
-    if not args.write_back_only and (args.rom is None or args.disk is None):
-        parser.error("--rom and --disk are required for the full workflow")
-    require_distribution(args.dist)
+        parser.error("The browser Player workflow requires Python assertions")
     args.output.mkdir(parents=True, exist_ok=True)
-    with serve_distribution(args.dist) as url, sync_playwright() as playwright:
-        result = {}
-        if not args.write_back_only:
-            browser = playwright.chromium.launch(
-                **chromium_options(playwright.chromium, args.browser_executable, visible=True),
-            )
-            try:
-                result = check_workflow(browser, url, args.rom, args.disk, args.output)
-                result["archive_guest_sector_digests"] = check_archive_imports(browser, url, args.output)
-                result["media_restore"] = check_media_restore(browser, url, args.output / "media")
-            finally:
-                browser.close()
-        result["disk_write_back"] = check_browser_disk_write_back(
-            playwright.chromium, args.browser_executable, url, args.output / "write-back", visible=True,
-        )
-        result["manual_restore_with_handles"] = check_manual_restore_with_handles(
-            playwright.chromium, args.browser_executable, url, args.output / "manual-restore", visible=True,
-        )
-        (args.output / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-        print(json.dumps(result, indent=2))
+    directory = Path(mkdtemp(prefix="play-", dir=args.output))
+    result = run(args.browser_executable, directory, write_back_only=args.write_back_only)
+    report = json.dumps(result, indent=2)
+    (args.output / "result.json").write_text(report, encoding="utf-8")
+    print(report)
 
 
 if __name__ == "__main__":

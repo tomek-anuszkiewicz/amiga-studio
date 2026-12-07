@@ -544,7 +544,14 @@ impl EmulatorApp {
     ) -> bool {
         let mut screen = pane_ui(ui, bounds, Align::Center);
         let row_height = screen.spacing().interact_size.y + screen.spacing().item_spacing.y;
-        let image_height = (bounds.height() - 5.0 * row_height).max(0.0);
+        let reports_height = if self.host.storage_reports.reports.is_empty() {
+            0.0
+        } else if self.host.storage_panel_open {
+            (bounds.height() * 0.25).min(row_height * 8.0)
+        } else {
+            row_height
+        };
+        let image_height = (bounds.height() - 5.0 * row_height - reports_height).max(0.0);
         let capture_requested = screen
             .allocate_ui_with_layout(
                 egui::vec2(bounds.width(), image_height),
@@ -558,6 +565,9 @@ impl EmulatorApp {
                 },
             )
             .inner;
+        if reports_height > 0.0 {
+            self.render_storage_reports(&mut screen, (reports_height - row_height).max(0.0));
+        }
         screen.separator();
         egui::ScrollArea::vertical()
             .id_salt("history_controls_scroll")

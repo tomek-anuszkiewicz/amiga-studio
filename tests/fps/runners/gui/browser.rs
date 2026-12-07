@@ -1,20 +1,99 @@
-//! Read benchmark inputs supplied by the local browser driver.
+//! Observe an opt-in benchmark run of the production Player.
 
-use super::{floppy_window, focus, GameFps, Media, Stage};
-use crate::EmulatorApp;
-use js_sys::{Promise, Reflect, Uint8Array};
+use super::{floppy_window, focus, GameFps, Stage};
+use crate::{host_commands::DiskFile, EmulatorApp};
+use js_sys::{Reflect, Uint8Array};
+use sha2::{Digest, Sha256};
 use std::cell::Cell;
 use std::rc::Rc;
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
 
-enum Input {
-    MixedLoad(Media),
-    Floppy(floppy_window::Workload),
+#[derive(Debug)]
+pub(super) struct RunInput {
+    pub game_id: String,
+    pub floppy: Option<floppy_window::Workload>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(super) struct PackageBoot {
+    game_id: String,
+    pub disk_id: String,
+    previous_generation: u64,
+    base_adf_sha256: String,
+    rom_sha256: String,
+    write_access: bool,
+    storage_route: &'static str,
+}
+
+impl PackageBoot {
+    pub(super) fn observe(
+        app: &EmulatorApp,
+        previous: u64,
+        input: &RunInput,
+    ) -> Result<Self, String> {
+        let package = app
+            .player
+            .packaged_game()
+            .ok_or("Missing the active benchmark game package")?;
+        let status = app.host.status;
+        let drive = status.drives[0];
+        let [disk] = package.disks.as_slice() else {
+            return Err("The benchmark game package must have exactly one ADF".into());
+        };
+        let launch = &package.configuration.launch;
+        let writable = input.floppy.is_some();
+        if status.generation != previous.wrapping_add(1)
+            || package.id != input.game_id
+            || !package.start_states.is_empty()
+            || app.player.active_configuration.as_ref() != Some(&package.configuration)
+            || launch.preset != config::A500Preset::Standard1Mb
+            || launch.video != config::VideoStandard::Pal
+            || launch.drives != [true, false, false, false]
+            || status.drives.map(|drive| drive.connected) != launch.drives
+            || app.player.mounted != package.mounted
+            || app.player.mounted[0].as_deref() != Some(disk.id.as_str())
+            || app.player.mounted[1..].iter().any(Option::is_some)
+            || !drive.inserted
+            || drive.read_only == writable
+            || drive.write_access != writable
+            || disk.allow_writing != writable
+            || !app.player.disks.iter().any(|entry| {
+                entry.id == disk.id && matches!(entry.file, Some(DiskFile::Browser(_)))
+            })
+        {
+            return Err(
+                "The package did not start a new standard PAL Game with its ADF in DF0".into(),
+            );
+        }
+        super::check_running_game(app)?;
+        super::validate_speed(status.speed, super::BOOT_SPEED)?;
+        if input.floppy == Some(floppy_window::Workload::Read) {
+            publish(
+                "amigaGameFpsBaseAdf",
+                Uint8Array::from(disk.bytes.as_slice()).into(),
+            );
+        }
+        Ok(Self {
+            game_id: package.id.clone(),
+            disk_id: disk.id.clone(),
+            previous_generation: previous,
+            base_adf_sha256: sha256_hex(&disk.bytes),
+            rom_sha256: sha256_hex(&package.rom),
+            write_access: drive.write_access,
+            storage_route: "indexeddb",
+        })
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub(crate) async fn app_creator() -> Result<eframe::AppCreator<'static>, JsValue> {
-    let input = input().await?;
+    let input = input()?;
     Ok(Box::new(move |cc| {
         let mut app = EmulatorApp::new(cc);
         if let Some(input) = input {
@@ -24,66 +103,45 @@ pub(crate) async fn app_creator() -> Result<eframe::AppCreator<'static>, JsValue
     }))
 }
 
-async fn input() -> Result<Option<Input>, JsValue> {
+fn input() -> Result<Option<RunInput>, JsValue> {
+    let game_id = Reflect::get(&js_sys::global(), &JsValue::from_str("amigaGameFpsGame"))?;
+    if game_id.is_undefined() {
+        return Ok(None);
+    }
+    let game_id = game_id
+        .as_string()
+        .ok_or_else(|| JsValue::from_str("Expected a Game FPS package ID"))?;
     let workload = Reflect::get(
         &js_sys::global(),
         &JsValue::from_str("amigaFloppyGameWorkload"),
     )?;
-    if !workload.is_undefined() {
+    let floppy = if workload.is_undefined() {
+        None
+    } else {
         let workload = workload
             .as_string()
             .ok_or_else(|| JsValue::from_str("Expected a floppy Game workload name"))?;
-        return floppy_window::Workload::try_from(workload.as_str())
-            .map(|workload| Some(Input::Floppy(workload)))
-            .map_err(JsValue::from_str);
-    }
-
-    let input = Reflect::get(&js_sys::global(), &JsValue::from_str("amigaGameFpsMedia"))?;
-    if input.is_undefined() {
-        return Ok(None);
-    }
-    let promise = input
-        .dyn_into::<Promise>()
-        .map_err(|_| JsValue::from_str("Expected a promise for Game FPS media"))?;
-    let input = JsFuture::from(promise).await?;
-    let bytes = |key: &str| {
-        Reflect::get(&input, &JsValue::from_str(key))?
-            .dyn_into::<Uint8Array>()
-            .map(|array| array.to_vec())
-            .map_err(|_| JsValue::from_str(&format!("Missing Game FPS {key} bytes")))
+        Some(floppy_window::Workload::try_from(workload.as_str()).map_err(JsValue::from_str)?)
     };
-    let rom = bytes("rom")?;
-    let disk = bytes("disk")?;
-    let selection =
-        crate::disk_import::decode_disk_source("Mixed Load FPS", "mixed_load_fps.adf", disk);
-    Media::checked(rom, selection)
-        .map(|media| Some(Input::MixedLoad(media)))
-        .map_err(|error| JsValue::from_str(&error))
+    Ok(Some(RunInput { game_id, floppy }))
 }
 
 fn attach(
     app: &mut EmulatorApp,
     cc: &eframe::CreationContext<'_>,
-    input: Input,
+    input: RunInput,
 ) -> Result<(), String> {
     let focus = Focus::register(&cc.egui_ctx)
         .map_err(|error| format!("Could not watch Game focus and fullscreen: {error:?}"))?;
-    let (media, stage) = match input {
-        Input::MixedLoad(media) => (Some(media), Stage::WaitingForFocus),
-        Input::Floppy(workload) => (
-            None,
-            Stage::BrowserSetup {
-                previous: app.host.status.generation,
-                workload,
-            },
-        ),
-    };
-    let mut run = GameFps::new(Ok(media), "Glow WebGL".into(), focus);
+    let mut run = GameFps::new("Glow WebGL".into(), focus);
     run.peak = Reflect::get(&js_sys::global(), &JsValue::from_str("amigaGameFpsPeak"))
         .map_err(|error| format!("Could not read the Game FPS protocol: {error:?}"))?
         .as_bool()
         .unwrap_or(false);
-    run.stage = stage;
+    run.stage = Stage::BrowserPackage {
+        previous: app.host.status.generation,
+        input,
+    };
     run.attach(app);
     Ok(())
 }

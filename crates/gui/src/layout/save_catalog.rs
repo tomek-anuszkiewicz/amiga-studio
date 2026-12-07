@@ -1,6 +1,6 @@
 //! Native save catalog rows shared by Library and Game.
 
-use crate::game_library::{LibraryGame, PlayerSave};
+use crate::game_library::{LibraryGame, PlayerSave, SaveKind};
 use crate::player::save_catalog::DescriptionDraft;
 use crate::EmulatorApp;
 use std::path::PathBuf;
@@ -47,8 +47,14 @@ impl EmulatorApp {
             // A library refresh can add widgets above the row between an accessibility click and its dispatch.
             let row_id = ui.make_persistent_id(("save-row", &save.path));
             ui.scope_builder(egui::UiBuilder::new().scope_id(row_id), |ui| {
-                if save.quicksave {
-                    ui.strong("Quicksave");
+                match save.kind {
+                    SaveKind::Quick => {
+                        ui.strong("Quicksave");
+                    }
+                    SaveKind::Autosave => {
+                        ui.strong("Autosave");
+                    }
+                    SaveKind::Ordinary => {}
                 }
                 let description = save
                     .header
@@ -92,7 +98,7 @@ impl EmulatorApp {
                                     egui::Button::new("Load state")
                                         .wrap_mode(egui::TextWrapMode::Extend),
                                 )
-                                .on_hover_text("Restore this save and resume play.")
+                                .on_hover_text("Restore this save and open Game View.")
                                 .clicked()
                             {
                                 action = Some(RowAction::Load(save.path.clone()));
@@ -111,29 +117,31 @@ impl EmulatorApp {
                                     description.unwrap_or_default().to_owned(),
                                 ));
                             }
-                            if ui
-                                .add_enabled(
-                                    enabled,
-                                    egui::Button::new("Add to start states")
-                                        .wrap_mode(egui::TextWrapMode::Extend),
-                                )
-                                .on_hover_text(
-                                    "Copy this snapshot to the game's named start states.",
-                                )
-                                .clicked()
+                            if save.kind != SaveKind::Autosave
+                                && ui
+                                    .add_enabled(
+                                        enabled,
+                                        egui::Button::new("Add to start states")
+                                            .wrap_mode(egui::TextWrapMode::Extend),
+                                    )
+                                    .on_hover_text(
+                                        "Copy this snapshot to the game's named start states.",
+                                    )
+                                    .clicked()
                             {
                                 action =
-                                    Some(RowAction::Promote(save.path.clone(), save.quicksave));
+                                    Some(RowAction::Promote(save.path.clone(), save.quicksave()));
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                enabled,
-                                egui::Button::new("Delete save")
-                                    .wrap_mode(egui::TextWrapMode::Extend),
-                            )
-                            .on_hover_text("Remove this save after a ten-second Undo window.")
-                            .clicked()
+                        if save.kind == SaveKind::Ordinary
+                            && ui
+                                .add_enabled(
+                                    enabled,
+                                    egui::Button::new("Delete save")
+                                        .wrap_mode(egui::TextWrapMode::Extend),
+                                )
+                                .on_hover_text("Remove this save after a ten-second Undo window.")
+                                .clicked()
                         {
                             action = Some(RowAction::Delete(save.path.clone()));
                         }

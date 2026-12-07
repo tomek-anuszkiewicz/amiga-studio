@@ -1,15 +1,16 @@
 //! Configuration editor for launch hardware and input mapping.
 
 mod actions;
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) mod kickstarts;
 mod recording;
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::configuration_selector::configuration_selector;
 use crate::configuration_bindings::{BindingRecording, BindingTarget};
 use crate::configuration_edit::ConfigurationEdit;
 use crate::host_keys::{
-    amiga_destinations, amiga_key_name, frontend_binding_name, frontend_key_position,
-    host_name_for_code,
+    amiga_destinations, amiga_key_name, frontend_binding_name, host_name_for_code,
 };
 use crate::input_mapping::{GamepadInfo, GamepadInput};
 use crate::player_config::{
@@ -75,34 +76,37 @@ impl EmulatorApp {
                     == 1
             })
             .collect();
-        configuration_selector(ui, catalog);
-        if ui.button("Create configuration").clicked() {
-            let timestamp = crate::host_clock::utc_now();
-            let mut serial = catalog.configurations.len();
-            let id = loop {
-                let id = format!("configuration-{timestamp}-{serial}");
-                if catalog.configurations.iter().all(|cfg| cfg.id != id)
-                    && self
-                        .player
-                        .active_configuration
-                        .as_ref()
-                        .is_none_or(|cfg| cfg.id != id)
-                {
-                    break id;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            configuration_selector(ui, catalog);
+            if ui.button("Create configuration").clicked() {
+                let timestamp = crate::host_clock::utc_now();
+                let mut serial = catalog.configurations.len();
+                let id = loop {
+                    let id = format!("configuration-{timestamp}-{serial}");
+                    if catalog.configurations.iter().all(|cfg| cfg.id != id)
+                        && self
+                            .player
+                            .active_configuration
+                            .as_ref()
+                            .is_none_or(|cfg| cfg.id != id)
+                    {
+                        break id;
+                    }
+                    serial += 1;
+                };
+                let default_mapping = JoystickMapping::default();
+                if catalog.mapping(&default_mapping.id).is_none() {
+                    catalog.mappings.push(default_mapping);
                 }
-                serial += 1;
-            };
-            let default_mapping = JoystickMapping::default();
-            if catalog.mapping(&default_mapping.id).is_none() {
-                catalog.mappings.push(default_mapping);
+                let configuration = NamedConfiguration {
+                    id: id.clone(),
+                    name: "New configuration".into(),
+                    ..Default::default()
+                };
+                catalog.configurations.push(configuration);
+                catalog.selected = id;
             }
-            let configuration = NamedConfiguration {
-                id: id.clone(),
-                name: "New configuration".into(),
-                ..Default::default()
-            };
-            catalog.configurations.push(configuration);
-            catalog.selected = id;
         }
         let Some(index) = catalog
             .configurations
@@ -112,23 +116,26 @@ impl EmulatorApp {
             return;
         };
         let configuration = &mut catalog.configurations[index];
-        ui.monospace(format!("ID: {}", configuration.id));
-        ui.label("Name");
-        ui.text_edit_singleline(&mut configuration.name);
-        hardware_settings(ui, &mut configuration.launch);
-        ui.label("Kickstart (256 KiB)");
-        kickstarts::selector(ui, &mut configuration.launch.rom, &self.player.kickstarts);
-        ui.horizontal_wrapped(|ui| {
-            for drive in 0..4 {
-                ui.add_enabled(
-                    drive != 0,
-                    egui::Checkbox::new(
-                        &mut configuration.launch.drives[drive],
-                        format!("DF{drive}: connected"),
-                    ),
-                );
-            }
-        });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ui.monospace(format!("ID: {}", configuration.id));
+            ui.label("Name");
+            ui.text_edit_singleline(&mut configuration.name);
+            hardware_settings(ui, &mut configuration.launch);
+            ui.label("Kickstart (256 KiB)");
+            kickstarts::selector(ui, &mut configuration.launch.rom, &self.player.kickstarts);
+            ui.horizontal_wrapped(|ui| {
+                for drive in 0..4 {
+                    ui.add_enabled(
+                        drive != 0,
+                        egui::Checkbox::new(
+                            &mut configuration.launch.drives[drive],
+                            format!("DF{drive}: connected"),
+                        ),
+                    );
+                }
+            });
+        }
         ui.add(
             egui::Slider::new(
                 &mut configuration.controls.host.mouse_sensitivity,
@@ -141,29 +148,32 @@ impl EmulatorApp {
             ui.separator();
             ui.strong(format!("Amiga port {}", port + 1));
             let binding = &mut configuration.controls.ports[port];
-            let previous = binding.device;
-            egui::ComboBox::from_id_salt(("port_device", port))
-                .selected_text(format!("{:?}", binding.device))
-                .show_ui(ui, |ui| {
-                    for device in [
-                        DeviceKind::Disconnected,
-                        DeviceKind::Mouse,
-                        DeviceKind::Joystick,
-                    ] {
-                        ui.selectable_value(&mut binding.device, device, format!("{device:?}"));
-                    }
-                });
-            if binding.device != previous {
-                binding.source = match binding.device {
-                    DeviceKind::Disconnected => InputSource::None,
-                    DeviceKind::Mouse => InputSource::SystemMouse,
-                    DeviceKind::Joystick => catalog
-                        .mappings
-                        .first()
-                        .map_or(InputSource::None, |mapping| {
-                            InputSource::Keyboard(mapping.id.clone())
-                        }),
-                };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let previous = binding.device;
+                egui::ComboBox::from_id_salt(("port_device", port))
+                    .selected_text(format!("{:?}", binding.device))
+                    .show_ui(ui, |ui| {
+                        for device in [
+                            DeviceKind::Disconnected,
+                            DeviceKind::Mouse,
+                            DeviceKind::Joystick,
+                        ] {
+                            ui.selectable_value(&mut binding.device, device, format!("{device:?}"));
+                        }
+                    });
+                if binding.device != previous {
+                    binding.source = match binding.device {
+                        DeviceKind::Disconnected => InputSource::None,
+                        DeviceKind::Mouse => InputSource::SystemMouse,
+                        DeviceKind::Joystick => catalog
+                            .mappings
+                            .first()
+                            .map_or(InputSource::None, |mapping| {
+                                InputSource::Keyboard(mapping.id.clone())
+                            }),
+                    };
+                }
             }
             if binding.device == DeviceKind::Joystick {
                 egui::ComboBox::from_id_salt(("port_source", port))
@@ -303,6 +313,7 @@ impl EmulatorApp {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn hardware_settings(ui: &mut egui::Ui, launch: &mut crate::player_config::LaunchConfiguration) {
     use config::{A500Preset, VideoStandard};
 
@@ -401,7 +412,8 @@ fn render_emulator_shortcuts(ui: &mut egui::Ui, editor: &mut ConfigurationEdit, 
             });
         });
     }
-    if frontend_key_position(&bindings.release) == Some("Escape") {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::host_keys::frontend_key_position(&bindings.release) == Some("Escape") {
         ui.label("Saved Escape release shortcut is inactive while the mouse is captured in the native app. Use middle mouse or assign another release key.");
     }
 }
@@ -602,9 +614,11 @@ fn render_joystick_mappings(
 ) {
     ui.separator();
     ui.heading("Reusable joystick mappings");
+    #[cfg(not(target_arch = "wasm32"))]
     if ui.button("Create mapping").clicked() {
         editor.expanded_mapping = Some(editor.catalog.create_mapping());
     }
+    #[cfg(not(target_arch = "wasm32"))]
     let mut remove = None;
     for mapping in &mut editor.catalog.mappings {
         let open = editor.expanded_mapping.as_ref() == Some(&mapping.id);
@@ -649,6 +663,7 @@ fn render_joystick_mappings(
                                 format!("Active session: {}", configuration.name)
                             }))
                             .collect();
+                    #[cfg(not(target_arch = "wasm32"))]
                     if ui
                         .add_enabled(uses.is_empty(), egui::Button::new("Delete mapping"))
                         .on_disabled_hover_text(
@@ -665,6 +680,7 @@ fn render_joystick_mappings(
             });
     }
     editor.expanded_mapping = None;
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(id) = remove {
         editor.catalog.mappings.retain(|mapping| mapping.id != id);
     }
