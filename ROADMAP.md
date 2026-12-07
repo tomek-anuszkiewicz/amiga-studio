@@ -62,6 +62,7 @@
   - [12.4: Attached Serial and Parallel Devices and Communication Verification](#task-12-4)
   - [12.5: Light Pen and Light Gun Input](#task-12-5)
   - [12.6: Genlock and External Video Synchronization](#task-12-6)
+  - [12.7: Paula Slow Floppy Mode and Macintosh Disks](#task-12-7)
 
 ---
 
@@ -610,3 +611,9 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 - **12.6: Genlock and External Video Synchronization**
   - When separately scheduled, implement external HSYNC/VSYNC delivery from the 23-pin RGB video connector (contacts 11/12) to Agnus, the BPLCON0.ERSY input-direction control and the resulting beam synchronization. Establish the selected genlock device's external clock requirements from its hardware specification.
   - **Gate if scheduled:** Reference-derived tests verify external signal delivery, direction changes and beam synchronization, including reset and restored continuation. Ordinary internally generated video must remain supported without an attached genlock.
+
+<a id="task-12-7"></a>
+
+- **12.7: Paula Slow Floppy Mode and Macintosh Disks**
+  - Compare Paula's emulated slow floppy read and write timing with A500 hardware when the `FAST` bit in `ADKCON` is clear. [Paula disk specification](Obsidian/Amiga/Design/Paula.md#reconstructed-disk-engine-contract)
+  - Check whether an A500 could read or write any early Macintosh disks that use Group Coded Recording (GCR). Identify the drive behavior, disk image support, and guest software a practical disk exchange would require before deciding whether to pursue support.
