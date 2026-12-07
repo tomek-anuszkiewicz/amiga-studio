@@ -12,7 +12,8 @@ use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, 
 use crate::EmulatorApp;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ViewMode;
-use sample::{Guest, Observation, Sample, Sampler, READ_MARKER, WRITE_MARKER};
+pub use sample::{FieldTrace, Observation, Sample, Sampler as FloppySampler};
+use sample::{Guest, READ_MARKER, WRITE_MARKER};
 use serde::Serialize;
 use std::time::Duration;
 
@@ -34,6 +35,10 @@ pub enum Workload {
 }
 
 impl Workload {
+    pub(in super::super) fn peak_sampler(self) -> FloppySampler {
+        FloppySampler::new(Some(self.marker())).with_peak()
+    }
+
     fn marker(self) -> u16 {
         match self {
             Self::Read => READ_MARKER,
@@ -125,7 +130,10 @@ pub(in super::super) struct Run {
     launched_at: Duration,
     finish_started_at: Option<Duration>,
     phase: Phase,
-    sampler: Sampler,
+    sampler: FloppySampler,
+    peak: bool,
+    peak_started: bool,
+    field_boundaries_ns: Option<Vec<(u64, u64)>>,
     sample: Option<Sample>,
     disk: Option<String>,
     scene_marker_field: Option<u64>,
@@ -133,13 +141,16 @@ pub(in super::super) struct Run {
 }
 
 impl Run {
-    pub(in super::super) fn new(workload: Workload, now: Duration) -> Self {
+    pub(in super::super) fn new(workload: Workload, now: Duration, peak: bool) -> Self {
         Self {
             workload,
             launched_at: now,
             finish_started_at: None,
             phase: Phase::Sampling,
-            sampler: Sampler::new(Some(workload.marker())),
+            sampler: FloppySampler::new(Some(workload.marker())),
+            peak,
+            peak_started: false,
+            field_boundaries_ns: None,
             sample: None,
             disk: None,
             scene_marker_field: None,
@@ -162,7 +173,7 @@ impl Run {
     pub(in super::super) fn check_startup_timeout(&self, now: Duration) -> Result<(), String> {
         if self.sample.is_none() && now.saturating_sub(self.launched_at) >= MEASUREMENT_TIMEOUT {
             return Err(
-                "Timed out waiting for fullscreen Game, the floppy scene or its four-second sample"
+                "Timed out waiting for fullscreen Game, the floppy scene or its timed sample"
                     .into(),
             );
         }
@@ -223,7 +234,19 @@ impl Run {
                     eprintln!("Game floppy sample recorded. Waiting for the field pause.");
                     return Ok(Some(self.request_pause()));
                 }
-                Some(observe)
+                if self.peak && self.scene_field.is_some() {
+                    if self.peak_started {
+                        Some(HostCommand::Observe(HostObservation::Fps(
+                            FpsObservation::Peak,
+                        )))
+                    } else {
+                        Some(HostCommand::Fps(FpsCommand::StartPeak(
+                            super::super::PeakWorkload::Floppy(self.workload),
+                        )))
+                    }
+                } else {
+                    Some(observe)
+                }
             }
             Phase::SeekingPause => Some(self.request_pause()),
             Phase::Pausing if !status.running && app.host.can_edit() => {
@@ -253,6 +276,17 @@ impl Run {
             (Phase::Sampling, HostValue::Fps(FpsValue::Floppy(observation))) => {
                 validate_floppy_playback(status)?;
                 self.observe_sample(status.field_number, observation)?;
+            }
+            (Phase::Sampling, HostValue::Fps(FpsValue::PeakStarted)) if self.peak => {
+                validate_floppy_playback(status)?;
+                self.peak_started = true;
+            }
+            (Phase::Sampling, HostValue::Fps(FpsValue::Peak(result))) if self.peak => {
+                validate_floppy_playback(status)?;
+                if let Some(result) = result {
+                    self.sample = Some(result.floppy.ok_or("Missing peak floppy sample")?);
+                    self.field_boundaries_ns = Some(result.boundaries);
+                }
             }
             (Phase::SeekingPause, HostValue::Fps(FpsValue::FloppyPauseRequested(requested))) => {
                 if requested {
@@ -297,7 +331,7 @@ impl Run {
         if observation.marker == self.workload.marker() {
             self.scene_marker_field.get_or_insert(field);
         }
-        if self.scene_field.is_none() {
+        if self.peak || self.scene_field.is_none() {
             return Ok(());
         }
         let point = Observation {
@@ -361,6 +395,7 @@ impl Run {
             "generation": generation,
             "workload": self.workload,
             "sample": self.sample,
+            "field_boundaries_ns": self.field_boundaries_ns,
             "renderer": renderer,
             "display": display,
             "fullscreen": error.is_none(),

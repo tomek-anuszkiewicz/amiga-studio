@@ -1,5 +1,7 @@
 //! Cargo entry point for M68000 instruction benchmarks.
 
+#[path = "../../../component_benchmark_trace.rs"]
+mod component_benchmark_trace;
 mod inventory;
 mod platform;
 mod runner;
@@ -17,6 +19,10 @@ Options:
                                     Measure one assembly case for the catalog workflow
   --measure-workload cpu/rle_roundtrip DURATION_MS SERIES REPORT_PATH
                                     Measure and verify one RLE block round trip
+  --prepare-final cpu/rle_roundtrip DIRECTORY
+                                    Validate and retain the guest image
+  --measure-final cpu/rle_roundtrip DIRECTORY
+                                    Run the final measurement with the retained image
   --help, -h                        Print these instructions
 
 Run without options to print these instructions.
@@ -28,6 +34,7 @@ pub enum Command {
     Inventory,
     MeasureCase(String, u64, usize, std::path::PathBuf),
     MeasureRoundTrip(u64, usize, std::path::PathBuf),
+    Final(component_benchmark_trace::Request),
 }
 
 pub fn parse(args: &[String]) -> Result<Command, String> {
@@ -37,6 +44,15 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     } else {
         args
     };
+    if let Some(request) = component_benchmark_trace::Request::parse(args)? {
+        if request.case != runner::ROUND_TRIP_CASE_ID {
+            return Err(format!(
+                "CPU workload case must be {}",
+                runner::ROUND_TRIP_CASE_ID
+            ));
+        }
+        return Ok(Command::Final(request));
+    }
     if args.is_empty() {
         return Ok(Command::Help);
     }
@@ -94,18 +110,9 @@ fn main() {
             }
         }
         Command::MeasureRoundTrip(duration, series, report_path) => {
-            match runner::measure_roundtrip(duration, series, &report_path) {
-                Ok(()) => {}
-                Err(runner::RoundTripError::Setup(error)) => {
-                    eprintln!("CPU workload unavailable: {error}");
-                    std::process::exit(1);
-                }
-                Err(runner::RoundTripError::GuestWork(error)) => {
-                    eprintln!("CPU workload guest work failed: {error}");
-                    std::process::exit(3);
-                }
-            }
+            check_round_trip(runner::measure_roundtrip(duration, series, &report_path));
         }
+        Command::Final(request) => check_round_trip(runner::final_roundtrip(&request)),
         Command::Help => println!("{USAGE}"),
         Command::Inventory => {
             let out_dir = benchmarks_dir().join("inventory");
@@ -122,6 +129,20 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+        }
+    }
+}
+
+fn check_round_trip(result: Result<(), runner::RoundTripError>) {
+    match result {
+        Ok(()) => {}
+        Err(runner::RoundTripError::Setup(error)) => {
+            eprintln!("CPU workload unavailable: {error}");
+            std::process::exit(1);
+        }
+        Err(runner::RoundTripError::GuestWork(error)) => {
+            eprintln!("CPU workload guest work failed: {error}");
+            std::process::exit(3);
         }
     }
 }

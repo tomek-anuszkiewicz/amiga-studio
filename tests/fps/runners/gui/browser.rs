@@ -79,6 +79,10 @@ fn attach(
         ),
     };
     let mut run = GameFps::new(Ok(media), "Glow WebGL".into(), focus);
+    run.peak = Reflect::get(&js_sys::global(), &JsValue::from_str("amigaGameFpsPeak"))
+        .map_err(|error| format!("Could not read the Game FPS protocol: {error:?}"))?
+        .as_bool()
+        .unwrap_or(false);
     run.stage = stage;
     run.attach(app);
     Ok(())

@@ -1,16 +1,19 @@
 //! Typed requests and replies for the Game benchmark's machine-owner operations.
 
+use super::floppy_window::{Sample, Workload};
 use std::time::Duration;
 
 #[derive(Debug)]
 pub enum FpsCommand {
     PauseBetweenFloppyWrites,
+    StartPeak(PeakWorkload),
 }
 
 #[derive(Debug)]
 pub enum FpsObservation {
     MixedLoadBoot,
     Floppy,
+    Peak,
 }
 
 #[derive(Debug)]
@@ -23,6 +26,8 @@ pub enum FpsValue {
     },
     Floppy(FloppyFpsObservation),
     FloppyPauseRequested(bool),
+    PeakStarted,
+    Peak(Option<PeakResult>),
 }
 
 #[derive(Debug)]
@@ -36,4 +41,16 @@ pub struct FloppyFpsObservation {
     pub write_protected: bool,
     pub write_gate_open: bool,
     pub write_pending: bool,
+}
+
+#[derive(Debug)]
+pub enum PeakWorkload {
+    MixedLoad,
+    Floppy(Workload),
+}
+
+#[derive(Clone, Debug)]
+pub struct PeakResult {
+    pub boundaries: Vec<(u64, u64)>,
+    pub floppy: Option<Sample>,
 }

@@ -19,8 +19,6 @@ from unittest.mock import MagicMock, patch
 from kickstart_fixtures import ALTERED_ROM, MATCHING_ROM, ROM_BYTES, ROM_PATH, write_manifest
 
 import verify
-from cli import parse_args
-from commands import select_phases
 from fps import execution
 from fps_contracts.fixtures import copy_verifier
 from fps.mixed_load_fps import suite as fps
@@ -724,11 +722,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertEqual(runtime.kickstart_bytes, contents)
             row.update(deepcopy(self.cases[case]))
 
-        def run_profile(profile, scope, keys):
-            _, args = parse_args([profile])
-            commands = [command for _, phase in select_phases(args, results_dir=results)
-                        for _, command, _ in phase if command[2:3] == ["--_mixed-load-fps"]]
-            self.assertEqual([command[2:] for command in commands], [["--_mixed-load-fps", scope, str(results)]])
+        def run_group(scope, keys):
             with patch.object(fps, "measure", side_effect=fixture) as measured:
                 code, console = self.run_public_fps({}, "--results-dir", str(results), group=scope)
             self.assertEqual(code, 0, console)
@@ -742,9 +736,9 @@ class MixedLoadFpsTests(unittest.TestCase):
             return report.read_bytes()
 
         self.assertFalse(rom.exists())
-        engine = run_profile("commit", "engine", ["MX-FPS-01", "MX-FPS-03"])
+        engine = run_group("engine", ["MX-FPS-01", "MX-FPS-03"])
         supply_rom(self.path.parent)
-        run_profile("milestone", "game", ["MX-FPS-02", "MX-FPS-04"])
+        run_group("game", ["MX-FPS-02", "MX-FPS-04"])
         self.assertEqual((directory / "engine.json").read_bytes(), engine)
         self.assertEqual(all_report.read_text(encoding="utf-8"), "Earlier all-case report")
 

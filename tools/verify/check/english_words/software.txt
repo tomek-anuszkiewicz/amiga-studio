@@ -49,6 +49,7 @@ aux
 aw
 backchannels
 backend
+backends
 backslashreplace
 backtick
 backticks

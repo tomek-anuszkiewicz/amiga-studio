@@ -6,8 +6,8 @@ from fps.selection import GROUPS, PLATFORMS, SUITES
 
 COMMAND_TREE = """Command tree (run from the repository root):
   python tools/verify/verify.py
-  ├─ commit [--no-coverage]
-  ├─ milestone [singlestep]
+  ├─ commit [--no-coverage] [--ordinary-only | --performance-only]
+  ├─ milestone
   ├─ test
   │  ├─ rust
   │  │  ├─ [unit|integration|all|workspace]
@@ -42,6 +42,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
      ├─ bench components inventory
      ├─ bench components check [reference FILE [case ID]...]
      ├─ bench components compare reference FILE attempts FILE [report FILE]
+     ├─ bench final-performance [case ID]
      ├─ bench fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
      ├─ rust -- cargo OPTIONS
      ├─ unittest -- OPTIONS
@@ -54,12 +55,14 @@ COMMAND_TREE = """Command tree (run from the repository root):
 The test rust, test runner and runner bench branches also accept no selector.
 Component names are cpu, agnus, denise and machine_loop.
 Component measurement defaults to all cases, three series of at least 100 ms each.
-The component check uses the approved commit reference by default.
+The focused component check uses its historical reference by default.
 Runner bench fps and test fps accept the same selectors.
 Execution options: --plan, --log-level full|warn|error and --results-dir PATH
 may appear anywhere among sentence selectors. --exact requires crate NAME,
 suite NAME and case NAME for Rust, or case NAME for SingleStep groups.
-Profiles execute their selected checks on each invocation. --results-dir chooses output locations.
+Split commit invocations require --results-dir PATH. Finalize after the selected
+workflow's other checks and reviews. Only --performance-only accepts
+--reuse-performance REPORT. A standalone commit collects fresh results.
 Use -- to pass options to runner gui, rust, unittest or python.
 """
 
@@ -67,6 +70,8 @@ Use -- to pass options to runner gui, rust, unittest or python.
 EXAMPLES = """Examples (run from the repository root):
   python tools/verify/verify.py commit
   python tools/verify/verify.py commit --no-coverage
+  python tools/verify/verify.py commit --no-coverage --ordinary-only --results-dir .agent/tmp/review
+  python tools/verify/verify.py commit --no-coverage --performance-only --results-dir .agent/tmp/review
   python tools/verify/verify.py milestone --plan
   python tools/verify/verify.py test rust crate cpu
   python tools/verify/verify.py test coverage crate cpu
@@ -79,6 +84,8 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verify/verify.py runner bench components all
   python tools/verify/verify.py runner bench components case CIA-01-cascade duration-ms 100 series 3
   python tools/verify/verify.py runner bench components check
+  python tools/verify/verify.py runner bench final-performance --results-dir .agent/tmp/calibration
+  python tools/verify/verify.py test runner singlestep full
   python tools/verify/verify.py test runner singlestep case test_add_b sample 500
   python tools/verify/verify.py test runner singlestep case test_add_b --exact sample 5 --results-dir .agent/tmp/experiments/add
   python tools/verify/verify.py check architecture case test_file_size_limits
@@ -95,9 +102,9 @@ EXAMPLES = """Examples (run from the repository root):
 Commit runs the quality checks, production WebAssembly build, ordinary workspace
 Rust tests and standard harness tests. Bare commit measures Rust coverage.
 Commit --no-coverage runs the same Rust tests in the ordinary build. Both forms
-run the Artifact report, Verification CLI and Workflow capture contracts before
-the two Mixed Load FPS cases, five native floppy engine cases and a CPU
-component performance check. The Mixed Load FPS browser worker runs headless. Use --plan to preview the profile selection
+run the Artifact report, Verification CLI and Workflow capture contracts. After
+every ordinary prerequisite and benchmark preparation passes, they run all FPS
+and component cases in order, one at a time. Use --plan to preview the selection
 without running checks or writing reports. Select a suite or case ID and an
 engine, game or all group. The floppy_fps suite defaults to native. The other
 suites default to both platforms. Each MX-FPS or FL-FPS case ID selects one platform.
@@ -106,15 +113,15 @@ an ordinary package or the ordinary workspace without completion gates.
 Without directory selectors, test python selects from all ten registered suites
 by changed tool inputs. Explicit directory selection runs that suite even on a
 clean tree.
-Commit excludes full SingleStep. Milestone scans the workspace for potentially
-unused public Rust functions before running full SingleStepTests, followed by the
+Use test runner singlestep full for full CPU vectors. Milestone scans the
+workspace for potentially unused public Rust functions, followed by the
 Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book review
 and RAG MCP contracts. On Windows, APP-01 Workbench, APP-02 X-Copy DOSCOPY with
 Verify, and EXT-06 Vigilante follow in that order. The milestone then builds the
 production WebAssembly application and, after a successful build, runs the
-Chromium disk write-back and worker runtime tests. The milestone
-ends with two Mixed Load FPS and two native floppy Game cases, which require
-a compatible benchmark host and foreground access.
+Chromium disk write-back and worker runtime tests.
+Runner bench final-performance collects calibration evidence in a fresh run
+directory. A successful diagnostic does not establish performance acceptance.
 The full English scan runs through check english. The removals selector checks
 a proposed batch without writing vocabulary. Standalone English checks print the
 path to each available scan report and return 0 for a pass, including a scan with
@@ -149,14 +156,17 @@ def parser():
     root.add_argument("--exact", action="store_true",
                       help="Match one Rust suite test or SingleStep group exactly")
     commands = root.add_subparsers(dest="command", required=True)
-    for name in ("commit", "milestone"):
-        leaf = commands.add_parser(name, help=f"Run the {name} completion profile")
-        if name == "milestone":
-            leaf.add_argument("sets", nargs="*", metavar="singlestep")
-        else:
-            leaf.set_defaults(sets=[])
-            leaf.add_argument("--no-coverage", action="store_true",
-                              help="Run ordinary workspace Rust tests without coverage")
+    commit = commands.add_parser("commit", help="Run the commit completion profile")
+    commit.add_argument("--no-coverage", action="store_true",
+                        help="Run ordinary workspace Rust tests without coverage")
+    stage = commit.add_mutually_exclusive_group()
+    stage.add_argument("--ordinary-only", action="store_true",
+                       help="Record ordinary checks and leave performance pending")
+    stage.add_argument("--performance-only", action="store_true",
+                       help="Use retained ordinary results and finalize performance")
+    commit.add_argument("--reuse-performance", metavar="REPORT",
+                        help="Revalidate compatible observations from an earlier performance report")
+    commands.add_parser("milestone", help="Run the milestone completion profile")
     tests = commands.add_parser("test", help="Run focused Rust, Python, harness, browser, desktop or FPS tests")
     kinds = tests.add_subparsers(dest="kind", required=True)
     rust = kinds.add_parser("rust", help="[unit|integration|all|workspace] or crate NAME [suite NAME] [case FILTER]")
@@ -209,7 +219,16 @@ def parse_args(argv):
     settings, words = common.parse_known_args(argv[:separator])
     if words[:3] == ["runner", "bench", "fps"]:
         words = ["test", "fps", *words[3:]]
+    if words and words[0] in ("commit", "milestone") and any(
+        word == "singlestep" and previous != "--reuse-performance" for previous, word in zip(words, words[1:])
+    ):
+        root.error("Run full CPU vectors with test runner singlestep full.")
     args = root.parse_args(words + argv[separator:])
+    if args.command == "commit":
+        if (args.ordinary_only or args.performance_only) and not settings.results_dir:
+            root.error("Split commit invocations require --results-dir PATH.")
+        if args.reuse_performance and not args.performance_only:
+            root.error("--reuse-performance requires commit --performance-only.")
     if (args.command == "runner" and args.action in ("rust", "unittest", "python")
             and words == ["runner", args.action] and separator < len(argv)):
         args.words = argv[separator:]

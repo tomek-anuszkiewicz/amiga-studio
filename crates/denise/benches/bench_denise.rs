@@ -6,6 +6,8 @@ mod bench_denise_frame_buffer;
 mod bench_denise_rendering;
 #[path = "bench_denise/bench_denise_work.rs"]
 mod bench_denise_work;
+#[path = "../../component_benchmark_trace.rs"]
+mod component_benchmark_trace;
 
 use bench_denise_work::Work;
 use denise::frame_builder::allocate_exchange_buffer;
@@ -16,7 +18,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "Usage: cargo bench -p denise --bench bench_denise -- \
---case CASE --min-ms MILLISECONDS --series COUNT [--output PATH]";
+--case CASE --min-ms MILLISECONDS --series COUNT [--output PATH]\n\
+Final protocol: --prepare-final CASE DIRECTORY, then --measure-final CASE DIRECTORY";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -43,10 +46,10 @@ impl Case {
         }
     }
 
-    fn report(self, options: &Options) -> Result<String, String> {
+    fn report(self, mode: Mode<'_>) -> Result<String, String> {
         match self {
             Self::Receiver(case) => measure(
-                options,
+                mode,
                 case.id(),
                 case.fixture_id(),
                 "row",
@@ -56,7 +59,7 @@ impl Case {
                 bench_denise_rendering::Trial::verify,
             ),
             Self::FrameBuffer(case) => measure(
-                options,
+                mode,
                 case.id(),
                 case.fixture_id(),
                 "field",
@@ -78,6 +81,11 @@ impl Case {
             ),
         }
     }
+}
+
+enum Mode<'a> {
+    Diagnostic { minimum: Duration, series: usize },
+    Final(&'a component_benchmark_trace::Request),
 }
 
 struct Options {
@@ -171,21 +179,28 @@ where
         Ok(observed)
     }
 
+    fn batch(&self) -> Result<(u128, u128, u128), String> {
+        let setup = Instant::now();
+        let mut state = (self.prepare)();
+        let setup_ns = setup.elapsed().as_nanos();
+
+        let start = Instant::now();
+        let result = black_box((self.run)(black_box(&mut state)));
+        let elapsed_ns = start.elapsed().as_nanos();
+        result?;
+
+        let validation = Instant::now();
+        self.verify_trial(&state)?;
+        Ok((elapsed_ns, setup_ns, validation.elapsed().as_nanos()))
+    }
+
     fn sample(&self, minimum: Duration) -> Result<String, String> {
         let mut sample = Sample::default();
         while sample.elapsed_ns < minimum.as_nanos() {
-            let setup = Instant::now();
-            let mut state = (self.prepare)();
-            sample.setup_ns += setup.elapsed().as_nanos();
-
-            let start = Instant::now();
-            let result = black_box((self.run)(black_box(&mut state)));
-            sample.elapsed_ns += start.elapsed().as_nanos();
-            result?;
-
-            let validation = Instant::now();
-            self.verify_trial(&state)?;
-            sample.validation_ns += validation.elapsed().as_nanos();
+            let (elapsed, setup, validation) = self.batch()?;
+            sample.elapsed_ns += elapsed;
+            sample.setup_ns += setup;
+            sample.validation_ns += validation;
             sample.batches += 1;
         }
         // Every validated batch has exactly the expected counts.
@@ -198,7 +213,7 @@ where
 }
 
 fn measure<T>(
-    options: &Options,
+    mode: Mode<'_>,
     id: &str,
     fixture: &str,
     unit: &str,
@@ -213,15 +228,34 @@ fn measure<T>(
         run,
         verify,
     };
+    let (minimum, series) = match mode {
+        Mode::Final(request) => {
+            let mut replay = (measurement.prepare)();
+            (measurement.run)(&mut replay)?;
+            measurement.verify_trial(&replay)?;
+            drop(replay);
+            if request.measure {
+                component_benchmark_trace::measure(&request.directory, || {
+                    let (elapsed, _, _) = measurement.batch()?;
+                    Ok((elapsed, measurement.expected.units as u64))
+                })?;
+            }
+            return Ok(format!(
+                "{{\"case_id\":\"{id}\",\"fixture\":{{\"id\":\"{fixture}\"}},\"unit\":\"{unit}\",\
+                 \"expected_per_batch\":{}}}",
+                work_json(&measurement.expected, 1)
+            ));
+        }
+        Mode::Diagnostic { minimum, series } => (minimum, series),
+    };
     let replay_start = Instant::now();
     let mut replay_state = (measurement.prepare)();
     (measurement.run)(&mut replay_state)?;
     let replay = measurement.verify_trial(&replay_state)?;
     let replay_elapsed_ns = replay_start.elapsed().as_nanos();
     drop(replay_state);
-    let minimum = Duration::from_millis(options.min_ms);
     let warmup = measurement.sample(minimum)?;
-    let samples: Vec<_> = (0..options.series)
+    let samples: Vec<_> = (0..series)
         .map(|_| measurement.sample(minimum))
         .collect::<Result<_, _>>()?;
     Ok(format!(
@@ -266,8 +300,11 @@ fn report(options: &Options) -> Result<String, String> {
         .cases
         .iter()
         .map(|case| {
-            case.report(options)
-                .map_err(|error| format!("{}: {error}", case.id()))
+            case.report(Mode::Diagnostic {
+                minimum: Duration::from_millis(options.min_ms),
+                series: options.series,
+            })
+            .map_err(|error| format!("{}: {error}", case.id()))
         })
         .collect::<Result<_, _>>()?;
     Ok(format!(
@@ -291,7 +328,29 @@ fn write_report(output: Option<PathBuf>, report: &str) -> io::Result<()> {
 }
 
 fn main() -> ExitCode {
-    let options = match parse(std::env::args().skip(1).collect()) {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match component_benchmark_trace::Request::parse(&args) {
+        Ok(Some(request)) => {
+            let result = Case::all()
+                .find(|case| case.id() == request.case)
+                .ok_or_else(|| format!("Unknown case {}", request.case))
+                .and_then(|case| case.report(Mode::Final(&request)))
+                .and_then(|workload| request.write_workload(&workload));
+            return match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{} failed: {error}", request.case);
+                    ExitCode::from(3)
+                }
+            };
+        }
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(2);
+        }
+    }
+    let options = match parse(args) {
         Ok(Some(options)) => options,
         Ok(None) => {
             println!("{USAGE}");

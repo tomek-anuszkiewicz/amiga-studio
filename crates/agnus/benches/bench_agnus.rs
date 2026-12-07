@@ -2,8 +2,10 @@
 
 #[path = "bench_agnus/bench_agnus_workloads.rs"]
 mod bench_agnus_workloads;
+#[path = "../../component_benchmark_trace.rs"]
+mod component_benchmark_trace;
 
-use bench_agnus_workloads::{Case, Fixture, Work};
+use bench_agnus_workloads::{Case, Fixture, Trial, Work};
 use std::hint::black_box;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -14,7 +16,7 @@ const USAGE: &str = "Usage: cargo bench -p agnus --bench bench_agnus -- \
 --case CASE --min-ms MILLISECONDS --series COUNT [--output PATH]\n\
 Cases: BLT-01, BLT-02, BLT-03, BLT-04-inclusive, BLT-04-exclusive, BLT-05, BLT-06,\n\
        BLT-07-down-right, BLT-07-up-left, COP-01, all\n\
-Without --output, the benchmark writes the report to stdout.";
+Without --output, the benchmark writes the report to stdout.\nFinal protocol: --prepare-final CASE DIRECTORY, then --measure-final CASE DIRECTORY";
 const TIMER_PROBES: usize = 32;
 
 #[derive(Debug)]
@@ -94,23 +96,63 @@ fn sample(fixture: &Fixture, case: Case, minimum: Duration) -> Result<Sample, St
         ..Sample::default()
     };
     loop {
-        let setup = Instant::now();
-        fixture.reset_trial(&mut trial);
-        result.setup_ns += setup.elapsed().as_nanos();
-
-        let start = Instant::now();
-        let observed = black_box(black_box(&mut trial).run_batch(expected));
-        result.elapsed_ns += start.elapsed().as_nanos();
-
-        let validation = Instant::now();
-        fixture.validate_trial(&mut trial, observed)?;
-        result.validation_ns += validation.elapsed().as_nanos();
+        let (elapsed, setup, validation, observed) = batch(fixture, &mut trial, expected)?;
+        result.elapsed_ns += elapsed;
+        result.setup_ns += setup;
+        result.validation_ns += validation;
         result.batches += 1;
         result.observed += observed;
         if result.elapsed_ns >= minimum.as_nanos() {
             return Ok(result);
         }
     }
+}
+
+fn batch(
+    fixture: &Fixture,
+    trial: &mut Trial,
+    expected: Work,
+) -> Result<(u128, u128, u128, Work), String> {
+    let setup = Instant::now();
+    fixture.reset_trial(trial);
+    let setup_ns = setup.elapsed().as_nanos();
+
+    let start = Instant::now();
+    let observed = black_box(black_box(&mut *trial).run_batch(expected));
+    let execution_ns = start.elapsed().as_nanos();
+
+    let validation = Instant::now();
+    fixture.validate_trial(trial, observed)?;
+    Ok((
+        execution_ns,
+        setup_ns,
+        validation.elapsed().as_nanos(),
+        observed,
+    ))
+}
+
+fn final_run(request: &component_benchmark_trace::Request) -> Result<(), String> {
+    let case = Case::ALL
+        .into_iter()
+        .find(|case| case.id() == request.case)
+        .ok_or_else(|| format!("Unknown case {}", request.case))?;
+    let fixture = Fixture::new(case);
+    fixture.replay()?;
+    let expected = case.expected_work();
+    if request.measure {
+        let mut trial = fixture.trial();
+        component_benchmark_trace::measure(&request.directory, || {
+            let (elapsed, _, _, work) = batch(&fixture, &mut trial, expected)?;
+            Ok((elapsed, work.units as u64))
+        })?;
+    }
+    request.write_workload(&format!(
+        "{{\"case_id\":\"{}\",\"fixture\":{{\"id\":\"{}\"}},\"unit\":\"{}\",\"expected_per_batch\":{}}}",
+        case.id(),
+        case.fixture_id(),
+        case.unit(),
+        work_json(expected),
+    ))
 }
 
 fn work_json(work: Work) -> String {
@@ -194,7 +236,24 @@ fn write_report(config: Config, report: &str) -> io::Result<()> {
 }
 
 fn main() -> ExitCode {
-    let config = match parse(std::env::args().skip(1).collect()) {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match component_benchmark_trace::Request::parse(&args) {
+        Ok(Some(request)) => {
+            return match final_run(&request) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{} failed: {error}", request.case);
+                    ExitCode::from(3)
+                }
+            };
+        }
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(2);
+        }
+    }
+    let config = match parse(args) {
         Ok(Some(config)) => config,
         Ok(None) => {
             println!("{USAGE}");

@@ -23,8 +23,8 @@ for associating a report with a task execution.
 
 | Sentence | Scope |
 | --- | --- |
-| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites, two uncapped Mixed Load FPS engine cases, five windowless floppy FPS cases and one CPU component performance case |
-| `milestone [singlestep]` | Workspace public function scan, full SingleStep, seven Python tool suites, Windows floppy applications, browser integration, two Mixed Load FPS Game cases and two floppy Game FPS cases |
+| `commit [--no-coverage]` | Quality and build checks, ordinary workspace tests with coverage by default, standard harness, three Python tool suites, all FPS and component performance cases, measured in sequence after the ordinary profile passes |
+| `milestone` | Workspace public function scan, seven Python tool suites, Windows floppy applications and browser integration |
 | `runner bench fps SUITE GROUP [--platform PLATFORM]` | Select `mixed_load_fps`, `floppy_fps` or `all`, then `engine`, `game` or `all`. The platform defaults to `native` for `floppy_fps` and `all` for the other suite selectors. |
 | `runner bench fps CASE-ID GROUP [--platform PLATFORM]` | Select a case in `engine`, `game` or `all`. The platform defaults to every platform available for that case. The `test fps` forms accept the same selectors. |
 | `test rust [unit\|integration\|all\|workspace]` | Diagnostic tiers; default is unit plus integration; workspace excludes test_runner |
@@ -55,7 +55,8 @@ for associating a report with a task execution.
 | `runner bench [case ID\|mnemonic NAME\|opcode XXXX] [duration-ms N] [series N]` | Measure the CPU instruction benchmark catalog |
 | `runner bench components [all\|component NAME\|case ID] [duration-ms N] [series N]` | Measure all, one component, or one exact case in the component catalog |
 | `runner bench components inventory` | List the component groups and their case IDs |
-| `runner bench components check [reference FILE [case ID]...]` | Apply the component performance check using the approved commit reference by default |
+| `runner bench components check [reference FILE [case ID]...]` | Apply the established component comparison using the approved CPU reference by default |
+| `runner bench final-performance [case ID]` | Collect one calibration session with the final protocol for all selected cases or one exact case |
 | `runner bench components compare reference FILE attempts FILE [report FILE]` | Compare saved measurements with a reference |
 | `runner rust -- cargo OPTIONS` | Run a native Cargo test or Nextest command with case reporting |
 | `runner unittest -- OPTIONS` | Run Python unittest with native discovery options or explicit unittest IDs |
@@ -107,7 +108,7 @@ python tools/verify/verify.py runner bench inventory --plan
 
 The generic Rust path preserves the selected Cargo test's normal environment.
 Selecting `test_singlestep` as the target uses the launcher with the unoptimized
-`test` profile. Dedicated SingleStep commands and milestone execution use
+`test` profile. Dedicated SingleStep commands use
 `verification`: release optimization with debug symbols, debug assertions and
 overflow checks enabled. The launcher checks the CPU library and selected Cargo artifact's
 settings and rejects configuration overrides that disable these checks.
@@ -308,7 +309,7 @@ invocation metadata and interrupted-run recovery.
 | `verify.py test python`, `runner unittest`, `runner python` | Unittest cases, native outcomes and monotonic timing. The parallel runner also captures subtest intervals and worker output. Standard discovery retains suite fixtures. |
 | Book Review `run_tests.py` | Dependency setup, native unittest results and the suite's shared browser lifecycle. |
 | `verify.py check architecture` | Named cases in the protected checker's existing unittest suite. Build and static scans without named cases report command status. |
-| SingleStep and milestone | Original vectors, host seconds, expected guest clocks and comparator failure diagnostics. |
+| Explicit SingleStep | Original vectors, host seconds, expected guest clocks and comparator failure diagnostics. |
 | `verify.py runner bench`, CPU `measure` and `verify.py test fps MX-FPS-01 engine` | Original outer attempt seconds and native series. For a CPU retry, the archive retains the reason, the results from both attempts and any host load readings. |
 
 The first command selects a timed Rust case. The second discovers Python tests
@@ -439,7 +440,7 @@ its attempt to the case's array in a separate comparison input in run order.
 Use a proposed reference during calibration.
 
 Run the component check separately when diagnosing a performance result. The
-default command uses the CPU case and the same approved reference as `verify commit`.
+default command uses the CPU case and the approved reference for its original protocol.
 To evaluate another reference, select it with `reference FILE`. Repeat
 `case ID` for each case to check, or omit all case selectors to check every
 case in that reference.
@@ -645,23 +646,11 @@ media and writes no reports. The commit profile runs these phases in order.
    standard targets fails commit selection. Then run Artifact report contracts,
    Verification CLI contracts and Workflow capture contracts, once each in
    that order.
-5. Run the two uncapped Mixed Load FPS engine cases serially in release mode.
-   MX-FPS-01 runs the native machine loop. MX-FPS-03 runs the browser worker in
-   headless Chromium. Compare each result with its approved reference.
-6. Run floppy FPS tests FL-FPS-01, FL-FPS-05, FL-FPS-09, FL-FPS-11 and FL-FPS-13 one at a time. Each test
-   starts with a fresh copy of its disk image and runs without a window, as
-   fast as the host can emulate the Amiga. In FL-FPS-01 and FL-FPS-05, the
-   verifier checks the read or write count at the start of the four-second
-   measurement, after about two seconds and at the end. Each reading after the
-   first must be higher than the previous one. In FL-FPS-09, FL-FPS-11 and FL-FPS-13,
-   the verifier checks the expected DF0 state at the start and end of the
-   measurement.
-   Each test's measured FPS must be within 5% of its saved reference. See the
-   [FPS guide](../../tests/fps/README.md).
-7. Check `cpu/rle_roundtrip` against the
-   [approved reference](../../benchmarks/component_performance_reference.json).
-   Both commit forms require this case even when no related files changed.
-   See [Component performance benchmarks](#component-performance-benchmarks).
+5. Prepare all release benchmark builds, tools, fixtures and approved references.
+   Run the [18 FPS cases](../../tests/fps/README.md) in published order, followed
+   by every case in the [component inventory](component_performance.md), currently
+   53. Each case completes before the next starts. Preparation starts after the
+   ordinary profile passes. A preparation failure starts zero measurements.
 
 The ordinary workspace tests include a desktop GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
@@ -675,18 +664,43 @@ The Clippy gate reads [its permissions file](check/clippy_permissions.json).
 For the configuration and inputs of a selected check, use its command in
 `commit --plan` and the log from the actual invocation.
 
-The engine cases use the embedded Mixed Load FPS program and run without a
-Kickstart ROM. The verifier compares release toolchain and browser runtime
-settings. See the
-[Mixed Load FPS requirements and browser selection](../../tests/fps/README.md#prepare-the-host)
-before running `test fps mixed_load_fps engine` to measure just those cases. The verifier
-shows each selected verdict and the report path. Every selected comparison
-must pass in the current invocation.
+The [FPS requirements](../../tests/fps/README.md#prepare-the-host) cover ROM,
+browser, renderer and foreground access. The
+[component requirements](#component-performance-benchmarks) cover the pinned
+assembler and guest workload. Keep competing checks, builds and benchmarks out
+of the timed batch.
+
+Use the calibration command to collect one complete measurement session with
+the final protocol. Repeat it in separate sessions to assess stability. Its
+report records workload validity and raw timing without establishing acceptance
+against a reference. Use `case ID` to investigate one case separately after
+a complete batch. Each invocation writes a fresh `performance.json` under
+`DIR/final-performance/` along with the recorded workload evidence.
+
+```powershell
+python tools/verify/verify.py runner bench final-performance --results-dir DIR
+python tools/verify/verify.py runner bench final-performance case MEM-01-stride --results-dir DIR
+```
+
+A workflow with reviews or corrections can collect the ordinary and performance
+portions separately. Use the same coverage option and results directory for
+both. Wait for all required reviews, repairs and checks before the second
+command. The ordinary-only result records performance as pending.
+
+```powershell
+python tools/verify/verify.py commit --no-coverage --ordinary-only --results-dir DIR
+python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR
+```
+
+For a later candidate with a formatting-only document edit, a workflow can
+supply `--reuse-performance REPORT` on the performance-only invocation. Keep
+the original report, record the candidate differences and confirm the measured
+inputs and comparisons still apply. The verifier checks the original evidence
+before reuse. A standalone full commit invocation collects fresh measurements.
 
 The milestone profile first scans for candidate unused public functions in every
-Cargo workspace package. It starts full SingleStepTests only after every probe
-succeeds and produces a fresh, valid report with an empty candidate list. The
-scan uses all workspace members, even on a clean tree or when the changes affect
+Cargo workspace package. A passing scan requires fresh, valid reports with an
+empty candidate list. The scan uses all workspace members, even on a clean tree or when the changes affect
 only a few packages. A package can pass when the probe finds no public
 functions to narrow. The probe still recognizes expected compiler errors from
 its temporary visibility edits.
@@ -699,7 +713,7 @@ sweep keeps its package reports in a new `unused-public-workspace-*` directory
 under `.agent/tmp/verify/` or the selected `--results-dir <path>`. Rerun the
 milestone profile after addressing the findings.
 
-After full SingleStepTests, the milestone runs Bootstrap contracts, Graphify
+The milestone then runs Bootstrap contracts, Graphify
 contracts, Conversion contracts, HTML conversion contracts, PDF conversion
 contracts, Book review contracts and RAG MCP contracts once each in that order.
 A missing suite directory fails selection for its owning profile before any
@@ -745,41 +759,15 @@ The browser suites use the Playwright Python package. Set
 `AMIGA_FPS_BROWSER_EXECUTABLE` to select a browser executable. Otherwise the
 suites select Playwright Chromium or fall back to Google Chrome.
 
-The final phase runs and compares MX-FPS-02 in desktop Game and MX-FPS-04 in browser
-Game at 4×. Each desktop sample boots its own managed DF0 disk from a
-temporary Library. The approved MX-FPS-02 reference applies to the predecessor's
-Manual boot, so a valid Library measurement is `unverified`. These cases
-require the verified local Kickstart 1.3 ROM and
-foreground access with a compatible graphics backend and display scale through
-warmup and timing. The runner checks viewport stability throughout warmup and
-timing. The report flags a detected local compiler or release build override.
-An otherwise valid comparison with that flag is `unverified`. For browser
-cases it records the fixed software target `wasm32-unknown-unknown`. Check the
-[Kickstart manifest](../../tests/kickstarts/manifest.json) for the ROM and the
-[Game measurement requirements](../../tests/fps/README.md#prepare-the-host)
-for the run conditions. Use `test fps mixed_load_fps game` to measure the two
-Game cases, or `test fps mixed_load_fps all` to measure all four cases.
-
-The profile then runs FL-FPS-02 and FL-FPS-06 at 4× in separate fullscreen
-Game sessions with separate managed Library disks. Keep the Game window in
-the foreground from startup until the FPS measurement ends. The write test
-reopens the managed disk and verifies the scratch sector, the rest of the
-disk and the untouched original. Each valid measurement needs a compatible
-reference and must be within 5% of it. The current references describe Manual
-boot. See the [FPS guide](../../tests/fps/README.md)
-for case and platform selection. The two profiles continue to select the
-native floppy cases. Select browser floppy cases manually during calibration.
-
-`milestone` and `milestone singlestep` run the same profile. The
-[Windows floppy application guide](../../tests/apps/README.md) lists the
+The milestone ends after browser integration. Run full CPU vectors explicitly
+with `python tools/verify/verify.py test runner singlestep full`.
+The [Windows floppy application guide](../../tests/apps/README.md) lists the
 desktop prerequisites and commands to rerun individual cases.
 
 The caller chooses the checkout and isolates shared build outputs between
-competing invocations. Each invocation executes its selected checks and reports
-the commands it ran, failures and work it did not run. The profiles provide no frozen trees,
-saved verdicts, reuse of passing groups, entry-point batch locks, sealed commits
-or Git publication commands. Review, commit, merge, language audit and removal
-of local task files and worktrees each follow their own procedures.
+competing invocations. Each invocation reports the commands it ran, failures
+and work still pending. Review, commit, merge, language audit and removal of
+local task files and worktrees each follow their own procedures.
 
 ### Generated timing report
 
@@ -816,11 +804,11 @@ selected directories outside the registered groups use standard unittest
 discovery. Rust test runners keep their native scheduling.
 
 A failed preflight or build check lets the remaining commands in its phase run
-and defers every later phase. A failed coverage step stops the remaining coverage
-commands and lets the independent groups run. A failed ordinary workspace test
-in `commit --no-coverage`, a failed harness or a failed Python group also leaves
-a failed verdict and lets the later groups run. The timing report records
-commands deferred by a failure as missing.
+and defers dependent phases. A failed coverage step stops the remaining coverage
+commands and lets the independent groups run. Failures in ordinary workspace
+tests, harness targets and Python groups still allow later independent checks.
+If any required ordinary result fails or is missing, performance stays pending.
+The timing report identifies work deferred by a failure.
 
 ### Coverage-guided testing
 

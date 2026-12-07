@@ -1,0 +1,1105 @@
+{
+  "schema": 1,
+  "id": "final-performance-2026-12-06-r1",
+  "status": "approved",
+  "cases": {
+    "MX-FPS-01": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 120.64989282704977,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-uncapped",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "5fea0f1d89fa92a35e5188f9fc6f2172e57d5fc43919ab7c3afac37526e69c47",
+          "entry": "0x001000",
+          "standard": "PAL",
+          "memory_mib": 1,
+          "model": "A500",
+          "boot_mode": "direct-chip-ram"
+        },
+        "sampling": {
+          "warmup_fields": 32,
+          "checkpoint_fields": 120
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "MX-FPS-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MX-FPS-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MX-FPS-02": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 116.48224789539401,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-foreground",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "workload": {
+          "program_sha256": "5fea0f1d89fa92a35e5188f9fc6f2172e57d5fc43919ab7c3afac37526e69c47",
+          "entry": "0x001000",
+          "standard": "PAL",
+          "memory_mib": 1,
+          "model": "A500",
+          "boot_mode": "manual-setup-df0",
+          "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "warmup_fields": 32,
+          "speed": 4.0
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {
+        "renderer": "Wgpu Vulkan",
+        "display": {
+          "pixels_per_point": 1.25,
+          "screen_scale": "Fit"
+        }
+      },
+      "evidence": [
+        {
+          "case_id": "MX-FPS-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MX-FPS-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MX-FPS-03": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 93.3371052424058,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "headless-module-worker",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "5fea0f1d89fa92a35e5188f9fc6f2172e57d5fc43919ab7c3afac37526e69c47",
+          "entry": "0x001000",
+          "standard": "PAL",
+          "memory_mib": 1,
+          "model": "A500",
+          "boot_mode": "direct-chip-ram"
+        },
+        "sampling": {
+          "warmup_fields": 32,
+          "checkpoint_fields": 120
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        },
+        "native_support": {
+          "platform": "native",
+          "launch_mode": "native-uncapped",
+          "build": {
+            "profile": "release",
+            "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+            "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+            "features": []
+          },
+          "workload": {
+            "program_sha256": "5fea0f1d89fa92a35e5188f9fc6f2172e57d5fc43919ab7c3afac37526e69c47",
+            "entry": "0x001000",
+            "standard": "PAL",
+            "memory_mib": 1,
+            "model": "A500",
+            "boot_mode": "direct-chip-ram"
+          },
+          "sampling": {
+            "warmup_fields": 32,
+            "checkpoint_fields": 120
+          },
+          "protocol": {
+            "id": "field-peak-v1",
+            "horizon_ns": 24000000000,
+            "minimum_window_ns": 1000000000,
+            "unit": "fields/s"
+          }
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "MX-FPS-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MX-FPS-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MX-FPS-04": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 88.26448291695465,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "foreground-webgl",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "workload": {
+          "program_sha256": "5fea0f1d89fa92a35e5188f9fc6f2172e57d5fc43919ab7c3afac37526e69c47",
+          "entry": "0x001000",
+          "standard": "PAL",
+          "memory_mib": 1,
+          "model": "A500",
+          "boot_mode": "manual-setup-df0",
+          "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "warmup_fields": 32,
+          "speed": 4.0
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": false,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {
+        "renderer": "Glow WebGL",
+        "display": {
+          "pixels_per_point": 1.25,
+          "screen_scale": "Fit"
+        }
+      },
+      "evidence": [
+        {
+          "case_id": "MX-FPS-04",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MX-FPS-04",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-01": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 138.58668531285554,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-uncapped",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-02": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 134.07923509680325,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-fullscreen",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25,
+          "speed": 4.0
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {
+        "renderer": "Wgpu Vulkan",
+        "display": {
+          "pixels_per_point": 1.25,
+          "screen_scale": "Fit"
+        }
+      },
+      "evidence": [
+        {
+          "case_id": "FL-FPS-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-03": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 108.8759703396552,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "headless-module-worker",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-04": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 105.98042018735649,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "foreground-persistent-fullscreen",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "workload": {
+          "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25,
+          "speed": 4.0
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": false,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {
+        "renderer": "Glow WebGL",
+        "display": {
+          "pixels_per_point": 1.0,
+          "screen_scale": "Fit"
+        },
+        "browser_device_scale_factor": 1
+      },
+      "evidence": [
+        {
+          "case_id": "FL-FPS-04",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-04",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-05": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 137.6791946105135,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-uncapped",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-05",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-05",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-06": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 130.91647453159635,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-fullscreen",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25,
+          "speed": 4.0
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {
+        "renderer": "Wgpu Vulkan",
+        "display": {
+          "pixels_per_point": 1.25,
+          "screen_scale": "Fit"
+        }
+      },
+      "evidence": [
+        {
+          "case_id": "FL-FPS-06",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-06",
+          "report": ".agent/tmp/final-performance-calibration/recovery-FL-FPS-06/final-performance/run-hyha8itg/performance.json",
+          "sha256": "dd5e264e5e4580064bbdaaca9d5e7f6626a8c7de8010cd46abbd4030bf042bd7"
+        }
+      ]
+    },
+    "FL-FPS-07": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 105.84539228518688,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "headless-module-worker",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-07",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-07",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-08": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 104.65259342436065,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "foreground-persistent-fullscreen",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": [
+            "fps-benchmark"
+          ]
+        },
+        "workload": {
+          "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
+          "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
+          "boot_mode": "manual-setup-df0",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL",
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25,
+          "speed": 4.0
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": false,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {
+        "renderer": "Glow WebGL",
+        "display": {
+          "pixels_per_point": 1.0,
+          "screen_scale": "Fit"
+        },
+        "browser_device_scale_factor": 1
+      },
+      "evidence": [
+        {
+          "case_id": "FL-FPS-08",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-08",
+          "report": ".agent/tmp/final-performance-calibration/recovery-FL-FPS-08/final-performance/run-ln2v2upf/performance.json",
+          "sha256": "71f529bf76be9fb79865c3beda09592f2e1800c258706da8a1b6b3b5bb7b85e7"
+        }
+      ]
+    },
+    "FL-FPS-09": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 207.3993170433497,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-uncapped",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "7c3d516ca2cc45316cfb5ea1eac9e229073263bc5302564b0bf6040fec26b7eb",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-09",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-09",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-10": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 169.06316574720063,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "headless-module-worker",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "7c3d516ca2cc45316cfb5ea1eac9e229073263bc5302564b0bf6040fec26b7eb",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-10",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-10",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-11": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 179.0263175896996,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-uncapped",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "ad1d9e4451930a8fdd2638c9057bc8487f37bdbb9e084f3a739864b6fe5e75e7",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-11",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-11",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-12": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 142.6872399221828,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "headless-module-worker",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "ad1d9e4451930a8fdd2638c9057bc8487f37bdbb9e084f3a739864b6fe5e75e7",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-12",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-12",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-13": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 210.48148046783228,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "native",
+        "launch_mode": "native-uncapped",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "52aac8650c2cf556a3e047f41d33787ce830a610df184958680f9fb201932558",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-13",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-13",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FL-FPS-14": {
+      "approved": true,
+      "approval": "final-performance-verification/approval-2026-12-06",
+      "unit": "fields/s",
+      "fps": 169.79838489783015,
+      "tolerance": 0.05,
+      "inputs": {
+        "platform": "browser",
+        "launch_mode": "headless-module-worker",
+        "build": {
+          "profile": "release",
+          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
+          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "trunk": "trunk 0.22.2",
+          "target": "wasm32-unknown-unknown",
+          "shared_memory": true,
+          "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+          "build_std": "std,panic_abort",
+          "features": []
+        },
+        "workload": {
+          "program_sha256": "52aac8650c2cf556a3e047f41d33787ce830a610df184958680f9fb201932558",
+          "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
+          "boot_mode": "direct-chip-ram",
+          "model": "A500",
+          "memory_mib": 1,
+          "standard": "PAL"
+        },
+        "sampling": {
+          "settling_seconds": 1,
+          "boundary_tolerance_seconds": 0.25
+        },
+        "protocol": {
+          "id": "field-peak-v1",
+          "horizon_ns": 24000000000,
+          "minimum_window_ns": 1000000000,
+          "unit": "fields/s"
+        },
+        "browser": {
+          "engine": "Chromium",
+          "version": "158.0.8127.37",
+          "playwright": "1.65.3",
+          "headless": true,
+          "window_size": [
+            1600,
+            1000
+          ],
+          "normal_background_throttling": true
+        }
+      },
+      "runtime": {},
+      "evidence": [
+        {
+          "case_id": "FL-FPS-14",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FL-FPS-14",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    }
+  }
+}

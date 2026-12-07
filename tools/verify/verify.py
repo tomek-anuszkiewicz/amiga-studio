@@ -103,16 +103,23 @@ def select_and_run(argv, started, archive=None):
 
 
 def run_verification(parser, args, started, archive=None):
-    """Execute the requested checks without freezing inputs or reusing verdicts."""
+    """Execute diagnostics or the selected completion phases."""
     if archive:
         archive.phase("work selection")
     automatic_python = args.command == "test" and args.kind == "python" and not args.words
+    commit = args.command == "commit"
+    calibration = args.command == "runner" and args.action == "bench" and args.words[:1] == ["final-performance"]
+    cases = ()
     try:
         if args.results_dir is not None and not args.results_dir.strip():
             raise ValueError("--results-dir requires a nonempty path")
         results_dir = (REPO_ROOT / args.results_dir).resolve() if args.results_dir else None
         changes = collect_changes(REPO_ROOT) if automatic_python else ()
         phases = select_phases(args, changes, results_dir=results_dir)
+        if commit or calibration:
+            from final_performance import select_batch
+
+            cases = select_batch(args.words[1:] if calibration else ())
     except (RuntimeError, OSError, ValueError) as error:
         if archive:
             archive.event("selection_error", detail=str(error), started=0)
@@ -128,7 +135,7 @@ def run_verification(parser, args, started, archive=None):
         print("[PLAN] Preview only; no checks or tests will run.")
         if results_dir is not None:
             print(f"[PLAN] Verifier logs: {results_dir / 'verify'}")
-        for phase, commands in phases:
+        for phase, commands in [] if commit and args.performance_only else phases:
             if phase == "Coverage":
                 print("[PLAN] Coverage artifacts: a fresh run directory under .agent/tmp/coverage/")
             if phase == DESKTOP_APPLICATIONS and not commands:
@@ -139,10 +146,18 @@ def run_verification(parser, args, started, archive=None):
                 print(f"  {phase}: {name}\n    {subprocess.list2cmdline(command)}")
                 if overrides:
                     print(f"    Environment: {overrides}")
+        if cases:
+            from final_performance import preview
+
+            if commit and args.performance_only:
+                print("[PLAN] Require matching ordinary commit results before benchmark preparation.")
+                if args.reuse_performance:
+                    print(f"[PLAN] Revalidate retained performance report: {args.reuse_performance}")
+            preview(cases, calibration=calibration, pending=commit and args.ordinary_only)
         return 0
     if any(phase == DESKTOP_APPLICATIONS and not commands for phase, commands in phases):
         print(f"[SKIP] {desktop_skip}")
-    if not any(commands for _, commands in phases):
+    if not cases and not any(commands for _, commands in phases):
         if archive:
             archive.event("empty_selection", started=0)
             archive.event("counts", started=0, completed=0)
@@ -151,14 +166,98 @@ def run_verification(parser, args, started, archive=None):
         return 0
     if archive:
         archive.phase("execution")
-        for phase, commands in phases:
+        for phase, commands in [] if commit and args.performance_only else phases:
             for name, command, overrides in commands:
                 archive.event("command_selected", phase=phase, name=name, command=command, overrides=overrides)
     try:
+        if calibration:
+            return run_performance(results_dir, cases, archive, calibration=True)
+        if commit:
+            return execute_commit(args, phases, results_dir, cases, started, archive)
         return execute_diagnostic(args, phases, results_dir, started, archive)
     finally:
         if archive:
             archive.merge_children()
+
+
+def run_performance(directory, cases, archive, **options):
+    from final_performance import run
+
+    if archive:
+        archive.phase("final performance")
+    code, path, report = run(REPO_ROOT, directory, cases, **options)
+    if archive:
+        archive.event("final_performance", artifact=archive.link(path), outcome=report["status"],
+                      pending=report["pending"])
+    return code
+
+
+def execute_commit(args, phases, results_dir, cases, started, archive):
+    import commit_handoff as handoff
+    from final_performance import RESULTS_FOLDER
+
+    directory = results_dir or REPO_ROOT / ".agent/tmp/verification/commit-runs" / uuid4().hex
+    outputs = (*handoff.ordinary_outputs(directory), directory / RESULTS_FOLDER)
+    selection = handoff.schedule(phases)
+    if args.performance_only:
+        try:
+            ordinary, evidence = handoff.read_success(REPO_ROOT, directory, selection, args.no_coverage)
+            source = ordinary["source"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            code = run_performance(directory, cases, archive, blocked=f"Cannot use ordinary commit results: {error}")
+        else:
+            reuse = (REPO_ROOT / args.reuse_performance).resolve() if args.reuse_performance else None
+            code = run_performance(directory, cases, archive, ordinary=evidence, candidate=source, reuse=reuse)
+        print(f"{result_label(code == 0)} commit verification")
+        return code
+
+    source = handoff.snapshot(REPO_ROOT, outputs)
+    earlier = {}
+    if args.ordinary_only:
+        try:
+            prior, prior_result = handoff.read_success(REPO_ROOT, directory, selection, args.no_coverage)
+            changes = handoff.differences(prior["source"], source)
+            if changes and all(handoff.formatting_only(path, difference) for path, difference in changes.items()):
+                earlier = {"result": prior_result, "changes": changes}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    handoff.start(directory)
+    commands = phases if not earlier else [
+        (phase, [item for item in groups if item[0] in handoff.REFRESH_CHECKS])
+        for phase, groups in phases
+    ]
+    rows = []
+    code = execute_diagnostic(args, commands, results_dir, started, archive, observed=rows)
+    if earlier:
+        refreshed = {(row["phase"], row["group"]): row for row in rows}
+        rows = [refreshed.get((row["phase"], row["group"]), row) for row in prior["checks"]]
+    record = {"schema": 1, "no_coverage": args.no_coverage, "source": source, "selection": selection,
+              "checks": rows, "status": "interrupted" if code == 130 else "failed"}
+    if earlier:
+        record["retained_ordinary"] = earlier
+    try:
+        if code == 0 and not handoff.successful_rows(selection, rows):
+            raise ValueError("An ordinary commit check has no valid passing outcome")
+        if code == 0 and handoff.snapshot(REPO_ROOT, outputs) != source:
+            raise ValueError("The source checkout changed during ordinary verification")
+        if code == 0:
+            record.update(coverage=handoff.capture_coverage(REPO_ROOT, rows), status="passed")
+    except (OSError, ValueError) as error:
+        record["reason"] = str(error)
+        print(f"{result_label(False)} {error}", flush=True)
+        code = 1
+    evidence = handoff.finish(REPO_ROOT, directory, record)
+    print(f"[INFO] Ordinary commit results: {evidence['path']}", flush=True)
+    if archive:
+        archive.event("ordinary_commit", outcome=record["status"], artifact=evidence["path"])
+    if args.ordinary_only:
+        print(f"[PENDING] Final performance ({len(cases)} cases)")
+        return code
+    pending = "Required ordinary commit checks did not pass" if code else None
+    final_code = run_performance(directory, cases, archive, ordinary=evidence, candidate=source, blocked=pending)
+    code = code or final_code
+    print(f"{result_label(code == 0)} commit verification")
+    return code
 
 
 def retain_timing(archive, root, timing):
@@ -220,7 +319,7 @@ def report_incomplete_coverage(name, status, directory, log_dir):
           f"Artifacts retained in {directory}. Verifier logs: {log_dir}", flush=True)
 
 
-def execute_diagnostic(args, phases, results_dir, started, archive=None):
+def execute_diagnostic(args, phases, results_dir, started, archive=None, *, observed=None):
     own_report = args.command == "runner" and args.action in ("bench", "analyze", "refresh")
     check_unused = args.command == "check" and args.name == "unused" and args.words[0] == "dependencies"
     native_english_status = standalone_english(args)
@@ -276,9 +375,9 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
                     group = reserve_group(archive, phase, name, [(name, command, overrides)])
                     native_code, detail, elapsed = group_command(
                         group, command, overrides, 0, args.log_level, log_dir, check_unused)
-                    if coverage_run is not None and native_code == 130:
+                    if native_code == 130:
                         raise KeyboardInterrupt
-                    ok = native_code == 0
+                    ok = type(native_code) is int and native_code == 0
                     code = native_code if native_english_status else int(not ok)
                 except KeyboardInterrupt:
                     code = 130
@@ -326,7 +425,10 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None):
             print(f"{result_label(False)} Cannot write timing report: {error}")
             if exit_code != 130:
                 exit_code = error_code
-    print(f"{result_label(exit_code == 0)} {args.command} verification")
+    if observed is not None:
+        observed.extend(timings)
+    else:
+        print(f"{result_label(exit_code == 0)} {args.command} verification")
     return exit_code
 
 

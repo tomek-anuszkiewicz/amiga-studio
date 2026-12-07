@@ -3,6 +3,8 @@
 
 #[path = "../../runners/direct_load.rs"]
 mod direct_load;
+#[path = "../../runners/field_trace.rs"]
+mod field_trace;
 
 use config::{A500Config, VideoStandard};
 #[cfg(not(target_arch = "wasm32"))]
@@ -230,5 +232,56 @@ pub fn benchmark(
         "pc": machine.cpu.state.instruction_pc(),
         "halted": machine.cpu.state.is_halted(),
         "stopped": machine.cpu.state.is_stopped(),
+    }))
+}
+
+/// Run one continuous PAL observation and retain the same fixed-work checkpoint
+/// on both engines, regardless of how many fields each completes in wall time.
+pub fn peak(
+    machine: &mut A500Machine,
+    standard: VideoStandard,
+    now: impl Fn() -> Result<std::time::Duration, String>,
+) -> Result<Value, String> {
+    for field in 0..WARMUP_FIELDS {
+        run_field(machine, field);
+    }
+    let mut trace = field_trace::FieldTrace::default();
+    trace.record(machine.denise.frame_builder.frame_number, now()?)?;
+    let before = progress(machine);
+    let initial_cck = machine.cck;
+    let mut field = WARMUP_FIELDS;
+    let mut checkpoint = None;
+    loop {
+        run_field(machine, field);
+        let complete = trace.record(machine.denise.frame_builder.frame_number, now()?)?;
+        field += 1;
+        if machine.cpu.state.is_halted() {
+            return Err("The Mixed Load FPS guest CPU halted".into());
+        }
+        if field - WARMUP_FIELDS == BENCH_FIELDS {
+            checkpoint = Some(json!({
+                "fields": BENCH_FIELDS,
+                "emulated_ccks": machine.cck - initial_cck,
+                "guest": progress(machine),
+                "height": machine.denise.frame_builder.height,
+                "width": machine.denise.frame_builder.width,
+                "pc": machine.cpu.state.instruction_pc(),
+            }));
+        }
+        if complete {
+            break;
+        }
+    }
+    let after = progress(machine);
+    validate_progress(&before, &after)?;
+    Ok(json!({
+        "mode": "peak",
+        "standard": format!("{standard:?}"),
+        "warmup_fields": WARMUP_FIELDS,
+        "field_boundaries_ns": trace.into_boundaries(),
+        "checkpoint": checkpoint,
+        "guest_before": before,
+        "guest_after": after,
+        "halted": machine.cpu.state.is_halted(),
     }))
 }

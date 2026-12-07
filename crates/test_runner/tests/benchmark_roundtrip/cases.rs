@@ -35,6 +35,23 @@ fn workload_cli_selects_only_the_round_trip() -> Result<(), String> {
 }
 
 #[test]
+fn final_cpu_cli_prepares_and_measures_the_same_round_trip_case() -> Result<(), String> {
+    let parse =
+        |option, case| cli::parse(&[option, case, "case results", "--bench"].map(str::to_owned));
+    for (option, measure) in [("--prepare-final", false), ("--measure-final", true)] {
+        assert!(matches!(
+            parse(option, ROUND_TRIP_CASE_ID)?,
+            cli::Command::Final(request)
+                if request.measure == measure
+                    && request.case == ROUND_TRIP_CASE_ID
+                    && request.directory == std::path::Path::new("case results")
+        ));
+        assert!(parse(option, "add/add_w_d1_d0").is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn packet_fixture_expands_literal_and_repeat_boundaries() -> Result<(), String> {
     let workload = RoundTrip::from_packets(PACKETS)?;
     assert_eq!(workload.source.len(), 434);
