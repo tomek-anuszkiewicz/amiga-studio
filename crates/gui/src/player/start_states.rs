@@ -168,7 +168,7 @@ impl EmulatorApp {
         match target.resolve() {
             Ok((path, manifest)) => {
                 game.manifest = manifest;
-                if self.prompt_for_missing_configuration(&game, Some(&path), false) {
+                if self.prompt_for_missing_configuration(&game, Some(&path)) {
                     // Verify the file before offering to write a replacement configuration reference.
                     if let Err(error) =
                         crate::game_library::read_associated_save(&path, &game.manifest)
@@ -179,7 +179,7 @@ impl EmulatorApp {
                         repair.start_state = Some(target.id);
                     }
                 } else {
-                    self.open_library_game(game, Some(path), false, false);
+                    self.open_library_game(game, Some(path), false);
                 }
             }
             Err(error) => {

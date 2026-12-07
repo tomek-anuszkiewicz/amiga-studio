@@ -122,7 +122,6 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
         execute(
             &mut owner,
             HostCommand::RestorePlayer {
-                start: false,
                 media: gui::host_commands::RestoreMedia::default(),
                 json: held.file.to_json().unwrap(),
                 game_id: None,
@@ -265,7 +264,6 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
         execute(
             &mut owner,
             HostCommand::RestorePlayer {
-                start: false,
                 media: gui::host_commands::RestoreMedia::default(),
                 json: saved.to_json().unwrap(),
                 game_id: Some(game.into()),

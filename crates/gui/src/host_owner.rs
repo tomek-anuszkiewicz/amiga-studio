@@ -2,6 +2,7 @@
 
 use crate::host_commands::{
     HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue, InputObservation,
+    StorageFailure, StorageFailures,
 };
 use crate::host_video::{FrameInfo, InterlacedPair, VideoExchange, VideoExchangeError};
 use crate::playback::Playback;
@@ -21,7 +22,6 @@ mod restore;
 mod views;
 use disks::PlayerDisks;
 pub use disks::{select_manual_disks, DiskChoice};
-#[cfg(not(target_arch = "wasm32"))]
 use restore::FileLoad;
 use std::time::Duration;
 
@@ -54,6 +54,11 @@ pub struct MachineOwner {
     pair: InterlacedPair,
     video_layout: (u64, u64),
     shutdown: bool,
+    manually_paused: bool,
+    #[cfg(target_arch = "wasm32")]
+    resume_after_overlap: Option<bool>,
+    storage_exhausted: bool,
+    storage_failures: StorageFailures,
     revision: u64,
     association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
@@ -61,7 +66,6 @@ pub struct MachineOwner {
 }
 
 impl MachineOwner {
-    #[cfg(any(not(target_arch = "wasm32"), feature = "browser-test-observation"))]
     pub(crate) fn capture_save(&self) -> Result<save_state::SaveState, String> {
         let mut saved = save_state::SaveState::capture(&self.machine, &self.sources)
             .map_err(|error| error.to_string())?;
@@ -100,6 +104,11 @@ impl MachineOwner {
             video_layout,
             pair: InterlacedPair::default(),
             shutdown: false,
+            manually_paused: false,
+            #[cfg(target_arch = "wasm32")]
+            resume_after_overlap: None,
+            storage_exhausted: false,
+            storage_failures: Default::default(),
             revision: 0,
             association: SaveAssociation::default(),
             manual_quicksave: None,
@@ -125,6 +134,15 @@ impl MachineOwner {
     }
 
     fn run(&mut self) {
+        if self.storage_exhausted {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(resume) = &mut self.resume_after_overlap {
+            *resume = true;
+            return;
+        }
+        self.manually_paused = false;
         if !self.machine.running {
             self.machine.discard_audio_samples();
             self.start_execution();
@@ -132,6 +150,10 @@ impl MachineOwner {
     }
 
     fn pause(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(resume) = &mut self.resume_after_overlap {
+            *resume = false;
+        }
         self.release_gameplay();
         let running = self.machine.running;
         self.request_execution_pause();
@@ -139,6 +161,35 @@ impl MachineOwner {
             self.pending_image = true;
             self.present_image = true;
         }
+    }
+
+    fn suspend_for_storage(&mut self) {
+        self.storage_exhausted = true;
+        self.machine.stop();
+        self.release_gameplay();
+    }
+
+    pub(crate) fn report_storage_failure(&mut self, failure: StorageFailure) {
+        if failure.space_exhausted {
+            if self.storage_exhausted {
+                return;
+            }
+            self.suspend_for_storage();
+        }
+        self.storage_failures.push(failure);
+    }
+
+    pub fn take_storage_reports(&mut self) -> Vec<StorageFailure> {
+        let failures = self.drain_storage_failures();
+        failures
+            .reports
+            .into_iter()
+            .chain(failures.exhausted)
+            .collect()
+    }
+
+    pub(crate) fn drain_storage_failures(&mut self) -> StorageFailures {
+        std::mem::take(&mut self.storage_failures)
     }
 
     pub fn read_audio_samples(&mut self, destination: &mut [StereoSample]) -> usize {
@@ -205,15 +256,19 @@ impl MachineOwner {
             field_number: self.machine.denise.frame_builder.frame_number,
             publication: self.publication,
             running: self.machine.running,
+            manually_paused: self.manually_paused,
             continuous_run: self.continuous_run(),
             pause_pending: self.machine.running && self.machine.pause_at_field,
             speed: self.playback.speed(),
             fps: self.playback.fps(),
+            #[cfg(feature = "fps-benchmark")]
+            fps_peak_ready: self.fps_peak.as_ref().is_some_and(|peak| !peak.observing()),
             battery: self.machine.rtc.battery_data(),
             rtc_time: self.machine.rtc.time(),
             shutdown: self.shutdown,
             halted: self.machine.cpu.state.is_halted(),
             stopped: self.machine.cpu.state.is_stopped(),
+            storage_exhausted: self.storage_exhausted,
             ports: launch::port_kinds(&self.machine.game_ports),
             drive_reset_sequence: self.drive_reset_sequence,
             drives: std::array::from_fn(|index| {
@@ -222,9 +277,10 @@ impl MachineOwner {
                     connected: drive.connected,
                     inserted: drive.disk_inserted,
                     read_only: self.disks.read_only[index],
+                    write_source: self.disks.write_source(index),
                     write_access: self.disks.write_access(index),
                     write_conflict: self.disks.write_conflict(index),
-                    write_failed: self.disks.error(index).is_some(),
+                    write_failed: self.disks.write_failed[index],
                     activity_sequence: self.drive_sequences[index],
                 }
             }),
@@ -237,7 +293,9 @@ impl MachineOwner {
         let was_running = self.machine.running;
         let step = self.track_explicit_step(&request.command);
         let observing = matches!(&request.command, HostCommand::Observe(_));
-        let value = if request.generation != self.generation {
+        let value = if request.generation != self.generation
+            && !matches!(&request.command, HostCommand::SuspendForStorage)
+        {
             Err("Command belongs to an obsolete runtime generation".into())
         } else {
             self.execute_current(request)
@@ -260,17 +318,31 @@ impl MachineOwner {
 
     fn execute_current(&mut self, request: HostRequest) -> Result<HostValue, String> {
         self.check_view_request(&request)?;
+        let may_settle_storage = matches!(
+            &request.command,
+            HostCommand::Shutdown
+                | HostCommand::Observe(_)
+                | HostCommand::SupplyUtc(_)
+                | HostCommand::Pause
+                | HostCommand::PauseForNavigation
+                | HostCommand::SuspendForStorage
+        );
+        if self.storage_exhausted && !may_settle_storage {
+            return Err("Storage space is exhausted".into());
+        }
         let advances_revision = !matches!(
             &request.command,
             HostCommand::Observe(_) | HostCommand::SupplyUtc(_)
         );
-        #[cfg(not(target_arch = "wasm32"))]
         let advances_revision =
             advances_revision && !matches!(&request.command, HostCommand::SaveSnapshot);
         if advances_revision && !Self::observes_stopped_machine(&request.command) {
             self.revision = self.revision.wrapping_add(1);
         }
         self.check_disk_barrier(&request.command)?;
+        if self.storage_exhausted && !may_settle_storage {
+            return Err("Storage space is exhausted".into());
+        }
         self.apply(request.command)
     }
 
@@ -356,7 +428,12 @@ impl MachineOwner {
     fn apply(&mut self, command: HostCommand) -> Result<HostValue, String> {
         match command {
             HostCommand::Run => self.run(),
-            HostCommand::Pause => self.pause(),
+            HostCommand::Pause => {
+                self.manually_paused = true;
+                self.pause();
+            }
+            HostCommand::PauseForNavigation => self.pause(),
+            HostCommand::SuspendForStorage => self.suspend_for_storage(),
             #[cfg(feature = "fps-benchmark")]
             HostCommand::Fps(command) => return self.apply_fps(command).map(HostValue::Fps),
             HostCommand::Slower => self.playback.slower(),
@@ -385,9 +462,9 @@ impl MachineOwner {
             HostCommand::Shutdown => {
                 self.machine.stop();
                 self.release_gameplay();
+                self.release_disk_writers();
                 self.shutdown = true;
             }
-            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::SaveSnapshot => {
                 return self
                     .capture_save()?
@@ -395,30 +472,22 @@ impl MachineOwner {
                     .map(HostValue::Snapshot)
                     .map_err(|error| error.to_string());
             }
-            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::RestorePlayer {
                 json,
                 media,
                 game_id,
                 ports,
                 resume,
-                start,
             } => {
-                let kind = if start {
-                    FileLoad::Start
-                } else {
-                    FileLoad::SavedProgress
-                };
                 return self.restore_player_file(
                     &json,
                     media,
                     game_id.as_deref(),
                     ports,
                     resume,
-                    kind,
+                    FileLoad::SavedProgress,
                 );
             }
-            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::LoadPlayerQuick {
                 json,
                 media,
@@ -451,6 +520,7 @@ impl MachineOwner {
                 rom_name,
                 mut disk_names,
                 disk_files,
+                read_only,
             } => {
                 let display_names = disk_names.clone();
                 let bindings = self.resolve_launch_media(
@@ -458,6 +528,7 @@ impl MachineOwner {
                     &association,
                     &mut disk_names,
                     &disk_files,
+                    read_only,
                 )?;
                 for (drive, id) in association.mounted.iter().enumerate() {
                     if let Some(id) = id {
@@ -488,7 +559,7 @@ impl MachineOwner {
                 self.association = association;
                 self.manual_quicksave = None;
                 self.new_generation();
-                self.disks.read_only = [true; config::FLOPPY_DRIVE_COUNT];
+                self.disks.read_only = read_only;
                 self.disks.managed = [true; config::FLOPPY_DRIVE_COUNT];
                 self.start_disk_bindings(bindings, replacement.disk_formats);
             }
@@ -498,12 +569,11 @@ impl MachineOwner {
                 disk_id,
                 name,
                 file,
-            } => self.mount_player_disk(drive, bytes, disk_id, name, file)?,
+                read_only,
+            } => self.mount_player_disk(drive, bytes, disk_id, name, file, read_only)?,
             HostCommand::SetDiskReadOnly { drive, read_only } => {
                 self.set_disk_read_only(drive, read_only)?
             }
-            HostCommand::RetryDiskWrite { drive } => self.retry_disk_write(drive)?,
-            HostCommand::DiscardDiskWrite { drive } => self.discard_disk_write(drive)?,
             #[cfg(not(target_arch = "wasm32"))]
             HostCommand::RelocateLibraryDisks {
                 game_id,

@@ -388,9 +388,6 @@ rtl
 signum
 backpressure
 framebuffer
-waker
-oncancel
-noop
 accesskit
 texel
 birthtime
@@ -533,3 +530,10 @@ concat
 dedup
 divmod
 rebases
+idb
+microtask
+onabort
+oncomplete
+onsuccess
+onupgradeneeded
+pseudorandom

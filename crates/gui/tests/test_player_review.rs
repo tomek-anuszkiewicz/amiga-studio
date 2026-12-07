@@ -52,7 +52,7 @@ fn started(root: &Path) -> EmulatorApp {
     let mut app = EmulatorApp::default();
     app.player.native.library_root = Some(root.to_path_buf());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
-    app.start_library_game(game, None, false);
+    app.start_library_game(game, None);
     common::settle(&mut app, &egui::Context::default());
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &egui::Context::default(), |app| {
@@ -176,7 +176,7 @@ fn local_save_uses_active_identity_and_current_controls() {
         let rejected_path = path.with_file_name("rejected.json");
         let bytes = rejected.to_json().unwrap();
         std::fs::write(&rejected_path, &bytes).unwrap();
-        app.start_library_game(active_game.clone(), Some(rejected_path.clone()), false);
+        app.start_library_game(active_game.clone(), Some(rejected_path.clone()));
         common::settle(&mut app, &egui::Context::default());
         assert_eq!(
             app.file_error.as_deref().unwrap(),
@@ -192,11 +192,11 @@ fn local_save_uses_active_identity_and_current_controls() {
         assert_eq!(after.header.association, before.header.association);
         assert_eq!(std::fs::read_to_string(rejected_path).unwrap(), bytes);
     }
-    app.start_library_game(active_game, Some(path.clone()), false);
+    app.start_library_game(active_game, Some(path.clone()));
     common::settle(&mut app, &egui::Context::default());
     assert!(app.file_error.is_none(), "{:?}", app.file_error);
     assert_eq!(app.host.status.generation, status.generation + 1);
-    assert!(app.host.status.running);
+    assert!(!app.host.status.running);
     assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
     assert_eq!(
         app.player.active_configuration.as_ref().unwrap().id,
@@ -341,15 +341,9 @@ fn gamepad_save_preserves_capture_generation_and_held_contacts() {
     assert!(app.player.captured);
     assert!(app.host.status.running);
     assert_eq!(app.host.status.generation, generation);
-    assert!(app.player.native.saves[0].quicksave);
+    assert!(app.player.native.saves[0].quicksave());
     let save_path = &app.player.native.saves[0].path;
-    let selected = std::fs::read_to_string(save_path.with_file_name("quicksave.txt"))
-        .expect("Controller Quick save did not publish a designation");
-    assert_eq!(
-        selected.trim(),
-        save_path.file_name().unwrap().to_str().unwrap(),
-        "The quicksave must point to the new save"
-    );
+    assert!(save_path.ends_with("saves/slots/quicksave.json"));
     let json = std::fs::read_to_string(save_path).unwrap();
     let saved = save_state::SaveState::from_json(&json).unwrap();
     assert!(saved.game_ports().fire1_port1());
@@ -374,7 +368,7 @@ fn editing_native_rom_reference_does_not_boot_cached_previous_rom() {
     let game = common::empty_library_game(&root, "New firmware");
     app.player.native.library_root = Some(root);
     app.player.catalog.configurations[0].launch.rom = "new.rom".into();
-    app.start_library_game(game, None, true);
+    app.start_library_game(game, None);
     common::settle(&mut app, &egui::Context::default());
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &egui::Context::default(), |app| {

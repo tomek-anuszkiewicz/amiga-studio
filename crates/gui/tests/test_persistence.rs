@@ -454,7 +454,6 @@ fn stopped_owner_snapshot_restores_exact_machine_state() {
             game_id: None,
             ports: [DeviceKind::Mouse, DeviceKind::Joystick],
             resume: false,
-            start: false,
         },
     );
     assert!(restored.value.is_ok(), "{:?}", restored.value);
@@ -489,7 +488,6 @@ fn battery_offset_persists_separately_and_ui_refreshes_host_utc() {
     assert!(common::command(
         &mut restarted,
         HostCommand::RestorePlayer {
-            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: snapshot,
             game_id: None,

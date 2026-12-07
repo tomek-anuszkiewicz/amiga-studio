@@ -415,6 +415,7 @@ fn long_disk_names_keep_the_wide_player_panel_compact() {
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
     app.player.disks.push(gui::player::SessionDisk {
+        read_only: true,
         file: None,
         id: "long".into(),
         label:
@@ -1523,7 +1524,6 @@ fn save_description_harness(
         configuration: "standard".into(),
         disks: Vec::new(),
         mounted: [None, None, None, None],
-        initial_state: None,
         start_states: Vec::new(),
         artwork: None,
         description: None,

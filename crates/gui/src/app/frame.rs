@@ -15,6 +15,10 @@ impl EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         crate::keyboard_input::begin_editor_collection(ctx);
         self.poll_host(ctx, first_pass);
+        #[cfg(target_arch = "wasm32")]
+        if first_pass {
+            self.poll_browser_player(ctx);
+        }
         self.poll_configuration_save(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         if first_pass {
@@ -22,6 +26,7 @@ impl EmulatorApp {
             self.poll_library(ctx);
             self.finish_start_state_deletions(false);
             self.poll_save_times(ctx);
+            self.poll_native_autosave(ctx);
         }
         if first_pass && self.host.error.is_none() {
             self.read_video(ctx);
@@ -36,7 +41,15 @@ impl EmulatorApp {
         } else {
             self.update_session_view(ui, first_pass)
         };
+        self.render_storage_exhaustion(ctx);
         self.finish_ui_pass(ctx, first_pass, capture_requested);
+        #[cfg(target_arch = "wasm32")]
+        if self.player.browser.overlap && !self.host.storage_exhausted() {
+            egui::Modal::new(egui::Id::unique("duplicate-game")).show(ctx, |ui| {
+                ui.heading("This game is open in another tab");
+                ui.label("Close the other copies to continue playing.");
+            });
+        }
     }
 
     fn update_session_view(&mut self, ui: &mut egui::Ui, first_pass: bool) -> bool {

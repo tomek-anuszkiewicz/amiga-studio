@@ -1,6 +1,6 @@
 //! Library controls and disk permission help for native Game sessions.
 
-use crate::game_library::{LibraryGame, PlayerSave};
+use crate::game_library::{LibraryGame, PlayerSave, SaveKind};
 use crate::EmulatorApp;
 
 pub(super) const DISK_WRITE_ACCESS_REASON: &str = "Write access to this ADF is unavailable.";
@@ -62,7 +62,19 @@ pub(super) fn render_saved_progress(app: &mut EmulatorApp, ui: &mut egui::Ui) {
 
 fn render_session_saves(app: &mut EmulatorApp, ui: &mut egui::Ui, game: &LibraryGame) {
     ui.separator();
-    ui.heading("Saved progress");
+    ui.horizontal(|ui| {
+        ui.heading("Saved progress");
+        if ui
+            .add_enabled(
+                !app.player.busy && !app.host.storage_exhausted(),
+                egui::Button::new("Save"),
+            )
+            .on_hover_text("Create a separate save of the current progress.")
+            .clicked()
+        {
+            app.save_library_progress(SaveKind::Ordinary);
+        }
+    });
     if let Some(latest) = app
         .player
         .native

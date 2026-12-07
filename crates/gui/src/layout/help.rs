@@ -11,7 +11,6 @@ const SCROLL_ID: &str = "guide_scroll";
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Guide {
     Game,
-    #[cfg(not(target_arch = "wasm32"))]
     Library,
     Configurations,
     #[cfg(not(target_arch = "wasm32"))]
@@ -21,10 +20,12 @@ pub(super) enum Guide {
 impl Guide {
     fn markdown(self) -> &'static str {
         match self {
-            Self::Game => include_str!("../../../../docs/player.md"),
+            Self::Game => include_str!(concat!(env!("OUT_DIR"), "/player.md")),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Library => include_str!("../../../../docs/game-library.md"),
-            Self::Configurations => include_str!("../../../../docs/configurations.md"),
+            #[cfg(target_arch = "wasm32")]
+            Self::Library => include_str!(concat!(env!("OUT_DIR"), "/player.md")),
+            Self::Configurations => include_str!(concat!(env!("OUT_DIR"), "/configurations.md")),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Studio => include_str!("../../../../docs/debugger.md"),
         }
@@ -147,7 +148,15 @@ struct GuideDocument {
 impl GuideDocument {
     fn parse(markdown: &'static str) -> Self {
         let mut blocks = Vec::new();
-        let mut lines = markdown.lines().peekable();
+        let mut lines = markdown
+            .lines()
+            .filter(|line| {
+                !matches!(
+                    line.trim(),
+                    "<!-- native-only-start -->" | "<!-- native-only-end -->"
+                )
+            })
+            .peekable();
         while let Some(line) = lines.next().map(str::trim) {
             let block = if line.is_empty() {
                 Block::Space

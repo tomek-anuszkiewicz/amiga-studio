@@ -18,18 +18,20 @@ class FpsBuildTests(unittest.TestCase):
             module = b"compiled floppy Wasm"
 
             def build(args, *, env, **options):
-                self.assertEqual(args, [sys.executable, str(root / "tools/web.py"), "build"])
-                self.assertEqual(env["TRUNK_BUILD_EXAMPLE"], "floppy_fps_wasm")
+                self.assertEqual(args, [sys.executable, str(root / "tools/web.py"), "build", "--engine-config",
+                                        str(dist.with_suffix(".toml")), "--engine-example", "floppy_fps_wasm",
+                                        "--output", str(dist)])
+                self.assertNotIn("TRUNK_BUILD_EXAMPLE", env)
                 self.assertNotIn("TRUNK_BUILD_FEATURES", env)
                 self.assertTrue(options["windows_process_tree"])
                 self.assertTrue(options["build_wasm"])
-                config = tomllib.loads(Path(env["TRUNK_CONFIG"]).read_text(encoding="utf-8"))
+                config = tomllib.loads(Path(args[4]).read_text(encoding="utf-8"))
                 self.assertEqual(config["build"], {
                     "target": (root / "tests/fps/floppy_fps/benchmark/browser/floppy.html").as_posix(),
                     "filehash": False,
                     "inject_scripts": False,
                 })
-                Path(env["TRUNK_BUILD_DIST"]).mkdir()
+                dist.mkdir()
                 (dist / "save_state_bg.wasm").write_bytes(module)
 
             digest = execution.web_build(dist, execution.WEB_FLOPPY, root=root, execute=build)

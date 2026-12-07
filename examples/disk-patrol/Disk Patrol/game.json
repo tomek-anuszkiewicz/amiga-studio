@@ -1,0 +1,10 @@
+{
+  "id": "amiga-disk-patrol",
+  "title": "Disk Patrol",
+  "configuration": "standard",
+  "disks": [
+    {"id": "board", "filename": "Disk Patrol.adf", "allow_writing": false}
+  ],
+  "mounted": ["board", null, null, null],
+  "description": "description.txt"
+}

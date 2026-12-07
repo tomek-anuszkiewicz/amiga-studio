@@ -1,24 +1,63 @@
-use super::{load_manifest, relative_asset, GameManifest, LibraryGame};
+use super::{load_manifest, GameManifest, LibraryGame};
 use save_state::{SaveState, SaveStateHeader};
 use serde_json::value::{to_raw_value, RawValue};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-const QUICKSAVE_FILE: &str = "quicksave.txt";
-const LEGACY_QUICKSAVE_FILE: &str = "slot-1.txt";
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SaveKind {
+    Ordinary,
+    Autosave,
+    Quick,
+}
+
+impl SaveKind {
+    fn slot_path(self, directory: &Path) -> Option<PathBuf> {
+        let filename = match self {
+            Self::Ordinary => return None,
+            Self::Autosave => "autosave.json",
+            Self::Quick => "quicksave.json",
+        };
+        Some(directory.join("saves").join("slots").join(filename))
+    }
+
+    pub(crate) fn operation(self) -> &'static str {
+        match self {
+            Self::Ordinary => "Save progress",
+            Self::Autosave => "Autosave",
+            Self::Quick => "Quick save",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ProgressWriteError {
+    Invalid(String),
+    Io(io::Error),
+}
+
+impl From<io::Error> for ProgressWriteError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct PlayerSave {
     pub path: PathBuf,
     pub header: Option<SaveStateHeader>,
-    pub quicksave: bool,
+    pub kind: SaveKind,
     pub problem: Option<String>,
     preview: Option<([u32; 2], u64)>,
 }
 
 impl PlayerSave {
+    pub fn quicksave(&self) -> bool {
+        self.kind == SaveKind::Quick
+    }
+
     pub(crate) fn preview(&self) -> Option<([u32; 2], u64, &[u8])> {
         let (dimensions, revision) = self.preview?;
         Some((dimensions, revision, &self.header.as_ref()?.screenshot_png))
@@ -67,13 +106,6 @@ pub fn saves_in(directory: &Path, manifest: &GameManifest) -> Result<SaveCatalog
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(catalog),
         Err(error) => return Err(error.to_string()),
     };
-    let quicksave = match current_quicksave(directory) {
-        Ok(quicksave) => quicksave,
-        Err(error) => {
-            catalog.warning = Some(error);
-            None
-        }
-    };
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
@@ -83,7 +115,7 @@ pub fn saves_in(directory: &Path, manifest: &GameManifest) -> Result<SaveCatalog
             }
         };
         let path = entry.path();
-        if !is_save_path(&path) || is_initial_state(directory, manifest, &path) {
+        if !is_save_path(&path) {
             continue;
         }
         match entry.file_type() {
@@ -93,34 +125,49 @@ pub fn saves_in(directory: &Path, manifest: &GameManifest) -> Result<SaveCatalog
             }
             _ => {}
         }
-        let (header, problem) = match read_associated_save(&path, manifest) {
-            Ok((_, header)) => (Some(header), None),
-            Err(problem) => (None, Some(problem)),
+        catalog
+            .entries
+            .push(catalog_entry(path, manifest, SaveKind::Ordinary));
+    }
+    for kind in [SaveKind::Quick, SaveKind::Autosave] {
+        let Some(path) = kind.slot_path(directory) else {
+            continue;
         };
-        let preview = header.as_ref().and_then(|header| {
-            let png = &header.screenshot_png;
-            let reader =
-                image::ImageReader::with_format(io::Cursor::new(png), image::ImageFormat::Png);
-            let (width, height) = reader.into_dimensions().ok()?;
-            Some(([width, height], egui::util::hash(png)))
-        });
-        catalog.entries.push(PlayerSave {
-            quicksave: quicksave
-                .as_ref()
-                .is_some_and(|save| same_save(save, &path)),
-            path,
-            header,
-            problem,
-            preview,
-        });
+        match path.try_exists() {
+            Ok(true) => catalog.entries.push(catalog_entry(path, manifest, kind)),
+            Ok(false) => {}
+            Err(error) => {
+                catalog.warning.get_or_insert_with(|| error.to_string());
+            }
+        }
     }
     catalog.entries.sort_by(|a, b| {
-        b.quicksave
-            .cmp(&a.quicksave)
+        b.kind
+            .cmp(&a.kind)
             .then_with(|| b.timestamp().cmp(&a.timestamp()))
             .then_with(|| b.path.cmp(&a.path))
     });
     Ok(catalog)
+}
+
+fn catalog_entry(path: PathBuf, manifest: &GameManifest, kind: SaveKind) -> PlayerSave {
+    let (header, problem) = match read_associated_save(&path, manifest) {
+        Ok((_, header)) => (Some(header), None),
+        Err(problem) => (None, Some(problem)),
+    };
+    let preview = header.as_ref().and_then(|header| {
+        let png = &header.screenshot_png;
+        let reader = image::ImageReader::with_format(io::Cursor::new(png), image::ImageFormat::Png);
+        let (width, height) = reader.into_dimensions().ok()?;
+        Some(([width, height], egui::util::hash(png)))
+    });
+    PlayerSave {
+        kind,
+        path,
+        header,
+        problem,
+        preview,
+    }
 }
 
 fn is_save_path(path: &Path) -> bool {
@@ -138,90 +185,41 @@ pub fn same_save(a: &Path, b: &Path) -> bool {
                 .is_some_and(|path| b.canonicalize().is_ok_and(|other| path == other)))
 }
 
-fn is_initial_state(directory: &Path, manifest: &GameManifest, path: &Path) -> bool {
-    manifest
-        .initial_state
-        .as_deref()
-        .and_then(|initial| relative_asset(directory, initial).ok())
-        .is_some_and(|initial| same_save(&initial, path))
-}
-
-fn pointer_target(directory: &Path, name: &str) -> Result<Option<PathBuf>, String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Ok(None);
-    }
-    let path = Path::new(name);
-    if !matches!(path.components().next(), Some(Component::Normal(part)) if part == name)
-        || !is_save_path(path)
-        || name.contains(['/', '\\', ':'])
-    {
-        return Err("Invalid quicksave filename".into());
-    }
-    Ok(Some(directory.join(path)))
-}
-
-fn read_pointer(path: &Path) -> io::Result<Option<String>> {
-    match fs::read_to_string(path) {
-        Ok(name) => Ok(Some(name)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 pub fn current_quicksave(game_directory: &Path) -> Result<Option<PathBuf>, String> {
-    let directory = game_directory.join("saves");
-    let pointer = directory.join(QUICKSAVE_FILE);
-    let read = |path: &Path| {
-        read_pointer(path).map_err(|error| format!("Could not read quicksave designation: {error}"))
-    };
-    if let Some(name) = read(&pointer)? {
-        return pointer_target(&directory, &name);
-    }
-    let Some(legacy) = read(&directory.join(LEGACY_QUICKSAVE_FILE))? else {
+    let Some(path) = SaveKind::Quick.slot_path(game_directory) else {
         return Ok(None);
     };
-    Ok(pointer_target(&directory, &legacy)
-        .ok()
-        .flatten()
-        .filter(|path| path.is_file()))
+    match path.metadata() {
+        Ok(metadata) if metadata.is_file() => Ok(Some(path)),
+        Ok(_) => Err("The quicksave slot does not identify a file".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Could not open the quicksave slot: {error}")),
+    }
 }
 
-fn lock_quicksave(directory: &Path) -> Result<fs::File, String> {
+fn lock_catalog(directory: &Path) -> io::Result<fs::File> {
     let lock = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(directory.join(".quicksave.lock"))
-        .map_err(|error| error.to_string())?;
-    lock.try_lock().map_err(|error| error.to_string())?;
+        .open(directory.join(".progress.lock"))?;
+    lock.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Another operation is writing this game's progress",
+        ),
+        fs::TryLockError::Error(error) => error,
+    })?;
     Ok(lock)
 }
 
-pub fn initialize_quicksave(game: &LibraryGame) -> Result<(), String> {
-    let directory = game.directory.join("saves");
-    let pointer = directory.join(QUICKSAVE_FILE);
-    let legacy = directory.join(LEGACY_QUICKSAVE_FILE);
-    let needed = || -> io::Result<bool> { Ok(!pointer.try_exists()? && legacy.try_exists()?) };
-    let initialize = || {
-        if needed().map_err(|error| error.to_string())? {
-            let _lock = lock_quicksave(&directory)?;
-            if needed().map_err(|error| error.to_string())? {
-                let candidate = current_quicksave(&game.directory)?
-                    .filter(|path| !is_initial_state(&game.directory, &game.manifest, path));
-                let name = candidate
-                    .as_ref()
-                    .and_then(|path| path.file_name())
-                    .and_then(|name| name.to_str())
-                    .unwrap_or_default();
-                replace_file(&pointer, name.as_bytes())?;
-            }
-        }
-        Ok::<(), String>(())
-    };
-    initialize()
-        .map_err(|error| format!("Could not record the legacy quicksave designation: {error}"))
+fn ensure_directory(path: &Path) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 fn stage(directory: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTempFile> {
@@ -233,75 +231,86 @@ fn stage(directory: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTempFile> 
     Ok(pending)
 }
 
-fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let directory = path.parent().ok_or("The file has no parent directory")?;
-    let pending = stage(directory, bytes).map_err(|error| error.to_string())?;
-    let name = path.file_name().ok_or("The file has no name")?;
+fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| io::Error::other("The file has no parent directory"))?;
+    let pending = stage(directory, bytes)?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("The file has no name"))?;
     let target = pending.path().with_file_name(name);
-    pending
-        .persist(target)
-        .map_err(|error| error.error.to_string())?;
+    pending.persist(target).map_err(|error| error.error)?;
     Ok(())
 }
 
-pub fn persist_save(game: &LibraryGame, json: &str) -> Result<PathBuf, String> {
-    let header = inspect_save(json.as_bytes(), &game.manifest)?;
+pub fn persist_save(game: &LibraryGame, json: &str) -> Result<PathBuf, ProgressWriteError> {
+    persist_progress(game, json, SaveKind::Ordinary)
+}
+
+pub fn persist_quicksave(game: &LibraryGame, json: &str) -> Result<PathBuf, ProgressWriteError> {
+    persist_progress(game, json, SaveKind::Quick)
+}
+
+pub fn persist_progress(
+    game: &LibraryGame,
+    json: &str,
+    kind: SaveKind,
+) -> Result<PathBuf, ProgressWriteError> {
+    let header =
+        inspect_save(json.as_bytes(), &game.manifest).map_err(ProgressWriteError::Invalid)?;
     let directory = game.directory.join("saves");
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let mut pending = stage(&directory, json.as_bytes()).map_err(|error| error.to_string())?;
+    ensure_directory(&directory)?;
+    if let Some(path) = kind.slot_path(&game.directory) {
+        let _lock = lock_catalog(&directory)?;
+        let slot_directory = path
+            .parent()
+            .ok_or_else(|| io::Error::other("The save slot has no directory"))?;
+        ensure_directory(slot_directory)?;
+        replace_file(&path, json.as_bytes())?;
+        return Ok(path);
+    }
+
+    let mut pending = stage(&directory, json.as_bytes())?;
     for serial in 0..u32::MAX {
-        let path = directory.join(format!("{}-{serial}.json", header.timestamp));
-        if is_initial_state(&game.directory, &game.manifest, &path) {
-            continue;
-        }
-        // The temporary file's directory is canonical so Win32 also accepts long paths.
-        let filename = path
-            .file_name()
-            .ok_or("Could not allocate a save filename")?;
-        let target = pending.path().with_file_name(filename);
+        let filename = format!("{}-{serial}.json", header.timestamp);
+        let target = pending.path().with_file_name(&filename);
         match pending.persist_noclobber(target) {
-            Ok(_) => return Ok(path),
+            Ok(_) => return Ok(directory.join(filename)),
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                 pending = error.file
             }
-            Err(error) => return Err(error.error.to_string()),
+            Err(error) => return Err(error.error.into()),
         }
     }
-    Err("No available save filename".into())
+    Err(io::Error::other("No available save filename").into())
 }
 
-pub fn persist_quicksave(game: &LibraryGame, json: &str) -> Result<PathBuf, String> {
-    let path =
-        persist_save(game, json).map_err(|error| format!("Could not write quicksave: {error}"))?;
-    let filename = path.file_name().unwrap_or_default().to_string_lossy();
-    let directory = game.directory.join("saves");
-    let designate = || {
-        let _lock = lock_quicksave(&directory)?;
-        replace_file(&directory.join(QUICKSAVE_FILE), filename.as_bytes())
-    };
-    designate().map_err(|error| {
-        format!("Saved {filename} but could not update the quicksave designation: {error}")
-    })?;
-    Ok(path)
+pub fn ordinary_save_path(directory: &Path, path: &Path) -> bool {
+    path.parent() == Some(directory.join("saves").as_path()) && is_save_path(path)
 }
 
-fn check_user_save(directory: &Path, game_id: &str, path: &Path) -> Result<(), String> {
+fn check_game(directory: &Path, game_id: &str) -> Result<(), String> {
     let manifest = load_manifest(directory)?;
     if manifest.id != game_id {
         return Err("The game entry changed on disk".into());
-    }
-    if path.parent() != Some(directory.join("saves").as_path())
-        || !is_save_path(path)
-        || is_initial_state(directory, &manifest, path)
-    {
-        return Err("The selected file is not a user save for this game".into());
     }
     Ok(())
 }
 
 pub fn edit_save_description(game: &LibraryGame, path: &Path, text: &str) -> Result<(), String> {
-    check_user_save(&game.directory, &game.manifest.id, path)?;
-    let _lock = lock_quicksave(&game.directory.join("saves"))?;
+    check_game(&game.directory, &game.manifest.id)?;
+    if !ordinary_save_path(&game.directory, path)
+        && ![SaveKind::Quick, SaveKind::Autosave]
+            .into_iter()
+            .any(|kind| {
+                kind.slot_path(&game.directory)
+                    .is_some_and(|slot| same_save(&slot, path))
+            })
+    {
+        return Err("The selected file is not progress for this game".into());
+    }
+    let _lock = lock_catalog(&game.directory.join("saves")).map_err(|error| error.to_string())?;
     let (bytes, mut header) = read_associated_save(path, &game.manifest)?;
     let mut document: BTreeMap<String, Box<RawValue>> =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
@@ -315,32 +324,18 @@ pub fn edit_save_description(game: &LibraryGame, path: &Path, text: &str) -> Res
     if fs::read(path).map_err(|error| error.to_string())? != bytes {
         return Err("The save changed on disk. Reopen the editor and try again.".into());
     }
-    replace_file(path, &updated)
+    replace_file(path, &updated).map_err(|error| error.to_string())
 }
 
 pub fn delete_save(directory: &Path, game_id: &str, path: &Path) -> Result<(), String> {
-    check_user_save(directory, game_id, path)?;
-    let saves_directory = directory.join("saves");
-    let _lock = lock_quicksave(&saves_directory)?;
-    let designation = current_quicksave(directory);
-    let was_quicksave = designation.as_ref().is_ok_and(|selected| {
-        selected
-            .as_ref()
-            .is_some_and(|selected| same_save(selected, path))
-    });
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
+    check_game(directory, game_id)?;
+    if !ordinary_save_path(directory, path) {
+        return Err("Choose an ordinary save from this game to delete".into());
     }
-    let cleanup = || {
-        designation?;
-        if was_quicksave {
-            replace_file(&saves_directory.join(QUICKSAVE_FILE), b"")?;
-        }
-        Ok::<(), String>(())
-    };
-    cleanup().map_err(|error| {
-        format!("The saved game was deleted. The app could not clear the Quick load designation: {error}")
-    })
+    let _lock = lock_catalog(&directory.join("saves")).map_err(|error| error.to_string())?;
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
 }

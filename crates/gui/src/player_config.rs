@@ -348,6 +348,7 @@ impl Default for ConfigurationCatalog {
 }
 
 impl ConfigurationCatalog {
+    #[cfg(not(target_arch = "wasm32"))]
     fn next_mapping_id(&mut self) -> String {
         loop {
             let id = format!("mapping-{}", self.next_mapping_id);
@@ -358,6 +359,7 @@ impl ConfigurationCatalog {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn create_mapping(&mut self) -> String {
         let id = self.next_mapping_id();
         let mut mapping = JoystickMapping::wasd(id.clone());
@@ -366,6 +368,7 @@ impl ConfigurationCatalog {
         id
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn introduce_keyboard_presets(&mut self) -> bool {
         if self.next_mapping_id != 0 {
             return false;
@@ -412,6 +415,10 @@ impl ConfigurationCatalog {
     }
 
     pub fn validate_all(&self) -> Result<(), String> {
+        self.validate_controls_for(cfg!(target_arch = "wasm32"))
+    }
+
+    pub(crate) fn validate_controls_for(&self, browser: bool) -> Result<(), String> {
         if self.selected().is_none()
             && !(self.selected.is_empty() && self.configurations.is_empty())
         {
@@ -423,7 +430,7 @@ impl ConfigurationCatalog {
                 return Err("Configuration identities must be unique".into());
             }
             ids.push(configuration.id.clone());
-            self.validate(configuration)?;
+            configuration.validate_for(&self.mappings, browser)?;
         }
         ids.clear();
         for mapping in &self.mappings {
@@ -456,6 +463,10 @@ impl ConfigurationCatalog {
     pub fn mapping(&self, id: &str) -> Option<&JoystickMapping> {
         self.mappings.iter().find(|m| m.id == id)
     }
+    pub fn validate_for_package(&self, configuration: &NamedConfiguration) -> Result<(), String> {
+        configuration.validate_for(&self.mappings, true)
+    }
+
     pub fn validate(&self, configuration: &NamedConfiguration) -> Result<(), String> {
         configuration.validate(&self.mappings)
     }
@@ -463,18 +474,26 @@ impl ConfigurationCatalog {
 
 impl NamedConfiguration {
     pub(crate) fn validate(&self, mappings: &[JoystickMapping]) -> Result<(), String> {
+        self.validate_for(mappings, cfg!(target_arch = "wasm32"))
+    }
+
+    fn validate_for(&self, mappings: &[JoystickMapping], browser: bool) -> Result<(), String> {
         if !self.launch.drives[0] {
             return Err("The internal DF0 drive must remain connected".into());
         }
         if self.name.trim().is_empty() {
             return Err("Enter a configuration name".into());
         }
-        self.controls.validate(mappings)
+        self.controls.validate_for(mappings, browser)
     }
 }
 
 impl ControlConfiguration {
     pub(crate) fn validate(&self, mappings: &[JoystickMapping]) -> Result<(), String> {
+        self.validate_for(mappings, cfg!(target_arch = "wasm32"))
+    }
+
+    fn validate_for(&self, mappings: &[JoystickMapping], browser: bool) -> Result<(), String> {
         let mapping = |id: &str| mappings.iter().find(|mapping| mapping.id == id);
         let configuration = self;
         if !(MIN_MOUSE_SENSITIVITY..=MAX_MOUSE_SENSITIVITY)
@@ -576,7 +595,7 @@ impl ControlConfiguration {
             }
             if matches!(host, HostKey::Position(position)
                 if !HostKey::valid_position(position)
-                    || position == crate::keyboard_input::F12_POSITION)
+                    || (!browser && position == crate::keyboard_input::F12_POSITION))
             {
                 return Err("Choose an available physical key other than F12.".into());
             }
@@ -611,7 +630,7 @@ impl ControlConfiguration {
                 )
             })?;
             let name = frontend_binding_name(key);
-            if position == crate::keyboard_input::F12_POSITION {
+            if !browser && position == crate::keyboard_input::F12_POSITION {
                 return Err("F12 is reserved. Choose another key.".into());
             }
             if let Some((_, previous)) = assigned.iter().find(|(used, _)| *used == position) {

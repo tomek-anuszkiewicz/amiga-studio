@@ -58,81 +58,115 @@ The [development roadmap](ROADMAP.md) tracks the remaining implementation work.
 
 ## Run the Emulator
 
-Open a shell in the source directory, where `Dockerfile` is located. With Docker
-and its Buildx command available, run this command to put the player files in
-`dist/`.
+Run these commands from the repository root.
+
+### Play the browser demo locally
+
+Install Python 3.11 or later and Rustup. Install Trunk and the nightly
+components the first time you build the browser Player.
+
+```text
+cargo install --locked trunk
+rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
+python tools/app.py browser run
+```
+
+Open the address printed by the server, usually
+[http://127.0.0.1:8080/](http://127.0.0.1:8080/). On a fresh browser profile,
+**Disk Patrol** boots directly into Game. Its startup ROM reads the board from
+the supplied DF0 disk. Click the picture to play, move with the direction keys
+and press Space to fire. Press Ctrl+C in the terminal to stop the server.
+The [example Library](examples/disk-patrol) contains the game, configuration
+and synthetic media used by the default browser build.
+
+### Play the browser demo with Docker
+
+Install Docker with Buildx and Compose, and use a builder that can run Linux
+x64 containers. On Windows, use Linux-container mode. The build downloads its
+toolchain and dependencies on the first run.
+
+```text
+python tools/app.py browser build --docker --output ./dist/demo
+```
+
+Tell Compose which completed site to serve. These commands start the same
+demo from the Docker build.
+
+```powershell
+$env:AMIGA_WEB_DIR = (Resolve-Path ./dist/demo).Path
+docker compose -f tools/docker/compose.yaml up web
+```
+
+In a Linux or macOS shell, set `export AMIGA_WEB_DIR="$PWD/dist/demo"`
+before running the Compose command. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
+Both local and Compose servers supply the isolation headers the machine worker
+needs for shared WebAssembly memory.
+
+### Create and play a Library game in the native app
+
+Install the native build prerequisites for your platform and run these
+commands without Docker. [Developer setup](docs/developers.md#native-application)
+
+```text
+python tools/app.py native build
+python tools/app.py native run
+```
+
+1. Open **Configurations**, choose a Library directory and add your Kickstart.
+   Assign the ROM to a configuration and set the hardware and controls. Choose
+   **Save**.
+2. Open **Library** and choose **Add game**. Select the configuration and add
+   a bootable ADF or a disk from an unencrypted ZIP or 7z archive. Assign it
+   to **DF0** under **Startup disks** and choose **Save game**.
+3. Select the game and choose **Start game**. Check that the game boots with
+   the disk and controls you chose. You can also designate a saved position
+   with **Add to start states** and give that position a name.
+
+[Game Library](docs/game-library.md) · [Configurations](docs/configurations.md)
+
+### Build your Library game for the browser
+
+Pass the game's directory, the one containing `game.json`, as the game
+argument. The builder reads the configuration and its Kickstart from the
+parent Library directory. Quote the path if it contains spaces.
+
+```text
+python tools/app.py browser run "../Amiga Library/My Game" --output ./dist/my-game-local
+python tools/app.py browser build "../Amiga Library/My Game" --docker --output ./dist/my-game-docker
+```
+
+The first command builds and serves the site locally. For the second, set
+`AMIGA_WEB_DIR` to the absolute path of `./dist/my-game-docker` and start
+Compose as in the demo instructions. To build locally and print the site path,
+use `browser build` without `--docker`. When omitted, `--output` defaults to
+`.agent/tmp/web-dist`.
+
+The complete site contains `index.html`, `index.js`, `index.wasm` and
+the files needed by the loader and worker. The compiled game supplies its
+Kickstart, disks, controls and named start states. If any starting point or
+browser save is available, the single-game Library opens so you can choose
+where to start. Otherwise the game boots from its configured drives. During
+play you can swap supplied disks in connected drives and edit your input
+mappings in **Configuration**. The browser keeps progress in its local
+database. [Browser controls and progress](docs/player.md)
+
+### Export the native applications and demo together
+
+Use the following command to export the Windows x64 player and browser demo
+together. The export includes a Linux x64 player when its build and
+dependency check succeed.
 
 ```text
 docker buildx build --platform linux/amd64 --target artifacts --output type=local,dest=./dist .
 ```
 
-The same command works in PowerShell and Linux or macOS shells. Docker needs
-a writable destination, network access for the first build and a builder
-that can run Linux x64 containers. On Windows, use Linux-container mode. On
-Apple silicon, use a builder with Linux x64 emulation, such as Docker Desktop.
-
-Buildx writes into an existing destination and can leave files from an earlier
-build there. Use a fresh destination, such as `dest=./dist-2`, or move the
-previous `dist` aside before running the command again. If the build fails,
-treat the destination as incomplete and retry into a fresh one.
-
-### Native Application
-
-On Windows x64, open `dist/windows-x64/amiga-studio.exe`. Keep the complete
-`windows-x64` folder together when copying it elsewhere.
-
-If the export includes `dist/linux-x64/amiga-studio`, copy the `linux-x64`
-folder to a compatible Linux x64 desktop and run `./amiga-studio` from that
-folder. If the copy lost its executable permission, run
-`chmod +x amiga-studio` first. Check the [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
-for the desktop libraries and drivers.
-
-The native app opens the Game Library. In **Configurations**, choose
-**Choose library directory...**, select a folder and choose **Save**.
-Return to **Library** to add and launch games.
-
-### Web Browser
-
-This step requires Docker Compose. Docker Desktop includes it. On Linux with
-Docker Engine, [install the Compose plugin](https://docs.docker.com/compose/install/)
-if `docker compose version` is unavailable.
-
-Serve the entire `dist/web/` directory with the included Nginx configuration.
-Run this command from the source directory.
-
-```text
-docker compose -f tools/docker/compose.yaml up web
-```
-
-Go to [http://127.0.0.1:8080/](http://127.0.0.1:8080/) to open **Amiga 500
-Player** at **Manual setup**.
-The server sends the headers that let the background emulator use shared
-WebAssembly memory in the browser. Press Ctrl+C in the serving shell to stop the server.
-You can restart it with the same files.
-
-For another export, set `AMIGA_WEB_DIR` to the absolute path of its `web`
-folder before starting the server. In PowerShell, use
-`$env:AMIGA_WEB_DIR = (Resolve-Path ./dist-2/web).Path`. In a Linux or macOS shell,
-use `export AMIGA_WEB_DIR="$PWD/dist-2/web"`.
-
-For building and running from source with Python, see the
-[application commands](docs/developers.md#build-and-run).
-
-### Boot a disk
-
-In the native app, choose **Add game** in the Library. Add a bootable ADF or a
-disk image from an unencrypted ZIP or 7z archive, assign it to **DF0** and
-choose **Save game**. Select the game and choose **Start game** to boot its
-managed copy. See the [Library guide](docs/game-library.md).
-
-In the browser, choose your configuration and an available Kickstart in
-**Manual setup**. Choose **Select disk...** beside **DF0:** and pick a
-bootable ADF or a supported archive. Select the image you want and choose
-**Start**. You can also start with empty drives. Both apps use a Kickstart
-ROM supplied through [Configurations](docs/configurations.md#kickstart).
-
-For a display and audio test program, see the
-[Mixed Load FPS disk](tests/fps/mixed_load_fps/README.md).
+Choose a fresh destination for each combined export. Buildx can leave files
+from an earlier export in a directory you reuse. On Windows, keep
+`dist/windows-x64/` together and open `amiga-studio.exe`. To run the Linux
+player, copy `dist/linux-x64/` to a compatible desktop and open
+`./amiga-studio`. Run `chmod +x amiga-studio` if copying removed the executable
+permission. Start Compose with its default directory `dist/web/` to serve
+the exported demo. [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
 
 ## Check Development Dependencies
 

@@ -225,7 +225,7 @@ fn mixed_sources_preserve_original_basenames_and_boot_after_relocation() {
     let mut app = EmulatorApp::default();
     app.player.native.library_root = Some(root.into());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
-    app.start_library_game(reopened, None, true);
+    app.start_library_game(reopened, None);
     let state = common::snapshot(&mut app);
     assert_eq!(app.player.mounted, game.manifest.mounted);
     assert!(state.floppy.drives[0].disk_inserted);

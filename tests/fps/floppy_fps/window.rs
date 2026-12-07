@@ -162,6 +162,11 @@ impl Run {
         self.phase == Phase::Sampling
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(in super::super) fn timing(&self) -> bool {
+        self.peak_started && self.sample.is_none()
+    }
+
     pub(in super::super) fn set_disk(&mut self, disk: &str) {
         self.disk = Some(disk.to_owned());
     }
@@ -187,7 +192,11 @@ impl Run {
         now: Duration,
     ) -> Result<Option<HostCommand>, String> {
         let status = app.host.status;
-        if app.player.mounted[0] != self.disk || app.player.busy {
+        #[cfg(not(target_arch = "wasm32"))]
+        let unrelated_player_operation = app.player.busy;
+        #[cfg(target_arch = "wasm32")]
+        let unrelated_player_operation = app.player.busy && !app.player.package_autosave_pending();
+        if app.player.mounted[0] != self.disk || unrelated_player_operation {
             return Err(
                 "The floppy Game ADF changed or a player operation interrupted the workload".into(),
             );

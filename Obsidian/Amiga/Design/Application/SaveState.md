@@ -130,18 +130,21 @@ The catalog checks the complete document and supports previews and description
 edits while source media are offline. Editing a description preserves the
 creation time, preview, associations and machine snapshot.
 
-A native library game designates one save as its quicksave. Each Quick save
-writes a new file before replacing the designation. The previous file remains
-ordinary progress. On first opening legacy data, the app can designate the
-existing save referenced by legacy slot 1. An empty recorded designation keeps
-it cleared across restarts. The Library owns the native progress files.
-Browser Manual and native sessions outside a Library game each have one
-in-memory quicksave. Browser durable progress is owned by the browser's
-local storage when the catalog is available.
+Each ordinary save has a distinct identity even when several share a UTC
+second. The native app stores ordinary progress in the game's directory.
+The browser stores the complete save document and its catalog metadata in
+IndexedDB under the game, profile and origin. Each keeps one quicksave and
+one autosave as independent slots. The previous successful slot remains
+available until its replacement commits. Legacy native save files remain in
+place. The Library can load both slots and delete only ordinary entries.
 
-Quick save outside a Library game replaces the in-memory slot. Launching a
-new machine clears the slot. The running session selects which Quick save and
-Quick load actions apply. The slot retains the ROM source for Quick load.
+Game captures an autosave after each ten seconds of active running time.
+Elapsed Game time carries across suspensions and does not depend on emulation
+speed. Paused time and visits to Library, Configuration or Studio do not count.
+Closing creates no extra save. The machine owner captures the snapshot and
+its full preview together without advancing time or releasing held input.
+Native sessions outside a Library game retain their existing in-memory slot.
+Starting a new non-Library session clears that slot.
 
 Player loads restore the saved drive connections, disk assignments, disk-change
 latches and mechanics at the saved CCK. A saved empty drive returns empty. The
@@ -158,34 +161,29 @@ assignments. For a saved game, the frontend verifies the Kickstart by size
 and SHA-256. If the matching ROM is missing, **Supply Kickstart for restore**
 in **Configurations** supplies a candidate for the current native session.
 
-Browser Manual Quick load uses the current selections and assignments to
-resolve the disk recorded in the slot. A picker handle supplies the current
-file when access allows it. A byte-only selection supports reads. Missing or
-unresolved ambiguous sources prevent the load.
+The browser resolves each disk ID against this game's packaged disk and base
+image identity. It uses the current committed image from IndexedDB or the
+embedded image if storage confirms that no record exists. It checks the ROM,
+game, media, hardware and current input settings before replacing the live
+machine. State, preview, timestamp and catalog publish as one operation. Input
+preferences, speed, host handles, image bytes, disk revisions, surface history
+and pending writes stay outside player progress.
 
 A file saves the requested **Read only** settings in `header.read_only`, in
-drive order from DF0 through DF3. A Manual slot also saves those settings.
-Loading progress applies them before guest execution. Starting a new game with its configured initial
-state checks all four boxes. An unchecked drive with a readable source and
-no writable binding keeps its checkbox clear and reports effective protection.
-Paths and locators grant no file access on their own. Host handles, permissions
-and writes still waiting to reach disk image files stay with the frontend.
+order from DF0 through DF3. A browser load that finds a competing writer for
+a readable, valid disk installs that drive protected and retains the saved
+unchecked request. A read or validation failure rejects the entire load.
 
-Before replacing the drives, the frontend closes their open recordings and
-finishes writing recordings to the files bound to the current session. A load can
-continue once those updates finish. If an update fails, the load stops and the
-frontend keeps the current machine, the file binding and the update it could
-not write. The player
-can retry the update or discard it and keep the last valid ADF. Installing
-prepared drives advances no CCK, creates no connector edge and leaves their
-files intact.
+Before replacing the drives, the frontend settles outstanding recordings.
+It prepares every source before installing any of them. Installation advances
+no CCK and creates no disk insertion edge. A rejected load leaves the machine,
+run state and bindings intact. A successful explicit load runs unless the
+player manually paused the current machine. [Disk outcomes](../Floppy.md#durable-disk-images)
 
-A Manual slot also retains the samples already written during each open
-recording, including erased pulses, equal-valued writes and samples on both
-sides of INDEX. A gate still awaiting delivery has written nothing. Quick
-load installs these samples at their original positions on the current
-source. Every unvisited sample keeps its current value. The slot carries
-neither completed recordings nor updates still waiting to reach disk image files.
+The native in-memory slot outside a Library game also retains samples already
+written during an open recording. Quick Load installs those samples over the
+current source. Unvisited samples keep their current value. Completed
+recordings and updates still waiting on disk storage stay with the live session.
 
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
@@ -194,8 +192,8 @@ write protection governs subsequent physical writes. When the write gate
 closes, the frontend can apply the resumed recording once to the restored
 writable file. An ordinary ADF can keep changed, validated sector payloads.
 An Extended ADF can keep raw transitions from the recorded interval when they
-fit the track's bit grid. If the update cannot be saved, the frontend keeps the
-current file for retry or discard. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)
+fit the track's bit grid. A failed publication preserves the latest committed
+image. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)
 A file load starts with the complete current source and continues its saved
 transfer normally. File saves and full internal snapshots exclude recording
 observations.
@@ -208,17 +206,16 @@ game's collection before publishing the entry. Ordinary saves and quicksave
 replacement leave these copies intact. Rename changes only the display name.
 Delete affects only the chosen entry and its owned file after the Undo period.
 Closing the app within that period cancels the deletion and keeps the entry
-and its file. The game's legacy initial-state reference and asset remain
-independent.
+and its file. The browser package includes the named files selected in the
+manifest. Ordinary native progress and the two native slots stay local.
 
 Named start states load only when selected explicitly. They use the same
 restore and play behavior as an ordinary save file. The frontend reports a
 missing matching Kickstart when the player requests a load. It prepares the
 disks in their saved drives from the current sources. It validates the saved
 state, game and media association, and committed input settings before
-replacing a live session. A successful restore resumes the
-saved machine with its captured hardware. A game with a legacy initial-state
-reference can still launch it or use explicit normal boot.
+replacing a live session. A successful restore uses the captured hardware.
+**Start game** and Game Reset boot with the configured startup assignments.
 
 After restoration, the frontend releases held controls, queues key releases
 for delivery through the normal Amiga keyboard protocol and discards host input
@@ -229,8 +226,8 @@ settings. If the types differ, it installs a new device with no controls held,
 or disconnects the port if the settings call for it. If the types match, the
 saved device keeps its emulated phase, such as a mouse's position in its
 quadrature pulse sequence. The chips receiving those signals keep their saved
-state and continue sampling at their original phases. Initial states, Library
-saves and quicksaves share this policy.
+state and continue sampling at their original phases. Start states, ordinary
+saves, quicksaves and autosaves share this policy.
 
 ## 3. Differential Save States (`A500DiffState`)
 

@@ -1,93 +1,3 @@
-const adfHandles = [];
-let nextRegistration = Promise.resolve();
-
-export function register_disk_file(handle) {
-    const registration = nextRegistration.then(async () => {
-        for (const [index, known] of adfHandles.entries()) {
-            if (await handle.isSameEntry(known)) return index + 1;
-        }
-        return adfHandles.push(handle);
-    });
-    nextRegistration = registration.catch(() => {});
-    return registration;
-}
-
-const adfOperations = new Map();
-// The worker owns format validation and the recording. The page owns the
-// selected handle and holds its exclusive writer from the current read to close.
-function pollAdf(operation, file, limit, apply) {
-    const key = `${operation}:${file}`;
-    const pending = adfOperations.get(key);
-    if (!pending) {
-        adfOperations.set(key, {});
-        globalThis.receiveAmigaAdfResult = receiveAdfResult;
-        postMessage({type: 'adf', operation, file, limit});
-        return undefined;
-    }
-    if (pending.current) {
-        const output = apply(pending.current);
-        delete pending.current;
-        postMessage({type: 'adf', operation: 'publish', file, output},
-            typeof output === 'string' ? [] : [output.buffer]);
-    }
-    if (pending.result === undefined) return undefined;
-    adfOperations.delete(key);
-    return pending.result;
-}
-
-export function poll_adf_read(file, limit) {
-    return pollAdf('read', file, limit);
-}
-
-export function poll_adf_write(file, limit, apply) {
-    return pollAdf('write', file, limit, apply);
-}
-
-function receiveAdfResult({operation, file, current, result}) {
-    const pending = adfOperations.get(`${operation}:${file}`);
-    if (pending) Object.assign(pending, {current, result});
-}
-
-async function updateAdf(worker, writers, {operation, file, limit, output}) {
-    const reply = operation === 'publish' ? 'write' : operation;
-    const send = (data, transfer = []) => worker.postMessage(
-        {type: 'adf-result', operation: reply, file, ...data}, transfer);
-    try {
-        if (operation === 'publish') {
-            const writer = writers.get(file);
-            if (!writer) throw new Error('The exclusive ADF writer is unavailable');
-            if (typeof output === 'string') throw new Error(output);
-            await writer.write(output);
-            await writer.close();
-            writers.delete(file);
-            send({result: [output, true]}, [output.buffer]);
-            return;
-        }
-        const handle = adfHandles[file - 1];
-        if (!handle) throw new Error('The selected ADF handle is unavailable');
-        let writable = false;
-        try {
-            writable = await handle.queryPermission({mode: 'readwrite'}) === 'granted';
-        } catch {
-            // A read-only grant can still supply the file.
-        }
-        if (operation === 'write') {
-            if (!writable) throw new Error('The browser has no write permission for this file');
-            writers.set(file, await handle.createWritable({mode: 'exclusive'}));
-        }
-        const source = await handle.getFile();
-        if (source.size > limit) throw new Error('ADF exceeds the input limit');
-        const bytes = new Uint8Array(await source.arrayBuffer());
-        send(operation === 'write' ? {current: bytes} : {result: [bytes, writable]}, [bytes.buffer]);
-    } catch (error) {
-        if (reply === 'write') {
-            await writers.get(file)?.abort().catch(() => {});
-            writers.delete(file);
-        }
-        send({result: String(error)});
-    }
-}
-
 // Host notifications carry no machine state or image pixels.
 export function start_machine_worker(module, memory, notify, finished, input) {
     if (!crossOriginIsolated || !(memory.buffer instanceof SharedArrayBuffer)) {
@@ -95,19 +5,23 @@ export function start_machine_worker(module, memory, notify, finished, input) {
     }
     const worker = new Worker(new URL('machine_worker.js', document.baseURI), {type: 'module'});
     const stopInput = startInput(input);
-    const writers = new Map();
+    packageWorker = worker;
+    repaint = notify;
+
     const complete = (success, message = '') => {
         worker.onmessage = null;
         worker.onerror = null;
         worker.terminate();
-        for (const writer of writers.values()) void writer.abort().catch(() => {});
-        writers.clear();
+        packageWorker = undefined;
+        repaint = undefined;
+        for (const lock of reservations.values()) lock.release();
+        reservations.clear();
         stopInput();
         finished(success, message);
     };
     worker.onmessage = event => {
         if (event.data.type === 'output') notify();
-        else if (event.data.type === 'adf') void updateAdf(worker, writers, event.data);
+        else if (event.data.type === 'adf') void updateAdf(worker, event.data);
         else if (event.data.type === 'stopped') complete(true);
         else if (event.data.type === 'failed') {
             console.error(event.data.message);
@@ -119,7 +33,7 @@ export function start_machine_worker(module, memory, notify, finished, input) {
         complete(false, event.message);
     };
     try {
-        worker.postMessage({module, memory});
+        worker.postMessage({module, memory, overlap:overlapping});
     } catch (error) {
         worker.terminate();
         throw error;
@@ -328,4 +242,335 @@ export function report_machine_failure(message) {
     } else {
         console.error(message);
     }
+}
+
+// The page owns this game's durable records. The worker applies the disk codec
+// to the bytes from the current revision before the page commits its replacement.
+let database;
+let packagedGame;
+const suppliedDisks = [];
+const reservations = new Map();
+const attempts = new Map();
+const workerOperations = new Map();
+
+function openDatabase() {
+    if (!database) {
+        database = new Promise((resolve, reject) => {
+            const request = indexedDB.open('amiga-player', 1);
+            request.onupgradeneeded = () => {
+                for (const name of ['disks', 'progress', 'preferences']) {
+                    request.result.createObjectStore(name);
+                }
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        }).catch(error => { database = undefined; throw error; });
+    }
+    return database;
+}
+
+async function transaction(name, mode, start) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(name, mode);
+        let value;
+        let failure;
+        tx.oncomplete = () => resolve(value);
+        tx.onerror = event => { failure ??= event.target.error; };
+        tx.onabort = () => reject(failure || tx.error || new Error('IndexedDB transaction aborted'));
+        const guard = callback => event => {
+            try { callback(event.target.result); }
+            catch (error) { failure = error; tx.abort(); }
+        };
+        try { start(tx.objectStore(name), result => { value = result; }, guard); }
+        catch (error) { failure = error; tx.abort(); }
+    });
+}
+
+const readRecord = (store, key) => transaction(store, 'readonly', (records, done, guard) => {
+    records.get(key).onsuccess = guard(done);
+});
+
+function describe(error) {
+    return {cause: String(error), quota: error instanceof DOMException && error.name === 'QuotaExceededError'};
+}
+
+export function register_package(id) {
+    packagedGame = id;
+    const channel = new BroadcastChannel('amiga-player-' + id);
+    const name = JSON.stringify(['amiga-player-instance', id]);
+    // Shared locks represent live documents, including a tab which is hidden.
+    // The browser releases its lock automatically even when the process exits.
+    const count = async () => {
+        const {held} = await navigator.locks.query();
+        const active = held.filter(lock => lock.name === name).length > 1;
+        if (active !== overlapping) {
+            overlapping = active;
+            packageWorker?.postMessage({type:'game-overlap',active});
+            repaint?.();
+        }
+    };
+    channel.onmessage = count;
+    const ready = new Promise((resolve, reject) => {
+        navigator.locks.request(name, {mode: 'shared'}, async () => {
+            await count();
+            channel.postMessage(null);
+            resolve();
+            await new Promise(() => {});
+        }).catch(reject);
+    });
+    instanceReady = ready;
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement && document.pointerLockElement) document.exitPointerLock();
+    });
+    window.addEventListener('pagehide', () => channel.postMessage(null), {once:true});
+    setInterval(count, 400);
+}
+let overlapping = false;
+let packageWorker;
+let repaint;
+let instanceReady;
+export function package_overlapping() { return overlapping; }
+
+export function register_packaged_disk(id, name, bytes) {
+    const data = bytes.slice();
+    suppliedDisks.push({id, name, data, digest: crypto.subtle.digest('SHA-256', data)
+        .then(hash => Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''))});
+}
+
+function image(disk, base, record) {
+    if (record === undefined) return {base, revision: 0, bytes: disk.data};
+    if (record.base !== base) throw new Error('The saved disk belongs to different base bytes: ' + disk.id);
+    if (!(record.bytes instanceof Uint8Array) || record.bytes.length !== disk.data.length ||
+        !Number.isSafeInteger(record.revision) || record.revision < 1 || typeof record.request !== 'string')
+        throw new Error('The saved disk record is invalid: ' + disk.id);
+    return record;
+}
+
+async function reserve(file) {
+    let owned = reservations.get(file);
+    if (owned) { owned.count++; return true; }
+    const key = JSON.stringify(['amiga-player-writer', packagedGame, suppliedDisks[file - 1].id]);
+    return new Promise((resolve, reject) => {
+        navigator.locks.request(key, {ifAvailable:true}, lock => {
+            if (!lock) { resolve(false); return; }
+            return new Promise(release => {
+                reservations.set(file, {count:1, release});
+                resolve(true);
+            });
+        }).catch(reject);
+    });
+}
+
+function release(file) {
+    const lock = reservations.get(file);
+    if (lock && --lock.count === 0) { reservations.delete(file); lock.release(); }
+}
+
+function pollAdf(operation, file, writable, revision, apply) {
+    const key = operation + ':' + file;
+    let pending = workerOperations.get(key);
+    if (!pending) {
+        const request = crypto.randomUUID();
+        pending = {request};
+        workerOperations.set(key, pending);
+        globalThis.receiveAmigaAdfResult = message => {
+            const active = workerOperations.get(message.operation + ':' + message.file);
+            if (active && active.request === message.request) Object.assign(active, message);
+        };
+        postMessage({type:'adf', operation, file, writable, revision, request});
+        return undefined;
+    }
+    if (pending.current) {
+        const output = apply(pending.current);
+        delete pending.current;
+        // The transaction owner sets this flag when publication finishes, even
+        // if messages carrying its result never reach this worker.
+        const settled = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+        postMessage({type:'adf', operation:'publish', file, request:pending.request, output, settled},
+            typeof output === 'string' ? [] : [output.buffer]);
+        // A paused worker may be waiting for an event. Confirm independently
+        // of subsequent machine ticks if the normal result does not arrive.
+        let confirmations = 0;
+        pending.timer = setInterval(() => {
+            if (Atomics.load(settled, 0) === 0 || pending.result !== undefined) return;
+            if (confirmations < 3) {
+                confirmations++;
+                postMessage({type:'adf', operation:'confirm', file, request:pending.request});
+            } else {
+                pending.result = {cause:'Could not establish the disk write outcome after confirmation', unknown:true};
+                globalThis.dispatchEvent(new Event('amiga-storage-settled'));
+            }
+        }, 750);
+    }
+    if (pending.result === undefined) return undefined;
+    clearInterval(pending.timer);
+    workerOperations.delete(key);
+    if (operation === 'write') postMessage({type:'adf', operation:'settled', request:pending.request});
+    return pending.result;
+}
+
+export function poll_adf_read(file, writable) { return pollAdf('read', file, writable, 0); }
+export function retain_adf_write(file) { postMessage({type:'adf', operation:'retain', file}); }
+export function release_adf_write(file) { postMessage({type:'adf', operation:'release', file}); }
+export function poll_adf_write(file, revision, apply) { return pollAdf('write', file, true, revision, apply); }
+
+async function updateAdf(worker, {operation, file, request, writable, revision, output, settled}) {
+    if (operation === 'retain') {
+        const lock = reservations.get(file);
+        if (lock) lock.count++;
+        return;
+    }
+    if (operation === 'release') { release(file); return; }
+    if (operation === 'settled') { attempts.delete(request); return; }
+    const action = operation === 'read' ? 'read' : 'write';
+    const send = data => worker.postMessage({type:'adf-result', operation:action, file, request, ...data});
+    let attempt = attempts.get(request);
+    if (operation === 'confirm') {
+        if (attempt && !attempt.result) return; // A live transaction still owns its outcome.
+        if (attempt?.result && !Array.isArray(attempt.result)) {
+            send({result:attempt.result, confirmation:true});
+            return;
+        }
+        try {
+            const disk = suppliedDisks[file - 1];
+            const record = image(disk, await disk.digest, await readRecord('disks', [packagedGame,disk.id]));
+            if (record.request === request && (!attempt || record.revision === attempt.revision + 1)) {
+                send({result:[record.bytes, true, record.revision], confirmation:true});
+            } else {
+                send({result:{cause:'Could not correlate the disk write with its committed revision', unknown:true}, confirmation:true});
+            }
+        } catch (error) {
+            send({result:{cause:'Could not establish the disk write outcome: ' + error, unknown:true}, confirmation:true});
+        }
+        return;
+    }
+    if (operation === 'write') { attempt = {revision}; attempts.set(request, attempt); }
+    try {
+        const disk = suppliedDisks[file - 1];
+        if (!disk) throw new Error('Unknown package disk');
+        const base = await disk.digest;
+        const key = [packagedGame, disk.id];
+        if (operation === 'publish') {
+            if (attempt?.publishing) return;
+            if (attempt) attempt.publishing = true;
+            if (!attempt) throw new Error('Unknown disk write attempt');
+            if (typeof output === 'string') throw new Error(output);
+            await transaction('disks', 'readwrite', (store, done, guard) => {
+                store.get(key).onsuccess = guard(record => {
+                    const current = image(disk, base, record);
+                    if (current.revision !== attempt.revision) throw new Error('The committed disk revision changed');
+                    store.put({base, revision:current.revision + 1, request, bytes:output}, key);
+                });
+            });
+            attempt.result = [output, true, attempt.revision + 1];
+            Atomics.store(settled, 0, 1);
+            send({result:attempt.result});
+            return;
+        }
+        if (operation === 'read') {
+            const acquired = writable && await reserve(file);
+            try {
+                const current = image(disk, base, await readRecord('disks', key));
+                send({result:[current.bytes, acquired, current.revision, disk.name]});
+            } catch (error) {
+                if (acquired) release(file);
+                throw error;
+            }
+        } else {
+            const current = image(disk, base, await readRecord('disks', key));
+            if (!reservations.has(file)) {
+                const lost = new Error('The disk writer reservation was lost');
+                lost.accessLost = true;
+                throw lost;
+            }
+            if (revision !== -1 && current.revision !== revision) throw new Error('The committed disk revision changed');
+            attempt.revision = current.revision;
+            send({current:current.bytes});
+        }
+    } catch (error) {
+        const result = {...describe(error), accessLost: !!error.accessLost};
+        if (attempt) attempt.result = result;
+        if (settled) Atomics.store(settled, 0, 1);
+        send({result});
+    }
+}
+
+function catalog(store, done, guard) {
+    const entries = [];
+    const request = store.openCursor(IDBKeyRange.bound([packagedGame], [packagedGame, []]));
+    request.onsuccess = guard(cursor => {
+        if (!cursor) { done(entries); return; }
+        const {timestamp, preview} = cursor.value;
+        entries.push({slot:cursor.key[1], timestamp:new Date(timestamp).toLocaleString(), preview:preview ?? ""});
+        cursor.continue();
+    });
+}
+
+const pendingTasks = new Map();
+let nextTask = 0;
+export function package_task(action, slot, argument) {
+    const id = ++nextTask;
+    (async () => {
+        if (action === 'open') {
+            await instanceReady;
+            return {entries:await transaction('progress','readonly',catalog), preferences:await readRecord('preferences', packagedGame)};
+        }
+        if (action === 'preferences') {
+            await transaction('preferences', 'readwrite', store => store.put(argument, packagedGame));
+            return {};
+        }
+        if (action === 'load') {
+            const record = await readRecord('progress', [packagedGame, slot]);
+            if (!record) throw new Error('The selected save is unavailable');
+            await validateBases(record);
+            return {document:record.document};
+        }
+        if (action === 'delete') {
+            if (!slot.startsWith('save-')) throw new Error('Only ordinary saves can be deleted');
+            const entries = await transaction('progress', 'readwrite', (store, done, guard) => {
+                store.delete([packagedGame, slot]);
+                catalog(store, done, guard);
+            });
+            return {entries};
+        } else {
+            const header = JSON.parse(argument).header;
+            const key = slot === 'ordinary' ? 'save-' + crypto.randomUUID() : slot;
+            const bases = Object.create(null);
+            for (const diskId of header.association.mounted.filter(Boolean)) {
+                const disk = suppliedDisks.find(disk => disk.id === diskId);
+                if (!disk) throw new Error('Unknown disk in snapshot: ' + diskId);
+                bases[diskId] = await disk.digest;
+            }
+            const entries = await transaction('progress', 'readwrite', (store, done, guard) => {
+                store.put({
+                    bases, document:argument, preview:header.screenshot_png,
+                    timestamp:new Date(header.timestamp * 1000).toISOString()
+                }, [packagedGame, key]);
+                catalog(store, done, guard);
+            });
+            return {entries};
+        }
+    })().then(value => pendingTasks.set(id, JSON.stringify(value)),
+        error => pendingTasks.set(id, JSON.stringify({error:describe(error)}))).then(() => repaint?.());
+    return id;
+}
+
+async function validateBases(record) {
+    for (const diskId of JSON.parse(record.document).header.association.mounted.filter(Boolean)) {
+        const disk = suppliedDisks.find(disk => disk.id === diskId);
+        if (!disk || record.bases?.[diskId] !== await disk.digest)
+            throw new Error('This save requires different disk bytes: ' + diskId);
+    }
+}
+
+export function poll_package_task(id) {
+    const result = pendingTasks.get(id);
+    pendingTasks.delete(id);
+    return result;
+}
+
+export function toggle_game_fullscreen() {
+    const operation = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    operation.catch(error => console.error(String(error)));
 }

@@ -7,11 +7,14 @@
 pub mod app;
 pub mod app_host;
 mod app_lifecycle;
+mod browser_package;
 mod configuration_bindings;
 #[cfg(not(target_arch = "wasm32"))]
 mod configuration_delete;
 pub mod configuration_edit;
+#[cfg(not(target_arch = "wasm32"))]
 mod disk_import;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod file_actions;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod game_library;
@@ -32,6 +35,7 @@ pub mod input_mapping;
 #[cfg(not(target_arch = "wasm32"))]
 mod inspection;
 pub mod keyboard_input;
+#[cfg(not(target_arch = "wasm32"))]
 mod kickstarts;
 mod layout;
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,6 +60,8 @@ pub mod window_keyboard;
 pub mod window_pointer;
 
 pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
+#[cfg(not(target_arch = "wasm32"))]
+pub use browser_package::write_browser_package;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_commands::{EditRegister, ViewMode};
 #[cfg(not(target_arch = "wasm32"))]

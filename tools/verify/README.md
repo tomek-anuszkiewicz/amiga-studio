@@ -267,8 +267,9 @@ Implement Task defers standalone gates to final verification when selected.
 
 Every `commit` profile selects the same `WebAssembly build` gate after
 preflight and before coverage. The gate runs `tools/app.py browser build` with the
-verifier's Python interpreter. The launcher processes assets through Trunk
-using the production shared memory flags.
+verifier's Python interpreter. This builds the project-owned demo with the
+production shared memory flags. It embeds the demo's synthetic ROM and ADF
+in the Player module. A verifier build needs no private Library files.
 The launcher sets `CARGO_BUILD_WARNINGS=deny`, so Cargo lint warnings such as
 unused workspace dependencies fail both ordinary web builds and the gate.
 This does not change the centrally reviewed Clippy permissions. Non-lint Cargo

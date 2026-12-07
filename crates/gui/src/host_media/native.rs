@@ -1,13 +1,16 @@
 use super::{DiskFile, FloppyRecording, OpenedAdf, Poll, MAX_ADF_BYTES};
+use crate::host_commands::StorageFailure;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::path::Path;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct BoundAdf {
     pub file: DiskFile,
     pub writable: bool,
     path: std::path::PathBuf,
     identity: FileIdentity,
+    write_handle: Option<File>,
 }
 
 impl BoundAdf {
@@ -16,7 +19,31 @@ impl BoundAdf {
     }
 
     pub fn name(&self) -> String {
-        self.path.display().to_string()
+        self.path
+            .file_name()
+            .unwrap_or(self.path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    pub fn release_write(&mut self) {
+        self.write_handle = None;
+        self.writable = false;
+    }
+
+    pub fn authorization_copy(&self) -> Self {
+        Self {
+            file: self.file.clone(),
+            writable: false,
+            path: self.path.clone(),
+            identity: self.identity,
+            write_handle: None,
+        }
+    }
+
+    pub(crate) fn relocate(&mut self, moved: Self) {
+        self.file = moved.file;
+        self.path = moved.path;
     }
 }
 
@@ -24,8 +51,17 @@ impl BoundAdf {
 pub struct DiskReads {}
 
 impl DiskReads {
-    pub fn open(&self, file: &DiskFile) -> Result<OpenedAdf, String> {
-        read(file).map_err(|error| error.to_string())
+    pub fn open(&self, file: &DiskFile, writable: bool) -> Result<OpenedAdf, String> {
+        self.open_retaining(file, writable, std::iter::empty())
+    }
+
+    pub fn open_retaining<'a>(
+        &self,
+        file: &DiskFile,
+        writable: bool,
+        mounted: impl Iterator<Item = &'a BoundAdf>,
+    ) -> Result<OpenedAdf, String> {
+        read(file, writable, mounted).map_err(|error| error.to_string())
     }
 }
 
@@ -36,12 +72,10 @@ pub fn read_native_adf(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 pub fn commit(
     binding: &mut BoundAdf,
     recording: &FloppyRecording,
-) -> Poll<Result<Vec<u8>, String>> {
+) -> Poll<Result<Vec<u8>, StorageFailure>> {
     Poll::Ready(commit_file(binding, recording))
 }
 
-/// Keep the identity fields instead of a handle so Windows can move a game
-/// directory while an ADF from that directory remains mounted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileIdentity {
     volume: u64,
@@ -70,24 +104,14 @@ impl FileIdentity {
     }
 }
 
-fn read(source: &DiskFile) -> io::Result<OpenedAdf> {
+fn read<'a>(
+    source: &DiskFile,
+    writable: bool,
+    mounted: impl Iterator<Item = &'a BoundAdf>,
+) -> io::Result<OpenedAdf> {
     let DiskFile::Native(chosen_path) = source;
     let path = chosen_path.canonicalize()?;
-    let (file, writable) = open(&path)?;
-    let identity = FileIdentity::read(&file)?;
-    Ok(OpenedAdf {
-        binding: BoundAdf {
-            file: source.clone(),
-            path,
-            identity,
-            writable,
-        },
-        bytes: adf_bytes(file)?,
-    })
-}
-
-fn open(path: &std::path::Path) -> io::Result<(File, bool)> {
-    let file = File::open(path)?;
+    let file = File::open(&path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(io::Error::new(
@@ -95,9 +119,62 @@ fn open(path: &std::path::Path) -> io::Result<(File, bool)> {
             "The ADF path does not identify a regular file",
         ));
     }
-    let writable =
-        !metadata.permissions().readonly() && OpenOptions::new().write(true).open(path).is_ok();
-    Ok((file, writable))
+    let identity = FileIdentity::read(&file)?;
+    let write_handle = if writable {
+        if metadata.permissions().readonly() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "The ADF file is read-only",
+            ));
+        }
+        let held_handle = mounted
+            .filter(|binding| binding.identity == identity)
+            .find_map(|binding| binding.write_handle.as_ref());
+        let handle = match held_handle {
+            Some(held) => held.try_clone()?,
+            None => open_exclusive(&path, false)?,
+        };
+        if FileIdentity::read(&handle)? != identity {
+            return Err(io::Error::other(
+                "The ADF path changed while acquiring write access",
+            ));
+        }
+        Some(handle)
+    } else {
+        None
+    };
+    Ok(OpenedAdf {
+        binding: BoundAdf {
+            file: source.clone(),
+            path,
+            identity,
+            writable: write_handle.is_some(),
+            write_handle,
+        },
+        bytes: adf_bytes(file)?,
+    })
+}
+
+fn open_exclusive(path: &Path, create: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(create);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_DELETE: u32 = 4;
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    file.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "The ADF file already has a writer",
+        ),
+        std::fs::TryLockError::Error(error) => error,
+    })?;
+    Ok(file)
 }
 
 fn adf_bytes(file: File) -> io::Result<Vec<u8>> {
@@ -120,44 +197,79 @@ fn adf_bytes(file: File) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn commit_file(binding: &mut BoundAdf, recording: &FloppyRecording) -> Result<Vec<u8>, String> {
-    let path = &binding.path;
-    let (file, writable) = open(path).map_err(|error| error.to_string())?;
-    let current = FileIdentity::read(&file).map_err(|error| error.to_string())?;
+fn commit_file(
+    binding: &mut BoundAdf,
+    recording: &FloppyRecording,
+) -> Result<Vec<u8>, StorageFailure> {
+    const OPERATION: &str = "Write disk recording";
+    let check_destination = |error| StorageFailure::from_io(OPERATION, error);
+    let missing_access =
+        || StorageFailure::unpublished(OPERATION, "The ADF no longer has write access");
+    if binding.write_handle.is_none() {
+        return Err(missing_access());
+    }
+    let file = match File::open(&binding.path) {
+        Ok(file) => file,
+        Err(error) => {
+            if error.kind() == io::ErrorKind::NotFound {
+                binding.release_write();
+            }
+            return Err(check_destination(error));
+        }
+    };
+    let current = FileIdentity::read(&file).map_err(check_destination)?;
     if current != binding.identity {
-        return Err("The mounted file was replaced at its original location".into());
+        binding.release_write();
+        return Err(StorageFailure::unpublished(
+            OPERATION,
+            "The mounted file was replaced at its original location",
+        ));
     }
-    if !writable {
-        return Err("The file does not allow writing".into());
+    let permissions = file.metadata().map_err(check_destination)?.permissions();
+    if permissions.readonly() {
+        return Err(StorageFailure::unpublished(
+            OPERATION,
+            "The ADF file is read-only",
+        ));
     }
-    let permissions = file
-        .metadata()
-        .map_err(|error| error.to_string())?
-        .permissions();
-    let mut bytes = adf_bytes(file).map_err(|error| error.to_string())?;
-    recording.apply_to(&mut bytes)?;
-    let directory = path.parent().ok_or("The ADF has no parent directory")?;
-    let mut staged =
-        tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
+    let mut bytes = adf_bytes(file).map_err(check_destination)?;
+    recording
+        .apply_to(&mut bytes)
+        .map_err(|error| StorageFailure::unpublished(OPERATION, error))?;
+
+    let directory = binding
+        .path
+        .parent()
+        .ok_or_else(|| StorageFailure::unpublished(OPERATION, "The ADF has no parent directory"))?;
+    let mut staged = tempfile::Builder::new()
+        .suffix(".pending")
+        .make_in(directory, |path| open_exclusive(path, true))
+        .map_err(|error| StorageFailure::from_io("Stage disk recording", error))?;
     staged
         .write_all(&bytes)
-        .map_err(|error| error.to_string())?;
-    fs::set_permissions(staged.path(), permissions).map_err(|error| error.to_string())?;
-    staged
-        .as_file()
-        .sync_all()
-        .map_err(|error| error.to_string())?;
-    let replacement = FileIdentity::read(staged.as_file()).map_err(|error| error.to_string())?;
-    let still_current = File::open(path)
+        .and_then(|()| staged.as_file().set_permissions(permissions))
+        .and_then(|()| staged.as_file().sync_all())
+        .map_err(|error| StorageFailure::from_io("Stage disk recording", error))?;
+    let replacement = FileIdentity::read(staged.as_file()).map_err(check_destination)?;
+    let still_current = File::open(&binding.path)
         .and_then(|file| FileIdentity::read(&file))
-        .map_err(|error| error.to_string())?;
+        .map_err(check_destination)?;
     if still_current != current {
-        return Err("The mounted file was replaced before publishing the update".into());
+        binding.release_write();
+        return Err(StorageFailure::unpublished(
+            OPERATION,
+            "The mounted file was replaced before publishing the update",
+        ));
     }
-    // Windows can carry the old creation time over to an atomic replacement.
-    let published = staged
-        .persist(path)
-        .map_err(|error| error.error.to_string())?;
+
+    // Both files remain exclusively writable throughout the atomic replacement.
+    // Rust's Windows rename supports replacing an open file shared for deletion.
+    let (published, mut pending) = staged.into_parts();
+    fs::rename(&pending, &binding.path)
+        .map_err(|error| StorageFailure::from_io("Publish disk recording", error))?;
+    pending.disable_cleanup(true);
+    // Windows can carry the old creation time over to the replacement.
     binding.identity = FileIdentity::read(&published).unwrap_or(replacement);
+    binding.write_handle = Some(published);
     Ok(bytes)
 }

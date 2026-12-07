@@ -39,7 +39,11 @@ pub(super) fn render(app: &mut EmulatorApp, ctx: &egui::Context) {
                 ui.set_max_width(460.0);
                 ui.colored_label(ui.visuals().error_fg_color, error);
                 if ui
-                    .button("Close")
+                    .button(if app.host.error.is_some() {
+                        "Close"
+                    } else {
+                        "OK"
+                    })
                     .on_hover_text("Dismiss this error.")
                     .clicked()
                 {

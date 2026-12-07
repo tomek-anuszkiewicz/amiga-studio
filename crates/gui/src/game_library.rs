@@ -11,6 +11,8 @@ use std::path::{Component, Path, PathBuf};
 pub struct GameDisk {
     pub id: String,
     pub filename: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_writing: bool,
 }
 
 impl GameDisk {
@@ -34,7 +36,6 @@ pub struct GameManifest {
     pub configuration: String,
     pub disks: Vec<GameDisk>,
     pub mounted: [Option<String>; 4],
-    pub initial_state: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub start_states: Vec<GameStartState>,
     pub artwork: Option<String>,
@@ -63,10 +64,7 @@ impl GameManifest {
                 return Err(format!("Unknown mounted disk ID: {id}"));
             }
         }
-        for asset in [&self.initial_state, &self.artwork, &self.description]
-            .into_iter()
-            .flatten()
-        {
+        for asset in [&self.artwork, &self.description].into_iter().flatten() {
             relative_asset(Path::new("."), asset)?;
         }
         Ok(())
@@ -206,6 +204,14 @@ pub(crate) fn discover_manifests(root: &Path) -> Result<(Vec<ManifestEntry>, Vec
     Ok((games, errors))
 }
 
+pub(crate) fn require_unique_game_id(root: &Path, id: &str) -> Result<(), String> {
+    let (_, errors) = discover_manifests(root)?;
+    if location::has_duplicate_id(&errors, id) {
+        return Err(location::duplicate_id_error(id));
+    }
+    Ok(())
+}
+
 pub(crate) fn load_manifest(directory: &Path) -> Result<GameManifest, String> {
     let bytes = std::fs::read(directory.join("game.json")).map_err(|e| e.to_string())?;
     let manifest: GameManifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -222,9 +228,9 @@ pub(crate) fn load_game(directory: &Path) -> Result<LibraryGame, String> {
 
 const COVER_PNG: &str = "cover.png";
 
-fn artwork_path(directory: &Path, manifest: &GameManifest) -> Option<PathBuf> {
+pub(crate) fn artwork_path(directory: &Path, manifest: &GameManifest) -> Option<PathBuf> {
     if let Some(path) = &manifest.artwork {
-        return Some(directory.join(path));
+        return relative_asset(directory, path).ok();
     }
     ["cover.jpg", "cover.jpeg", COVER_PNG]
         .into_iter()
@@ -277,10 +283,12 @@ pub fn persist_cover(
 mod saves;
 pub use crate::start_state_storage::add_start_state;
 pub(crate) use saves::{
-    current_quicksave, delete_save, edit_save_description, initialize_quicksave,
+    current_quicksave, delete_save, edit_save_description, ordinary_save_path, persist_progress,
     read_associated_save, same_save, saves_in,
 };
-pub use saves::{persist_quicksave, persist_save, saves, PlayerSave, SaveCatalog};
+pub use saves::{
+    persist_quicksave, persist_save, saves, PlayerSave, ProgressWriteError, SaveCatalog, SaveKind,
+};
 
 /// Writes a new screenshot to the game directory and publishes it after the write succeeds.
 pub fn persist_screenshot(

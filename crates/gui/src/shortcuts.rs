@@ -162,7 +162,8 @@ impl EmulatorApp {
             gui_owns_input: focused_text || dialog,
             session: self.player.screen == crate::player::PlayerScreen::Session
                 && self.host.error.is_none()
-                && !self.host.status.shutdown,
+                && !self.host.status.shutdown
+                && !self.host.storage_exhausted(),
             running: self.host.status.running,
             pause_pending: host.pause_pending,
             #[cfg(not(target_arch = "wasm32"))]

@@ -150,6 +150,7 @@ impl MachineOwner {
         drives: DriveArray<SavedDrive<'_>>,
         association: &mut SaveAssociation,
         candidates: &RestoreMedia,
+        read_only: DriveArray<bool>,
         from_ram: bool,
     ) -> Result<ResolvedDisks, String> {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
@@ -169,15 +170,16 @@ impl MachineOwner {
                 .source_image()
                 .filter(|_| disk.file.is_none())
                 .map(|image| image.bytes.clone());
-            let (source, binding) =
-                self.disks
-                    .resolve(disk.file, bytes, name)
-                    .map_err(|error| {
-                        let label = platform::file_label(&disk)
-                            .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
-                        format!("Disk source {label} for DF{drive} is unavailable: {error}")
-                    })?;
+            let (source, binding) = self
+                .disks
+                .resolve(disk.file, bytes, name, read_only[drive], true)
+                .map_err(|error| {
+                    let label = platform::file_label(&disk)
+                        .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
+                    format!("Disk source {label} for DF{drive} is unavailable: {error}")
+                })?;
             disks[drive] = source;
+            super::check_prepared_writer(drive, binding.as_ref(), &bindings)?;
             bindings[drive] = binding;
         }
         if let Some(mounted) = remapped {

@@ -84,7 +84,7 @@ fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
     common::settle_harness(&mut harness);
     assert_eq!(harness.state().file_error.as_ref(), Some(&error));
 
-    harness.get_by_label("Close").click_accesskit();
+    harness.get_by_label("OK").click_accesskit();
     common::settle_harness(&mut harness);
     assert!(harness.state().file_error.is_none());
     let rom = boot_rom();
@@ -143,7 +143,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
             name: None,
             bytes: vec![0x11; size],
         });
-        app.start_library_game(game.clone(), Some(path.clone()), false);
+        app.start_library_game(game.clone(), Some(path.clone()));
         common::settle(&mut app, &ctx);
         assert_eq!(common::snapshot(&mut app), before);
         assert_eq!(app.host.status.generation, generation);
@@ -165,7 +165,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     let mut broken: serde_json::Value = serde_json::from_str(&json).unwrap();
     broken["state"]["physical_memory"]["kickstart_rom"]["sha256"] = "bad digest".into();
     std::fs::write(&path, broken.to_string()).unwrap();
-    app.start_library_game(game.clone(), Some(path.clone()), false);
+    app.start_library_game(game.clone(), Some(path.clone()));
     common::settle(&mut app, &ctx);
     assert_eq!(common::snapshot(&mut app), before);
     let error = app.file_error.clone().unwrap();
@@ -175,7 +175,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut harness);
     harness.get_by_label(&error);
-    harness.get_by_label("Close").click_accesskit();
+    harness.get_by_label("OK").click_accesskit();
     common::settle_harness(&mut harness);
     assert!(harness.state().file_error.is_none());
     assert_eq!(common::snapshot(harness.state_mut()), before);
@@ -184,7 +184,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     let generation = harness.state().host.status.generation;
     harness
         .state_mut()
-        .start_library_game(game, Some(path.clone()), false);
+        .start_library_game(game, Some(path.clone()));
     common::wait_harness(&mut harness, |app| app.host.status.running);
     assert!(harness.state().file_error.is_none());
     assert!(harness.state().host.status.generation > generation);
@@ -295,14 +295,14 @@ fn boot_rom() -> Vec<u8> {
 }
 
 #[test]
-fn unavailable_patched_rom_leaves_local_progress_and_quicksave_designation_intact() {
+fn unavailable_patched_rom_preserves_the_previous_quicksave_slot() {
     let library = tempfile::tempdir().unwrap();
     let game = common::empty_library_game(library.path(), "Progress with firmware");
     std::fs::write(library.path().join("boot.rom"), boot_rom()).unwrap();
     let mut app = EmulatorApp::default();
     app.player.native.library_root = Some(library.path().to_path_buf());
     app.player.catalog.configurations[0].launch.rom = "boot.rom".into();
-    app.start_library_game(game.clone(), None, true);
+    app.start_library_game(game.clone(), None);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(common::show_full_viewport, app);
@@ -313,8 +313,6 @@ fn unavailable_patched_rom_leaves_local_progress_and_quicksave_designation_intac
     common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
     let existing = h.state().player.native.saves[0].path.clone();
     let bytes = std::fs::read(&existing).unwrap();
-    let designation = existing.with_file_name("quicksave.txt");
-    let designated = std::fs::read(&designation).unwrap();
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::WriteMemory {
@@ -328,18 +326,18 @@ fn unavailable_patched_rom_leaves_local_progress_and_quicksave_designation_intac
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.file_error.is_some());
-    let message = h.state().file_error.as_deref().unwrap();
-    assert!(
-        message.contains("Could not capture quicksave") && message.contains("Kickstart ROM"),
-        "{message}"
-    );
+    common::settle_harness(&mut h);
+    h.get_by_label("Storage errors");
+    assert!(h
+        .query_by_label_contains("Could not capture progress")
+        .is_some());
+    assert!(h.query_by_label_contains("Kickstart ROM").is_some());
+    assert!(h.state().file_error.is_none());
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(common::snapshot(h.state_mut()), before);
     assert_eq!(std::fs::read(&existing).unwrap(), bytes);
-    assert_eq!(std::fs::read(&designation).unwrap(), designated);
     let entries = gui::game_library::saves(&game).unwrap().entries;
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].path, existing);
-    assert!(entries[0].quicksave);
+    assert!(entries[0].quicksave());
 }

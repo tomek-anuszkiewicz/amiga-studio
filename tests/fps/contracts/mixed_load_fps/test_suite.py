@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -78,6 +79,37 @@ class MixedLoadFpsTests(unittest.TestCase):
             engine_build.assert_called_once_with()
             game_build.assert_not_called()
 
+    def test_browser_package_reports_a_peak_and_rejects_the_manual_reference(self):
+        item = case("MX-FPS-04")
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rom = supply_rom(directory)
+        settings = execution.Settings(rom, None, MATCHING_ROM)
+        records, digest = reference.load(peak.REFERENCE_PATHS[item.suite])
+        record = records[item.id]
+        self.assertEqual(record["inputs"]["workload"]["boot_mode"], "manual-setup-df0")
+        adf, workload, _ = peak.case_workload(item, settings)
+        inputs = {**record["inputs"], "workload": workload}
+        prepared = prepared_with((item,), directory, references=records)
+        prepared.reference_digests[item.suite] = digest
+        prepared.setups[item] = peak.CaseSetup(directory / "dist", adf, None, inputs)
+        raw = {
+            **mixed_game(100), "boot_mode": "package-start-df0",
+            "browser_version": inputs["browser"]["version"], "browser_device_scale_factor": 1,
+            "package_boot": {
+                "game_id": "mx-fps-04", "disk_id": execution.BROWSER_DF0_ID, "previous_generation": 1,
+                "rom_sha256": execution.sha256(rom), "base_adf_sha256": execution.sha256(adf),
+                "storage_route": "indexeddb", "write_access": False,
+            },
+        }
+        with (patch.object(prepared, "verify_inputs"),
+              patch.object(prepared, "browser_measurement", return_value=raw) as measure):
+            row = prepared.run_case(item)
+        measure.assert_called_once()
+        self.assertEqual(row["verdict"], "unverified", row["reason"])
+        self.assertIn("inputs are incompatible", row["reason"])
+        self.assertEqual(row["peak"], field_trace.peak(raw["field_boundaries_ns"]))
+        self.assertEqual(row["reference"], {**record, "file_sha256": digest})
+
     def test_boot_and_final_game_counters_must_advance(self):
         raw = mixed_game(100)
         item = case("MX-FPS-04")
@@ -114,6 +146,7 @@ class MixedLoadFpsTests(unittest.TestCase):
               patch.object(peak.floppy, "wasm_build_settings", return_value={"target": "wasm"}),
               patch.object(peak, "game_desktop") as desktop,
               patch.object(peak, "browser_preflight", side_effect=preflight) as browser,
+              patch.object(execution, "build_browser_game", return_value=dist),
               patch.object(execution.Artifacts, "web", return_value=(dist, "hash"))):
             prepared = peak.prepare(root / "run", (mixed_game_case, floppy_read, floppy_write, floppy_engine),
                                     calibration=True)
@@ -146,36 +179,29 @@ class MixedLoadFpsTests(unittest.TestCase):
 
     def test_wasm_build_targets_match_the_benchmark_and_record_artifact_digests(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for target in (execution.WEB_MIXED_LOAD_FPS, execution.WEB_GAME):
-            with self.subTest(module=target.module):
-                dist = root / target.module
+        target = execution.WEB_MIXED_LOAD_FPS
+        dist = root / target.module
 
-                def build(args, *, env, **options):
-                    self.assertEqual(Path(args[1]), root / "tools/web.py")
-                    self.assertEqual(args[2:], ["build"])
-                    self.assertEqual(env["TRUNK_BUILD_DIST"], str(dist))
-                    self.assertTrue(options["windows_process_tree"])
-                    self.assertTrue(options["build_wasm"])
-                    if target.example is None:
-                        self.assertEqual(env["TRUNK_BUILD_FEATURES"], "fps-benchmark")
-                        self.assertNotIn("TRUNK_BUILD_EXAMPLE", env)
-                        self.assertNotIn("TRUNK_CONFIG", env)
-                    else:
-                        self.assertEqual(env["TRUNK_BUILD_EXAMPLE"], "mixed_load_fps_wasm")
-                        self.assertNotIn("TRUNK_BUILD_FEATURES", env)
-                        config = tomllib.loads(Path(env["TRUNK_CONFIG"]).read_text(encoding="utf-8"))
-                        self.assertEqual(config["build"]["target"], (root / target.html).as_posix())
-                        self.assertIs(config["build"]["filehash"], False)
-                        self.assertIs(config["build"]["inject_scripts"], False)
-                    dist.mkdir()
-                    (dist / f"{target.module}_bg.wasm").write_bytes(b"compiled sample")
-                    (dist / "index.html").write_bytes(b"fixture launcher")
+        def build(args, *, env, **options):
+            self.assertEqual(args, [sys.executable, str(root / "tools/web.py"), "build", "--engine-config",
+                                    str(dist.with_suffix(".toml")), "--engine-example", "mixed_load_fps_wasm",
+                                    "--output", str(dist)])
+            self.assertNotIn("TRUNK_BUILD_FEATURES", env)
+            self.assertTrue(options["windows_process_tree"])
+            self.assertTrue(options["build_wasm"])
+            config = tomllib.loads(Path(args[4]).read_text(encoding="utf-8"))
+            self.assertEqual(config["build"]["target"], (root / target.html).as_posix())
+            self.assertIs(config["build"]["filehash"], False)
+            self.assertIs(config["build"]["inject_scripts"], False)
+            dist.mkdir()
+            (dist / f"{target.module}_bg.wasm").write_bytes(b"compiled sample")
+            (dist / "index.html").write_bytes(b"fixture launcher")
 
-                digest = execution.web_build(dist, target, root=root, execute=build)
-                self.assertEqual(digest, execution.sha256(dist / f"{target.module}_bg.wasm"))
-                self.assertEqual(peak.artifact_identity(dist)["files"], {
-                    file.name: execution.sha256(file) for file in dist.iterdir()
-                })
+        digest = execution.web_build(dist, target, root=root, execute=build)
+        self.assertEqual(digest, execution.sha256(dist / f"{target.module}_bg.wasm"))
+        self.assertEqual(peak.artifact_identity(dist)["files"], {
+            file.name: execution.sha256(file) for file in dist.iterdir()
+        })
 
     def test_verified_candidate_inputs_detect_mutation_before_timing(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

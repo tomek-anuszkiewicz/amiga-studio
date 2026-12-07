@@ -155,7 +155,7 @@ fn set_d7(app: &mut EmulatorApp, value: u32) {
 
 fn paused_game(root: &Path, game: &LibraryGame) -> EmulatorApp {
     let mut app = new_app(root);
-    app.start_library_game(game.clone(), None, false);
+    app.start_library_game(game.clone(), None);
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
     assert_eq!(app.player.screen, PlayerScreen::Session);

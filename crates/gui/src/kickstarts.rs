@@ -5,7 +5,6 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 mod catalog;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 
 #[derive(Debug)]
@@ -35,38 +34,15 @@ pub struct Entry {
     pub(crate) filename: String,
     pub(crate) release: Option<&'static OfficialRelease>,
     verified_pal_boot: bool,
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) bytes: Vec<u8>,
 }
 
 impl Entry {
-    #[cfg(target_arch = "wasm32")]
-    fn browser(filename: String, bytes: Vec<u8>) -> Result<Self, String> {
-        validate_size(&filename, bytes.len() as u64)?;
-        let digest = sha256(&bytes);
-        Ok(Self {
-            reference: format!("sha256:{digest}/{filename}"),
-            filename,
-            release: identify(&bytes),
-            verified_pal_boot: digest == VERIFIED_PAL_BOOT,
-            bytes,
-        })
-    }
-
     pub(crate) fn matches_reference(&self, reference: &str) -> bool {
         same_reference(&self.reference, reference)
     }
 
     pub(crate) fn name(&self) -> &str {
         self.release.map_or(&self.filename, |release| release.name)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn source_image(&self) -> save_state::SourceImage {
-        save_state::SourceImage {
-            name: Some(self.filename.clone()),
-            bytes: self.bytes.clone(),
-        }
     }
 
     pub(crate) fn status(&self) -> &'static str {
@@ -86,20 +62,14 @@ impl Entry {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 use native::same_reference;
-
-#[cfg(target_arch = "wasm32")]
-fn same_reference(left: &str, right: &str) -> bool {
-    left == right
-}
 
 fn identify(bytes: &[u8]) -> Option<&'static OfficialRelease> {
     (bytes.len() == RELEASE.size && lowercase_hex(&Sha1::digest(bytes)) == RELEASE.sha1)
         .then_some(&RELEASE)
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub fn sha256(bytes: &[u8]) -> String {
     lowercase_hex(&Sha256::digest(bytes))
 }
 

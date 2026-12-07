@@ -1,5 +1,7 @@
 """Synthetic peak observations for Floppy FPS contracts."""
 
+import hashlib
+
 from contracts.fixtures import FPS_CASES
 from fps import execution, observations
 from fps.floppy_fps import suite
@@ -37,13 +39,28 @@ def case_observations(case, rate, pristine=PRISTINE):
         if platform == "native":
             raw["boot_mode"] = execution.NATIVE_LIBRARY_BOOT_MODE
         else:
-            raw["browser_file"] = {"permission": "granted", "exclusive_writes_closed": int(workload == "write")}
+            raw.update(
+                generation=2, boot_mode=execution.BROWSER_PACKAGE_BOOT_MODE, browser_device_scale_factor=1,
+                package_boot={
+                    "game_id": case.lower(), "disk_id": execution.BROWSER_DF0_ID, "write_access": True,
+                    "storage_route": execution.BROWSER_DISK_STORAGE,
+                    "previous_generation": 1,
+                    "base_adf_sha256": hashlib.sha256(pristine).hexdigest(),
+                    "rom_sha256": hashlib.sha256(b"fixture ROM").hexdigest(),
+                },
+            )
+            if workload == "read":
+                raw["reopened_adf"] = {"source": "package", "adf": observations.disk_observations(pristine)}
     if workload == "write":
         start = suite.SCRATCH_OFFSET
         end = start + suite.SECTOR_BYTES
         written = observations.disk_observations(pristine[:start] + suite.WRITE_PATTERN + pristine[end:])
         if group == "game":
-            raw.update(write_flushed=True, external_adf=written)
+            raw["write_flushed"] = True
+            if platform == "browser":
+                raw["reopened_adf"] = {"source": "indexeddb", "revision": 1, "adf": written}
+            else:
+                raw["external_adf"] = written
         else:
             raw["writeback"] = {"scratch_matches": True, "completed_gates": 46, "guest_transfers": 46,
                                 "output_adf": written}

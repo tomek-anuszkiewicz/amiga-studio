@@ -74,7 +74,7 @@
           "standard": "PAL",
           "memory_mib": 1,
           "model": "A500",
-          "boot_mode": "manual-setup-df0",
+          "boot_mode": "library-start-df0",
           "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591",
           "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
         },
@@ -120,8 +120,8 @@
         "launch_mode": "headless-module-worker",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -149,7 +149,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -212,8 +212,8 @@
         "launch_mode": "foreground-webgl",
         "build": {
           "profile": "release",
-          "compiler": "rustc 1.102.0-nightly (064405c5f 2026-12-02)\nbinary: rustc\ncommit-hash: 064405c5f7fbc7d41aa30b45da1e45a85777bd58\ncommit-date: 2026-12-02\nrelease: 1.102.0-nightly\nLLVM version: 23.1.6",
-          "cargo": "cargo 1.102.0-nightly (39eba940b 2026-11-27)",
+          "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+          "cargo": "cargo 1.102.0-nightly (17f7fa48a 2026-12-05)",
           "trunk": "trunk 0.22.2",
           "target": "wasm32-unknown-unknown",
           "shared_memory": true,
@@ -229,9 +229,12 @@
           "standard": "PAL",
           "memory_mib": 1,
           "model": "A500",
-          "boot_mode": "manual-setup-df0",
+          "boot_mode": "package-start-df0",
           "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591",
-          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53"
+          "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53",
+          "df0": "benchmark-df0",
+          "game_id": "mx-fps-04",
+          "storage": "indexeddb"
         },
         "sampling": {
           "warmup_fields": 32,
@@ -245,7 +248,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.37",
+          "version": "158.0.8127.108",
           "playwright": "1.65.3",
           "headless": false,
           "window_size": [
@@ -260,7 +263,8 @@
         "display": {
           "pixels_per_point": 1.25,
           "screen_scale": "Fit"
-        }
+        },
+        "browser_device_scale_factor": 1.25
       },
       "evidence": [
         {

@@ -1,0 +1,31 @@
+{
+  "configurations": [
+    {
+      "id": "standard",
+      "name": "Standard A500",
+      "preset": "Standard1Mb",
+      "video": "Pal",
+      "rom": "kickstarts/Disk Patrol",
+      "drives": [true, false, false, false],
+      "ports": [
+        {"device": "Mouse", "source": "SystemMouse"},
+        {"device": "Joystick", "source": {"Keyboard": "arrows"}}
+      ],
+      "mouse_sensitivity": 1.0,
+      "keyboard": [],
+      "frontend": {"release": "", "pause": "F5", "save": "F6", "load": "F9"},
+      "gamepad_shortcuts": []
+    }
+  ],
+  "mappings": [
+    {
+      "id": "arrows",
+      "name": "Arrow keys",
+      "keys": [76, 77, 79, 78, 64, 50],
+      "buttons": [12, 13, 14, 15, 0, 1],
+      "axes": [0, 1],
+      "threshold": 0.5
+    }
+  ],
+  "next_mapping_id": 1
+}

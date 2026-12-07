@@ -40,6 +40,7 @@ impl LibraryGame {
                     name: Some(disk.label.clone()),
                 })
             }),
+            read_only: selected.map(|disk| disk.is_none_or(|disk| disk.read_only)),
             disk_files: selected.map(|disk| disk.and_then(|disk| disk.file.clone())),
         })
     }
@@ -74,35 +75,29 @@ impl EmulatorApp {
         &mut self,
         game: crate::game_library::LibraryGame,
         save: Option<std::path::PathBuf>,
-        normal_boot: bool,
     ) {
-        self.open_library_game(game, save, normal_boot, false);
+        self.open_library_game(game, save, false);
     }
 
     pub(super) fn open_library_game(
         &mut self,
         game: crate::game_library::LibraryGame,
         save: Option<std::path::PathBuf>,
-        normal_boot: bool,
         quick_load: bool,
     ) {
         let explicit_save = save.is_some();
-        let continuing = self.continuing_game(&game, explicit_save, normal_boot);
+        let continuing = self.continuing_game(&game, explicit_save);
         let current = match game.resolve_current() {
             Ok(current) => current,
             Err(error) => {
                 self.file_error = Some(error);
-                self.player.initial_error =
-                    !explicit_save && !normal_boot && game.manifest.initial_state.is_some();
                 return;
             }
         };
         let save = save.map(|path| game.rebase_save_path(&current, &path));
         let game = current;
-        let initial_state = !explicit_save && !normal_boot && game.manifest.initial_state.is_some();
-        let continuing = continuing || self.continuing_game(&game, explicit_save, normal_boot);
-        if !continuing && self.prompt_for_missing_configuration(&game, save.as_deref(), normal_boot)
-        {
+        let continuing = continuing || self.continuing_game(&game, explicit_save);
+        if !continuing && self.prompt_for_missing_configuration(&game, save.as_deref()) {
             return;
         }
         let prepared = (|| {
@@ -134,17 +129,7 @@ impl EmulatorApp {
             };
             configuration.validate(mappings)?;
             self.host_sources_available(&configuration.controls)?;
-            let state_path = save.or_else(|| {
-                if normal_boot {
-                    None
-                } else {
-                    game.manifest
-                        .initial_state
-                        .as_ref()
-                        .map(|p| game.directory.join(p))
-                }
-            });
-            let save_document = state_path
+            let save_document = save
                 .map(|path| {
                     let (bytes, header) = game_library::read_associated_save(&path, &game.manifest)
                         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -213,8 +198,7 @@ impl EmulatorApp {
                         media,
                         game_id: Some(game.manifest.id.clone()),
                         ports,
-                        resume: true,
-                        start: initial_state,
+                        resume: !continuing || !self.host.status.manually_paused,
                     }
                 }
             } else {
@@ -250,6 +234,7 @@ impl EmulatorApp {
                     rom_name: rom.name,
                     disk_names,
                     disk_files,
+                    read_only: selected_disks.map(|disk| disk.is_none_or(|disk| disk.read_only)),
                 }
             };
             Ok((
@@ -271,7 +256,6 @@ impl EmulatorApp {
                         mappings,
                         disks,
                         association,
-                        initial_state,
                         target: super::native::LaunchTarget { game, library_root },
                     }),
                 );
@@ -282,7 +266,6 @@ impl EmulatorApp {
                 } else {
                     error
                 });
-                self.player.initial_error = initial_state;
             }
         }
     }
@@ -304,13 +287,8 @@ impl EmulatorApp {
         })
     }
 
-    fn continuing_game(
-        &self,
-        game: &crate::game_library::LibraryGame,
-        has_save: bool,
-        normal_boot: bool,
-    ) -> bool {
-        (has_save || (!normal_boot && game.manifest.initial_state.is_some()))
+    fn continuing_game(&self, game: &crate::game_library::LibraryGame, has_save: bool) -> bool {
+        has_save
             && self
                 .player
                 .native
@@ -330,11 +308,10 @@ impl EmulatorApp {
         &mut self,
         game: &crate::game_library::LibraryGame,
         save: Option<&std::path::Path>,
-        normal_boot: bool,
     ) -> bool {
         if !self.player.library_available()
             || !self.player.library_contains(game)
-            || self.continuing_game(game, save.is_some(), normal_boot)
+            || self.continuing_game(game, save.is_some())
             || self
                 .player
                 .catalog
@@ -347,7 +324,6 @@ impl EmulatorApp {
         self.player.native.missing_configuration = Some(MissingConfiguration {
             game: game.clone(),
             save: save.map(std::path::Path::to_path_buf),
-            normal_boot,
             start_state: None,
             replacement: String::new(),
             error: None,
@@ -401,7 +377,7 @@ impl EmulatorApp {
                 } else if let Some(path) = repair.save {
                     self.load_catalog_save(repair.game, path, false);
                 } else {
-                    self.start_library_game(repair.game, None, repair.normal_boot);
+                    self.start_library_game(repair.game, None);
                 }
             }
             Err(error) => {

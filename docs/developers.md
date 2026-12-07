@@ -16,6 +16,9 @@ appears under `dist/linux-x64/` when its build and dependency check succeed.
 ### Native application
 
 From the repository root, build and start the optimized native application.
+On Debian, install `libudev-dev` and `pkg-config` for the controller
+dependency. Use a graphical desktop with the
+[Linux runtime libraries](#docker-linux-runtime) to launch the app.
 
 ```powershell
 python tools/app.py native run
@@ -37,18 +40,58 @@ cargo install --locked trunk
 rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
 ```
 
-From the repository root, build and serve the optimized browser application.
+From the repository root, build and serve the optimized browser Player. The
+default build packages Disk Patrol from the
+[example Library](../examples/disk-patrol).
 
 ```powershell
 python tools/app.py browser run
 ```
 
-Open the address printed by the server after the build completes. Trunk
-watches the sources and serves the isolation headers for the machine worker.
-Press Ctrl+C in the terminal to stop the server. Use
-`python tools/app.py browser build` to build the Player and print the
-distribution path. Set `TRUNK_BUILD_DIST` to override the output directory or
-`TRUNK_SERVE_PORT` to change the server port.
+Open the address printed by the server after the build completes. The local
+server supplies the isolation headers for the machine worker. Press Ctrl+C
+to stop it. Run the command again after changing the game assets or source.
+Use `--port` to choose a loopback port and `--output` to choose the completed
+site directory. The default destination is `.agent/tmp/web-dist`.
+
+Pass the native Library game's directory to build its package. It contains
+`game.json`, with `configurations.json` in its parent Library. The builder
+validates the game and reads the selected configuration, Kickstart and
+other declared assets before compiling. It fails the request if any declared
+input is broken.
+
+```powershell
+python tools/web.py build "../Amiga Library/My Game" --output ./dist/my-game
+```
+
+Add `--docker` to use the container toolchain, including for a Library outside
+the checkout. The build image contains the example Library. For an explicit
+game directory, the build command mounts its parent Library read-only in a
+temporary container. The command exports the completed site to the destination
+you select. To serve it with Compose, set `AMIGA_WEB_DIR` to the absolute path
+of that directory.
+[Docker instructions](../README.md#play-the-browser-demo-with-docker)
+
+### Rebuild the Disk Patrol guest
+
+The browser demo boots the project's small 68000 program from the synthetic
+ROM. The first 160 bytes of sector zero in the ADF hold the colors for the
+16-by-10 board, in row order. Changing one of those bytes changes that tile
+after a fresh boot with the same ROM.
+
+When modifying the guest, use the project's pinned assembler to regenerate
+`tests/browser_demo/disk_patrol.bin` from
+[`tests/browser_demo/disk_patrol.as`](../tests/browser_demo/disk_patrol.as).
+Then run the media script to rebuild the 256 KiB ROM, its Library checksum
+and the 880 KiB ADF.
+[Assembler setup](../tests/fps/README.md#rebuild-the-guest-fixtures)
+
+```text
+m68k-asm tests/browser_demo/disk_patrol.as --origin 0xfc0100 -o tests/browser_demo/disk_patrol.bin
+python tests/browser_demo/regenerate_media.py
+```
+
+An ordinary browser build reads the finished media from the example Library.
 
 ### Reuse Windows compiler results
 

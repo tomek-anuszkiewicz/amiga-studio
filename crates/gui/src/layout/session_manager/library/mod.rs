@@ -174,17 +174,7 @@ impl EmulatorApp {
             )
             .clicked()
         {
-            self.start_library_game(game.clone(), None, false);
-        }
-        if game.manifest.initial_state.is_some()
-            && ui
-                .add_enabled(
-                    available && !self.player.busy,
-                    egui::Button::new("Boot normally without initial state"),
-                )
-                .clicked()
-        {
-            self.start_library_game(game.clone(), None, true);
+            self.start_library_game(game.clone(), None);
         }
         self.render_named_start_states(ui, &game, available, writable);
         ui.separator();

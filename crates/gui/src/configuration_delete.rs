@@ -134,7 +134,8 @@ impl EmulatorApp {
             |cfg| cfg.id.clone(),
         );
         let write =
-            CatalogWrite::prepare(root, self.player.native.catalog_source.as_deref(), &next)?;
+            CatalogWrite::prepare(root, self.player.native.catalog_source.as_deref(), &next)
+                .map_err(|error| error.to_string())?;
         for game in &affected {
             let saved =
                 replace_configuration(&game.directory, &game.manifest, &deletion.replacement)
@@ -150,7 +151,7 @@ impl EmulatorApp {
         if !affected_games(root, &deletion.target)?.is_empty() {
             return Err("There are still games using the old configuration".into());
         }
-        let source = write.publish()?;
+        let source = write.publish().map_err(|error| error.to_string())?;
         Ok((next, source))
     }
 }

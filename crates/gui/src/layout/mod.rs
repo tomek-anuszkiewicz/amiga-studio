@@ -10,3 +10,5 @@ mod session_manager;
 mod start_state_undo;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod studio;
+
+mod storage;

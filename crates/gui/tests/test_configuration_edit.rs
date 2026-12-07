@@ -52,10 +52,10 @@ fn cancel_discards_new_profile_shared_mapping_and_invalid_edits() {
     draft.configurations[0].name.clear();
     let pending = draft.clone();
     const TITLE: &str = "Configurations guide";
-    let opening_passage = include_str!("../../../docs/configurations.md")
+    let opening_passage = include_str!(concat!(env!("OUT_DIR"), "/configurations.md"))
         .lines()
         .map(str::trim)
-        .skip_while(|line| line.is_empty() || line.starts_with("# "))
+        .skip_while(|line| line.is_empty() || line.starts_with('#'))
         .take_while(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join(" ")

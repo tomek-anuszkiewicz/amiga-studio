@@ -27,22 +27,22 @@ impl MachineOwner {
             .map(|(id, disk)| (id.as_str(), disk));
         for (id, binding) in mounted.chain(authorized) {
             let Some((_, file)) = disk_files.iter().find(|(key, _)| key == id) else {
-                binding.writable = false;
+                binding.release_write();
                 continue;
             };
             if *file == binding.file {
                 continue;
             }
-            match self.disks.reads.open(file) {
+            match self.disks.reads.open(file, false) {
                 Ok(opened) if opened.binding.same_file(binding) => {
                     if let Err(error) = validate_adf(&opened.bytes) {
                         errors.push(format!(
                             "Could not open the moved ADF {}: {error}",
                             binding.name()
                         ));
-                        binding.writable = false;
+                        binding.release_write();
                     } else {
-                        *binding = opened.binding;
+                        binding.relocate(opened.binding);
                     }
                 }
                 Ok(_) => {
@@ -50,14 +50,14 @@ impl MachineOwner {
                         "The moved ADF {} has a different identity",
                         binding.name()
                     ));
-                    binding.writable = false;
+                    binding.release_write();
                 }
                 Err(error) => {
                     errors.push(format!(
                         "Could not open the moved ADF {}: {error}",
                         binding.name()
                     ));
-                    binding.writable = false;
+                    binding.release_write();
                 }
             }
         }

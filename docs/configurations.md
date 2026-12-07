@@ -1,14 +1,30 @@
 # Configurations guide
 
-In **Configurations**, choose an existing profile or select **Create configuration**
-and enter a **Name**. A profile stores hardware and control settings you can reuse
-when you start a game.
+<!-- browser-only-start -->
 
-In the native app, choose a library directory first if the profile controls
-are unavailable. Each library keeps its own profiles. The browser
-keeps named settings in browser storage.
+## Edit controls in the browser
 
-## Choose the hardware
+Open the game's **Library**, then **Configuration**. Adjust mouse sensitivity,
+record emulator or controller shortcuts, or change which host keys reach the
+Amiga keyboard. For a joystick port, choose a keyboard mapping or a connected
+controller and edit its mapping. If the controller disconnects, choose another
+source there. **Save** applies the controls and remembers them for this game
+when you reopen it in the same browser profile. **Cancel** discards your edits.
+Choose **Return to session**, then **Resume**, to continue play.
+
+The game's package supplies the hardware, startup disks and each port's device
+type. To change those choices for the package, edit the game in the native app
+and rebuild it.
+
+<!-- browser-only-end -->
+
+<!-- native-only-start -->
+
+## Choose hardware in the native app
+
+In **Configurations**, choose a saved profile or select **Create configuration**
+and enter a **Name**. A profile stores hardware and control settings you can
+reuse. Choose a Library directory first if the profile controls are unavailable.
 
 Choose **Hardware** for the amount of Amiga memory and **Video** for the
 PAL or NTSC timing your software expects. The internal drive, **DF0**,
@@ -18,7 +34,7 @@ for any external drives you plan to use.
 Choose **Save** to keep edits to all profiles you changed. Hardware, video,
 Kickstart and drive changes apply the next time you launch a machine.
 You can change controls for the current machine by editing its named profile
-in the library or browser settings where it was launched. Choose **Return to
+in the Library where it was launched. Choose **Return to
 session** to reopen the machine, then **Resume** in Game View to continue.
 
 **Cancel** discards your profile edits and returns to the previous screen.
@@ -33,7 +49,7 @@ Kickstart is the Amiga's startup firmware. Supply your own complete
 1. Choose **Add Kickstart** and select the ROM file.
 2. Select the named profile that will use it. If a failed launch named a profile, select that one.
 3. Choose the added image in the **Kickstart** selector and select **Save**.
-4. In the native app, retry **Start game** from the Library. In the browser, choose the profile and check the Kickstart in **Manual setup**, then select **Start**.
+4. Retry **Start game** from the Library.
 
 The selector shows two labels. **Recognized official release** means the image
 matches the size and SHA-1 digest of Kickstart 1.3 rev 34.5
@@ -45,15 +61,13 @@ disk on the PAL A500 OCS configuration with 512 KiB of Chip RAM and
 Other configurations and guest programs require their own checks.
 [Recorded boot](../DIARY.md#16-native-kickstart-and-disk-program-execution) · [Kickstart manifest](../tests/kickstarts/manifest.json)
 
-In the native app, **Add Kickstart** makes a library copy. If the name is already
-in use, rename the source file and try again. In the browser, add the
-image again after reopening or refreshing the page.
+**Add Kickstart** makes a Library copy. If the name is already in use, rename
+the source file and try again.
 
 To remove an image, change any saved profiles and unsaved edits that use
 it, then open **Manage Kickstarts**. Choose **Delete Kickstart** for the
-entry and confirm. This removes the managed copy in the native app or the
-supplied image from the browser page. Keep the original file if a save
-still needs that exact firmware.
+entry and confirm. This removes the managed copy. Keep the original file if
+a save still needs that exact firmware.
 
 ## Choose a library directory in the native app
 
@@ -85,8 +99,8 @@ connection if your controller is no longer listed. Release held controls
 after reconnecting or returning focus before pressing them again.
 
 - To change a binding, select it and press the new key or move the requested control. **Cancel recording** keeps the current assignment.
-- Under **Emulator shortcuts**, assign **Pause / Resume**, quick actions or a mouse release key. The middle mouse button also releases capture. Choose a key other than `Escape` for the extra release binding. `F12` is reserved.
-- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut. The browser keeps existing native-only controller bindings when you save other changes to a profile.
+- Under **Emulator shortcuts**, assign **Pause / Resume**, quick actions or a mouse release key. The middle mouse button also releases capture. In native Game, use a key other than `Escape` for the extra release binding. The native app reserves `F12` for switching views.
+- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut.
 - Open **Amiga keyboard remapping**, choose an **Amiga key**, then select **Add key override** and press an unused host key. Use **Remove override** to restore the usual mapping.
 
 If a keyboard joystick uses the arrows, change its bindings or select
@@ -94,3 +108,5 @@ another port source to free the arrows for the Amiga keyboard. Choose
 **Keypad (** or **Keypad )** as a destination for either Amiga keypad
 parenthesis. You can use the host **Menu** key if your system delivers it.
 Choose **Save** to apply the bindings.
+
+<!-- native-only-end -->

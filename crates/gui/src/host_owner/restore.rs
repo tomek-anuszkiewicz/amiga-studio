@@ -6,7 +6,6 @@ use crate::host_media::BoundAdf;
 use config::FLOPPY_DRIVE_COUNT;
 use machine_loop::A500State;
 use save_state::disk_image::DiskImageFormats;
-#[cfg(not(target_arch = "wasm32"))]
 use save_state::SaveState;
 use save_state::{launch, MediaSources, SaveAssociation, SavedDrive};
 
@@ -14,7 +13,6 @@ use save_state::{launch, MediaSources, SaveAssociation, SavedDrive};
 mod browser;
 
 enum PlayerProgress<'a> {
-    #[cfg(not(target_arch = "wasm32"))]
     File(SaveState),
     Manual(&'a ManualQuickSave),
 }
@@ -22,7 +20,6 @@ enum PlayerProgress<'a> {
 impl PlayerProgress<'_> {
     fn disk_references(&self) -> ([SavedDrive<'_>; FLOPPY_DRIVE_COUNT], &SaveAssociation) {
         match self {
-            #[cfg(not(target_arch = "wasm32"))]
             Self::File(saved) => (saved.saved_drives(), &saved.header.association),
             Self::Manual(saved) => (saved.progress.saved_drives(), &saved.association),
         }
@@ -39,9 +36,7 @@ struct PreparedRestore {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) enum FileLoad {
-    Start,
     SavedProgress,
     Quick,
 }
@@ -52,7 +47,6 @@ impl MachineOwner {
         launch::reconcile_ports(&mut self.machine, ports);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn file_save_for_restore(
         &self,
         json: &str,
@@ -87,7 +81,6 @@ impl MachineOwner {
         candidates: &RestoreMedia,
     ) -> Result<PreparedRestore, String> {
         let read_only = match &saved {
-            #[cfg(not(target_arch = "wasm32"))]
             PlayerProgress::File(saved) => saved.header.read_only,
             PlayerProgress::Manual(saved) => saved.read_only,
         };
@@ -97,11 +90,11 @@ impl MachineOwner {
             drives,
             &mut association,
             candidates,
+            read_only,
             matches!(&saved, PlayerProgress::Manual(_)),
         )?;
         let mut sources = MediaSources { rom: None, disks };
         let (state, formats) = match saved {
-            #[cfg(not(target_arch = "wasm32"))]
             PlayerProgress::File(saved) => {
                 if !saved.synthetic_rom() {
                     let mut roms = candidates.roms.iter().chain(&self.sources.rom);
@@ -136,6 +129,10 @@ impl MachineOwner {
         resume: bool,
         keep_sources: bool,
     ) -> HostValue {
+        let manually_paused = !resume
+            && self.manually_paused
+            && restore.association.game_id.is_some()
+            && self.association.game_id == restore.association.game_id;
         self.machine.load_owned_state(*restore.state);
         self.sources = restore.sources;
         self.reset_tracking(false);
@@ -149,13 +146,13 @@ impl MachineOwner {
             self.start_disk_bindings(restore.bindings, restore.formats);
         }
         self.finish_user_load(ports);
+        self.manually_paused = manually_paused;
         if resume {
             self.run();
         }
         HostValue::PlayerRestored(self.association.clone())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn restore_player_file(
         &mut self,
         json: &str,
@@ -166,12 +163,14 @@ impl MachineOwner {
         kind: FileLoad,
     ) -> Result<HostValue, String> {
         let saved = self.file_save_for_restore(json, game_id, kind)?;
-        let mut restore = self.prepare_player_restore(PlayerProgress::File(saved), &media)?;
-        if kind == FileLoad::Start {
-            restore.read_only = [true; FLOPPY_DRIVE_COUNT];
+        #[cfg(target_arch = "wasm32")]
+        if !media.roms.iter().any(|rom| saved.rom_matches(&rom.bytes)) {
+            return Err("The save requires a different Kickstart from this game".into());
         }
+        let restore = self.prepare_player_restore(PlayerProgress::File(saved), &media)?;
         let keep_sources = kind == FileLoad::Quick
             || (self.association.game_id.is_none() && restore.association.game_id.is_none());
+        let resume = resume && !(kind == FileLoad::Quick && self.manually_paused);
         Ok(self.install_player_restore(restore, ports, resume, keep_sources))
     }
 

@@ -36,8 +36,6 @@ pub use protocol::{
 };
 
 use crate::app_host::HostEffect;
-#[cfg(target_arch = "wasm32")]
-use crate::disk_import::{DiskImage, DiskSelection};
 use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
@@ -56,35 +54,19 @@ use progress::{
 };
 use std::time::Duration;
 
-#[cfg(target_arch = "wasm32")]
-#[derive(Debug)]
-pub(crate) struct Media {
-    rom: Vec<u8>,
-    disk: DiskImage,
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Media {
-    fn checked(rom: Vec<u8>, mut disks: DiskSelection) -> Result<Self, String> {
-        if !disks.issues.is_empty() {
-            return Err("Could not select a readable standard 880 KiB benchmark ADF".into());
-        }
-        let disk = disks.images.pop().ok_or("Missing benchmark ADF")?;
-        Ok(Self { rom, disk })
-    }
-}
-
 #[derive(Debug)]
 enum Stage {
+    #[cfg(not(target_arch = "wasm32"))]
     WaitingForFocus,
+    #[cfg(not(target_arch = "wasm32"))]
     Launching(u64),
     #[cfg(target_arch = "wasm32")]
-    BrowserSetup {
+    BrowserPackage {
         previous: u64,
-        workload: floppy_window::Workload,
+        input: browser::RunInput,
     },
     #[cfg(target_arch = "wasm32")]
-    BrowserFullscreen,
+    BrowserWaitingForFocus,
     Boot(Boot),
     SettingSpeed(SpeedChange),
     Sampling(Sampler),
@@ -101,9 +83,10 @@ enum Stage {
 impl Stage {
     fn waiting_for_foreground(&self) -> bool {
         match self {
+            #[cfg(not(target_arch = "wasm32"))]
             Self::WaitingForFocus => true,
             #[cfg(target_arch = "wasm32")]
-            Self::BrowserSetup { .. } | Self::BrowserFullscreen => true,
+            Self::BrowserPackage { .. } | Self::BrowserWaitingForFocus => true,
             _ => false,
         }
     }
@@ -126,6 +109,12 @@ pub(crate) struct GameFps {
     result_path: std::path::PathBuf,
     #[cfg(target_arch = "wasm32")]
     browser_focus: browser::Focus,
+    #[cfg(target_arch = "wasm32")]
+    browser_boot: Option<browser::PackageBoot>,
+    #[cfg(target_arch = "wasm32")]
+    autosave_during_timing: bool,
+    #[cfg(target_arch = "wasm32")]
+    autosave_committed: bool,
     #[cfg(not(target_arch = "wasm32"))]
     startup_focus: StartupFocus,
     #[cfg(not(target_arch = "wasm32"))]
@@ -135,6 +124,7 @@ pub(crate) struct GameFps {
     renderer: String,
     stage: Stage,
     floppy: Option<floppy_window::Run>,
+    #[cfg(not(target_arch = "wasm32"))]
     media: Option<Media>,
     generation: Option<u64>,
     reply_pending: bool,
@@ -150,11 +140,12 @@ pub(crate) struct GameFps {
 
 impl GameFps {
     fn new(
-        media: Result<Option<Media>, String>,
+        #[cfg(not(target_arch = "wasm32"))] media: Result<Option<Media>, String>,
         renderer: String,
         #[cfg(not(target_arch = "wasm32"))] result_path: std::path::PathBuf,
         #[cfg(target_arch = "wasm32")] browser_focus: browser::Focus,
     ) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
         let (media, error) = match media {
             Ok(media) => (media, None),
             Err(error) => (None, Some(error)),
@@ -164,6 +155,12 @@ impl GameFps {
             result_path,
             #[cfg(target_arch = "wasm32")]
             browser_focus,
+            #[cfg(target_arch = "wasm32")]
+            browser_boot: None,
+            #[cfg(target_arch = "wasm32")]
+            autosave_during_timing: false,
+            #[cfg(target_arch = "wasm32")]
+            autosave_committed: false,
             #[cfg(not(target_arch = "wasm32"))]
             startup_focus: StartupFocus::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -171,8 +168,12 @@ impl GameFps {
             #[cfg(not(target_arch = "wasm32"))]
             clock: std::time::Instant::now(),
             renderer,
+            #[cfg(not(target_arch = "wasm32"))]
             stage: Stage::WaitingForFocus,
+            #[cfg(target_arch = "wasm32")]
+            stage: Stage::Finished,
             floppy: None,
+            #[cfg(not(target_arch = "wasm32"))]
             media,
             generation: None,
             reply_pending: false,
@@ -183,7 +184,10 @@ impl GameFps {
             peak_started: false,
             field_boundaries_ns: None,
             display: None,
+            #[cfg(not(target_arch = "wasm32"))]
             error,
+            #[cfg(target_arch = "wasm32")]
+            error: None,
         }
     }
 
@@ -278,7 +282,8 @@ impl GameFps {
                 self.peak_started = true;
             }
             (Stage::Sampling(sampler), HostValue::Fps(FpsValue::Peak(result))) if self.peak => {
-                if let Some(result) = result.filter(|_| !interrupted) {
+                if !interrupted {
+                    let result = result.ok_or("The Game FPS result was not ready")?;
                     if result.floppy.is_some() {
                         return Err("Unexpected floppy sample in Mixed Load FPS".into());
                     }
@@ -315,77 +320,6 @@ impl GameFps {
         Ok(())
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn start_manual(app: &mut EmulatorApp, media: Media) -> Result<(), String> {
-        if app.player.screen != PlayerScreen::Setup {
-            app.navigate_player(PlayerScreen::Setup);
-        }
-        let configuration = app
-            .player
-            .catalog
-            .selected()
-            .ok_or("Select the standard A500 configuration")?
-            .clone();
-        if app.player.screen != PlayerScreen::Setup {
-            return Err("Game FPS could not open Manual Setup".into());
-        }
-        check_manual_configuration(&configuration.launch)?;
-        app.select_setup_disk(0, media.disk);
-        if let Some(error) = &app.file_error {
-            return Err(error.clone());
-        }
-        app.launch_manual_with_rom(
-            configuration,
-            save_state::SourceImage {
-                name: Some("Kickstart.rom".into()),
-                bytes: media.rom,
-            },
-        );
-        Ok(())
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn confirm_browser_launch(
-        &mut self,
-        app: &EmulatorApp,
-        previous: u64,
-        workload: floppy_window::Workload,
-        now: Duration,
-    ) -> Result<(), String> {
-        check_manual_launch(app, previous)?;
-        let configuration = app
-            .player
-            .active_configuration
-            .as_ref()
-            .ok_or("Missing the active Manual Setup configuration")?;
-        check_manual_configuration(&configuration.launch)?;
-        let disk = app.player.mounted[0]
-            .as_deref()
-            .ok_or("Missing floppy Game ADF")?;
-        let status = app.host.status;
-        if !app
-            .player
-            .disks
-            .iter()
-            .any(|entry| entry.id == disk && entry.file.is_some())
-            || !status.drives[0].write_access
-        {
-            return Err(
-                "Floppy Game requires a browser file handle with write permission for DF0".into(),
-            );
-        }
-        if !status.drives[0].read_only {
-            return Err("Manual Setup did not start with DF0 write protected".into());
-        }
-        self.generation = Some(status.generation);
-        let mut run = floppy_window::Run::new(workload, now, self.peak);
-        run.set_disk(disk);
-        self.floppy = Some(run);
-        self.stage = Stage::BrowserFullscreen;
-        browser::publish("amigaFloppyGameMounted", wasm_bindgen::JsValue::TRUE);
-        Ok(())
-    }
-
     fn advance(
         &mut self,
         app: &mut EmulatorApp,
@@ -406,8 +340,19 @@ impl GameFps {
             self.floppy.is_none() || ctx.input(|input| input.viewport().fullscreen == Some(true));
         #[cfg(target_arch = "wasm32")]
         let fullscreen = self.browser_focus.fullscreen();
+        #[cfg(target_arch = "wasm32")]
+        {
+            let timing = match self.stage {
+                Stage::Sampling(_) => self.peak_started && self.sample.is_none(),
+                Stage::Floppy => self.floppy.as_ref().is_some_and(floppy_window::Run::timing),
+                _ => false,
+            };
+            self.autosave_during_timing |= timing && app.player.package_autosave_pending();
+            self.autosave_committed |= app.player.browser.rows.iter().any(|row| row.slot == "auto");
+        }
         let waiting_for_foreground = self.stage.waiting_for_foreground();
-        let native_mixed_load = cfg!(not(target_arch = "wasm32")) && self.floppy.is_none();
+        #[cfg(not(target_arch = "wasm32"))]
+        let native_mixed_load = self.floppy.is_none();
         if let Some(run) = &self.floppy {
             #[cfg(target_arch = "wasm32")]
             if self.browser_focus.exited_fullscreen() {
@@ -430,19 +375,13 @@ impl GameFps {
             }
         }
         let focused = focus::focused(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         let ready_to_launch = if matches!(self.stage, Stage::WaitingForFocus) {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                if !focused {
-                    // Clear the loss reported by this pass so focus can settle again.
-                    focus::watch_focus(ctx);
-                }
-                self.startup_focus.observe(focused && fullscreen, elapsed)
+            if !focused {
+                // Clear the loss reported by this pass so focus can settle again.
+                focus::watch_focus(ctx);
             }
-            #[cfg(target_arch = "wasm32")]
-            {
-                focused
-            }
+            self.startup_focus.observe(focused && fullscreen, elapsed)
         } else {
             validate_session(
                 self.generation,
@@ -451,6 +390,12 @@ impl GameFps {
             )?;
             false
         };
+        #[cfg(target_arch = "wasm32")]
+        validate_session(
+            self.generation,
+            status.generation,
+            waiting_for_foreground || focused,
+        )?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if native_mixed_load && self.interruption.is_none() {
@@ -466,41 +411,25 @@ impl GameFps {
         }
         let interrupted = self.interrupted();
         match &mut self.stage {
+            #[cfg(not(target_arch = "wasm32"))]
             Stage::WaitingForFocus if ready_to_launch => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    if native_mixed_load || self.peak {
-                        native_focus::watch_native_input(ctx);
-                    }
-                    eprintln!("The Game window gained focus. Starting the benchmark session.");
+                if native_mixed_load || self.peak {
+                    native_focus::watch_native_input(ctx);
                 }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    focus::watch_focus(ctx);
-                    browser::publish("amigaGameFpsArmed", wasm_bindgen::JsValue::TRUE);
-                }
-                #[cfg(not(target_arch = "wasm32"))]
+                eprintln!("The Game window gained focus. Starting the benchmark session.");
                 self.media
                     .as_ref()
                     .ok_or("Missing Game FPS media")?
                     .start(app);
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let media = self.media.take().ok_or("Missing Game FPS media")?;
-                    Self::start_manual(app, media)?;
-                }
                 self.stage = Stage::Launching(status.generation);
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Stage::Launching(previous) if !app.player.busy => {
-                #[cfg(not(target_arch = "wasm32"))]
                 self.media
                     .as_ref()
                     .ok_or("Missing Game FPS media")?
                     .confirm(app, *previous)?;
-                #[cfg(target_arch = "wasm32")]
-                check_manual_launch(app, *previous)?;
                 self.generation = Some(status.generation);
-                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(run) = &mut self.floppy {
                     run.set_disk(
                         app.player.mounted[0]
@@ -515,27 +444,35 @@ impl GameFps {
                     return Ok(());
                 }
                 self.stage = Stage::Boot(Boot::default());
-                #[cfg(not(target_arch = "wasm32"))]
                 eprintln!("Game launched from the Library with the Mixed Load FPS disk in DF0.");
             }
             #[cfg(target_arch = "wasm32")]
-            Stage::BrowserSetup { previous, workload }
+            Stage::BrowserPackage { previous, input }
                 if !app.player.busy && status.generation != *previous =>
             {
-                let (previous, workload) = (*previous, *workload);
-                self.confirm_browser_launch(app, previous, workload, elapsed)?;
+                let boot = browser::PackageBoot::observe(app, *previous, input)?;
+                if let Some(workload) = input.floppy {
+                    floppy_window::validate_writable_df0(status)?;
+                    let mut run = floppy_window::Run::new(workload, elapsed, self.peak);
+                    run.set_disk(&boot.disk_id);
+                    self.floppy = Some(run);
+                    browser::publish("amigaFloppyGameReady", wasm_bindgen::JsValue::TRUE);
+                }
+                self.generation = Some(status.generation);
+                self.browser_boot = Some(boot);
+                self.stage = Stage::BrowserWaitingForFocus;
             }
             #[cfg(target_arch = "wasm32")]
-            Stage::BrowserFullscreen => {
+            Stage::BrowserWaitingForFocus => {
                 check_running_game(app)?;
                 validate_speed(status.speed, BOOT_SPEED)?;
-                if !app.player.busy && !status.drives[0].read_only {
-                    floppy_window::validate_writable_df0(status)?;
-                    browser::publish("amigaFloppyGameReady", wasm_bindgen::JsValue::TRUE);
-                    if focused && fullscreen {
-                        focus::watch_focus(ctx);
-                        browser::publish("amigaGameFpsArmed", wasm_bindgen::JsValue::TRUE);
+                if focused && (self.floppy.is_none() || fullscreen) {
+                    focus::watch_focus(ctx);
+                    browser::publish("amigaGameFpsArmed", wasm_bindgen::JsValue::TRUE);
+                    if self.floppy.is_some() {
                         self.request_speed(app, BOOT_SPEED, DOUBLE_SPEED);
+                    } else {
+                        self.stage = Stage::Boot(Boot::default());
                     }
                 }
             }
@@ -585,6 +522,7 @@ impl GameFps {
                         && !interrupted
                         && sampler.ready_for_peak(status.field_number, now)?
                         && !self.reply_pending
+                        && (!self.peak_started || status.fps_peak_ready)
                     {
                         let command = if self.peak_started {
                             HostCommand::Observe(HostObservation::Fps(FpsObservation::Peak))
@@ -592,8 +530,11 @@ impl GameFps {
                             HostCommand::Fps(FpsCommand::StartPeak(PeakWorkload::MixedLoad))
                         };
                         self.request_reply(app, command);
+                        ctx.request_repaint();
                     }
-                    ctx.request_repaint_after(Duration::from_millis(20));
+                    if !self.peak_started {
+                        ctx.request_repaint_after(Duration::from_millis(20));
+                    }
                 } else {
                     if let Some(wake) = sampler.observe(status.field_number, now)? {
                         ctx.request_repaint_after(wake);
@@ -716,43 +657,22 @@ impl GameFps {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         #[cfg(target_arch = "wasm32")]
-        browser::publish(
-            "amigaGameFpsResult",
-            wasm_bindgen::JsValue::from_str(&report.to_string()),
-        );
+        {
+            let mut report = report;
+            if let Some(boot) = &self.browser_boot {
+                report["boot_mode"] = serde_json::json!("package-start-df0");
+                report["package_boot"] = serde_json::json!(boot);
+                report["autosave"] = serde_json::json!({
+                    "active_during_timing": self.autosave_during_timing,
+                    "committed_before_report": self.autosave_committed
+                });
+            }
+            browser::publish(
+                "amigaGameFpsResult",
+                wasm_bindgen::JsValue::from_str(&report.to_string()),
+            );
+        }
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn check_manual_configuration(
-    launch: &crate::player_config::LaunchConfiguration,
-) -> Result<(), String> {
-    if launch.preset != config::A500Preset::Standard1Mb
-        || launch.video != config::VideoStandard::Pal
-        || launch.drives != [true, false, false, false]
-    {
-        return Err(
-            "Game FPS requires Manual Setup with a standard PAL 1 MB A500 and only DF0 connected"
-                .into(),
-        );
-    }
-    Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn check_manual_launch(app: &EmulatorApp, previous: u64) -> Result<(), String> {
-    let status = app.host.status;
-    if status.generation != previous.wrapping_add(1)
-        || !status.drives[0].inserted
-        || app.player.mounted[0].is_none()
-        || app.player.mounted[0] != app.player.manual_setup.mounted[0]
-    {
-        return Err(
-            "Manual Setup did not launch a new Game session with the selected disk in DF0".into(),
-        );
-    }
-    check_running_game(app)?;
-    validate_speed(status.speed, BOOT_SPEED)
 }
 
 fn check_running_game(app: &EmulatorApp) -> Result<(), String> {

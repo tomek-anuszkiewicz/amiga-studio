@@ -54,6 +54,11 @@ impl EmulatorApp {
             self.game_texture.present(&ctx, frame);
             self.host.presented = Some(frame.info);
         }
+        if !self.host.storage_reports.reports.is_empty() {
+            egui::Panel::bottom("game-storage-reports").show(ui, |ui| {
+                self.render_storage_reports(ui, ui.viewport_rect().height() * 0.2);
+            });
+        }
         let capture_requested = egui::CentralPanel::default()
             .show(ui, |ui| {
                 screen::render_screen(

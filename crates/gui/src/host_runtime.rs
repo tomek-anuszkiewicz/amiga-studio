@@ -1,6 +1,8 @@
 //! Bounded host exchange and machine-owner lifetime in native and browser builds.
 
-use crate::host_commands::{HostCommand, HostReply, HostRequest, HostStatus, HOST_QUEUE_CAPACITY};
+use crate::host_commands::{
+    HostCommand, HostReply, HostRequest, HostStatus, StorageFailures, HOST_QUEUE_CAPACITY,
+};
 use crate::host_failure::HostFailure;
 use crate::host_input::{HostInputEvent, InputQueue};
 use crate::host_owner::MachineOwner;
@@ -21,7 +23,7 @@ struct Mailboxes {
     commands: VecDeque<HostRequest>,
     replies: VecDeque<HostReply>,
     status: HostStatus,
-    disk_write_errors: [Option<Arc<str>>; config::FLOPPY_DRIVE_COUNT],
+    storage_failures: StorageFailures,
     input: InputQueue,
     keyboard_enabled: bool,
     mouse_enabled: bool,
@@ -37,14 +39,14 @@ struct Mailboxes {
 }
 
 impl Mailboxes {
-    fn publish_status(&mut self, status: HostStatus, owner: &MachineOwner) {
+    fn publish_status(&mut self, status: HostStatus, owner: &mut MachineOwner) -> bool {
+        #[cfg(feature = "fps-benchmark")]
+        let peak_finished = status.fps_peak_ready && !self.status.fps_peak_ready;
         self.status = status;
-        for (drive, slot) in self.disk_write_errors.iter_mut().enumerate() {
-            let error = owner.disk_write_error(drive);
-            if slot.as_deref() != error {
-                *slot = error.map(Arc::from);
-            }
-        }
+        let notify = self.storage_failures.extend(owner.drain_storage_failures());
+        #[cfg(feature = "fps-benchmark")]
+        let notify = notify || peak_finished;
+        notify
     }
 
     fn gameplay_active(&self) -> bool {
@@ -166,7 +168,7 @@ pub struct HostRuntime {
     repaint: egui::Context,
     worker: Worker,
     status: HostStatus,
-    disk_write_errors: [Option<Arc<str>>; config::FLOPPY_DRIVE_COUNT],
+    storage_failures: StorageFailures,
     next_request: u64,
     generation_barrier: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -182,7 +184,7 @@ impl HostRuntime {
                 commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 replies: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 status,
-                disk_write_errors: Default::default(),
+                storage_failures: Default::default(),
                 input: Default::default(),
                 keyboard_enabled: false,
                 mouse_enabled: false,
@@ -209,7 +211,7 @@ impl HostRuntime {
             repaint,
             worker,
             status,
-            disk_write_errors: Default::default(),
+            storage_failures: Default::default(),
             next_request: 1,
             generation_barrier: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -221,11 +223,8 @@ impl HostRuntime {
         self.status
     }
 
-    pub fn disk_write_error(&self, drive: usize) -> Option<String> {
-        self.disk_write_errors
-            .get(drive)?
-            .as_deref()
-            .map(str::to_owned)
+    pub(crate) fn take_storage_failures(&mut self) -> StorageFailures {
+        std::mem::take(&mut self.storage_failures)
     }
 
     pub fn input_sender(&self) -> HostInputSender {
@@ -260,7 +259,6 @@ impl HostRuntime {
                 | HostCommand::ReconfigurePorts(_)
                 | HostCommand::QuickLoad { .. }
         );
-        #[cfg(not(target_arch = "wasm32"))]
         let changes_generation = changes_generation
             || matches!(
                 &command,
@@ -279,7 +277,10 @@ impl HostRuntime {
         if changes_generation {
             self.generation_barrier = Some(id);
         }
-        let pausing = matches!(&command, HostCommand::Pause);
+        let pausing = matches!(
+            &command,
+            HostCommand::Pause | HostCommand::PauseForNavigation | HostCommand::SuspendForStorage
+        );
         if pausing {
             mailboxes.mapping.release();
         }
@@ -353,8 +354,9 @@ impl HostRuntime {
             && mailboxes.status.revision >= self.status.revision
         {
             self.status = mailboxes.status;
-            self.disk_write_errors = mailboxes.disk_write_errors.clone();
         }
+        self.storage_failures
+            .extend(std::mem::take(&mut mailboxes.storage_failures));
         if let Some(error) = self
             .shared
             .failure
@@ -615,6 +617,10 @@ mod worker;
 #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
 #[path = "../tests/support/browser_owner_observation.rs"]
 mod browser_owner_observation;
+
+#[cfg(all(test, feature = "fps-benchmark", not(target_arch = "wasm32")))]
+#[path = "../tests/support/peak_notification.rs"]
+mod peak_notification;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod gamepads;

@@ -90,16 +90,18 @@ impl EmulatorApp {
         render_artwork(ui, &mut draft, [name_id, description_id]);
         ui.separator();
         ui.strong("Disks");
-        if let Some(game) = &draft.original {
-            for (index, disk) in game.manifest.disks.iter().enumerate() {
-                ui.label(format!("{}. {}", index + 1, disk.filename.as_str()));
-            }
+        for (disk, allow_writing) in draft.existing_disks_mut() {
+            ui.push_id(&disk.id, |ui| {
+                ui.label(&disk.filename);
+                write_preference(ui, allow_writing);
+            });
         }
         let mut remove = None;
-        for disk in draft.imports() {
-            ui.horizontal(|ui| {
+        for disk in draft.imports_mut() {
+            ui.push_id(disk.key(), |ui| {
                 ui.label(format!("To copy: {}", disk.filename()))
                     .on_hover_text(disk.source());
+                write_preference(ui, &mut disk.allow_writing);
                 if ui
                     .button("Remove from draft")
                     .on_hover_text(
@@ -175,7 +177,7 @@ impl EmulatorApp {
         ui.horizontal(|ui| {
             save = ui
                 .add_enabled(
-                    writable && connected.is_some() && valid_name,
+                    writable && connected.is_some() && valid_name && !self.player.busy,
                     egui::Button::new("Save game"),
                 )
                 .on_hover_text(
@@ -202,7 +204,14 @@ impl EmulatorApp {
                 .as_ref()
                 .zip(draft.original.as_ref())
                 .is_some_and(|(active, original)| active.same_entry(original));
-            let result = if rename_allowed {
+            let rename_blocker = if edits_active && draft.directory_would_move() {
+                self.writable_game_disks_for_rename()
+            } else {
+                None
+            };
+            let result = if let Some(disks) = rename_blocker {
+                Err(format!("Set writable drives to Read only or eject their disks before renaming this game. Writable disks: {disks}"))
+            } else if rename_allowed {
                 draft.save(&sync.root, connected)
             } else {
                 draft.save_with_rename_allowed(&sync.root, connected, false)
@@ -221,6 +230,28 @@ impl EmulatorApp {
             }
         }
         self.player.native.library_editor = Some(draft);
+    }
+
+    fn writable_game_disks_for_rename(&self) -> Option<String> {
+        let writers: Vec<_> = self
+            .host
+            .status
+            .drives
+            .iter()
+            .enumerate()
+            .filter(|(_, drive)| drive.write_access)
+            .map(|(index, _)| {
+                let name = self.player.mounted[index]
+                    .as_ref()
+                    .and_then(|id| self.player.disks.iter().find(|disk| &disk.id == id))
+                    .map(|disk| disk.label.as_str());
+                match name {
+                    Some(name) => format!("DF{index} ({name})"),
+                    None => format!("DF{index}"),
+                }
+            })
+            .collect();
+        (!writers.is_empty()).then(|| writers.join(", "))
     }
 }
 
@@ -282,4 +313,9 @@ fn render_artwork(ui: &mut egui::Ui, draft: &mut GameDraft, text_fields: [egui::
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
     ui.small("With no declared image, the library checks cover.jpg, cover.jpeg and cover.png in that order. The library picks up file changes automatically.");
+}
+
+fn write_preference(ui: &mut egui::Ui, allow_writing: &mut bool) {
+    ui.checkbox(allow_writing, "Allow writing on insertion")
+        .on_hover_text("Request write access when this disk is inserted. Read only can be changed for the current mount in Game.");
 }

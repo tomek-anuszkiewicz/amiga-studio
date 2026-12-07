@@ -2,7 +2,8 @@
 
 use super::ConfigurationEdit;
 use crate::app_host::HostEffect;
-use crate::host_commands::{HostCommand, HostValue};
+use crate::host_commands::{HostCommand, HostValue, StorageFailure};
+use crate::library_catalog::CatalogWriteError;
 use crate::player::{PlayerScreen, PlayerState};
 use crate::{EmulatorApp, ViewMode};
 use std::path::PathBuf;
@@ -128,6 +129,9 @@ impl EmulatorApp {
     }
 
     pub(super) fn prepare_configuration_write(&mut self) -> bool {
+        if self.host.storage_exhausted() {
+            return false;
+        }
         let Some(editor) = &mut self.player.editor else {
             return false;
         };
@@ -145,6 +149,7 @@ impl EmulatorApp {
                     self.configuration_error(format!(
                         "Could not prepare configuration save: {error}"
                     ));
+                    self.report_catalog_write_failure(error);
                     return false;
                 }
             }
@@ -174,7 +179,8 @@ impl EmulatorApp {
                     }
                 }
                 Err(error) => {
-                    self.fail_catalog_publication(editor, error);
+                    self.fail_catalog_publication(editor, error.to_string());
+                    self.report_catalog_write_failure(error);
                     return None;
                 }
             }
@@ -208,6 +214,16 @@ impl EmulatorApp {
             }
             Err(error) => self.configuration_error(error),
         }
+    }
+
+    fn report_catalog_write_failure(&mut self, error: CatalogWriteError) {
+        const OPERATION: &str = "Save configurations";
+        let failure = match error {
+            CatalogWriteError::Io(error) => StorageFailure::from_io(OPERATION, error),
+            CatalogWriteError::Conflict(error) => StorageFailure::unpublished(OPERATION, error),
+            CatalogWriteError::Validation(_) => return,
+        };
+        self.record_storage_failure(failure);
     }
 
     fn fail_catalog_publication(&mut self, mut editor: ConfigurationEdit, error: String) {

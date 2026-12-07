@@ -10,26 +10,43 @@ Click the Amiga display to capture the mouse. Press the middle mouse button
 to release it so you can use the emulator's controls. The keyboard and
 controller keep working while the running game has focus.
 
-In the native app, `Escape` goes to the Amiga while the mouse is captured. In a
-browser, `Escape` can release the pointer. Windows or the browser may keep
-some keys for its own shortcuts. On Windows, the app requests use of the
-Windows keys as Amiga modifiers while the game is focused and the mouse is
-captured. If a key never reaches the game, choose **Open Configurations**
-from Game View Help and open Help there to set up a spare key.
+<!-- browser-only-start -->
+
+In a browser, `Escape` can release the pointer. If the browser handles a key
+before the emulator receives it, open **Configuration** to assign a different
+binding.
+
+<!-- browser-only-end -->
+
+<!-- native-only-start -->
+
+In the native app, `Escape` goes to the Amiga while the mouse is captured.
+On Windows, the app requests use of the Windows keys as Amiga modifiers while
+the game is focused and the mouse is captured. If a key never reaches the
+game, choose **Open Configurations** from Game View Help to set up a spare key.
+
+<!-- native-only-end -->
+
 
 Choose **Pause** to stop at the end of the current video field, or
-**Resume** to continue. The default shortcut is `F5`. **Reset** reboots
-and starts running. A Library game returns to its startup disks. A browser
-session keeps the disks already inserted. If a library
-startup disk cannot be mounted, Game View reports why and keeps the current
-game.
+**Resume** to continue. **Reset** restores the game's startup drives and
+reboots the Amiga. If a startup disk cannot be mounted, Game View reports
+why and keeps the current game.
 
-In the native app, choose **Library** to pause the current session and browse
-games. Choose **Return to session** to go back to that paused machine.
+Choose **Library** to pause the current session and view available progress.
+You can also open the configuration editor from there. Choose **Return to
+session**, then **Resume**, to continue on the same machine.
 
-In the browser, **Amiga 500 Player** opens **Manual setup**. Choose **Start**
-after supplying your Kickstart and any disks you want to use. Open **Help**
-in Game View for play and in **Configurations** for setup.
+<!-- browser-only-start -->
+
+A packaged browser game opens in Game View when there is no saved progress or
+prepared starting point. When choices are available, it opens the game's
+Library. Load a starting point or save, or choose **Reset** to start from the
+beginning. Open **Configuration** to change the controls for this game.
+Close any extra tabs running the same game if the Player asks you to leave
+only one open.
+
+<!-- browser-only-end -->
 
 ## Adjust the display
 
@@ -47,38 +64,48 @@ During play you can choose from disks made available for this game. To
 add disks or change the startup assignments for a native library game,
 see Help in **Library**.
 
-Leave **Read only** checked to protect the mounted disk. If the Amiga needs to
-write and the app has write access, clear the box in Game View. Browser play
-writes to the selected ADF. Library play writes to the game's copy. Disks read
-directly from archives stay protected.
+Leave **Read only** checked to protect the mounted disk. Clear the box when
+the game needs to write. Each insertion uses the preference set by the author.
+<!-- browser-only-start -->
 
-For browser play that needs write access, choose **Select disk...** in
-**Manual setup** before you start. Select a plain `.adf` file and grant write
-access if the browser asks. To try again after denying access, select the
-file again in **Manual setup**. If the browser denies access or the picker
-only opens files for reading, Game View keeps **Read only** checked and
-disabled.
+Browser play keeps the latest committed disk contents alongside the game's
+browser progress.
 
-Changing or ejecting a disk checks its **Read only** box again. If a disk
-write fails, the controls show the affected drive and file. Choose **Retry
-write** to try again, or **Discard write** to keep the last valid file and
-continue without that write.
+<!-- browser-only-end -->
+
+<!-- native-only-start -->
+
+Native play writes to the managed ADF in the Library.
+
+<!-- native-only-end -->
+
+
+If the app rejects a media change, it shows the cause in a dialog. A storage
+panel below the picture describes failed writes. If the disk or browser
+storage runs out of space, the app pauses and asks you to acknowledge the
+error before it closes or requests that the browser close the tab.
 
 ## Save and load progress
 
-Use **Quick save** to capture your progress and **Quick load** to resume
-from it. The default shortcuts are `F6` and `F9`. When you quicksave a
-native library game, its previous quicksave stays in the saved progress
-list. **Quick load** opens the latest quicksave. In the browser, the app
-keeps one quicksave in memory. Starting a new machine
-or closing the app clears it.
+Click **Save** to keep an ordinary save. **Quick save** updates the quick
+slot after the save succeeds. Use **Quick load** or its configured shortcut
+to load that slot. Game View updates the autosave slot once per ten seconds
+of running time, even at a different emulation speed.
 
-To resume an earlier native save, select its game in **Library** and
-choose the entry under **Saved progress**. A load restores the saved drives
-and **Read only** settings using the current disk images. If a Library save
-needs a missing Kickstart, choose **Supply Kickstart for restore** in
-**Configurations** and select the matching ROM. A failed restore leaves the
-current game intact.
+Open **Library** to choose a named start state or any save, including the
+quick and autosave slots. Use the date and preview to identify the save you
+want. Loads restore the saved drives and **Read only** settings with the
+latest committed disk contents. If the load fails, the current game stays open.
+<!-- browser-only-start -->
+
+The browser keeps progress in the same profile at the game's page.
+
+<!-- browser-only-end -->
+
+<!-- native-only-start -->
+
+If a native Library save needs a missing Kickstart, use **Supply Kickstart for
+restore** in **Configurations** to select the matching ROM.
 
 ## Capture a screenshot or cover
 
@@ -87,13 +114,11 @@ Amiga image as a new PNG in the game's `Screenshots` folder. Choose **Cover**
 to use the image on the game's Library tile. The new image replaces the
 previous captured cover.
 
-## Boot a disk
+## Boot a disk in the native app
 
-In the native app, use [the Library](game-library.md) to add a game and start its
-managed disk. In the browser, choose a configuration and a Kickstart ROM in
-**Manual setup**. Use **Select disk...** beside **DF0:** to supply a boot
-disk, then choose **Start**.
+Use [the Library](game-library.md) to add a game and start its managed disk.
+If the configuration has no Kickstart, open **Configurations**, choose
+**Add Kickstart** and select your ROM file. Choose that ROM for the game's
+configuration and save. Return to the Library and choose **Start game**.
 
-If the ROM selector is empty, open **Configurations**, choose **Add Kickstart**
-and select your ROM file. Return to **Manual setup** and select the added ROM.
-For details, see the **Kickstart** section in **Configurations** Help.
+<!-- native-only-end -->

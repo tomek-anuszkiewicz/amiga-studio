@@ -274,7 +274,7 @@ For an Extended ADF the disk-image adapter projects the recorded transitions
 onto the selected track's bit grid. Each pulse maps to the nearest trailing bit
 boundary, with an exact tie assigned to the later boundary. Two pulses in the same bit,
 including a pulse just outside the gate, cannot both fit. The host reports
-the track and bit and keeps the current file available for retry or discard.
+the track and bit and preserves the latest committed image.
 A populated raw entry keeps its length. A changed
 normal or unformatted entry uses the nominal 100,000-bit grid. Publication
 updates the recorded interval in the current file, extending the entry's
@@ -282,25 +282,45 @@ allocation when necessary. Other entries keep their descriptors, contents and
 padding. The host writes the updated image bytes to the bound file. A write
 with no representable change requires no publication.
 
-A full internal machine snapshot holds the raw tracks, including recorded
-pulse phases and gaps. A player load, including Manual Quick load, opens the
-current ADF at the saved source and rebuilds its tracks. The Manual slot also holds the angular samples already written during each
-open gate, including the value at each visited position. Quick Load restores
-those samples over the current track. The remaining track and other surfaces
-come from the current files. It rebuilds observation against these current
-surfaces and preserves the receiving session's observer setting. Completed
-observations and writes still waiting to reach disk image files belong to the live session.
+## Durable disk images
 
-Before replacing the drives, the host finishes open recordings and writes the
-updates still waiting to reach their bound files. A failed update stops the
-load and keeps the current session and binding available. In the player,
-**Retry write** tries to save the failed update again. **Discard write**
-clears the failed update and keeps the last valid image. Under the
-[save state restore rules](Application/SaveState.md#4-file-loading-and-restoration), installation restores drive mechanics,
+The native mount retains writable access to the managed ADF for the life of
+the writable mount. It publishes a complete image atomically and retains
+access to the current file after replacement. Write protection, ejection,
+replacement and normal close settle outstanding work before releasing access.
+A protected mount needs readable bytes. A new writable mount also needs an
+available writer reservation.
+
+A packaged browser disk is identified by game, disk and base image SHA-256.
+IndexedDB holds its complete current image, committed revision and the
+identity of the publishing attempt. Only a successful lookup without a record
+falls back to the embedded base. An unreadable, malformed or incompatible
+record preserves the stored bytes and rejects the requested read. The storage
+owner reserves writable access across drives and tabs until outstanding
+operations settle. A publication checks disk identity and the expected
+revision in the same transaction that stores the new image.
+
+The host preserves the order of completed qualifying recordings and publishes
+all changes from one recording together. An empty recording needs no host
+write. A browser write completes at transaction commit or abort. For a missing
+acknowledgment, the owner checks the attempt identity and committed revision
+before it settles the result when storage can establish it. An unresolved
+result remains unknown. A stale completion cannot change another binding.
+
+A confirmed failure preserves the latest committed image. The mounted surface
+can still supply the pulses written by the guest. The owner reports the failed
+attempt once and proceeds with later valid operations. A later write applies
+only its own changed data to the committed image. Loss of writable access
+protects the drive. [Storage feedback](Application/GUI.md#packaged-browser-game)
+
+A full internal machine snapshot holds raw tracks and their pulse phases and
+gaps. Durable player progress instead uses the latest committed image at load.
+The owner prepares each saved drive before installation. It restores mechanics,
 clock domain, sampled connector levels and queued deliveries without stepping
-the machine. File loads continue from the rebuilt medium. Manual Quick Load
-continues from the overlaid medium. The next scheduled signal reaches the drive
-normally under current write protection.
+the machine or signaling an insertion. The native in-memory quicksave outside
+a Library game also overlays samples already written during an open gate.
+The next scheduled signal reaches the drive under current write protection.
+[Save state restoration](Application/SaveState.md#player-progress)
 
 [Paula](Paula.md#reconstructed-disk-engine-contract) owns data separation, the FIFO, synchronization and write serialization.
 

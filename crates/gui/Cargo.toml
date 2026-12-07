@@ -23,11 +23,16 @@ path = "src/main.rs"
 name = "gui-inspector"
 path = "src/bin/gui_inspector.rs"
 
+[[bin]]
+name = "browser-package"
+path = "src/bin/browser_package.rs"
+
 [[test]]
 name = "test_game_fps"
 path = "../../tests/fps/runners/gui/tests/test_game_fps.rs"
 
 [dependencies]
+image = { workspace = true, features = ["jpeg"] }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "persistence", "wayland", "web_screen_reader", "x11"] }
 egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
 config = { path = "../config" }
@@ -39,14 +44,14 @@ save_state = { workspace = true }
 keyboard = { path = "../keyboard" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
-sha1 = "0.11"
 sha2 = { workspace = true }
-zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-sevenz-rust2 = { version = "0.27.0", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 debugger = { workspace = true }
 eframe = { version = "0.38", default-features = false, features = ["wgpu"] }
+sha1 = "0.11"
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+sevenz-rust2 = { version = "0.27.0", default-features = false }
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 async-channel = "2.5"
 blocking = "1.7"
@@ -55,7 +60,6 @@ winit = "0.30"
 gilrs = "0.11.2"
 rfd = "0.18"
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
-image = { workspace = true, features = ["jpeg"] }
 tempfile = "3.27"
 
 [target.'cfg(windows)'.dependencies]
@@ -75,7 +79,7 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window", "HtmlInputElement", "File", "FileSystemFileHandle", "FileList", "Event", "Worker"] }
+web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window", "Event", "Worker"] }
 
 [lints]
 workspace = true

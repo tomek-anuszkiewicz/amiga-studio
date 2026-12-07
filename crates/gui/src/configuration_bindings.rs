@@ -79,7 +79,7 @@ impl BindingRecording {
         let mut proposed = catalog.clone();
         match (&self.target, input) {
             (target, RecordedInput::Keyboard(key)) => {
-                if key == F12_POSITION {
+                if cfg!(not(target_arch = "wasm32")) && key == F12_POSITION {
                     return Err("F12 is reserved. Press another key.".into());
                 }
                 let physical_key = || {

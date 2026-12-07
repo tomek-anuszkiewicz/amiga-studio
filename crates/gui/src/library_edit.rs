@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub struct ImportedDisk {
     key: u64,
     image: DiskImage,
+    pub(crate) allow_writing: bool,
 }
 
 impl ImportedDisk {
@@ -57,6 +58,7 @@ pub struct GameDraft {
     pub(crate) artwork_error: Option<String>,
     imports: Vec<ImportedDisk>,
     next_import: u64,
+    existing_write_preferences: Vec<bool>,
     startup: [Option<StartupDisk>; config::FLOPPY_DRIVE_COUNT],
 }
 
@@ -71,6 +73,7 @@ impl GameDraft {
             artwork_error: None,
             imports: Vec::new(),
             next_import: 0,
+            existing_write_preferences: Vec::new(),
             startup: Default::default(),
         }
     }
@@ -85,6 +88,12 @@ impl GameDraft {
                 .mounted
                 .clone()
                 .map(|id| id.map(StartupDisk::Existing)),
+            existing_write_preferences: game
+                .manifest
+                .disks
+                .iter()
+                .map(|disk| disk.allow_writing)
+                .collect(),
             original: Some(game),
             artwork: None,
             artwork_error: None,
@@ -95,6 +104,23 @@ impl GameDraft {
 
     pub fn imports(&self) -> &[ImportedDisk] {
         &self.imports
+    }
+
+    pub(crate) fn imports_mut(&mut self) -> &mut [ImportedDisk] {
+        &mut self.imports
+    }
+
+    pub(crate) fn existing_disks_mut(&mut self) -> impl Iterator<Item = (&GameDisk, &mut bool)> {
+        self.original
+            .iter()
+            .flat_map(|game| &game.manifest.disks)
+            .zip(&mut self.existing_write_preferences)
+    }
+
+    pub(crate) fn directory_would_move(&self) -> bool {
+        self.original.as_ref().is_some_and(|game| {
+            game.directory.file_name() != Some(std::ffi::OsStr::new(&self.name))
+        })
     }
 
     pub fn choose_artwork(&mut self, path: &Path) -> Result<(), String> {
@@ -127,6 +153,7 @@ impl GameDraft {
                 self.imports.push(ImportedDisk {
                     key: self.next_import,
                     image,
+                    allow_writing: false,
                 });
                 self.next_import += 1;
             }
@@ -276,7 +303,6 @@ impl GameDraft {
                 configuration: self.configuration.clone(),
                 disks: Vec::new(),
                 mounted: [None, None, None, None],
-                initial_state: None,
                 start_states: Vec::new(),
                 artwork: None,
                 description: None,
@@ -284,6 +310,13 @@ impl GameDraft {
         };
         manifest.title.clone_from(&self.name);
         manifest.configuration.clone_from(&self.configuration);
+        for (disk, &allow_writing) in manifest
+            .disks
+            .iter_mut()
+            .zip(&self.existing_write_preferences)
+        {
+            disk.allow_writing = allow_writing;
+        }
         let import_issues = if let Some(directory) = original_directory {
             let issues = self.write_assets(&directory, &mut manifest)?;
             if directory != destination {
@@ -489,6 +522,7 @@ fn publish_disk(
     let asset = GameDisk {
         id: id.clone(),
         filename: disk.filename().into(),
+        allow_writing: disk.allow_writing,
     };
     let path = asset.asset_path(directory)?;
     let folder = directory.join("disks");

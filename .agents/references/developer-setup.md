@@ -72,10 +72,13 @@ rustup toolchain install nightly --component rust-src --target wasm32-unknown-un
 python tools/app.py browser run
 ```
 
-Open the address printed by Trunk. The launcher rebuilds Rust's standard
-library with atomic support for shared Wasm memory, and Trunk serves the
-isolation headers used by the machine worker. Run `python tools/app.py browser build`
-to write a distribution under `.agent/tmp/web-dist` and print its path.
+Open the address printed by the local server. The launcher rebuilds Rust's
+standard library with atomic support for shared Wasm memory. The server
+sends the isolation headers used by the machine worker.
+Run `python tools/app.py browser build` to build the demo under
+`.agent/tmp/web-dist` and print its path. To build a game instead, pass its
+directory from the native Library. Use `--output` to choose a different site
+directory. [Browser build and serve commands](../../docs/developers.md#webassembly-in-a-browser)
 
 ---
 

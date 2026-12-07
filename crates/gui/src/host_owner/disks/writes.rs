@@ -7,30 +7,15 @@ use save_state::disk_image::FloppyRecording;
 use std::collections::VecDeque;
 use std::task::Poll;
 
-#[derive(Debug)]
-pub(super) struct PendingWrite {
-    recordings: VecDeque<FloppyRecording>,
-    error: Option<String>,
-}
+pub(super) type PendingWrite = VecDeque<FloppyRecording>;
 
 impl PlayerDisks {
-    pub(in crate::host_owner) fn error(&self, drive: usize) -> Option<&str> {
-        self.pending[drive].as_ref()?.error.as_deref()
-    }
-
     pub(in crate::host_owner) fn waiting_for_write(&self) -> bool {
-        self.pending
-            .iter()
-            .flatten()
-            .any(|write| write.error.is_none())
+        self.pending.iter().flatten().any(|write| !write.is_empty())
     }
 }
 
 impl MachineOwner {
-    pub(crate) fn disk_write_error(&self, drive: usize) -> Option<&str> {
-        self.disks.error(drive)
-    }
-
     pub(in crate::host_owner) fn collect_disk_writes(&mut self) {
         let batch = self.machine.floppy.take_floppy_recordings();
         if batch.is_empty() {
@@ -50,11 +35,9 @@ impl MachineOwner {
             (!change.is_empty()).then_some(change)
         });
         for recording in recordings.into_iter().flatten() {
-            let write = self.disks.pending[recording.drive].get_or_insert_with(|| PendingWrite {
-                recordings: VecDeque::new(),
-                error: None,
-            });
-            write.recordings.push_back(recording);
+            self.disks.pending[recording.drive]
+                .get_or_insert_with(VecDeque::new)
+                .push_back(recording);
         }
     }
 
@@ -64,39 +47,33 @@ impl MachineOwner {
                 &mut self.disks.pending[drive],
                 &mut self.disks.mounted[drive],
             ) {
-                if write.error.is_some() {
-                    break;
-                }
-                let Some(recording) = write.recordings.front() else {
+                let Some(recording) = write.front() else {
                     break;
                 };
-                match crate::host_media::commit(binding, recording) {
-                    Poll::Pending => break,
-                    Poll::Ready(Ok(bytes)) => {
-                        write.recordings.pop_front();
-                        let finished = write.recordings.is_empty();
+                let result = crate::host_media::commit(binding, recording);
+                let Poll::Ready(result) = result else { break };
+                write.pop_front();
+                if write.is_empty() {
+                    self.disks.pending[drive] = None;
+                }
+                match result {
+                    Ok(bytes) => {
                         if let Some(source) = &mut self.sources.disks[drive] {
                             source.bytes = bytes;
                         }
-                        let binding = binding.clone();
+                        let source = binding.authorization_copy();
                         self.disks
-                            .authorize(self.association.mounted[drive].as_deref(), Some(&binding));
-                        if finished {
-                            self.disks.pending[drive] = None;
-                        }
-                        self.refresh_disk_protection();
-                        self.revision = self.revision.wrapping_add(1);
+                            .authorize(self.association.mounted[drive].as_deref(), Some(&source));
                     }
-                    Poll::Ready(Err(error)) => {
-                        let name = self.sources.disks[drive]
-                            .as_ref()
-                            .and_then(|source| source.name.as_deref())
-                            .map_or_else(|| binding.name(), str::to_owned);
-                        write.error = Some(format!("Could not update DF{drive} ({name}): {error}"));
-                        self.refresh_disk_protection();
-                        self.revision = self.revision.wrapping_add(1);
+                    Err(mut failure) => {
+                        self.disks.write_failed[drive] = true;
+                        failure.drive = Some(drive);
+                        failure.medium = Some(binding.name());
+                        self.report_storage_failure(failure);
                     }
                 }
+                self.refresh_disk_protection();
+                self.revision = self.revision.wrapping_add(1);
             }
         }
     }
@@ -124,8 +101,9 @@ impl MachineOwner {
             | HostCommand::Launch { .. }
             | HostCommand::QuickLoad { .. }
             | HostCommand::Shutdown => Some(None),
-            #[cfg(not(target_arch = "wasm32"))]
             HostCommand::RestorePlayer { .. } | HostCommand::LoadPlayerQuick { .. } => Some(None),
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RelocateLibraryDisks { .. } => Some(None),
             _ => None,
         }
     }
@@ -134,11 +112,19 @@ impl MachineOwner {
         &mut self,
         command: &HostCommand,
     ) -> Result<(), String> {
-        let Some(drive) = Self::disk_barrier(command) else {
-            return Ok(());
-        };
-        self.finish_disk_writes(drive);
-        self.disk_barrier_result(drive)
+        if let Some(drive) = Self::disk_barrier(command) {
+            self.finish_disk_writes(drive);
+            return self.disk_barrier_result(drive);
+        }
+        if Self::captures_progress(command) {
+            self.service_disk_writes();
+            return self.disk_barrier_result(None);
+        }
+        Ok(())
+    }
+
+    pub(in crate::host_owner) fn captures_progress(command: &HostCommand) -> bool {
+        matches!(command, HostCommand::SaveSnapshot | HostCommand::QuickSave)
     }
 
     pub(super) fn disk_barrier_result(&self, drive: Option<usize>) -> Result<(), String> {
@@ -149,36 +135,10 @@ impl MachineOwner {
             if drive.is_some_and(|drive| drive != index) {
                 continue;
             }
-            if let Some(write) = &self.disks.pending[index] {
-                return Err(write.error.as_ref().map_or_else(
-                    || format!("An ADF update for DF{index} is still in progress"),
-                    |error| format!("{error}. Retry or discard the pending update."),
-                ));
+            if self.disks.pending[index].is_some() {
+                return Err(format!("An ADF update for DF{index} is still in progress"));
             }
         }
-        Ok(())
-    }
-
-    pub(in crate::host_owner) fn retry_disk_write(&mut self, drive: usize) -> Result<(), String> {
-        self.check_disk_drive(drive)?;
-        let pending = self.disks.pending[drive]
-            .as_mut()
-            .ok_or_else(|| format!("DF{drive} has no pending ADF update"))?;
-        pending.error = None;
-        self.service_disk_writes();
-        if let Some(error) = self.disks.error(drive) {
-            return Err(error.to_string());
-        }
-        Ok(())
-    }
-
-    pub(in crate::host_owner) fn discard_disk_write(&mut self, drive: usize) -> Result<(), String> {
-        self.check_disk_drive(drive)?;
-        if self.disks.error(drive).is_none() {
-            return Err(format!("DF{drive} has no failed ADF update"));
-        }
-        self.disks.pending[drive] = None;
-        self.refresh_disk_protection();
         Ok(())
     }
 }

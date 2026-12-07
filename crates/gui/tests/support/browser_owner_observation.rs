@@ -9,6 +9,7 @@ struct OwnerCapture {
     generation: u64,
     running: bool,
     pause_pending: bool,
+    speed: f64,
     has_quicksave: bool,
 }
 
@@ -20,6 +21,7 @@ pub(super) fn capture(owner: &MachineOwner) -> Result<String, String> {
         generation: status.generation,
         running: status.running,
         pause_pending: status.pause_pending,
+        speed: status.speed,
         has_quicksave: status.has_quicksave,
     })
     .map_err(|error| error.to_string())

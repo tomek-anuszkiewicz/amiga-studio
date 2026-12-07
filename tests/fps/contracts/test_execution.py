@@ -228,11 +228,17 @@ class WindowsWebBuildTests(unittest.TestCase):
                 with (
                     self.assertRaises(subprocess.TimeoutExpired) as expired,
                 ):
-                    execution.web_build(root / "dist", execution.WEB_GAME, root=root, timeout=timeout)
+                    adf = root / "fixture.adf"
+                    adf.write_bytes(b"fixture disk")
+                    execution.build_browser_game(root / "dist", "MX-FPS-04", adf, b"fixture ROM",
+                                                 root=root, writable=False, timeout=timeout)
                 elapsed = time.monotonic() - started
                 self.assertLess(elapsed, timeout + 5, f"Build returned after {elapsed:.3f} seconds")
                 self.assertEqual(expired.exception.timeout, timeout)
-                self.assertEqual(expired.exception.cmd, [sys.executable, str(script), "build"])
+                self.assertEqual(expired.exception.cmd[:3], [sys.executable, str(script), "build"])
+                self.assertEqual(expired.exception.cmd[4:9], [
+                    "--output", str(root / "dist"), "--features", "fps-benchmark", "--receipt",
+                ])
                 self.assertIn(b"Python launcher started", expired.exception.stdout)
                 for role in ("child", "grandchild"):
                     self.assertIn(f"{role} stdout".encode(), expired.exception.stdout)

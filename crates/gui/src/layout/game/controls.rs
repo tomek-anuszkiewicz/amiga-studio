@@ -115,7 +115,7 @@ impl EmulatorApp {
             ui.horizontal(|ui| {
                 ui.add_space(selector_indent);
                 let mut read_only = status.read_only;
-                let reason = self.disk_protection_reason(drive, status);
+                let reason = self.disk_protection_reason(status);
                 if ui
                     .add_enabled(
                         reason.is_none(),
@@ -132,9 +132,6 @@ impl EmulatorApp {
                     });
                 }
             });
-            if status.write_failed {
-                self.render_disk_write_failure(ui, drive);
-            }
         }
         ui.separator();
         let execution_label = if self.host.status.running {
@@ -189,7 +186,7 @@ impl EmulatorApp {
                 .shortcut_tooltip(
                     ui.add_enabled(self.quick_load_available(), egui::Button::new("Quick load")),
                     KeyCommand::QuickLoad,
-                    "Restore the quicksave and resume play.",
+                    "Restore the latest successful quicksave.",
                 )
                 .on_disabled_hover_text("A usable quicksave is required.")
                 .clicked()
@@ -202,13 +199,14 @@ impl EmulatorApp {
         });
         for (drive, label) in DRIVE_LABELS.into_iter().enumerate() {
             let status = self.host.status.drives[drive];
-            if !status.connected || !status.inserted || status.write_failed {
+            if !status.connected || !status.inserted {
                 continue;
             }
             let reason = if status.write_conflict {
                 Some("This ADF is also mounted in another drive.")
             } else {
-                (!status.write_access).then(|| self.disk_write_access_reason(drive))
+                (!status.read_only && !status.write_access)
+                    .then_some(platform::DISK_WRITE_ACCESS_REASON)
             };
             if let Some(reason) = reason {
                 ui.horizontal_top(|ui| {
@@ -220,61 +218,16 @@ impl EmulatorApp {
         platform::render_saved_progress(self, ui);
     }
 
-    fn disk_protection_reason(&self, drive: usize, status: DriveStatus) -> Option<&'static str> {
+    fn disk_protection_reason(&self, status: DriveStatus) -> Option<&'static str> {
         if !status.connected {
             return Some("This drive is disconnected.");
         }
         if !status.inserted {
             return Some("This drive is empty.");
         }
-        if status.write_failed {
-            return Some("Retry or discard the failed disk write first.");
-        }
         if self.player.busy {
             return Some("Wait for the current operation to finish.");
         }
-        (status.read_only && !status.write_access).then(|| self.disk_write_access_reason(drive))
-    }
-
-    fn disk_write_access_reason(&self, drive: usize) -> &'static str {
-        let has_file = self.player.mounted[drive].as_ref().is_some_and(|id| {
-            self.player
-                .disks
-                .iter()
-                .any(|disk| &disk.id == id && disk.file.is_some())
-        });
-        if has_file {
-            platform::DISK_WRITE_ACCESS_REASON
-        } else {
-            "This disk has no writable ADF file."
-        }
-    }
-
-    fn render_disk_write_failure(&mut self, ui: &mut egui::Ui, drive: usize) {
-        if let Some(error) = self
-            .host
-            .runtime
-            .as_ref()
-            .and_then(|runtime| runtime.disk_write_error(drive))
-        {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
-        ui.push_id(("disk-write-failure", drive), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(!self.player.busy, egui::Button::new("Retry write"))
-                    .clicked()
-                {
-                    self.queue_player_disk_control(HostCommand::RetryDiskWrite { drive });
-                }
-                if ui
-                    .add_enabled(!self.player.busy, egui::Button::new("Discard write"))
-                    .on_hover_text("Keep the last valid ADF and discard the failed recording.")
-                    .clicked()
-                {
-                    self.queue_player_disk_control(HostCommand::DiscardDiskWrite { drive });
-                }
-            });
-        });
+        (!status.write_source).then_some("This disk has no writable ADF file.")
     }
 }

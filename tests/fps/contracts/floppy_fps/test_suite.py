@@ -15,10 +15,10 @@ from .fixtures import FLOPPY_CASES, PRISTINE, case_observations
 
 class FloppyFpsTests(unittest.TestCase):
     def test_every_registered_case_checks_its_own_reference(self):
-        for case_id, _, group, workload in FLOPPY_CASES:
+        for case_id, platform, group, workload in FLOPPY_CASES:
             item = case(case_id)
             raw = case_observations(case_id, 100)
-            pristine = PRISTINE if workload == "write" else None
+            pristine = PRISTINE if workload == "write" or platform == "browser" and group == "game" else None
             value, runtime = observations.validate(item, raw, pristine)
             self.assertEqual(value["fps"], 100)
             self.assertNotIn("geometry", raw)
@@ -126,12 +126,18 @@ class FloppyFpsTests(unittest.TestCase):
               patch.object(peak, "browser_preflight", side_effect=lambda _, **settings: settings),
               patch.object(peak.floppy_native_engine, "build_example", return_value=native_engine) as build_engine,
               patch.object(execution, "build_game", return_value=native_game) as build_game,
+              patch.object(execution, "build_browser_game", return_value=dist) as build_package,
               patch.object(execution.Artifacts, "web", return_value=(dist, "hash")) as build_web):
             prepared = peak.prepare(directory / "run", cases, calibration=True)
         self.assertEqual(prepared.setup_errors, {})
         build_engine.assert_called_once_with()
         build_game.assert_called_once_with()
-        self.assertEqual({call.args[0] for call in build_web.call_args_list}, {execution.WEB_GAME, execution.WEB_FLOPPY})
+        self.assertEqual({call.args[0] for call in build_web.call_args_list}, {execution.WEB_FLOPPY})
+        self.assertEqual([call.args[:3] for call in build_package.call_args_list], [
+            (directory / "run" / "FL-FPS-04", "FL-FPS-04", suite.FIXTURES / "read.adf"),
+            (directory / "run" / "FL-FPS-08", "FL-FPS-08", suite.FIXTURES / "write.adf"),
+        ])
+        self.assertTrue(all(call.kwargs == {"writable": True} for call in build_package.call_args_list))
         for case_id, platform, group, workload in FLOPPY_CASES:
             with self.subTest(case=case_id):
                 item = case(case_id)
@@ -141,17 +147,21 @@ class FloppyFpsTests(unittest.TestCase):
                 self.assertEqual(setup.inputs["workload"]["program_sha256"],
                                  execution.sha256(suite.FIXTURES / f"{workload}.bin"))
                 self.assertEqual(setup.adf.name, "write.adf" if workload == "write" else "read.adf")
-                if group == "game":
+                if group == "game" and platform == "native":
                     self.assertIsNotNone(setup.disposable)
                     self.assertNotEqual(setup.disposable, setup.adf)
                     self.assertEqual(setup.disposable.read_bytes(), setup.adf.read_bytes())
-                    self.assertEqual(setup.inputs["sampling"]["speed"], 4.0)
                 else:
                     self.assertIsNone(setup.disposable)
+                if group == "game":
+                    self.assertEqual(setup.inputs["sampling"]["speed"], 4.0)
                 if platform == "browser":
                     self.assertEqual(setup.artifact, dist)
-                    self.assertEqual(setup.inputs["browser"], {"headless": group == "engine",
-                                                               "fullscreen": group == "game"})
+                    expected = {"headless": group == "engine", "fullscreen": group == "game"}
+                    if group == "game":
+                        expected.update(viewport=execution.FLOPPY_VIEWPORT,
+                                        device_scale_factor=execution.FLOPPY_DEVICE_SCALE)
+                    self.assertEqual(setup.inputs["browser"], expected)
                 else:
                     self.assertEqual(setup.artifact, native_game if group == "game" else native_engine)
 

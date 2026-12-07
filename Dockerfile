@@ -27,9 +27,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 COPY tools/docker/package_windows.py tools/docker/package_windows.py
 RUN python3 tools/docker/package_windows.py /export/windows-x64/amiga-studio.exe
 
-FROM source AS web-build
+FROM source AS web-tools
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 \
+    && apt-get install -y --no-install-recommends python3 libudev-dev pkg-config \
     && rm -rf /var/lib/apt/lists/* \
     && rustup toolchain install nightly-2026-12-03 --profile minimal \
         --component rust-src --target wasm32-unknown-unknown \
@@ -42,14 +42,15 @@ RUN apt-get update \
     && echo '26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f  /tmp/trunk.tar.gz' | sha256sum -c - \
     && tar -xzf /tmp/trunk.tar.gz -C /usr/local/bin trunk \
     && rm /tmp/trunk.tar.gz \
-    && trunk --version
+    && trunk --version \
+    && install -d -m 1777 /workspace/.agent/tmp /workspace/target
 COPY tools/web.py tools/web.py
-COPY tools/app.py tools/app.py
+COPY examples/disk-patrol/ examples/disk-patrol/
+
+FROM web-tools AS web-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/workspace/target,id=amiga-web \
-    python3 tools/app.py browser build \
-    && mkdir -p /export \
-    && cp -a .agent/tmp/web-dist /export/web
+    python3 tools/web.py build --output /export/web
 
 FROM source AS linux-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

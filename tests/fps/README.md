@@ -49,10 +49,11 @@ Both entry points use the shared code directly in `benchmark/`. Each suite's
 `fixtures/` directory holds its assembly sources, binaries, ADF images and
 ADF builder.
 
-The [GUI runner](runners/gui/session.rs) starts Game in the native app and browser,
-checks focus, speed and display settings, and publishes results. Each native
-launch imports its own managed DF0 disk into a temporary Library. Browser
-Game uses Manual setup. The
+The [GUI runner](runners/gui/session.rs) checks the Game launch, focus, speed
+and display settings, and publishes results. Each native launch imports its
+own managed DF0 disk into a temporary Library. Each browser Game case builds
+its own package from a temporary Library and starts the production Player
+in a fresh Chromium profile. The
 [Mixed Load FPS window code](mixed_load_fps/window.rs) confirms guest boot and progress,
 then measures completed fields. The [floppy window code](floppy_fps/window.rs)
 uses the [engine's sampler](floppy_fps/benchmark/sample.rs) and checks that normal
@@ -69,7 +70,9 @@ suites.
   `cargo build --locked --release -p gui --bin amiga-studio --features fps-benchmark`.
 - For browser cases, install the nightly Rust toolchain, Trunk, Playwright and a Chromium
   browser. The verifier uses `tools/web.py build` for the served distributions.
-  It sets `TRUNK_BUILD_FEATURES=fps-benchmark` when building browser Game.
+  Engine cases select a benchmark page and example. Game cases select a Library
+  game and add `--features fps-benchmark`. The build receipt and the served Wasm
+  identify the ROM, ADF and compiled module used for the case.
   The local server supplies the cross-origin isolation headers required by
   workers. See the [browser build setup](../../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk).
 - Game needs an authorized 256 KiB Kickstart 1.3 ROM at
@@ -86,10 +89,8 @@ $env:AMIGA_FPS_BROWSER_EXECUTABLE = '<path to a Chromium executable>'
 
 Keep each Game window and browser tab in the foreground through setup and
 sampling. Keep the viewport and scale stable throughout the run. Floppy Game
-also needs fullscreen and writable DF0 at 4×. In
-Chromium, use a visible window, a disposable external ADF and a writable file
-handle. Browser Game must finish saving through that handle before the
-verifier can reopen the external file and check it.
+also needs fullscreen and writable DF0 at 4×. Browser Floppy Game uses the
+Player's IndexedDB disk storage.
 
 ## Read the peak FPS report
 
@@ -106,9 +107,14 @@ Read the raw trace and workload evidence together with the verdict. The two
 Mixed Load engines compare guest state after the same 120 fields. Their final
 field counts may differ. The Floppy transfer cases verify progress and zero
 faults in each half. The idle cases check drive conditions at both boundaries.
-Game at 190 FPS or higher fails. Browser Game writes must complete through the
-application's file handle before the verifier checks the scratch sector and
-the surrounding bytes on disk.
+Game at 190 FPS or higher fails. Browser Game logs whether a normal autosave
+was active during timing and whether an autosave committed before reporting.
+After the write case pauses between guest
+writes and receives the storage result, the verifier closes the Game page
+and independently reopens IndexedDB. It compares the entire stored ADF with
+the expected scratch-sector update. In the read case it checks that the
+database has no changed disk record and compares the entire packaged ADF
+with the original.
 
 `measure` records the inputs and raw trace for a reference proposal. `check`
 requires an approved reference with the same protocol, workload, release
@@ -119,13 +125,15 @@ again using the same acceptance checks.
 Each command writes a new `fps.json` in a unique directory under
 `.agent/tmp/fps/`. Pass `--results-dir DIR` to `measure` or `check` to put the
 run under `DIR/fps/`. The report records the source revision, build and input
-digests, raw observations, winning window and verdict. The browser Mixed
+digests, raw observations, winning window and verdict. The packaged Game
+distributions contain the authorized ROM. Keep those artifacts local when
+sharing FPS reports. The browser Mixed
 Load engine uses one native observation to confirm equivalent guest work
 at the same field count. When the native case is outside the selection, its
 trace appears with the browser result as supporting evidence.
 
-The approved peak references for `MX-FPS-02`, `FL-FPS-02` and `FL-FPS-06`
-describe Manual boot. A valid measurement from the Library is `unverified`
+The approved peak references for the native and browser Game cases describe
+Manual boot. Valid Library and packaged measurements are `unverified`
 against those references. An unavailable prerequisite also leaves the
 affected case unverified. A failed workload check or out-of-band rate fails
 the case. Later independent cases still run. An explicit interruption stops

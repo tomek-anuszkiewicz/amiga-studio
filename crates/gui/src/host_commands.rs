@@ -11,6 +11,7 @@ pub const HOST_QUEUE_CAPACITY: usize = 64;
 
 #[derive(Debug)]
 pub struct GameStartup {
+    pub read_only: [bool; config::FLOPPY_DRIVE_COUNT],
     pub game_id: String,
     pub disks: [Option<save_state::launch::StartupDisk>; config::FLOPPY_DRIVE_COUNT],
     pub disk_files: [Option<DiskFile>; config::FLOPPY_DRIVE_COUNT],
@@ -28,7 +29,6 @@ pub enum DiskFile {
 
 #[derive(Debug, Default)]
 pub struct RestoreMedia {
-    #[cfg(not(target_arch = "wasm32"))]
     pub roms: Vec<save_state::SourceImage>,
     pub disks: Vec<(String, save_state::SourceImage)>,
     pub disk_files: Vec<(String, DiskFile)>,
@@ -39,6 +39,8 @@ pub struct RestoreMedia {
 pub enum HostCommand {
     Run,
     Pause,
+    PauseForNavigation,
+    SuspendForStorage,
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::session::FpsCommand),
     #[cfg(not(target_arch = "wasm32"))]
@@ -57,8 +59,10 @@ pub enum HostCommand {
         rom_name: Option<String>,
         disk_names: [Option<String>; config::FLOPPY_DRIVE_COUNT],
         disk_files: [Option<DiskFile>; config::FLOPPY_DRIVE_COUNT],
+        read_only: [bool; config::FLOPPY_DRIVE_COUNT],
     },
     MountDisk {
+        read_only: bool,
         drive: usize,
         bytes: Option<Vec<u8>>,
         disk_id: Option<String>,
@@ -69,30 +73,20 @@ pub enum HostCommand {
         drive: usize,
         read_only: bool,
     },
-    RetryDiskWrite {
-        drive: usize,
-    },
-    DiscardDiskWrite {
-        drive: usize,
-    },
     #[cfg(not(target_arch = "wasm32"))]
     RelocateLibraryDisks {
         game_id: String,
         disk_files: Vec<(String, DiskFile)>,
     },
     ReconfigurePorts([save_state::launch::DeviceKind; 2]),
-    #[cfg(not(target_arch = "wasm32"))]
     SaveSnapshot,
-    #[cfg(not(target_arch = "wasm32"))]
     RestorePlayer {
         json: String,
         media: RestoreMedia,
         game_id: Option<String>,
         ports: [save_state::launch::DeviceKind; 2],
         resume: bool,
-        start: bool,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     LoadPlayerQuick {
         json: String,
         media: RestoreMedia,
@@ -172,15 +166,19 @@ pub struct HostStatus {
     pub field_number: u64,
     pub publication: u64,
     pub running: bool,
+    pub manually_paused: bool,
     pub continuous_run: bool,
     pub pause_pending: bool,
     pub speed: f64,
     pub fps: f64,
+    #[cfg(feature = "fps-benchmark")]
+    pub fps_peak_ready: bool,
     pub battery: rtc::RtcBattery,
     pub rtc_time: i64,
     pub shutdown: bool,
     pub halted: bool,
     pub stopped: bool,
+    pub storage_exhausted: bool,
     pub drive_reset_sequence: u64,
     pub drives: [DriveStatus; config::FLOPPY_DRIVE_COUNT],
     pub ports: [save_state::launch::DeviceKind; 2],
@@ -199,7 +197,11 @@ impl HostStatus {
     }
 
     pub fn gameplay_enabled(self) -> bool {
-        let enabled = self.continuous_run && !self.pause_pending && !self.shutdown && !self.halted;
+        let enabled = self.continuous_run
+            && !self.pause_pending
+            && !self.shutdown
+            && !self.halted
+            && !self.storage_exhausted;
         #[cfg(not(target_arch = "wasm32"))]
         let enabled = enabled && !self.switch_pending;
         enabled
@@ -224,7 +226,6 @@ pub enum HostValue {
     Fps(crate::session::FpsValue),
     #[cfg(not(target_arch = "wasm32"))]
     Studio(StudioValue),
-    #[cfg(not(target_arch = "wasm32"))]
     Snapshot(String),
     PlayerRestored(save_state::SaveAssociation),
     PlayerReset([Option<String>; config::FLOPPY_DRIVE_COUNT]),
@@ -242,8 +243,88 @@ pub struct DriveStatus {
     pub connected: bool,
     pub inserted: bool,
     pub read_only: bool,
+    pub write_source: bool,
     pub write_access: bool,
     pub write_conflict: bool,
     pub write_failed: bool,
     pub activity_sequence: u64,
+}
+
+/// What the storage owner established about the requested publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageOutcome {
+    NotPublished,
+    Published,
+    Unknown,
+}
+
+impl StorageOutcome {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::NotPublished => "The update did not reach storage.",
+            Self::Published => "The update reached storage.",
+            Self::Unknown => "Whether the update reached storage is unknown.",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorageFailure {
+    pub operation: String,
+    pub cause: String,
+    pub outcome: StorageOutcome,
+    pub space_exhausted: bool,
+    pub drive: Option<usize>,
+    pub medium: Option<String>,
+}
+
+impl StorageFailure {
+    pub(crate) fn unpublished(operation: impl Into<String>, cause: impl Into<String>) -> Self {
+        Self {
+            operation: operation.into(),
+            cause: cause.into(),
+            outcome: StorageOutcome::NotPublished,
+            space_exhausted: false,
+            drive: None,
+            medium: None,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn from_io(operation: impl Into<String>, error: std::io::Error) -> Self {
+        let space_exhausted = error.kind() == std::io::ErrorKind::StorageFull;
+        Self {
+            space_exhausted,
+            ..Self::unpublished(operation, error.to_string())
+        }
+    }
+}
+
+const STORAGE_REPORT_LIMIT: usize = 100;
+
+#[derive(Debug, Default)]
+pub(crate) struct StorageFailures {
+    pub reports: std::collections::VecDeque<StorageFailure>,
+    pub exhausted: Option<StorageFailure>,
+}
+
+impl StorageFailures {
+    pub(crate) fn push(&mut self, failure: StorageFailure) {
+        if failure.space_exhausted {
+            self.exhausted.get_or_insert(failure);
+        } else {
+            if self.reports.len() == STORAGE_REPORT_LIMIT {
+                self.reports.pop_front();
+            }
+            self.reports.push_back(failure);
+        }
+    }
+
+    pub(crate) fn extend(&mut self, other: Self) -> bool {
+        let changed = !other.reports.is_empty() || other.exhausted.is_some();
+        for failure in other.reports.into_iter().chain(other.exhausted) {
+            self.push(failure);
+        }
+        changed
+    }
 }

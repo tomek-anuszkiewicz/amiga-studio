@@ -20,10 +20,12 @@ def floppy_game_write(pristine):
         "workload": "write", "fullscreen": True, "scene_field": 24, "write_flushed": True,
         "renderer": "Glow WebGL", "display": {"pixels_per_point": 1.0, "screen_scale": "Fit"},
         "field_boundaries_ns": points,
-        "external_adf": observations.disk_observations(pristine[:10752] + bytes(
-            (index & 255) ^ 0xA5 for index in range(512)
-        ) + pristine[11264:]),
-        "browser_file": {"permission": "granted", "exclusive_writes_closed": 3},
+        "reopened_adf": {
+            "source": "indexeddb", "revision": 3,
+            "adf": observations.disk_observations(pristine[:10752] + bytes(
+                (index & 255) ^ 0xA5 for index in range(512)
+            ) + pristine[11264:]),
+        },
         "sample": {
             "seconds": 24.0, "midpoint_seconds": 12.0, "fields": 2400, "fps": 100.0,
             **{name: {"field": points[offset][0], "ready": True,
@@ -105,9 +107,9 @@ class PeakFpsTests(unittest.TestCase):
             (("sample", "midpoint", "guest", "fault"), 1, "recorded a fault"),
             (("sample", "midpoint", "field"), 1281, "do not match"),
             (("write_flushed",), False, "publication"),
-            (("browser_file", "exclusive_writes_closed"), 0, "exclusive ADF writer"),
-            (("external_adf", "scratch_sha256"), "bad", "512 expected scratch bytes"),
-            (("external_adf", "prefix_sha256"), "bad", "outside the floppy scratch sector"),
+            (("reopened_adf", "revision"), 0, "committed IndexedDB ADF revision"),
+            (("reopened_adf", "adf", "scratch_sha256"), "bad", "512 expected scratch bytes"),
+            (("reopened_adf", "adf", "prefix_sha256"), "bad", "outside the floppy scratch sector"),
         )
         for path, value, reason in invalid:
             with self.subTest(path=path):
@@ -131,7 +133,7 @@ class PeakFpsTests(unittest.TestCase):
             saved.parent.mkdir(parents=True)
             saved.write_bytes(pristine[:10752] + observations.floppy.WRITE_PATTERN + pristine[11264:])
             raw = floppy_game_write(pristine)
-            raw.pop("external_adf")
+            raw.pop("reopened_adf")
             raw.update(boot_mode=execution.NATIVE_LIBRARY_BOOT_MODE, managed_disk=relative.as_posix())
             prepared = prepared_with([item], directory)
             inputs = {"workload": {"adf_sha256": execution.sha256(disposable)}}

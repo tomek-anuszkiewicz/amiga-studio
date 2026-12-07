@@ -1,4 +1,4 @@
-//! Disk selection shared by Manual setup and the running Game.
+//! Disk selection for connected drives in Game.
 
 use crate::player::SessionDisk;
 

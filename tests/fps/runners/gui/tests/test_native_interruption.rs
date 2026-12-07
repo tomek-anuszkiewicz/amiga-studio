@@ -3,7 +3,7 @@
 use super::{focus, native_library::Media, Display, GameFps, Progress, Sampler, Stage};
 use crate::host_commands::{HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
-use crate::session::FpsValue;
+use crate::session::{FpsValue, PeakResult};
 use crate::{EmulatorApp, ViewMode};
 use egui::{Context, RawInput, ViewportId};
 use focus::native as native_focus;
@@ -243,6 +243,67 @@ fn a_brief_warmup_focus_loss_is_kept_and_a_guest_fault_still_fails() {
             assert_eq!(report["error"], "Mixed Load FPS reported a guest fault");
         }
     }
+}
+
+#[test]
+fn mixed_peak_waits_for_the_owner_without_polling_for_a_result() {
+    let mut game = Game::new();
+    game.start_sampling();
+    game.run.peak = true;
+    game.advance_to_field(131);
+    game.frame(1.0, true);
+    assert!(!game.run.reply_pending);
+
+    game.advance_to_field(132);
+    game.frame(2.0, true);
+    assert!(game.run.reply_pending);
+    game.run.accept_reply(HostReply {
+        id: 1,
+        status: game.app.host.status,
+        value: Ok(HostValue::Fps(FpsValue::PeakStarted)),
+    });
+    assert!(game.run.peak_started);
+    assert!(!game.run.reply_pending);
+
+    for (field, now) in [(150, 6.0), (200, 16.0), (250, 25.9)] {
+        game.advance_to_field(field);
+        game.frame(now, true);
+        assert!(
+            !game.run.reply_pending,
+            "Game polled for an unfinished peak"
+        );
+        assert!(!game.app.host.pause_requested());
+    }
+
+    game.advance_to_field(253);
+    game.app.host.status.fps_peak_ready = true;
+    game.frame(26.0, true);
+    assert!(game.run.reply_pending);
+    assert!(!game.app.host.pause_requested());
+    let boundaries: Vec<_> = (0..=120)
+        .map(|offset| (133 + offset, offset * 200_000_000))
+        .collect();
+    game.run.accept_reply(HostReply {
+        id: 2,
+        status: game.app.host.status,
+        value: Ok(HostValue::Fps(FpsValue::Peak(Some(PeakResult {
+            boundaries: boundaries.clone(),
+            floppy: None,
+        })))),
+    });
+    game.frame(26.1, true);
+    assert!(!game.run.reply_pending);
+    assert!(matches!(game.run.stage, Stage::Pausing { .. }));
+    game.acknowledge_pause(26.2, true);
+    game.reply(true, 0);
+    game.frame(26.3, true);
+
+    let report = game.report();
+    assert!(report["error"].is_null());
+    assert_eq!(report["field_boundaries_ns"], json!(boundaries));
+    assert_eq!(report["sample"]["start_field"], 133);
+    assert_eq!(report["sample"]["end_field"], 253);
+    assert_eq!(report["sample"]["seconds"], 24.0);
 }
 
 #[test]

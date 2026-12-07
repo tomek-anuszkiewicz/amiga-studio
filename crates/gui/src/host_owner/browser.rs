@@ -11,6 +11,22 @@ impl MachineOwner {
         Self::with_machine(machine)
     }
 
+    /// The page delivers overlap transitions even while GUI painting is suspended.
+    pub(crate) fn set_game_overlap(&mut self, overlapping: bool) {
+        if overlapping {
+            if self.resume_after_overlap.is_none() {
+                self.resume_after_overlap = Some(
+                    self.machine.running && !self.machine.pause_at_field && !self.manually_paused,
+                );
+                self.machine.stop();
+                self.release_gameplay();
+                self.pending_image = true;
+            }
+        } else if self.resume_after_overlap.take() == Some(true) && !self.storage_exhausted {
+            self.run();
+        }
+    }
+
     pub(super) fn continuous_run(&self) -> bool {
         self.machine.running
     }

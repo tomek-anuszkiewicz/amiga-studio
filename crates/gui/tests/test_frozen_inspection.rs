@@ -272,7 +272,6 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
-            start: false,
             media: gui::host_commands::RestoreMedia::default(),
             json: saved,
             game_id: None,
@@ -315,7 +314,6 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
             save_state::launch::DeviceKind::Joystick,
         ],
         resume: false,
-        start: false,
     });
     app.host.queue(HostCommand::Run);
     let mut output = render(&mut app, vec![]);

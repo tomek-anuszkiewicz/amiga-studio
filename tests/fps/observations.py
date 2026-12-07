@@ -4,7 +4,7 @@ import hashlib
 import math
 
 from . import field_trace
-from .execution import NATIVE_LIBRARY_BOOT_MODE, positive_number
+from .execution import BROWSER_PACKAGE_BOOT_MODE, NATIVE_LIBRARY_BOOT_MODE, positive_number
 from .floppy_fps import suite as floppy
 from .mixed_load_fps import suite as mixed
 from .selection import FLOPPY_FPS
@@ -21,14 +21,9 @@ def disk_observations(content):
     }
 
 
-def validate_writeback(raw, pristine):
-    expected = disk_observations(pristine)
-    scratch_digest = hashlib.sha256(floppy.WRITE_PATTERN).hexdigest()
-    if expected["scratch_sha256"] == scratch_digest:
-        raise ValueError("The pristine ADF already contains the expected scratch sector.")
-    expected["scratch_sha256"] = scratch_digest
-    written = raw.get("external_adf") or raw.get("writeback", {}).get("output_adf")
-    if not isinstance(written, dict) or written.get("scratch_sha256") != scratch_digest:
+def validate_writeback(written, pristine):
+    expected = disk_observations(floppy.expected_write_adf(pristine))
+    if not isinstance(written, dict) or written.get("scratch_sha256") != expected["scratch_sha256"]:
         raise ValueError("The published ADF did not receive all 512 expected scratch bytes.")
     if written != expected:
         raise ValueError("The write changed the image length or bytes outside the floppy scratch sector.")
@@ -45,7 +40,8 @@ def validate_floppy(case, raw, peak, pristine):
             or not close_ns(sample["seconds"], peak["observed_ns"])):
         raise ValueError("Floppy validity observations do not match the timed field boundaries.")
     if case.group == "game" and case.platform == "browser":
-        floppy.check_browser_file(raw, case.workload)
+        validate_reopened_adf(raw.get("reopened_adf"), pristine, case.workload)
+        return
     if case.workload == "write":
         if case.group == "engine":
             writeback = raw["writeback"]
@@ -53,7 +49,38 @@ def validate_floppy(case, raw, peak, pristine):
             if (type(gates) is not int or type(transfers) is not int
                     or gates != transfers or gates < sample["end"]["guest"]["transfers"]):
                 raise ValueError("Closed recordings do not match the guest DMA completion count.")
-        validate_writeback(raw, pristine)
+        written = raw.get("external_adf") or raw.get("writeback", {}).get("output_adf")
+        validate_writeback(written, pristine)
+
+
+def validate_reopened_adf(reopened, pristine, workload):
+    if not isinstance(reopened, dict) or pristine is None:
+        raise ValueError("The browser Game did not independently reopen its ADF.")
+    image = reopened.get("adf")
+    if workload == "read":
+        if reopened.get("source") != "package" or image != disk_observations(pristine):
+            raise ValueError("The reopened read workload ADF differs from the original image.")
+    else:
+        if (reopened.get("source") != "indexeddb" or type(reopened.get("revision")) is not int
+                or reopened["revision"] < 1):
+            raise ValueError("The browser Game did not find a committed IndexedDB ADF revision.")
+        validate_writeback(image, pristine)
+
+
+def validate_package(case, raw, workload):
+    boot = raw.get("package_boot")
+    previous = boot.get("previous_generation") if isinstance(boot, dict) else None
+    expected_boot = {
+        "game_id": workload["game_id"], "disk_id": workload["df0"],
+        "base_adf_sha256": workload["adf_sha256"], "storage_route": workload["storage"],
+        "rom_sha256": workload["rom_sha256"], "previous_generation": previous,
+        "write_access": case.suite == FLOPPY_FPS,
+    }
+    generation = raw.get("generation")
+    if (raw.get("boot_mode") != BROWSER_PACKAGE_BOOT_MODE or boot != expected_boot
+            or not mixed.unsigned_64(previous) or previous < 1
+            or not mixed.unsigned_64(generation) or generation != previous + 1):
+        raise ValueError("Browser Game did not confirm the expected package, DF0 and storage route.")
 
 
 def close_ns(seconds, nanoseconds):

@@ -22,11 +22,11 @@ The emulation core owns machine behavior and runs independently of the window
 or browser.
 
 Both builds share the Game view and its emulation path. Every browser GUI
-build runs the Player, which opens **Manual setup**. The native application
+build runs the Player with one packaged Library game. The native application
 offers Game and Developer Studio on the same live machine.
 
 - **Game view** presents the framed Amiga screen and player controls. The
-  toolbar opens **Library** in the native app and **Manual setup** in the browser.
+  toolbar opens **Library** on both hosts.
   It also shows machine status, speed, measured FPS, theme, interface zoom,
   image scale and mouse capture help. The controls share one row when space
   permits and wrap as needed. Inspection panels and debugger shortcuts are
@@ -43,11 +43,11 @@ the **Standard A500** configuration. Library operations require an accessible
 selected directory. If the directory is unavailable, the native app directs the player
 to Configurations. It stores the chosen root, last-used picker directories,
 recent Kickstart import paths and presentation preferences in the current
-user's native application storage. The browser opens manual setup and keeps its
-[named configurations](../Configuration.md#named-frontend-configurations) in browser storage.
+user's native application storage. The browser loads the packaged game's
+[configuration](../Configuration.md#named-frontend-configurations) and committed input preferences.
 
 A game references one configuration in its library and owns its ordered disks,
-description, artwork, initial state and player saves. If a launch needs a
+description, artwork, named start states and player saves. If a launch needs a
 configuration and the reference is absent or unresolved, the player can select
 an existing configuration in that library. The app saves that reference before
 continuing the normal validated launch. Cancel preserves the manifest and the
@@ -166,24 +166,49 @@ image immediately, independently of the background rescan. Cancel discards the
 image with the draft. The saved image remains available after the source file
 or clipboard contents change.
 
-In the native **Library**, add a disk to a game and assign it to a startup
-drive. In browser **Manual setup**, select a supported ROM and zero to four
-disks. Both hosts accept an ADF directly or read ADF members from a ZIP or 7z
-file. When a browser selection yields several supported images, choose one for
-the requested drive. Browser pickers allow multiple source files and follow the
-browser's rules for local directory access. The host extracts ADF bytes from
-archives. The disk-image adapter validates those bytes and prepares the magnetic
-tracks that the machine mounts.
-Each **Start**, **Start game** or **Boot normally without initial state** action
-validates the required assets and launches the requested machine. The app
-shows the new game, title and disks after the component running the machine
-confirms that the launch succeeded.
-Opening **Library** in the native app or **Manual setup** in the browser pauses
-the machine and releases capture. The native setup screens offer **Library**
-and **Configurations**. The browser setup screens offer **Manual setup** and
-**Configurations**. Selecting a game or configuration prepares the next
-launch. **Return to session** opens the same paused machine. To continue
-playing, choose **Resume**.
+In the native **Library**, add an ADF or an ADF from a ZIP or 7z archive,
+assign it to a startup drive and choose whether fresh mounts allow writes.
+**Start game** boots from the game's configuration and startup assignments.
+The app publishes the new title and disks after the machine owner confirms
+successful installation. [Floppy media](../Floppy.md#durable-disk-images)
+
+### Packaged browser game
+
+The author passes the native game directory to the browser build. The builder
+resolves the selected configuration and validates its Kickstart, assets,
+connected drives and named start states. It compiles the ordered disk list,
+startup assignments, controls, title, description, cover and designated start
+states into the Player's Wasm module. Omit the directory to package the
+interactive demo from the project's example Library. Its synthetic startup ROM
+reads DF0 and draws the board from the sector bytes. The direction keys move a
+sprite and Space fires.
+
+Opening the game reads its local progress. If there are named start states or
+saved progress, the Player shows the game's Library and waits for a choice.
+Otherwise it boots the configured startup drives, including empty drives.
+A gesture to enable input or audio continues the same boot. A successful
+explicit load or reset opens Game. The browser offers no native authoring or
+file transfer. The disk selectors contain only the supplied disks.
+
+Opening **Library** or the configuration editor from Game pauses the machine
+and releases capture on both hosts. **Return to session** opens the same
+paused machine. To continue, choose **Resume**. Explicit load restores the
+machine and starts execution unless the player had paused it manually.
+**Reset** prepares the startup assignments and starts execution even after a
+manual pause. Browsing a choice or preview leaves the current machine intact.
+
+A browser tab starts at normal speed. The player can change it during play.
+Reset, media changes, saving, loading and Configuration keep that tab's speed.
+Leaving fullscreen releases mouse capture. Moving the Player to the background
+releases held keyboard keys and mouse buttons and preserves its run or pause
+state.
+
+When multiple tabs in the same browser profile and origin open the same game,
+each shows a warning and suspends the machine. Once one tab remains, it
+returns to its own prior view and run state. A tab stopped by storage quota
+exhaustion stays stopped. The same browser profile and origin recover the
+last committed progress, disk revisions and input preferences after close.
+Closing the page or app requests no additional progress save.
 
 The player panel aligns the DF0 through DF3 labels, drive status and disk
 selectors. Connected drives share the available selector width. Hover over a
@@ -217,12 +242,10 @@ In the library, **Start game** opens Game and runs the machine with the game's
 saved startup assignments. When the saved configuration has no Kickstart for
 a normal boot, the app names that configuration. Open **Configurations**,
 use **Add Kickstart** if needed, select the Kickstart for that configuration
-and save. Return to the game and retry **Start game**. When the manifest
-references a legacy initial state, the same action launches
-that snapshot from **Start game**. If it fails to load, the library reports the
-reason. **Boot normally without initial state** remains available. If all four
-startup assignments are empty, normal boot and player Reset leave all drives
-empty. Player Reset boots from the current ROM with the prepared media.
+and save. Return to the game and retry **Start game**. Named start states load
+only when the player chooses them. If all four startup assignments are empty,
+normal boot and player Reset leave all drives empty. Player Reset boots from
+the current ROM with the prepared media.
 Debugger cold and warm resets, guest RESET and keyboard reset retain their
 existing hardware behavior.
 
@@ -241,44 +264,41 @@ owned file once the deadline expires. Closing before the deadline cancels
 the deletion and keeps the entry and its file. Normal boot and Reset continue
 to use startup assignments.
 
-Browser **Manual setup** displays a fixed, checked **Read only** box for each
-drive. Every browser Manual start and Library start protects all four drives
-before guest execution, including a start from the game's legacy initial
-state. The running player
-displays the confirmed checkbox for DF0 through DF3. It explains when a drive
-is disconnected, empty or has no writable file. When the player clears
-**Read only**, the app reopens the mounted ADF, validates the reopened image,
-checks that it is the same file and checks write permission. Another drive
-mounting the same file blocks the change, even if its mount is read-only.
-When clearing the box removes effective write protection, the drive signals
-a disk change so the guest can read the new protection state.
-The same ADF stays mounted, with its track data and drive position preserved.
-Checking the box prevents subsequent recording.
-A successful insertion, replacement or ejection checks that drive's
-box. A failed change keeps the disk, assignment and checkbox. Cold, warm and
-guest electronic resets retain the protection of media that stay mounted.
-During the library player Reset, a changed startup assignment follows the
-usual insertion or ejection rule.
+A fresh mount uses the selected disk's configured write preference. A disk
+with no preference starts protected. A toggle applies to that mount, and
+saved progress records the requested protection for each drive. The guest
+stays protected until the storage owner grants access. Clearing **Read only**
+on a readable mount keeps its data and drive position. A successful change
+that enables writes signals a disk change so the guest can read the new state.
+If the request fails, the disk stays mounted and protected.
 
-Native Library play uses the game's copy and preserves the original import
-source. A library rename moves the
-existing disk files, and the player follows their new paths. The browser uses
-write permission for the selected file. Byte-only selections and files without
-write permission remain readable. Several drives can mount the same file
-while protected. A file opened for guest writing can be mounted in only one
-drive. The player reports a conflicting mount or change to write protection
-and keeps the existing assignments and settings.
+On Windows a writable mount can prevent the native app from renaming the
+game directory. In that case the app identifies the disk and asks the player
+to enable **Read only** or eject it before renaming. The live game and the
+directory stay as they were. A protected mount can follow the renamed disk.
 
-For a standard ADF, the host publishes valid recorded sectors. For Extended
-ADF, it publishes the recorded span as raw track bits, including custom sync
-patterns. The host applies each [floppy recording](../Floppy.md#spindle-heads-and-magnetic-recording) in order
-to the current authorized file, preserving unrelated tracks and edits outside
-the recording. Before changing the file binding for a protection or media
-change, launch, reset or [save state restore](SaveState.md#player-progress),
-the host processes the file updates already waiting. If an update fails, the player reports the drive
-and file and keeps the update so the player can retry it or discard it.
-The last valid ADF stays available. Ejection releases the mounted track
-buffer, and reinsertion prepares tracks from the current ADF.
+When the player replaces a disk, the owner settles writes, ejects the old
+image and releases access before reading the replacement. A failed replacement
+leaves that drive empty and protected. A canceled or unchanged selection
+leaves the drive as it was. Reset and load prepare the complete set of drives
+before changing the live machine. Reset keeps protection and access for an
+unchanged mount. A failed Reset or load leaves the running session intact.
+[Disk publication and mount access](../Floppy.md#durable-disk-images)
+
+A rejected media operation shows an **OK** dialog with the cause. Technical
+write failures open a panel below the picture in Game on either host and in
+native Studio. The panel retains the latest 100 attempts in memory and shows
+the operation, cause, drive and disk when applicable, and what storage outcome
+is known. Each failed attempt appears once across polls and view changes.
+Game or Studio keeps its run or pause state, and later valid operations can
+proceed.
+
+Only confirmed filesystem space exhaustion or IndexedDB quota exhaustion
+stops the session and opens a single **OK** modal. After dismissal the native
+app shuts down normally and settles outstanding disk writes before releasing
+access. The browser requests tab closure and stays paused if the browser
+refuses. Neither path starts another save or repeats the modal after a later
+completion.
 
 In a native library session, click **Screenshot** in the player panel to save
 the Amiga image displayed at the time of the click.
@@ -334,9 +354,8 @@ in Configurations. Developer Studio also offers **Game View**.
 
 The browser build runs the Player and its Web Worker. Studio layouts, commands,
 inspection and the debugger crate belong to the native build. A saved Studio
-preference opens the normal Player entry. F12 remains reserved, and a button
-assigned to **Open developer view** leaves the Player in its current view and
-execution state.
+preference opens the normal Player entry. The browser does not reserve F12
+for Studio and has no **Open developer view** action.
 
 In the native app, the owner keeps the live machine, media and save resources across
 views. Each switch keeps the runtime generation and has its own acknowledgement.
@@ -353,7 +372,8 @@ slices and publishes the stopped image. If the machine is already paused, the ow
 the requested view at the current Color Clock. Returning to Game restores the
 live CPU if the developer browsed history. After an ordinary view switch,
 the destination stays paused until the player chooses Run or Resume. A
-successful library launch or load opens Game with playback running.
+successful Library boot opens Game with playback running. An explicit load
+keeps a prior manual pause.
 
 Game and Studio accept input and supply fresh samples to an available host
 sound consumer only during acknowledged continuous Run. Guest input and host
@@ -373,8 +393,8 @@ the switch into Studio. The owner rejects Studio requests
 submitted for an older view or while Game is active. Game selects its
 machine execution loop before each slice. That loop bypasses breakpoints,
 disassembly, trace collection, CPU history and memory diff snapshots. On return, previously collected history is still available.
-Game view performs no automatic snapshots or progress recording, and manual
-State operations remain available. In both views, chip clocks, video and
+Game adds a progress autosave after each ten seconds of active Game time.
+Studio keeps its existing debugger history and save actions. In both views, chip clocks, video and
 interrupts keep advancing when the CPU is stopped. A CPU halt ends Run.
 
 During continuous Run in Developer Studio, inspectors keep the last prepared
@@ -437,13 +457,11 @@ library's JSON inventory. The selector uses the record without opening its ROM.
 A recorded choice remains visible if its file disappears. An invalid or unreadable
 inventory is reported and protected from changes. Its use is required for
 registered choices and ordinary native boot. Saved profiles can retain existing
-unregistered references. The browser selectors show the name, recognition
-and support for images supplied on the current page.
+unregistered references. The browser game uses the Kickstart verified during
+packaging.
 
-In the native app, save a choice in the named configuration used by the game. In the
-browser, Manual setup chooses firmware for its next **Start**. In the native app,
-**Start game** on an ordinary boot and **Boot normally without initial state**
-use the game's saved configuration.
+In the native app, save a choice in the named configuration used by the game.
+**Start game** uses that configuration.
 For an empty choice, the launch names that configuration and directs the player
 to add a ROM if needed, select it in Configurations, save and retry. At
 firmware loading, the native app reads the selected ROM and validates its size
@@ -462,17 +480,15 @@ An editor draft that still uses the entry also blocks deletion. The application
 rechecks both sources of references at confirmation. The confirmation explains
 that saved state files may still need the exact bytes. In the native app, successful
 deletion removes the managed copy and its inventory record. Refusal,
-cancellation or failure preserves the record. In the browser, deletion removes
-the selected image from the page. The original source and the active machine are
-retained. The native app keeps the last successful Kickstart import directory
+cancellation or failure preserves the record. The original source and the
+active machine are retained. The native app keeps the last successful Kickstart import directory
 independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing
 parent or its default.
 
 For a [file restore](SaveState.md#4-file-loading-and-restoration), the app verifies the recorded ROM
 and opens the current source for each recorded disk. The [firmware catalog specification](../Configuration.md#named-frontend-configurations)
-describes recorded ROM choices. In the browser, the [host file actions](../../../../crates/gui/src/file_actions.rs)
-handle file selection and import outside machine execution.
+describes recorded ROM choices and the packaged input settings.
 
 ## Edit input bindings
 
@@ -497,8 +513,7 @@ an available controller, the section explains why editing is disabled and
 retains the saved assignments. When a controller is available, the player
 can select it in place of an unavailable saved connection. Quick save and
 Quick load use the running session for both controller and keyboard shortcuts.
-Only the native editor offers **Open developer view**. The browser preserves
-saved assignments for this action when editing other settings.
+Only the native editor offers **Open developer view**.
 
 **Amiga keyboard remapping** sends an alternate host key to a named Amiga key
 in one direction. For example, select Amiga Escape and record a spare key.
@@ -519,7 +534,9 @@ with the existing activation threshold. Existing customized mappings and
 configuration selections persist. To delete a mapping, first reassign or
 remove all uses. The editor lists each named configuration and retained
 active session that still uses it. Deleting or creating a mapping in a draft
-takes effect on Save.
+takes effect on Save. The browser editor changes the active mappings and
+source for a configured joystick. Port device types and the available mapping
+entries come from the compiled configuration.
 
 Button descriptions show the fixed key combinations for that action and the
 currently active keyboard shortcuts. They reflect the current Pause or Resume
@@ -591,55 +608,21 @@ dialogs suspend gameplay. Releasing the mouse clears its queued movement and
 buttons while preserving quadrature phase, held keys, keyboard joystick
 contacts and selected gamepad contacts.
 
-The native library and active session show saved progress for the relevant
-game. The session list scrolls independently of game and drive controls. The
-designated quicksave appears first, followed by ordinary saves in descending
-creation time. Entries without a trusted creation time follow dated entries.
-A filename breaks ties. Each compatible save shows its description and local
-creation time separately from **Load state**. The session shows the most
-recent trusted creation time under **Latest save**. Both labels use the host's
-regional date and time settings for that instant.
+The Library shows the game's named start states, quicksave, autosave and
+ordinary saves. The latest committed progress is available as soon as the
+catalog loads. A save shows its full-frame preview and creation time, using
+the host's regional date and time settings. Browsing the list or preview
+leaves the live machine intact. An incompatible or corrupt save shows the
+reason it cannot load. Other entries remain available.
 
-**Edit description** opens a dialog for the selected save. Use **Save description**
-to apply the edit. **Cancel** or Escape closes the dialog and discards the draft.
-Clicking outside the dialog leaves it open.
-
-Each preview scales the whole saved frame to the displayed pixel dimensions
-with antialiasing. The app derives the thumbnail from the original PNG whenever
-the display size changes. Missing or unreadable previews show a placeholder.
-An incompatible or corrupt file shows its filename and the reason it cannot
-load. Other rows remain available. Directory discovery errors appear in the
-affected list. Failure to perform a requested file operation is reported
-separately.
-
-**Quick save** and **Quick load** use the same actions as their configured
-shortcuts, even after visiting another setup screen. In a session outside
-a Library game, Quick save replaces the in-memory slot. Quick load restores the saved
-machine and drive assignments and opens the current sources for those disks.
-For an open recording it restores the samples already written by the head.
-Resuming finishes that write through the restored drive and its current access.
-Starting a new Manual session clears the slot. In a library session, Quick
-load uses the designated save. If the designation refers to a removed file, the shortcut reports
-**Saved game state not found**. **Load state**
-and **Quick load** validate the selected machine, media and committed controls
-before opening the restored game. They keep the current execution state if
-validation fails. **Load** on a named start state opens that entry in the same
-way after validation. If its configuration reference needs repair,
-**Save reference and continue** retries the selected entry.
-Use **Quick save** and **Quick load** in Game View on either host. In the native app,
-use **Saved progress** to browse the Library game's other saves. The Player and
-Developer Studio keep saved progress within their host's existing save actions.
-
-**Delete save** disables that row and offers **Undo** for ten seconds of host
-time. The deadline follows the selected game and save through navigation,
-refresh, pause and speed changes. The game's name is unavailable for editing
-until the player undoes its last scheduled save deletion or that countdown ends.
-When a deadline expires, the app removes that file and clears the quicksave
-designation only if it still points to that file. Closing the app before the
-deadline cancels the deletion. If the system refuses to remove the file, the
-app leaves the designation in place and shows **Could not delete the file**.
-If the file is removed but clearing the designation fails, the dialog also
-reports which part of the operation succeeded.
+**Save** captures ordinary progress in one action. **Quick Save** replaces the
+quick slot after success. **Quick Load** opens that slot using the same
+validation and restore path as the Library. The independent autosave slot
+updates after each ten seconds spent running in Game, across suspensions and
+regardless of emulation speed. Pause, Library, Configuration and Studio time
+are excluded. The Library can load both slots. Only ordinary saves can be
+deleted. The native Library provides ordinary save descriptions and its Undo
+window for scheduled deletion. [Progress format and restore](SaveState.md#player-progress)
 
 Ordered, bounded queues publish input immediately. The owner admits it at
 three evenly spaced times per emulated field, determined by the current
@@ -782,10 +765,10 @@ successful catalog import.
 The machine owner collects completed disk recordings after each executed
 playback portion and at command boundaries, before replacing a disk binding.
 A portion can finish mid-field. Open gates continue recording while the
-host writes completed changes to their bound ADFs. The native host updates selected paths from the owner thread. In the
-browser, the page keeps the selected file handles and reports read and write
-results to the worker. The owner reports a media change after the host finishes
-processing the file updates already waiting.
+host writes completed changes to their bound images. The native host publishes
+to the managed ADF. The browser publishes complete image revisions through
+IndexedDB. The owner reports a media change after the outstanding attempts
+settle.
 
 The browser initializes one main Wasm instance and one worker instance that
 shares its memory. [The launcher](../../../../tools/web.py) rebuilds the Rust standard library with
@@ -811,10 +794,9 @@ same key. Machine snapshots exclude the offset.
 
 ## Contextual help
 
-Game View and Configurations each offer **Help** on both hosts. Browser
-**Manual setup** points to Help in Configurations for choosing a Kickstart
-and Help in Game View for playing. The Game Library and Developer Studio offer
-their own Help in the native app, where Studio also has its appearance settings.
+Game, Library and the configuration editor offer contextual guides on both
+hosts. The browser guides explain playing with the supplied disks and editing
+input. Native Developer Studio also has a guide and appearance settings.
 Each view opens a bundled guide from the same Markdown used in the repository.
 The guides are available offline.
 
