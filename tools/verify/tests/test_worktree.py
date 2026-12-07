@@ -259,6 +259,125 @@ class WorktreeToolTests(unittest.TestCase):
         self.assertEqual((self.parent / "primary-existing-env/.env").read_text(), "FIXTURE=target\n")
         self.assertEqual(env_file.read_text(), "FIXTURE=source\n")
 
+    def test_creation_copies_only_allowlisted_ignored_app_disks(self):
+        relative_dir = "tests/apps"
+        source = self.root / relative_dir
+        source.mkdir(parents=True)
+        disks = {
+            "workbench-1.3.adf": b"\x00workbench\xff",
+            "x-copy-1.2-19881001.adf": b"\x00x-copy\xfe",
+            "vigilante.adf": b"\x00vigilante\xfd",
+        }
+        (source / ".gitignore").write_text("*.adf\n", encoding="utf-8")
+        self.git("add", f"{relative_dir}/.gitignore")
+        self.git("commit", "--quiet", "--message", "Ignore local app disk inputs")
+        (source / "other.adf").write_bytes(b"unrelated ignored disk")
+        self.assertEqual(self.git("check-ignore", "--", f"{relative_dir}/other.adf"), f"{relative_dir}/other.adf")
+
+        for action, missing in (("add", "vigilante.adf"), ("test", "workbench-1.3.adf")):
+            with self.subTest(action=action):
+                (source / missing).unlink(missing_ok=True)
+                for name, data in disks.items():
+                    if name != missing:
+                        (source / name).write_bytes(data)
+
+                result = self.run_tool(action, f"{action}-app-disks", "-Base", "HEAD")
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                target = self.parent / f"primary-{action}-app-disks"
+                self.assertEqual(self.git("-C", str(target), "status", "--porcelain", "--untracked-files=all",
+                                          "--", relative_dir), "")
+                self.assertEqual(self.git("-C", str(target), "ls-files", "--", relative_dir),
+                                 f"{relative_dir}/.gitignore")
+                target_disks = target / relative_dir
+                self.assertFalse((target_disks / missing).exists())
+                self.assertFalse((target_disks / "other.adf").exists())
+                for name, data in disks.items():
+                    if name != missing:
+                        self.assertEqual((target_disks / name).read_bytes(), data, name)
+                        (target_disks / name).write_bytes(b"changed destination")
+                        self.assertEqual((source / name).read_bytes(), data, name)
+
+    def test_creation_preserves_tracked_app_disks(self):
+        target_disk = "tests/apps/workbench-1.3.adf"
+        source_disk = "tests/apps/vigilante.adf"
+        ignore = "tests/apps/.gitignore"
+        (self.root / ignore).parent.mkdir(parents=True)
+        (self.root / ignore).write_text("*.adf\n", encoding="utf-8")
+        (self.root / target_disk).write_bytes(b"tracked destination disk")
+        self.git("add", "--force", "--", ignore, target_disk)
+        self.git("commit", "--quiet", "--message", "Track a target disk")
+        self.git("rm", "--cached", "--", target_disk)
+        (self.root / target_disk).write_bytes(b"ignored source copy")
+        (self.root / source_disk).write_bytes(b"indexed source disk")
+        self.git("add", "--force", "--", source_disk)
+
+        result = self.run_tool("test", "tracked-app-disks", "-Base", "HEAD")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        target = self.parent / "primary-tracked-app-disks"
+        self.assertEqual((target / target_disk).read_bytes(), b"tracked destination disk")
+        self.assertFalse((target / source_disk).exists())
+        self.assertEqual(self.git("-C", str(target), "ls-files", "--", target_disk, source_disk), target_disk)
+        self.assertEqual(self.git("ls-files", "--", target_disk, source_disk), source_disk)
+        self.assertEqual((self.root / target_disk).read_bytes(), b"ignored source copy")
+        self.assertEqual((self.root / source_disk).read_bytes(), b"indexed source disk")
+
+    def test_creation_requires_app_disk_ignore_in_both_checkouts(self):
+        ignored_in_source = "tests/apps/workbench-1.3.adf"
+        ignored_in_target = "tests/apps/vigilante.adf"
+        ignore = self.root / "tests/apps/.gitignore"
+        ignore.parent.mkdir(parents=True)
+        ignore.write_text("*.adf\n!/workbench-1.3.adf\n", encoding="utf-8")
+        self.git("add", "tests/apps/.gitignore")
+        self.git("commit", "--quiet", "--message", "Ignore Vigilante on the target revision")
+        ignore.write_text("*.adf\n!/vigilante.adf\n", encoding="utf-8")
+        (self.root / ignored_in_source).write_bytes(b"ignored only in the source")
+        (self.root / ignored_in_target).write_bytes(b"unignored in the source")
+        self.assertEqual(self.git("check-ignore", "--", ignored_in_source, ignored_in_target), ignored_in_source)
+
+        result = self.run_tool("test", "app-disk-ignore", "-Base", "HEAD")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        target = self.parent / "primary-app-disk-ignore"
+        self.assertEqual(self.git("-C", str(target), "check-ignore", "--", ignored_in_source, ignored_in_target),
+                         ignored_in_target)
+        self.assertFalse((target / ignored_in_source).exists())
+        self.assertFalse((target / ignored_in_target).exists())
+        self.assertEqual(self.git("-C", str(target), "status", "--porcelain", "--untracked-files=all",
+                                  "--", "tests/apps"), "")
+
+    def test_creation_preserves_an_existing_ignored_app_disk(self):
+        disk = "tests/apps/x-copy-1.2-19881001.adf"
+        ignore = self.root / "tests/apps/.gitignore"
+        ignore.parent.mkdir(parents=True)
+        ignore.write_text("/x-copy-1.2-19881001.adf\n", encoding="utf-8")
+        self.git("add", "tests/apps/.gitignore")
+        self.git("commit", "--quiet", "--message", "Ignore the local X-Copy disk")
+        (self.root / disk).write_bytes(b"source disk")
+        target = self.parent / "existing-app-disk"
+        wrapper = self.parent / "seed-app-disk.ps1"
+        # Supply an ignored destination just after real Git finishes the checkout.
+        wrapper.write_text("""param([string]$ToolPath, [string]$GitPath, [string]$Target, [string]$DiskPath)
+function git {
+    & $GitPath @args
+    if ($LASTEXITCODE -eq 0 -and $args[0] -eq 'worktree' -and $args[1] -eq 'add') {
+        [System.IO.File]::WriteAllText($DiskPath, 'existing destination disk')
+    }
+}
+& $ToolPath test existing-app-disk -Base HEAD -Path $Target
+""", encoding="utf-8")
+
+        result = subprocess.run([self.shell, "-NoProfile", "-File", str(wrapper), str(self.tool),
+                                 shutil.which("git"), str(target), str(target / disk)],
+                                cwd=self.root, capture_output=True, text=True, timeout=30)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Worktree created successfully", result.stdout)
+        self.assertEqual(self.git("-C", str(target), "check-ignore", "--", disk), disk)
+        self.assertEqual((target / disk).read_bytes(), b"existing destination disk")
+        self.assertEqual((self.root / disk).read_bytes(), b"source disk")
+
     def test_git_creation_failure_stops_before_asset_copy(self):
         (self.root / ".env").write_text("FIXTURE=source\n")
         registrations = self.git("worktree", "list", "--porcelain")

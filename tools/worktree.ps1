@@ -49,9 +49,13 @@ Usage: ./tools/worktree.ps1 <add|test|remove|list> [Name] [-Base COMMIT] [-Path 
 
 Creation copies local fixtures, ignored reference files, .env and existing
 graph directories from the primary checkout. The reference graph travels inside
-ref_src/. Git must ignore each file under tests/kickstarts/ in both checkouts
-for it to be copied. Copying excludes files tracked in either checkout and
-preserves existing destination files.
+ref_src/. Both checkouts must ignore each copied file under tests/kickstarts/
+and each optional app disk listed below. Missing app disks are skipped.
+  tests/apps/workbench-1.3.adf
+  tests/apps/x-copy-1.2-19881001.adf
+  tests/apps/vigilante.adf
+Copying excludes files tracked in either checkout and preserves existing
+destination files.
 Each checkout has an independent Cargo cache.
 Starting a saved plan selects its own task worktree.
 Detached tests keep implementation in that selected checkout.
@@ -158,9 +162,11 @@ function Copy-WorktreeAssets {
 
     $referenceDir = 'Obsidian/Amiga/Reference'
     $kickstartDir = 'tests/kickstarts'
+    $appDiskDir = 'tests/apps'
+    $appDiskPaths = @("$appDiskDir/workbench-1.3.adf", "$appDiskDir/x-copy-1.2-19881001.adf", "$appDiskDir/vigilante.adf")
     $envFile = '.env'
     $assetDirs = @('ref_src', $referenceDir, 'tools/AmigaTestKit', 'graphify-out', $kickstartDir)
-    $assetPaths = $assetDirs + $envFile
+    $assetPaths = $assetDirs + $appDiskDir + $envFile
     $trackedPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($root in @($SourceRoot, $TargetRoot)) {
         foreach ($path in (Get-GitAssetPaths -Root $root -Selection '--cached' -AssetPaths $assetPaths)) {
@@ -212,6 +218,13 @@ function Copy-WorktreeAssets {
             }
         }
         Write-Host "  [COPIED]  $rel" -ForegroundColor Green
+    }
+
+    $ignoredAppDisks = Get-GitAssetPaths -Root $SourceRoot -Selection @('--others', '--ignored', '--exclude-standard') -AssetPaths $appDiskPaths
+    foreach ($path in $ignoredAppDisks) {
+        if ($path -cnotin $appDiskPaths) { continue }
+        Copy-LocalAssetFile -SourceRoot $SourceRoot -TargetRoot $TargetRoot -RelativePath $path `
+            -TrackedPaths $trackedPaths -RequireTargetIgnore
     }
 
     if (Test-Path -LiteralPath (Join-Path $SourceRoot $envFile)) {
