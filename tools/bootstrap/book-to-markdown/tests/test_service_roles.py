@@ -1,38 +1,18 @@
 """Role edits must preserve representation, source content and review semantics."""
 
-from copy import deepcopy
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 
+from book_role_fixture import ElementRoleFixture
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from review.model import (changes, load_input, set_element_type,
-                          write_json)
+from review.model import load_input, set_element_type, write_json
 from review.service import ReviewState
 
 
-class ElementRoleTest(unittest.TestCase):
-    def book(self, *items):
-        return {'toc': {'depth': 2}, 'chapters': [{'id': 'chapter', 'title': 'Example',
-                'markdown_file': 'example.md', 'elements': list(items)}]}
-
-    def element(self, identifier, kind='prose', role=None):
-        return {'id': identifier, 'type': kind, 'role': role, 'md_text': 'Original text',
-                'pdf_regions': [{'page': 1, 'bbox': [0, 0, 10, 10]}]}
-
-    def test_current_format_is_required_without_repair(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            old = self.element('text')
-            old.pop('role')
-            write_json(root / 'working/book.json', self.book(old))
-            with self.assertRaises(KeyError):
-                load_input(root / 'working')
-            write_json(root / 'working/book.json', self.book(self.element('old', 'note', 'note')))
-            with self.assertRaisesRegex(ValueError, 'Unsupported element type'):
-                load_input(root / 'working')
-
+class ElementRoleTest(ElementRoleFixture):
     def test_role_edit_is_independent_validated_and_revision_checked(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

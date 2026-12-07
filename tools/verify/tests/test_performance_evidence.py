@@ -2,12 +2,14 @@
 
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import contracts
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import performance_evidence
+
 
 class PerformanceEvidenceTests(unittest.TestCase):
     def setUp(self):

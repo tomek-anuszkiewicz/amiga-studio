@@ -5,8 +5,9 @@ import sys
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools/bootstrap"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools/bootstrap/html-to-markdown"))
+BOOTSTRAP = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(BOOTSTRAP / "conversion/tests"))
+sys.path.insert(0, str(BOOTSTRAP / "html-to-markdown"))
 from support.publication import book_directory, check_destination, publish_output
 from publication_fixtures import PublicationFixture
 

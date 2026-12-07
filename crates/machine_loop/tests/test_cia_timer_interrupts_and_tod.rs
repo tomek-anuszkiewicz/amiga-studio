@@ -3,9 +3,10 @@
 //! MOS 8520 CIA Whole-Machine Loop Integration Tests
 //!
 //! Verifies CIA-A and CIA-B timer underflows, Paula INTREQ cross-chip signaling,
-//! CPU IPL 2 and IPL 6 escalation, and 50 Hz VBlank TOD ticking in the machine loop.
+//! CPU IPL 2 and IPL 6 escalation, and TOD ticks from PAL field and line edges.
 
-use config::custom_reg;
+use config::{custom_reg, A500Config};
+use machine_loop::A500Machine;
 mod common;
 use common::MachineHarness;
 
@@ -127,6 +128,28 @@ fn test_cia_tod_50hz_vblank_tick() {
         after_tod,
         initial_tod.wrapping_add(1),
         "CIA-A TOD counter should increment by 1 on vertical frame boundary"
+    );
+}
+
+#[test]
+fn test_cia_a_tod_vblank_ticking_and_cia_b_tod_hsync_ticking() {
+    let mut machine = A500Machine::new(A500Config::default());
+    machine.reset();
+
+    machine.cia_a.tod = 0;
+    machine.cia_b.tod = 0;
+
+    // Step 1 full video frame (to next VBlank transition)
+    machine.step_frame();
+
+    // HRM Appendix F: TOD counts a positive pin edge. The source frame boundary
+    // has been reached, but the captured rising edge is not delivered yet.
+    assert_eq!(machine.cia_a.tod, 0);
+    machine.step_cck();
+    assert_eq!(machine.cia_a.tod, 1);
+    assert_eq!(
+        machine.cia_b.tod, 312,
+        "one delivered positive edge per PAL line"
     );
 }
 

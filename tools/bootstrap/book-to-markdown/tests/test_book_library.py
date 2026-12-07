@@ -92,18 +92,6 @@ class BookLibraryTests(unittest.TestCase):
                 library.close()
                 thread.join(timeout=5)
 
-    def test_catalog_distinguishes_variants_and_rejects_unknown_books(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for variant in ("aaa", "bbb"):
-                write_json(root / "manual" / variant / "working/book.json", {"toc": {}, "chapters": []})
-            library = BookLibrary(root)
-            self.assertEqual([book["name"] for book in library.catalog()], ["manual (aaa)", "manual (bbb)"])
-            for book_id in ("../outside", "manual/missing"):
-                with self.assertRaises(FileNotFoundError):
-                    library.state(book_id)
-            self.assertEqual(library.sessions, {})
-
 
 if __name__ == "__main__":
     unittest.main()

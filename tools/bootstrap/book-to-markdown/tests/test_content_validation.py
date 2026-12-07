@@ -139,3 +139,22 @@ class CodexContentTests(unittest.TestCase):
         after = ('<table><tr><td>A</td><td>First</td></tr>'
                  '<tr><td>B</td><td>value</td><td>Second</td></tr></table>')
         self.assertTrue(validate_content(before, after, 'html', 'html')['valid'])
+
+    def test_html_conversion_rejects_unrendered_math(self):
+        before = '|  |  |\n| --- | --- |\n| STATE 0 | Drives $R/\\overline{W}$ high. |'
+        html = '<table><tr><td>STATE 0</td><td>Drives $R/\\overline{W}$ high.</td></tr></table>'
+        converted = ('<table><tr><td>STATE 0</td><td>Drives '
+                     'R/<span style="text-decoration: overline">W</span> high.</td></tr></table>')
+        with self.assertRaisesRegex(ValueError, 'math'):
+            validate_content(before, html, 'markdown', 'html')
+        self.assertTrue(validate_content(before, converted, 'markdown', 'html')['valid'])
+
+    def test_existing_html_table_can_repair_unrendered_math(self):
+        before = '<table><tr><td>R/$\\overline{\\mathrm{W}}$</td></tr></table>'
+        after = ('<table><tr><td>R/'
+                 '<span style="text-decoration: overline">W</span></td></tr></table>')
+        self.assertTrue(validate_content(before, after, 'html', 'html')['valid'])
+        with self.assertRaisesRegex(ValueError, 'math'):
+            validate_content(before, before, 'html', 'html')
+        hex_values = '<table><tr><td>$FF or $00</td></tr></table>'
+        self.assertTrue(validate_content(hex_values, hex_values, 'html', 'html')['valid'])

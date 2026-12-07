@@ -35,28 +35,6 @@ fn keyboard_serial_pins_and_host_acknowledgment_cross_the_motherboard() {
 }
 
 #[test]
-fn test_cia_a_tod_vblank_ticking_and_cia_b_tod_hsync_ticking() {
-    let mut machine = A500Machine::new(A500Config::default());
-    machine.reset();
-
-    machine.cia_a.tod = 0;
-    machine.cia_b.tod = 0;
-
-    // Step 1 full video frame (to next VBlank transition)
-    machine.step_frame();
-
-    // HRM Appendix F: TOD counts a positive pin edge. The source frame boundary
-    // has been reached, but the captured rising edge is not delivered yet.
-    assert_eq!(machine.cia_a.tod, 0);
-    machine.step_cck();
-    assert_eq!(machine.cia_a.tod, 1);
-    assert_eq!(
-        machine.cia_b.tod, 312,
-        "one delivered positive edge per PAL line"
-    );
-}
-
-#[test]
 fn test_keyboard_ctrl_amiga_amiga_warm_reset_in_machine_loop() {
     let mut machine = A500Machine::new(A500Config::default());
     machine.reset();

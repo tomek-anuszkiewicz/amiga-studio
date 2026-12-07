@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/bootstrap"))
-sys.path.insert(0, str(ROOT / "tools/bootstrap/html-to-markdown"))
+sys.path.insert(0, str(ROOT / "tools/bootstrap/conversion/tests"))
 from conversion_client_fixtures import ConversionClientFixture, FakeTransport
 
 

@@ -105,16 +105,6 @@ class HTMLTableMergeTests(unittest.TestCase):
                              '  </tbody>\n</table>')
             self.assertEqual(merged[0]['pdf_regions'], [e['pdf_regions'][0] for e in elements])
 
-    def test_formatter_keeps_cell_content_and_references(self):
-        text = '<table><tr><td> A  <br>B </td><td>{{text page=1 block=0 chars=0:3}}</td></tr></table>'
-        formatted = format_html_table(text)
-        self.assertIn('<td> A  <br>B </td>', formatted)
-        self.assertIn('<td>{{text page=1 block=0 chars=0:3}}</td>', formatted)
-        self.assertEqual(formatted, format_html_table(formatted))
-        nested = '<table><tr><td>bits <table><tr><td>0</td></tr></table> end</td></tr></table>'
-        self.assertIn('<td>bits <table><tr><td>0</td></tr></table> end</td>',
-                      format_html_table(nested))
-
     def test_different_column_counts_leave_working_unchanged(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

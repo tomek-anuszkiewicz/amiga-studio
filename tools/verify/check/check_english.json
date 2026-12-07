@@ -157,7 +157,7 @@
     "tests/fps/contracts/floppy_fps/fixtures.py": ["writeback"],
     "tests/fps/contracts/floppy_fps/test_suite.py": ["writeback"],
     "tests/fps/contracts/floppy_fps/browser/test_game.py": [],
-    "tests/fps/contracts/floppy_fps/native/test_dispatch.py": [],
+    "tests/fps/contracts/floppy_fps/native/test_peak_dispatch.py": [],
     "tests/fps/contracts/floppy_fps/native/test_game.py": [],
     "tools/verify/tests/test_milestone_unused_public.py": [],
     "crates/gui/src/disk_import.rs": ["pk", "xaf", "xbc"],
@@ -330,7 +330,7 @@
       "rr",
       "za"
     ],
-    "tools/bootstrap/html-to-markdown/tests/test_html_assembly_sources.py": [
+    "tools/bootstrap/html-to-markdown/tests/test_pipeline_assembly_sources.py": [
       "readclock"
     ],
     "tools/bootstrap/bootstrap_documentation.ps1": [
@@ -377,7 +377,7 @@
       "precontp",
       "uanus"
     ],
-    "tools/bootstrap/pdf-to-markdown/tests/test_pdf_proofreading.py": [
+    "tools/bootstrap/pdf-to-markdown/tests/test_proofread.py": [
       "audovol",
       "hardw"
     ],
@@ -386,6 +386,7 @@
       "bbb",
       "fvariant"
     ],
+    "tools/bootstrap/book-to-markdown/tests/test_library.py": ["aaa", "bbb"],
     "tools/worktree/test/test_worktree.py": ["allowlisted", "xfd", "xfe", "xff", "\u0142"],
     "tools/verify/tests/test_cli.py": ["xb", "mx"],
     "tools/tests/test_repository.py": [],
