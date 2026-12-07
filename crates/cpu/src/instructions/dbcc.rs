@@ -37,7 +37,7 @@ pub static STEPS_DBCC_COND_TRUE: [MicroStep; 6] = [
 /// Counter expired: read the branch target, then refill from the fallthrough address.
 /// MC68000 manual Table 8-9 gives 14 clocks and three reads; WinUAE's DBcc
 /// generator identifies the first read as a speculative branch-target prefetch.
-/// Supplied DBcc SingleStep vectors omit this path; test_dbcc covers it separately.
+/// Supplied DBcc SingleStep vectors omit this path; test_cpu_dbcc.rs covers it separately.
 pub static STEPS_DBCC_COUNTER_EXPIRED: [MicroStep; 7] = [
     common::ALU_IDLE,
     common::READ_CONTROL_TARGET_OPCODE_READ,

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.artifacts.tests.test_case_report import case_report, init_repository
+from tools.artifacts.tests.test_verification_case_report import case_report, init_repository
 from verifier_fixtures import copy_verifier_cli
 
 

@@ -29,11 +29,11 @@ def full_singlestep():
 
 
 NATIVE_E2E = {
-    "APP-01": ("Workbench", "workbench/test_workbench.py", (),
+    "APP-01": ("Workbench", "workbench/test_workbench_file_copy.py", (),
                "Copy a Workbench disk and read it back after relaunch"),
-    "APP-02": ("X-Copy", "xcopy/test_xcopy.py", (),
+    "APP-02": ("X-Copy", "xcopy/test_xcopy_doscopy.py", (),
                "Run DOSCOPY with Verify and compare both mounted ADF files"),
-    "EXT-06": ("Vigilante", "vigilante/test_vigilante.py", (),
+    "EXT-06": ("Vigilante", "vigilante/test_vigilante_title_and_ram.py", (),
                "Compare the final title frame and both complete RAM banks"),
     "native-library-quicksave": ("Library quicksave", "native_quicksave/test_native_quicksave.py",
                                  ("--launch", "library"), "Restore Studio edits in a Library game"),

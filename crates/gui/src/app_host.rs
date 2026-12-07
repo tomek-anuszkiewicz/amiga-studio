@@ -12,14 +12,14 @@ use crate::input_mapping::GamepadRecording;
 use crate::player::{PlayerEffect, PlayerState};
 use std::collections::{HashMap, VecDeque};
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "../tests/support/app_host_storage.rs"]
-mod app_host_storage;
 #[cfg_attr(target_arch = "wasm32", path = "app_host/browser/platform.rs")]
 #[cfg_attr(not(target_arch = "wasm32"), path = "app_host/native/platform.rs")]
 mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 mod studio;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../tests/support/test_app_host_storage.rs"]
+mod test_app_host_storage;
 
 #[derive(Debug)]
 pub(crate) enum HostEffect {

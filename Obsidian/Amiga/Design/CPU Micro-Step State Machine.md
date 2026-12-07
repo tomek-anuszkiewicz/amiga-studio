@@ -160,7 +160,7 @@ directly without decoding the current `ir` again. The restored execution
 keeps the sequence, step index, staged operands and bus admission state.
 This matters after early prefetch retirement as well as during exceptions.
 The saved encoding contains no function address.
-The [continuation tests](../../../crates/cpu/tests/test_snapshot_continuation.rs)
+The [continuation tests](../../../crates/cpu/tests/test_cpu_snapshot_continuation.rs)
 compare future state, memory and timed bus transfers at matching CCK boundaries,
 including scripted wait states. The results concern continuation after restore.
 Absolute hardware timing requires separate verification.
@@ -171,4 +171,4 @@ Absolute hardware timing requires separate verification.
 - [Motorola User's Manual Section 8](../Reference/68000%20User's%20Manual/08%20-%20Section%208%20-%2016-Bit%20Instruction%20Execution%20Timing%20%26%20Bus%20Tables.md) lists aggregate clocks and transfer counts.
 - [CPU SingleStep verification](Verification/CPU%20SingleStepTests.md) explains the generated vectors and what the timing and callback comparisons can verify.
 - The [descriptors](../../../crates/cpu/src/micro/types.rs), [micro-state](../../../crates/cpu/src/micro/engine.rs) and [stepping code](../../../crates/cpu/src/cpu.rs) implement the model.
-- The [bus phase tests](../../../crates/cpu/tests/test_cck_bus.rs) use a synthetic bus to check CCK transfers and waits.
+- The [bus phase tests](../../../crates/cpu/tests/test_cpu_bus_cycles.rs) use a synthetic bus to check CCK transfers and waits.

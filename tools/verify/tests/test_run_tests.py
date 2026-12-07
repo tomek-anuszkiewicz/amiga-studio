@@ -15,7 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_tests
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.artifacts.tests.test_case_report import TASK_CONTEXT, init_repository
+from tools.artifacts.tests.test_verification_case_report import TASK_CONTEXT, init_repository
 
 
 ARCHIVE = Path(".agent/task-archives/task/execution/test-runs")
@@ -678,7 +678,7 @@ class RunnerTests(unittest.TestCase):
             import sys
             import time
             sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
-            from test_parallel_runner import process_identity
+            from test_run_tests import process_identity
 
             ready = Path({str(self.suite / "ready")!r})
             pending = ready.with_suffix(".tmp")

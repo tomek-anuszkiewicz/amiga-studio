@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from git_fixtures import restore_repository
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.artifacts.tests.test_case_report import ignore_archive
+from tools.artifacts.tests.test_verification_case_report import ignore_archive
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import commands

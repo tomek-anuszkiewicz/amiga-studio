@@ -13,8 +13,8 @@ tracked_paths:
   - "crates/agnus/src/dma_audio.rs"
   - "crates/agnus/src/dma_disk.rs"
   - "crates/agnus/src/dma_sprite.rs"
-  - "crates/agnus/tests/test_dma_arbitration.rs"
-  - "crates/agnus/tests/test_bitplane_scanlines.rs"
+  - "crates/agnus/tests/test_dma.rs"
+  - "crates/agnus/tests/test_agnus_bitplane_fetch.rs"
 ---
 # Agnus DMA Scheduling
 

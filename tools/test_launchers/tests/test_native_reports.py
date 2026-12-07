@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.artifacts.verification_case_report import CONTEXT, CaseReport
 from tools.test_launchers.run_rust_tests import CargoCases, NextestCases, rust_command
-from tools.artifacts.tests.test_case_report import TASK_CONTEXT, events, init_repository
+from tools.artifacts.tests.test_verification_case_report import TASK_CONTEXT, events, init_repository
 
 
 TOOLS = Path(__file__).resolve().parents[1]

@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.artifacts.tests.test_case_report import init_repository
+from tools.artifacts.tests.test_verification_case_report import init_repository
 from test_cli import (
     BROWSER_COMMANDS, BROWSER_OBSERVATION_COMMAND, NATIVE_CASES, WEB_BUILD_COMMAND, native_command,
 )

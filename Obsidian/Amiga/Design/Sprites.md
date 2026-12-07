@@ -10,7 +10,7 @@ updated: 2026-12-04
 related: ["[Denise.md](Denise.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)"]
 tracked_paths:
   - "crates/denise/src/sprites.rs"
-  - "crates/denise/tests/test_sprites_output.rs"
+  - "crates/denise/tests/test_sprites.rs"
 ---
 # Hardware Sprites
 

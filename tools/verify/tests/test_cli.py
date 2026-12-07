@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.repository import git
 from timing_report import REPORT_NAME
 import timing_report
-from tools.artifacts.tests.test_case_report import ignore_archive
+from tools.artifacts.tests.test_verification_case_report import ignore_archive
 
 
 MILESTONE_PYTHON_GROUPS = (
@@ -69,9 +69,9 @@ BROWSER_COMMANDS = (
      [sys.executable, 'tests/e2e/browser_worker_runtime/test_worker_runtime.py', '--visible']),
 )
 NATIVE_CASES = (
-    ('APP-01 Workbench', 'workbench/test_workbench.py', 'workbench'),
-    ('APP-02 X-Copy', 'xcopy/test_xcopy.py', 'xcopy'),
-    ('EXT-06 Vigilante', 'vigilante/test_vigilante.py', 'vigilante'),
+    ('APP-01 Workbench', 'workbench/test_workbench_file_copy.py', 'workbench'),
+    ('APP-02 X-Copy', 'xcopy/test_xcopy_doscopy.py', 'xcopy'),
+    ('EXT-06 Vigilante', 'vigilante/test_vigilante_title_and_ram.py', 'vigilante'),
 )
 STANDARD_TARGETS = ('test_benchmark_workloads', 'test_singlestep_mutations',
                     'test_singlestep_overrides', 'test_transactions')
@@ -275,7 +275,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_default_python_selection_covers_owned_code_and_shared_dependencies(self):
         parallel_suites = {'Verification CLI contracts', 'Workflow capture contracts'}
-        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/query.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_graph_refresh.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report_artifact_disk_usage.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/telemetry/records.py', {'Workflow capture contracts'}), ('tools/telemetry/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verify/tests/git_fixtures.py', parallel_suites | {'Application and repository contracts'}), ('tools/artifacts/verification_case_report.py', parallel_suites | {'Artifact report contracts', 'Test launcher contracts'}),
+        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/query.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_refresh_graph_inputs.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report_artifact_disk_usage.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report_artifact_disk_usage.py', {'Artifact report contracts'}), ('tools/telemetry/records.py', {'Workflow capture contracts'}), ('tools/telemetry/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verify/tests/git_fixtures.py', parallel_suites | {'Application and repository contracts'}), ('tools/artifacts/verification_case_report.py', parallel_suites | {'Artifact report contracts', 'Test launcher contracts'}),
                  ('tools/verify/tests/fixtures/repositories.zip',
                   {'Verification CLI contracts', 'Application and repository contracts'}),
                  ('tools/repository.py', parallel_suites | {'Application and repository contracts'}),
@@ -290,8 +290,8 @@ class SelectionTests(unittest.TestCase):
         for path, suites in (
             ('tools/verify/verify.py', ('Verification CLI contracts',)),
             ('tests/media/test_floppy_copy_media.py', ('Floppy media contracts',)),
-            ('tests/e2e/vigilante/test_checkpoint.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
-            ('tests/e2e/vigilante/test_vigilante.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
+            ('tests/e2e/vigilante/test_vigilante_checkpoint_validation.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
+            ('tests/e2e/vigilante/test_vigilante_title_and_ram.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
             ('tests/e2e/floppy_copy_media.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
             ('tests/apps/manifest.json', ('Verification CLI contracts', 'Vigilante checkpoint contracts',
                                           'Floppy media contracts')),
@@ -305,7 +305,7 @@ class SelectionTests(unittest.TestCase):
             ('tools/worktree/test/test_worktree.py', ('Worktree contracts',)),
             ('tools/tests/test_repository.py', ('Application and repository contracts',)),
             ('tools/tests/test_app.py', ('Application and repository contracts',)),
-            ('tools/tests/test_web_launcher.py', ('Application and repository contracts',)),
+            ('tools/tests/test_web.py', ('Application and repository contracts',)),
             ('examples/disk-patrol/Disk Patrol/game.json', ('Application and repository contracts',)),
         ):
             with self.subTest(path=path):
@@ -324,7 +324,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(selected('test runner singlestep')[0][2], {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'})
 
     def test_commit_selects_one_full_singlestep_even_for_cpu_changes(self):
-        for changes in ([], ['crates/cpu/src/cpu.rs'], ['Cargo.toml'], ['crates/cpu/tests/test_cck_bus.rs'], ['docs/testing.md']):
+        for changes in ([], ['crates/cpu/src/cpu.rs'], ['Cargo.toml'], ['crates/cpu/tests/test_cpu_bus_cycles.rs'], ['docs/testing.md']):
             commands = selected('commit', changes)
             full, = (job for job in commands if 'tools/verify/run_singlestep.py' in job[1])
             self.assertEqual(full[0], 'Full SingleStepTests')
@@ -364,7 +364,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(selected('test runner silicon')[0][1:], explicit[1:])
 
     def test_ordinary_cpu_wait_tests_remain_in_normal_selection(self):
-        changes = ['crates/cpu/tests/test_cck_bus.rs']
+        changes = ['crates/cpu/tests/test_cpu_bus_cycles.rs']
         unit, = selected('test rust unit', changes)
         self.assertEqual(unit[0], 'Tier 1 ordinary crate tests')
         self.assertEqual(unit[1][:2], ['cargo', 'test'])

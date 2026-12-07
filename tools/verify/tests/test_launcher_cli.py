@@ -30,9 +30,9 @@ class LauncherSelectionTests(unittest.TestCase):
                 self.assertEqual(env, {})
 
     def test_python_launchers_preserve_ids_and_options(self):
-        test_id = "test_report.ArtifactReportTests.test_missing_creation_time_is_explicit"
+        test_id = "test_report_artifact_disk_usage.ArtifactReportTests.test_missing_creation_time_is_explicit"
         unittest_options = ["-q", f"tools.artifacts.tests.{test_id}"]
-        parallel_options = ["--workers", "2", "-s", "tools/artifacts/tests", "-p", "test_report.py",
+        parallel_options = ["--workers", "2", "-s", "tools/artifacts/tests", "-p", "test_report_artifact_disk_usage.py",
                             "--report", ".agent/tmp/test reports/result.json", test_id]
         for action, script, options in (
             ("unittest", "tools/test_launchers/run_python_unit_tests.py", unittest_options),

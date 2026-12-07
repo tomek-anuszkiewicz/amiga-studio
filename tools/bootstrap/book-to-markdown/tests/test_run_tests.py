@@ -113,6 +113,7 @@ class LifecycleTests(unittest.TestCase):
         archive = unittest.mock.Mock()
         archive.attachment.return_value = None
         with patch.object(suite_module.unittest.TestLoader, "discover", return_value=selected), \
+             patch.multiple(browser_session, _playwright=None, _browser=None, _suite_active=False), \
              patch.object(browser_session, "sync_playwright") as start, \
              redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
             start.return_value.start.return_value = playwright

@@ -313,7 +313,7 @@ by filename.
 
 ```powershell
 python tools/verify/verify.py runner rust -- cargo nextest run -p config --test test_config -E 'test(=test_default_config)' --no-tests fail
-python tools/verify/verify.py runner unittest -- discover -s tools/artifacts/tests -p test_report.py -q
+python tools/verify/verify.py runner unittest -- discover -s tools/artifacts/tests -p test_report_artifact_disk_usage.py -q
 ```
 
 The Rust launcher also accepts `cargo test` with native binary, profile,
@@ -1005,7 +1005,7 @@ allowed.
 External libraries and indirect paths through re-exports are outside this check.
 
 The opcode micro-step coverage test uses the compiled CPU descriptor table and
-lives in [`crates/cpu/tests/test_visibility.rs`](../../crates/cpu/tests/test_visibility.rs).
+lives in [`crates/cpu/tests/test_cpu_api_and_restore.rs`](../../crates/cpu/tests/test_cpu_api_and_restore.rs).
 It runs with ordinary CPU tests. Formatting remains a separate `check formatting` gate.
 
 ---

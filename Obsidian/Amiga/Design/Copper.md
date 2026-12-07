@@ -13,7 +13,7 @@ tracked_paths:
   - "crates/agnus/src/copper_control.rs"
   - "crates/agnus/src/copper_registers.rs"
   - "crates/agnus/tests/test_copper_bus_grant.rs"
-  - "crates/agnus/tests/test_copper_instructions.rs"
+  - "crates/agnus/tests/test_copper.rs"
 ---
 # Copper Module
 

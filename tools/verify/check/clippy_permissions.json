@@ -72,7 +72,7 @@
     "reason": "Hold immutable completed pixels during GUI conversion and reuse a slot only after its other owners release it."
   },
   {
-    "file": "crates/frame_builder/tests/test_buffer_exchange.rs",
+    "file": "crates/frame_builder/tests/test_frame_builder_buffer_exchange.rs",
     "lint": "clippy::disallowed_types",
     "symbol": "std::sync::Arc",
     "reason": "Construct exchange buffers to verify rejection of invalid sizes and rotation of the three backing allocations."

@@ -16,7 +16,7 @@ from fps import execution
 from fps.mixed_load_fps.native import engine
 from contracts.fixtures import copy_verifier
 from tools.artifacts.verification_case_report import CONTEXT
-from tools.artifacts.tests.test_case_report import TASK_CONTEXT, init_repository
+from tools.artifacts.tests.test_verification_case_report import TASK_CONTEXT, init_repository
 
 
 class NativeReportsTests(unittest.TestCase):

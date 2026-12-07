@@ -10,7 +10,7 @@ updated: 2026-12-04
 related: ["[Paula.md](Paula.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula/src/interrupts.rs"
-  - "crates/paula/tests/test_interrupts_priority.rs"
+  - "crates/paula/tests/test_interrupts.rs"
 ---
 # Amiga 500 Interrupt Controller
 

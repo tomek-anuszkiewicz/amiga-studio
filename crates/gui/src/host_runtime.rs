@@ -619,8 +619,8 @@ mod worker;
 mod browser_owner_observation;
 
 #[cfg(all(test, feature = "fps-benchmark", not(target_arch = "wasm32")))]
-#[path = "../tests/support/peak_notification.rs"]
-mod peak_notification;
+#[path = "../tests/support/test_host_runtime_peak_notification.rs"]
+mod test_host_runtime_peak_notification;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod gamepads;

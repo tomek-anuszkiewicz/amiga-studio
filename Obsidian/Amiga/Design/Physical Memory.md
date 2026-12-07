@@ -156,4 +156,4 @@ to inspect live peripheral registers.
 - [`physical_memory.rs`](../../../crates/physical_memory/src/physical_memory.rs): Storage ownership, overlay and reset transitions, DMA access, and debug entry points.
 - [`presets.rs`](../../../crates/physical_memory/src/presets.rs) and [`map.rs`](../../../crates/physical_memory/src/map.rs): Exact installed bank ranges and byte/word handler behavior.
 - [`memory_bus.rs`](../../../crates/memory_bus/src/memory_bus.rs): Production CPU routing for CIA, RTC, and custom registers and the CIA-A overlay control.
-- [`test_physical_memory.rs`](../../../crates/physical_memory/tests/test_physical_memory.rs) and [`test_map.rs`](../../../crates/physical_memory/tests/test_map.rs): Component checks for overlay, contention, RAM access, ROM mapping, and unmapped values.
+- [`test_physical_memory_bus_and_overlay.rs`](../../../crates/physical_memory/tests/test_physical_memory_bus_and_overlay.rs) and [`test_map.rs`](../../../crates/physical_memory/tests/test_map.rs): Component checks for overlay, contention, RAM access, ROM mapping, and unmapped values.

@@ -55,7 +55,7 @@ class CodeQualityExitStatus(unittest.TestCase):
             moved_tests = {
                 game / "tests/test_game_fps.rs",
                 root / "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
-                root / "tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs",
+                root / "tests/fps/floppy_fps/tests/test_sample.rs",
             }
             app, owner = gui / "src/app.rs", gui / "src/host_owner.rs"
             files = dict.fromkeys(moved_sources, "")

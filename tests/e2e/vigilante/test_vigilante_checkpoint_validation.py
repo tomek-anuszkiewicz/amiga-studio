@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from test_vigilante import ROOT, verify_checkpoint
+from test_vigilante_title_and_ram import ROOT, verify_checkpoint
 
 
 class VigilanteCheckpointTests(unittest.TestCase):

@@ -474,7 +474,7 @@ Repository architecture checks are a separate gate, implemented in
 `verify.py check architecture [case FILTER]` runs source and repository inspection
 without compiling Rust. Commit verification runs the complete set of architecture checks.
 The compiled opcode descriptor coverage check remains in
-[`crates/cpu/tests/test_visibility.rs`](../../../../crates/cpu/tests/test_visibility.rs)
+[`crates/cpu/tests/test_cpu_api_and_restore.rs`](../../../../crates/cpu/tests/test_cpu_api_and_restore.rs)
 and runs with ordinary CPU tests.
 
 ---

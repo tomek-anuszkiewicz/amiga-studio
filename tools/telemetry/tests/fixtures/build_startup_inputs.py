@@ -4,7 +4,7 @@ from uuid import UUID
 
 from capture_fixtures import SERVICE, marker
 from compose_service import COLLECTOR_IMAGE
-from test_startup import AT, CHILD_THREAD, CONTINUATION, OTHER_THREAD, ROOT_THREAD, START, log_line
+from test_capture_registration_and_startup import AT, CHILD_THREAD, CONTINUATION, OTHER_THREAD, ROOT_THREAD, START, log_line
 
 
 PROOF = ".agent/task-archives/fixture/execution"

@@ -20,7 +20,7 @@ FPS_CARGO_TARGETS = (
     ("machine_loop", "example", "mixed_load_fps_wasm", "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs"),
     ("gui", "test", "test_game_fps", "tests/fps/runners/gui/tests/test_game_fps.rs"),
     ("machine_loop", "test", "test_mixed_load_fps_loader", "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs"),
-    ("save_state", "test", "test_floppy_fps_sampler", "tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs"),
+    ("save_state", "test", "test_sample", "tests/fps/floppy_fps/tests/test_sample.rs"),
 )
 FPS_RUST_FILES = (*FPS_GAME_SOURCES, *(path for _, _, _, path in FPS_CARGO_TARGETS))
 UNSELECTED_FPS_RUST_FILES = ("tests/fps/mixed_load_fps/benchmark/host.rs", "tests/fps/runners/gui/unselected.rs")

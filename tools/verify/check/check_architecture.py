@@ -26,7 +26,7 @@ MAX_AGENTS_MD_BYTES = 24_576
 REQUIRED_MULTI_MODULE_TESTS = {
     "disassembler": ("test_align.rs", "test_alu.rs", "test_branch.rs", "test_data.rs", "test_ea.rs"),
     "config": ("test_config.rs", "test_mutation.rs"),
-    "physical_memory": ("test_address_bus.rs", "test_map.rs", "test_physical_memory.rs", "test_presets.rs"),
+    "physical_memory": ("test_address_bus.rs", "test_map.rs", "test_physical_memory_bus_and_overlay.rs", "test_presets.rs"),
 }
 
 # These FPS files live outside crates/ but keep their previous checker roles.
@@ -46,7 +46,7 @@ GUI_FPS_SOURCE_PATHS = (
 FPS_TEST_PATHS = {
     "gui": "tests/fps/runners/gui/tests/test_game_fps.rs",
     "machine_loop": "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
-    "save_state": "tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs",
+    "save_state": "tests/fps/floppy_fps/tests/test_sample.rs",
 }
 
 # Direct workspace dependencies only; omitted kinds allow no dependencies.

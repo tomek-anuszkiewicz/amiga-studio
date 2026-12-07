@@ -16,8 +16,8 @@ name = "floppy_fps_wasm"
 path = "../../tests/fps/floppy_fps/benchmark/browser/floppy_fps_wasm.rs"
 
 [[test]]
-name = "test_floppy_fps_sampler"
-path = "../../tests/fps/floppy_fps/tests/test_floppy_fps_sampler.rs"
+name = "test_sample"
+path = "../../tests/fps/floppy_fps/tests/test_sample.rs"
 
 [dependencies]
 machine_loop = { workspace = true }

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.artifacts.tests.test_case_report import TASK_CONTEXT, init_repository
+from tools.artifacts.tests.test_verification_case_report import TASK_CONTEXT, init_repository
 from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
