@@ -47,16 +47,10 @@ fits, including the review rounds.
 Before each launch, the main session reads the assignment and selects the
 subagent's model and reasoning effort. It makes this selection again for
 corrective work. Follow the [root policy](../../AGENTS.md#subagent-assignment-and-model-selection)
-for precedence, defaults and changes to hardware behavior.
+to choose settings based on what each assignment needs to resolve.
 
 The [project configuration](../config.toml) supplies fallback defaults. The role
 files leave model settings unset so the choices for the assignment can take effect.
-
-When the coordinator identifies a chipset timing change in an implementation
-assignment, it selects the model and reasoning effort required by the hardware
-rule. It makes a fresh selection for a later repair and selects settings
-separately for reviewers and command runners. The main session uses its
-current model throughout the main workflow, including when it loads a skill.
 
 Before each launch, the coordinator announces the role, model, reasoning effort
 and reason for the selection. It gives the subagent the selected skill, checkout,

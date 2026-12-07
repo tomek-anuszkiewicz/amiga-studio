@@ -88,17 +88,20 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    findings and repair results arrive, record them in the primary plan along
    with the gaps the task must address.
 4. Group in-scope test failures and coverage-guided changes into at most two
-   corrective passes. The implementer repairs the behavior or improves its
-   tests, formats Rust edits and inspects the diff. The runner repeats the
-   failed and affected selection on the edited inputs, rebuilding required
-   artifacts such as a browser distribution when those inputs change. The
-   implementer inspects the final reports and assertions. Reuse earlier results
-   when changes to source, assertions, fixtures or build inputs leave their
-   conclusions valid. Record why those results still describe the returned
-   files. Proceed to final implementation checks when the selected tests pass
-   and the required coverage reports and assessments are complete. If a failure,
-   measurement or test protection gap remains unresolved, record its effect on
-   the task and what result or scope decision is still needed.
+   corrective passes. Use the
+   [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
+   for each repair assignment. Give the implementer what the preceding attempt
+   established and what still needs to be resolved. The implementer repairs the
+   behavior or improves its tests, formats Rust edits and inspects the diff.
+   The runner repeats the failed and affected selection on the edited inputs,
+   rebuilding required artifacts such as a browser distribution when those
+   inputs change. The implementer inspects the final reports and assertions.
+   Reuse earlier results when changes to source, assertions, fixtures or build
+   inputs leave their conclusions valid. Record why those results still describe
+   the returned files. Proceed to final implementation checks when the selected
+   tests pass and the required coverage reports and assessments are complete.
+   If a failure, measurement or test protection gap remains unresolved, record
+   its effect on the task and what result or scope decision is still needed.
 
 ## Run final implementation checks
 

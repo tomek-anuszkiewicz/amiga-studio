@@ -236,36 +236,59 @@ and test reviews and challenges to `TA-code-reviewer`, hardware source research
 to `TA-hardware-researcher`, and selected command runs and coverage measurements
 to `TA-test-runner`. For other skills, use the executor specified in the skill.
 
-For each assignment, choose the model and reasoning effort. For each setting,
-take the first value that applies in the order below.
+Choose the model and reasoning effort from the work the agent must do. Use
+the approved requirements and expected check from the plan when available.
+For a correction, also use the previous result or finding to identify what the
+agent still needs to resolve. For each setting, use the first applicable choice.
 
 1. The user's explicit choice for that assignment.
-2. The hardware behavior rule below.
+2. The settings that fit the assignment under the criteria below.
 3. The default given by the selected skill.
 4. The role default in the table.
 5. The project `[agents]` default in `.codex/config.toml`.
 
 If the user specifies only one setting, use this order for the other setting.
 
+- Use `gpt-6.2-sol` with `medium` for bounded work with a clear approach,
+  understood interactions, a defined result and an independent way to check it.
+  Examples include implementing, repairing or optimizing specified behavior,
+  writing tests for agreed scenarios, updating a plan and test design after
+  decisions are settled, straightforward documentation edits and checking a
+  single named assertion or reported finding. A chipset change can meet these
+  criteria. Use these settings for selected command runs and coverage measurements.
+- Use `gpt-6.2-sol` with `high` to diagnose a failure whose cause is unclear,
+  plan work with unclear or conflicting requirements, or design tests that
+  distinguish competing explanations. Use it when the contracts or interactions
+  between affected components are unclear, when technical documentation or
+  hardware research requires reconciling multiple sources or resolving ambiguity,
+  and for independent full reviews that search for findings in significant changes.
+- Use `gpt-6.2-astra` with `high` for especially difficult open-ended planning,
+  diagnosis or implementation that requires sustained reasoning across several
+  components or competing explanations. Use it also when a Sol assignment at
+  `high` leaves a specific reasoning problem unresolved.
+- Use `gpt-6.2-astra` with `xhigh` only when the agent still faces a specific
+  reasoning bottleneck at `high` or relevant comparative evidence justifies
+  the higher effort for this assignment.
+
+Use the more demanding setting when its criteria also apply. Use hardware
+names and paths to find the behavior, then assess the work required.
+
 | Role | Default model | Default reasoning effort |
 | --- | --- | --- |
-| `TA-planner` | `gpt-6.2-astra` | `xhigh` |
-| `TA-implementer` | `gpt-6.2-sol` | `high` |
+| `TA-planner` | `gpt-6.2-sol` | `medium` |
+| `TA-implementer` | `gpt-6.2-sol` | `medium` |
 | `TA-code-reviewer` | `gpt-6.2-sol` | `high` |
 | `TA-doc-reviewer` | `gpt-6.2-sol` | `high` |
-| `TA-doc-updater` | `gpt-6.2-sol` | `high` |
+| `TA-doc-updater` | `gpt-6.2-sol` | `medium` |
 | `TA-hardware-researcher` | `gpt-6.2-sol` | `high` |
 | `TA-test-runner` | `gpt-6.2-sol` | `medium` |
 
-For implementation, repair or optimization that changes Amiga chipset or
-peripheral hardware behavior, use `gpt-6.2-astra` with `xhigh`. Examples include
-changes to custom-chip timing, DMA, bus arbitration, register semantics,
-interrupts and device behavior. To decide if the rule applies, look at the
-requested behavior, the plan, the interactions affected and the authorized
-edits. Use paths and hardware names to locate the work, then check what behavior
-the assignment would change. Skip this rule for assignments limited to reading
-chipset code or changing prose, logs or build tooling. Reviewers keep their
-role defaults when reviewing chipset work.
+For a retry, choose settings based on the problem that remains. A tool restart,
+transient failure or directly specified correction can use Sol at `medium`.
+If the underlying defect persists after a substantive fix or a check reveals new
+uncertainty, reassess at Sol with `high` and use Astra when its criteria apply.
+If progress depends on an unavailable tool or asset, or on an engineer decision,
+report what is missing and which work depends on it.
 
 Before every launch, including those for corrections or resumed work, announce
 the role, model and reasoning effort, with a short reason for the choice. Give

@@ -100,8 +100,9 @@ proceed to the final performance invocation for the selected scope.
 Otherwise, group supported in-scope fixes into at most two corrective passes
 using [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md).
 Send the implementer the finding IDs, failures, approved behavior and write
-scope. Work directly on master. Return missing requirements, protected changes
-and out-of-scope work for the engineer's decision before dependent work.
+scope. Include what any preceding attempt established and what still needs to
+be resolved. Work directly on master. Return missing requirements, protected
+changes and out-of-scope work for the engineer's decision before dependent work.
 
 After either pass, including the second:
 
