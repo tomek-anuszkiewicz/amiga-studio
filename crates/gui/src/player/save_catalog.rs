@@ -57,7 +57,7 @@ impl SaveCatalogActions {
 
 impl EmulatorApp {
     pub(crate) fn commit_save_description(&mut self) {
-        if let Some(draft) = self.player.desktop.save_catalog.description.take() {
+        if let Some(draft) = self.player.native.save_catalog.description.take() {
             let result = game_library::edit_save_description(&draft.game, &draft.path, &draft.text);
             let directory = draft.game.directory.clone();
             let game_id = draft.game.manifest.id.clone();
@@ -96,7 +96,7 @@ impl EmulatorApp {
         if self.player.busy
             || self
                 .player
-                .desktop
+                .native
                 .save_catalog
                 .deadline(&game, &path)
                 .is_some()
@@ -149,7 +149,7 @@ impl EmulatorApp {
     ) {
         if self
             .player
-            .desktop
+            .native
             .save_catalog
             .deadline(game, &path)
             .is_some()
@@ -157,7 +157,7 @@ impl EmulatorApp {
             return;
         }
         self.player
-            .desktop
+            .native
             .save_catalog
             .deletions
             .push(PendingDeletion {
@@ -171,7 +171,7 @@ impl EmulatorApp {
 
     pub(crate) fn undo_delete_save(&mut self, game: &LibraryGame, path: &Path) {
         self.player
-            .desktop
+            .native
             .save_catalog
             .deletions
             .retain(|deletion| !deletion.matches_save(game, path));
@@ -180,7 +180,7 @@ impl EmulatorApp {
 
     pub(crate) fn update_save_deletions(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|input| input.time);
-        let deletions = &mut self.player.desktop.save_catalog.deletions;
+        let deletions = &mut self.player.native.save_catalog.deletions;
         let mut expired = Vec::new();
         let mut next_update = 1.0_f64;
         deletions.retain_mut(|deletion| {
@@ -223,19 +223,13 @@ impl EmulatorApp {
     }
 
     pub(crate) fn refresh_game_saves(&mut self, directory: &Path, game_id: &str) {
-        if let Some(sync) = &mut self.player.desktop.library_sync {
+        if let Some(sync) = &mut self.player.native.library_sync {
             if sync.owns_game_directory(directory) {
                 sync.changed_locally();
             }
         }
         let is_game = |game: &LibraryGame| game.matches_location(directory, game_id);
-        if self
-            .player
-            .desktop
-            .active_game
-            .as_ref()
-            .is_some_and(is_game)
-        {
+        if self.player.native.active_game.as_ref().is_some_and(is_game) {
             self.refresh_player_saves();
         }
         if self.player.selected_entry().is_some_and(is_game) {
@@ -245,12 +239,12 @@ impl EmulatorApp {
 
     pub(crate) fn poll_save_times(&mut self, ctx: &egui::Context) {
         let player = &mut self.player;
-        player.desktop.save_catalog.times.poll(ctx, || {
+        player.native.save_catalog.times.poll(ctx, || {
             player
-                .desktop
+                .native
                 .saves
                 .iter()
-                .chain(&player.desktop.selected_saves)
+                .chain(&player.native.selected_saves)
                 .filter_map(|save| save.timestamp())
         });
     }

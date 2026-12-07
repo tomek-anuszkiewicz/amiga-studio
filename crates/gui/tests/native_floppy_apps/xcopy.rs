@@ -1,4 +1,4 @@
-use super::{desktop::GuestFrame, Case, Desktop};
+use super::{native::GuestFrame, Case, NativeApp};
 use std::time::Duration;
 
 const DF1: usize = 1;
@@ -168,31 +168,31 @@ fn status_visible(frame: &GuestFrame) -> bool {
         .any(|y| (74..682).step_by(2).any(|x| rgb(frame, x, y) != BLACK))
 }
 
-pub(super) fn copy(case: &Case, desktop: &mut Desktop) -> Result<(), String> {
-    desktop.wait_for(
+pub(super) fn copy(case: &Case, native: &mut NativeApp) -> Result<(), String> {
+    native.wait_for(
         "X-Copy v1.2 with DOSCOPY, both sides and cylinders 00–79",
         Duration::from_secs(90),
         doscopy_settings,
     )?;
-    desktop.set_writable(DF2)?;
-    desktop.calibrate_pointer()?;
+    native.set_writable(DF2)?;
+    native.calibrate_pointer()?;
 
-    select_drives(desktop)?;
-    desktop.click_for_fields(TARGET_DF2.0, TARGET_DF2.1, CONTROL_PRESS_FIELDS)?;
-    desktop.move_pointer(CLEAR_OF_CONTROLS.0, CLEAR_OF_CONTROLS.1)?;
-    desktop.wait_for(
+    select_drives(native)?;
+    native.click_for_fields(TARGET_DF2.0, TARGET_DF2.1, CONTROL_PRESS_FIELDS)?;
+    native.move_pointer(CLEAR_OF_CONTROLS.0, CLEAR_OF_CONTROLS.1)?;
+    native.wait_for(
         "DF1 source and DF2 target with Verify",
         Duration::from_secs(5),
         |frame| doscopy_settings(frame) && verify_selected(frame),
     )?;
-    complete_copy(case, desktop)
+    complete_copy(case, native)
 }
 
-fn select_drives(desktop: &mut Desktop) -> Result<(), String> {
+fn select_drives(native: &mut NativeApp) -> Result<(), String> {
     let source_released =
-        desktop.click_for_fields(SOURCE_DF1.0, SOURCE_DF1.1, CONTROL_PRESS_FIELDS)?;
-    desktop.move_pointer(CLEAR_OF_CONTROLS.0, CLEAR_OF_CONTROLS.1)?;
-    desktop.wait_for(
+        native.click_for_fields(SOURCE_DF1.0, SOURCE_DF1.1, CONTROL_PRESS_FIELDS)?;
+    native.move_pointer(CLEAR_OF_CONTROLS.0, CLEAR_OF_CONTROLS.1)?;
+    native.wait_for(
         "DF1 source and cleared target lamps after releasing the source button",
         Duration::from_secs(5),
         |frame| {
@@ -203,9 +203,9 @@ fn select_drives(desktop: &mut Desktop) -> Result<(), String> {
         },
     )?;
 
-    desktop.click_for_fields(TARGET_DF2.0, TARGET_DF2.1, CONTROL_PRESS_FIELDS)?;
-    desktop.move_pointer(CLEAR_OF_CONTROLS.0, CLEAR_OF_CONTROLS.1)?;
-    desktop.wait_for(
+    native.click_for_fields(TARGET_DF2.0, TARGET_DF2.1, CONTROL_PRESS_FIELDS)?;
+    native.move_pointer(CLEAR_OF_CONTROLS.0, CLEAR_OF_CONTROLS.1)?;
+    native.wait_for(
         "DF1 source and amber DF2 target lamp",
         Duration::from_secs(5),
         |frame| {
@@ -216,21 +216,21 @@ fn select_drives(desktop: &mut Desktop) -> Result<(), String> {
     )
 }
 
-fn complete_copy(case: &Case, desktop: &mut Desktop) -> Result<(), String> {
-    let selected = desktop.frame().ok_or("Missing X-Copy selection frame")?;
-    desktop.save_frame(
+fn complete_copy(case: &Case, native: &mut NativeApp) -> Result<(), String> {
+    let selected = native.frame().ok_or("Missing X-Copy selection frame")?;
+    native.save_frame(
         &case
             .directory
             .join(format!("xcopy-selection-{}.png", selected.field)),
     )?;
 
-    desktop.click_for_fields(GO.0, GO.1, CONTROL_PRESS_FIELDS)?;
+    native.click_for_fields(GO.0, GO.1, CONTROL_PRESS_FIELDS)?;
     let mut progress = [0, 0];
     let mut observed_copy = false;
     let mut outcome = Ok(());
     let mut invalid_tracks = [[None; 80]; 2];
     let mut invalid_status = None;
-    let wait = desktop.wait_for("completed X-Copy DOSCOPY and Verify", Duration::from_secs(420), |frame| {
+    let wait = native.wait_for("completed X-Copy DOSCOPY and Verify", Duration::from_secs(420), |frame| {
         if !xcopy_title(frame) {
             invalid_tracks = [[None; 80]; 2];
             invalid_status = None;
@@ -284,15 +284,15 @@ fn complete_copy(case: &Case, desktop: &mut Desktop) -> Result<(), String> {
         format!("{error}. Last completed track counts (upper, lower): {progress:?}")
     })?;
     outcome?;
-    let complete = desktop.frame().ok_or("Missing X-Copy completion frame")?;
-    desktop.save_frame(
+    let complete = native.frame().ok_or("Missing X-Copy completion frame")?;
+    native.save_frame(
         &case
             .directory
             .join(format!("xcopy-complete-{}.png", complete.field)),
     )?;
     println!("X-Copy DOSCOPY and Verify displayed Operation complete !! and 80 green zeroes on each side");
-    desktop.verify_mounted_copy(case, DF2, false)?;
-    if !desktop.read_only(DF1) {
+    native.verify_mounted_copy(case, DF2, false)?;
+    if !native.read_only(DF1) {
         return Err("DF1 source was writable after the copy".into());
     }
     Ok(())

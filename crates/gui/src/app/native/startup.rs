@@ -1,4 +1,4 @@
-//! Desktop application startup and view selection.
+//! Native application startup and view selection.
 
 use super::EmulatorApp;
 use crate::app_host::AppHost;
@@ -28,7 +28,7 @@ impl EmulatorApp {
         };
         let host = AppHost::new(MachineOwner::new(Self::initial_machine(), view_mode));
         let mut app = Self::with_defaults(host);
-        app.player.desktop.set_start_state_deletion_clock(now);
+        app.player.native.set_start_state_deletion_clock(now);
         app
     }
 

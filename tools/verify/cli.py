@@ -16,7 +16,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  ├─ coverage export RUN_DIRECTORY
   │  ├─ coverage report RUN_DIRECTORY [crate NAME]
   │  ├─ browser [all|disk-write-back|worker-runtime]
-  │  ├─ desktop [all|APP-01|APP-02|EXT-06]
+  │  ├─ native [all|APP-01|APP-02|EXT-06]
   │  ├─ python [directory PATH [file PATTERN] [case FILTER]]
   │  ├─ fps (mixed_load_fps|floppy_fps|all|CASE-ID) (engine|game|all) [--platform native|browser|all]
   │  └─ runner
@@ -167,7 +167,7 @@ def parser():
     commit.add_argument("--reuse-performance", metavar="REPORT",
                         help="Revalidate compatible observations from an earlier performance report")
     commands.add_parser("milestone", help="Run the milestone completion profile")
-    tests = commands.add_parser("test", help="Run focused Rust, Python, harness, browser, desktop or FPS tests")
+    tests = commands.add_parser("test", help="Run focused Rust, Python, harness, browser, native or FPS tests")
     kinds = tests.add_subparsers(dest="kind", required=True)
     rust = kinds.add_parser("rust", help="[unit|integration|all|workspace] or crate NAME [suite NAME] [case FILTER]")
     rust.add_argument("words", nargs="*", metavar="SELECTOR")
@@ -176,8 +176,8 @@ def parser():
     browser = kinds.add_parser("browser", help="Run browser integration cases")
     browser.add_argument("words", nargs="?", default="all",
                          choices=("all", "disk-write-back", "worker-runtime"))
-    desktop = kinds.add_parser("desktop", help="Run Windows desktop application cases")
-    desktop.add_argument("words", nargs="?", default="all",
+    native = kinds.add_parser("native", help="Run Windows native application cases")
+    native.add_argument("words", nargs="?", default="all",
                          choices=("all", "APP-01", "APP-02", "EXT-06"))
     python = kinds.add_parser("python", help="Changed tool contracts or directory PATH [file PATTERN] [case FILTER]")
     python.add_argument("words", nargs="*", metavar="SELECTOR")

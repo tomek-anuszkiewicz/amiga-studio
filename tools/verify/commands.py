@@ -11,7 +11,7 @@ MIXED_LOAD_FPS_WORKER = "--_mixed-load-fps"
 NATIVE_MIXED_LOAD_FPS_WORKER = "--_native-mixed-load-fps"
 SELECTED_FPS_WORKER = "--_fps"
 FLOPPY_FPS_WORKER = "--_floppy-fps"
-DESKTOP_APPLICATIONS = "Windows desktop applications"
+NATIVE_APPLICATIONS = "Windows native applications"
 ORDINARY_WORKSPACE_ARGS = ("--workspace", "--exclude", "test_runner")
 
 
@@ -29,17 +29,17 @@ def full_singlestep():
             {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"})
 
 
-def milestone_desktop_commands():
-    return desktop_commands("all") if sys.platform == "win32" else []
+def milestone_native_commands():
+    return native_commands("all") if sys.platform == "win32" else []
 
 
-def desktop_commands(case):
+def native_commands(case):
     cargo = ["cargo", "test", "--release", "--locked", "-p", "gui",
-             "--features", "desktop-app-tests", "--test"]
+             "--features", "native-app-tests", "--test"]
     exact = ["--", "--ignored", "--nocapture", "--exact"]
     cases = (
-        ("APP-01", "Workbench", "test_desktop_floppy_apps", "workbench"),
-        ("APP-02", "X-Copy DOSCOPY with Verify", "test_desktop_floppy_apps", "xcopy_ndos"),
+        ("APP-01", "Workbench", "test_native_floppy_apps", "workbench"),
+        ("APP-02", "X-Copy DOSCOPY with Verify", "test_native_floppy_apps", "xcopy_ndos"),
         ("EXT-06", "Vigilante", "test_vigilante", "vigilante"),
     )
     return [(f"{case_id} {label}", [*cargo, target, *exact, test], {})
@@ -566,7 +566,7 @@ def select_phases(args, changes=(), *, results_dir=None):
             return [
                 ("Preflight", unused_commands(["public", "workspace"], results_dir)),
                 ("Verification", python_commands(profile="milestone")),
-                (DESKTOP_APPLICATIONS, milestone_desktop_commands()),
+                (NATIVE_APPLICATIONS, milestone_native_commands()),
                 *browser_build_phases(),
                 ("Browser integration", browser_commands("all")),
             ]
@@ -607,14 +607,14 @@ def select_phases(args, changes=(), *, results_dir=None):
         if args.exact:
             raise ValueError("Coverage measures all ordinary tests of the selected packages; --exact is unsupported")
         return [coverage_selection(args.words)]
-    elif args.kind in ("browser", "desktop"):
+    elif args.kind in ("browser", "native"):
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
         if args.kind == "browser":
             return [*browser_build_phases(), ("Browser integration", browser_commands(args.words))]
         if sys.platform != "win32":
-            raise ValueError("Desktop floppy application tests run only on Windows")
-        return [(DESKTOP_APPLICATIONS, desktop_commands(args.words))]
+            raise ValueError("Native floppy application tests run only on Windows")
+        return [(NATIVE_APPLICATIONS, native_commands(args.words))]
     elif args.kind == "rust":
         if args.exact and not all(word in args.words for word in ("crate", "suite", "case")):
             raise ValueError("--exact requires test rust crate NAME suite NAME case NAME")

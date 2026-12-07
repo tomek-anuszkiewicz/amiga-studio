@@ -14,13 +14,13 @@ the test harness evolved.
 ## Find the guide for your task
 
 - Play, change disks or save progress in [Game View](docs/player.md).
-- Add a desktop game or pick a start state in the [Game Library](docs/game-library.md).
+- Add a native Library game or pick a start state in the [Game Library](docs/game-library.md).
 - Set up Kickstart, hardware or controls in [Configurations](docs/configurations.md).
-- Inspect registers or set breakpoints on desktop in [Developer Studio](docs/debugger.md).
+- Inspect registers or set breakpoints in the native app's [Developer Studio](docs/debugger.md).
 - Follow the [developer orientation](docs/developers.md) to build or change the
   emulator and the [verification overview](docs/testing.md) to check the result.
 
-Open **Help** in Game View or **Configurations** on either platform. The desktop
+Open **Help** in Game View or **Configurations** on either platform. The native app
 Game Library and Developer Studio also offer Help.
 See the [documentation index](docs/README.md) for architecture and project
 references.
@@ -76,7 +76,7 @@ build there. Use a fresh destination, such as `dest=./dist-2`, or move the
 previous `dist` aside before running the command again. If the build fails,
 treat the destination as incomplete and retry into a fresh one.
 
-### Native Desktop Application
+### Native Application
 
 On Windows x64, open `dist/windows-x64/amiga-studio.exe`. Keep the complete
 `windows-x64` folder together when copying it elsewhere.
@@ -87,7 +87,7 @@ folder. If the copy lost its executable permission, run
 `chmod +x amiga-studio` first. Check the [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
 for the desktop libraries and drivers.
 
-The desktop app opens the Game Library. In **Configurations**, choose
+The native app opens the Game Library. In **Configurations**, choose
 **Choose library directory...**, select a folder and choose **Save**.
 Return to **Library** to add and launch games.
 
@@ -120,7 +120,7 @@ For direct Cargo and Trunk builds, follow the
 
 ### Boot a disk
 
-On desktop, choose **Add game** in the Library. Add a bootable ADF or a
+In the native app, choose **Add game** in the Library. Add a bootable ADF or a
 disk image from an unencrypted ZIP or 7z archive, assign it to **DF0** and
 choose **Save game**. Select the game and choose **Start game** to boot its
 managed copy. See the [Library guide](docs/game-library.md).

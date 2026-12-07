@@ -1,6 +1,6 @@
 # Game Library guide
 
-The desktop app opens to the Game Library. Type part of a name in
+The native app opens to the Game Library. Type part of a name in
 **Filter games**, then select a game to see its launch options and saves.
 Clear the field to see all games. The list and covers refresh when the
 library files change.

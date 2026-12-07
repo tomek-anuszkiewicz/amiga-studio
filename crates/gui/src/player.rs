@@ -19,13 +19,13 @@ pub(crate) mod start_states;
 #[cfg(target_arch = "wasm32")]
 mod browser;
 #[cfg(not(target_arch = "wasm32"))]
-mod desktop;
+mod native;
 #[cfg(target_arch = "wasm32")]
 use browser as platform;
 #[cfg(not(target_arch = "wasm32"))]
-use desktop as platform;
+use native as platform;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::MissingConfiguration;
+pub(crate) use native::MissingConfiguration;
 pub(crate) use platform::View as PlayerView;
 
 const TOAST_DURATION_FRAMES: usize = 180;
@@ -52,7 +52,7 @@ pub struct SessionDisk {
 #[derive(Debug, Default)]
 pub struct PlayerState {
     #[cfg(not(target_arch = "wasm32"))]
-    pub desktop: desktop::Player,
+    pub native: native::Player,
     #[cfg(target_arch = "wasm32")]
     pub(crate) manual_setup: browser::ManualSetup,
     pub(crate) drive_activity:
@@ -83,7 +83,7 @@ pub(crate) enum PlayerEffect {
         association: save_state::SaveAssociation,
         initial_state: bool,
         #[cfg(not(target_arch = "wasm32"))]
-        target: desktop::LaunchTarget,
+        target: native::LaunchTarget,
     },
     Mount {
         drive: usize,

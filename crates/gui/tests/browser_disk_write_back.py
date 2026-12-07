@@ -46,7 +46,7 @@ def main():
             [
                 sys.executable, "tools/verify/run_rust_tests.py", "--",
                 "cargo", "nextest", "run", "--locked", "-p", "gui",
-                "--features", "desktop-app-tests", "--test", "test_player_drives",
+                "--features", "native-app-tests", "--test", "test_player_drives",
                 "-E", "test(=delayed_write::game_waits_for_the_real_adf_commit_before_opening_studio)",
                 "--no-tests", "fail",
             ],

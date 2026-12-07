@@ -44,7 +44,7 @@ the documentation database services.
 <a id="standalone-native-gui-release"></a>
 ### Standalone Native GUI (Release)
 
-Run the optimized native desktop GUI (Developer Studio & Interactive Debugger):
+Run the optimized native GUI (Developer Studio & Interactive Debugger):
 ```powershell
 cargo run --release -p gui
 ```

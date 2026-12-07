@@ -196,12 +196,12 @@ pub fn select_library(harness: &mut Harness<'_, EmulatorApp>, root: &std::path::
         .editor
         .as_mut()
         .unwrap()
-        .desktop
+        .transaction
         .library_root = Some(root.to_path_buf());
     harness.get_by_label("Save").click_accesskit();
     settle_harness(harness);
     assert_eq!(
-        harness.state().player.desktop.library_root.as_deref(),
+        harness.state().player.native.library_root.as_deref(),
         Some(root)
     );
     assert!(harness.state().player.editor.is_none());
@@ -254,7 +254,7 @@ pub fn launch_library_game(harness: &mut Harness<'_, EmulatorApp>, title: &str) 
     assert_eq!(harness.state().player.screen, PlayerScreen::Library);
     wait_harness(harness, |app| {
         app.player
-            .desktop
+            .native
             .library
             .games
             .iter()
@@ -282,15 +282,15 @@ pub fn with_library_configuration(
 ) -> EmulatorApp {
     let game = empty_library_game(library, "Configuration fixture");
     let mut launch = EmulatorApp::default();
-    launch.player.desktop.library_root = Some(library.to_path_buf());
+    launch.player.native.library_root = Some(library.to_path_buf());
     let mut save = save_state::SaveState::from_json(&snapshot_json(&mut launch)).unwrap();
     save.header.association.game_id = Some(game.manifest.id.clone());
     let path = gui::game_library::persist_save(&game, &save.to_json().unwrap()).unwrap();
     launch.start_library_game(game, Some(path), false);
     settle(&mut launch, &Context::default());
     assert!(launch.file_error.is_none(), "{:?}", launch.file_error);
-    assert!(launch.player.desktop.active_game.take().is_some());
-    launch.player.desktop.saves.clear();
+    assert!(launch.player.native.active_game.take().is_some());
+    launch.player.native.saves.clear();
 
     let mut app = EmulatorApp::with_session(session);
     app.player = std::mem::take(&mut launch.player);

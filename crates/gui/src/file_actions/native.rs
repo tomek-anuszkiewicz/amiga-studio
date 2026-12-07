@@ -1,4 +1,4 @@
-//! Desktop disk and Kickstart selection.
+//! Native disk and Kickstart selection.
 
 use super::{FileAction, FileResult, FileSelection};
 use crate::disk_import::DISK_EXTENSIONS;
@@ -131,7 +131,7 @@ impl EmulatorApp {
         Some(paths)
     }
 
-    /// Returns the remembered desktop picker locations and successful ROM imports.
+    /// Returns the remembered native picker locations and successful ROM imports.
     pub fn file_history(&self) -> &FileHistory {
         &self.file_picker.history
     }
@@ -143,11 +143,11 @@ impl EmulatorApp {
 
     /// Supplies ROM bytes for a local Library restore without changing the machine.
     pub fn supply_restore_kickstart(&mut self, path: &std::path::Path) -> Result<(), String> {
-        self.player.desktop.restore_kickstart = Some(crate::kickstarts::native::read_image(path)?);
+        self.player.native.restore_kickstart = Some(crate::kickstarts::native::read_image(path)?);
         Ok(())
     }
 
-    /// Imports a confirmed desktop selection into the currently opened library.
+    /// Imports a confirmed native selection into the currently opened library.
     pub fn import_kickstart(&mut self, path: &std::path::Path) -> Result<(), String> {
         let result = self.import_kickstart_file(path);
         self.show_kickstart_file_result(&result);

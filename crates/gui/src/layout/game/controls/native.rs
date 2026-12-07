@@ -1,4 +1,4 @@
-//! Library controls and disk permission help for desktop Game sessions.
+//! Library controls and disk permission help for native Game sessions.
 
 use crate::game_library::{LibraryGame, PlayerSave};
 use crate::EmulatorApp;
@@ -6,7 +6,7 @@ use crate::EmulatorApp;
 pub(super) const DISK_WRITE_ACCESS_REASON: &str = "Write access to this ADF is unavailable.";
 
 pub(super) fn has_active_library_game(app: &EmulatorApp) -> bool {
-    app.player.desktop.active_game.is_some()
+    app.player.native.active_game.is_some()
 }
 
 pub(super) fn render_capture_buttons(app: &mut EmulatorApp, ui: &mut egui::Ui) {
@@ -55,7 +55,7 @@ pub(super) fn render_capture_buttons(app: &mut EmulatorApp, ui: &mut egui::Ui) {
 }
 
 pub(super) fn render_saved_progress(app: &mut EmulatorApp, ui: &mut egui::Ui) {
-    if let Some(game) = app.player.desktop.active_game.clone() {
+    if let Some(game) = app.player.native.active_game.clone() {
         render_session_saves(app, ui, &game);
     }
 }
@@ -65,7 +65,7 @@ fn render_session_saves(app: &mut EmulatorApp, ui: &mut egui::Ui, game: &Library
     ui.heading("Saved progress");
     if let Some(latest) = app
         .player
-        .desktop
+        .native
         .saves
         .iter()
         .filter_map(PlayerSave::timestamp)
@@ -73,7 +73,7 @@ fn render_session_saves(app: &mut EmulatorApp, ui: &mut egui::Ui, game: &Library
     {
         ui.label(format!(
             "Latest save: {}",
-            app.player.desktop.save_catalog.times.label(latest)
+            app.player.native.save_catalog.times.label(latest)
         ));
     }
     let height = ui

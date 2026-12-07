@@ -24,15 +24,15 @@ built for `wasm32`.
 | Case | Group | Platform | Workload |
 | --- | --- | --- | --- |
 | MX-FPS-01 | Engine | Native | Run Mixed Load in the uncapped machine loop. |
-| MX-FPS-02 | Game | Native | Boot Mixed Load from the desktop Library and measure Game at 4×. |
+| MX-FPS-02 | Game | Native | Boot Mixed Load from the native Library and measure Game at 4×. |
 | MX-FPS-03 | Engine | Browser | Run Mixed Load in a headless Chromium worker and check equivalent guest work against MX-FPS-01. |
 | MX-FPS-04 | Game | Browser | Boot Mixed Load in browser Game at 4×. |
 | FL-FPS-01 | Engine | Native | Alternate reads of two known sectors and compare each decoded sector in the guest. |
-| FL-FPS-02 | Game | Native | Boot the read workload from the desktop Library and measure fullscreen Game at 4×. |
+| FL-FPS-02 | Game | Native | Boot the read workload from the native Library and measure fullscreen Game at 4×. |
 | FL-FPS-03 | Engine | Browser | Read the same sectors in a headless Chromium worker. |
 | FL-FPS-04 | Game | Browser | Boot the read workload in a fresh fullscreen browser Game at 4×. |
 | FL-FPS-05 | Engine | Native | Compare outgoing bytes in the guest, write a scratch sector and check the resulting image in memory. |
-| FL-FPS-06 | Game | Native | Boot the write workload from the desktop Library, measure fullscreen Game at 4× and verify the managed ADF. |
+| FL-FPS-06 | Game | Native | Boot the write workload from the native Library, measure fullscreen Game at 4× and verify the managed ADF. |
 | FL-FPS-07 | Engine | Browser | Write and check the scratch sector in a headless Chromium worker. |
 | FL-FPS-08 | Game | Browser | Boot the write workload in a fresh fullscreen browser Game at 4×, then check the saved ADF. |
 | FL-FPS-09 | Engine | Native | Keep a disk inserted with the motor off, READY inactive and the spindle stationary. |
@@ -55,7 +55,7 @@ Both entry points use the shared code directly in `benchmark/`. Each suite's
 `fixtures/` directory holds its assembly sources, binaries, ADF images and
 ADF builder.
 
-The [GUI runner](runners/gui/session.rs) starts Game on desktop and browser,
+The [GUI runner](runners/gui/session.rs) starts Game in the native app and browser,
 checks focus, speed and display settings, and publishes results. Each native
 launch imports its own managed DF0 disk into a temporary Library. Browser
 Game uses Manual setup. The
@@ -71,7 +71,7 @@ suites.
 
 - Use Cargo for native release targets. The engine examples belong to
   [machine_loop](../../crates/machine_loop/Cargo.toml) and
-  [save_state](../../crates/save_state/Cargo.toml). The desktop Game build is
+  [save_state](../../crates/save_state/Cargo.toml). The native Game build is
   `cargo build --locked --release -p gui --bin amiga-studio --features fps-benchmark`.
 - For browser cases, install the nightly Rust toolchain, Trunk, Playwright and a Chromium
   browser. The verifier uses `tools/web.py build` for the served distributions.
@@ -123,7 +123,7 @@ measurements and evidence for a reference proposal. The existing suite
 references apply to focused diagnostics.
 
 The approved peak references for `MX-FPS-02`, `FL-FPS-02` and `FL-FPS-06`
-describe Manual boot. The desktop runner now boots these cases from the
+describe Manual boot. The native runner now boots these cases from the
 Library. The commit profile stops in preparation until the three cases have
 approved references for Library boot.
 

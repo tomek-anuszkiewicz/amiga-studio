@@ -218,7 +218,7 @@ flowchart TD
     Scope["Select exact completed roadmap scope"] --> Scan["Scan every workspace package for candidate<br/>unused public functions"]
     Scan --> ScanPassed{"Workspace scan passed?"}
     ScanPassed -->|No| Keep["Keep roadmap and diary in place<br/>and report the findings or failure"]
-    ScanPassed -->|Yes| Tests["Run the Python suites, applicable desktop cases<br/>and browser integration"]
+    ScanPassed -->|Yes| Tests["Run the Python suites, applicable native cases<br/>and browser integration"]
     Tests --> Passed{"Milestone profile passed?"}
     Passed -->|No| Keep
     Passed -->|Yes| Remove["Remove verified completed scope<br/>and check the roadmap and affected references"]

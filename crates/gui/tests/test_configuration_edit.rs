@@ -1059,7 +1059,7 @@ fn keyboard_override_records_menu_without_a_default_guest_key() {
     h.get_by_label("Menu");
     click_binding_control(&mut h, "Save");
 
-    let root = h.state().player.desktop.library_root.as_ref().unwrap();
+    let root = h.state().player.native.library_root.as_ref().unwrap();
     let mut reopened_app = EmulatorApp::default();
     reopened_app.navigate_player(PlayerScreen::Configuration);
     let mut reopened = Harness::builder()

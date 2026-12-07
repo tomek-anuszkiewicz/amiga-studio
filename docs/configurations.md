@@ -4,7 +4,7 @@ In **Configurations**, choose an existing profile or select **Create configurati
 and enter a **Name**. A profile stores hardware and control settings you can reuse
 when you start a game.
 
-On desktop, choose a library directory first if the profile controls
+In the native app, choose a library directory first if the profile controls
 are unavailable. Each library keeps its own profiles. The browser
 keeps named settings in browser storage.
 
@@ -33,7 +33,7 @@ Kickstart is the Amiga's startup firmware. Supply your own complete
 1. Choose **Add Kickstart** and select the ROM file.
 2. Select the named profile that will use it. If a failed launch named a profile, select that one.
 3. Choose the added image in the **Kickstart** selector and select **Save**.
-4. On desktop, retry **Start game** from the Library. In the browser, choose the profile and check the Kickstart in **Manual setup**, then select **Start**.
+4. In the native app, retry **Start game** from the Library. In the browser, choose the profile and check the Kickstart in **Manual setup**, then select **Start**.
 
 The selector shows two labels. **Recognized official release** means the image
 matches the size and SHA-1 digest of Kickstart 1.3 rev 34.5
@@ -45,19 +45,19 @@ disk on the PAL A500 OCS configuration with 512 KiB of Chip RAM and
 Other configurations and guest programs require their own checks.
 [Recorded boot](../DIARY.md#16-native-kickstart-and-disk-program-execution) · [Kickstart manifest](../tests/kickstarts/manifest.json)
 
-On desktop, **Add Kickstart** makes a library copy. If the name is already
+In the native app, **Add Kickstart** makes a library copy. If the name is already
 in use, rename the source file and try again. In the browser, add the
 image again after reopening or refreshing the page.
 
 To remove an image, change any saved profiles and unsaved edits that use
 it, then open **Manage Kickstarts**. Choose **Delete Kickstart** for the
-entry and confirm. This removes the managed copy on desktop or the
+entry and confirm. This removes the managed copy in the native app or the
 supplied image from the browser page. Keep the original file if a save
 still needs that exact firmware.
 
-## Choose a library directory on desktop
+## Choose a library directory in the native app
 
-In the desktop app, choose **Configurations**. Finish or discard any profile
+In the native app, choose **Configurations**. Finish or discard any profile
 edits before switching directories. Under **Application settings**, select
 **Choose library directory...**, choose an accessible folder, then select **Save**.
 When the library opens, profile controls such as **Create configuration** appear.
@@ -86,7 +86,7 @@ after reconnecting or returning focus before pressing them again.
 
 - To change a binding, select it and press the new key or move the requested control. **Cancel recording** keeps the current assignment.
 - Under **Emulator shortcuts**, assign **Pause / Resume**, quick actions or a mouse release key. The middle mouse button also releases capture. Choose a key other than `Escape` for the extra release binding. `F12` is reserved.
-- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut. The browser keeps existing desktop-only controller bindings when you save other changes to a profile.
+- Open **Controller shortcuts** to assign an emulator action to a controller button. Select the controller before adding a shortcut. The browser keeps existing native-only controller bindings when you save other changes to a profile.
 - Open **Amiga keyboard remapping**, choose an **Amiga key**, then select **Add key override** and press an unused host key. Use **Remove override** to restore the usual mapping.
 
 If a keyboard joystick uses the arrows, change its bindings or select

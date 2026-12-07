@@ -346,7 +346,7 @@ def measure_cases(selected, directory, source, *, platform="native", artifacts=N
             if in_browser:
                 measure_browser(case, row, directory, build, artifacts, executable, rom)
             else:
-                binary = (artifacts.get("desktop-game", build_game) if game
+                binary = (artifacts.get("native-game", build_game) if game
                           else artifacts.get("floppy-engine", native_windowless.build_example))
                 measure(case, row, directory, build, binary, rom)
             compare(row, references.get(case))

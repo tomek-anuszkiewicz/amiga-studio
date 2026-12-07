@@ -71,7 +71,7 @@ separates an activity audit from repeatable timed series, including synthetic
 input and audio draining. The
 [FPS regression cases](../../../../tests/fps/README.md)
 show how to run and interpret measurements of uncapped machine loops and Game
-playback on desktop and in the browser.
+playback in the native app and in the browser.
 
 Inspect the current public machine stepping API and existing harness before
 building a diagnostic. Historical `machine_bench.rs` experiments called the

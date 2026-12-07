@@ -250,7 +250,7 @@ fn assert_session(harness: &mut Harness<'_, EmulatorApp>, title: &str, disk: &st
     let app = harness.state_mut();
     assert_eq!(
         app.player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -462,7 +462,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     .unwrap();
     let mut app = EmulatorApp::with_session(diagnostic);
     app.set_view_mode(gui::ViewMode::ScreenOnly);
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.player.catalog = open(&root).player.catalog;
     app.import_kickstart(&a).unwrap();
     app.import_kickstart(&b).unwrap();
@@ -601,7 +601,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     let mut h = harness(fresh);
     click(&mut h, "Configurations");
     click(&mut h, "Supply Kickstart for restore");
-    common::wait_harness(&mut h, |app| app.player.desktop.restore_kickstart.is_some());
+    common::wait_harness(&mut h, |app| app.player.native.restore_kickstart.is_some());
     click(&mut h, "Library");
     click(&mut h, "Saved game");
     click(&mut h, "Load state");
@@ -841,7 +841,7 @@ fn add_game_with_disk(h: &mut Harness<'_, EmulatorApp>, title: &str, disk: &Path
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .library_editor
             .as_ref()
             .unwrap()
@@ -852,7 +852,7 @@ fn add_game_with_disk(h: &mut Harness<'_, EmulatorApp>, title: &str, disk: &Path
     let issues = h
         .state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -868,7 +868,7 @@ fn add_game_with_disk(h: &mut Harness<'_, EmulatorApp>, title: &str, disk: &Path
     assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
     common::wait_harness(h, |app| {
         app.player
-            .desktop
+            .native
             .library
             .games
             .iter()
@@ -887,7 +887,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     let mut settings = MemoryStorage::default();
     let mut h = harness(reopen(&settings));
     assert_eq!(h.state().player.screen, PlayerScreen::Library);
-    assert!(h.state().player.desktop.library_root.is_none());
+    assert!(h.state().player.native.library_root.is_none());
     h.get_by_label("Choose the library directory in Configurations.");
     common::select_library(&mut h, &root);
     assert_eq!(
@@ -905,7 +905,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     let initial_generation = h.state().host.status.generation;
     click(&mut h, "Start game");
     assert_eq!(h.state().host.status.generation, initial_generation);
-    assert!(h.state().player.desktop.active_game.is_none());
+    assert!(h.state().player.native.active_game.is_none());
     assert_eq!(common::snapshot(h.state_mut()), initial_machine);
     let guidance = concat!(
         "The saved configuration \"Standard A500\" needs a Kickstart. In Configurations, ",
@@ -1005,14 +1005,14 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     drop(h);
     let mut reopened = harness(reopen(&settings));
     assert_eq!(
-        reopened.state().player.desktop.library_root.as_deref(),
+        reopened.state().player.native.library_root.as_deref(),
         Some(root.as_path())
     );
     let standard = reopened.state().player.catalog.selected().unwrap();
     assert_eq!(standard.id, "standard");
     assert_eq!(standard.launch.rom, "kickstarts/A.rom");
     common::wait_harness(&mut reopened, |app| {
-        app.player.desktop.library.games.len() == 2
+        app.player.native.library.games.len() == 2
     });
     click(&mut reopened, "Needs firmware");
     click(&mut reopened, "Start game");
@@ -1153,7 +1153,7 @@ fn deletion_removes_the_record_only_after_all_saved_choices_and_the_draft_releas
         );
     };
     click(&mut h, "Library");
-    common::wait_harness(&mut h, |app| !app.player.desktop.library.games.is_empty());
+    common::wait_harness(&mut h, |app| !app.player.native.library.games.is_empty());
     click(&mut h, "Playing");
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x31);

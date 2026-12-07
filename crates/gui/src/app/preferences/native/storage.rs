@@ -1,4 +1,4 @@
-//! Desktop appearance for Game and Studio, including the original flat storage format.
+//! Native appearance for Game and Studio, including the original flat storage format.
 
 use super::{EmulatorApp, ViewAppearance};
 use crate::layout::studio::{

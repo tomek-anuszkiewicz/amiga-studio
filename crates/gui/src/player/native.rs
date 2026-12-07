@@ -1,4 +1,4 @@
-//! Desktop library state, media and view transitions for the player.
+//! Native library state, media and view transitions for the player.
 
 use super::{save_catalog, start_states, PlayerEffect, PlayerScreen, PlayerState, SessionDisk};
 use crate::app_host::HostEffect;
@@ -72,20 +72,20 @@ impl SessionDisk {
 
 impl PlayerState {
     pub(crate) fn update_library_filter(&mut self) {
-        self.desktop.normalized_library_filter = self.desktop.library_filter.to_lowercase();
+        self.native.normalized_library_filter = self.native.library_filter.to_lowercase();
     }
     pub(crate) fn normalized_library_filter(&self) -> &str {
-        &self.desktop.normalized_library_filter
+        &self.native.normalized_library_filter
     }
     pub(crate) fn library_available(&self) -> bool {
-        self.desktop.library_error.is_none()
+        self.native.library_error.is_none()
             && self
-                .desktop
+                .native
                 .library_root
                 .as_ref()
                 .is_some_and(|root| root.is_dir())
             && self
-                .desktop
+                .native
                 .library_sync
                 .as_ref()
                 .is_none_or(|sync| sync.read_error.is_none())
@@ -93,13 +93,13 @@ impl PlayerState {
 
     pub(super) fn restore_media(&self) -> RestoreMedia {
         RestoreMedia {
-            roms: self.desktop.restore_kickstart.iter().cloned().collect(),
+            roms: self.native.restore_kickstart.iter().cloned().collect(),
             ..Default::default()
         }
     }
 
     pub(crate) fn is_active_library(&self) -> bool {
-        self.desktop.active_library_root == self.desktop.library_root
+        self.native.active_library_root == self.native.library_root
     }
 }
 
@@ -146,7 +146,7 @@ impl EmulatorApp {
     }
 
     pub(super) fn associate_player_launch(&mut self, target: LaunchTarget) {
-        self.player.desktop.active_library_root = target.library_root;
+        self.player.native.active_library_root = target.library_root;
         self.associate_library_game(target.game);
     }
 
@@ -161,13 +161,13 @@ impl EmulatorApp {
         self.invalidate_inspection();
         let migration = self
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .and_then(|game| crate::game_library::initialize_quicksave(game).err());
         self.refresh_player_saves();
         if let Some(error) = migration {
-            self.player.desktop.session_save_error = Some(error);
+            self.player.native.session_save_error = Some(error);
         }
     }
 
@@ -187,7 +187,7 @@ impl EmulatorApp {
     pub(crate) fn sync_session_title(&self, ctx: &egui::Context) {
         let game_title = self
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .map(|game| game.manifest.title.as_str());
@@ -199,7 +199,7 @@ impl EmulatorApp {
     }
 
     pub(super) fn library_session_disk(&self, id: &str) -> Result<Option<SessionDisk>, String> {
-        if let Some(active) = &self.player.desktop.active_game {
+        if let Some(active) = &self.player.native.active_game {
             let game = active.resolve_current()?;
             let disk = game
                 .manifest
@@ -214,7 +214,7 @@ impl EmulatorApp {
 
     pub(super) fn library_startup_disks(&self) -> Result<Option<GameStartup>, String> {
         self.player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .map(|game| game.resolve_current().and_then(|game| game.startup_disks()))
@@ -222,7 +222,7 @@ impl EmulatorApp {
     }
 
     pub(super) fn try_library_quicksave(&mut self) -> bool {
-        if let Some(active) = &self.player.desktop.active_game {
+        if let Some(active) = &self.player.native.active_game {
             let game = match active.resolve_current() {
                 Ok(game) => game,
                 Err(error) => {
@@ -241,7 +241,7 @@ impl EmulatorApp {
     }
 
     pub(super) fn try_library_quick_load(&mut self) -> bool {
-        if let Some(game) = self.player.desktop.active_game.clone() {
+        if let Some(game) = self.player.native.active_game.clone() {
             self.quick_load_library_save(game);
             return true;
         }
@@ -249,13 +249,13 @@ impl EmulatorApp {
     }
 
     pub(super) fn library_quicksave_available(&self) -> Option<bool> {
-        self.player.desktop.active_game.as_ref().map(|game| {
-            self.player.desktop.saves.iter().any(|save| {
+        self.player.native.active_game.as_ref().map(|game| {
+            self.player.native.saves.iter().any(|save| {
                 save.quicksave
                     && save.header.is_some()
                     && self
                         .player
-                        .desktop
+                        .native
                         .save_catalog
                         .deadline(game, &save.path)
                         .is_none()
@@ -264,6 +264,6 @@ impl EmulatorApp {
     }
 
     pub(crate) fn editing_save_description(&self) -> bool {
-        self.player.desktop.save_catalog.description.is_some()
+        self.player.native.save_catalog.description.is_some()
     }
 }

@@ -1,4 +1,4 @@
-//! Desktop profile publication, rollback and navigation within the live session.
+//! Native profile publication, rollback and navigation within the live session.
 
 use super::ConfigurationEdit;
 use crate::app_host::HostEffect;
@@ -41,18 +41,18 @@ impl Transaction {
 
 impl ConfigurationEdit {
     pub(crate) fn defer_entering_studio(&mut self) {
-        self.desktop.destination_developer = true;
+        self.transaction.destination_developer = true;
     }
 
     pub(crate) fn library_changed(&self, player: &PlayerState) -> bool {
-        self.desktop.library_root != player.desktop.library_root
+        self.transaction.library_root != player.native.library_root
     }
 
     pub(super) fn complete_configuration_rollback(
         &mut self,
         result: &Result<HostValue, String>,
     ) -> bool {
-        let Some(error) = self.desktop.rollback_error.take() else {
+        let Some(error) = self.transaction.rollback_error.take() else {
             return false;
         };
         self.saving = false;
@@ -64,17 +64,17 @@ impl ConfigurationEdit {
     }
 
     pub(super) fn configuration_ports_applied(&mut self) {
-        self.desktop.owner_applied = true;
+        self.transaction.owner_applied = true;
     }
 
     pub(super) fn discard_configuration_write(&mut self) {
-        self.desktop.write = None;
+        self.transaction.write = None;
     }
 
     pub(super) fn configuration_owner_unavailable(&mut self) -> String {
         self.discard_configuration_write();
         let error = "The machine owner is unavailable";
-        match self.desktop.rollback_error.take() {
+        match self.transaction.rollback_error.take() {
             Some(save) => format!("{save}. {error}"),
             None => error.into(),
         }
@@ -84,8 +84,8 @@ impl ConfigurationEdit {
 impl EmulatorApp {
     pub(super) fn begin_configuration_transaction(&self) -> Transaction {
         Transaction {
-            library_root: self.player.desktop.library_root.clone(),
-            source: self.player.desktop.catalog_source.clone(),
+            library_root: self.player.native.library_root.clone(),
+            source: self.player.native.catalog_source.clone(),
             write: None,
             owner_applied: false,
             rollback_error: None,
@@ -100,8 +100,8 @@ impl EmulatorApp {
     }
 
     pub(super) fn reload_configuration_transaction(&self, transaction: &mut Transaction) {
-        transaction.library_root = self.player.desktop.library_root.clone();
-        transaction.source = self.player.desktop.catalog_source.clone();
+        transaction.library_root = self.player.native.library_root.clone();
+        transaction.source = self.player.native.catalog_source.clone();
         transaction.write = None;
         transaction.owner_applied = false;
         transaction.rollback_error = None;
@@ -112,12 +112,12 @@ impl EmulatorApp {
         let Some(editor) = &self.player.editor else {
             return false;
         };
-        if editor.desktop.library_root != self.player.desktop.library_root {
+        if editor.transaction.library_root != self.player.native.library_root {
             self.save_library_root_edit();
             return false;
         }
         if editor.catalog != editor.baseline && !self.player.library_available() {
-            let error = self.player.desktop.library_error.as_ref().map_or_else(
+            let error = self.player.native.library_error.as_ref().map_or_else(
                 || "Choose an accessible library directory before saving profiles".into(),
                 |error| format!("Could not prepare configuration save: {error}"),
             );
@@ -132,12 +132,12 @@ impl EmulatorApp {
             return false;
         };
         let write = if !crate::library_catalog::same_profiles(&editor.catalog, &editor.baseline) {
-            let Some(root) = &self.player.desktop.library_root else {
+            let Some(root) = &self.player.native.library_root else {
                 return false;
             };
             match crate::library_catalog::CatalogWrite::prepare(
                 root,
-                editor.desktop.source.as_deref(),
+                editor.transaction.source.as_deref(),
                 &editor.catalog,
             ) {
                 Ok(write) => Some(write),
@@ -151,13 +151,13 @@ impl EmulatorApp {
         } else {
             None
         };
-        if editor.desktop.source != self.player.desktop.catalog_source {
+        if editor.transaction.source != self.player.native.catalog_source {
             self.configuration_error(
                 "Configurations changed on disk. Reopen Configurations before saving.".into(),
             );
             return false;
         }
-        editor.desktop.write = write;
+        editor.transaction.write = write;
         true
     }
 
@@ -165,11 +165,11 @@ impl EmulatorApp {
         &mut self,
         mut editor: ConfigurationEdit,
     ) -> Option<ConfigurationEdit> {
-        if let Some(write) = editor.desktop.write.take() {
+        if let Some(write) = editor.transaction.write.take() {
             match write.publish() {
                 Ok(source) => {
-                    self.player.desktop.catalog_source = Some(source);
-                    if let Some(sync) = &mut self.player.desktop.library_sync {
+                    self.player.native.catalog_source = Some(source);
+                    if let Some(sync) = &mut self.player.native.library_sync {
                         sync.changed_locally();
                     }
                 }
@@ -191,7 +191,7 @@ impl EmulatorApp {
             return;
         }
         let target = editor
-            .desktop
+            .transaction
             .library_root
             .as_ref()
             .ok_or_else(|| "Choose a library directory".to_string())
@@ -217,9 +217,9 @@ impl EmulatorApp {
             .player
             .active_configuration
             .as_ref()
-            .filter(|_| editor.desktop.owner_applied)
+            .filter(|_| editor.transaction.owner_applied)
         {
-            editor.desktop.rollback_error = Some(error);
+            editor.transaction.rollback_error = Some(error);
             self.host.queue_effect(
                 HostCommand::ReconfigurePorts(
                     active.controls.ports.each_ref().map(|port| port.device),
@@ -230,7 +230,7 @@ impl EmulatorApp {
             editor.saving = false;
             editor.error = Some(error);
         }
-        editor.desktop.owner_applied = false;
+        editor.transaction.owner_applied = false;
         self.player.editor = Some(editor);
     }
 
@@ -238,8 +238,8 @@ impl EmulatorApp {
         self.player.library_available()
             && self.player.editor.as_ref().is_some_and(|editor| {
                 !editor.saving
-                    && editor.desktop.library_root == self.player.desktop.library_root
-                    && editor.desktop.source == self.player.desktop.catalog_source
+                    && editor.transaction.library_root == self.player.native.library_root
+                    && editor.transaction.source == self.player.native.catalog_source
                     && crate::library_catalog::same_profiles(&editor.catalog, &editor.baseline)
                     && editor.catalog.selected().is_some()
             })
@@ -248,8 +248,8 @@ impl EmulatorApp {
     pub(crate) fn refresh_clean_configuration_draft(&mut self, ctx: &egui::Context) {
         if let Some(editor) = self.player.editor.as_mut().filter(|editor| {
             !editor.saving
-                && editor.desktop.deletion.is_none()
-                && editor.desktop.library_root == self.player.desktop.library_root
+                && editor.transaction.deletion.is_none()
+                && editor.transaction.library_root == self.player.native.library_root
                 && editor.catalog == editor.baseline
         }) {
             if editor.recording.is_some() {
@@ -263,7 +263,7 @@ impl EmulatorApp {
         if let Some(editor) = &mut self.player.editor {
             editor.catalog = self.player.catalog.clone();
             editor.baseline = self.player.catalog.clone();
-            editor.desktop.source = self.player.desktop.catalog_source.clone();
+            editor.transaction.source = self.player.native.catalog_source.clone();
         }
     }
 }

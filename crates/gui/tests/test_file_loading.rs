@@ -23,7 +23,7 @@ fn native_add_kickstart_picker_can_cancel_then_import() {
         picker_calls.try_send(()).unwrap();
         selections.next().expect("Unexpected open-file dialog")
     });
-    app.player.desktop.library_root = Some(library.path().to_owned());
+    app.player.native.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 600.0))
@@ -61,7 +61,7 @@ fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
     let path = source.path().join("load.rom");
     std::fs::write(&path, vec![0x55; 524288]).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(library.path().to_owned());
+    app.player.native.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Library);
     app.navigate_player(PlayerScreen::Configuration);
     let before = common::snapshot(&mut app);
@@ -112,7 +112,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     let library = tempfile::tempdir().unwrap();
     let game = common::empty_library_game(library.path(), "Retry local progress");
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(library.path().to_path_buf());
+    app.player.native.library_root = Some(library.path().to_path_buf());
     let before = common::snapshot(&mut app);
     let mut source = debugger::DebuggerSession::new();
     let rom = boot_rom();
@@ -133,7 +133,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     let ctx = egui::Context::default();
     let generation = app.host.status.generation;
     for size in [0, 262143, 524288, 262144] {
-        app.player.desktop.restore_kickstart = Some(save_state::SourceImage {
+        app.player.native.restore_kickstart = Some(save_state::SourceImage {
             name: None,
             bytes: vec![0x11; size],
         });
@@ -152,7 +152,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
         assert_eq!(std::fs::read_to_string(&path).unwrap(), json);
     }
 
-    app.player.desktop.restore_kickstart = Some(save_state::SourceImage {
+    app.player.native.restore_kickstart = Some(save_state::SourceImage {
         name: None,
         bytes: rom.clone(),
     });
@@ -205,7 +205,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     first_rom[0x200] = 0x71;
     std::fs::write(&first_path, &first_rom).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(library.path().to_owned());
+    app.player.native.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Library);
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&first_path).unwrap();
@@ -294,7 +294,7 @@ fn unavailable_patched_rom_leaves_local_progress_and_quicksave_designation_intac
     let game = common::empty_library_game(library.path(), "Progress with firmware");
     std::fs::write(library.path().join("boot.rom"), boot_rom()).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(library.path().to_path_buf());
+    app.player.native.library_root = Some(library.path().to_path_buf());
     app.player.catalog.configurations[0].launch.rom = "boot.rom".into();
     app.start_library_game(game.clone(), None, true);
     let mut h = Harness::builder()
@@ -304,8 +304,8 @@ fn unavailable_patched_rom_leaves_local_progress_and_quicksave_designation_intac
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
-    let existing = h.state().player.desktop.saves[0].path.clone();
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
+    let existing = h.state().player.native.saves[0].path.clone();
     let bytes = std::fs::read(&existing).unwrap();
     let designation = existing.with_file_name("quicksave.txt");
     let designated = std::fs::read(&designation).unwrap();

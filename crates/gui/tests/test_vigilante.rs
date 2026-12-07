@@ -1,4 +1,4 @@
-#![cfg(all(windows, feature = "desktop-app-tests"))]
+#![cfg(all(windows, feature = "native-app-tests"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use config::{
@@ -95,7 +95,7 @@ fn repository() -> &'static Path {
 }
 
 fn evidence_directory() -> tempfile::TempDir {
-    let parent = repository().join(".agent/tmp/desktop-floppy-apps");
+    let parent = repository().join(".agent/tmp/native-floppy-apps");
     fs::create_dir_all(&parent).unwrap();
     tempfile::Builder::new()
         .prefix("vigilante-")
@@ -104,7 +104,7 @@ fn evidence_directory() -> tempfile::TempDir {
 }
 
 fn prepare(input_root: &Path, dir: &Path) {
-    let python = std::env::var_os("AMIGA_DESKTOP_APP_PYTHON").unwrap_or_else(|| "python".into());
+    let python = std::env::var_os("AMIGA_NATIVE_APP_PYTHON").unwrap_or_else(|| "python".into());
     let output = Command::new(python)
         .current_dir(repository())
         .arg("tests/apps/vigilante_fixture.py")

@@ -104,6 +104,7 @@
     "crates/gui/tests/browser_player_workflow.py": ["aaaa", "bb", "cdp", "dragover", "hhi", "hhih", "hhii", "readwrite", "xaa"],
     "crates/gui/tests/browser_worker_runtime.py": ["bb", "cdp", "hhbb"],
     "crates/gui/tests/desktop_floppy_apps/workbench.rs": ["tem"],
+    "crates/gui/tests/native_floppy_apps/workbench.rs": ["tem"],
     "crates/gui/tests/test_disk_import.rs": ["xa"],
     "crates/gui/tests/test_host_input.rs": ["ilog"],
     "tests/apps/media.py": ["blkdev"],

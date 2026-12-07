@@ -89,7 +89,7 @@ This option applies only to `commit`. Verify Master uses it when the full
 profile is due. A further reduction in execution or measurement requires
 explicit approval and an update to this specification.
 
-The ordinary workspace tests include the desktop Kickstart catalog case. It
+The ordinary workspace tests include the native Kickstart catalog case. It
 checks the displayed recognition and support labels and the bytes loaded at
 startup. The case requires an authorized local `tests/kickstarts/kickstart-1.3.rom`
 matching the [tracked fixture manifest](../../../../tests/kickstarts/manifest.json).
@@ -205,7 +205,7 @@ the relative order of the selected rows.
 | Case ID | Suite | Group | Platform | Workload |
 | --- | --- | --- | --- | --- |
 | MX-FPS-01 | Mixed Load | engine | native | Uncapped machine loop |
-| MX-FPS-02 | Mixed Load | game | native | Desktop Game at 4x |
+| MX-FPS-02 | Mixed Load | game | native | Native Game at 4x |
 | MX-FPS-03 | Mixed Load | engine | browser | Uncapped worker |
 | MX-FPS-04 | Mixed Load | game | browser | Browser Game at 4x |
 | FL-FPS-01 | Floppy | engine | native | Read |
@@ -240,7 +240,7 @@ as supporting evidence.
 For Game, validate the size and SHA-256 of
 `tests/kickstarts/kickstart-1.3.rom` against the
 [tracked fixture manifest](../../../../tests/kickstarts/manifest.json) before
-timing. Boot the expected workload. Keep desktop Game and browser Game in
+timing. Boot the expected workload. Keep native Game and browser Game in
 the foreground at 4x and the headless browser engine and native engine uncapped.
 Observe focus, input interruption, renderer, viewport stability, session and
 speed through warmup and timing. Require compatible release toolchain and

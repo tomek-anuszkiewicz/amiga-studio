@@ -1,4 +1,4 @@
-//! Prepare one desktop benchmark game in its own Library.
+//! Prepare one native benchmark game in its own Library.
 
 use super::{check_running_game, validate_speed, BOOT_SPEED};
 use crate::game_library::LibraryGame;
@@ -101,7 +101,7 @@ impl Media {
         let status = app.host.status;
         let active = app
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .ok_or("Missing active benchmark Library game")?;

@@ -26,21 +26,21 @@ build runs the Player, which opens **Manual setup**. The native application
 offers Game and Developer Studio on the same live machine.
 
 - **Game view** presents the framed Amiga screen and player controls. The
-  toolbar opens **Library** on desktop and **Manual setup** in the browser.
+  toolbar opens **Library** in the native app and **Manual setup** in the browser.
   It also shows machine status, speed, measured FPS, theme, interface zoom,
   image scale and mouse capture help. The controls share one row when space
   permits and wrap as needed. Inspection panels and debugger shortcuts are
   inactive.
-- On desktop, **Developer Studio** places the screen in a workspace with
+- In the native app, **Developer Studio** places the screen in a workspace with
   execution controls and state inspection. The debugger specification defines
   the behavior behind those controls. [Debugger specification](Debugger.md)
 
-The desktop opens the game library at startup. To set up the first game,
+The native app opens the game library at startup. To set up the first game,
 open **Configurations** and use **Choose library directory...** under
 Application settings, then click **Save**. Cancel in the directory picker or
 the editor preserves the committed directory. A new writable library supplies
 the **Standard A500** configuration. Library operations require an accessible
-selected directory. If the directory is unavailable, the desktop directs the player
+selected directory. If the directory is unavailable, the native app directs the player
 to Configurations. It stores the chosen root, last-used picker directories,
 recent Kickstart import paths and presentation preferences in the current
 user's native application storage. The browser opens manual setup and keeps its
@@ -69,7 +69,7 @@ player types. Clearing the field restores the original sorted list. If the
 filter hides the selected game, the player's selection is retained and its
 actions are hidden. Typing belongs to the host text editor.
 
-The desktop subscribes to native filesystem notifications for the committed
+The native app subscribes to filesystem notifications for the committed
 library directory and its subdirectories. Changes from this application and
 external tools trigger the same automatic refresh. The GUI groups bursts of
 notifications and discovers published entries in the background, including
@@ -83,7 +83,7 @@ and mappings affect future launches. External edits leave the live machine and
 its committed controls unchanged. Conflicting edits fail at Save. Saving a
 different library directory switches the watcher and discards old-library
 notifications and scan results. The current session keeps its original save
-and media ownership. The desktop releases the watcher at shutdown.
+and media ownership. The native app releases the watcher at shutdown.
 
 The configuration editor opens on its own screen and keeps a separate draft
 of the complete catalog, including profile creation, selection and reusable
@@ -114,10 +114,10 @@ and attaching devices, including Developer Studio file loads and quick loads.
 Capturing a save reads machine state and leaves the current controls and queued
 input in place.
 
-The desktop library provides Add game and Edit game forms. The user enters a
+The native library provides Add game and Edit game forms. The user enters a
 name, an optional description and a named configuration. The disk picker
 accepts several ADF, ZIP and 7z files in one selection. Additional selections
-append to the draft. The desktop remembers the last confirmed disk picker
+append to the draft. The native app remembers the last confirmed disk picker
 directory across restarts, independently of the library and ROM locations.
 Cancel keeps that directory. If it is unavailable, the picker uses an existing
 parent or the system default.
@@ -146,7 +146,7 @@ destination folders without overwriting another game. Cancel leaves the files
 as they were. Editing a running game's startup assignments leaves its current
 media in place.
 
-The desktop library uses the declared artwork path when present. With no
+The native library uses the declared artwork path when present. With no
 declared path, it checks `cover.jpg`, `cover.jpeg` and `cover.png` in that order.
 The first existing file determines the cover. Each Library tile reserves a
 square above its selectable title, up to 110 points per side and limited by the
@@ -166,7 +166,7 @@ image immediately, independently of the background rescan. Cancel discards the
 image with the draft. The saved image remains available after the source file
 or clipboard contents change.
 
-In the desktop **Library**, add a disk to a game and assign it to a startup
+In the native **Library**, add a disk to a game and assign it to a startup
 drive. In browser **Manual setup**, select a supported ROM and zero to four
 disks. Both hosts accept an ADF directly or read ADF members from a ZIP or 7z
 file. When a browser selection yields several supported images, choose one for
@@ -178,8 +178,8 @@ Each **Start**, **Start game** or **Boot normally without initial state** action
 validates the required assets and launches the requested machine. The app
 shows the new game, title and disks after the component running the machine
 confirms that the launch succeeded.
-Opening **Library** on desktop or **Manual setup** in the browser pauses
-the machine and releases capture. The desktop setup screens offer **Library**
+Opening **Library** in the native app or **Manual setup** in the browser pauses
+the machine and releases capture. The native setup screens offer **Library**
 and **Configurations**. The browser setup screens offer **Manual setup** and
 **Configurations**. Selecting a game or configuration prepares the next
 launch. **Return to session** opens the same paused machine. To continue
@@ -201,7 +201,7 @@ After the machine owner confirms a library launch or restore, the main caption
 shows the full title recorded in the game's manifest. Saving a rename of that
 entry updates the caption. Browsing and edits to other entries preserve the
 active title. If a launch is underway, canceled or fails, the current title
-stays on screen. The desktop caption is **Amiga 500 Developer Studio** when
+stays on screen. The native window caption is **Amiga 500 Developer Studio** when
 no Library game is active. The browser document title is **Amiga 500 Player**.
 
 **Reset** in the player panel cold-resets the current machine and starts
@@ -260,7 +260,7 @@ guest electronic resets retain the protection of media that stay mounted.
 During the library player Reset, a changed startup assignment follows the
 usual insertion or ejection rule.
 
-Desktop Library play uses the game's copy and preserves the original import
+Native Library play uses the game's copy and preserves the original import
 source. A library rename moves the
 existing disk files, and the player follows their new paths. The browser uses
 write permission for the selected file. Byte-only selections and files without
@@ -320,7 +320,7 @@ the last sequence available to a delayed GUI. The GUI lights the drive for
 clear prior activity and the visible hold. The first event after either
 boundary starts a new hold even if the GUI missed the initial idle report.
 
-On desktop, Game and Developer Studio each own their layout, controls,
+In the native app, Game and Developer Studio each own their layout, controls,
 dialogs, screen drawing and display texture. The application routes window
 events and supplies
 machine status and video to the active view. It retains the latest coherent
@@ -328,17 +328,17 @@ image so the incoming view can display it while the machine is paused. A new
 image updates the active texture. The inactive texture only catches up when
 its view returns. Both views operate the same machine.
 
-On desktop, press **F12** to switch views. A controller can switch views with
+In the native app, press **F12** to switch views. A controller can switch views with
 the button assigned to **Open developer view** under **Controller shortcuts**
 in Configurations. Developer Studio also offers **Game View**.
 
 The browser build runs the Player and its Web Worker. Studio layouts, commands,
-inspection and the debugger crate belong to the desktop build. A saved Studio
+inspection and the debugger crate belong to the native build. A saved Studio
 preference opens the normal Player entry. F12 remains reserved, and a button
 assigned to **Open developer view** leaves the Player in its current view and
 execution state.
 
-On desktop, the owner keeps the live machine, media and save resources across
+In the native app, the owner keeps the live machine, media and save resources across
 views. Each switch keeps the runtime generation and has its own acknowledgement.
 Requesting a switch immediately blocks new guest input, releases capture and
 held controls, and discards queued gameplay input. Playback stops immediately.
@@ -427,26 +427,26 @@ The [debugger specification](Debugger.md) describes these limits, and the
 [debugger guide](../../../../docs/debugger.md) lists the shortcuts.
 
 The application starts guest programs from bootable media or restores a saved
-session. Its desktop and browser controls do not inject standalone programs
+session. Its native and browser controls do not inject standalone programs
 into guest memory. File and snapshot errors remain visible until dismissed.
 An invalid ROM error shows the expected and actual byte counts.
 
 Open **Configurations** and choose **Add Kickstart** to supply a 256 KiB ROM.
-Desktop **Configurations** lists filenames, recognition and support from the
+Native **Configurations** lists filenames, recognition and support from the
 library's JSON inventory. The selector uses the record without opening its ROM.
 A recorded choice remains visible if its file disappears. An invalid or unreadable
 inventory is reported and protected from changes. Its use is required for
-registered choices and ordinary desktop boot. Saved profiles can retain existing
+registered choices and ordinary native boot. Saved profiles can retain existing
 unregistered references. The browser selectors show the name, recognition
 and support for images supplied on the current page.
 
-On desktop, save a choice in the named configuration used by the game. In the
-browser, Manual setup chooses firmware for its next **Start**. On desktop,
+In the native app, save a choice in the named configuration used by the game. In the
+browser, Manual setup chooses firmware for its next **Start**. In the native app,
 **Start game** on an ordinary boot and **Boot normally without initial state**
 use the game's saved configuration.
 For an empty choice, the launch names that configuration and directs the player
 to add a ROM if needed, select it in Configurations, save and retry. At
-firmware loading, the desktop reads the selected ROM and validates its size
+firmware loading, the native app reads the selected ROM and validates its size
 and, for a registered ROM, its recorded SHA-256. Launch errors identify the
 ROM and report a missing file, a read failure, or the expected and actual
 sizes or digests. The player can continue the previous session after a
@@ -460,11 +460,11 @@ In Configurations, **Delete Kickstart** names all saved profiles using the
 entry. The player must change or clear each of those choices and save.
 An editor draft that still uses the entry also blocks deletion. The application
 rechecks both sources of references at confirmation. The confirmation explains
-that saved state files may still need the exact bytes. On desktop, successful
+that saved state files may still need the exact bytes. In the native app, successful
 deletion removes the managed copy and its inventory record. Refusal,
 cancellation or failure preserves the record. In the browser, deletion removes
 the selected image from the page. The original source and the active machine are
-retained. Desktop keeps the last successful Kickstart import directory
+retained. The native app keeps the last successful Kickstart import directory
 independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing
 parent or its default.
@@ -486,8 +486,8 @@ events and waits for a held controller input to return to neutral before
 recording it. A rejected input explains what to change so the player can
 try another. **Save** validates and publishes the configuration draft.
 
-**Emulator shortcuts** lists middle mouse for releasing the mouse and, on
-desktop, F12 for switching views. A new configuration has no additional mouse
+**Emulator shortcuts** lists middle mouse for releasing the mouse and, in the
+native app, F12 for switching views. A new configuration has no additional mouse
 release key. F12 is reserved. The editor rejects Escape as a new mouse release key
 and marks a saved Escape mouse release binding as inactive during native
 captured gameplay. The stored binding remains until the player reassigns or
@@ -497,7 +497,7 @@ an available controller, the section explains why editing is disabled and
 retains the saved assignments. When a controller is available, the player
 can select it in place of an unavailable saved connection. Quick save and
 Quick load use the running session for both controller and keyboard shortcuts.
-Only the desktop editor offers **Open developer view**. The browser preserves
+Only the native editor offers **Open developer view**. The browser preserves
 saved assignments for this action when editing other settings.
 
 **Amiga keyboard remapping** sends an alternate host key to a named Amiga key
@@ -531,10 +531,10 @@ The frontend maps host physical key positions to [Amiga keys](../Keyboard.md)
 and sends relative movement and buttons to the [mouse and game port](../Mouse.md). A host
 gamepad supplies digital [joystick directions](../Joystick.md) and two fire buttons.
 
-On desktop, the frontend receives keyboard events through eframe's public
+In the native app, the frontend receives keyboard events through eframe's public
 external-event-loop API before egui simplifies the key identities. Pointer
 input also uses application window events. gilrs supplies controller events
-outside the machine owner. Desktop window keys and browser key events use the
+outside the machine owner. Native window keys and browser key events use the
 same routing policy to choose a frontend command or guest input. There is no
 global keyboard or mouse listener.
 
@@ -591,7 +591,7 @@ dialogs suspend gameplay. Releasing the mouse clears its queued movement and
 buttons while preserving quadrature phase, held keys, keyboard joystick
 contacts and selected gamepad contacts.
 
-The desktop library and active session show saved progress for the relevant
+The native library and active session show saved progress for the relevant
 game. The session list scrolls independently of game and drive controls. The
 designated quicksave appears first, followed by ordinary saves in descending
 creation time. Entries without a trusted creation time follow dated entries.
@@ -626,7 +626,7 @@ before opening the restored game. They keep the current execution state if
 validation fails. **Load** on a named start state opens that entry in the same
 way after validation. If its configuration reference needs repair,
 **Save reference and continue** retries the selected entry.
-Use **Quick save** and **Quick load** in Game View on either host. On desktop,
+Use **Quick save** and **Quick load** in Game View on either host. In the native app,
 use **Saved progress** to browse the Library game's other saves. The Player and
 Developer Studio keep saved progress within their host's existing save actions.
 
@@ -716,7 +716,7 @@ while the GUI holds an older image. Reset and successful loads advance a
 runtime generation. Before showing pixels, the GUI waits for the reset or
 load reply and validates the current generation.
 
-The [video exchange](../../../../crates/gui/src/host_video.rs) uses three fixed raw allocations for desktop and
+The [video exchange](../../../../crates/gui/src/host_video.rs) uses three fixed raw allocations for the native app and
 shared-memory browser playback. The owner draws into one [frame buffer](../Frame%20Buffer.md)
 and can replace an unread picture after claiming its storage exclusively.
 During conversion the GUI holds one immutable allocation. The selected
@@ -814,7 +814,7 @@ same key. Machine snapshots exclude the offset.
 Game View and Configurations each offer **Help** on both hosts. Browser
 **Manual setup** points to Help in Configurations for choosing a Kickstart
 and Help in Game View for playing. The Game Library and Developer Studio offer
-their own Help on desktop, where Studio also has its appearance settings.
+their own Help in the native app, where Studio also has its appearance settings.
 Each view opens a bundled guide from the same Markdown used in the repository.
 The guides are available offline.
 
@@ -864,8 +864,8 @@ the default palette. The interface honors the framework's host style at
 startup under the default setting. If the player chooses a palette, it takes
 precedence. Session manager uses Game's saved appearance settings through
 its own theme path. Palette changes take effect during use. The machine keeps
-its current emulation state. The same scaling and appearance rules apply on
-the desktop and in the browser.
+its current emulation state. The same scaling and appearance rules apply in
+the native app and in the browser.
 
 Studio highlights changed register and memory values and marks the active
 instruction with a distinct foreground and background. High-contrast condition

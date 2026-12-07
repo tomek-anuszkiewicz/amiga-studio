@@ -1,6 +1,6 @@
 //! Named start-state actions in the native player.
 
-use super::desktop::Player;
+use super::native::Player;
 use crate::game_library::{add_start_state, GameManifest, LibraryGame};
 use crate::start_state_storage::{self, StartStateTarget};
 use crate::EmulatorApp;
@@ -77,7 +77,7 @@ impl EmulatorApp {
         source: PathBuf,
         quicksave: bool,
     ) {
-        self.player.desktop.start_state_name = Some(NameEdit {
+        self.player.native.start_state_name = Some(NameEdit {
             action: NameAction::Promote {
                 directory: game.directory,
                 game_id: game.manifest.id,
@@ -91,7 +91,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn editing_start_state_name(&self) -> bool {
-        self.player.desktop.start_state_name.is_some()
+        self.player.native.start_state_name.is_some()
     }
 
     pub(crate) fn complete_start_state_name(&mut self, mut edit: NameEdit, confirm: bool) {
@@ -117,7 +117,7 @@ impl EmulatorApp {
                 Err(error) => edit.error = Some(format!("Could not save the start state: {error}")),
             }
         }
-        self.player.desktop.start_state_name = Some(edit);
+        self.player.native.start_state_name = Some(edit);
     }
 
     pub(crate) fn begin_start_state_rename(
@@ -126,7 +126,7 @@ impl EmulatorApp {
         id: String,
         name: String,
     ) {
-        self.player.desktop.start_state_name = Some(NameEdit {
+        self.player.native.start_state_name = Some(NameEdit {
             action: NameAction::Rename(StartStateTarget::new(game, id)),
             name,
             error: None,
@@ -140,9 +140,9 @@ impl EmulatorApp {
         id: String,
         name: &str,
     ) {
-        let deadline = self.player.desktop.start_state_deletion_time() + UNDO_PERIOD;
+        let deadline = self.player.native.start_state_deletion_time() + UNDO_PERIOD;
         self.player
-            .desktop
+            .native
             .start_state_deletions
             .push(PendingDeletion {
                 target: StartStateTarget::new(game, id),
@@ -173,9 +173,9 @@ impl EmulatorApp {
                     if let Err(error) =
                         crate::game_library::read_associated_save(&path, &game.manifest)
                     {
-                        self.player.desktop.missing_configuration = None;
+                        self.player.native.missing_configuration = None;
                         self.file_error = Some(format!("Could not load the start state: {error}"));
-                    } else if let Some(repair) = &mut self.player.desktop.missing_configuration {
+                    } else if let Some(repair) = &mut self.player.native.missing_configuration {
                         repair.start_state = Some(target.id);
                     }
                 } else {
@@ -190,7 +190,7 @@ impl EmulatorApp {
 
     pub(crate) fn start_state_pending(&self, game: &LibraryGame, id: &str) -> bool {
         self.player
-            .desktop
+            .native
             .start_state_deletions
             .iter()
             .any(|pending| {
@@ -201,11 +201,11 @@ impl EmulatorApp {
     }
 
     pub(crate) fn finish_start_state_deletions(&mut self, closing: bool) -> bool {
-        let now = self.player.desktop.start_state_deletion_time();
+        let now = self.player.native.start_state_deletion_time();
         if !closing
             && self
                 .player
-                .desktop
+                .native
                 .start_state_deletions
                 .iter()
                 .all(|pending| now < pending.deadline)
@@ -213,9 +213,9 @@ impl EmulatorApp {
             return true;
         }
         let mut errors = Vec::new();
-        for pending in std::mem::take(&mut self.player.desktop.start_state_deletions) {
+        for pending in std::mem::take(&mut self.player.native.start_state_deletions) {
             if now < pending.deadline {
-                self.player.desktop.start_state_deletions.push(pending);
+                self.player.native.start_state_deletions.push(pending);
                 continue;
             }
             match pending.target.delete() {
@@ -224,7 +224,7 @@ impl EmulatorApp {
                 }
                 Err(error) => {
                     errors.push(format!("Could not delete {}: {error}", pending.label));
-                    if let Some(sync) = &mut self.player.desktop.library_sync {
+                    if let Some(sync) = &mut self.player.native.library_sync {
                         sync.changed_locally();
                     }
                 }
@@ -232,7 +232,7 @@ impl EmulatorApp {
         }
         if errors.is_empty() {
             if closing {
-                self.player.desktop.start_state_deletions.clear();
+                self.player.native.start_state_deletions.clear();
             }
             true
         } else {
@@ -246,7 +246,7 @@ impl EmulatorApp {
         original: &LibraryGame,
         game: &LibraryGame,
     ) {
-        for pending in &mut self.player.desktop.start_state_deletions {
+        for pending in &mut self.player.native.start_state_deletions {
             if pending.target.game_id == original.manifest.id
                 && pending.target.directory == original.directory
             {
@@ -259,11 +259,11 @@ impl EmulatorApp {
         let new_states = &manifest.start_states;
         for game in self
             .player
-            .desktop
+            .native
             .library
             .games
             .iter_mut()
-            .chain(self.player.desktop.active_game.iter_mut())
+            .chain(self.player.native.active_game.iter_mut())
         {
             if game.directory == directory && game.manifest.id == manifest.id {
                 game.manifest.start_states.clone_from(new_states);
@@ -271,11 +271,11 @@ impl EmulatorApp {
         }
         if let Some(game) = self.player.selected_entry() {
             if game.directory == directory && game.manifest.id == manifest.id {
-                self.player.desktop.unavailable_start_states =
+                self.player.native.unavailable_start_states =
                     start_state_storage::unavailable(game);
             }
         }
-        if let Some(sync) = &mut self.player.desktop.library_sync {
+        if let Some(sync) = &mut self.player.native.library_sync {
             sync.changed_locally();
         }
     }

@@ -26,7 +26,7 @@ impl EmulatorApp {
         {
             self.render_library_setting(ui);
             if self.player.editor.as_ref().is_some_and(|editor| {
-                editor.desktop.library_root != self.player.desktop.library_root
+                editor.transaction.library_root != self.player.native.library_root
             }) {
                 ui.label("Save to open the selected library and edit its profiles.");
                 return;
@@ -36,8 +36,8 @@ impl EmulatorApp {
                 return;
             }
             for error in [
-                &self.player.desktop.kickstart_adoption_error,
-                &self.player.desktop.kickstart_error,
+                &self.player.native.kickstart_adoption_error,
+                &self.player.native.kickstart_error,
             ]
             .into_iter()
             .flatten()
@@ -253,7 +253,7 @@ impl EmulatorApp {
         };
         ui.strong("Application settings");
         ui.label("Game Library directory");
-        if let Some(root) = &editor.desktop.library_root {
+        if let Some(root) = &editor.transaction.library_root {
             ui.label(root.display().to_string());
         } else {
             ui.label("No library directory selected");
@@ -262,7 +262,7 @@ impl EmulatorApp {
             if ui.button("Choose library directory...").clicked() {
                 let mut picker = rfd::FileDialog::new();
                 if let Some(directory) = editor
-                    .desktop
+                    .transaction
                     .library_root
                     .as_ref()
                     .filter(|path| path.is_dir())
@@ -270,26 +270,26 @@ impl EmulatorApp {
                     picker = picker.set_directory(directory);
                 }
                 if let Some(directory) = picker.pick_folder() {
-                    editor.desktop.library_root = Some(directory);
+                    editor.transaction.library_root = Some(directory);
                     editor.error = None;
                 }
             }
-            if editor.desktop.library_root != self.player.desktop.library_root
+            if editor.transaction.library_root != self.player.native.library_root
                 && ui.button("Keep current directory").clicked()
             {
                 editor
-                    .desktop
+                    .transaction
                     .library_root
-                    .clone_from(&self.player.desktop.library_root);
+                    .clone_from(&self.player.native.library_root);
                 editor.error = None;
             }
         });
-        if let Some(error) = &self.player.desktop.library_error {
+        if let Some(error) = &self.player.native.library_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         if let Some(error) = self
             .player
-            .desktop
+            .native
             .library_sync
             .as_ref()
             .and_then(|sync| sync.read_error.as_deref())
@@ -402,7 +402,7 @@ fn render_emulator_shortcuts(ui: &mut egui::Ui, editor: &mut ConfigurationEdit, 
         });
     }
     if frontend_key_position(&bindings.release) == Some("Escape") {
-        ui.label("Saved Escape release shortcut is inactive while the mouse is captured in the desktop app. Use middle mouse or assign another release key.");
+        ui.label("Saved Escape release shortcut is inactive while the mouse is captured in the native app. Use middle mouse or assign another release key.");
     }
 }
 

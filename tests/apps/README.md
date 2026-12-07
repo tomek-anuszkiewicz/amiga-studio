@@ -1,7 +1,7 @@
 # Windows floppy application tests
 
 The Windows milestone runs three cases with Kickstart 1.3. The first two
-boot from the desktop Game Library.
+boot from the native Game Library.
 
 - APP-01 Workbench attempts to copy files to a write-protected disk, then copies
   files and subdirectories to a writable disk. A fresh player process reads the
@@ -37,11 +37,11 @@ From the repository root in PowerShell, install the pinned version of
 create Original File System (OFS) disks and extract files with `xdftool`.
 
 ```powershell
-python -m pip install --target .agent/tmp/desktop-floppy-apps/python amitools==0.9.1
-$env:PYTHONPATH = (Resolve-Path .agent/tmp/desktop-floppy-apps/python).Path
+python -m pip install --target .agent/tmp/native-floppy-apps/python amitools==0.9.1
+$env:PYTHONPATH = (Resolve-Path .agent/tmp/native-floppy-apps/python).Path
 ```
 
-Set `AMIGA_DESKTOP_APP_PYTHON` to the intended Python executable if the test
+Set `AMIGA_NATIVE_APP_PYTHON` to the intended Python executable if the test
 should use an interpreter other than `python` from `PATH`.
 
 ## Run on Windows
@@ -57,14 +57,14 @@ fresh Workbench process reopens the same saved game and mounts the destination
 that the first process wrote.
 
 ```powershell
-python tools/verify/verify.py test desktop APP-01
-python tools/verify/verify.py test desktop APP-02
-python tools/verify/verify.py test desktop EXT-06
+python tools/verify/verify.py test native APP-01
+python tools/verify/verify.py test native APP-02
+python tools/verify/verify.py test native EXT-06
 ```
 
 [Windows milestone verification](../../tools/verify/README.md#completion-verification)
 runs the three cases in the order above after the workspace public function
-scan and full SingleStepTests. Use `verify.py test desktop all` to run the same
+scan and full SingleStepTests. Use `verify.py test native all` to run the same
 three cases together.
 
 ## Inspect the run results
@@ -72,7 +72,7 @@ three cases together.
 Vigilante prints the cold-boot time and the location of its
 [digest report and title image](vigilante-reference.md#run-the-regression).
 
-Workbench and X-Copy print the case directory under `.agent/tmp/desktop-floppy-apps/`,
+Workbench and X-Copy print the case directory under `.agent/tmp/native-floppy-apps/`,
 the result and the elapsed time. The directory keeps the summary in `case.txt`
 and the fixture diagnostics in `prepare.txt`. The phase logs name each
 observed guest action and its outcome. If a case fails after producing any

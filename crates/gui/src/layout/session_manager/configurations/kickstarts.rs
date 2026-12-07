@@ -98,7 +98,7 @@ impl EmulatorApp {
         }
         let editable = self.player.editor.as_ref().is_some_and(|editor| {
             #[cfg(not(target_arch = "wasm32"))]
-            if editor.desktop.library_root != self.player.desktop.library_root
+            if editor.transaction.library_root != self.player.native.library_root
                 || !self.player.library_available()
             {
                 return false;

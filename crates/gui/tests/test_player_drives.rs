@@ -2,7 +2,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod common;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "desktop-app-tests"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
 #[path = "player_drives/delayed_write.rs"]
 mod delayed_write;
 
@@ -1451,8 +1451,8 @@ mod named_start_state {
         let mut contents = serde_json::to_value(&app.player.catalog).unwrap();
         contents.as_object_mut().unwrap().remove("selected");
         fs::write(root.join("configurations.json"), contents.to_string()).unwrap();
-        app.player.desktop.library_root = Some(root.to_path_buf());
-        app.player.desktop.library = GameLibrary::discover(root).unwrap();
+        app.player.native.library_root = Some(root.to_path_buf());
+        app.player.native.library = GameLibrary::discover(root).unwrap();
         app.player.screen = PlayerScreen::Library;
         app
     }

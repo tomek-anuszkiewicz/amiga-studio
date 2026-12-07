@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 browser-test-observation = []
-desktop-app-tests = []
+native-app-tests = []
 fps-benchmark = []
 
 [[bin]]

@@ -65,7 +65,7 @@ pub(super) fn render_undo(app: &mut EmulatorApp, ui: &mut egui::Ui) {
 #[cfg(not(target_arch = "wasm32"))]
 impl EmulatorApp {
     fn render_game_save_description(&mut self, ctx: &egui::Context) {
-        let Some(draft) = &mut self.player.desktop.save_catalog.description else {
+        let Some(draft) = &mut self.player.native.save_catalog.description else {
             return;
         };
         let dialog = egui::Modal::new(egui::Id::unique("game-save-description")).show(ctx, |ui| {
@@ -90,12 +90,12 @@ impl EmulatorApp {
         if save {
             self.commit_save_description();
         } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
-            self.player.desktop.save_catalog.description = None;
+            self.player.native.save_catalog.description = None;
         }
     }
 
     fn render_game_start_state_name(&mut self, ctx: &egui::Context) {
-        let Some(mut edit) = self.player.desktop.start_state_name.take() else {
+        let Some(mut edit) = self.player.native.start_state_name.take() else {
             return;
         };
         let (title, confirm_label) = if edit.is_promotion() {
@@ -133,7 +133,7 @@ impl EmulatorApp {
     }
 
     fn render_game_missing_configuration(&mut self, ctx: &egui::Context) {
-        let Some(repair) = &mut self.player.desktop.missing_configuration else {
+        let Some(repair) = &mut self.player.native.missing_configuration else {
             return;
         };
         let mut save = false;
@@ -187,10 +187,10 @@ impl EmulatorApp {
                 });
             });
         if configure {
-            self.player.desktop.missing_configuration = None;
+            self.player.native.missing_configuration = None;
             self.navigate_player(PlayerScreen::Configuration);
         } else if cancel || dialog.should_close() {
-            self.player.desktop.missing_configuration = None;
+            self.player.native.missing_configuration = None;
         } else if save {
             self.repair_game_configuration();
         }

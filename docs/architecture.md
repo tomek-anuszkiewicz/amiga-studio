@@ -59,7 +59,7 @@ propagation delays. A write may therefore take effect in another component later
 ## Separate the Guest Machine from Its Host
 
 The emulation core receives buffers from its caller. Keeping filesystem,
-thread and wall-clock operations outside emulation lets the native desktop and
+thread and wall-clock operations outside emulation lets the native app and
 WebAssembly frontends use the same core. Guest memory is big-endian. If the
 guest makes an invalid access, the emulator must reproduce the modeled machine's
 response and keep the host process running.

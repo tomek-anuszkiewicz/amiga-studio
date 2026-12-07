@@ -14,9 +14,9 @@ tracked_paths:
 ---
 # Amiga 500 Debugger
 
-Open Developer Studio in the desktop application to pause the emulated
+Open Developer Studio in the native application to pause the emulated
 machine, inspect its state and follow an M68000 program as it executes. When
-you switch between Game View and Developer Studio, the desktop continues to
+you switch between Game View and Developer Studio, the native app continues to
 use the same emulated machine. The browser application builds the Player and
 its worker without the debugger. [Machine loop](../Machine%20Loop.md) · [GUI](GUI.md)
 

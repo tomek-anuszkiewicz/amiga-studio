@@ -91,7 +91,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     let (root, library) = library();
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.player.catalog.configurations[0].launch.drives[1] = true;
     app.start_library_game(library.games[0].clone(), None, false);
@@ -212,12 +212,12 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         common::settle_harness(&mut catalog);
         catalog.get_by_label("one").click_accesskit();
         common::wait_harness(&mut catalog, |app| {
-            app.player.desktop.selected_saves.len() == saves.len() + unavailable.len()
+            app.player.native.selected_saves.len() == saves.len() + unavailable.len()
         });
         for (actual, expected) in catalog
             .state()
             .player
-            .desktop
+            .native
             .selected_saves
             .iter()
             .zip(&saves)
@@ -230,7 +230,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             let entry = catalog
                 .state()
                 .player
-                .desktop
+                .native
                 .selected_saves
                 .iter()
                 .find(|entry| entry.path == path)
@@ -258,7 +258,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     let save_bytes = std::fs::read(&save_path).unwrap();
     let mut reopened = EmulatorApp::default();
     reopened.set_view_mode(ViewMode::Developer);
-    reopened.player.desktop.library_root = Some(moved_root.clone());
+    reopened.player.native.library_root = Some(moved_root.clone());
     reopened.player.catalog = app.player.catalog.clone();
     reopened.player.catalog.configurations[0].name = "Renamed configuration".into();
     reopened.player.catalog.configurations[0].launch.rom = "Renamed Kickstart.rom".into();
@@ -477,7 +477,7 @@ fn library_draft_startup_disks_do_not_change_the_paused_session() {
     common::settle_harness(&mut h);
     h.state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -501,7 +501,7 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     let (root, library) = library();
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(library.games[0].clone(), None, false);
     common::command(&mut app, HostCommand::Pause);
@@ -518,15 +518,15 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     common::command(&mut app, HostCommand::Pause);
     let before = common::snapshot(&mut app);
     app.navigate_player(PlayerScreen::Library);
-    app.player.desktop.library = GameLibrary::discover(&root).unwrap();
-    app.player.desktop.selected_game = None;
+    app.player.native.library = GameLibrary::discover(&root).unwrap();
+    app.player.native.selected_game = None;
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut h);
     h.get_by_label("one").click_accesskit();
     common::settle_harness(&mut h);
-    assert_eq!(h.state().player.desktop.selected_saves.len(), 1);
+    assert_eq!(h.state().player.native.selected_saves.len(), 1);
     assert_eq!(common::snapshot(h.state_mut()), before);
     let generation = h.state().host.status.generation;
     h.get_by_label("Load state").click_accesskit();
@@ -537,7 +537,7 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -605,7 +605,7 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     h.get_by_label("Library").click_accesskit();
     common::settle_harness(&mut h);
     common::select_library(&mut h, &second_root);
-    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 2);
+    common::wait_harness(&mut h, |app| app.player.native.library.games.len() == 2);
 
     let active_disk = first.directory.join("disks/Disk 1.adf");
     let selected_disk = second.directory.join("disks/Disk 1.adf");
@@ -844,7 +844,7 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     write_game_manifest(game);
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(game.clone(), None, false);
     common::command(&mut app, HostCommand::Pause);
@@ -952,12 +952,12 @@ fn game_with_save_browsing_another_library() -> (
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
-    let path = h.state().player.desktop.saves[0].path.clone();
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
+    let path = h.state().player.native.saves[0].path.clone();
 
     select_library_with_current_profiles(&mut h, &other_root);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.library.games.iter().any(|entry| {
+        app.player.native.library.games.iter().any(|entry| {
             entry.manifest.id == game.manifest.id
                 && entry.directory.parent() == Some(other_root.as_path())
         })
@@ -966,14 +966,14 @@ fn game_with_save_browsing_another_library() -> (
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
             .directory,
         game.directory
     );
-    assert_eq!(h.state().player.desktop.saves[0].path, path);
+    assert_eq!(h.state().player.native.saves[0].path, path);
     (h, game, path)
 }
 
@@ -1019,14 +1019,14 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
             .directory,
         original.directory
     );
-    assert_eq!(h.state().player.desktop.saves[0].path, save);
+    assert_eq!(h.state().player.native.saves[0].path, save);
     assert!(!save.exists());
 
     let generation = h.state().host.status.generation;
@@ -1039,7 +1039,7 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -1047,7 +1047,7 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
         moved
     );
     assert_eq!(
-        h.state().player.desktop.saves[0].path,
+        h.state().player.native.saves[0].path,
         moved.join("saves").join(save.file_name().unwrap())
     );
     assert_eq!(
@@ -1060,7 +1060,7 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
     assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x42; 512]);
 
     assert_eq!(
-        std::fs::read(&h.state().player.desktop.saves[0].path).unwrap(),
+        std::fs::read(&h.state().player.native.saves[0].path).unwrap(),
         saved_bytes
     );
 }
@@ -1074,9 +1074,9 @@ fn catalog_save_follows_a_retained_entry_without_an_active_game() {
     let (root, library) = library();
     let original = &library.games[0];
     let mut app = game_app(&root);
-    assert!(app.player.desktop.active_game.is_none());
+    assert!(app.player.native.active_game.is_none());
     assert_eq!(
-        app.player.desktop.library.games[0].directory,
+        app.player.native.library.games[0].directory,
         original.directory
     );
     let save = library_save::prepared_save(&original.manifest.id, rom(), SAVED_D7);
@@ -1093,10 +1093,10 @@ fn catalog_save_follows_a_retained_entry_without_an_active_game() {
     app.start_library_game(original.clone(), Some(save_path.clone()), false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some() || app.file_error.is_some()
+        app.player.native.active_game.is_some() || app.file_error.is_some()
     });
     assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
-    let active = h.state().player.desktop.active_game.as_ref().unwrap();
+    let active = h.state().player.native.active_game.as_ref().unwrap();
     assert_eq!(active.directory, moved);
     assert_eq!(active.manifest.id, original.manifest.id);
     assert!(h.state().host.status.running);
@@ -1114,9 +1114,9 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
     let (root, library) = library();
     let original = &library.games[0];
     let mut app = game_app(&root);
-    app.player.desktop.library = GameLibrary::default();
+    app.player.native.library = GameLibrary::default();
     let mut h = session_harness(app);
-    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 2);
+    common::wait_harness(&mut h, |app| app.player.native.library.games.len() == 2);
     h.state_mut().player.catalog.configurations[0].launch.rom = "kick.rom".into();
     h.state_mut()
         .start_library_game(original.clone(), None, true);
@@ -1138,7 +1138,7 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
         collect_caption_commands(&mut h, |h| h
             .state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .is_some_and(
@@ -1195,7 +1195,7 @@ fn game_catalog_load_rejects_an_ambiguous_move_and_a_different_id_at_the_old_pat
         assert_eq!(h.state().file_error.as_deref(), Some(reason));
         assert_eq!(h.state().host.status.generation, generation);
         assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
-        let active = h.state().player.desktop.active_game.as_ref().unwrap();
+        let active = h.state().player.native.active_game.as_ref().unwrap();
         assert_eq!(active.directory, original.directory);
         assert_eq!(active.manifest, original.manifest);
         assert_eq!(common::snapshot(h.state_mut()), before);
@@ -1302,8 +1302,8 @@ fn game_app(root: &Path) -> EmulatorApp {
     let mut app = EmulatorApp::default();
     app.set_view_mode(ViewMode::ScreenOnly);
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
-    app.player.desktop.library_root = Some(root.to_path_buf());
-    app.player.desktop.library = GameLibrary::discover(root).unwrap();
+    app.player.native.library_root = Some(root.to_path_buf());
+    app.player.native.library = GameLibrary::discover(root).unwrap();
     app
 }
 
@@ -1329,7 +1329,7 @@ fn start_diagnostic_fixture(app: &mut EmulatorApp, disks: DiskLayout<'_>) {
         disk.map(|(id, _, fill)| {
             let path = app
                 .player
-                .desktop
+                .native
                 .library_root
                 .as_ref()
                 .unwrap()
@@ -1446,7 +1446,7 @@ fn collect_caption_commands(
 }
 
 #[test]
-fn desktop_startup_requests_the_default_root_viewport_caption() {
+fn native_startup_requests_the_default_root_viewport_caption() {
     let context = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(context.clone());
     let mut app = EmulatorApp::new(&creation);
@@ -1476,7 +1476,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
         .unwrap();
     }
     let mut app = game_app(&root);
-    app.player.desktop.library_root = None;
+    app.player.native.library_root = None;
     let mut h = session_harness(app);
     common::settle_harness(&mut h);
     select_library_with_current_profiles(&mut h, &root);
@@ -1500,7 +1500,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
         settle_caption(h, &[]);
         h.state_mut()
             .player
-            .desktop
+            .native
             .library_editor
             .as_mut()
             .unwrap()
@@ -1523,7 +1523,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
         h.get_by_label("Save game").click_accesskit();
         let commands = collect_caption_commands(h, |h| {
             let app = h.state();
-            app.player.desktop.library_editor.is_none() || app.file_error.is_some()
+            app.player.native.library_editor.is_none() || app.file_error.is_some()
         });
         assert!(
             h.state().file_error.is_none(),
@@ -1531,7 +1531,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
             h.state().file_error
         );
         assert!(
-            h.state().player.desktop.library_editor.is_none(),
+            h.state().player.native.library_editor.is_none(),
             "The rename did not commit"
         );
         assert_eq!(commands, expected);
@@ -1568,8 +1568,8 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert_eq!(common::snapshot(h.state_mut()), first_snapshot);
     h.get_by_label("Quick save").click_accesskit();
     settle_caption(&mut h, &[]);
-    assert_eq!(h.state().player.desktop.saves.len(), 1);
-    let save_path = &h.state().player.desktop.saves[0].path;
+    assert_eq!(h.state().player.native.saves.len(), 1);
+    let save_path = &h.state().player.native.saves[0].path;
     let saved =
         save_state::SaveState::from_json(&std::fs::read_to_string(save_path).unwrap()).unwrap();
     assert_eq!(saved.header.association.game_id.as_deref(), Some("one"));
@@ -1622,7 +1622,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -1650,7 +1650,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -1677,7 +1677,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     settle_caption(&mut h, &[]);
     common::wait_harness(&mut h, |app| {
         app.player
-            .desktop
+            .native
             .library
             .games
             .iter()
@@ -1692,7 +1692,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -1847,7 +1847,7 @@ fn start_game_with_a_corrupt_initial_state_reports_the_error_and_keeps_the_sessi
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -2180,7 +2180,7 @@ fn normal_boot_with_a_missing_or_invalid_required_adf_keeps_the_current_machine(
         assert_eq!(
             h.state()
                 .player
-                .desktop
+                .native
                 .active_game
                 .as_ref()
                 .unwrap()
@@ -2232,7 +2232,7 @@ fn library_quick_load_restores_the_designated_save_and_resumes_play() {
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -2265,8 +2265,8 @@ fn library_quicksaves_preserve_the_previous_file_after_swapping_disks() {
 
     let first_save = {
         h.get_by_label("Quick save").click_accesskit();
-        common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
-        let save = &h.state().player.desktop.saves[0];
+        common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
+        let save = &h.state().player.native.saves[0];
         assert!(save.quicksave);
         save.path.clone()
     };
@@ -2298,8 +2298,8 @@ fn library_quicksaves_preserve_the_previous_file_after_swapping_disks() {
         }),
     );
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 2);
-    let entries = &h.state().player.desktop.saves;
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 2);
+    let entries = &h.state().player.native.saves;
     let designated = entries.iter().find(|entry| entry.quicksave).unwrap();
     assert_ne!(designated.path, first_save);
     assert!(entries
@@ -2460,7 +2460,7 @@ fn quicksave_restores_studio_edits(
     common::wait_harness(&mut h, |app| {
         !app.player.busy
             && (app.host.status.has_quicksave
-                || app.player.desktop.saves.iter().any(|entry| entry.quicksave))
+                || app.player.native.saves.iter().any(|entry| entry.quicksave))
     });
     let saved = if let (Some(game), Some(captured)) = (&game, captured) {
         let catalog = gui::game_library::saves(game).unwrap();
@@ -2602,9 +2602,9 @@ fn quicksave_restores_studio_edits(
         reopened.navigate_player(PlayerScreen::Library);
         let mut h = session_harness(reopened);
         h.get_by_label(&game.manifest.title).click_accesskit();
-        common::wait_harness(&mut h, |app| app.player.desktop.selected_saves.len() == 1);
+        common::wait_harness(&mut h, |app| app.player.native.selected_saves.len() == 1);
         assert_eq!(
-            h.state().player.desktop.selected_saves[0]
+            h.state().player.native.selected_saves[0]
                 .path
                 .canonicalize()
                 .unwrap(),
@@ -2675,7 +2675,7 @@ fn screenshot_clicks_keep_the_active_game_destination_and_existing_files() {
     app.start_library_game(one.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some() && app.host.presented.is_some()
+        app.player.native.active_game.is_some() && app.host.presented.is_some()
     });
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
@@ -2691,7 +2691,7 @@ fn screenshot_clicks_keep_the_active_game_destination_and_existing_files() {
     h.get_by_label("two").click_accesskit();
     common::settle_harness(&mut h);
     assert_eq!(
-        h.state().player.desktop.selected_game.as_deref(),
+        h.state().player.native.selected_game.as_deref(),
         Some("two")
     );
     h.get_by_label("Return to session").click_accesskit();
@@ -2699,7 +2699,7 @@ fn screenshot_clicks_keep_the_active_game_destination_and_existing_files() {
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -2860,7 +2860,7 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
         let mut app = EmulatorApp::with_session(session);
         app.set_view_mode(ViewMode::ScreenOnly);
         // Attach the fixture game while the real host presents the prepared machine image.
-        app.player.desktop.active_game = Some(game.clone());
+        app.player.native.active_game = Some(game.clone());
         app.game_appearance.screen_scale = gui::ScreenScale::Four;
         // The paused image can arrive during harness construction. Observe each
         // texture update starting with the first frame.
@@ -2990,7 +2990,7 @@ fn game_capture_after_returning_from_studio_uses_the_newly_displayed_picture() {
         .fill(0xff2a71b0);
     let mut app = EmulatorApp::with_session(session);
     app.set_view_mode(ViewMode::ScreenOnly);
-    app.player.desktop.active_game = Some(game.clone());
+    app.player.native.active_game = Some(game.clone());
     app.game_appearance.screen_scale = gui::ScreenScale::Four;
     app.studio.appearance.screen_scale = gui::ScreenScale::Four;
     let size = [720, 568];
@@ -3057,14 +3057,14 @@ fn screenshot_rejects_the_previous_game_image_when_the_new_library_reuses_its_id
     app.start_library_game(first.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some() && app.host.presented.is_some()
+        app.player.native.active_game.is_some() && app.host.presented.is_some()
     });
 
     select_library_with_current_profiles(&mut h, &second_root);
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -3080,7 +3080,7 @@ fn screenshot_rejects_the_previous_game_image_when_the_new_library_reuses_its_id
     loop {
         h.get_by_label("Screenshot").click_accesskit();
         h.step();
-        let active = h.state().player.desktop.active_game.as_ref().unwrap();
+        let active = h.state().player.native.active_game.as_ref().unwrap();
         if active.directory == second.directory {
             break;
         }
@@ -3119,20 +3119,20 @@ fn screenshot_stays_with_the_active_game_after_editing_the_same_id_in_another_li
     app.start_library_game(first.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some() && app.host.presented.is_some()
+        app.player.native.active_game.is_some() && app.host.presented.is_some()
     });
 
     h.get_by_label("Library").click_accesskit();
     common::settle_harness(&mut h);
     common::select_library(&mut h, &second_root);
-    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 2);
+    common::wait_harness(&mut h, |app| app.player.native.library.games.len() == 2);
     h.get_by_label("one").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("Edit game").click_accesskit();
     common::settle_harness(&mut h);
     h.state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -3141,7 +3141,7 @@ fn screenshot_stays_with_the_active_game_after_editing_the_same_id_in_another_li
     h.get_by_label("Save game").click_accesskit();
     settle_caption(&mut h, &[]);
     assert!(h.state().file_error.is_none());
-    assert!(h.state().player.desktop.library_editor.is_none());
+    assert!(h.state().player.native.library_editor.is_none());
     let renamed = second_root.join("Renamed");
     assert!(renamed.join("game.json").is_file());
     assert!(!second.directory.exists());
@@ -3163,7 +3163,7 @@ fn screenshot_stays_with_the_active_game_after_editing_the_same_id_in_another_li
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -3187,7 +3187,7 @@ fn capture_buttons_are_adjacent_in_regular_and_compact_library_game_views_only()
     let mut app = game_app(&root);
     app.start_library_game(library.games[0].clone(), None, false);
     let mut h = session_harness(app);
-    common::wait_harness(&mut h, |app| app.player.desktop.active_game.is_some());
+    common::wait_harness(&mut h, |app| app.player.native.active_game.is_some());
     let assert_capture_controls = |h: &egui_kittest::Harness<'_, EmulatorApp>| {
         let screenshot = h.get_by_label("Screenshot");
         let cover = h.get_by_label("Cover");
@@ -3316,9 +3316,9 @@ fn cover_replaces_one_png_and_updates_the_drawn_thumbnail_at_each_precedence() {
         });
         let mut app = EmulatorApp::with_session(session);
         app.set_view_mode(ViewMode::ScreenOnly);
-        app.player.desktop.library_root = Some(root.clone());
-        app.player.desktop.library = GameLibrary::discover(&root).unwrap();
-        app.player.desktop.active_game = Some(app.player.desktop.library.games[0].clone());
+        app.player.native.library_root = Some(root.clone());
+        app.player.native.library = GameLibrary::discover(&root).unwrap();
+        app.player.native.active_game = Some(app.player.native.library.games[0].clone());
         app.game_appearance.screen_scale = gui::ScreenScale::Four;
         let mut h = session_harness_builder()
             .renderer(CoverTextureObserver::default())
@@ -3340,7 +3340,7 @@ fn cover_replaces_one_png_and_updates_the_drawn_thumbnail_at_each_precedence() {
             h.get_by_label("Library").click_accesskit();
             common::settle_harness(h);
             assert_eq!(
-                h.state().player.desktop.selected_game.as_deref(),
+                h.state().player.native.selected_game.as_deref(),
                 Some("two")
             );
             assert_eq!(h.render().unwrap(), captured);
@@ -3419,7 +3419,7 @@ fn cover_write_failure_keeps_previous_png_and_manifest_and_manifest_failure_allo
     app.start_library_game(game.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some() && app.host.presented.is_some()
+        app.player.native.active_game.is_some() && app.host.presented.is_some()
     });
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
@@ -3483,13 +3483,13 @@ fn cover_before_the_new_game_displays_a_frame_preserves_that_games_existing_artw
     app.start_library_game(first.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some() && app.host.presented.is_some()
+        app.player.native.active_game.is_some() && app.host.presented.is_some()
     });
     select_library_with_current_profiles(&mut h, &second_root);
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -3504,7 +3504,7 @@ fn cover_before_the_new_game_displays_a_frame_preserves_that_games_existing_artw
         h.step();
         if h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -3549,7 +3549,7 @@ fn screenshot_directory_failure_is_visible_and_the_game_can_resume() {
     app.start_library_game(game.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.player.desktop.active_game.is_some()
+        app.player.native.active_game.is_some()
             && app.host.presented.is_some()
             && app.host.status.running
     });
@@ -3696,7 +3696,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
     app.start_library_game(game.clone(), None, false);
     let mut h = session_harness(app);
     common::wait_harness(&mut h, |app| {
-        app.host.status.running && app.player.desktop.saves.len() == 5
+        app.host.status.running && app.player.native.saves.len() == 5
     });
     assert!(h.get_by_label("Quick load").accesskit_node().is_disabled());
     assert!(h.state().file_error.is_none());
@@ -3731,7 +3731,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
     h.get_by_label("Quick save");
 
     press_frontend_shortcut(&h, "F6");
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 6);
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 6);
     assert!(h.state().file_error.is_none());
     assert!(h
         .state()
@@ -3740,11 +3740,11 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
         .unwrap()
         .0
         .contains("Progress saved"));
-    assert!(h.state().player.desktop.saves[0].quicksave);
+    assert!(h.state().player.native.saves[0].quicksave);
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .saves
             .iter()
             .filter(|entry| entry.header.is_some())
@@ -3753,7 +3753,7 @@ fn mixed_catalog_keeps_healthy_progress_and_imports_only_the_existing_legacy_des
     );
     assert_eq!(
         std::fs::read_to_string(directory.join("quicksave.txt")).unwrap(),
-        h.state().player.desktop.saves[0]
+        h.state().player.native.saves[0]
             .path
             .file_name()
             .unwrap()
@@ -3783,8 +3783,8 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
-    let original = h.state().player.desktop.saves[0].path.clone();
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
+    let original = h.state().player.native.saves[0].path.clone();
     let before_bytes = std::fs::read_to_string(&original).unwrap();
     let before_bytes = before_bytes.replacen(r#""header":{"#, r#""header":{"version":20,"#, 1);
     assert!(before_bytes.contains(r#""version":20"#));
@@ -3850,8 +3850,8 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     h.get_by_label("Delete save").click_accesskit();
     h.step();
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 2);
-    let replacement = h.state().player.desktop.saves[0].path.clone();
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 2);
+    let replacement = h.state().player.native.saves[0].path.clone();
     assert_ne!(replacement, original);
     assert_eq!(std::fs::read(&original).unwrap(), edited_bytes);
     let replacement_pointer = std::fs::read(&pointer).unwrap();
@@ -3905,19 +3905,19 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     click(&mut h, "Pause");
     for count in [1, 2] {
         click(&mut h, "Quick save");
-        common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == count);
+        common::wait_harness(&mut h, |app| app.player.native.saves.len() == count);
     }
     let saves: Vec<_> = h
         .state()
         .player
-        .desktop
+        .native
         .saves
         .iter()
         .map(|save| save.path.clone())
         .collect();
     click(&mut h, "Library");
     click(&mut h, "one");
-    common::wait_harness(&mut h, |app| app.player.desktop.selected_saves.len() == 2);
+    common::wait_harness(&mut h, |app| app.player.native.selected_saves.len() == 2);
     let start = h.ctx.input(|input| input.time) + 1.0;
     h.input_mut().time = Some(start);
     h.get_all_by_label("Delete save")
@@ -3945,7 +3945,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     assert!(!h.get_by_label("Save game").accesskit_node().is_disabled());
     h.state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -3954,13 +3954,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     assert!(h.get_by_label("Save game").accesskit_node().is_disabled());
     assert!(saves.iter().all(|path| path.is_file()));
 
-    let draft = h
-        .state_mut()
-        .player
-        .desktop
-        .library_editor
-        .as_mut()
-        .unwrap();
+    let draft = h.state_mut().player.native.library_editor.as_mut().unwrap();
     draft.name = "one".into();
     draft.description = "Edited while deletion was pending".into();
     common::settle_harness(&mut h);
@@ -3976,18 +3970,18 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     let game_index = h
         .state()
         .player
-        .desktop
+        .native
         .library
         .games
         .iter()
         .position(|listed| listed.manifest.id == game.manifest.id)
         .unwrap();
-    let description = &mut h.state_mut().player.desktop.library.games[game_index].description;
+    let description = &mut h.state_mut().player.native.library.games[game_index].description;
     let original_description = description.clone();
     description.push_str("\nAn extra paragraph from a library refresh");
     h.step();
     h.get_by_label("An extra paragraph from a library refresh");
-    h.state_mut().player.desktop.library.games[game_index].description = original_description;
+    h.state_mut().player.native.library.games[game_index].description = original_description;
     common::settle_harness(&mut h);
     assert!(h.query_by_label("Undo").is_none());
     click(&mut h, "Edit game");
@@ -4027,7 +4021,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     .unwrap();
     common::wait_harness(&mut h, |app| {
         app.player
-            .desktop
+            .native
             .library
             .games
             .iter()
@@ -4035,7 +4029,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     });
     h.state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -4083,10 +4077,10 @@ fn delete_quicksave_with_file_held(hold_pointer: bool) {
     common::wait_harness(&mut h, |app| !app.host.status.running);
     for count in [1, 2] {
         h.get_by_label("Quick save").click_accesskit();
-        common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == count);
+        common::wait_harness(&mut h, |app| app.player.native.saves.len() == count);
     }
-    let quicksave = h.state().player.desktop.saves[0].path.clone();
-    let other = h.state().player.desktop.saves[1].path.clone();
+    let quicksave = h.state().player.native.saves[0].path.clone();
+    let other = h.state().player.native.saves[1].path.clone();
     let quicksave_bytes = fs::read(&quicksave).unwrap();
     let other_bytes = fs::read(&other).unwrap();
     let pointer = quicksave.with_file_name("quicksave.txt");
@@ -4135,14 +4129,14 @@ fn delete_quicksave_with_file_held(hold_pointer: bool) {
                 "The saved game was deleted. The app could not clear the Quick load designation",
             )
             .is_some());
-        assert_eq!(h.state().player.desktop.saves.len(), 1);
-        assert_eq!(h.state().player.desktop.saves[0].path, other);
-        assert!(!h.state().player.desktop.saves[0].quicksave);
+        assert_eq!(h.state().player.native.saves.len(), 1);
+        assert_eq!(h.state().player.native.saves[0].path, other);
+        assert!(!h.state().player.native.saves[0].quicksave);
         assert!(!h.get_by_label("Load state").accesskit_node().is_disabled());
     } else {
         assert_eq!(fs::read(&quicksave).unwrap(), quicksave_bytes);
-        assert_eq!(h.state().player.desktop.saves.len(), 2);
-        assert!(h.state().player.desktop.saves[0].quicksave);
+        assert_eq!(h.state().player.native.saves.len(), 2);
+        assert!(h.state().player.native.saves[0].quicksave);
     }
 
     h.get_by_label("Close").click_accesskit();
@@ -4194,7 +4188,7 @@ fn closing_cancels_unexpired_deletion_and_cleared_quicksave_stays_cleared_after_
         app.start_library_game(game.clone(), None, false);
         let mut h = session_harness(app);
         common::wait_harness(&mut h, |app| {
-            app.host.status.running && app.player.desktop.saves.len() == 2
+            app.host.status.running && app.player.native.saves.len() == 2
         });
         h
     };
@@ -4254,7 +4248,7 @@ fn closing_cancels_unexpired_deletion_and_cleared_quicksave_stays_cleared_after_
     assert!(h
         .state()
         .player
-        .desktop
+        .native
         .saves
         .iter()
         .all(|row| !row.quicksave));
@@ -4290,8 +4284,8 @@ fn catalog_discovery_write_and_designation_failures_report_the_actual_result() {
     std::fs::remove_file(&directory).unwrap();
     common::settle_harness(&mut h);
     h.get_by_label("Quick save").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.saves.len() == 1);
-    let first = h.state().player.desktop.saves[0].path.clone();
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
+    let first = h.state().player.native.saves[0].path.clone();
     let initial = std::fs::read(&first).unwrap();
     let pointer = directory.join("quicksave.txt");
     let selected = std::fs::read(&pointer).unwrap();
@@ -4308,9 +4302,9 @@ fn catalog_discovery_write_and_designation_failures_report_the_actual_result() {
         error.contains("but could not update the quicksave designation"),
         "{error}"
     );
-    assert_eq!(h.state().player.desktop.saves.len(), 2);
-    assert_eq!(h.state().player.desktop.saves[0].path, first);
-    assert!(h.state().player.desktop.saves[0].quicksave);
+    assert_eq!(h.state().player.native.saves.len(), 2);
+    assert_eq!(h.state().player.native.saves[0].path, first);
+    assert!(h.state().player.native.saves[0].quicksave);
     assert_eq!(std::fs::read(&pointer).unwrap(), selected);
     assert_eq!(std::fs::read(&first).unwrap(), initial);
 }
@@ -4371,8 +4365,8 @@ fn saved_preview_preserves_the_frame_and_integrates_source_pixels_at_display_sca
 
     let scene = || {
         let mut app = game_app(&root);
-        app.player.desktop.saves = gui::game_library::saves(game).unwrap().entries;
-        app.player.desktop.active_game = Some(game.clone());
+        app.player.native.saves = gui::game_library::saves(game).unwrap().entries;
+        app.player.native.active_game = Some(game.clone());
         app
     };
     let captures = std::env::var_os("AMIGA_SAVE_PREVIEW_CAPTURE").map(PathBuf::from);

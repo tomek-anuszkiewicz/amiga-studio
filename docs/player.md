@@ -10,7 +10,7 @@ Click the Amiga display to capture the mouse. Press the middle mouse button
 to release it so you can use the emulator's controls. The keyboard and
 controller keep working while the running game has focus.
 
-On desktop, `Escape` goes to the Amiga while the mouse is captured. In a
+In the native app, `Escape` goes to the Amiga while the mouse is captured. In a
 browser, `Escape` can release the pointer. Windows or the browser may keep
 some keys for its own shortcuts. On Windows, the app requests use of the
 Windows keys as Amiga modifiers while the game is focused and the mouse is
@@ -24,7 +24,7 @@ session keeps the disks already inserted. If a library
 startup disk cannot be mounted, Game View reports why and keeps the current
 game.
 
-On desktop, choose **Library** to pause the current session and browse
+In the native app, choose **Library** to pause the current session and browse
 games. Choose **Return to session** to go back to that paused machine.
 
 In the browser, **Amiga 500 Player** opens **Manual setup**. Choose **Start**
@@ -44,7 +44,7 @@ in Game View for play and in **Configurations** for setup.
 3. If the game prompts you to continue after the swap, click the Amiga display and follow its prompt.
 
 During play you can choose from disks made available for this game. To
-add disks or change the startup assignments for a desktop library game,
+add disks or change the startup assignments for a native library game,
 see Help in **Library**.
 
 Leave **Read only** checked to protect the mounted disk. If the Amiga needs to
@@ -68,12 +68,12 @@ continue without that write.
 
 Use **Quick save** to capture your progress and **Quick load** to resume
 from it. The default shortcuts are `F6` and `F9`. When you quicksave a
-desktop library game, its previous quicksave stays in the saved progress
+native library game, its previous quicksave stays in the saved progress
 list. **Quick load** opens the latest quicksave. In the browser, the app
 keeps one quicksave in memory. Starting a new machine
 or closing the app clears it.
 
-To resume an earlier desktop save, select its game in **Library** and
+To resume an earlier native save, select its game in **Library** and
 choose the entry under **Saved progress**. A load restores the saved drives
 and **Read only** settings using the current disk images. If a Library save
 needs a missing Kickstart, choose **Supply Kickstart for restore** in
@@ -82,14 +82,14 @@ current game intact.
 
 ## Capture a screenshot or cover
 
-During a desktop library game, choose **Screenshot** to save the complete
+During a native library game, choose **Screenshot** to save the complete
 Amiga image as a new PNG in the game's `Screenshots` folder. Choose **Cover**
 to use the image on the game's Library tile. The new image replaces the
 previous captured cover.
 
 ## Boot a disk
 
-On desktop, use [the Library](game-library.md) to add a game and start its
+In the native app, use [the Library](game-library.md) to add a game and start its
 managed disk. In the browser, choose a configuration and a Kickstart ROM in
 **Manual setup**. Use **Select disk...** beside **DF0:** to supply a boot
 disk, then choose **Start**.

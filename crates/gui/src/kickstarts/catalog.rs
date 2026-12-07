@@ -9,7 +9,7 @@ impl EmulatorApp {
         let (catalog, matches) = {
             let root = self
                 .player
-                .desktop
+                .native
                 .library_root
                 .as_deref()
                 .ok_or("Choose a library")?;
@@ -50,7 +50,7 @@ impl EmulatorApp {
         {
             let root = self
                 .player
-                .desktop
+                .native
                 .library_root
                 .as_deref()
                 .ok_or("Choose a library")?;
@@ -73,7 +73,7 @@ impl EmulatorApp {
     pub(crate) fn refresh_kickstarts(&mut self) {
         let loaded = self
             .player
-            .desktop
+            .native
             .library_root
             .as_deref()
             .map_or_else(|| Ok(Vec::new()), super::native::entries);
@@ -85,18 +85,18 @@ impl EmulatorApp {
         match loaded {
             Ok(entries) => {
                 self.player.kickstarts = entries;
-                self.player.desktop.kickstart_error = None;
+                self.player.native.kickstart_error = None;
             }
             Err(error) => {
                 self.player.kickstarts.clear();
-                self.player.desktop.kickstart_error = Some(error);
+                self.player.native.kickstart_error = Some(error);
             }
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn kickstarts_changed(&mut self, entries: Vec<Entry>) {
-        if let Some(sync) = &mut self.player.desktop.library_sync {
+        if let Some(sync) = &mut self.player.native.library_sync {
             sync.changed_locally();
         }
         self.install_kickstarts(Ok(entries));
@@ -106,14 +106,14 @@ impl EmulatorApp {
     pub(crate) fn import_kickstart_file(&mut self, path: &std::path::Path) -> Result<(), String> {
         if !self.player.library_available()
             || self.player.editor.as_ref().is_some_and(|editor| {
-                editor.desktop.library_root != self.player.desktop.library_root
+                editor.transaction.library_root != self.player.native.library_root
             })
         {
             return Err("Open a library in Configurations before adding a Kickstart".into());
         }
         let root = self
             .player
-            .desktop
+            .native
             .library_root
             .as_deref()
             .ok_or("Choose a library")?;

@@ -1,4 +1,4 @@
-//! Desktop window close, pointer capture and controller polling.
+//! Native window close, pointer capture and controller polling.
 
 use super::{
     activate_host_input, middle_button_pressed, publish_pending_keys, AppHost, HostEffect,

@@ -56,7 +56,7 @@ fn rom() -> Vec<u8> {
 fn rom_history_keeps_five_successful_files_and_persists_them() {
     let library = tempfile::tempdir().unwrap();
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(library.path().to_owned());
+    app.player.native.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     let mut roms = Vec::new();
     for index in 0..6 {
@@ -77,12 +77,12 @@ fn rom_history_keeps_five_successful_files_and_persists_them() {
     assert_eq!(app.file_history(), &before_collision);
 
     let second_library = tempfile::tempdir().unwrap();
-    app.player.editor.as_mut().unwrap().desktop.library_root =
+    app.player.editor.as_mut().unwrap().transaction.library_root =
         Some(second_library.path().to_owned());
     app.save_configuration_edit();
     common::settle(&mut app, &egui::Context::default());
     assert_eq!(
-        app.player.desktop.library_root.as_deref(),
+        app.player.native.library_root.as_deref(),
         Some(second_library.path())
     );
     app.navigate_player(PlayerScreen::Configuration);
@@ -184,7 +184,7 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
         disk_directory: Some(disk_directory.path().to_owned()),
         ..FileHistory::default()
     });
-    app.player.desktop.library_root = Some(library.path().to_owned());
+    app.player.native.library_root = Some(library.path().to_owned());
     app.set_view_mode(ViewMode::ScreenOnly);
     app.navigate_player(PlayerScreen::Configuration);
     app.import_kickstart(&path).unwrap();
@@ -298,7 +298,7 @@ fn confirmed_library_disk_directory_is_restored_and_falls_back_independently() {
         .build_ui_state(common::show_full_viewport, app);
     common::settle_harness(&mut h);
     common::select_library(&mut h, &library);
-    common::wait_harness(&mut h, |app| app.player.desktop.library_root.is_some());
+    common::wait_harness(&mut h, |app| app.player.native.library_root.is_some());
     h.get_by_label("Add game").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("Add disks...").click_accesskit();
@@ -317,7 +317,7 @@ fn confirmed_library_disk_directory_is_restored_and_falls_back_independently() {
     h.get_by_label("To copy: Imported.adf");
     h.state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()

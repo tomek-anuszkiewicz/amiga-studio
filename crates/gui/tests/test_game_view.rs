@@ -744,7 +744,7 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
 #[test]
 fn open_game_help_uses_the_selected_theme_and_interface_zoom() {
     const TITLE: &str = "Game View player guide";
-    const PASSAGE: &str = "On desktop, Escape goes to the Amiga";
+    const PASSAGE: &str = "In the native app, Escape goes to the Amiga";
     let mut app = common::app_with_program(&[0x60, 0xfe]);
     app.set_view_mode(ViewMode::ScreenOnly);
     app.game_appearance.theme_selected = true;

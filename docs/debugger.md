@@ -1,6 +1,6 @@
 # Developer Studio guide
 
-Start a game from the desktop [Library](game-library.md). From Game View,
+Start a game from the native [Library](game-library.md). From Game View,
 press `F12` to open Developer Studio. To switch views with a controller,
 choose **Open developer view** for a button under **Controller shortcuts**
 in **Configurations** and save the profile.

@@ -62,9 +62,9 @@ BROWSER_COMMANDS = (
     ('Browser disk write-back', [sys.executable, 'crates/gui/tests/browser_disk_write_back.py']),
     ('Browser worker runtime', [sys.executable, 'crates/gui/tests/browser_worker_runtime.py']),
 )
-DESKTOP_CASES = (
-    ('APP-01 Workbench', 'test_desktop_floppy_apps', 'workbench'),
-    ('APP-02 X-Copy DOSCOPY with Verify', 'test_desktop_floppy_apps', 'xcopy_ndos'),
+NATIVE_CASES = (
+    ('APP-01 Workbench', 'test_native_floppy_apps', 'workbench'),
+    ('APP-02 X-Copy DOSCOPY with Verify', 'test_native_floppy_apps', 'xcopy_ndos'),
     ('EXT-06 Vigilante', 'test_vigilante', 'vigilante'),
 )
 STANDARD_TARGETS = ('test_benchmark_workloads', 'test_singlestep_mutations',
@@ -77,9 +77,9 @@ ORDINARY_NEXTEST_COMMAND = ['cargo', 'nextest', 'run', '--no-fail-fast', '--work
                             '--retries', '0', '--no-tests', 'fail']
 
 
-def desktop_command(target, case):
+def native_command(target, case):
     return ['cargo', 'test', '--release', '--locked', '-p', 'gui',
-            '--features', 'desktop-app-tests', '--test', target,
+            '--features', 'native-app-tests', '--test', target,
             '--', '--ignored', '--nocapture', '--exact', case]
 
 
@@ -155,14 +155,14 @@ def milestone_inventory(results=None):
     sweep = [sys.executable, 'tools/verify/unused_public_workspace.py']
     if results is not None:
         sweep += ['--results-dir', str(results)]
-    desktop = [
-        ('Windows desktop applications', name, desktop_command(target, case))
-        for name, target, case in DESKTOP_CASES
+    native = [
+        ('Windows native applications', name, native_command(target, case))
+        for name, target, case in NATIVE_CASES
     ] if sys.platform == 'win32' else []
     return [
         ('Preflight', 'Workspace unused public Rust functions', sweep),
         *python_inventory(MILESTONE_PYTHON_GROUPS),
-        *desktop,
+        *native,
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         ('Build checks', BROWSER_OBSERVATION_BUILD, BROWSER_OBSERVATION_COMMAND),
         *(('Browser integration', name, command) for name, command in BROWSER_COMMANDS),
@@ -368,7 +368,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(selected('test fps FL-FPS-13 engine --platform native'),
                          [('Floppy FPS (FL-FPS-13)', [*FLOPPY_FPS_COMMAND, 'FL-FPS-13'], {})])
 
-    def test_slow_desktop_cases_are_outside_routine_and_fast_selectors(self):
+    def test_slow_native_cases_are_outside_routine_and_fast_selectors(self):
         with patch.object(sys, 'platform', 'win32'):
             for profile in ('commit', 'test rust all', 'test rust workspace',
                             'test rust crate gui', 'test runner standard'):
@@ -376,11 +376,11 @@ class SelectionTests(unittest.TestCase):
                     commands = selected(profile)
                     self.assertTrue(commands)
                     for _, command, _ in commands:
-                        for _, target, case in DESKTOP_CASES:
+                        for _, target, case in NATIVE_CASES:
                             self.assertNotIn(target, command)
                             self.assertNotIn(case, command)
                         self.assertNotIn('vigilante_capture', command)
-                        self.assertNotIn('desktop-app-tests', command)
+                        self.assertNotIn('native-app-tests', command)
                         self.assertNotIn('--ignored', command)
 
     def test_development_coverage_reuses_pipeline_without_completion_gates(self):
@@ -686,7 +686,7 @@ class ExecutionTests(unittest.TestCase):
                                 f"[PLAN] Verifier logs: {results / 'verify'}"]
                     for phase, name, command in milestone_inventory(results):
                         if name == WEB_BUILD_GROUP and host != 'win32':
-                            expected.append('  [SKIP] The three desktop floppy cases run only on Windows.')
+                            expected.append('  [SKIP] The three native floppy cases run only on Windows.')
                         expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
                     self.assertEqual(verify.main(['milestone', '--results-dir', str(results), '--plan']), 0)
                     self.assertEqual(output.getvalue().splitlines(), expected)
@@ -740,7 +740,7 @@ class ExecutionTests(unittest.TestCase):
                     self.assert_profile_report(output.getvalue(), groups, failed=(failing_name,),
                                                missing=[name for _, name, _ in groups[stop:]])
 
-    def test_milestone_reports_desktop_outcomes_and_runs_independent_cases(self):
+    def test_milestone_reports_native_outcomes_and_runs_independent_cases(self):
         self.prepare_profile_checkout()
         cases = (
             ('workbench', 'tests/apps/workbench-1.3.adf: presence check failed.', True),
@@ -787,7 +787,7 @@ class ExecutionTests(unittest.TestCase):
                             process.wait.return_value = 101
                         else:
                             if case != 'vigilante':
-                                process.stdout += [f'[INFO] Desktop floppy case {case} passed after 2.00s\n']
+                                process.stdout += [f'[INFO] Native floppy case {case} passed after 2.00s\n']
                             process.wait.return_value = 0
                     with patch.object(execution.subprocess, 'Popen', return_value=process):
                         return native(command, overrides, **options)
@@ -798,14 +798,14 @@ class ExecutionTests(unittest.TestCase):
                       contextlib.redirect_stdout(io.StringIO()) as output):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
                 self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
-                                 [desktop_command(target, case) for _, target, case in DESKTOP_CASES])
+                                 [native_command(target, case) for _, target, case in NATIVE_CASES])
                 expected_tail = [
                     WEB_BUILD_COMMAND, BROWSER_OBSERVATION_COMMAND, *(command for _, command in BROWSER_COMMANDS),
                 ]
                 self.assertEqual(observed[-len(expected_tail):], expected_tail)
                 text = output.getvalue()
                 report = self.read_diagnostic_report(text)
-                for name, _, case in DESKTOP_CASES:
+                for name, _, case in NATIVE_CASES:
                     self.assertIn(f"[{'FAIL' if case == failed else 'PASS'}] {name} (", text)
                     self.assertRegex(report, rf"\| {re.escape(name)} \| .* \| "
                                              rf"{'failed' if case == failed else 'executed'} \| \d+\.\d{{3}} \|")
@@ -815,7 +815,7 @@ class ExecutionTests(unittest.TestCase):
                         self.assertEqual('EXT-06 native cold boot elapsed 2.00s' in text, booted)
                     elif case != failed:
                         self.assertIn(f'Evidence directory: {case}-evidence', text)
-                        self.assertIn(f'Desktop floppy case {case} passed after 2.00s', text)
+                        self.assertIn(f'Native floppy case {case} passed after 2.00s', text)
                 if failed == 'vigilante' and not issue.startswith('--exact'):
                     logs = (self.root / result / 'verify').glob('cargo-*.log')
                     vigilante_logs = [log for log in (path.read_text(encoding='utf-8') for path in logs)

@@ -222,7 +222,7 @@ fn mixed_sources_preserve_original_basenames_and_boot_after_relocation() {
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
     source(root, "kick.rom", &rom);
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.into());
+    app.player.native.library_root = Some(root.into());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(reopened, None, true);
     let state = common::snapshot(&mut app);
@@ -454,12 +454,12 @@ fn selecting_an_archive_startup_disk_can_be_canceled_then_saved() {
         selected.try_send(()).unwrap();
         paths.next()
     });
-    app.player.desktop.library_root = Some(root.to_owned());
+    app.player.native.library_root = Some(root.to_owned());
     app.navigate_player(gui::player::PlayerScreen::Library);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(common::show_full_viewport, app);
-    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.native.library.games.len() == 1);
     let click = |h: &mut Harness<'_, EmulatorApp>, name: &str| {
         h.get_by_role_and_label(Role::Button, name)
             .click_accesskit();

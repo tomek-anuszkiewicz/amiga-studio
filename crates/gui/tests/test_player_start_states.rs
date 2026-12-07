@@ -97,8 +97,8 @@ fn configure_app(mut app: EmulatorApp, root: &Path) -> EmulatorApp {
     let mut contents = serde_json::to_value(&app.player.catalog).unwrap();
     contents.as_object_mut().unwrap().remove("selected");
     fs::write(root.join("configurations.json"), contents.to_string()).unwrap();
-    app.player.desktop.library_root = Some(root.to_path_buf());
-    app.player.desktop.library = GameLibrary::discover(root).unwrap();
+    app.player.native.library_root = Some(root.to_path_buf());
+    app.player.native.library = GameLibrary::discover(root).unwrap();
     app
 }
 
@@ -658,7 +658,7 @@ fn loading_a_named_state_can_repair_its_games_missing_configuration() {
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()

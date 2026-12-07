@@ -9,7 +9,7 @@ use crate::player_config::FrontendAction;
 use crate::EmulatorApp;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod desktop;
+mod native;
 
 #[cfg(target_arch = "wasm32")]
 mod browser;

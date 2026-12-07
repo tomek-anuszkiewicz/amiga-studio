@@ -6,12 +6,12 @@ use crate::player_config::{FrontendAction, FrontendBindings};
 use std::collections::HashMap;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod desktop;
+mod native;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::{begin_editor_collection, text_edit};
+pub(crate) use native::{begin_editor_collection, text_edit};
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{receive_pointer_press, StudioKeyCommand, StudioKeyboardPolicy};
+pub use native::{receive_pointer_press, StudioKeyCommand, StudioKeyboardPolicy};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct PhysicalKey {

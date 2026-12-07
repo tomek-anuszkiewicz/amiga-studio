@@ -17,7 +17,7 @@ tracked_paths:
 > The host supplies ROM and disk images as byte slices (`&[u8]`) and passes an
 > `A500Config` when it creates the machine. The selected hardware preset defines
 > the memory layout. The core leaves filesystem access to the host, so the same
-> interface works on desktop and in WebAssembly. See [AGENTS.md](../../../AGENTS.md).
+> interface works in the native app and in WebAssembly. See [AGENTS.md](../../../AGENTS.md).
 > The [`crates/config`](../../../crates/config) crate implements configuration.
 > The components apply the configuration to [physical memory](Physical%20Memory.md), [motherboard routing](MemoryBus.md), the [RTC](RTC.md), the [Agnus](Agnus.md) and [Denise](Denise.md) models, and [machine setup](Machine%20Loop.md).
 
@@ -68,7 +68,7 @@ The emulator core is independent of the host system and its filesystem. The
 host must supply ROMs and disk images as external byte slices (`&[u8]`).
 
 - **Kickstart ROM Injection** accepts exactly 256 KiB (262144 bytes) in every preset, matching the factory Kickstart 1.2/1.3 configuration. `PhysicalMemory::write_bytes_debug()` rejects every other image length before it changes memory. The debugger and GUI pass along that error. Larger upgraded ROMs are outside the supported configuration.
-- **Floppy ADF Injection** supplies raw byte slices `&[u8]` to the disk drives. The same interface works in desktop environments and WebAssembly canvas contexts.
+- **Floppy ADF Injection** supplies raw byte slices `&[u8]` to the disk drives. The same interface works in native environments and WebAssembly canvas contexts.
 - **Zero Host I/O in Core** keeps `std::fs` operations outside the core emulation engine.
 
 ---
@@ -82,14 +82,14 @@ configuration has a stable ID, an editable name and references to reusable
 keyboard and controller mappings. Renaming the configuration preserves its game
 associations. Configurations have no per-game inheritance or hardware overrides.
 
-On desktop, each library's root contains its catalog of named configurations
+In the native app, each library's root contains its catalog of named configurations
 and mappings. A library configuration keeps the path of its selected Kickstart
 relative to that root. A library copy carries its profiles and firmware with it.
 The current user's application storage holds the selected root,
 active editor selection and other host preferences. An accessible library
 without a catalog starts with the built-in profile and keyboard joystick
-presets. If the desktop cannot read or validate an existing catalog, it reports
-the problem and protects its contents. On first upgrade, the desktop transfers
+presets. If the native app cannot read or validate an existing catalog, it reports
+the problem and protects its contents. On first upgrade, the native app transfers
 the previous native catalog into its previously selected library and preserves
 all IDs. It
 keeps an exact backup of the old settings and reports any conflict or
@@ -100,12 +100,12 @@ original filename and extension. Both an existing destination and a recorded
 path reserve the name. A collision leaves the library and picker history
 intact and asks the player to rename the source and retry. The library's
 `kickstarts.json` records the relative path, release recognition, support
-status and SHA-256 of the imported bytes. The desktop makes the new firmware available to select and remembers the source
+status and SHA-256 of the imported bytes. The native app makes the new firmware available to select and remembers the source
 directory after saving both the file and its record.
 If either save fails, it preserves the preceding inventory and releases the
 new name for retry.
 
-When opening the library, the desktop adopts the existing
+When opening the library, the native app adopts the existing
 `_shared/kickstart-1.3.rom` if saved profiles reference it. It leaves the source
 in place, verifies the managed copy byte for byte and updates all matching
 references in one catalog write. Profile IDs and game assignments are retained.
@@ -142,7 +142,7 @@ The active session keeps its library and named configuration identity when the
 user selects another profile or library for a future launch. When loading into
 that session, the player uses its committed controls and mappings to determine
 port attachments and host input, even if the captured device types differ.
-The desktop exposes the controller action **Open developer view** and uses it
+The native app exposes the controller action **Open developer view** and uses it
 to switch between Game and Studio. Browser configurations read and preserve
 an existing assignment for this action when the player edits other settings.
 Pressing that button in the browser leaves the active Player session running

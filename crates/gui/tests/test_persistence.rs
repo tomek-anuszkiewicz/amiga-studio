@@ -169,7 +169,7 @@ fn library_directory_cancel_discards_the_draft_and_save_reopens_the_committed_ro
     draft.name = "Second library game".into();
     draft.save(second.path(), [true; 4]).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(first.path().to_path_buf());
+    app.player.native.library_root = Some(first.path().to_path_buf());
     app.navigate_player(PlayerScreen::Library);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1024.0, 760.0))
@@ -188,14 +188,14 @@ fn library_directory_cancel_discards_the_draft_and_save_reopens_the_committed_ro
         .editor
         .as_mut()
         .unwrap()
-        .desktop
+        .transaction
         .library_root = Some(second.path().to_path_buf());
     h.step();
     assert!(h.get_all_by_value(&second_path).next().is_some());
     h.get_by_label("Cancel").click_accesskit();
     common::settle_harness(&mut h);
     assert_eq!(
-        h.state().player.desktop.library_root.as_deref(),
+        h.state().player.native.library_root.as_deref(),
         Some(first.path())
     );
 
@@ -206,15 +206,15 @@ fn library_directory_cancel_discards_the_draft_and_save_reopens_the_committed_ro
     creation.storage = Some(&storage);
     let mut restarted = EmulatorApp::new(&creation);
     common::wait(&mut restarted, &creation.egui_ctx, |app| {
-        app.player.desktop.library.games.len() == 1
+        app.player.native.library.games.len() == 1
     });
     assert_eq!(
-        restarted.player.desktop.library_root.as_deref(),
+        restarted.player.native.library_root.as_deref(),
         Some(second.path())
     );
     assert_eq!(restarted.player.screen, PlayerScreen::Library);
     assert_eq!(
-        restarted.player.desktop.library.games[0].manifest.title,
+        restarted.player.native.library.games[0].manifest.title,
         "Second library game"
     );
 }
@@ -531,7 +531,7 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("kick.rom"), [1; 262144]).unwrap();
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.game_appearance.theme = AppTheme::Light;
     app.navigate_player(PlayerScreen::Configuration);
     let ctx = egui::Context::default();
@@ -558,13 +558,13 @@ fn native_catalog_and_host_preferences_survive_separately_after_relocating_the_l
     assert!(!text.contains("library_root") && text.len() < 4096);
     let reopened = reopen(&storage);
     assert_eq!(
-        reopened.player.desktop.library_root.as_deref(),
+        reopened.player.native.library_root.as_deref(),
         Some(root.as_path())
     );
     assert_eq!(reopened.game_appearance.theme, AppTheme::Light);
     assert_eq!(reopened.player.catalog, app.player.catalog);
     assert_eq!(reopened.player.catalog.configurations[0].id, "standard");
-    assert!(reopened.player.desktop.restore_kickstart.is_none());
+    assert!(reopened.player.native.restore_kickstart.is_none());
     assert!(reopened.player.disks.is_empty());
     assert_eq!(reopened.player.mounted, [None, None, None, None]);
 
@@ -774,7 +774,7 @@ fn configuration_creation_mapping_and_hardware_edits_persist_through_real_contro
     use egui_kittest::{kittest::Queryable, Harness};
     let mut app = EmulatorApp::default();
     let library = tempfile::tempdir().unwrap();
-    app.player.desktop.library_root = Some(library.path().to_path_buf());
+    app.player.native.library_root = Some(library.path().to_path_buf());
     app.navigate_player(gui::player::PlayerScreen::Configuration);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 1800.0))
@@ -904,7 +904,7 @@ fn saved_catalog_introduces_presets_once_and_keeps_customized_controls() {
         .unwrap();
         std::fs::write(&catalog_path, &original).unwrap();
         let mut previous = EmulatorApp::default();
-        previous.player.desktop.library_root = Some(library.path().to_path_buf());
+        previous.player.native.library_root = Some(library.path().to_path_buf());
         previous.player.catalog.selected = older.selected.clone();
         previous.save(&mut storage);
 
@@ -964,7 +964,7 @@ fn editor_mapping_deletion_and_id_allocation_survive_storage_and_reopen() {
 
     let mut app = EmulatorApp::default();
     let library = tempfile::tempdir().unwrap();
-    app.player.desktop.library_root = Some(library.path().to_path_buf());
+    app.player.native.library_root = Some(library.path().to_path_buf());
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1000.0, 900.0))

@@ -4,7 +4,7 @@ Apply these practices to the selected Rust implementation or review. Use the
 specifications for behavioral requirements. Check the compiler and Clippy
 configuration for build settings and lint rules.
 
-- Support native desktop and `wasm32-unknown-unknown`. Core emulation consumes
+- Support native targets and `wasm32-unknown-unknown`. Core emulation consumes
   external buffers and performs no host filesystem, thread or wall-clock I/O.
 - Keep serializable/queryable snapshots (`serde::Serialize` / `serde::Deserialize`)
   separate from runtime handles. The machine directly owns peer subsystems. Keep

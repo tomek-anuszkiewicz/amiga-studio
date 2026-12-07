@@ -90,7 +90,7 @@ impl EmulatorApp {
         let Some(editor) = &mut self.player.editor else {
             return;
         };
-        let Some(deletion) = &mut editor.desktop.deletion else {
+        let Some(deletion) = &mut editor.transaction.deletion else {
             return;
         };
         let Some(target) = editor
@@ -99,7 +99,7 @@ impl EmulatorApp {
             .iter()
             .find(|cfg| cfg.id == deletion.target)
         else {
-            editor.desktop.deletion = None;
+            editor.transaction.deletion = None;
             return;
         };
         let mut confirm = false;
@@ -143,7 +143,7 @@ impl EmulatorApp {
                 });
             });
         if dialog.should_close() || cancel {
-            editor.desktop.deletion = None;
+            editor.transaction.deletion = None;
         } else if confirm {
             self.delete_configuration();
         }

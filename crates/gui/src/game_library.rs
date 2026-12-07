@@ -1,4 +1,4 @@
-//! Manually prepared desktop games and durable progress, outside machine state.
+//! Manually prepared native games and durable progress, outside machine state.
 
 mod location;
 

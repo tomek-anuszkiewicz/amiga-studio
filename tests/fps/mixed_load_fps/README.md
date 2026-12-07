@@ -17,7 +17,7 @@ compatibility.
 
 ## Run in the GUI
 
-In the Windows desktop app, if you have not opened a game library yet, open
+In the Windows native app, if you have not opened a game library yet, open
 **Configurations**. Under **Application settings**, click **Choose library
 directory...**, select a folder for the library and click **Save**.
 
@@ -83,7 +83,7 @@ observed events or counters, since register enable bits alone are insufficient.
 ### Run the FPS regression cases
 
 Use the [common FPS commands and host setup](../README.md) to run this suite
-on the engine or Game. Each desktop sample starts a fresh Library game from
+on the engine or Game. Each native sample starts a fresh Library game from
 its managed copy of `mixed_load_fps.adf`. Browser Game receives the verified
 boot media through private page routes and uses Manual setup. Both use the
 normal Faster controls. The displayed game image continues to update at the

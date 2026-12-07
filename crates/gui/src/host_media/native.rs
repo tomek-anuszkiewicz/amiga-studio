@@ -2,11 +2,11 @@ use super::{DiskFile, FloppyRecording, OpenedAdf, Poll, MAX_ADF_BYTES};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 
-#[cfg(feature = "desktop-app-tests")]
+#[cfg(feature = "native-app-tests")]
 #[path = "../../tests/support/delayed_adf_acknowledgement.rs"]
 mod delayed_adf_acknowledgement;
 
-#[cfg(feature = "desktop-app-tests")]
+#[cfg(feature = "native-app-tests")]
 pub use delayed_adf_acknowledgement::{
     delay_native_adf_acknowledgement, DelayedAdfAcknowledgement,
 };
@@ -17,7 +17,7 @@ pub struct BoundAdf {
     pub writable: bool,
     path: std::path::PathBuf,
     identity: FileIdentity,
-    #[cfg(feature = "desktop-app-tests")]
+    #[cfg(feature = "native-app-tests")]
     delayed_result: Option<Result<Vec<u8>, String>>,
 }
 
@@ -48,9 +48,9 @@ pub fn commit(
     binding: &mut BoundAdf,
     recording: &FloppyRecording,
 ) -> Poll<Result<Vec<u8>, String>> {
-    #[cfg(feature = "desktop-app-tests")]
+    #[cfg(feature = "native-app-tests")]
     return delayed_adf_acknowledgement::commit(binding, recording);
-    #[cfg(not(feature = "desktop-app-tests"))]
+    #[cfg(not(feature = "native-app-tests"))]
     return Poll::Ready(commit_file(binding, recording));
 }
 
@@ -95,7 +95,7 @@ fn read(source: &DiskFile) -> io::Result<OpenedAdf> {
             path,
             identity,
             writable,
-            #[cfg(feature = "desktop-app-tests")]
+            #[cfg(feature = "native-app-tests")]
             delayed_result: None,
         },
         bytes: adf_bytes(file)?,

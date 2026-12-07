@@ -130,12 +130,12 @@ The catalog checks the complete document and supports previews and description
 edits while source media are offline. Editing a description preserves the
 creation time, preview, associations and machine snapshot.
 
-A desktop library game designates one save as its quicksave. Each Quick save
+A native library game designates one save as its quicksave. Each Quick save
 writes a new file before replacing the designation. The previous file remains
 ordinary progress. On first opening legacy data, the app can designate the
 existing save referenced by legacy slot 1. An empty recorded designation keeps
-it cleared across restarts. The Library owns the desktop progress files.
-Browser Manual and desktop sessions outside a Library game each have one
+it cleared across restarts. The Library owns the native progress files.
+Browser Manual and native sessions outside a Library game each have one
 in-memory quicksave. Browser durable progress is owned by the browser's
 local storage when the catalog is available.
 
@@ -156,7 +156,7 @@ in that game's current manifest and names a file inside its disks directory.
 Normal Library boot opens the current files for the manifest's startup
 assignments. For a saved game, the frontend verifies the Kickstart by size
 and SHA-256. If the matching ROM is missing, **Supply Kickstart for restore**
-in **Configurations** supplies a candidate for the current desktop session.
+in **Configurations** supplies a candidate for the current native session.
 
 Browser Manual Quick load uses the current selections and assignments to
 resolve the disk recorded in the slot. A picker handle supplies the current

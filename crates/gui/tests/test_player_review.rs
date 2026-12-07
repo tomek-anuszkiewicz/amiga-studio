@@ -50,7 +50,7 @@ fn started(root: &Path) -> EmulatorApp {
         draft.save(root, [true; 4]).unwrap().game
     };
     let mut app = EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.to_path_buf());
+    app.player.native.library_root = Some(root.to_path_buf());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(game, None, false);
     common::settle(&mut app, &egui::Context::default());
@@ -141,7 +141,7 @@ fn local_save_uses_active_identity_and_current_controls() {
     let root = root();
     let mut app = started(&root);
     let foreign_game = common::empty_library_game(&root, "Foreign game");
-    let active_game = app.player.desktop.active_game.clone().unwrap();
+    let active_game = app.player.native.active_game.clone().unwrap();
     let saved = common::snapshot_json(&mut app);
     let original = common::snapshot(&mut app);
     let path = gui::game_library::persist_save(&active_game, &saved).unwrap();
@@ -332,17 +332,17 @@ fn gamepad_save_preserves_capture_generation_and_held_contacts() {
         before.fire1_pressed[1],
         "joystick input must be held before Save"
     );
-    let previous_saves = app.player.desktop.saves.len();
+    let previous_saves = app.player.native.saves.len();
     held[9] = true;
     sample(generation, held.clone(), 1.0);
     common::wait(&mut app, &ctx, |app| {
-        !app.player.busy && app.player.desktop.saves.len() == previous_saves + 1
+        !app.player.busy && app.player.native.saves.len() == previous_saves + 1
     });
     assert!(app.player.captured);
     assert!(app.host.status.running);
     assert_eq!(app.host.status.generation, generation);
-    assert!(app.player.desktop.saves[0].quicksave);
-    let save_path = &app.player.desktop.saves[0].path;
+    assert!(app.player.native.saves[0].quicksave);
+    let save_path = &app.player.native.saves[0].path;
     let selected = std::fs::read_to_string(save_path.with_file_name("quicksave.txt"))
         .expect("Controller Quick save did not publish a designation");
     assert_eq!(
@@ -372,7 +372,7 @@ fn editing_native_rom_reference_does_not_boot_cached_previous_rom() {
     std::fs::write(&prior, rom(0x11)).unwrap();
     app.supply_restore_kickstart(&prior).unwrap();
     let game = common::empty_library_game(&root, "New firmware");
-    app.player.desktop.library_root = Some(root);
+    app.player.native.library_root = Some(root);
     app.player.catalog.configurations[0].launch.rom = "new.rom".into();
     app.start_library_game(game, None, true);
     common::settle(&mut app, &egui::Context::default());
@@ -386,15 +386,15 @@ fn editing_native_rom_reference_does_not_boot_cached_previous_rom() {
 fn library_start_replaces_an_active_session_after_one_click() {
     let root = root();
     let mut app = started(&root);
-    app.player.desktop.selected_game = app
+    app.player.native.selected_game = app
         .player
-        .desktop
+        .native
         .active_game
         .as_ref()
         .map(|game| game.manifest.id.clone());
     app.navigate_player(PlayerScreen::Library);
     let mut h = harness(app);
-    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.native.library.games.len() == 1);
     let generation = h.state().host.status.generation;
     h.get_by_label("Start game").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.running);

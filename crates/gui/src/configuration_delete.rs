@@ -20,7 +20,7 @@ impl EmulatorApp {
             return;
         }
         let (Some(editor), Some(root)) =
-            (&mut self.player.editor, &self.player.desktop.library_root)
+            (&mut self.player.editor, &self.player.native.library_root)
         else {
             return;
         };
@@ -28,7 +28,7 @@ impl EmulatorApp {
         match affected_games(root, &target) {
             Ok(affected) => {
                 editor.error = None;
-                editor.desktop.deletion = Some(ConfigurationDeletion {
+                editor.transaction.deletion = Some(ConfigurationDeletion {
                     target,
                     affected,
                     replacement: String::new(),
@@ -45,7 +45,7 @@ impl EmulatorApp {
         let Some(editor) = &mut self.player.editor else {
             return;
         };
-        let Some(deletion) = editor.desktop.deletion.take() else {
+        let Some(deletion) = editor.transaction.deletion.take() else {
             return;
         };
         if !allowed {
@@ -57,7 +57,7 @@ impl EmulatorApp {
         match result {
             Ok((catalog, source)) => {
                 self.player.catalog = catalog;
-                self.player.desktop.catalog_source = Some(source);
+                self.player.native.catalog_source = Some(source);
                 self.player.settings_dirty = true;
                 self.file_error = None;
             }
@@ -77,7 +77,7 @@ impl EmulatorApp {
             }
         }
         self.reload_configuration_draft();
-        if let Some(sync) = &mut self.player.desktop.library_sync {
+        if let Some(sync) = &mut self.player.native.library_sync {
             sync.changed_locally();
         }
     }
@@ -89,7 +89,7 @@ impl EmulatorApp {
     ) -> Result<(crate::player_config::ConfigurationCatalog, Vec<u8>), String> {
         let root = self
             .player
-            .desktop
+            .native
             .library_root
             .as_deref()
             .ok_or("Choose a library directory")?;
@@ -134,7 +134,7 @@ impl EmulatorApp {
             |cfg| cfg.id.clone(),
         );
         let write =
-            CatalogWrite::prepare(root, self.player.desktop.catalog_source.as_deref(), &next)?;
+            CatalogWrite::prepare(root, self.player.native.catalog_source.as_deref(), &next)?;
         for game in &affected {
             let saved =
                 replace_configuration(&game.directory, &game.manifest, &deletion.replacement)

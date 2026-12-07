@@ -8,7 +8,7 @@ impl EmulatorApp {
         HostKeyboardState {
             focused: ctx.input(|input| input.focused),
             dialog_open: self.file_picker.is_open()
-                || self.player.desktop.missing_configuration.is_some(),
+                || self.player.native.missing_configuration.is_some(),
             pause_pending: self.host.pause_requested()
                 || self.host.switch_pending()
                 || (self.host.status.running && !self.host.status.continuous_run),

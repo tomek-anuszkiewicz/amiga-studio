@@ -13,7 +13,7 @@ from uuid import uuid4
 from case_report import CaseReport, run_reported
 from cli import parse_args
 from commands import (
-    DESKTOP_APPLICATIONS, FLOPPY_FPS_WORKER, MIXED_LOAD_FPS_WORKER, NATIVE_MIXED_LOAD_FPS_WORKER,
+    NATIVE_APPLICATIONS, FLOPPY_FPS_WORKER, MIXED_LOAD_FPS_WORKER, NATIVE_MIXED_LOAD_FPS_WORKER,
     SELECTED_FPS_WORKER, select_phases,
 )
 from execution import COMMAND_LOG, execute_command, print_info, result_label
@@ -130,7 +130,7 @@ def run_verification(parser, args, started, archive=None):
                             if "tools/verify/run_singlestep.py" in command else overrides)
                            for name, command, overrides in commands])
                   for phase, commands in phases]
-    desktop_skip = "The three desktop floppy cases run only on Windows."
+    native_skip = "The three native floppy cases run only on Windows."
     if args.plan:
         print("[PLAN] Preview only; no checks or tests will run.")
         if results_dir is not None:
@@ -138,8 +138,8 @@ def run_verification(parser, args, started, archive=None):
         for phase, commands in [] if commit and args.performance_only else phases:
             if phase == "Coverage":
                 print("[PLAN] Coverage artifacts: a fresh run directory under .agent/tmp/coverage/")
-            if phase == DESKTOP_APPLICATIONS and not commands:
-                print(f"  [SKIP] {desktop_skip}")
+            if phase == NATIVE_APPLICATIONS and not commands:
+                print(f"  [SKIP] {native_skip}")
             for name, command, overrides in commands:
                 if phase == "Coverage":
                     command = [*command, "--run-dir", "<coverage-run-dir>"]
@@ -155,8 +155,8 @@ def run_verification(parser, args, started, archive=None):
                     print(f"[PLAN] Revalidate retained performance report: {args.reuse_performance}")
             preview(cases, calibration=calibration, pending=commit and args.ordinary_only)
         return 0
-    if any(phase == DESKTOP_APPLICATIONS and not commands for phase, commands in phases):
-        print(f"[SKIP] {desktop_skip}")
+    if any(phase == NATIVE_APPLICATIONS and not commands for phase, commands in phases):
+        print(f"[SKIP] {native_skip}")
     if not cases and not any(commands for _, commands in phases):
         if archive:
             archive.event("empty_selection", started=0)

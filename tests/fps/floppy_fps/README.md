@@ -22,7 +22,7 @@ Each platform runs the same five engine workloads and two Game workloads.
 - The write program waits for DF0 to signal READY and for the disk to be
   writable. It uses the INDEX pulse to start a timer and start writing inside
   sector 10. After timing, Game pauses between writes and the verifier
-  checks the saved ADF. Each desktop Game case boots a managed DF0 copy in
+  checks the saved ADF. Each native Game case boots a managed DF0 copy in
   a fresh Library. The write case reopens that copy, compares the full scratch
   sector, and checks all other bytes and the original ADF. Browser Game uses
   Manual setup with its own disposable input.

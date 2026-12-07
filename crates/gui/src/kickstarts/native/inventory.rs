@@ -1,4 +1,4 @@
-//! Persistent metadata for firmware registered in a desktop library.
+//! Persistent metadata for firmware registered in a native library.
 
 use super::{managed_name, same_reference, DIRECTORY};
 use crate::kickstarts::{identify, sha256, Entry, OfficialRelease, RELEASE, VERIFIED_PAL_BOOT};

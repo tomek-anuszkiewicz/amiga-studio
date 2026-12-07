@@ -13,7 +13,7 @@ from the repository root. It writes the packaged Windows player under
 appears under `dist/linux-x64/` when its build and dependency check succeed.
 [Build and launch instructions](../README.md#run-the-emulator)
 
-### Desktop application
+### Native application
 
 The native emulator builds from a Rust workspace. You can build and launch it
 without external test collections, hardware manuals or a running knowledge
@@ -155,7 +155,7 @@ Describe what you do, what the app does and what you expect to see. Include
 the platform and any settings needed to reproduce the behavior. For example,
 you could ask an agent the following.
 
-> In a narrow desktop window, I have to scroll to reach the Game View disk
+> In a narrow native app window, I have to scroll to reach the Game View disk
 > selector. Find where the controls are laid out and propose a change that
 > keeps the selector reachable. Include how you would check the new layout
 > before we implement it.

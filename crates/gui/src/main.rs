@@ -1,4 +1,4 @@
-//! Native Desktop Entrypoint for Amiga 500 Developer Studio
+//! Native entry point for Amiga 500 Developer Studio
 
 #[cfg(not(target_arch = "wasm32"))]
 use gui::{app::APPLICATION_TITLE, EmulatorApp, ViewMode};

@@ -1,4 +1,4 @@
-//! Bounded host exchange and machine-owner lifetime on desktop and the web.
+//! Bounded host exchange and machine-owner lifetime in native and browser builds.
 
 use crate::host_commands::{HostCommand, HostReply, HostRequest, HostStatus, HOST_QUEUE_CAPACITY};
 use crate::host_failure::HostFailure;

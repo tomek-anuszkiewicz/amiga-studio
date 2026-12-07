@@ -37,17 +37,17 @@ impl EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.file_picker.persist_history(storage);
-            if self.player.desktop.library_root.is_some()
-                || self.player.desktop.migration_error.is_none()
+            if self.player.native.library_root.is_some()
+                || self.player.native.migration_error.is_none()
             {
                 use crate::library_catalog::{NativePlayerSettings, SETTINGS_KEY};
                 eframe::set_value(
                     storage,
                     SETTINGS_KEY,
                     &NativePlayerSettings {
-                        root: self.player.desktop.library_root.clone(),
+                        root: self.player.native.library_root.clone(),
                         selected: self.player.catalog.selected.clone(),
-                        migrated_legacy: self.player.desktop.migrated_legacy,
+                        migrated_legacy: self.player.native.migrated_legacy,
                     },
                 );
             }

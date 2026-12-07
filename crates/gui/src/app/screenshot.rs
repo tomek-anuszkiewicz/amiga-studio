@@ -7,21 +7,21 @@ impl EmulatorApp {
     pub(crate) fn associate_library_game(&mut self, game: LibraryGame) {
         if !self
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .is_some_and(|active| active.same_entry(&game))
         {
             self.game_texture.clear_capture();
-            self.player.desktop.saves.clear();
-            self.player.desktop.save_catalog.times.changed();
-            self.player.desktop.session_save_error = None;
+            self.player.native.saves.clear();
+            self.player.native.save_catalog.times.changed();
+            self.player.native.session_save_error = None;
         }
-        self.player.desktop.active_game = Some(game);
+        self.player.native.active_game = Some(game);
     }
 
     pub(crate) fn take_game_screenshot(&mut self) {
-        let Some(game) = &self.player.desktop.active_game else {
+        let Some(game) = &self.player.native.active_game else {
             return;
         };
         let Some(image) = self.game_texture.displayed() else {
@@ -34,7 +34,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn capture_library_cover(&mut self) {
-        let Some(game) = &self.player.desktop.active_game else {
+        let Some(game) = &self.player.native.active_game else {
             return;
         };
         let Some(image) = self.game_texture.displayed() else {
@@ -47,7 +47,7 @@ impl EmulatorApp {
         }
         if let Some(entry) = self
             .player
-            .desktop
+            .native
             .library
             .games
             .iter_mut()
@@ -56,7 +56,7 @@ impl EmulatorApp {
             match load_game(&game.directory) {
                 Ok(updated) => {
                     *entry = updated;
-                    if let Some(sync) = &mut self.player.desktop.library_sync {
+                    if let Some(sync) = &mut self.player.native.library_sync {
                         sync.changed_locally();
                     }
                 }

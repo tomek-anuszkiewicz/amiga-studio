@@ -1,9 +1,9 @@
-//! Launch desktop Game with the selected benchmark inputs.
+//! Launch native Game with the selected benchmark inputs.
 
 use super::{floppy_window, GameFps, Media};
 use crate::EmulatorApp;
 
-/// Inputs for launching the desktop application in benchmark mode.
+/// Inputs for launching the native application in benchmark mode.
 #[derive(Debug)]
 pub struct NativeStartup {
     rom: std::path::PathBuf,

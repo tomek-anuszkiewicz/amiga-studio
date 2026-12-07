@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from test_case_report import init_repository
 from test_cli import (
-    BROWSER_COMMANDS, BROWSER_OBSERVATION_COMMAND, DESKTOP_CASES, WEB_BUILD_COMMAND, desktop_command,
+    BROWSER_COMMANDS, BROWSER_OBSERVATION_COMMAND, NATIVE_CASES, WEB_BUILD_COMMAND, native_command,
 )
 from test_coverage_report import REPORTS, llvm_document, scope, write_json
 
@@ -71,18 +71,18 @@ class FocusedProfileTests(unittest.TestCase):
             self.assertEqual([call.args[0] for call in launch.call_args_list], builds[:index + 1])
             self.assertIn("[MISSING]", output.getvalue())
 
-    def test_desktop_default_and_each_case_use_the_profile_release_commands(self):
-        cases = {label.split()[0]: desktop_command(target, test) for label, target, test in DESKTOP_CASES}
+    def test_native_default_and_each_case_use_the_profile_release_commands(self):
+        cases = {label.split()[0]: native_command(target, test) for label, target, test in NATIVE_CASES}
         with patch.object(sys, "platform", "win32"):
             for selector in ([], ["all"], *([key] for key in cases)):
                 with self.subTest(selector=selector):
                     expected = [cases[selector[0]]] if selector and selector[0] in cases else list(cases.values())
-                    self.assertEqual(self.selected_commands(["test", "desktop", *selector]), expected)
+                    self.assertEqual(self.selected_commands(["test", "native", *selector]), expected)
 
-    def test_explicit_desktop_selection_rejects_an_unsupported_host(self):
+    def test_explicit_native_selection_rejects_an_unsupported_host(self):
         with (patch.object(sys, "platform", "linux"), contextlib.redirect_stderr(io.StringIO()) as output,
               self.assertRaises(SystemExit) as error):
-            verify.main(["test", "desktop", "APP-01", "--plan"])
+            verify.main(["test", "native", "APP-01", "--plan"])
         self.assertEqual(error.exception.code, 2)
         self.assertIn("only on Windows", output.getvalue())
 
@@ -94,7 +94,8 @@ class FocusedProfileTests(unittest.TestCase):
             ["test", "coverage", "report", "saved", "crate"],
             ["test", "coverage", "report", "saved", "crate", "test_runner"],
             ["test", "browser", "save-exchange"],
-            ["test", "desktop", "APP-03"],
+            ["test", "native", "APP-03"],
+            ["test", "desktop", "APP-01"],
         )
         packages = {self.root / "crates/test_runner": "test_runner"}
         for words in forms:

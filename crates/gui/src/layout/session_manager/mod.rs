@@ -45,7 +45,7 @@ impl EmulatorApp {
                 #[cfg(not(target_arch = "wasm32"))]
                 if ui
                     .selectable_label(self.player.screen == PlayerScreen::Library, "Library")
-                    .on_hover_text("Browse the desktop game library.")
+                    .on_hover_text("Browse the game library.")
                     .clicked()
                 {
                     self.navigate_player(PlayerScreen::Library);

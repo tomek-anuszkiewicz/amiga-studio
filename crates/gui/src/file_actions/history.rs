@@ -1,4 +1,4 @@
-//! Persistent desktop file locations and successful load history.
+//! Persistent native file locations and successful load history.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

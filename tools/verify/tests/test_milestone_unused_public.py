@@ -27,9 +27,9 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.write("service/src/lib.rs", "pub fn called() {}\n")
         self.tools = self.root / "tools/verify"
         copy_verifier_cli(self.tools)
-        # This workspace exercises the public scan and supplies no desktop application target.
+        # This workspace exercises the public scan and supplies no native application target.
         self.write("tools/verify/commands.py",
-                   "\n\ndef milestone_desktop_commands():\n    return []\n", append=True)
+                   "\n\ndef milestone_native_commands():\n    return []\n", append=True)
         # Keep the Python workload local to this disposable workspace.
         for suite in ("bootstrap", "graphify", "bootstrap/conversion", "bootstrap/html-to-markdown",
                       "bootstrap/pdf-to-markdown", "bootstrap/book-to-markdown", "amiga-rag-mcp-server"):

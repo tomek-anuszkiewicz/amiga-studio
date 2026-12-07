@@ -85,7 +85,7 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
     let rom_path = root.join("kick.rom");
     std::fs::write(&rom_path, rom).unwrap();
     let mut app = gui::EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     let launch = &mut app.player.catalog.configurations[0].launch;
     launch.rom = "kick.rom".into();
     launch.drives = [true, true, true, false];
@@ -96,7 +96,7 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
         .as_deref()
         .unwrap()
         .contains("DF3 is disconnected"));
-    assert!(app.player.desktop.active_game.is_none());
+    assert!(app.player.native.active_game.is_none());
     app.player.catalog.configurations[0].launch.drives[3] = true;
     app.start_library_game(game, None, true);
     let state = common::snapshot(&mut app);
@@ -276,7 +276,7 @@ fn jpeg_and_png_covers_are_discovered_and_refresh_reads_replacements() {
         2
     );
     let mut app = gui::EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.navigate_player(gui::player::PlayerScreen::Library);
     let ctx = egui::Context::default();
     let uploaded_color = |output: common::FrameOutput| {
@@ -290,7 +290,7 @@ fn jpeg_and_png_covers_are_discovered_and_refresh_reads_replacements() {
             .expect("The displayed cover must be uploaded")
     };
     let red = uploaded_color(common::wait(&mut app, &ctx, |app| {
-        app.player.desktop.library.games.len() == 1
+        app.player.native.library.games.len() == 1
     }));
     assert!(red.r() > red.b());
     image::RgbImage::from_pixel(2, 2, image::Rgb([10, 20, 240]))
@@ -300,7 +300,7 @@ fn jpeg_and_png_covers_are_discovered_and_refresh_reads_replacements() {
     assert_ne!(first.artwork, second.artwork);
     let blue = uploaded_color(common::wait(&mut app, &ctx, |app| {
         app.player
-            .desktop
+            .native
             .library
             .games
             .first()
@@ -330,7 +330,7 @@ fn artwork_harness_with(
     builder: HarnessBuilder<gui::EmulatorApp>,
 ) -> Harness<'static, gui::EmulatorApp> {
     let mut app = gui::EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.to_path_buf());
+    app.player.native.library_root = Some(root.to_path_buf());
     app.navigate_player(gui::player::PlayerScreen::Library);
     let mut harness = builder
         .with_size(egui::vec2(width, 900.0))
@@ -482,7 +482,7 @@ fn saved_paste_and_file_covers_are_drawn_on_the_first_return_to_library() {
             // Supply the path the native file picker would return.
             h.state_mut()
                 .player
-                .desktop
+                .native
                 .library_editor
                 .as_mut()
                 .unwrap()
@@ -497,8 +497,8 @@ fn saved_paste_and_file_covers_are_drawn_on_the_first_return_to_library() {
         h.get_by_label("Save game").click_accesskit();
         h.step();
         assert!(h.state().file_error.is_none());
-        assert!(h.state().player.desktop.library_editor.is_none());
-        let entry = &h.state().player.desktop.library.games[0];
+        assert!(h.state().player.native.library_editor.is_none());
+        let entry = &h.state().player.native.library.games[0];
         assert_eq!(entry.manifest.id, game.manifest.id);
         assert_eq!(
             &image::load_from_memory(entry.artwork.as_deref().unwrap())
@@ -542,13 +542,7 @@ fn selected_jpeg_previews_and_saves_after_source_deletion_and_rejecting_an_inval
     h.get_by_label("Add game").click_accesskit();
     common::settle_harness(&mut h);
     assert!(h.get_by_label("Choose image...").rect().is_positive());
-    let draft = h
-        .state_mut()
-        .player
-        .desktop
-        .library_editor
-        .as_mut()
-        .unwrap();
+    let draft = h.state_mut().player.native.library_editor.as_mut().unwrap();
     draft.name = "Owned artwork".into();
     // Supply the path the native file picker would return.
     draft.choose_artwork(&source).unwrap();
@@ -556,13 +550,7 @@ fn selected_jpeg_previews_and_saves_after_source_deletion_and_rejecting_an_inval
     std::fs::remove_file(source).unwrap();
     h.step();
     assert_uploaded_artwork_preview(h.output(), &expected);
-    let draft = h
-        .state_mut()
-        .player
-        .desktop
-        .library_editor
-        .as_mut()
-        .unwrap();
+    let draft = h.state_mut().player.native.library_editor.as_mut().unwrap();
     assert!(draft
         .choose_artwork(&invalid)
         .unwrap_err()
@@ -600,7 +588,7 @@ fn artwork_paste_routes_only_to_the_active_editor_and_keeps_text_paste_and_cance
         .is_some());
     h.state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -638,7 +626,7 @@ fn artwork_paste_routes_only_to_the_active_editor_and_keeps_text_paste_and_cance
         .events
         .push(egui::Event::Paste("Pasted description".into()));
     h.step();
-    let draft = h.state().player.desktop.library_editor.as_ref().unwrap();
+    let draft = h.state().player.native.library_editor.as_ref().unwrap();
     assert_eq!(draft.description, "Pasted description");
     h.get_by_label("Save game").click_accesskit();
     common::settle_harness(&mut h);
@@ -828,12 +816,12 @@ fn missing_and_unreadable_covers_reserve_a_blank_frame_and_allow_launch() {
     h.get_by_label("Corrupt cover").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("Start game").click_accesskit();
-    common::wait_harness(&mut h, |app| app.player.desktop.active_game.is_some());
+    common::wait_harness(&mut h, |app| app.player.native.active_game.is_some());
     assert!(h.state().file_error.is_none());
     assert_eq!(
         h.state()
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .unwrap()
@@ -908,22 +896,16 @@ fn startup_editor_clears_removed_import_and_rejects_disconnected_drive() {
 
     let mut app = gui::EmulatorApp::default();
     app.player.catalog.configurations[0].launch.drives = connected;
-    app.player.desktop.library_root = Some(root.clone());
-    app.player.desktop.selected_game = Some(game.manifest.id.clone());
+    app.player.native.library_root = Some(root.clone());
+    app.player.native.selected_game = Some(game.manifest.id.clone());
     app.navigate_player(gui::player::PlayerScreen::Library);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1024.0, 800.0))
         .build_ui_state(|ui, app: &mut gui::EmulatorApp| app.update_ui(ui), app);
-    common::wait_harness(&mut h, |app| app.player.desktop.library.games.len() == 1);
+    common::wait_harness(&mut h, |app| app.player.native.library.games.len() == 1);
     h.get_by_label("Edit game").click_accesskit();
     common::settle_harness(&mut h);
-    let draft = h
-        .state_mut()
-        .player
-        .desktop
-        .library_editor
-        .as_mut()
-        .unwrap();
+    let draft = h.state_mut().player.native.library_editor.as_mut().unwrap();
     add_disk(draft, &root, 0x55);
     common::settle_harness(&mut h);
     select_startup(&mut h, "DF0", "source-85.adf");
@@ -943,10 +925,10 @@ fn startup_editor_clears_removed_import_and_rejects_disconnected_drive() {
     assert!(h.get_all_by_value(error).next().is_some());
     assert_eq!(std::fs::read(&manifest).unwrap(), before);
     assert_eq!(
-        h.state().player.desktop.selected_game.as_ref(),
+        h.state().player.native.selected_game.as_ref(),
         Some(&game.manifest.id)
     );
-    let draft = h.state().player.desktop.library_editor.as_ref().unwrap();
+    let draft = h.state().player.native.library_editor.as_ref().unwrap();
     assert_eq!(
         std::array::from_fn(|drive| draft.startup_disk(drive)),
         [
@@ -962,7 +944,7 @@ fn startup_editor_clears_removed_import_and_rejects_disconnected_drive() {
     select_startup(&mut h, "DF3", "Empty");
     h.get_by_label("Save game").click_accesskit();
     common::settle_harness(&mut h);
-    assert!(h.state().player.desktop.library_editor.is_none());
+    assert!(h.state().player.native.library_editor.is_none());
     let saved = GameLibrary::discover(&root).unwrap().games.remove(0);
     assert_eq!(saved.manifest.disks, game.manifest.disks);
     assert_eq!(
@@ -991,25 +973,25 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
     std::fs::write(&rom_path, rom).unwrap();
     let mut app = gui::EmulatorApp::default();
-    app.player.desktop.library_root = Some(root.clone());
+    app.player.native.library_root = Some(root.clone());
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.player.catalog.configurations[0].launch.drives[1] = true;
     app.start_library_game(game.clone(), None, false);
     common::settle(&mut app, &egui::Context::default());
-    app.player.desktop.selected_game = Some(game.manifest.id.clone());
+    app.player.native.selected_game = Some(game.manifest.id.clone());
     app.navigate_player(gui::player::PlayerScreen::Library);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 800.0))
         .build_ui_state(|ui, app: &mut gui::EmulatorApp| app.update_ui(ui), app);
     common::wait_harness(&mut harness, |app| {
-        app.player.desktop.library.games.len() == 1
+        app.player.native.library.games.len() == 1
     });
     harness.get_by_label("Add game").click_accesskit();
     common::settle_harness(&mut harness);
     harness
         .state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -1028,12 +1010,12 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     harness
         .state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
         .name = "Pending name".into();
-    let selected = harness.state().player.desktop.selected_game.clone();
+    let selected = harness.state().player.native.selected_game.clone();
     const TITLE: &str = "Game Library guide";
     const PASSAGE: &str = "Filter games";
     assert!(harness.query_by_label(TITLE).is_none());
@@ -1052,26 +1034,26 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     let draft = harness
         .state()
         .player
-        .desktop
+        .native
         .library_editor
         .as_ref()
         .unwrap();
     assert_eq!(draft.name, "Pending name");
     assert_eq!(draft.startup_disk(0), None);
-    assert_eq!(harness.state().player.desktop.selected_game, selected);
+    assert_eq!(harness.state().player.native.selected_game, selected);
     harness.get_by_label("Close").click_accesskit();
     common::settle_harness(&mut harness);
     assert!(harness.query_by_label(TITLE).is_none());
     let draft = harness
         .state()
         .player
-        .desktop
+        .native
         .library_editor
         .as_ref()
         .unwrap();
     assert_eq!(draft.name, "Pending name");
     assert_eq!(draft.startup_disk(0), None);
-    assert_eq!(harness.state().player.desktop.selected_game, selected);
+    assert_eq!(harness.state().player.native.selected_game, selected);
     harness.set_size(egui::vec2(1024.0, 800.0));
     common::settle_harness(&mut harness);
     harness.get_by_label("Cancel").click_accesskit();
@@ -1084,7 +1066,7 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     harness
         .state_mut()
         .player
-        .desktop
+        .native
         .library_editor
         .as_mut()
         .unwrap()
@@ -1094,7 +1076,7 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
         harness
             .state_mut()
             .player
-            .desktop
+            .native
             .library_editor
             .as_mut()
             .unwrap(),
@@ -1113,10 +1095,10 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
         "{:?}",
         harness.state().file_error
     );
-    assert!(harness.state().player.desktop.library_editor.is_none());
+    assert!(harness.state().player.native.library_editor.is_none());
     assert_eq!(harness.state().host.status.generation, generation);
     assert_eq!(common::snapshot(harness.state_mut()), before);
-    let active = harness.state().player.desktop.active_game.as_ref().unwrap();
+    let active = harness.state().player.native.active_game.as_ref().unwrap();
     assert_eq!(active.directory.file_name().unwrap(), "After");
     assert_eq!(active.manifest.id, game.manifest.id);
     let startup = [None, Some("disk-2".into()), None, None];
@@ -1144,7 +1126,7 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     common::select_library(&mut harness, other_root.path());
     common::wait_harness(&mut harness, |app| {
         app.player
-            .desktop
+            .native
             .library
             .games
             .first()

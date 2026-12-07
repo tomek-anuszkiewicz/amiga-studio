@@ -1,4 +1,4 @@
-//! Desktop Add game / Edit game form, separate from machine configuration.
+//! Native Add game / Edit game form, separate from machine configuration.
 
 use super::image_preview::{draw_image_preview, preview};
 use crate::library_edit::{validate_game_name, GameDraft};
@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 impl EmulatorApp {
     pub(super) fn render_library_editor(&mut self, ui: &mut egui::Ui, writable: bool) {
-        let Some(mut draft) = self.player.desktop.library_editor.take() else {
+        let Some(mut draft) = self.player.native.library_editor.take() else {
             return;
         };
         ui.heading(if draft.original.is_some() {
@@ -20,7 +20,7 @@ impl EmulatorApp {
         let locked_game = draft
             .original
             .as_ref()
-            .filter(|game| self.player.desktop.save_catalog.has_pending_deletion(game));
+            .filter(|game| self.player.native.save_catalog.has_pending_deletion(game));
         let rename_allowed = locked_game.is_none();
         let label = ui.label("Game name");
         let response = ui.add_enabled(
@@ -36,7 +36,7 @@ impl EmulatorApp {
         let folder = locked_game.map_or_else(
             || {
                 self.player
-                    .desktop
+                    .native
                     .library_root
                     .as_deref()
                     .unwrap_or_else(|| std::path::Path::new(""))
@@ -192,12 +192,12 @@ impl EmulatorApp {
             return;
         }
         if let Some((connected, sync)) = connected
-            .zip(self.player.desktop.library_sync.as_ref())
+            .zip(self.player.native.library_sync.as_ref())
             .filter(|_| save)
         {
             let edits_active = self
                 .player
-                .desktop
+                .native
                 .active_game
                 .as_ref()
                 .zip(draft.original.as_ref())
@@ -220,7 +220,7 @@ impl EmulatorApp {
                 Err(error) => self.file_error = Some(error),
             }
         }
-        self.player.desktop.library_editor = Some(draft);
+        self.player.native.library_editor = Some(draft);
     }
 }
 

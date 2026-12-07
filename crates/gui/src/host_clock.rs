@@ -96,7 +96,7 @@ impl SaveTimes {
     }
 }
 
-/// Use the desktop's regional formatter and time zone rules at each saved instant.
+/// Use the host's regional formatter and time zone rules at each saved instant.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn local_save_times(timestamps: &[u64]) -> Vec<Option<String>> {
     #[cfg(windows)]

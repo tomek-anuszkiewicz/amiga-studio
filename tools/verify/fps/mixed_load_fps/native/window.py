@@ -13,7 +13,7 @@ def measure(row, directory, settings, adf, series, record_attempt, *, artifacts=
     rom = directory / KICKSTART_PATH.name
     rom.write_bytes(settings.kickstart_bytes)
     executable = (execution.build_game() if artifacts is None
-                  else artifacts.get("desktop-game", execution.build_game))
+                  else artifacts.get("native-game", execution.build_game))
     row["artifact_sha256"] = execution.sha256(Path(executable))
     row["boot_rom_sha256"] = execution.sha256(rom)
     row["compatibility"]["build"]["features"] = [execution.GAME_FEATURE]

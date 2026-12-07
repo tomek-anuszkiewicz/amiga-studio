@@ -67,13 +67,13 @@ pub(super) struct GuestFrame {
     pub pixels: Vec<u32>,
 }
 
-pub(super) struct Desktop {
+pub(super) struct NativeApp {
     harness: Harness<'static, EmulatorApp>,
     frame: Option<GuestFrame>,
     pointer_samples: &'static [(usize, usize, u32)],
 }
 
-impl Desktop {
+impl NativeApp {
     pub(super) fn new(case: &Case, phase: Phase) -> Result<Self, String> {
         let profile_path = case.directory.join("profile.json");
         let profile = if phase == Phase::ColdBoot {
@@ -119,7 +119,7 @@ impl Desktop {
             self.frontend_button("Configurations");
             common::settle_harness(&mut self.harness);
             self.frontend_button("Add Kickstart");
-            self.wait_desktop("Kickstart import", |app| {
+            self.wait_for_app("Kickstart import", |app| {
                 app.file_history().rom_picker_directory() == Some(case.directory.as_path())
             })?;
             let managed = fs::read(library.join(KICKSTART_REFERENCE))
@@ -153,7 +153,7 @@ impl Desktop {
                 common::settle_harness(&mut self.harness);
             }
             self.frontend_button("Save");
-            self.wait_desktop("Save named configuration", |app| {
+            self.wait_for_app("Save named configuration", |app| {
                 app.player.editor.is_none()
             })?;
             let mut profile = Profile::default();
@@ -168,7 +168,7 @@ impl Desktop {
             .catalog
             .selected()
             .ok_or("No saved named configuration")?;
-        if app.player.desktop.library_root.as_ref() != Some(&library)
+        if app.player.native.library_root.as_ref() != Some(&library)
             || profile.name != "Standard A500"
             || profile.launch.rom != KICKSTART_REFERENCE
             || profile.launch.drives != [true, true, true, false]
@@ -197,8 +197,8 @@ impl Desktop {
         if phase == Phase::Copy {
             self.import_game(case, &configuration, &game_directory, startup)?;
         }
-        self.wait_desktop("Discover the saved Library game", |app| {
-            app.player.desktop.library.games.iter().any(|game| {
+        self.wait_for_app("Discover the saved Library game", |app| {
+            app.player.native.library.games.iter().any(|game| {
                 game.manifest.title == case.name && game.manifest.configuration == configuration
             })
         })?;
@@ -206,7 +206,7 @@ impl Desktop {
             .harness
             .state()
             .player
-            .desktop
+            .native
             .library
             .games
             .iter()
@@ -225,7 +225,7 @@ impl Desktop {
         {
             return Err("The Library listing did not reopen the case's three managed disks".into());
         }
-        if self.harness.state().player.desktop.selected_game.as_ref() != Some(&game.manifest.id) {
+        if self.harness.state().player.native.selected_game.as_ref() != Some(&game.manifest.id) {
             self.frontend_button(&case.name);
         }
         println!(
@@ -235,7 +235,7 @@ impl Desktop {
         self.wait_button("Start game")?;
         let generation = self.harness.state().host.status.generation;
         self.frontend_button("Start game");
-        self.wait_desktop("Start Library game", |app| {
+        self.wait_for_app("Start Library game", |app| {
             app.player.screen == PlayerScreen::Session
                 && app.host.status.running
                 && app.host.status.generation == generation.wrapping_add(1)
@@ -243,7 +243,7 @@ impl Desktop {
         let app = self.harness.state();
         if app
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .map(|active| &active.manifest)
@@ -293,14 +293,14 @@ impl Desktop {
     ) -> Result<(), String> {
         self.wait_button("Add game")?;
         self.frontend_button("Add game");
-        self.wait_desktop("Open the game draft", |app| {
-            app.player.desktop.library_editor.is_some()
+        self.wait_for_app("Open the game draft", |app| {
+            app.player.native.library_editor.is_some()
         })?;
         let draft = self
             .harness
             .state_mut()
             .player
-            .desktop
+            .native
             .library_editor
             .as_mut()
             .ok_or("Missing the new game draft")?;
@@ -324,8 +324,8 @@ impl Desktop {
         }
         self.wait_button("Save game")?;
         self.frontend_button("Save game");
-        self.wait_desktop("Save the game", |app| {
-            app.player.desktop.library_editor.is_none()
+        self.wait_for_app("Save the game", |app| {
+            app.player.native.library_editor.is_none()
         })?;
         for original in paths {
             let name = original
@@ -423,7 +423,7 @@ impl Desktop {
         let app = self.harness.state();
         let game = app
             .player
-            .desktop
+            .native
             .active_game
             .as_ref()
             .ok_or("No active Library game")?;
@@ -456,7 +456,7 @@ impl Desktop {
         let menu_label = format!("{} - {}", index + 1, disk.label);
         println!("Inserting {} into running DF{drive}", path.display());
         self.select_drive_disk(drive, &menu_label)?;
-        self.wait_desktop(
+        self.wait_for_app(
             &format!("DF{drive} acknowledged protected insertion"),
             |app| {
                 let status = app.host.status.drives[drive];
@@ -533,7 +533,7 @@ impl Desktop {
         Ok(())
     }
 
-    fn wait_desktop(
+    fn wait_for_app(
         &mut self,
         stage: &str,
         predicate: impl Fn(&EmulatorApp) -> bool,
@@ -547,7 +547,9 @@ impl Desktop {
                 return Ok(());
             }
             if Instant::now() >= deadline {
-                return Err(format!("{stage}: desktop did not reach the expected state"));
+                return Err(format!(
+                    "{stage}: the native app did not reach the expected state"
+                ));
             }
             thread::sleep(Duration::from_millis(4));
         }
@@ -634,7 +636,7 @@ impl Desktop {
         }
         checkbox.click_accesskit();
         drop(choices);
-        self.wait_desktop(&format!("DF{drive} write enabled"), |app| {
+        self.wait_for_app(&format!("DF{drive} write enabled"), |app| {
             let status = app.host.status.drives[drive];
             status.inserted && !status.read_only && status.write_access && !status.write_failed
         })?;
@@ -821,7 +823,7 @@ impl Desktop {
         self.step();
         self.button_event(position, true);
         self.button_event(position, false);
-        self.wait_desktop("Capture pointer in Amiga screen", |app| app.player.captured)
+        self.wait_for_app("Capture pointer in Amiga screen", |app| app.player.captured)
     }
 
     fn observe_machine(&mut self) -> HostReply {

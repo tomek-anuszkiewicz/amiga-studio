@@ -248,7 +248,7 @@ internal module denotes part of its owning crate. For direct dependencies,
 see the current Cargo manifests and the architecture check described above.
 
 The GUI includes the debugger crate only on native targets. The browser Player
-and its Web Worker share the Game execution path with the desktop.
+and its Web Worker share the Game execution path with the native app.
 
 The GUI uses the keyboard's named modifier keycodes when it translates host
 key events, so both share the same encodings. The machine owner still

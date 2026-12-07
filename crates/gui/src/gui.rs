@@ -1,6 +1,6 @@
 //! Amiga 500 Player and native Developer Studio
 //!
-//! Immediate-mode user interface using eframe and egui for native desktop and WebAssembly.
+//! Immediate-mode user interface using eframe and egui for native and browser builds.
 //! Acts purely as the visual presentation and interaction layer (View), delegating
 //! execution orchestration to the resident machine owner.
 
@@ -58,7 +58,7 @@ pub mod window_pointer;
 pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_commands::{EditRegister, ViewMode};
-#[cfg(all(not(target_arch = "wasm32"), feature = "desktop-app-tests"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
 pub use host_media::{delay_native_adf_acknowledgement, DelayedAdfAcknowledgement};
 #[cfg(not(target_arch = "wasm32"))]
 pub use layout::studio::{workspace::disassembly::DisasmEditState, StudioView};

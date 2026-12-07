@@ -34,7 +34,7 @@ for associating a report with a task execution.
 | `test coverage export RUN_DIRECTORY` | Export coverage from the raw profiles of a saved run |
 | `test coverage report RUN_DIRECTORY [crate NAME]` | Build coverage reports from the saved export, using the saved scope when omitted |
 | `test browser [all\|disk-write-back\|worker-runtime]` | Build the browser application and run all or one integration suite |
-| `test desktop [all\|APP-01\|APP-02\|EXT-06]` | Run all or one of the Windows desktop application cases with the milestone settings |
+| `test native [all\|APP-01\|APP-02\|EXT-06]` | Run all or one of the Windows native application cases with the milestone settings |
 | `test python` | Tool contracts affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
 | `test runner [standard\|silicon]` | The default `standard` runs the explicit `test_*.rs` integration targets in `crates/test_runner/tests/` except `test_singlestep`. `silicon` runs full SingleStep. |
@@ -652,7 +652,7 @@ media and writes no reports. The commit profile runs these phases in order.
    53. Each case completes before the next starts. Preparation starts after the
    ordinary profile passes. A preparation failure starts zero measurements.
 
-The ordinary workspace tests include a desktop GUI case that checks Kickstart
+The ordinary workspace tests include a native GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
 authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the
 checkout before running `commit`. A missing or unreadable ROM fails the test.
@@ -762,7 +762,7 @@ suites select Playwright Chromium or fall back to Google Chrome.
 The milestone ends after browser integration. Run full CPU vectors explicitly
 with `python tools/verify/verify.py test runner singlestep full`.
 The [Windows floppy application guide](../../tests/apps/README.md) lists the
-desktop prerequisites and commands to rerun individual cases.
+native test prerequisites and commands to rerun individual cases.
 
 The caller chooses the checkout and isolates shared build outputs between
 competing invocations. Each invocation reports the commands it ran, failures

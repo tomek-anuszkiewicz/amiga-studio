@@ -1,4 +1,4 @@
-//! Hold a real native file commit acknowledgement for a desktop integration test.
+//! Hold a real native file commit acknowledgement for a native integration test.
 
 use super::{commit_file, BoundAdf, FloppyRecording};
 use std::io;

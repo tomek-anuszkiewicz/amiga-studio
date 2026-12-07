@@ -51,10 +51,10 @@ class KickstartFixtureTests(unittest.TestCase):
         (self.checkout / "tests/apps/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return manifest
 
-    def test_desktop_preserves_verified_rom_and_disk_inputs(self):
+    def test_native_preserves_verified_rom_and_disk_inputs(self):
         boot = bytes(ADF_BYTES)
         manifest = self.install_disks({BOOT_DISK: boot})
-        output = self.checkout / "desktop"
+        output = self.checkout / "native"
         launch = Mock(side_effect=lambda: self.assertEqual((output / "kickstart.rom").read_bytes(), MATCHING_ROM))
         result = self.prepare([APP_MEDIA, "prepare", "xcopy-ndos", str(output)], launch, isolated=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -111,7 +111,7 @@ class KickstartFixtureTests(unittest.TestCase):
                       f"sector 1759, cylinder 79, side 1, track sector 10 "
                       f"(expected 0x{source[-1]:02x}, got 0x{source[-1] ^ 0xff:02x})", result.stderr)
 
-    def test_desktop_disk_and_dependency_failures_do_not_publish_boot_inputs(self):
+    def test_native_disk_and_dependency_failures_do_not_publish_boot_inputs(self):
         self.install_disks({BOOT_DISK: bytes(ADF_BYTES), WORKBENCH_DISK: bytes(ADF_BYTES)})
         (self.checkout / BOOT_DISK).write_bytes(b"X" + bytes(ADF_BYTES - 1))
         (self.checkout / WORKBENCH_DISK).unlink()
@@ -133,7 +133,7 @@ class KickstartFixtureTests(unittest.TestCase):
                 launch.assert_not_called()
                 self.assertEqual({file.name for file in output.iterdir()}, {"prepare.txt"})
 
-    def test_desktop_rejects_altered_rom_before_any_case_can_boot(self):
+    def test_native_rejects_altered_rom_before_any_case_can_boot(self):
         self.rom.write_bytes(ALTERED_ROM)
         for case in ("workbench", "xcopy-ndos"):
             with self.subTest(case=case):

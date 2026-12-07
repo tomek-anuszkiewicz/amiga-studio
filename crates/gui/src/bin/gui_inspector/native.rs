@@ -118,7 +118,7 @@ fn replace_preview_session(
         app.host.is_idle()
             && app
                 .player
-                .desktop
+                .native
                 .library
                 .games
                 .iter()
@@ -134,7 +134,7 @@ fn replace_preview_session(
             && app.host.status.running
             && app
                 .player
-                .desktop
+                .native
                 .active_game
                 .as_ref()
                 .is_some_and(|active| active.manifest.id == game.manifest.id)
@@ -289,8 +289,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         | "configurations"
         | "configuration_dirty" => {
             if let Some(library) = &preview_library {
-                harness.state_mut().player.desktop.library_root =
-                    Some(library.path().to_path_buf());
+                harness.state_mut().player.native.library_root = Some(library.path().to_path_buf());
             }
             if scenario == "replace_session" {
                 let library = preview_library.as_ref().ok_or("Missing preview Library")?;
@@ -320,7 +319,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let mut draft = GameDraft::new("standard".into());
                     draft.name = "Example game".into();
                     draft.description = "Optional notes about the game and its disks.".into();
-                    harness.state_mut().player.desktop.library_editor = Some(draft);
+                    harness.state_mut().player.native.library_editor = Some(draft);
                 }
             }
             harness.step();

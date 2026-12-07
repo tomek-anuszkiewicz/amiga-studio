@@ -6,7 +6,7 @@ Amiga 500 emulator.
 | Question | Start here |
 | --- | --- |
 | How do I change disks or save progress while playing? | [Game View](player.md) |
-| How do I add a desktop game or choose a start state? | [Game Library](game-library.md) |
+| How do I add a game in the native app or choose a start state? | [Game Library](game-library.md) |
 | How do I set up Kickstart, hardware or controls? | [Configurations](configurations.md) |
 | How do I inspect the machine or set a breakpoint? | [Developer Studio](debugger.md) |
 | How do I launch the app or boot a disk directly? | [Run the emulator](../README.md#run-the-emulator) |

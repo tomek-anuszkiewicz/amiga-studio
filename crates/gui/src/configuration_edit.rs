@@ -10,17 +10,17 @@ use crate::EmulatorApp;
 #[cfg(target_arch = "wasm32")]
 mod browser;
 #[cfg(not(target_arch = "wasm32"))]
-mod desktop;
+mod native;
 #[cfg(target_arch = "wasm32")]
 use browser as platform;
 #[cfg(not(target_arch = "wasm32"))]
-use desktop as platform;
+use native as platform;
 
 #[derive(Debug)]
 pub struct ConfigurationEdit {
     pub catalog: ConfigurationCatalog,
     baseline: ConfigurationCatalog,
-    pub desktop: platform::Transaction,
+    pub transaction: platform::Transaction,
     pub(crate) recording: Option<BindingRecording>,
     pub(crate) mapping_controller: Option<String>,
     pub(crate) new_guest_key: u8,
@@ -35,11 +35,11 @@ pub struct ConfigurationEdit {
 impl ConfigurationEdit {
     pub(crate) fn clear_destination(&mut self) {
         self.destination = None;
-        self.desktop.clear_destination();
+        self.transaction.clear_destination();
     }
 
     fn destination_view(&self) -> PlayerView {
-        self.desktop.destination_view(self.destination)
+        self.transaction.destination_view(self.destination)
     }
 
     pub(crate) fn gamepad_recording(&self) -> Option<&GamepadRecording> {
@@ -54,7 +54,7 @@ impl EmulatorApp {
         self.player.editor = Some(ConfigurationEdit {
             catalog: self.player.catalog.clone(),
             baseline: self.player.catalog.clone(),
-            desktop: self.begin_configuration_transaction(),
+            transaction: self.begin_configuration_transaction(),
             recording: None,
             mapping_controller: None,
             new_guest_key: crate::host_keys::SCANCODE_ESCAPE,
@@ -97,7 +97,7 @@ impl EmulatorApp {
         }
         if let Some(editor) = self.player.editor.take() {
             self.player.screen = editor.origin;
-            self.restore_configuration_view(editor.desktop.origin_view());
+            self.restore_configuration_view(editor.transaction.origin_view());
         }
     }
 
@@ -114,7 +114,7 @@ impl EmulatorApp {
         // original Cancel destination, rather than opening an editor from itself.
         editor.catalog = self.player.catalog.clone();
         editor.baseline = self.player.catalog.clone();
-        self.reload_configuration_transaction(&mut editor.desktop);
+        self.reload_configuration_transaction(&mut editor.transaction);
         editor.recording = None;
         editor.clear_destination();
         editor.saving = false;

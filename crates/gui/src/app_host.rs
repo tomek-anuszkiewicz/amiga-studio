@@ -327,7 +327,7 @@ impl crate::EmulatorApp {
         #[cfg(not(target_arch = "wasm32"))]
         crate::window_keyboard::with_artwork_paste(ctx, |paste| {
             paste.active = self.player.screen == crate::player::PlayerScreen::Library
-                && self.player.desktop.library_editor.is_some()
+                && self.player.native.library_editor.is_some()
                 && !self.editing_start_state_name()
                 && !self.editing_save_description()
                 && self.file_error.is_none();
