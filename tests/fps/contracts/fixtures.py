@@ -2,7 +2,7 @@
 
 import shutil
 
-from fps import execution, field_trace, peak as runner_peak, selection
+from fps import execution, field_trace, observations, peak as runner_peak, selection
 
 from . import ROOT
 
@@ -55,6 +55,27 @@ def case(name):
 
 def trace(rate=100, seconds=24, start=80):
     return [[start + field, round(field * NS / rate)] for field in range(rate * seconds + 1)]
+
+
+def floppy_game_write(pristine):
+    points = trace()
+    return {
+        "workload": "write", "fullscreen": True, "scene_field": 24, "write_flushed": True,
+        "renderer": "Glow WebGL", "display": {"pixels_per_point": 1.0, "screen_scale": "Fit"},
+        "field_boundaries_ns": points,
+        "reopened_adf": {
+            "source": "indexeddb", "revision": 3,
+            "adf": observations.disk_observations(pristine[:10752] + bytes(
+                (index & 255) ^ 0xA5 for index in range(512)
+            ) + pristine[11264:]),
+        },
+        "sample": {
+            "seconds": 24.0, "midpoint_seconds": 12.0, "fields": 2400, "fps": 100.0,
+            **{name: {"field": points[offset][0], "ready": True,
+                      "guest": {"marker": 0x4652, "transfers": count, "fault": 0}}
+               for name, offset, count in (("start", 0, 3), ("midpoint", 1200, 30), ("end", 2400, 57))},
+        },
+    }
 
 
 def mixed_engine(rate=100):

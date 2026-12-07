@@ -48,6 +48,11 @@ FPS_TEST_PATHS = {
     "machine_loop": "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
     "save_state": "tests/fps/floppy_fps/tests/test_sample.rs",
 }
+FPS_TEST_MODULE_PATHS = (
+    "tests/fps/runners/gui/tests/test_focus.rs",
+    "tests/fps/runners/gui/tests/test_progress.rs",
+    "tests/fps/runners/gui/tests/test_window.rs",
+)
 
 # Direct workspace dependencies only; omitted kinds allow no dependencies.
 # Keep new permissions explicit rather than deriving them from the manifests.
@@ -314,7 +319,12 @@ class ArchitectureChecks(unittest.TestCase):
         return files
 
     def fps_rust_files(self):
-        paths = (*MIXED_LOAD_FPS_EXAMPLE_PATHS.values(), *GUI_FPS_SOURCE_PATHS, *FPS_TEST_PATHS.values())
+        paths = (
+            *MIXED_LOAD_FPS_EXAMPLE_PATHS.values(),
+            *GUI_FPS_SOURCE_PATHS,
+            *FPS_TEST_PATHS.values(),
+            *FPS_TEST_MODULE_PATHS,
+        )
         return [self.root / path for path in paths if (self.root / path).is_file()]
 
     def checked_rust_files(self):

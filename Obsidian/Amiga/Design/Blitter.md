@@ -16,7 +16,6 @@ tracked_paths:
   - "crates/agnus/src/blitter_registers.rs"
   - "crates/agnus/tests/test_blitter_area.rs"
   - "crates/agnus/tests/test_blitter_line.rs"
-  - "crates/agnus/tests/test_blitter_pointer_width.rs"
 ---
 # Blitter Module
 

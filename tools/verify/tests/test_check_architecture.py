@@ -22,7 +22,12 @@ FPS_CARGO_TARGETS = (
     ("machine_loop", "test", "test_mixed_load_fps_loader", "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs"),
     ("save_state", "test", "test_sample", "tests/fps/floppy_fps/tests/test_sample.rs"),
 )
-FPS_RUST_FILES = (*FPS_GAME_SOURCES, *(path for _, _, _, path in FPS_CARGO_TARGETS))
+FPS_TEST_MODULES = (
+    "tests/fps/runners/gui/tests/test_focus.rs",
+    "tests/fps/runners/gui/tests/test_progress.rs",
+    "tests/fps/runners/gui/tests/test_window.rs",
+)
+FPS_RUST_FILES = (*FPS_GAME_SOURCES, *(path for _, _, _, path in FPS_CARGO_TARGETS), *FPS_TEST_MODULES)
 UNSELECTED_FPS_RUST_FILES = ("tests/fps/mixed_load_fps/benchmark/host.rs", "tests/fps/runners/gui/unselected.rs")
 
 
@@ -166,7 +171,7 @@ edition = "2021"
 
     def test_relocated_game_sources_keep_production_checks(self):
         production = (*FPS_GAME_SOURCES, "crates/gui/src/app.rs", "crates/gui/src/host_owner.rs")
-        test_or_benchmark = tuple(path for _, _, _, path in FPS_CARGO_TARGETS)
+        test_or_benchmark = (*(path for _, _, _, path in FPS_CARGO_TARGETS), *FPS_TEST_MODULES)
         for path in (*production, *test_or_benchmark, *UNSELECTED_FPS_RUST_FILES):
             self.write(path, "#[test]\n" + "line\n" * 800)
         for name in ("test_file_size_limits", "test_zero_inline_tests_in_crates_src"):

@@ -176,3 +176,39 @@ fn test_watchpoint_helpers() {
     bpm.remove_watchpoints_at(0x003005);
     assert_eq!(bpm.total_count(), 0);
 }
+
+#[test]
+fn test_conditional_breakpoints_and_watchpoints() {
+    let mut bpm = BreakpointManager::new();
+    let mut state = CpuState::default();
+
+    // 1. Unconditional breakpoint at $001000
+    bpm.add_pc_breakpoint(0x001000);
+    assert!(bpm.check_pc_with_state(0x001000, &state));
+    assert!(!bpm.check_pc_with_state(0x001002, &state));
+
+    // 2. Conditional breakpoint: at $001004 IF D0 == 42
+    bpm.add_conditional_breakpoint(
+        0x001004,
+        BreakpointCondition {
+            register: ConditionRegister::D(0),
+            op: ConditionOp::Eq,
+            value: 42,
+            mask: None,
+        },
+    );
+
+    // D0 is 0 initially -> condition fails
+    state.set_d_long(0, 0);
+    assert!(!bpm.check_pc_with_state(0x001004, &state));
+
+    // D0 is 42 -> condition passes
+    state.set_d_long(0, 42);
+    assert!(bpm.check_pc_with_state(0x001004, &state));
+
+    // 3. Memory Watchpoints
+    bpm.add_watchpoint(0x002000, 0x0020FF, WatchAccess::Write);
+    assert!(bpm.check_watchpoint(0x002050, true)); // Write inside range -> triggers
+    assert!(!bpm.check_watchpoint(0x002050, false)); // Read inside range -> does not trigger
+    assert!(!bpm.check_watchpoint(0x003000, true)); // Out of range -> does not trigger
+}

@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from check_architecture import FPS_TEST_PATHS, GUI_FPS_SOURCE_PATHS
+from check_architecture import FPS_TEST_MODULE_PATHS, FPS_TEST_PATHS, GUI_FPS_SOURCE_PATHS
 
 
 def find_repo_root() -> Path:
@@ -140,7 +140,8 @@ def collect_source_files():
             prod_files.append(rs_file)
 
     prod_files.extend(gui_fps_source_files())
-    test_files.extend(REPO_ROOT / path for path in FPS_TEST_PATHS.values() if (REPO_ROOT / path).is_file())
+    fps_test_paths = (*FPS_TEST_PATHS.values(), *FPS_TEST_MODULE_PATHS)
+    test_files.extend(REPO_ROOT / path for path in fps_test_paths if (REPO_ROOT / path).is_file())
 
     for js_file in CRATES_DIR.rglob("*.js"):
         (test_files if "tests" in js_file.relative_to(CRATES_DIR).parts else prod_files).append(js_file)

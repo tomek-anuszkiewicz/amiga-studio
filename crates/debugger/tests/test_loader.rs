@@ -75,3 +75,39 @@ fn test_inject_binary_without_auto_prime_preserves_cpu() {
     assert_eq!(cpu.state.pc(), 0x005000);
     assert_eq!(cpu.state.a_long(7), 0x004000);
 }
+
+#[test]
+fn test_binary_loader_and_prefetch_priming() {
+    let mut bus = PhysicalMemory::new();
+    let mut cpu = Cpu::new();
+
+    // NOP (0x4E71), NOP (0x4E71), RTS (0x4E75)
+    let code: [u8; 6] = [0x4E, 0x71, 0x4E, 0x71, 0x4E, 0x75];
+    let written = inject_binary(&mut cpu, &mut bus, 0x002000, &code, true).unwrap();
+
+    assert_eq!(written, 6);
+    assert_eq!(bus.read_word_debug(0x002000), 0x4E71);
+    assert_eq!(bus.read_word_debug(0x002002), 0x4E71);
+    assert_eq!(bus.read_word_debug(0x002004), 0x4E75);
+
+    // Prefetch verification
+    assert_eq!(cpu.state.ir(), 0x4E71);
+    assert_eq!(cpu.state.prefetch(), 0x4E71);
+    assert_eq!(cpu.state.pc(), 0x002004); // Next prefetch target
+}
+
+#[test]
+fn test_load_binary_at_custom_screen_address() {
+    let mut bus = PhysicalMemory::new();
+    let mut cpu = Cpu::new();
+
+    // Verify injecting into high custom screen address $070000
+    let custom_addr = 0x070000;
+    let code = [0x4E, 0x71, 0x32, 0x00]; // NOP, MOVE.W D0, D1
+    let written = inject_binary(&mut cpu, &mut bus, custom_addr, &code, true).unwrap();
+
+    assert_eq!(written, 4);
+    assert_eq!(bus.read_word_debug(custom_addr), 0x4E71);
+    assert_eq!(bus.read_word_debug(custom_addr + 2), 0x3200);
+    assert_eq!(cpu.state.ir(), 0x4E71);
+}

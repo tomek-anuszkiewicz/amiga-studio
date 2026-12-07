@@ -361,74 +361,6 @@ fn test_archetype6_jsr_16_clocks() {
     assert_eq!(cpu.state.pc(), 0x002004, "PC must be primed at target + 4");
 }
 
-#[test]
-fn test_micro_step_predicates_and_work_detection() {
-    fn dummy_bus(
-        _cpu: &mut Cpu,
-        _bus: &mut dyn physical_memory::AddressBus,
-    ) -> physical_memory::BusResult<()> {
-        physical_memory::BusResult::Ready(())
-    }
-    fn dummy_alu(_state: &mut cpu::CpuState, _src: u8, _dst: u8) {}
-
-    let cck_step = cpu::MicroStep::cck(dummy_bus);
-    assert!(
-        cck_step.has_work(),
-        "CCK step with base clocks must report has_work = true"
-    );
-    assert!(
-        !cck_step.is_instantaneous(),
-        "CCK step has 2 clocks, cannot be instantaneous"
-    );
-
-    let idle_step = cpu::MicroStep::cck_idle();
-    assert!(
-        idle_step.has_work(),
-        "CCK idle step has 2 base clocks, reports has_work = true"
-    );
-    assert!(
-        !idle_step.is_instantaneous(),
-        "CCK idle step consumes clocks, cannot be instantaneous"
-    );
-
-    let alu_step = cpu::MicroStep::alu(dummy_alu);
-    assert!(
-        alu_step.has_work(),
-        "ALU step has ALU callback, reports has_work = true"
-    );
-    assert!(
-        alu_step.is_instantaneous(),
-        "ALU step with 0 clocks must report is_instantaneous = true"
-    );
-
-    let empty_step = cpu::MicroStep {
-        bus_fn: None,
-        alu_fn: None,
-        base_clocks: 0,
-    };
-    assert!(
-        !empty_step.has_work(),
-        "Empty step with 0 clocks and no callbacks must report has_work = false"
-    );
-    assert!(
-        !empty_step.is_instantaneous(),
-        "Empty step without ALU callback cannot be instantaneous"
-    );
-}
-
-#[test]
-fn test_condition_evaluation_and_defensive_bounds() {
-    let state = cpu::CpuState::default();
-    assert!(
-        state.eval_condition(0x00),
-        "Condition 0 (True) must be true"
-    );
-    assert!(
-        !state.eval_condition(0x01),
-        "Condition 1 (False) must be false"
-    );
-}
-
 // Refusals target named accesses, including later accesses after successful work.
 fn recording_machine(
     opcode: u16,
@@ -905,4 +837,127 @@ fn test_status_change_refill_waits_preserve_both_queue_words() {
         assert_eq!(cpu.state.prefetch(), 0x7C2A);
         execute_continuation(&mut cpu, &mut bus, 0x1002);
     }
+}
+
+#[test]
+fn test_move_instruction() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    let mut cpu = Cpu::new();
+    cpu.state.set_d_long(0, 0x0000_1234);
+
+    // MOVE.W D0, D1 (Opcode: 0x3200)
+    cpu.state.set_ir(0x3200);
+    cpu.state.set_prefetch(0x4E71); // NOP
+    cpu.state.set_pc(0x001004);
+
+    let clocks = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks, 4);
+    assert_eq!(cpu.state.d_word(1), 0x1234);
+    assert!(!cpu.state.is_n());
+    assert!(!cpu.state.is_z());
+    assert!(!cpu.state.is_v());
+    assert!(!cpu.state.is_c());
+    assert!(!cpu.state.is_x());
+    assert_eq!(cpu.state.ccr(), 0);
+}
+
+#[test]
+fn test_add_sub_ccr() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    let mut cpu = Cpu::new();
+    cpu.state.set_d_long(0, 5);
+    cpu.state.set_d_long(1, 10);
+
+    // ADD.L D0, D1 (Opcode: 0xD280)
+    cpu.state.set_ir(0xD280);
+    cpu.state.set_prefetch(0x4E71);
+    cpu.state.set_pc(0x001004);
+
+    let clocks = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks, 8);
+    assert_eq!(cpu.state.d_long(1), 15);
+    assert!(!cpu.state.is_c());
+    assert!(!cpu.state.is_z());
+}
+
+#[test]
+fn test_nop_and_branch() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    let mut cpu = Cpu::new();
+    // NOP is at 0x0FFE, prefetch (BRA.S) is at 0x1000, so PC starts at 0x1002
+    cpu.state.set_pc(0x001002);
+
+    // NOP (0x4E71)
+    cpu.state.set_ir(0x4E71);
+    cpu.state.set_prefetch(0x6004); // BRA.S +4 at 0x1000
+    let clocks1 = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks1, 4);
+    // After NOP retires, ir should be the prefetch (BRA.S 0x6004)
+    assert_eq!(cpu.state.ir(), 0x6004);
+
+    // Execute BRA.S +4 (Opcode: 0x6004)
+    // Target = base_pc + 2 + displacement = 0x1000 + 2 + 4 = 0x1006
+    let clocks2 = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks2, 10);
+    assert_eq!(cpu.state.pc(), 0x001006 + 4); // +4 because target prefetch refill fetched 2 words into IR & prefetch
+}
+
+#[test]
+fn test_logic_and_shifts() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    let mut cpu = Cpu::new();
+    cpu.state.set_d_long(1, 0x0000_FF00);
+
+    // NOT.W D1 -> D1.W = 0x00FF (Opcode: 0x4641)
+    cpu.state.set_ir(0x4641);
+    cpu.state.set_prefetch(0x4E71);
+    let clocks1 = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks1, 4);
+    assert_eq!(cpu.state.d_word(1), 0x00FF);
+    assert!(!cpu.state.is_n());
+    assert!(!cpu.state.is_z());
+
+    // ASL.W #2, D1 (Opcode: 0xE541) (count=2, ASL, Word, reg 1)
+    cpu.state.micro_mut().reset();
+    cpu.state.set_d_long(1, 0x0000_0003);
+    cpu.state.set_ir(0xE541);
+    cpu.state.set_prefetch(0x4E71);
+    let clocks2 = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks2, 10);
+    assert_eq!(cpu.state.d_word(1), 0x000C);
+}
+
+#[test]
+fn test_bit_manipulation() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    let mut cpu = Cpu::new();
+    cpu.state.set_d_long(0, 0x0000_0004); // bit 4
+    cpu.state.set_d_long(1, 0x0000_0000); // bit 4 initially 0
+
+    // BSET D0, D1 -> bit 4 was 0 so Z=1, D1 becomes 0x0010 (Opcode: 0x01C1)
+    cpu.state.set_ir(0x01C1);
+    cpu.state.set_prefetch(0x4E71);
+    let clocks1 = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks1, 6); // Register bit 4 uses a two-clock internal tail.
+    assert!(cpu.state.is_z()); // bit 4 was 0, so Z=1
+    assert_eq!(cpu.state.d_long(1), 0x0000_0010);
+
+    // Second BSET D0, D1 -> bit 4 is already 1 so Z=0
+    cpu.state.micro_mut().reset();
+    cpu.state.set_ir(0x01C1);
+    cpu.state.set_prefetch(0x4E71);
+    let clocks2 = cpu.step_instruction(&mut bus);
+    assert_eq!(clocks2, 6);
+    assert!(!cpu.state.is_z()); // bit 4 was 1, so Z=0
+    assert_eq!(cpu.state.d_long(1), 0x0000_0010);
 }

@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+mod common;
+
 use debugger::DebuggerSession;
 use gui::host_commands::{HostCommand, HostRequest, HostValue};
 use gui::host_owner::MachineOwner;
@@ -383,4 +385,31 @@ fn switching_both_ways_releases_controls_and_finishes_the_full_keyboard_queue() 
         );
         assert_eq!(bytes[11], 0x94, "the release must follow the full buffer");
     }
+}
+
+#[test]
+fn stopped_owner_snapshot_restores_exact_machine_state() {
+    use gui::host_commands::RestoreMedia;
+    use gui::EmulatorApp;
+    use save_state::launch::DeviceKind;
+
+    let mut session = Box::new(debugger::DebuggerSession::new());
+    session.machine.step_cycles(100);
+    let mut app = EmulatorApp::with_session(session);
+    let json = common::snapshot_json(&mut app);
+    let mut new_app = EmulatorApp::default();
+    let restored = common::command(
+        &mut new_app,
+        HostCommand::RestorePlayer {
+            json,
+            media: RestoreMedia::default(),
+            game_id: None,
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            resume: false,
+        },
+    );
+    assert!(restored.value.is_ok(), "{:?}", restored.value);
+    assert!(!restored.status.running);
+    assert_eq!(app.host.status.cck, new_app.host.status.cck);
+    assert_eq!(common::snapshot(&mut app), common::snapshot(&mut new_app));
 }

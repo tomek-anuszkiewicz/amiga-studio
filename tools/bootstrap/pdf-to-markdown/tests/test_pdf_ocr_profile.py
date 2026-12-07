@@ -7,6 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pymupdf
+from pdf_cache_fixture import PdfCacheFixture
+from common.pdf_config import load_config
+
 ROOT = Path(__file__).resolve().parents[4]
 SPEC = importlib.util.spec_from_file_location(
     "prepare_text_layer", ROOT / "tools/bootstrap/pdf-to-markdown/stages/01_text_layer/prepare_text_layer.py")
@@ -74,6 +78,66 @@ class OcrProfileTests(unittest.TestCase):
             self.assertNotEqual(second["source_sha256"], third["source_sha256"])
             with STAGE.pymupdf.open(output) as document:
                 self.assertIn("Changed source", document[0].get_text())
+
+
+class PdfTextLayerTests(PdfCacheFixture):
+    def test_full_document_ocr_includes_textless_pages_outside_fragment(self):
+        spec = importlib.util.spec_from_file_location(
+            "prepare_ocr_fragment", ROOT / "tools/bootstrap/pdf-to-markdown/stages/01_text_layer/prepare_text_layer.py")
+        stage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stage)
+        config = load_config(ROOT / "tools/bootstrap/pdf-to-markdown/config.yaml")
+        with tempfile.TemporaryDirectory() as directory, pymupdf.open() as ocr:
+            source, workspace = Path(directory) / "source.pdf", Path(directory) / "workspace"
+            ocr.new_page(width=200, height=200).insert_text((20, 40), "Recovered text", render_mode=3)
+            payload = ocr.tobytes()
+            with pymupdf.open() as document:
+                document.new_page(width=200, height=200)
+                document.new_page(width=200, height=200).insert_text((20, 40), "Native text")
+                document.new_page(width=200, height=200)
+                document.save(source)
+            with patch.object(stage, "tesseract_settings", return_value=("eng", "unused")), \
+                    patch.object(stage, "tesseract_ocr", return_value=payload) as recognize:
+                prepared_path = stage.prepare_text_layer(source, workspace, config, "2-3")
+            self.assertEqual(recognize.call_count, 2)
+            self.assertFalse((workspace / "01_text_layer/recovery").exists())
+            with pymupdf.open(prepared_path) as prepared:
+                self.assertEqual(len(prepared), 3)
+                self.assertEqual([page.get_text().strip() for page in prepared],
+                                 ["Recovered text", "Native text", "Recovered text"])
+            self.assertEqual(prepared_path.resolve(), source.with_stem("source-ocr"))
+
+    def test_raw_ocr_pdf_overlay_preserves_fractional_text_and_spacing(self):
+        spec = importlib.util.spec_from_file_location(
+            "prepare_text_layer", ROOT / "tools/bootstrap/pdf-to-markdown/stages/01_text_layer/prepare_text_layer.py")
+        stage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stage)
+        with pymupdf.open() as ocr, pymupdf.open() as target:
+            raw = ocr.new_page(width=200, height=200)
+            raw.insert_text((35.251, 80.503), "7 6 5 4", fontsize=12.345, render_mode=3)
+            expected = raw.get_text("rawdict")
+            page = target.new_page(width=200, height=200)
+            stage.insert_ocr_pdf(page, ocr)
+            self.assertEqual(page.get_text("text"), raw.get_text("text"))
+            actual = page.get_text("rawdict")
+            self.assertEqual(actual["blocks"], expected["blocks"])
+
+    def test_failed_ocr_pdf_publishes_no_output(self):
+        spec = importlib.util.spec_from_file_location(
+            "prepare_text_layer", ROOT / "tools/bootstrap/pdf-to-markdown/stages/01_text_layer/prepare_text_layer.py")
+        stage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stage)
+        config = load_config(ROOT / "tools/bootstrap/pdf-to-markdown/config.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            source, workspace = Path(directory) / "source.pdf", Path(directory) / "workspace"
+            with pymupdf.open() as document:
+                document.new_page()
+                document.save(source)
+            with patch.object(stage, "tesseract_settings", return_value=("eng", "unused")), \
+                    patch.object(stage, "tesseract_ocr", return_value=b"invalid PDF"):
+                with self.assertRaises(pymupdf.FileDataError):
+                    stage.prepare_text_layer(source, workspace, config)
+            self.assertFalse(source.with_stem("source-ocr").exists())
 
 
 if __name__ == "__main__":

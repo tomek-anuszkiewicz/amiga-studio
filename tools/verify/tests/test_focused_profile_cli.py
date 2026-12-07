@@ -12,10 +12,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.artifacts.tests.test_verification_case_report import init_repository
-from test_cli import (
+from verification_profile_fixtures import (
     BROWSER_COMMANDS, BROWSER_OBSERVATION_COMMAND, NATIVE_CASES, WEB_BUILD_COMMAND, native_command,
 )
-from test_coverage_report import REPORTS, llvm_document, scope, write_json
+from coverage_fixtures import REPORTS, llvm_document, scope, write_json
 
 import commands
 import coverage_report

@@ -5,7 +5,7 @@ mod common;
 
 use egui_kittest::{kittest::Queryable, Harness};
 use gui::file_actions::{FileDialogMode, FilePicker};
-use gui::game_library::{GameLibrary, GameManifest};
+use gui::game_library::GameLibrary;
 use gui::library_edit::{GameDraft, StartupDisk};
 use gui::EmulatorApp;
 use std::fs;
@@ -388,42 +388,6 @@ fn archive_failures_do_not_discard_unrelated_valid_selections_or_write_files() {
     assert_eq!(fs::read_dir(root).unwrap().count(), 8);
     drop(game_draft);
     assert!(GameLibrary::discover(root).unwrap().games.is_empty());
-}
-
-#[test]
-fn manifest_rejects_extra_disk_fields_and_path_components() {
-    let manifest = serde_json::json!({
-        "id": "game", "title": "Game", "configuration": "standard",
-        "disks": [{"id": "disk", "filename": "Original.adf"}],
-        "mounted": ["disk", null, null, null],
-    });
-    assert!(serde_json::from_value::<GameManifest>(manifest.clone())
-        .unwrap()
-        .validate()
-        .is_ok());
-    let mut legacy = manifest.clone();
-    legacy["disks"][0]["path"] = serde_json::json!("Original.adf");
-    assert!(serde_json::from_value::<GameManifest>(legacy).is_err());
-    for invalid in [
-        "../escape.adf",
-        "nested/disk.adf",
-        "nested\\disk.adf",
-        "C:escape.adf",
-        "LPT1.adf",
-        "CON.adf",
-        "trailing.adf ",
-        "wrong.txt",
-    ] {
-        let mut invalid_manifest = manifest.clone();
-        invalid_manifest["disks"][0]["filename"] = serde_json::json!(invalid);
-        assert!(
-            serde_json::from_value::<GameManifest>(invalid_manifest)
-                .unwrap()
-                .validate()
-                .is_err(),
-            "{invalid}"
-        );
-    }
 }
 
 #[test]

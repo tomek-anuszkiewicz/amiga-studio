@@ -118,3 +118,63 @@ fn gary_device_banks_cover_every_preset() {
         }
     }
 }
+
+#[test]
+fn test_256_entry_bank_map() {
+    use physical_memory::PhysicalMemory;
+
+    // 1. Standard 1MB config
+    let mut bus = PhysicalMemory::new();
+    // At startup, low-memory overlay is active: banks 0..=7 point to Kickstart ROM
+    for b in 0..=7 {
+        assert_eq!(bus.bank_map[b], MemoryBank::KickstartRom);
+    }
+    // Disengage overlay to restore physical Chip RAM map
+    bus.map_chip_ram_to_low_memory();
+    for b in 0..=7 {
+        assert_eq!(bus.bank_map[b], MemoryBank::ChipRam);
+    }
+    // Extended Chip: 8..=15 are OpenBus on 512k baseline
+    for b in 8..=15 {
+        assert_eq!(bus.bank_map[b], MemoryBank::OpenBus);
+    }
+    // CIA bank: 0xBF
+    assert_eq!(bus.bank_map[0xBF], MemoryBank::Cia);
+    // Slow RAM: 0xC0..=0xC7
+    for b in 0xC0..=0xC7 {
+        assert_eq!(bus.bank_map[b], MemoryBank::SlowRam);
+    }
+    // RTC bank: 0xDC
+    assert_eq!(bus.bank_map[0xDC], MemoryBank::Rtc);
+    // Custom chips: 0xDF
+    assert_eq!(bus.bank_map[0xDF], MemoryBank::CustomChips);
+    // Kickstart ROM: 0xF8..=0xFF
+    for b in 0xF8..=0xFF {
+        assert_eq!(bus.bank_map[b], MemoryBank::KickstartRom);
+    }
+
+    assert_eq!(bus.bank_map, physical_memory::BANK_MAP_STANDARD);
+
+    // 2. Bare 512k config: SlowRam and RTC become OpenBus
+    let mut bare_bus = PhysicalMemory::from_config(A500Config::bare_512k(VideoStandard::Pal));
+    bare_bus.map_chip_ram_to_low_memory();
+    for b in 0xC0..=0xC7 {
+        assert_eq!(bare_bus.bank_map[b], MemoryBank::OpenBus);
+    }
+    assert_eq!(bare_bus.bank_map[0xDC], MemoryBank::OpenBus);
+    assert_eq!(bare_bus.bank_map, physical_memory::BANK_MAP_BARE);
+
+    // 3. Expanded config: Fast RAM occupies 0x20..=0x5F
+    let mut exp_bus =
+        PhysicalMemory::from_config(A500Config::expanded_power_user(VideoStandard::Pal));
+    exp_bus.map_chip_ram_to_low_memory();
+    assert_eq!(physical_memory::MAX_FAST_RAM_SIZE, 4 * 1024 * 1024);
+    assert_eq!(
+        exp_bus.fast_ram.as_ref().unwrap().len(),
+        physical_memory::MAX_FAST_RAM_SIZE
+    );
+    for b in 0x20..=0x5F {
+        assert_eq!(exp_bus.bank_map[b], MemoryBank::FastRam);
+    }
+    assert_eq!(exp_bus.bank_map, physical_memory::BANK_MAP_EXPANDED);
+}

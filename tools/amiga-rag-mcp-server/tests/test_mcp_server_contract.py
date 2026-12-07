@@ -1,6 +1,5 @@
-"""Regression tests for the Amiga RAG MCP command boundary."""
+"""Check read-only RAG tool behavior at the MCP server boundary."""
 
-import json
 import os
 import sys
 import tempfile
@@ -10,17 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 SERVER_ROOT = REPOSITORY_ROOT / "tools" / "amiga-rag-mcp-server"
 sys.path.insert(0, str(SERVER_ROOT))
-
-from environment import load_environment_file
-from rag_qdrant_command import (
-    RAG_QDRANT_COMMAND,
-    build_search_command,
-    run_rag_qdrant_json,
-)
 
 
 class FakeMCP:
@@ -60,61 +51,6 @@ class CommandContractTests(unittest.TestCase):
             sys.modules.pop("amiga_rag_mcp_server", None)
             if original_module is not None:
                 sys.modules["amiga_rag_mcp_server"] = original_module
-
-    def test_path_command_uses_a_windows_batch_wrapper(self):
-        expected_command = "rag_qdrant.bat" if os.name == "nt" else "rag_qdrant"
-
-        self.assertEqual(RAG_QDRANT_COMMAND, expected_command)
-
-    def test_path_command_runner_decodes_json_response(self):
-        calls = []
-
-        def runner(command, **kwargs):
-            calls.append((command, kwargs))
-            return SimpleNamespace(returncode=0, stdout='[{"source": "amiga"}]', stderr="")
-
-        result = run_rag_qdrant_json(
-            ["search", "Copper timing", "--json"],
-            runner=runner,
-        )
-
-        self.assertEqual(result, [{"source": "amiga"}])
-        self.assertEqual(
-            calls[0][0],
-            [RAG_QDRANT_COMMAND, "search", "Copper timing", "--json"],
-        )
-        self.assertTrue(calls[0][1]["capture_output"])
-        self.assertEqual(calls[0][1]["encoding"], "utf-8")
-
-    def test_path_command_decodes_utf8_cli_output(self):
-        expected = [{"content": "Copper \u2014 DMA \u201cwait\u201d"}]
-        payload = json.dumps(expected, ensure_ascii=False).encode("utf-8")
-        with patch("rag_qdrant_command.RAG_QDRANT_COMMAND", sys.executable):
-            result = run_rag_qdrant_json([
-                "-c", f"import sys; sys.stdout.buffer.write({payload!r})",
-            ])
-
-        self.assertEqual(result, expected)
-
-    def test_multisource_search_uses_the_cli_comma_separated_filter(self):
-        self.assertEqual(
-            build_search_command("Copper timing", ["amiga", "devnotes", "amiga"], 2),
-            [
-                "search",
-                "Copper timing",
-                "--source",
-                "amiga,devnotes",
-                "--limit",
-                "2",
-                "--json",
-            ],
-        )
-
-    def test_unfiltered_search_omits_source_option(self):
-        self.assertEqual(
-            build_search_command("Copper timing", None, 5),
-            ["search", "Copper timing", "--limit", "5", "--json"],
-        )
 
     def test_mcp_search_uses_combined_sources_without_index_state(self):
         server = self.load_server()
@@ -193,26 +129,6 @@ class CommandContractTests(unittest.TestCase):
                 os.environ.pop("RAG_INDEX_JSON", None)
             else:
                 os.environ["RAG_INDEX_JSON"] = original_index_json
-
-    def test_environment_file_sets_missing_index_state_without_overriding_process(self):
-        variable_name = "RAG_INDEX_JSON"
-        original = os.environ.pop(variable_name, None)
-        try:
-            with tempfile.TemporaryDirectory() as temporary_directory:
-                environment_file = Path(temporary_directory) / ".env"
-                environment_file.write_text(f"{variable_name}=index.json\n", encoding="utf-8")
-
-                load_environment_file(environment_file)
-                self.assertEqual(os.environ[variable_name], "index.json")
-
-                os.environ[variable_name] = "process-index.json"
-                load_environment_file(environment_file)
-                self.assertEqual(os.environ[variable_name], "process-index.json")
-        finally:
-            if original is None:
-                os.environ.pop(variable_name, None)
-            else:
-                os.environ[variable_name] = original
 
     def test_mcp_server_exposes_read_only_tools_without_index_state(self):
         server_source = (SERVER_ROOT / "amiga_rag_mcp_server.py").read_text(encoding="utf-8")

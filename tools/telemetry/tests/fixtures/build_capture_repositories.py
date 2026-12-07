@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from capture_fixtures import (
-    ARCHIVE, FLAT_FILES, FLAT_SNAPSHOT, NO_SERVICE_CASES, PRE_REST_FILES, PRE_REST_SNAPSHOT,
+    ARCHIVE, FLAT_FILES, FLAT_SNAPSHOT, PRE_REST_FILES, PRE_REST_SNAPSHOT,
     REPOSITORY, SERVICE, TESTS, VERIFICATION_TESTS, fixture_git_environment, frozen_snapshot, json_bytes, marker,
     normalized_bytes, service_sources, sha256,
 )
@@ -139,42 +139,55 @@ class CaseTree:
 def input_cases():
     suites = unittest.defaultTestLoader.discover(str(TESTS), pattern="test_*.py")
     recipes = {
-        "ArchiveProofTests": PROOF_CASES, "ServicePathsTests": SERVICE_CASES, "RegistrationControlTests": CONTROL_ROLLOUTS,
-        "EnvironmentInventoryTests": ENVIRONMENT_CASES, "WholeFilePreservationTests": PRESERVATION_CASES,
-        "PreservationTests": RECORDS_CASES,
+        "proof": PROOF_CASES, "service": SERVICE_CASES, "control": CONTROL_ROLLOUTS,
+        "environment": ENVIRONMENT_CASES, "preservation": PRESERVATION_CASES, "records": RECORDS_CASES,
+    }
+    groups = {
+        "ArchiveProofTests": "proof",
+        "CaptureStartupTests": "service",
+        "ComposeInstallationTests": "service",
+        "MountedProjectTests": "service",
+        "RegistryProjectTests": "service",
+        "UpgradeTests": "service",
+        "RegistrationControlTests": "control",
+        "RegisterVerificationTests": "control",
+        "EnvironmentInventoryTests": "environment",
+        "WholeFilePreservationTests": "preservation",
+        "PreservationTests": "records",
     }
     found = set()
     for module in suites:
-        for group in module:
-            for test in group:
+        for tests in module:
+            for test in tests:
                 _, class_name, method = test.id().split(".")
-                if class_name not in recipes or method in NO_SERVICE_CASES:
+                if class_name not in groups:
                     continue
-                matches = [prefix for prefix in recipes[class_name] if method.startswith(f"test_{prefix}_")]
-                if len(matches) != 1 or (class_name, matches[0]) in found:
+                group = groups[class_name]
+                matches = [prefix for prefix in recipes[group] if method.startswith(f"test_{prefix}_")]
+                if len(matches) != 1 or (group, matches[0]) in found:
                     raise ValueError(f"Expected one unique input recipe for {test.id()}: {matches}")
-                found.add((class_name, matches[0]))
-                yield test.id(), class_name, matches[0]
-    missing = {(name, prefix) for name, methods in recipes.items() for prefix in methods} - found
+                found.add((group, matches[0]))
+                yield test.id(), group, matches[0]
+    missing = {(group, prefix) for group, methods in recipes.items() for prefix in methods} - found
     if missing:
         raise ValueError(f"Missing capture tests for input recipes: {sorted(missing)}")
 
 
-def prepared_tree(class_name, case, templates, bases, contents, frozen):
-    if class_name == "EnvironmentInventoryTests":
+def prepared_tree(group, case, templates, bases, contents, frozen):
+    if group == "environment":
         tree = CaseTree()
         environment(case, tree)
-    elif class_name == "ArchiveProofTests":
+    elif group == "proof":
         tree = CaseTree({**templates["proof"], ".gitignore": IGNORE.encode()})
         for directory in (".git/objects", ".git/refs"):
             tree.directory(directory)
         proof(case, tree)
-    elif class_name in ("ServicePathsTests", "RegistrationControlTests"):
+    elif group in ("service", "control"):
         tree = CaseTree({f"sessions/{path}": data for path, data in templates["service"].items()})
         for directory in ("sessions/.git/objects", "sessions/.git/refs"):
             tree.directory(directory)
-        (service if class_name == "ServicePathsTests" else control)(case, tree, contents, frozen)
-    elif class_name == "WholeFilePreservationTests":
+        (service if group == "service" else control)(case, tree, contents, frozen)
+    elif group == "preservation":
         tree = CaseTree(templates["preservation"], linked=True)
         preservation(case, tree)
     else:
@@ -203,9 +216,9 @@ def build(output):
 
         blobs = set()
         cases = {}
-        for index, (case_id, class_name, case) in enumerate(sorted(input_cases())):
+        for index, (case_id, group, case) in enumerate(sorted(input_cases())):
             key = f"{index:02d}"
-            tree = prepared_tree(class_name, case, templates, {"records": records_base}, contents, frozen)
+            tree = prepared_tree(group, case, templates, {"records": records_base}, contents, frozen)
             tree.save(archive, key, blobs)
             cases[case_id] = key
         write_entry(archive, "cases.json", json_bytes({

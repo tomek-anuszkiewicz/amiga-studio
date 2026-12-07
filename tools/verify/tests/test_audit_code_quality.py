@@ -54,6 +54,9 @@ class CodeQualityExitStatus(unittest.TestCase):
             })
             moved_tests = {
                 game / "tests/test_game_fps.rs",
+                game / "tests/test_focus.rs",
+                game / "tests/test_progress.rs",
+                game / "tests/test_window.rs",
                 root / "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
                 root / "tests/fps/floppy_fps/tests/test_sample.rs",
             }
@@ -86,7 +89,7 @@ class CodeQualityExitStatus(unittest.TestCase):
             self.assertEqual([(item["crate"], item["name"]) for item in dead], [("gui", "unused_fps_reply")])
             self.assertEqual(
                 [(item["name"], item["prod_callers_count"], item["test_callers_count"]) for item in zombies],
-                [("observe_test_only_fps", 0, 3)],
+                [("observe_test_only_fps", 0, 6)],
             )
             self.assertCountEqual(
                 [(item["crate"], item["name"], item["recommended"]) for item in visibility],

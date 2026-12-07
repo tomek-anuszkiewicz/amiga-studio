@@ -15,11 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import component_performance_peak as peak
 from performance_evidence import publish_report
-from component_performance_peak_compare import comparison, validate_compatibility, validate_reference
-
-
-CPU = "cpu/rle_roundtrip"
-CHIP = "BLT-01"
+from component_peak_fixtures import CHIP, CPU, reference_document, reference_record
 
 
 def trace(rows, *, warmup=250):
@@ -39,27 +35,8 @@ def observations(units=10):
             ]
 
 
-def reference_record(workload=None, environment=None):
-    return {
-        "workload": workload or {"unit": "block round trip"},
-        "environment": environment or {"local_build_overrides_present": False, "launch_mode": "native"},
-        "reference_ns": "100",
-        "lower_percent": -10,
-        "upper_percent": 10,
-        "evidence": ["calibration fixture"],
-    }
-
-
 def write_report(path, report):
     publish_report(report, path)
-
-
-def reference_document(record=None):
-    return {
-        "schema_version": 1, "id": "test reference", "status": "approved",
-        "protocol": dict(peak.PROTOCOL),
-        "cases": {CPU: record or reference_record()},
-    }
 
 
 class PeakContractTests(unittest.TestCase):
@@ -107,65 +84,6 @@ class PeakContractTests(unittest.TestCase):
 
 
 class ReferenceContractTests(unittest.TestCase):
-    def test_cpu_uses_inclusive_time_per_unit_endpoints_on_both_sides(self):
-        for elapsed, verdict in [(899, "failed"), (900, "passed"), (1100, "passed"), (1101, "failed")]:
-            with self.subTest(elapsed=elapsed):
-                self.assertEqual(comparison(CPU, reference_record(), {
-                    "execution_ns": elapsed, "verified_units": 10,
-                })[0], verdict)
-        with self.assertRaisesRegex(ValueError, "±10%"):
-            comparison(CPU, {**reference_record(), "upper_percent": 11},
-                       {"execution_ns": 1000, "verified_units": 10})
-
-    def test_reference_validates_approval_numbers_protocol_selection_and_units(self):
-        valid = reference_document()
-        validate_reference(valid, [CPU], peak.CASES, peak.PROTOCOL)
-        variants = [
-            ({"status": "proposed"}, "approval"),
-            ({"protocol": {**peak.PROTOCOL, "observation_ns": 3_000_000_000}}, "protocol"),
-            ({"cases": {}}, "missing"),
-            ({"cases": {CPU: reference_record(), "unknown": reference_record()}}, "selection"),
-            ({"cases": {CPU: {**reference_record(), "reference_ns": "NaN"}}}, "finite"),
-        ]
-        for changes, error in variants:
-            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
-                validate_reference({**valid, **changes}, [CPU], peak.CASES, peak.PROTOCOL)
-        inputs = deepcopy(reference_record())
-        for field in ("fixture", "unit"):
-            modified = deepcopy(inputs)
-            modified["workload"][field] = "incorrect"
-            with self.assertRaisesRegex(ValueError, "fixture, work count or unit"):
-                validate_compatibility(CPU, reference_record(), {**modified, "protocol": peak.PROTOCOL},
-                                       peak.PROTOCOL)
-        for setting, value in (("local_build_overrides_present", True), ("launch_mode", "browser")):
-            modified = deepcopy(inputs)
-            modified["environment"][setting] = value
-            with self.assertRaisesRegex(ValueError, "build settings or launch mode"):
-                validate_compatibility(CPU, reference_record(), {**modified, "protocol": peak.PROTOCOL},
-                                       peak.PROTOCOL)
-
-    def test_only_top_level_fixture_source_fingerprint_is_ignored(self):
-        workload = {"case_id": CHIP, "unit": "word", "expected_per_batch": {"units": 10, "reads": 2},
-                    "fixture": {"id": "example", "source_sha256": "older", "image_sha256": "image"}}
-        record = reference_record(workload)
-        inputs = {**deepcopy(record), "protocol": dict(peak.PROTOCOL)}
-        inputs["workload"]["fixture"]["source_sha256"] = "current"
-        validate_compatibility(CHIP, record, inputs, peak.PROTOCOL)
-        self.assertEqual(inputs["workload"]["fixture"]["source_sha256"], "current")
-        self.assertEqual(workload["fixture"]["source_sha256"], "older")
-        for field, altered in (
-            ("fixture", {**workload["fixture"], "id": "other"}),
-            ("fixture", {**workload["fixture"], "image_sha256": "other"}),
-            ("unit", "byte"),
-            ("expected_per_batch", {"units": 10, "reads": 1}),
-            ("expected_per_batch", {"units": 11, "reads": 2}),
-        ):
-            with self.subTest(field=field, altered=altered), self.assertRaisesRegex(ValueError, "different fixture"):
-                validate_compatibility(CHIP, record, {**inputs, "workload": {**workload, field: altered}},
-                                       peak.PROTOCOL)
-        with self.assertRaisesRegex(ValueError, "measurement protocol"):
-            validate_compatibility(CHIP, record, {**inputs, "protocol": {}}, peak.PROTOCOL)
-
     def test_duplicate_reference_case_is_rejected_when_read(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "reference.json"

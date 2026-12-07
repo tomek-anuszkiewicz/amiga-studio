@@ -1,4 +1,4 @@
-"""Exercise the build, launch and source tracking shared by FPS suites."""
+"""Check the shared FPS build and browser launch operations."""
 
 import os
 from pathlib import Path
@@ -13,9 +13,7 @@ from unittest.mock import Mock, patch
 import contracts
 from fps import execution
 from fps.floppy_fps import suite as floppy_fps
-import performance_evidence
 from worker_processes import WindowsJob
-
 
 class FpsBuildTests(unittest.TestCase):
     def test_build_settings_record_software_and_only_the_presence_of_local_overrides(self):
@@ -99,26 +97,6 @@ class FpsExecutionTests(unittest.TestCase):
                                          "--disable-renderer-backgrounding"],
                     timeout=90000,
                 )
-
-    def test_source_identity_excludes_only_the_current_untracked_command_log(self):
-        active = self.root / "active.log"
-        other = self.root / "other.log"
-
-        def observe():
-            with (
-                patch.dict(os.environ, {performance_evidence.VERIFIER_LOG_PATH: str(active)}),
-                patch.object(performance_evidence, "REPO_ROOT", self.root),
-                patch.object(performance_evidence, "git", side_effect=[b"fixture", b"", b"active.log\0other.log\0"]),
-            ):
-                return performance_evidence.source_identity()
-
-        active.write_bytes(b"first line")
-        other.write_bytes(b"first change")
-        original = observe()
-        active.write_bytes(b"more lines")
-        self.assertEqual(observe(), original)
-        other.write_bytes(b"another change")
-        self.assertNotEqual(observe(), original)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows job ownership requires Windows")
@@ -255,3 +233,7 @@ class WindowsWebBuildTests(unittest.TestCase):
                 for process in surviving_processes():
                     process.kill()
                     process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

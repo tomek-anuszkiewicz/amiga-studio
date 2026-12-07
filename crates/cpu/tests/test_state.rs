@@ -3,7 +3,7 @@
 //! Comprehensive unit tests for CpuState encapsulation, stack pointer synchronization,
 //! supervisor transitions, and Status Register invariants.
 
-use cpu::{CpuState, BIT_SR_T, MASK_SR, SR_RESET_DEFAULT};
+use cpu::{Cpu, CpuState, BIT_SR_T, MASK_SR, SR_RESET_DEFAULT};
 
 #[test]
 fn test_stack_pointer_synchronization_in_supervisor_mode() {
@@ -196,4 +196,86 @@ fn test_serde_state_roundtrip_preserves_invariants() {
     assert_eq!(deserialized.a_long(7), 0x080000);
     assert_eq!(deserialized.d_long(0), 0x12345678);
     assert_eq!(deserialized.a_long(0), 0x9ABCDEF0);
+}
+
+#[test]
+fn test_register_by_register_initialization() {
+    let mut state = CpuState::default();
+
+    for i in 0..8 {
+        let val = 0x1000_0000 + (i as u32);
+        state.set_d_long(i, val);
+        assert_eq!(state.d_long(i), val);
+    }
+
+    for i in 0..8 {
+        let val = 0x2000_0000 + (i as u32);
+        state.set_a_long(i, val);
+        assert_eq!(state.a_long(i), val);
+    }
+}
+
+#[test]
+fn test_condition_gt_evaluation() {
+    let mut cpu = Cpu::new();
+    // GT condition code is 0x0E: (N == V) && !Z
+    // 1. N=0, V=0, Z=0 -> true
+    cpu.state.set_ccr_nzvc(false, false, false, false);
+    assert!(cpu.state.eval_condition(0x0E));
+
+    // 2. N=1, V=1, Z=0 -> true
+    cpu.state.set_ccr_nzvc(true, false, true, false);
+    assert!(cpu.state.eval_condition(0x0E));
+
+    // 3. N=1, V=0, Z=0 -> false
+    cpu.state.set_ccr_nzvc(true, false, false, false);
+    assert!(!cpu.state.eval_condition(0x0E));
+
+    // 4. Z=1 -> false
+    cpu.state.set_ccr_nzvc(false, true, false, false);
+    assert!(!cpu.state.eval_condition(0x0E));
+}
+
+#[test]
+fn test_condition_evaluation_and_defensive_bounds() {
+    let state = cpu::CpuState::default();
+    assert!(
+        state.eval_condition(0x00),
+        "Condition 0 (True) must be true"
+    );
+    assert!(
+        !state.eval_condition(0x01),
+        "Condition 1 (False) must be false"
+    );
+}
+
+#[test]
+fn test_eval_condition_all_codes() {
+    let mut cpu = Cpu::new();
+    // Condition 0: T (always true)
+    assert!(cpu.state.eval_condition(0x00));
+    // Condition 1: F (always false)
+    assert!(!cpu.state.eval_condition(0x01));
+
+    // Test Carry / Zero combinations for HI (0x02), LS (0x03), CC (0x04), CS (0x05)
+    cpu.state.set_ccr_xnzvc(false, false, false, false, false);
+    assert!(cpu.state.eval_condition(0x02)); // HI: !C & !Z
+    assert!(!cpu.state.eval_condition(0x03)); // LS: C | Z
+    assert!(cpu.state.eval_condition(0x04)); // CC: !C
+    assert!(!cpu.state.eval_condition(0x05)); // CS: C
+
+    // Test Signed comparisons GE (0x0C), LT (0x0D), GT (0x0E), LE (0x0F)
+    // N=1, V=1 -> N == V
+    cpu.state.set_ccr_xnzvc(false, true, false, true, false);
+    assert!(cpu.state.eval_condition(0x0C)); // GE
+    assert!(!cpu.state.eval_condition(0x0D)); // LT
+    assert!(cpu.state.eval_condition(0x0E)); // GT (!Z)
+    assert!(!cpu.state.eval_condition(0x0F)); // LE (!Z & N==V)
+
+    // N=1, V=0 -> N != V
+    cpu.state.set_ccr_xnzvc(false, true, false, false, false);
+    assert!(!cpu.state.eval_condition(0x0C)); // GE
+    assert!(cpu.state.eval_condition(0x0D)); // LT
+    assert!(!cpu.state.eval_condition(0x0E)); // GT
+    assert!(cpu.state.eval_condition(0x0F)); // LE
 }

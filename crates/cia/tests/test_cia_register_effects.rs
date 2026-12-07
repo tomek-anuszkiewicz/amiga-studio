@@ -1,11 +1,7 @@
-use cia::Cia;
-fn capture(cia: &mut Cia) {
-    cia.step_cck();
-    while cia.eclock_phase != 2 {
-        cia.step_cck();
-    }
-}
+mod common;
 
+use cia::Cia;
+use common::capture;
 #[test]
 fn force_load_is_a_strobe_and_reads_as_zero() {
     let mut cia = Cia::new();
@@ -116,23 +112,79 @@ fn unused_cra_bit_is_not_stored_or_read_back() {
 }
 
 #[test]
-fn port_b_output_notifications_apply_direction_per_pin() {
+fn tod_alarm_is_write_only_and_counter_wrap_preserves_the_read_latch() {
     let mut cia = Cia::new();
-    assert!(cia.set_ddrb(0x0f));
-    assert!(cia.set_prb(0x5a));
-    assert!(!cia.prb_mutated);
-    assert_eq!(cia.port_b_output_pins(), 0xff);
+    assert!(cia.set_todhi(0xff));
+    assert!(cia.set_todmid(0xff));
+    assert!(cia.set_todlo(0xfe));
     capture(&mut cia);
-    assert!(cia.prb_mutated);
-    assert_eq!(cia.port_b_output_pins(), 0xfa);
-    cia.prb_mutated = false;
-    assert!(cia.set_prb(0));
+    assert_eq!(cia.tod, 0xfffffe);
+    assert!(cia.set_crb(0x80));
+    // The pending alarm selection leaves this time-mode read eligible to latch.
+    assert_eq!(cia.todhi(), 0xff);
     capture(&mut cia);
-    assert!(cia.prb_mutated);
-    assert_eq!(cia.port_b_output_pins(), 0xf0);
-    cia.prb_mutated = false;
-    assert!(cia.set_ddrb(0));
+    assert!(cia.set_todhi(0));
+    assert!(cia.set_todmid(0));
+    assert!(cia.set_todlo(0));
+    assert!(cia.set_icr(0x84));
     capture(&mut cia);
-    assert!(cia.prb_mutated);
-    assert_eq!(cia.port_b_output_pins(), 0xff);
+    assert_eq!(cia.todhi(), 0xff, "alarm mode still reads the held time");
+    capture(&mut cia);
+    for expected in [0xffffff, 0] {
+        cia.receive_tod_pin(false);
+        cia.receive_tod_pin(true);
+        assert_eq!(cia.tod, expected);
+        cia.receive_tod_pin(true);
+        assert_eq!(cia.tod, expected, "a held input does not count again");
+    }
+    assert_eq!(cia.icr_debug(), 0x84);
+    assert_eq!(cia.todhi(), 0xff);
+    assert_eq!(cia.todmid(), 0xff);
+    assert_eq!(cia.todlo(), 0xfe);
+    capture(&mut cia);
+    assert_eq!(cia.todlo(), 0);
+    assert_eq!(cia.icr(), 0x84);
+    assert!(!cia.irq_pending());
+
+    assert!(cia.set_crb(0));
+    capture(&mut cia);
+    assert!(cia.set_todhi(0x65));
+    assert!(cia.set_todlo(0));
+    capture(&mut cia);
+    assert!(cia.set_crb(0x80));
+    capture(&mut cia);
+
+    // CRB still selects the alarm when this high-byte read occurs.
+    assert!(cia.set_crb(0));
+    assert_eq!(cia.todhi(), 0x65, "alarm mode still reads the live time");
+    capture(&mut cia);
+    cia.receive_tod_pin(false);
+    cia.receive_tod_pin(true);
+    assert_eq!(
+        cia.todlo(),
+        1,
+        "the high-byte read left the counter visible"
+    );
+}
+
+#[test]
+fn every_interrupt_source_retains_masked_requests_and_acknowledges_together() {
+    for source in [1u8, 2, 4, 8, 16] {
+        let mut cia = Cia::new();
+        cia.trigger_icr(0x1f);
+        assert_eq!(cia.icr_debug(), 0x1f);
+        assert!(!cia.irq_pending());
+        assert!(cia.set_icr(0x80 | source));
+        capture(&mut cia);
+        assert_eq!(cia.icr_debug(), 0x9f);
+        assert!(cia.set_icr(source));
+        capture(&mut cia);
+        assert_eq!(cia.icr(), 0x9f, "mask clear does not acknowledge a request");
+        assert_eq!(cia.icr_debug(), 0);
+        cia.trigger_icr(source);
+        assert_eq!(cia.icr(), source);
+        cia.reset();
+        assert_eq!(cia.icr_debug(), 0);
+        assert_eq!(cia.icr_mask, 0);
+    }
 }

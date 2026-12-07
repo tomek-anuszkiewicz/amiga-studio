@@ -1005,7 +1005,7 @@ allowed.
 External libraries and indirect paths through re-exports are outside this check.
 
 The opcode micro-step coverage test uses the compiled CPU descriptor table and
-lives in [`crates/cpu/tests/test_cpu_api_and_restore.rs`](../../crates/cpu/tests/test_cpu_api_and_restore.rs).
+lives in [`crates/cpu/tests/test_dispatch_table.rs`](../../crates/cpu/tests/test_dispatch_table.rs).
 It runs with ordinary CPU tests. Formatting remains a separate `check formatting` gate.
 
 ---

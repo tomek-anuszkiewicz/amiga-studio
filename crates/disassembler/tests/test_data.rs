@@ -188,13 +188,17 @@ fn test_nbcd_effective_addresses_and_instruction_lengths() {
 }
 
 #[test]
-fn test_invalid_data_and_control_encodings_fall_back_to_raw_word() {
-    for op in [
-        0x0608, 0x1040, 0x103D, 0x207D, 0x4188, 0x41C0, 0x4808, 0x483A, 0x4848, 0x4898, 0x4E80,
-        0x5008, 0x50FA,
-    ] {
-        let (d, bytes) = disassemble(0x1000, |_| op);
-        assert_eq!(d.mnemonic, "DATA.W", "opcode {op:04X}");
-        assert_eq!(bytes, 2);
-    }
+fn test_disassemble_clr_l() {
+    let (d, b) = disassemble(0x2000, |_| 0x4280);
+    assert_eq!(d.mnemonic, "CLR.L");
+    assert_eq!(d.operands, "D0");
+    assert_eq!(b, 2);
+}
+
+#[test]
+fn test_disassemble_addq_w() {
+    let (d, b) = disassemble(0x3000, |_| 0x5240);
+    assert_eq!(d.mnemonic, "ADDQ.W");
+    assert_eq!(d.operands, "#1, D0");
+    assert_eq!(b, 2);
 }

@@ -180,3 +180,33 @@ class BookInputCacheTest(unittest.TestCase):
             self.assertEqual((root / 'book.json').read_bytes(), published)
             self.assertEqual(read_json(root / 'working/book.json')['toc']['depth'], 3)
             self.assertEqual(list(root.glob('.*-prepare-*')), [])
+
+    def test_input_cache_reuses_model_and_detects_external_dependency_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            page = root / 'pdf-to-markdown/02_preprocess/page_0001.json'
+            write_json(page, {'blocks': [{'block_id': 0, 'text': 'First'}]})
+            book = {'toc': {'depth': 2}, 'chapters': [{'id': 'c', 'title': 'Example', 'markdown_file': 'example.md',
+                'elements': [{'id': 'p', 'type': 'prose', 'md_text': '{{text page=1 block=0 chars=0:5}}', 'pdf_regions': [], 'role': None},
+                             {'id': 'g', 'type': 'graphic', 'asset': 'assets/a.png', 'pdf_regions': [], 'role': None}]}]}
+            working = root / 'working'
+            (working / 'assets').mkdir(parents=True)
+            asset = working / 'assets/a.png'
+            asset.write_bytes(b'old asset')
+            write_json(working / 'book.json', book)
+            cache = InputCache()
+            original = cache.load(working)
+            self.assertIs(cache.load(working), original)
+            changed = {**book, 'toc': {'depth': 3}}
+            cache.load(working, changed)
+            self.assertEqual(cache.load(working)[0]['toc']['depth'], 2)
+            write_json(working / 'book.json', changed)
+            self.assertEqual(cache.load(working)[0]['toc']['depth'], 3)
+            write_json(page, {'blocks': [{'block_id': 0, 'text': 'Other'}]})
+            source_changed = cache.load(working)
+            self.assertEqual(source_changed[0]['chapters'][0]['elements'][0]['resolved_md_text'], 'Other')
+            asset.write_bytes(b'changed asset')
+            self.assertNotEqual(cache.load(working)[2], source_changed[2])
+            asset.unlink()
+            with self.assertRaises(OSError):
+                cache.load(working)

@@ -1,5 +1,5 @@
 mod common;
-use agnus::blitter::{Blitter, BlitterPhase};
+use agnus::blitter::{Blitter, BlitterPhase, LineDrawer};
 use common::TestChipRam;
 
 fn line(octant: u16, single: bool, texture: u16) -> Blitter {
@@ -111,4 +111,25 @@ fn line_read_and_write_use_separate_grants() {
     ram.next_cck();
     b.step_cck(&mut ram, true);
     assert_eq!(&*ram, &image(&[(32, 32)]));
+}
+
+#[test]
+fn line_destination_pointer_wraps_within_512k_chip_ram() {
+    let mut drawer = LineDrawer::new();
+    let mut bltcon0 = 0;
+    let mut bltcon1 = 0;
+    let mut bltapt = 0;
+    let mut bltcpt = 0x0007_FFFE;
+
+    drawer.step_pixel(
+        &mut bltcon0,
+        &mut bltcon1,
+        &mut bltapt,
+        0,
+        0,
+        2,
+        &mut bltcpt,
+    );
+
+    assert_eq!(bltcpt, 0);
 }

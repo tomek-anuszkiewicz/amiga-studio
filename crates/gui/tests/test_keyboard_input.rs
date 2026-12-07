@@ -5,6 +5,7 @@ use common::keyboard::{key, policy, translate};
 use gui::host_input::{HostInputEvent, KeyboardEvent};
 use gui::input_mapping::InputMapping;
 use gui::keyboard_input::{KeyCommand, KeyRoute, KeyboardRouter, StudioKeyCommand};
+use gui::player_config::ConfigurationCatalog;
 
 #[test]
 fn physical_sides_keypad_and_command_edges_remain_distinct() {
@@ -296,4 +297,88 @@ fn windows_logo_is_a_guest_modifier_only_during_native_capture() {
             }
         );
     }
+}
+
+#[test]
+fn configured_letter_shortcuts_are_consumed_before_guest_keys() {
+    let catalog = ConfigurationCatalog::default();
+    let mut configuration = catalog.selected().unwrap().clone();
+    configuration.controls.host.frontend.pause = "A".into();
+    let mut router = gui::keyboard_input::KeyboardRouter::default();
+    let mut policy = common::keyboard::policy();
+    policy.bindings = configuration.controls.host.frontend;
+    for pressed in [true, false] {
+        assert_eq!(
+            router.route(&common::keyboard::key("KeyA", pressed), &policy),
+            gui::keyboard_input::KeyRoute::Command {
+                action: gui::keyboard_input::KeyCommand::Pause,
+                pressed
+            }
+        );
+    }
+}
+
+#[test]
+fn window_physical_modifiers_and_repeats_keep_guest_edges_distinct() {
+    let mut events = gui::keyboard_input::KeyboardRouter::default();
+    let mut mapping = gui::input_mapping::InputMapping::default();
+    let key = |code, pressed| Some(HostInputEvent::Key { code, pressed });
+    assert_eq!(
+        translate(&mut events, &mut mapping, "ShiftRight", true, true),
+        key(0x61, true)
+    );
+    assert_eq!(
+        translate(&mut events, &mut mapping, "ShiftRight", true, true),
+        None
+    );
+    assert_eq!(
+        translate(&mut events, &mut mapping, "ShiftRight", false, true),
+        key(0x61, false)
+    );
+    for (physical, pressed, expected) in [
+        ("ControlLeft", true, key(0x63, true)),
+        ("ControlRight", true, None),
+        ("ControlLeft", false, None),
+        ("ControlRight", false, key(0x63, false)),
+    ] {
+        assert_eq!(
+            translate(&mut events, &mut mapping, physical, pressed, true),
+            expected
+        );
+    }
+}
+
+#[test]
+fn window_shortcuts_and_key_groups_keep_guest_key_codes() {
+    let mut events = gui::keyboard_input::KeyboardRouter::default();
+    let mut mapping = gui::input_mapping::InputMapping::default();
+    translate(&mut events, &mut mapping, "ControlLeft", true, true);
+    assert_eq!(
+        translate(&mut events, &mut mapping, "KeyR", true, true),
+        Some(HostInputEvent::Key {
+            code: 0x13,
+            pressed: true
+        })
+    );
+    translate(&mut events, &mut mapping, "KeyR", false, true);
+    translate(&mut events, &mut mapping, "ControlLeft", false, true);
+    for (physical, code) in [
+        ("KeyA", 0x20),
+        ("KeyQ", 0x10),
+        ("Digit1", 0x01),
+        ("Backquote", 0x00),
+        ("IntlBackslash", 0x30),
+        ("F1", 0x50),
+        ("NumpadEnter", 0x43),
+        ("AltRight", 0x65),
+        ("F2", 0x51),
+    ] {
+        for pressed in [true, false] {
+            assert_eq!(
+                translate(&mut events, &mut mapping, physical, pressed, true),
+                Some(HostInputEvent::Key { code, pressed })
+            );
+        }
+    }
+    assert_eq!(gui::host_keys::amiga_key_code("UnmappedKey"), None);
 }

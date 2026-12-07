@@ -2,7 +2,6 @@
 
 #[path = "../../../../../crates/gui/tests/common/mod.rs"]
 mod common;
-use common::TestContext as _;
 use debugger::DebuggerSession;
 use gui::host_commands::{self, HostCommand, HostRequest, HostValue};
 use gui::host_owner::MachineOwner;
@@ -12,8 +11,6 @@ use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "../focus.rs"]
 mod focus;
-#[cfg(not(target_arch = "wasm32"))]
-use focus::native as native_focus;
 #[cfg(feature = "fps-benchmark")]
 use gui::session;
 #[path = "../../../mixed_load_fps"]
@@ -23,12 +20,13 @@ mod mixed_load_fps {
 }
 #[path = "../progress.rs"]
 mod progress;
+#[cfg(not(target_arch = "wasm32"))]
+mod test_focus;
+mod test_progress;
+mod test_window;
 
 use mixed_load_fps::window::{Boot, Progress, Sampler};
-use progress::{
-    validate_game_view, validate_running, validate_session, validate_speed, Display, SpeedChange,
-    BOOT_SPEED, DOUBLE_SPEED, MEASUREMENT_SPEED,
-};
+use progress::{validate_session, SpeedChange, BOOT_SPEED, DOUBLE_SPEED, MEASUREMENT_SPEED};
 
 const GENERATION: u64 = 8;
 
@@ -310,260 +308,4 @@ fn floppy_game_requires_write_access_and_waits_for_publication_after_pausing() {
     assert!(stopped_floppy_flushed(0x4652, &stopped).is_err());
     stopped.write_gate_open = false;
     assert!(stopped_floppy_flushed(0x4651, &stopped).is_err());
-}
-
-#[test]
-fn requires_two_matching_clear_observations_and_valid_final_progress() {
-    let mut boot = Boot::default();
-    let first = progress(40, 20, 100);
-    let later = progress(41, 21, 110);
-    let fault = Progress {
-        fault: 0xbad,
-        ..later
-    };
-
-    assert_eq!(boot.observe(true, first).unwrap(), None);
-    assert_eq!(boot.observe(false, later).unwrap(), None);
-    assert_eq!(boot.observe(true, later).unwrap(), None);
-    assert_eq!(boot.observe(true, first).unwrap(), None);
-    assert!(boot.observe(true, fault).is_err());
-    assert!(later.advances(first));
-    assert!(!fault.advances(first));
-    assert!(!first.advances(later));
-    assert!(!Progress {
-        cck: first.cck,
-        ..later
-    }
-    .advances(first));
-    assert!(!Progress {
-        field_number: first.field_number,
-        ..later
-    }
-    .advances(first));
-    assert!(!Progress {
-        fields: first.fields,
-        ..later
-    }
-    .advances(first));
-    assert!(!Progress {
-        work_loops: first.work_loops,
-        ..later
-    }
-    .advances(first));
-}
-
-#[test]
-fn counts_fields_across_sparse_status_reads_and_times_the_final_stall() {
-    let mut sampler = Sampler::new(960);
-    assert_eq!(sampler.observe(966, 49.0).unwrap(), None);
-    assert_eq!(
-        sampler.observe(1_000, 51.0).unwrap(),
-        Some(Duration::from_secs(10))
-    );
-    for (field, now, seconds_until_end) in [
-        (1_000, 52.0, 9.0),
-        (1_030, 54.0, 7.0),
-        (1_120, 58.0, 3.0),
-        (1_120, 60.5, 0.5),
-    ] {
-        assert_eq!(
-            sampler.observe(field, now).unwrap(),
-            Some(Duration::from_secs_f64(seconds_until_end))
-        );
-        assert!(sampler.sample.is_none());
-    }
-    assert_eq!(sampler.observe(1_120, 61.5).unwrap(), None);
-    let sample = sampler.sample;
-    assert_eq!(
-        serde_json::to_value(sample).unwrap(),
-        serde_json::json!({
-            "warmup_start_field": 960,
-            "start_field": 1_000,
-            "end_field": 1_120,
-            "seconds": 10.5,
-            "speed": 4.0,
-        })
-    );
-    assert_eq!(sampler.observe(1_150, 65.0).unwrap(), None);
-    assert_eq!(sampler.sample, sample);
-}
-
-#[test]
-fn rejects_a_regressing_owner_field_count_in_warmup_or_timing() {
-    for last_field in [120, 180] {
-        let mut sampler = Sampler::new(100);
-        sampler.observe(last_field, 1.0).unwrap();
-        assert_eq!(
-            sampler.observe(last_field - 1, 2.0),
-            Err("The owner's completed-field counter went backwards".into())
-        );
-        assert!(sampler.sample.is_none());
-    }
-}
-
-#[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn native_launch_waits_for_continuous_focus_after_a_startup_loss() {
-    use progress::StartupFocus;
-    let mut focus = StartupFocus::default();
-    let after_ms = Duration::from_millis;
-
-    assert!(!focus.observe(false, after_ms(0)));
-    assert!(!focus.observe(true, after_ms(20)));
-    assert!(!focus.observe(true, after_ms(200)));
-    assert!(!focus.observe(false, after_ms(210)));
-    assert!(!focus.observe(true, after_ms(220)));
-    assert!(!focus.observe(true, after_ms(519)));
-    assert!(focus.observe(true, after_ms(520)));
-}
-
-#[test]
-fn rejects_lost_focus_and_machine_replacement() {
-    assert!(validate_session(Some(GENERATION), GENERATION, true).is_ok());
-    assert_eq!(
-        validate_session(Some(GENERATION), GENERATION, false),
-        Err("The Game window lost focus".into())
-    );
-    assert_eq!(
-        validate_session(Some(GENERATION), GENERATION + 1, true),
-        Err("Machine generation changed during the benchmark".into())
-    );
-    assert!(validate_session(Some(GENERATION), GENERATION - 1, true).is_err());
-}
-
-#[test]
-fn rejects_leaving_game_pausing_or_dropping_from_measurement_speed() {
-    let status = running_owner().status();
-    assert!(validate_game_view(true, false).is_ok());
-    assert!(validate_running(status).is_ok());
-    assert!(validate_speed(4.0, 4.0).is_ok());
-    assert_eq!(
-        validate_game_view(false, false),
-        Err("The session left Game view".into())
-    );
-    assert_eq!(
-        validate_game_view(true, true),
-        Err("The Game session was paused".into())
-    );
-    assert!(validate_running(host_commands::HostStatus {
-        continuous_run: false,
-        ..status
-    })
-    .is_err());
-    assert!(validate_running(host_commands::HostStatus {
-        pause_pending: true,
-        ..status
-    })
-    .is_err());
-    assert!(validate_running(host_commands::HostStatus {
-        halted: true,
-        ..status
-    })
-    .is_err());
-    assert_eq!(
-        validate_speed(2.0, 4.0),
-        Err("Expected Game speed 4×, observed 2×".into())
-    );
-}
-
-#[test]
-fn rejects_viewport_resize_dpi_change_and_game_image_scale_change() {
-    let ctx = egui::Context::default();
-    let display = |width, dpi, scale| {
-        let mut raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width, 720.0),
-            )),
-            ..Default::default()
-        };
-        raw.viewports
-            .get_mut(&egui::ViewportId::ROOT)
-            .unwrap()
-            .native_pixels_per_point = Some(dpi);
-        let _ = ctx.run_test_ui(raw, |_| {});
-        Display::current(&ctx, scale)
-    };
-    let original = display(1280.0, 1.0, ScreenScale::Fit);
-    assert!(original
-        .validate(&display(1280.0, 1.0, ScreenScale::Fit))
-        .is_ok());
-    assert!(original
-        .validate(&display(1200.0, 1.0, ScreenScale::Fit))
-        .is_err());
-    assert!(original
-        .validate(&display(1280.0, 1.5, ScreenScale::Fit))
-        .is_err());
-    assert!(original
-        .validate(&display(1280.0, 1.0, ScreenScale::One))
-        .is_err());
-    assert_eq!(
-        serde_json::to_value(original).unwrap(),
-        serde_json::json!({"pixels_per_point": 1.0, "screen_scale": "Fit"}),
-    );
-}
-
-#[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn records_transient_focus_loss_between_gui_passes() {
-    let ctx = egui::Context::default();
-    let mut raw = egui::RawInput::default();
-    raw.viewports
-        .get_mut(&egui::ViewportId::ROOT)
-        .unwrap()
-        .focused = Some(true);
-    focus::watch_focus(&ctx);
-    let _ = ctx.run_test_ui(raw.clone(), |_| assert!(focus::focused(&ctx)));
-    native_focus::watch_native_input(&ctx);
-    native_focus::observe_native_event(&ctx, &winit::event::WindowEvent::Focused(false), None);
-    let interruption =
-        native_focus::native_interruption(&ctx, native_focus::Phase::Warmup).unwrap();
-    assert_eq!(
-        serde_json::to_value(interruption).unwrap(),
-        serde_json::json!({"event": "focus_lost", "stage": "warmup"}),
-    );
-    let _ = ctx.run_test_ui(raw.clone(), |_| assert!(!focus::focused(&ctx)));
-    native_focus::stop_watching_native_input(&ctx);
-    focus::stop_watching_focus(&ctx);
-    let _ = ctx.run_test_ui(raw, |_| assert!(focus::focused(&ctx)));
-}
-
-#[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn records_pointer_input_only_after_steady_focus_and_omits_button_details() {
-    use winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
-
-    let ctx = egui::Context::default();
-    let mut raw = egui::RawInput::default();
-    raw.viewports
-        .get_mut(&egui::ViewportId::ROOT)
-        .unwrap()
-        .focused = Some(true);
-    let _ = ctx.run_test_ui(raw, |_| {});
-    let event = WindowEvent::MouseInput {
-        device_id: DeviceId::dummy(),
-        state: ElementState::Pressed,
-        button: MouseButton::Left,
-    };
-    native_focus::observe_native_event(&ctx, &event, None);
-    assert!(native_focus::native_interruption(&ctx, native_focus::Phase::GuestStartup).is_none());
-    native_focus::watch_native_input(&ctx);
-    native_focus::observe_native_event(&ctx, &event, None);
-    let interruption =
-        native_focus::native_interruption(&ctx, native_focus::Phase::GuestStartup).unwrap();
-    assert_eq!(
-        serde_json::to_value(interruption).unwrap(),
-        serde_json::json!({"event": "pointer_button", "stage": "guest_startup"}),
-    );
-}
-
-#[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn native_focus_deadline_preserves_the_initial_stage_in_the_report() {
-    let timeout = native_focus::Interruption::initial_focus_timeout;
-    assert!(timeout(Duration::from_secs(30)).is_none());
-    assert_eq!(
-        serde_json::to_value(timeout(Duration::from_secs(60)).unwrap()).unwrap(),
-        serde_json::json!({"event": "initial_focus_timeout", "stage": "initial_focus"}),
-    );
 }

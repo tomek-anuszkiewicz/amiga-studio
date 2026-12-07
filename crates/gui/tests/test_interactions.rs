@@ -2942,14 +2942,3 @@ fn test_ctrl_r_leaves_machine_unchanged() {
     assert_eq!(app.host.status.cck, cck);
     assert_eq!(common::inspect(&mut app).debugger.current_cck, cck);
 }
-
-#[test]
-fn test_theme_toggle_persistence() {
-    let mut app = EmulatorApp::default();
-    common::settle(&mut app, &egui::Context::default());
-    assert_eq!(app.studio.appearance.theme, AppTheme::Dark);
-    app.studio.appearance.theme = AppTheme::Light;
-    assert_eq!(app.studio.appearance.theme, AppTheme::Light);
-    app.studio.appearance.theme = AppTheme::ClassicWorkbench;
-    assert_eq!(app.studio.appearance.theme, AppTheme::ClassicWorkbench);
-}

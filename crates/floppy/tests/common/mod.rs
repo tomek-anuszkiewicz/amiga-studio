@@ -47,3 +47,11 @@ pub fn disk_with_tracks(tracks: impl IntoIterator<Item = Track>) -> Result<Flopp
     tracks.resize(160, silent);
     FloppyDisk::from_tracks(tracks)
 }
+
+pub fn next_index(controller: &mut ScheduledFloppy, standard: config::VideoStandard) {
+    assert!((0..=standard.color_clock_hz() / 5).any(|_| {
+        let high = controller.pins.index_high;
+        controller.step_cck();
+        high && !controller.pins.index_high
+    }));
+}

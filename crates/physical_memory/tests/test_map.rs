@@ -80,3 +80,60 @@ fn test_bank_handler_mapping_cleanliness() {
     assert_eq!(bus.bank_map[0xDF].bank, MemoryBank::CustomChips);
     assert_eq!(bus.bank_map[0xBF].bank, MemoryBank::Cia);
 }
+
+#[test]
+fn test_bank_handler_direct_method_pointer_dispatch() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    // Directly invoke write and read handler pointers from bank_map
+    let chip_handler = bus.bank_map[0x00];
+    assert_eq!(
+        (chip_handler.write_byte)(&mut bus, 0x000100, 0x42),
+        physical_memory::BusResult::Ready(())
+    );
+    bus.set_cck(1);
+    let val = (chip_handler.read_byte)(&mut bus, 0x000100);
+    assert_eq!(val, physical_memory::BusResult::Ready(0x42));
+
+    // Verify through normal bus read
+    assert_eq!(bus.read_byte_debug(0x000100), 0x42);
+}
+
+#[test]
+fn test_chip_ram_contention_and_fast_ram_immunity() {
+    let mut bus = PhysicalMemory::new();
+    bus.map_chip_ram_to_low_memory();
+
+    // Initial unlocked state: Chip RAM accesses return Ready
+    assert_eq!(
+        bus.next_cck().write_word(0x001000, 0xCAFE),
+        BusResult::Ready(())
+    );
+    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::Ready(0xCAFE));
+
+    // Lock Chip RAM (simulating Agnus/Blitter DMA channel activity)
+    bus.chip_ram_blocked = true;
+    assert!(bus.chip_ram_blocked);
+
+    // Chip RAM and Slow RAM accesses stall with WaitState
+    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::WaitState);
+    assert_eq!(
+        bus.next_cck().write_word(0x001000, 0x1234),
+        BusResult::WaitState
+    );
+    assert_eq!(bus.next_cck().read_byte(0x001000), BusResult::WaitState);
+    assert_eq!(
+        bus.next_cck().write_byte(0x001000, 0x12),
+        BusResult::WaitState
+    );
+    assert_eq!(bus.next_cck().read_word(0xC00000), BusResult::WaitState);
+
+    // Fast RAM is completely immune to Chip RAM contention
+    assert_eq!(bus.next_cck().read_word(0x200000), BusResult::Ready(0xFFFF));
+
+    // Unlock Chip RAM -> transfers resume
+    bus.chip_ram_blocked = false;
+    assert!(!bus.chip_ram_blocked);
+    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::Ready(0xCAFE));
+}

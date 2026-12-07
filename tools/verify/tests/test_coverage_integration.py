@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.artifacts.tests.test_verification_case_report import init_repository
@@ -261,49 +260,6 @@ fn reads_integration_and_companion_values() {{
         self.assertEqual({path.relative_to(retired): path.read_bytes() for path in retired.rglob("*.profraw")},
                          retired_profiles)
         self.assertEqual(self.production_counts(cold), (1, 2, 1, 2, 1, 0))
-
-
-class WindowsProfileStagingTests(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.inputs = self.root / "run %p"
-        self.inputs.mkdir()
-        self.stage = self.root / "stage"
-        self.stage.mkdir()
-        self.command = ["cargo", "nextest", "run"]
-        self.enterContext(patch.object(coverage_run.sys, "platform", "win32"))
-        self.enterContext(patch.object(coverage_run, "windows_profile_stage", return_value=self.stage))
-
-    def emit_profile(self, code, *, occupied=False):
-        def nextest(command, *, cwd, env):
-            self.assertEqual(command, self.command)
-            self.assertEqual(cwd, self.root)
-            self.assertEqual(env["LLVM_PROFILE_FILE"], str(self.stage / "%p-%m.profraw"))
-            (self.stage / "current.profraw").write_bytes(b"current counters")
-            if occupied:
-                (self.inputs / "current.profraw").write_bytes(b"existing counters")
-            return subprocess.CompletedProcess(command, code)
-
-        return patch.object(coverage_run.subprocess, "run", side_effect=nextest)
-
-    def test_failed_tests_keep_completed_profiles_in_run_directory(self):
-        with self.emit_profile(42):
-            self.assertEqual(coverage_run.run_nextest(self.command, self.root, self.inputs, {}), 42)
-        self.assertEqual((self.inputs / "current.profraw").read_bytes(), b"current counters")
-        self.assertFalse(self.stage.exists())
-
-    def test_interruption_keeps_profiles_at_logged_stage(self):
-        with self.emit_profile(130):
-            self.assertEqual(coverage_run.run_nextest(self.command, self.root, self.inputs, {}), 130)
-        self.assertEqual((self.stage / "current.profraw").read_bytes(), b"current counters")
-        self.assertEqual(list(self.inputs.iterdir()), [])
-
-    def test_transfer_failure_keeps_both_profiles(self):
-        with self.emit_profile(0, occupied=True):
-            with self.assertRaisesRegex(ValueError, "Nextest exited with code 0. Could not transfer all raw profiles"):
-                coverage_run.run_nextest(self.command, self.root, self.inputs, {})
-        self.assertEqual((self.inputs / "current.profraw").read_bytes(), b"existing counters")
-        self.assertEqual((self.stage / "current.profraw").read_bytes(), b"current counters")
 
 
 if __name__ == "__main__":

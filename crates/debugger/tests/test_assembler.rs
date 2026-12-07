@@ -362,48 +362,6 @@ fn test_assemble_dbra() {
 }
 
 #[test]
-fn test_roundtrip_assemble_and_disassemble() {
-    let cases = [
-        ("NOP", "NOP", ""),
-        ("RTS", "RTS", ""),
-        ("MOVE.W D0, D1", "MOVE.W", "D0, D1"),
-        ("MOVEQ #42, D0", "MOVEQ", "#42, D0"),
-        ("ADD.W D0, D1", "ADD.W", "D0, D1"),
-        ("SUB.L D2, D3", "SUB.L", "D2, D3"),
-        ("AND.W D0, D4", "AND.W", "D0, D4"),
-        ("OR.W D1, D5", "OR.W", "D1, D5"),
-        ("ADDQ.W #1, D0", "ADDQ.W", "#1, D0"),
-        ("SWAP D0", "SWAP", "D0"),
-        ("EXT.W D1", "EXT.W", "D1"),
-        ("EXT.L D2", "EXT.L", "D2"),
-        ("UNLK A6", "UNLK", "A6"),
-        ("MULU.W D0, D1", "MULU.W", "D0, D1"),
-        ("DIVU.W D0, D1", "DIVU.W", "D0, D1"),
-    ];
-
-    for (asm_str, exp_mnem, exp_ops) in cases {
-        let words = assemble_instruction(asm_str, 0x1000)
-            .unwrap_or_else(|e| panic!("Failed to assemble '{}': {}", asm_str, e));
-        let (dis, _) = debugger::disassemble(0x1000, |addr| {
-            let idx = ((addr - 0x1000) / 2) as usize;
-            if idx < words.len() {
-                words[idx]
-            } else {
-                0
-            }
-        });
-        assert_eq!(
-            dis.mnemonic, exp_mnem,
-            "Mnemonic mismatch for '{}'",
-            asm_str
-        );
-        if !exp_ops.is_empty() {
-            assert_eq!(dis.operands, exp_ops, "Operands mismatch for '{}'", asm_str);
-        }
-    }
-}
-
-#[test]
 fn test_assemble_reports_operand_and_size_errors() {
     let cases = [
         (
@@ -434,4 +392,49 @@ fn test_assemble_invalid_mnemonic_returns_err() {
         "Unsupported mnemonic 'INVALID.W'. Try entering hex opcode words (e.g. '4E71')."
     );
     assert!(assemble_instruction("UNKNOWN (A0)", 0x1000).is_err());
+}
+
+#[test]
+fn test_assembler_primitives() {
+    // 1. Raw hex words
+    assert_eq!(assemble_instruction("4E71", 0x1000).unwrap(), vec![0x4E71]);
+    assert_eq!(
+        assemble_instruction("33FC 0042 0007 0000", 0x1000).unwrap(),
+        vec![0x33FC, 0x0042, 0x0007, 0x0000]
+    );
+    assert_eq!(assemble_instruction("$3200", 0x1000).unwrap(), vec![0x3200]);
+
+    // 2. Mnemonics
+    assert_eq!(assemble_instruction("NOP", 0x1000).unwrap(), vec![0x4E71]);
+    assert_eq!(assemble_instruction("RTS", 0x1000).unwrap(), vec![0x4E75]);
+    assert_eq!(
+        assemble_instruction("MOVE.W D0, D1", 0x1000).unwrap(),
+        vec![0x3200]
+    );
+    assert_eq!(
+        assemble_instruction("MOVEQ #$42, D0", 0x1000).unwrap(),
+        vec![0x7042]
+    );
+    assert_eq!(
+        assemble_instruction("CLR.L D0", 0x1000).unwrap(),
+        vec![0x4280]
+    );
+    assert_eq!(
+        assemble_instruction("SWAP D2", 0x1000).unwrap(),
+        vec![0x4842]
+    );
+
+    // 3. Size mismatch detection helper check
+    let orig_words = assemble_instruction("MOVE.W D0, D1", 0x1000).unwrap(); // 2 bytes
+    let new_words_ok = assemble_instruction("NOP", 0x1000).unwrap(); // 2 bytes
+    let new_words_err = assemble_instruction("33FC 0042 0007 0000", 0x1000).unwrap(); // 8 bytes
+
+    assert_eq!(orig_words.len() * 2, 2);
+    assert_eq!(new_words_ok.len() * 2, 2);
+    assert_eq!(new_words_err.len() * 2, 8);
+    assert_ne!(orig_words.len(), new_words_err.len());
+
+    // 4. Invalid mnemonic
+    let err = assemble_instruction("INVALID_OPCODE", 0x1000);
+    assert!(err.is_err());
 }

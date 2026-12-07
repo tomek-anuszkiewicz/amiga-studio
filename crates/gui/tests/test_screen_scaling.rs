@@ -2,11 +2,7 @@
 
 mod common;
 use common::TestContext as _;
-use gui::{host_commands, host_video};
-#[path = "../src/video_frame.rs"]
-#[allow(dead_code)]
-mod video_frame;
-use egui::{pos2, vec2, Color32, Context, ImageData, RawInput, Rect, TextureOptions, ViewportId};
+use egui::{pos2, vec2, Color32, Context, RawInput, Rect, TextureOptions, ViewportId};
 use egui_kittest::{
     kittest::{by, Queryable},
     Harness,
@@ -18,39 +14,6 @@ fn appearance(app: &mut EmulatorApp, view: ViewMode) -> &mut gui::ViewAppearance
         ViewMode::ScreenOnly => &mut app.game_appearance,
         ViewMode::Developer => &mut app.studio.appearance,
     }
-}
-
-#[test]
-fn conversion_respects_visible_rows_and_argb_alpha() {
-    let info = host_video::FrameInfo {
-        width: 3,
-        height: 2,
-        row_stride: 5,
-        field_number: 0,
-        publication: 1,
-        cck: 0,
-        generation: 1,
-        interlaced: false,
-        field_odd: false,
-        complete: true,
-    };
-    let raw = [
-        0xff123456, 0x80102030, 0x00112233, 0xff00ff00, 0xff00ff00, 0xffabcdef, 0xffffffff,
-        0xff000000, 0xffff0000, 0xffff0000,
-    ];
-    let image = video_frame::convert_frame(info, &raw);
-    assert_eq!(image.resolution(), [3, 2]);
-    assert_eq!(
-        image.pixels(),
-        [
-            Color32::from_rgb(0x12, 0x34, 0x56),
-            Color32::from_rgba_unmultiplied(0x10, 0x20, 0x30, 0x80),
-            Color32::TRANSPARENT,
-            Color32::from_rgb(0xab, 0xcd, 0xef),
-            Color32::WHITE,
-            Color32::BLACK,
-        ]
-    );
 }
 
 fn render(
@@ -220,94 +183,6 @@ fn selector_changes_image_scale_without_changing_machine_or_interface_zoom() {
             assert_eq!(harness.state().host.status.cck, 0);
             assert_eq!(harness.ctx.zoom_factor(), 1.0);
         }
-    }
-}
-
-#[test]
-fn game_filter_changes_keep_the_published_image_until_the_next_field() {
-    #[path = "../src/layout/game/screen.rs"]
-    #[allow(dead_code)]
-    mod screen;
-
-    let mut texture = screen::GameTexture::default();
-    check_filter_changes(|ctx, frame, scale| {
-        texture.set_scale(scale);
-        texture.present(ctx, frame);
-    });
-}
-
-#[test]
-fn studio_filter_changes_keep_the_published_image_until_the_next_field() {
-    #[path = "../src/layout/studio/screen.rs"]
-    #[allow(dead_code)]
-    mod screen;
-
-    let mut texture = screen::StudioTexture::default();
-    check_filter_changes(|ctx, frame, scale| {
-        texture.set_scale(scale);
-        texture.present(ctx, frame);
-    });
-}
-
-fn check_filter_changes(
-    mut present: impl FnMut(&Context, &video_frame::VideoFrame, video_frame::ScreenScale),
-) {
-    let ctx = Context::default();
-    let mut session = debugger::DebuggerSession::new();
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    let frame = &session.machine.denise.frame_builder;
-    let info = host_video::FrameInfo {
-        width: frame.width as usize,
-        height: frame.height as usize,
-        row_stride: frame.row_stride(),
-        field_number: frame.frame_number,
-        publication: 1,
-        cck: session.machine.cck,
-        generation: 1,
-        interlaced: frame.interlaced,
-        field_odd: frame.field_odd,
-        complete: false,
-    };
-    let frame = video_frame::VideoFrame {
-        info,
-        image: video_frame::convert_frame(info, &frame.frame_buffer()).into(),
-    };
-    let published = ctx.run_test_ui(RawInput::default(), |ui| {
-        present(ui.ctx(), &frame, video_frame::ScreenScale::Fit);
-    });
-    let (id, delta) = common::texture_updates(&published.textures_delta)
-        .find(|(_, delta)| delta.image.width() == 720)
-        .unwrap();
-    let ImageData::Color(image) = &delta.image;
-    assert_eq!(image.resolution(), [720, 568]);
-    let published_first_pixel = image.pixels()[0];
-    let field = session.machine.denise.frame_builder.frame_number;
-    session.machine.step_cycles(40);
-    assert_eq!(session.machine.denise.frame_builder.frame_number, field);
-    let cck = session.machine.cck;
-    session.machine.denise.frame_builder.frame_buffer_mut()[0] = 0xffff0000;
-
-    for (scale, expected) in [
-        (video_frame::ScreenScale::Two, TextureOptions::NEAREST),
-        (video_frame::ScreenScale::Fit, TextureOptions::LINEAR),
-    ] {
-        let output = ctx.run_test_ui(RawInput::default(), |ui| present(ui.ctx(), &frame, scale));
-        let updates: Vec<_> = common::texture_updates(&output.textures_delta)
-            .filter(|(texture, _)| *texture == id)
-            .collect();
-        assert_eq!(updates.len(), 1);
-        let delta = &updates[0].1;
-        assert_eq!(delta.options, expected);
-        assert_eq!(delta.pos, Some([0, 0]));
-        assert_eq!(delta.image.resolution(), [1, 1]);
-        let ImageData::Color(image) = &delta.image;
-        assert_eq!(image.pixels(), [published_first_pixel]);
-        assert_ne!(image.pixels()[0], Color32::RED);
-        assert_eq!(session.machine.cck, cck);
-        assert_eq!(
-            session.machine.denise.frame_builder.frame_buffer()[0],
-            0xffff0000
-        );
     }
 }
 

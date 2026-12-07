@@ -244,7 +244,10 @@ PYTHON_INPUTS = {
         "tools/bootstrap/conversion/",
     ),
     "RAG MCP contracts": ("tools/amiga-rag-mcp-server/", ".codex/config.toml"),
-    "Artifact report contracts": ("tools/artifacts/", "tools/verify/tests/test_coverage_report.py"),
+    "Artifact report contracts": (
+        "tools/artifacts/", "tools/verify/tests/coverage_fixtures.py",
+        "tools/verify/tests/test_coverage_report.py",
+    ),
     "Verification CLI contracts": (
         "tools/verify/", "tools/repository.py", "tools/artifacts/verification_case_report.py",
         "tools/test_launchers/", "tools/app.py", "tools/web.py", "tools/worktree/worktree.ps1",

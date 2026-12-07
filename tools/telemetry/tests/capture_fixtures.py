@@ -33,11 +33,6 @@ FLAT_FILES = (*PRE_REST_FILES, "control.py")
 REBUILD = "python tools/telemetry/tests/fixtures/build_capture_repositories.py"
 SERVICE = "sessions/.agent/tools/workflow-capture"
 MARKER = "@fixture:"
-NO_SERVICE_CASES = frozenset({
-    "test_removed_handoff_command_is_rejected_before_service_access",
-    "test_removed_recover_command_is_rejected_before_service_access",
-    "test_retired_cli_controls_are_rejected_before_service_access",
-})
 
 
 def fixture_git_environment():

@@ -458,8 +458,10 @@ The debugger tests check program loading, instruction stepping, breakpoints and
 execution trace storage.
 Debugger history stores CPU states. Rewinding the full machine remains future work.
 [Program loading](../../../../crates/debugger/tests/test_loader.rs),
-[Session stepping and breakpoints](../../../../crates/debugger/tests/test_stepping_and_session.rs),
-[Trace storage](../../../../crates/debugger/tests/test_temporal_and_trace.rs),
+[Instruction stepping and breakpoints](../../../../crates/debugger/tests/test_stepping.rs),
+[Session behavior](../../../../crates/debugger/tests/test_session.rs),
+[Trace storage](../../../../crates/debugger/tests/test_trace.rs),
+[CPU state history](../../../../crates/debugger/tests/test_temporal.rs),
 [GUI](../../../../crates/gui/tests/),
 [MemoryBus](../../../../crates/memory_bus/tests/)
 
@@ -474,7 +476,7 @@ Repository architecture checks are a separate gate, implemented in
 `verify.py check architecture [case FILTER]` runs source and repository inspection
 without compiling Rust. Commit verification runs the complete set of architecture checks.
 The compiled opcode descriptor coverage check remains in
-[`crates/cpu/tests/test_cpu_api_and_restore.rs`](../../../../crates/cpu/tests/test_cpu_api_and_restore.rs)
+[`crates/cpu/tests/test_dispatch_table.rs`](../../../../crates/cpu/tests/test_dispatch_table.rs)
 and runs with ordinary CPU tests.
 
 ---

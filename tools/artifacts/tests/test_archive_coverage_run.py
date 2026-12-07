@@ -7,7 +7,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.verify.tests.test_coverage_report import REPORTS, TOOLS, RetainedCoverageFixture
+from tools.verify.tests.coverage_fixtures import REPORTS, TOOLS
+from tools.verify.tests.test_coverage_report import RetainedCoverageFixture
 
 
 class ArchiveCoverageTests(RetainedCoverageFixture, unittest.TestCase):
