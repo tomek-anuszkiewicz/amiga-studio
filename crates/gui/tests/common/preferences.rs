@@ -2,7 +2,7 @@ use eframe::Storage;
 use std::collections::HashMap;
 
 /// In-memory implementation of eframe::Storage for headless deterministic testing
-pub(super) struct MemoryStorage {
+pub struct MemoryStorage {
     data: HashMap<String, String>,
 }
 
