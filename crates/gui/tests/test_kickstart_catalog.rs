@@ -416,6 +416,7 @@ fn transfer_preserves_profiles_and_recovers_from_conflict_and_catalog_write_fail
     }
     let app = open(root);
     assert_eq!(app.player.catalog, expected);
+    assert!(!root.join(".kickstarts.lock").exists());
     assert_eq!(fs::read(&source).unwrap(), image);
     assert_eq!(fs::read(&manifest).unwrap(), original_manifest);
     let committed = fs::read(&catalog).unwrap();
@@ -1033,6 +1034,7 @@ fn imports_preserve_original_names_and_refuse_duplicate_sources() {
     let mut h = harness(open(&root));
     click(&mut h, "Configurations");
     add_kickstart(&mut h, &a).unwrap();
+    assert!(!root.join(".kickstarts.lock").exists());
     choose_rom(&mut h, "same.rom");
     click(&mut h, "Save");
     click(&mut h, "Configurations");
@@ -1217,6 +1219,7 @@ fn deletion_removes_the_record_only_after_all_saved_choices_and_the_draft_releas
         inventory(&root)["entries"],
         json!([original_inventory["entries"][1]])
     );
+    assert!(!root.join(".kickstarts.lock").exists());
     assert_eq!(
         fs::read(root.join("kickstarts/B.rom")).unwrap(),
         fs::read(&b).unwrap()

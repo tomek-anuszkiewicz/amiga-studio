@@ -125,7 +125,6 @@ pub(super) fn import(root: &Path, source: &Path) -> Result<Vec<Entry>, String> {
     let destination = root.join(&reference);
     let collision =
         || format!("The library already uses {filename}. Rename the source file and retry.");
-    let _lock = inventory::lock(root)?;
     let mut inventory = Inventory::read(root)?;
     if inventory.find(&reference).is_some() {
         return Err(collision());
@@ -166,7 +165,6 @@ pub(super) fn import(root: &Path, source: &Path) -> Result<Vec<Entry>, String> {
 }
 
 pub(super) fn delete(root: &Path, reference: &str) -> Result<Vec<Entry>, String> {
-    let _lock = inventory::lock(root)?;
     let mut inventory = Inventory::read(root)?;
     let record = inventory
         .find(reference)
@@ -227,7 +225,6 @@ pub fn adopt_shared(
         return Ok(None);
     }
     let image = read_image(&source)?;
-    let _lock = inventory::lock(root)?;
     let reference = format!("{DIRECTORY}/{ADOPTED_NAME}");
     let inventory = Inventory::read(root)?;
     if inventory

@@ -3,7 +3,7 @@
 use super::{managed_name, same_reference, DIRECTORY};
 use crate::kickstarts::{identify, sha256, Entry, OfficialRelease, RELEASE, VERIFIED_PAL_BOOT};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
@@ -107,16 +107,14 @@ struct Data {
 
 pub(super) struct Inventory {
     path: PathBuf,
-    source: Option<Vec<u8>>,
     data: Data,
 }
 
 impl Inventory {
     pub(super) fn read(root: &Path) -> Result<Self, String> {
         let path = root.join(NAME);
-        let source = read_optional(&path)?;
-        let mut data = if let Some(bytes) = &source {
-            serde_json::from_slice::<Data>(bytes)
+        let mut data = if let Some(bytes) = read_optional(&path)? {
+            serde_json::from_slice::<Data>(&bytes)
                 .map_err(|error| format!("Invalid {}: {error}", path.display()))?
         } else {
             Data::default()
@@ -137,7 +135,7 @@ impl Inventory {
             }
         }
         data.entries.sort_by(|a, b| a.reference.cmp(&b.reference));
-        Ok(Self { path, source, data })
+        Ok(Self { path, data })
     }
 
     pub(super) fn find(&self, reference: &str) -> Option<&Record> {
@@ -190,37 +188,11 @@ impl Inventory {
     }
 
     pub(super) fn publish(&self, pending: NamedTempFile) -> Result<(), String> {
-        if read_optional(&self.path)? != self.source {
-            return Err(format!(
-                "{} changed during the operation",
-                self.path.display()
-            ));
-        }
-        let saved = if self.source.is_some() {
-            pending.persist(&self.path)
-        } else {
-            pending.persist_noclobber(&self.path)
-        };
-        saved
+        pending
+            .persist(&self.path)
             .map(drop)
             .map_err(|error| format!("Could not save {}: {}", self.path.display(), error.error))
     }
-}
-
-pub(super) fn lock(root: &Path) -> Result<File, String> {
-    // Keep the lock file so concurrent processes always lock the same file.
-    let path = root.join(".kickstarts.lock");
-    let lock = || -> std::io::Result<File> {
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)?;
-        file.lock()?;
-        Ok(file)
-    };
-    lock().map_err(|error| format!("Could not lock the Kickstart inventory: {error}"))
 }
 
 fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
