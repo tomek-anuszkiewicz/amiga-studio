@@ -54,8 +54,7 @@ def run(arguments, archive, *, report_artifact=False):
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         print(f"[INFO] Mixed Load FPS executable SHA-256: {digest}", flush=True)
     command = [executable, "bench", *arguments]
-    # Keep the diagnostic case ID used in existing archives.
-    identity = dict(suite="machine_loop", id="mixed_scene", attempt=1)
+    identity = dict(suite="machine_loop", id="mixed_load_fps", attempt=1)
     archive.phase("measurement", command=command)
     with tempfile.TemporaryDirectory(prefix="mixed-load-fps-") as temporary:
         output = archive.attachment("mixed-load-fps-execution.log")

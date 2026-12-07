@@ -93,7 +93,7 @@ class NativeReportsTests(unittest.TestCase):
         [case] = [row for row in rows if row["event"] == "case_finished"]
         metrics = {"mode": "bench", "series_seconds": [1.5]}
         self.assertEqual((case["suite"], case["id"], case["outcome"], case["native"]),
-                         ("machine_loop", "mixed_scene", "passed", metrics))
+                         ("machine_loop", "mixed_load_fps", "passed", metrics))
         self.assertEqual(case["displayed_series"][0]["fields_per_second"], 80.0)
         native_output = ("series=1 fields=120 seconds=1.5 ms_per_field=12.5 fields_per_second=80\n"
                          + json.dumps(metrics, indent=2) + "\n")

@@ -183,10 +183,9 @@ def parser():
     python.add_argument("words", nargs="*", metavar="SELECTOR")
     fps = kinds.add_parser("fps", help="Measure and compare release Mixed Load FPS or floppy cases")
     fps.add_argument("target", metavar="{" + ",".join((*SUITES, "CASE-ID")) + "}",
-                     type=lambda name: {"mixed_scenes": "mixed_load_fps", "mixed-scene": "mixed_load_fps",
-                                        "floppy": "floppy_fps"}.get(name, name),
+                     type=lambda name: "floppy_fps" if name == "floppy" else name,
                      help="Suite or platform-specific MX-FPS or FL-FPS case ID. "
-                          "The earlier mixed_scenes, mixed-scene and floppy names also work.")
+                          "The floppy alias selects floppy_fps.")
     fps.add_argument("group", choices=(*GROUPS, "all"), help="Case group to measure")
     fps.add_argument("--platform", choices=PLATFORMS,
                      type=lambda name: {"wasm": "browser", "both": "all"}.get(name, name),

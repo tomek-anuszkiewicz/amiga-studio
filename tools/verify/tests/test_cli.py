@@ -348,7 +348,7 @@ class SelectionTests(unittest.TestCase):
             selected('test fps mixed_load_fps all --exact')
 
     def test_fps_requires_a_target_and_group_in_that_order(self):
-        for arguments in ('', 'engine', 'mixed_scenes', 'floppy_fps', 'all', 'MX-FPS-02',
+        for arguments in ('', 'engine', 'mixed_load_fps', 'floppy_fps', 'all', 'MX-FPS-02',
                           'mixed_load_fps MX-FPS-02', 'floppy FL-FPS-06', 'case MX-FPS-02',
                           'mixed_load_fps engine --platform desktop'):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):

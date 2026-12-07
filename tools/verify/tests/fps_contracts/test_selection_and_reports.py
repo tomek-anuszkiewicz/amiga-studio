@@ -75,6 +75,11 @@ class FpsSelectionTests(unittest.TestCase):
 
     def test_command_routes_and_rejects_missing_group_or_retired_ids(self):
         self.assertEqual(private_command("all", "all"), ["--_fps", "all", "-", "both"])
+        self.assertEqual(private_command("mixed_load_fps", "all"), ["--_mixed-load-fps", "all"])
+        for platform in ("all", "both"):
+            with self.subTest(platform=platform):
+                self.assertEqual(private_command("mixed_load_fps", "all", f"--platform={platform}"),
+                                 ["--_fps", "mixed_load_fps", "-", "both"])
         self.assertEqual(private_command("floppy_fps", "game", "--platform", "browser"),
                          ["--_fps", "floppy_fps", "game", "browser"])
         self.assertEqual(private_command("MX-FPS-03", "engine"),
@@ -88,18 +93,25 @@ class FpsSelectionTests(unittest.TestCase):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             private_command("FL-FPS-01")
 
-    def test_legacy_cli_names_route_to_the_same_workers_as_the_canonical_names(self):
-        for legacy, canonical, worker in (
-            (("mixed_scenes", "all"), ("mixed_load_fps", "all"), ["--_mixed-load-fps", "all"]),
+    def test_floppy_alias_routes_to_the_same_workers_as_the_canonical_name(self):
+        for alias, canonical, worker in (
             (("floppy", "all"), ("floppy_fps", "all"), ["--_floppy-fps", "all"]),
-            (("mixed-scene", "all", "--platform=both"), ("mixed_load_fps", "all", "--platform=all"),
-             ["--_fps", "mixed_load_fps", "-", "both"]),
             (("floppy", "game", "--platform", "wasm"), ("floppy_fps", "game", "--platform", "browser"),
              ["--_fps", "floppy_fps", "game", "browser"]),
         ):
-            with self.subTest(legacy=legacy):
-                self.assertEqual(private_command(*legacy), worker)
+            with self.subTest(alias=alias):
+                self.assertEqual(private_command(*alias), worker)
                 self.assertEqual(private_command(*canonical), worker)
+
+    def test_retired_mixed_load_names_are_rejected_before_dispatch(self):
+        for alias, options in (("mixed_scenes", []), ("mixed-scene", ["--platform=both"])):
+            with (self.subTest(alias=alias), redirect_stderr(StringIO()) as output,
+                  patch("verify.execute_command") as launch, self.assertRaises(SystemExit) as error):
+                verify_main(["test", "fps", alias, "all", *options])
+            launch.assert_not_called()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn(f"Unknown FPS suite or case ID '{alias}'", output.getvalue())
+            self.assertIn("mixed_load_fps", output.getvalue())
 
     def test_mixed_load_case_report_uses_the_canonical_suite_key(self):
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()):
