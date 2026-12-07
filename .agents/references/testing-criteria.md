@@ -10,7 +10,13 @@ A report-only assessor never adds tests or starts missing measurements automatic
 
 Tests belong in the owning crate/tool's local `tests/`, never inline in production
 `src/` or in a new global component-test directory. Cross-component tests belong
-to the integration owner. Test names describe the scenario and expected result.
+to the integration owner. Test case names describe the scenario and expected result.
+
+Use `test_<module>.py` or `test_<module>.rs` for test files that primarily
+exercise a single module. When several test files cover that module, append a
+suffix that identifies the behavior under test, as in
+`test_<module>_<behavior>.py` or `test_<module>_<behavior>.rs`. Name integration
+and end-to-end test files for the behavior they exercise.
 
 Design tests to run in parallel. Isolate writable files and state so execution
 order and overlap cannot affect another case. Read-only inputs may be shared.
