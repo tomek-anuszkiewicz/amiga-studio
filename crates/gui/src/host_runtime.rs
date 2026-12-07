@@ -43,7 +43,11 @@ impl Mailboxes {
         #[cfg(feature = "fps-benchmark")]
         let peak_finished = status.fps_peak_ready && !self.status.fps_peak_ready;
         self.status = status;
-        let notify = self.storage_failures.extend(owner.drain_storage_failures());
+        let failures = owner.take_storage_reports();
+        let notify = !failures.is_empty();
+        for failure in failures {
+            self.storage_failures.push(failure);
+        }
         #[cfg(feature = "fps-benchmark")]
         let notify = notify || peak_finished;
         notify
@@ -143,6 +147,36 @@ struct SharedHost {
     failure: HostFailure,
 }
 
+impl SharedHost {
+    fn new(owner: &MachineOwner) -> Self {
+        let status = owner.status();
+        Self {
+            mailboxes: Mutex::new(Mailboxes {
+                commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
+                replies: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
+                status,
+                storage_failures: Default::default(),
+                input: Default::default(),
+                keyboard_enabled: false,
+                mouse_enabled: false,
+                frontend_enabled: false,
+                gamepad_enabled: false,
+                mapping: Default::default(),
+                gamepad_samples: Vec::new(),
+                gamepad_recorder: None,
+                input_generation: status.generation,
+                input_barrier: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                gamepads_started_at: std::time::SystemTime::now(),
+            }),
+            video: VideoExchange::new(vec![0; owner.video_storage_len()]),
+            stop: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
+            failure: HostFailure::default(),
+        }
+    }
+}
+
 /// A rejected submission retains its owned command for retry by the GUI.
 #[derive(Debug)]
 pub struct HostBusy(pub HostCommand);
@@ -177,35 +211,42 @@ pub struct HostRuntime {
 
 impl HostRuntime {
     pub fn start(owner: MachineOwner, context: egui::Context) -> Result<Self, HostRuntimeError> {
-        let spare = vec![0; owner.video_storage_len()];
+        Self::start_inner(
+            owner,
+            context,
+            #[cfg(not(target_arch = "wasm32"))]
+            None,
+        )
+    }
+
+    /// Starts a desktop owner with its append-only runtime floppy error log.
+    /// An unavailable application data directory is reported when a write is needed.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn start_with_floppy_log(
+        owner: MachineOwner,
+        context: egui::Context,
+        data_directory: Option<std::path::PathBuf>,
+    ) -> Result<Self, HostRuntimeError> {
+        let log = floppy_log::Writer::new(data_directory, context.clone());
+        Self::start_inner(owner, context, Some(log))
+    }
+
+    fn start_inner(
+        owner: MachineOwner,
+        context: egui::Context,
+        #[cfg(not(target_arch = "wasm32"))] log: Option<floppy_log::Writer>,
+    ) -> Result<Self, HostRuntimeError> {
         let status = owner.status();
-        let shared = Arc::new(SharedHost {
-            mailboxes: Mutex::new(Mailboxes {
-                commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
-                replies: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
-                status,
-                storage_failures: Default::default(),
-                input: Default::default(),
-                keyboard_enabled: false,
-                mouse_enabled: false,
-                frontend_enabled: false,
-                gamepad_enabled: false,
-                mapping: Default::default(),
-                gamepad_samples: Vec::new(),
-                gamepad_recorder: None,
-                input_generation: status.generation,
-                input_barrier: None,
-                #[cfg(not(target_arch = "wasm32"))]
-                gamepads_started_at: std::time::SystemTime::now(),
-            }),
-            video: VideoExchange::new(spare),
-            stop: AtomicBool::new(false),
-            stopped: AtomicBool::new(false),
-            failure: HostFailure::default(),
-        });
+        let shared = Arc::new(SharedHost::new(&owner));
         let worker_shared = shared.clone();
         let repaint = context.clone();
-        let worker = Worker::start(owner, worker_shared, context)?;
+        let worker = Worker::start(
+            owner,
+            worker_shared,
+            context,
+            #[cfg(not(target_arch = "wasm32"))]
+            log,
+        )?;
         Ok(Self {
             shared,
             repaint,
@@ -224,6 +265,10 @@ impl HostRuntime {
     }
 
     pub(crate) fn take_storage_failures(&mut self) -> StorageFailures {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(failure) = self.worker.take_floppy_log_error() {
+            self.storage_failures.push(failure);
+        }
         std::mem::take(&mut self.storage_failures)
     }
 
@@ -466,12 +511,17 @@ impl Drop for HostRuntime {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+mod floppy_log;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod native_worker {
+    use super::floppy_log;
     use super::worker::{WorkerLoop, WorkerWait};
     use super::{
         Arc, HostInputSender, HostRuntime, HostRuntimeError, HostStatus, MachineOwner, Mutex,
         Ordering, SharedHost,
     };
+    use crate::host_commands::StorageFailure;
 
     #[cfg(panic = "abort")]
     compile_error!("The native machine owner requires panic=unwind for fatal invariant reporting");
@@ -498,27 +548,46 @@ mod native_worker {
     }
 
     #[derive(Debug)]
-    pub(super) struct Worker(Option<std::thread::JoinHandle<rtc::RtcBattery>>);
+    pub(super) struct Worker {
+        thread: Option<std::thread::JoinHandle<rtc::RtcBattery>>,
+        log_errors: Option<async_channel::Receiver<StorageFailure>>,
+    }
 
     impl Worker {
         pub(super) fn start(
-            owner: MachineOwner,
+            mut owner: MachineOwner,
             shared: Arc<SharedHost>,
             context: egui::Context,
+            log: Option<floppy_log::Writer>,
         ) -> Result<Self, HostRuntimeError> {
-            Ok(Self(Some(std::thread::spawn(move || {
-                run_native(owner, shared, context)
-            }))))
+            let (log_errors, log_task) = if let Some(log) = log {
+                owner.attach_floppy_log(log.queue);
+                (Some(log.errors), Some(log.task))
+            } else {
+                (None, None)
+            };
+            Ok(Self {
+                thread: Some(std::thread::spawn(move || {
+                    run_native(owner, shared, context, log_task)
+                })),
+                log_errors,
+            })
+        }
+
+        pub(super) fn take_floppy_log_error(&self) -> Option<StorageFailure> {
+            self.log_errors.as_ref()?.try_recv().ok()
         }
 
         pub(super) fn wake(&self, _shared: &SharedHost) {
-            if let Some(worker) = &self.0 {
+            if let Some(worker) = &self.thread {
                 worker.thread().unpark();
             }
         }
 
         pub(super) fn is_finished(&self, _shared: &SharedHost) -> bool {
-            self.0.as_ref().is_some_and(|worker| worker.is_finished())
+            self.thread
+                .as_ref()
+                .is_some_and(|worker| worker.is_finished())
         }
 
         pub(super) fn finish_shutdown(
@@ -529,7 +598,7 @@ mod native_worker {
             if !self.is_finished(shared) {
                 return Ok(None);
             }
-            match self.0.take().map(|worker| worker.join()) {
+            match self.thread.take().map(|worker| worker.join()) {
                 Some(Ok(battery)) => {
                     // Completion can race the GUI's last nonblocking poll. A
                     // caught fatal panic also returns normally from the thread.
@@ -549,7 +618,7 @@ mod native_worker {
         }
 
         pub(super) fn join(&mut self) {
-            if let Some(worker) = self.0.take() {
+            if let Some(worker) = self.thread.take() {
                 let _ = worker.join();
             }
         }
@@ -559,6 +628,7 @@ mod native_worker {
         owner: MachineOwner,
         shared: Arc<SharedHost>,
         context: egui::Context,
+        mut log_task: Option<floppy_log::LogTask>,
     ) -> rtc::RtcBattery {
         let clock = std::time::Instant::now();
         let mut worker = WorkerLoop::new(owner);
@@ -570,6 +640,9 @@ mod native_worker {
             let (notify, wait) = worker.tick(&shared, clock.elapsed().as_secs_f64(), || {
                 started.elapsed().as_secs_f64()
             });
+            if let Some(log_task) = &mut log_task {
+                log_task.start_if_queued();
+            }
             if notify {
                 context.request_repaint();
             }
@@ -598,6 +671,12 @@ mod native_worker {
                 battery
             }
         };
+        // Dropping the owner closes the writer input. Finish queued appends
+        // before reporting that native shutdown is complete.
+        drop(worker);
+        if let Some(log_task) = log_task {
+            log_task.finish();
+        }
         shared.stopped.store(true, Ordering::Release);
         context.request_repaint();
         battery

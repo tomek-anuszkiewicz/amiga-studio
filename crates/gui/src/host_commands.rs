@@ -69,6 +69,13 @@ pub enum HostCommand {
         name: Option<String>,
         file: Option<DiskFile>,
     },
+    #[cfg(not(target_arch = "wasm32"))]
+    MountLibraryDisk {
+        drive: usize,
+        game: crate::game_library::LibraryGame,
+        disk_id: String,
+        name: Option<String>,
+    },
     SetDiskReadOnly {
         drive: usize,
         read_only: bool,

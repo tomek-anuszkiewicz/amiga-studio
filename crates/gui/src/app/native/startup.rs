@@ -10,6 +10,7 @@ use debugger::DebuggerSession;
 use std::time::Instant;
 
 pub const APPLICATION_TITLE: &str = "Amiga 500 Developer Studio";
+pub const APPLICATION_ID: &str = "amiga-studio";
 
 impl Default for EmulatorApp {
     fn default() -> Self {
@@ -65,6 +66,8 @@ impl EmulatorApp {
             file_picker,
             ..Self::default()
         };
+        app.host
+            .enable_floppy_log(eframe::storage_dir(APPLICATION_ID));
         app.host.enable_native_gamepads();
         let zoom = cc.egui_ctx.zoom_factor();
         app.game_appearance.zoom_factor = zoom;

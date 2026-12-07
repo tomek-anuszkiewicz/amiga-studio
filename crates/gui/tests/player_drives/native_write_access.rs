@@ -11,7 +11,10 @@ use gui::EditRegister;
 use std::{fs, path::Path};
 
 #[cfg(windows)]
-use super::{indexed_sector_write, load_guest_program, run_field};
+use super::{
+    assert_complete_adf, finish_floppy_log, indexed_sector_write, load_guest_program, run_field,
+    runtime_reply, start_floppy_log,
+};
 #[cfg(windows)]
 use gui::host_video::VideoExchange;
 
@@ -22,6 +25,44 @@ fn writable_mount(drive: usize, id: &str, path: &Path) -> HostCommand {
     };
     *read_only = false;
     command
+}
+
+#[test]
+fn id_only_replacement_reopens_the_previously_authorized_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first.adf");
+    let second = directory.path().join("second.adf");
+    fs::write(&first, vec![0x11; ADF_BYTES]).unwrap();
+    fs::write(&second, vec![0x22; ADF_BYTES]).unwrap();
+    let mut owner = owner_with_latched_motors();
+    execute(&mut owner, file_mount(0, "first", &first));
+    execute(&mut owner, file_mount(0, "second", &second));
+
+    let current = vec![0x33; ADF_BYTES];
+    fs::write(&first, &current).unwrap();
+    execute(
+        &mut owner,
+        HostCommand::MountDisk {
+            read_only: true,
+            drive: 0,
+            disk_id: Some("first".into()),
+            file: None,
+            bytes: None,
+            name: None,
+        },
+    );
+    let saved = saved_machine(&mut owner);
+    assert_eq!(
+        saved.header.association.mounted[0].as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        save_state::disk_image::tracks_match_adf(&saved.state.floppy.drives[0], &current),
+        Some(true)
+    );
+    let drive = owner.status().drives[0];
+    assert!(drive.inserted && drive.read_only && !drive.write_access);
+    assert!(owner.take_storage_reports().is_empty());
 }
 
 fn library_owner() -> MachineOwner {
@@ -330,6 +371,53 @@ fn replacement_settles_the_recording_before_changing_its_target() {
 
 #[cfg(windows)]
 #[test]
+fn replacement_logs_the_old_disks_failed_recording_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let data_directory = directory.path().join("app-data");
+    let (owner, blocking) = begin_blocked_recording(directory.path(), false);
+    assert!(!owner.status().running && !owner.status().storage_exhausted);
+    let mut runtime = start_floppy_log(owner, &data_directory);
+    let reply = runtime_reply(
+        &mut runtime,
+        writable_mount(0, "next", &directory.path().join("next.adf")),
+    );
+    reply.value.unwrap();
+    drop(blocking);
+    assert!(!reply.status.running && !reply.status.storage_exhausted);
+    let drive = reply.status.drives[0];
+    assert!(drive.inserted && drive.write_access && !drive.read_only && !drive.write_failed);
+    let HostValue::Snapshot(json) = runtime_reply(&mut runtime, HostCommand::SaveSnapshot)
+        .value
+        .unwrap()
+    else {
+        panic!("Missing snapshot after replacement");
+    };
+    let saved = save_state::SaveState::from_json(&json).unwrap();
+    assert_eq!(saved.header.association.mounted[0].as_deref(), Some("next"));
+
+    let log = finish_floppy_log(runtime, &data_directory);
+    let [entry]: [&str; 1] = log.lines().collect::<Vec<_>>().try_into().unwrap();
+    let cause = entry
+        .strip_prefix("Publish disk recording | DF0 | recording.adf | ")
+        .unwrap()
+        .strip_suffix(" | The update did not reach storage.")
+        .unwrap();
+    // Windows may report denied access or a sharing violation for a target
+    // held open without delete sharing. Obtain the expected text in the host locale.
+    let expected = [5, 32].map(|code| std::io::Error::from_raw_os_error(code).to_string());
+    assert!(
+        expected.iter().any(|message| cause == message.as_str()),
+        "Unexpected atomic replacement error: {cause}"
+    );
+    assert_complete_adf(
+        &directory.path().join("recording.adf"),
+        &vec![0x11; ADF_BYTES],
+    );
+    assert_complete_adf(&directory.path().join("next.adf"), &vec![0x22; ADF_BYTES]);
+}
+
+#[cfg(windows)]
+#[test]
 fn reset_settles_the_recording_and_keeps_its_writer() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Reset);
 }
@@ -342,17 +430,30 @@ fn quick_load_settles_the_recording_before_installing_a_saved_disk() {
 
 #[cfg(windows)]
 fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut owner = settle_blocked_recording(barrier, directory.path());
+    let reports = owner.take_storage_reports();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].drive, Some(0));
+    assert_eq!(reports[0].medium.as_deref(), Some("recording.adf"));
+    assert_eq!(reports[0].operation, "Publish disk recording");
+    assert_eq!(reports[0].outcome, StorageOutcome::NotPublished);
+    assert!(!reports[0].space_exhausted && !reports[0].cause.is_empty());
+    assert!(owner.take_storage_reports().is_empty());
+}
+
+#[cfg(windows)]
+fn begin_blocked_recording(directory: &Path, prepare_quick_slot: bool) -> (MachineOwner, fs::File) {
     use std::os::windows::fs::OpenOptionsExt;
 
-    let directory = tempfile::tempdir().unwrap();
-    let original = directory.path().join("recording.adf");
-    let later = directory.path().join("next.adf");
+    let original = directory.join("recording.adf");
+    let later = directory.join("next.adf");
     let original_bytes = vec![0x11; ADF_BYTES];
     let later_bytes = vec![0x22; ADF_BYTES];
     fs::write(&original, &original_bytes).unwrap();
     fs::write(&later, &later_bytes).unwrap();
     let mut owner = owner_with_latched_motors();
-    if matches!(barrier, WriteBarrier::QuickLoad) {
+    if prepare_quick_slot {
         execute(&mut owner, writable_mount(0, "next", &later));
         execute(&mut owner, HostCommand::QuickSave);
     }
@@ -373,7 +474,15 @@ fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
     assert!(owner.status().drives[0].write_access);
     assert!(owner.take_storage_reports().is_empty());
     assert_eq!(fs::read(&original).unwrap(), original_bytes);
+    (owner, blocking)
+}
 
+#[cfg(windows)]
+fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineOwner {
+    let (mut owner, blocking) =
+        begin_blocked_recording(directory, matches!(barrier, WriteBarrier::QuickLoad));
+    let original = directory.join("recording.adf");
+    let later = directory.join("next.adf");
     let command = match barrier {
         WriteBarrier::Protect => read_only(0, true),
         WriteBarrier::Eject => HostCommand::MountDisk {
@@ -390,15 +499,8 @@ fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
     };
     execute(&mut owner, command);
 
-    let reports = owner.take_storage_reports();
-    assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].drive, Some(0));
-    assert_eq!(reports[0].medium.as_deref(), Some("recording.adf"));
-    assert_eq!(reports[0].operation, "Publish disk recording");
-    assert_eq!(reports[0].outcome, StorageOutcome::NotPublished);
-    assert!(!reports[0].space_exhausted && !reports[0].cause.is_empty());
-    assert_eq!(fs::read(&original).unwrap(), original_bytes);
-    assert_eq!(fs::read(&later).unwrap(), later_bytes);
+    assert_complete_adf(&original, &vec![0x11; ADF_BYTES]);
+    assert_complete_adf(&later, &vec![0x22; ADF_BYTES]);
     drop(blocking);
 
     let (inserted, requested_protection, retains_old) = match barrier {
@@ -427,7 +529,7 @@ fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
             .is_err(),
         retains_old
     );
-    assert!(owner.take_storage_reports().is_empty());
+    owner
 }
 
 #[cfg(windows)]

@@ -37,7 +37,10 @@ impl MachineOwner {
                 if self.eject_for_replacement(*drive).is_err() {
                     return true;
                 }
-                if let Some(file) = file {
+                if let Some(file) = file
+                    .as_ref()
+                    .or_else(|| self.disks.authorized_file(disk_id.as_deref()))
+                {
                     files.push((file.clone(), !read_only));
                 }
             }

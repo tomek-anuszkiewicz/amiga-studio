@@ -8,6 +8,10 @@ use crate::host_owner::MachineOwner;
 use std::sync::atomic::Ordering;
 use std::sync::TryLockError;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../tests/support/test_host_runtime_storage_notification.rs"]
+mod test_host_runtime_storage_notification;
+
 pub(super) struct WorkerLoop {
     owner: MachineOwner,
     pending_reply: Option<HostReply>,

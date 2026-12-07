@@ -52,6 +52,7 @@ CONTROL_POINTS = {
     "DF0 second disk": (1154, 151),
     "DF0 Read only": (1154, 102),
     "DF1 dropdown": (1154, 130),
+    "DF1 Eject / Empty": (1154, 156),
     "DF1 second disk": (1154, 204),
     "Reset": (1093, 307),
     "Quick save": (1107, 331),
@@ -61,6 +62,8 @@ CONTROL_POINTS = {
     "Game faster": (362, 17),
     "Game Fullscreen": (109, 17),
     "Library Reset": (32, 68),
+    "Storage Show": (120, 782),
+    "Storage Hide": (120, 721),
 }
 
 
@@ -189,7 +192,7 @@ def player_context(browser):
 
 
 def observe_player_context(context):
-    def observe_input(route):
+    def observe_bridge(route):
         response = route.fetch()
         source = response.text()
         marker = "export function set_host_input_enabled(mouse, gamepads, interval_ms, generation) {"
@@ -197,9 +200,20 @@ def observe_player_context(context):
         observation = """
     globalThis.observedGeneration = Number(generation);
     globalThis.observedInput = {mouse, gamepads};"""
-        route.fulfill(response=response, body=source.replace(marker, marker + observation))
+        source = source.replace(marker, marker + observation)
+        marker = "    const action = operation === 'read' ? 'read' : 'write';"
+        assert source.count(marker) == 1
+        # Capture the owner before the bridge looks up the requested package
+        # disk. The ordinary adapter still resolves and reads that disk.
+        observation = """
+    if (operation === 'read' && globalThis.adfTransactions?.observeLookup === file) {
+        adfTransactions.observeLookup = null;
+        adfTransactions.lookup = JSON.parse(await observeMachineOwner(false));
+    }
+"""
+        route.fulfill(response=response, body=source.replace(marker, observation + marker))
 
-    context.route("**/host_bridge.js", observe_input)
+    context.route("**/host_bridge.js", observe_bridge)
     context.add_init_script("""
         const OriginalWorker = Worker;
         let machineWorker;
@@ -431,36 +445,39 @@ def start_page(context, url, errors, *, generation=None):
     return page
 
 
-def read_file_error(page, expected_text, screenshot):
-    # The error window is rendered into the canvas. Locate its red error label in
-    # the centered window, then read the same selectable text the player sees.
-    clip = {"x": 360, "y": 350, "width": 560, "height": 110}
-    bounds = None
-    for _ in range(40):
-        encoded = b64encode(page.screenshot(clip=clip)).decode("ascii")
-        bounds = page.evaluate("""async encoded => {
-            const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
-            const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
-            const {width, height} = bitmap;
-            const canvas = new OffscreenCanvas(width, height);
-            const context = canvas.getContext("2d");
-            context.drawImage(bitmap, 0, 0);
-            bitmap.close();
-            const pixels = context.getImageData(0, 0, width, height).data;
-            let left = width, top = height, bottom = 0;
-            for (let y = 0; y < height; y++) {
-                for (let x = 0; x < width; x++) {
-                    const i = (y * width + x) * 4;
-                    const [red, green, blue] = pixels.subarray(i, i + 3);
-                    if (red >= 125 && red > 2 * green && red > 2 * blue) {
-                        left = Math.min(left, x);
-                        top = Math.min(top, y);
-                        bottom = Math.max(bottom, y);
-                    }
+def error_label_bounds(page, clip):
+    encoded = b64encode(page.screenshot(clip=clip)).decode("ascii")
+    return page.evaluate("""async encoded => {
+        const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+        const {width, height} = bitmap;
+        const canvas = new OffscreenCanvas(width, height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const pixels = context.getImageData(0, 0, width, height).data;
+        let left = width, top = height, bottom = 0;
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                const [red, green, blue] = pixels.subarray(i, i + 3);
+                if (red >= 125 && red > 2 * green && red > 2 * blue) {
+                    left = Math.min(left, x);
+                    top = Math.min(top, y);
+                    bottom = Math.max(bottom, y);
                 }
             }
-            return left === width ? null : {left, top, bottom};
-        }""", encoded)
+        }
+        return left === width ? null : {left, top, bottom};
+    }""", encoded)
+
+
+def read_file_error(page, expected_text, screenshot):
+    # Locate the centered error label and read the same selectable canvas
+    # text the player sees. One press of OK must clear the dialog.
+    clip = {"x": 360, "y": 350, "width": 560, "height": 110}
+    for _ in range(40):
+        bounds = error_label_bounds(page, clip)
         if bounds:
             break
         page.wait_for_timeout(100)
@@ -468,17 +485,45 @@ def read_file_error(page, expected_text, screenshot):
     assert bounds, f"No visible error matching {expected_text!r}"
     x = clip["x"] + bounds["left"]
     y = clip["y"] + bounds["top"]
+    text = copy_label(page, (x + 12, y + 4))
+    assert expected_text in text, text
+    # The ordinary dialog's OK button sits below the error label.
+    click(page, (x + 12, clip["y"] + bounds["bottom"] + 14))
+    wait_for_gui_draw(page)
+    assert error_label_bounds(page, clip) is None, "One OK did not dismiss the error"
+    return text
+
+
+def copy_label(page, point):
     page.evaluate("globalThis.copiedText = ''")
-    page.mouse.click(x + 12, y + 4, click_count=3)
+    page.mouse.click(*point, click_count=3)
     page.wait_for_timeout(120)
     page.keyboard.press("Control+c")
     page.wait_for_function("globalThis.copiedText.length > 0", timeout=5000)
-    text = page.evaluate("globalThis.copiedText")
-    assert expected_text in " ".join(text.split()), text
-    # Close sits immediately below the displayed error label.
-    page.mouse.click(x + 18, clip["y"] + bounds["bottom"] + 14, delay=80)
-    page.wait_for_timeout(250)
-    return text
+    return " ".join(page.evaluate("globalThis.copiedText").split())
+
+
+def storage_panel_region(page):
+    # This corner lies outside the guest picture at the fixture's fixed size.
+    page.mouse.move(0, 0)
+    return page.screenshot(clip={"x": 0, "y": 767, "width": 145, "height": 33})
+
+
+def check_one_recording_report(page, screenshot):
+    click(page, "Storage Show")
+    page.screenshot(path=str(screenshot))
+    # A second report would move the start of this bottom panel up by a row
+    # group. The header and all three lines must occupy the one-report layout.
+    for point, expected in (
+        ((25, 721), "Storage errors"),
+        ((35, 745), "Publish disk recording"),
+        ((152, 745), "DF0"),
+        ((205, 745), "recording.adf"),
+        ((45, 765), "Error: IndexedDB transaction aborted"),
+        ((45, 785), "The update did not reach storage."),
+    ):
+        assert copy_label(page, point) == expected
+    click(page, "Storage Hide")
 
 
 def encode_sector_zero(payload):
@@ -781,6 +826,8 @@ def check_packaged_quick_restore(page, rom, first, second, output):
     assert drive_label(page) == label
     assert not observe_owner(page)["running"]
 
+    check_rejected_later_drive_restore(page, second, output, generation + 1)
+
     empty_label = select_disk(page, "DF0 Eject / Empty", "ejection before saving")
     assert len({label, second_label, empty_label}) == 3
     empty = observe_owner(page)["snapshot"]
@@ -794,7 +841,57 @@ def check_packaged_quick_restore(page, rom, first, second, output):
                                                   output / "quick-empty-restored.json", running=False)
     check_empty_drive(restored_empty)
     assert drive_label(page) == empty_label
-    return {"mounted": first_id, "saved_cck": read["state"]["cck"], "empty_restored": True}
+    return {"mounted": first_id, "saved_cck": empty["state"]["cck"], "empty_restored": True}
+
+
+def check_rejected_later_drive_restore(page, second, output, generation):
+    downloads = []
+    page.on("download", lambda download: downloads.append(download.suggested_filename))
+    no_report = storage_panel_region(page)
+    click(page, "DF1 dropdown")
+    click(page, "DF1 second disk")
+    target = wait_for_owner(page, "owner => owner.snapshot.header.association.mounted[1] === 'second'")
+    assert target["snapshot"]["header"]["association"]["mounted"] == ["first", "second", None, None]
+    page.keyboard.press("F6")
+    quick = check_progress_capture(page, "quick", target["snapshot"])
+    assert quick["bases"]["second"] == sha256(second.read_bytes()).hexdigest()
+
+    click(page, "DF1 dropdown")
+    click(page, "DF1 Eject / Empty")
+    wait_for_owner(page, "owner => !owner.snapshot.state.floppy.drives[1].disk_inserted")
+    select_disk(page, "DF0 second disk", "DF0 change before rejected Quick Load")
+    live = observe_owner(page)
+    assert live["generation"] == generation and not live["running"]
+    assert live["snapshot"]["header"]["association"]["mounted"] == ["second", None, None, None]
+
+    page.evaluate("Object.assign(adfTransactions, {holdRead: 'second', reads: []})")
+    page.keyboard.press("F9")
+    page.wait_for_function("adfTransactions.readHeld", timeout=30000)
+    assert page.evaluate("adfTransactions.reads") == ["first", "second"]
+    during = observe_owner(page)
+    assert during["generation"] == generation and not during["running"]
+    check_restored_state(during["snapshot"], live["snapshot"])
+    assert during["snapshot"]["header"]["association"] == live["snapshot"]["header"]["association"]
+
+    page.evaluate("adfTransactions.abortRead()")
+    page.wait_for_function("adfTransactions.readAborts === 1", timeout=30000)
+    text = read_file_error(page, "IndexedDB transaction aborted", output / "later-drive-restore-error.png")
+    after = observe_owner(page)
+    assert after["generation"] == generation and not after["running"]
+    check_restored_state(after["snapshot"], live["snapshot"])
+    assert after["snapshot"]["header"]["association"] == live["snapshot"]["header"]["association"]
+    assert browser_record(page, "progress", [GAME_ID, "quick"]) == quick
+    assert storage_panel_region(page) == no_report, "Rejected restore added a runtime storage report"
+    assert_no_report_export(page, downloads)
+
+    assert disk_record(page, GAME_ID, "second") is None
+    page.keyboard.press("F5")
+    wait_for_owner(page, "owner => owner.running")
+    checked_guest_read(
+        page, output / "embedded-disk-after-rejected-load.json", second.read_bytes()[:512],
+        after_reads=guest_completed_reads(live["snapshot"]),
+    )
+    assert "DF1" in text and "second" in text, text
 
 
 def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expected):
@@ -833,8 +930,26 @@ ADF_TRANSACTIONS = """(() => {
     window.adfTransactions = {
         hold: false, held: false, commits: 0, aborts: 0, puts: 0,
         store: 'disks', slot: null, abortCause: null, delayAck: false, confirmations: 0,
+        reads: null, holdRead: null, readHeld: false, readAborts: 0,
     };
     const state = window.adfTransactions;
+    function holdTransaction(store, key, held, release, abort) {
+        state[held] = true;
+        let stop;
+        state[release] = () => { stop = 'commit'; };
+        state[abort] = () => { stop = 'abort'; };
+        // Queue a request from an IDB callback so Chromium keeps the real
+        // transaction active without holding its acknowledgment alone.
+        const keepActive = () => {
+            if (stop) {
+                state[held] = false;
+                if (stop === 'abort') store.transaction.abort();
+                return;
+            }
+            get.call(store, key).addEventListener('success', keepActive, {once: true});
+        };
+        keepActive();
+    }
     Worker.prototype.postMessage = function(message, ...args) {
         if (message?.type === 'adf-result' && message.operation === 'write' && Array.isArray(message.result)) {
             if (message.confirmation) {
@@ -846,6 +961,18 @@ ADF_TRANSACTIONS = """(() => {
             }
         }
         return post.call(this, message, ...args);
+    };
+    IDBObjectStore.prototype.get = function(key) {
+        const request = get.call(this, key);
+        if (this.name !== 'disks' || this.transaction.mode !== 'readonly') return request;
+        const disk = key[1];
+        state.reads?.push(disk);
+        if (state.holdRead === disk) {
+            state.holdRead = null;
+            this.transaction.addEventListener('abort', () => state.readAborts++, {once: true});
+            holdTransaction(this, key, 'readHeld', 'releaseRead', 'abortRead');
+        }
+        return request;
     };
     IDBObjectStore.prototype.put = function(value, key) {
         const request = put.call(this, value, key);
@@ -860,21 +987,7 @@ ADF_TRANSACTIONS = """(() => {
         }, {once: true});
         if (state.hold) {
             state.hold = false;
-            state.held = true;
-            let stop;
-            state.release = () => { stop = 'commit'; };
-            state.abort = () => { stop = 'abort'; };
-            // Queue a request from an IDB callback so Chromium keeps the real
-            // transaction active without holding its acknowledgment alone.
-            const keepActive = () => {
-                if (stop) {
-                    state.held = false;
-                    if (stop === 'abort') transaction.abort();
-                    return;
-                }
-                get.call(store, key).addEventListener('success', keepActive, {once: true});
-            };
-            keepActive();
+            holdTransaction(store, key, 'held', 'release', 'abort');
         }
         return request;
     };
@@ -914,14 +1027,101 @@ def make_recording_fixture(output, *, extended=False, writable=False):
     rom = bytes(disk_recording_rom(changed_sector, guard_recording_edges=extended))
     original = (raw_recording_image(source_sector) if extended else
                 source_sector + b"\x93" * (901120 - 512))
+    disks = [({"id": "recording", "filename": "recording.adf", "allow_writing": writable}, original)]
+    if not extended and not writable:
+        disks.append(({"id": "second", "filename": "second.adf"}, b"\x62" * (880 * 1024)))
     game = write_library_fixture(
-        output / "library", GAME_ID, "Packaged disk recording", rom,
-        disks=[({"id": "recording", "filename": "recording.adf", "allow_writing": writable}, original)],
+        output / "library", GAME_ID, "Packaged disk recording", rom, disks=disks,
         mounted=("recording", None, None, None),
     )
     dist = output / "dist"
     build_browser_distribution(dist, game=game, observation=True)
     return dist, game.parent / "kickstarts" / "fixture.rom", game / "disks" / "recording.adf", original, changed_sector
+
+
+def committed_disk_before_replacement(page, original):
+    row = {
+        "base": sha256(original).hexdigest(),
+        "revision": 3,
+        "request": "fixture-published-revision",
+        "bytes": original[:-1] + b"\x5c",
+    }
+    page.evaluate("""async ({key, row}) => {
+        const request = indexedDB.open('amiga-player', 1);
+        const database = await new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        try {
+            await new Promise((resolve, reject) => {
+                const tx = database.transaction('disks', 'readwrite');
+                tx.oncomplete = resolve;
+                tx.onabort = () => reject(tx.error);
+                const bytes = Uint8Array.from(atob(row.bytes), char => char.charCodeAt(0));
+                tx.objectStore('disks').put({...row, bytes}, key);
+            });
+        } finally {
+            database.close();
+        }
+    }""", {"key": [GAME_ID, "recording"], "row": {**row, "bytes": b64encode(row["bytes"]).decode("ascii")}})
+    assert disk_record(page, GAME_ID, "recording") == row
+    page.evaluate("Object.assign(adfTransactions, {puts: 0, commits: 0})")
+    return row
+
+
+def check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report):
+    page.wait_for_function("adfTransactions.held", timeout=30000)
+    held = observe_owner(page)
+    assert held["running"] and not held["pause_pending"]
+    check_source(held["snapshot"], rom, disk, disk_id)
+    assert storage_panel_region(page) == no_report, "An unsettled write appeared in the console"
+
+    page.evaluate("Object.assign(adfTransactions, {holdRead: 'second', observeLookup: 2, reads: []})")
+    wakes = page.evaluate("workerReport.wakes")
+    click(page, "DF0 dropdown")
+    click(page, "DF0 second disk")
+    page.wait_for_function("wakes => workerReport.wakes > wakes", arg=wakes)
+    waiting = observe_owner(page)
+    check_source(waiting["snapshot"], rom, disk, disk_id)
+    assert waiting["generation"] == held["generation"] and waiting["cck"] == held["cck"]
+    assert page.evaluate("adfTransactions.held && !adfTransactions.lookup && !adfTransactions.reads.length")
+
+    page.evaluate("adfTransactions.abort()")
+    page.wait_for_function("adfTransactions.readHeld", timeout=30000)
+    assert page.evaluate("adfTransactions.aborts") == 1
+    assert page.evaluate("adfTransactions.reads") == ["second"]
+    at_lookup = page.evaluate("adfTransactions.lookup")
+    during_read = observe_owner(page)
+    for boundary in (at_lookup, during_read):
+        assert boundary["generation"] == held["generation"] and boundary["cck"] == held["cck"]
+        check_empty_drive(boundary["snapshot"])
+        assert boundary["snapshot"]["header"]["read_only"][0]
+    assert disk_record(page, GAME_ID, disk_id) == old_row
+
+    page.evaluate("adfTransactions.abortRead()")
+    page.wait_for_function("adfTransactions.readAborts === 1", timeout=30000)
+    read_file_error(
+        page, "Could not open DF0 (second.adf): Error: IndexedDB transaction aborted",
+        case / "replacement-error.png",
+    )
+    after = pause_game(page)
+    assert after["generation"] == held["generation"]
+    check_empty_drive(after["snapshot"])
+    assert after["snapshot"]["header"]["read_only"][0]
+    assert disk_record(page, GAME_ID, disk_id) == old_row
+    assert disk_record(page, GAME_ID, "second") is None
+    assert page.evaluate("adfTransactions.puts") == 1
+    check_one_recording_report(page, case / "recording-report.png")
+
+    select_disk(page, "DF0 second disk", "retry after the aborted read")
+    retry = observe_owner(page)
+    check_source(retry["snapshot"], rom, disk.with_name("second.adf"), "second")
+    assert retry["generation"] == held["generation"] and not retry["running"]
+    assert disk_record(page, GAME_ID, disk_id) == old_row
+    assert disk_record(page, GAME_ID, "second") is None
+    assert page.evaluate("adfTransactions.puts") == 1
+    check_one_recording_report(page, case / "recording-report-after-retry.png")
+    return {"old_revision": old_row["revision"], "replacement_retried": True, "console_reports": 1}
 
 
 def check_progress_quota(page, client, url, output, disk_id, *, opened_by_script):
@@ -986,7 +1186,7 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
     output.mkdir(parents=True, exist_ok=True)
     results = {}
     fixtures = {}
-    for variant in ("ordinary", "extended", "aborted", "quota-tab", "quota-popup"):
+    for variant in ("ordinary", "extended", "aborted", "replacement", "quota-tab", "quota-popup"):
         case = output / variant
         case.mkdir()
         extended = variant == "extended"
@@ -1009,9 +1209,12 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                     )
                     continue
                 page = start_page(context, url, errors)
+                downloads = []
+                page.on("download", lambda download: downloads.append(download.suggested_filename))
                 wait_generation(page, FIRST_GAME_GENERATION)
                 wait_gameplay_input(page, True)
                 before_protected = pause_at_guest_write_trigger(page, case / "before-protected-recording.json")
+                no_report = storage_panel_region(page)
                 if variant == "ordinary":
                     page.keyboard.press("F6")
                     check_progress_capture(page, "quick", before_protected)
@@ -1022,6 +1225,8 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                 assert disk_record(page, GAME_ID, disk_id) is None
                 assert page.evaluate("adfTransactions.puts") == 0
 
+                if variant == "replacement":
+                    old_row = committed_disk_before_replacement(page, original)
                 click(page, "DF0 Read only")
                 toggled = wait_for_owner(page, "owner => owner.snapshot.header.read_only[0] === false")
                 check_source(toggled["snapshot"], rom, disk, disk_id)
@@ -1034,6 +1239,11 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                 page.evaluate("delay => Object.assign(adfTransactions, {hold: true, delayAck: delay})",
                               variant == "ordinary")
                 resume_guest_for_recording(page)
+                if variant == "replacement":
+                    results[variant] = check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)
+                    assert_no_report_export(page, downloads)
+                    assert_single_worker(page, errors)
+                    continue
                 if variant == "aborted":
                     page.wait_for_function("adfTransactions.held", timeout=30000)
                     page.evaluate("adfTransactions.abort()")
@@ -1049,6 +1259,7 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                 committed = check_pending_disk_commit(page, case, rom, disk, disk_id, original, expected)
                 if variant == "ordinary":
                     assert page.evaluate("adfTransactions.confirmations") >= 1
+                    assert storage_panel_region(page) == no_report, "Committed write produced a false report"
                     select_disk(page, "DF0 Eject / Empty", "ejection after confirmed write")
                     before_ack = observe_owner(page)["snapshot"]
                     check_empty_drive(before_ack)
@@ -1056,6 +1267,8 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                     wait_for_gui_draw(page)
                     check_restored_state(observe_owner(page)["snapshot"], before_ack)
                     assert page.evaluate("adfTransactions.puts") == 1
+                    assert storage_panel_region(page) == no_report, "Delayed acknowledgment produced a false report"
+                    assert_no_report_export(page, downloads)
                 if extended:
                     track = 12 + 160 * 12
                     after_track = track + (101340 + 15) // 16 * 2
@@ -1092,6 +1305,11 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
 
     results["reservations"] = check_storage_reservations(chromium, executable, fixtures[(False, False)][0], visible=visible)
     return results
+
+
+def assert_no_report_export(page, downloads):
+    assert not downloads, f"The browser started unexpected downloads: {downloads}"
+    assert page.evaluate("async () => Array.fromAsync((await navigator.storage.getDirectory()).keys())") == []
 
 
 def browser_record(page, store, key):

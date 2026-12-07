@@ -23,6 +23,8 @@ mod screenshot;
 #[cfg_attr(not(target_arch = "wasm32"), path = "app/native/startup.rs")]
 mod startup;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use startup::APPLICATION_ID;
 pub use startup::APPLICATION_TITLE;
 
 pub(crate) const RTC_BATTERY_STORAGE_KEY: &str = "rtc_battery";

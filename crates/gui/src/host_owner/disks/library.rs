@@ -1,10 +1,49 @@
-// Relink the running game to moved library files.
+//! Mount current native Library sources and relink moved files.
 
-use super::MachineOwner;
+use super::{mount_rejection, MachineOwner};
+use crate::game_library::LibraryGame;
 use crate::host_commands::DiskFile;
 use save_state::disk_image::validate_adf;
 
 impl MachineOwner {
+    pub(in crate::host_owner) fn mount_library_disk(
+        &mut self,
+        drive: usize,
+        game: &LibraryGame,
+        disk_id: String,
+        name: Option<&str>,
+    ) -> Result<(), String> {
+        let selected = name.unwrap_or(&disk_id).to_owned();
+        let reject = |error| mount_rejection(drive, Some(&selected), error);
+        self.check_disk_drive(drive).map_err(reject)?;
+        if self.association.game_id.as_ref() != Some(&game.manifest.id) {
+            return Err(reject(
+                "The selected disk belongs to a different game".into(),
+            ));
+        }
+        if self.same_mounted_disk(drive, Some(&disk_id), None) {
+            return Ok(());
+        }
+        self.eject_for_replacement(drive).map_err(reject)?;
+        let game = game.resolve_current().map_err(reject)?;
+        let disk = game
+            .manifest
+            .disks
+            .iter()
+            .find(|disk| disk.id == disk_id)
+            .ok_or_else(|| reject("This disk is missing from the game's manifest".into()))?;
+        let file = disk.asset_path(&game.directory).map_err(reject)?;
+        self.mount_disk_source(
+            drive,
+            None,
+            Some(disk_id),
+            Some(disk.filename.clone()),
+            Some(DiskFile::Native(file)),
+            !disk.allow_writing,
+        )
+        .map_err(|error| mount_rejection(drive, Some(&disk.filename), error))
+    }
+
     pub(in crate::host_owner) fn relocate_library_disks(
         &mut self,
         game_id: &str,

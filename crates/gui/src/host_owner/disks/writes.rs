@@ -95,6 +95,8 @@ impl MachineOwner {
             HostCommand::MountDisk { drive, .. } | HostCommand::SetDiskReadOnly { drive, .. } => {
                 Some(Some(*drive))
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::MountLibraryDisk { drive, .. } => Some(Some(*drive)),
             HostCommand::Reset
             | HostCommand::ResetWarm
             | HostCommand::ResetPlayer(_)

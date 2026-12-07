@@ -359,15 +359,6 @@ impl EmulatorApp {
         }
     }
 
-    pub(super) fn library_session_disk(&self, id: &str) -> Result<Option<SessionDisk>, String> {
-        self.player
-            .disks
-            .iter()
-            .find(|disk| disk.id == id)
-            .cloned()
-            .map(Some)
-            .ok_or_else(|| "Unknown packaged disk".into())
-    }
     pub(super) fn library_startup_disks(&self) -> Result<Option<GameStartup>, String> {
         let Some(game) = self.player.packaged_game() else {
             return Ok(None);

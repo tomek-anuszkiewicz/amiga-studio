@@ -1,7 +1,10 @@
 //! Native entry point for Amiga 500 Developer Studio
 
 #[cfg(not(target_arch = "wasm32"))]
-use gui::{app::APPLICATION_TITLE, EmulatorApp, ViewMode};
+use gui::{
+    app::{APPLICATION_ID, APPLICATION_TITLE},
+    EmulatorApp, ViewMode,
+};
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
 #[path = "../tests/support/native_e2e_window.rs"]
@@ -74,7 +77,7 @@ fn native_options() -> eframe::NativeOptions {
         },
         viewport: egui::ViewportBuilder::default()
             .with_title(APPLICATION_TITLE)
-            .with_app_id("amiga-studio")
+            .with_app_id(APPLICATION_ID)
             .with_inner_size([1600.0, 840.0])
             .with_min_inner_size([1024.0, 600.0]),
         ..Default::default()

@@ -278,20 +278,32 @@ to enable **Read only** or eject it before renaming. The live game and the
 directory stay as they were. A protected mount can follow the renamed disk.
 
 When the player replaces a disk, the owner settles writes, ejects the old
-image and releases access before reading the replacement. A failed replacement
-leaves that drive empty and protected. A canceled or unchanged selection
-leaves the drive as it was. Reset and load prepare the complete set of drives
-before changing the live machine. Reset keeps protection and access for an
-unchanged mount. A failed Reset or load leaves the running session intact.
+image and releases access before looking up and reading the replacement
+source. A failed replacement leaves that drive empty and protected. A canceled
+or unchanged selection leaves the drive as it was. Reset and load prepare the
+complete set of drives before changing the live machine. Reset keeps protection
+and access for an unchanged mount. A failed Reset or load leaves the running
+session intact.
 [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
-A rejected media operation shows an **OK** dialog with the cause. Technical
-write failures open a panel below the picture in Game on either host and in
-native Studio. The panel retains the latest 100 attempts in memory and shows
+A rejected media operation shows an **OK** dialog with the cause and identifies
+the drive and selected disk when known. Technical write failures open a panel
+below the picture in Game on either host and in native Studio. The panel retains
+the latest 100 attempts in memory and shows
 the operation, cause, drive and disk when applicable, and what storage outcome
 is known. Each failed attempt appears once across polls and view changes.
 Game or Studio keeps its run or pause state, and later valid operations can
 proceed.
+
+On desktop, the app appends one text entry for each failed runtime floppy
+recording to `floppy-errors.log` in its per-user application data directory.
+Each entry records the operation, available drive and disk, cause and known
+publication outcome. The app writes entries in report order independently
+of emulation and game progress. The file receives every failure even when
+the console replaces older reports. Normal shutdown finishes the queued
+entries, and the next launch appends to the same file. If an append fails,
+the console shows the logging problem alongside the original failure and
+play can continue. Browser reports stay in the app.
 
 Only confirmed filesystem space exhaustion or IndexedDB quota exhaustion
 stops the session and opens a single **OK** modal. After dismissal the native

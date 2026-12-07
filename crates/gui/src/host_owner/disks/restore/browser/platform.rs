@@ -34,5 +34,5 @@ pub(super) fn filename<'a>(disk: &DiskChoice<'a>) -> Option<&'a str> {
 
 pub(super) fn file_label(disk: &DiskChoice<'_>) -> Option<String> {
     disk.file?;
-    Some(filename(disk).unwrap_or("ADF").to_owned())
+    filename(disk).or(disk.id).map(str::to_owned)
 }

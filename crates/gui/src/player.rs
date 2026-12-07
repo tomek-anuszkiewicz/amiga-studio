@@ -113,7 +113,6 @@ pub(crate) enum PlayerEffect {
     Mount {
         drive: usize,
         id: Option<String>,
-        lookup_error: Option<String>,
     },
     DiskControl,
     Reset,
@@ -255,13 +254,8 @@ impl EmulatorApp {
                 self.sync_session_title(ctx);
                 self.finish_player_launch();
             }
-            PlayerEffect::Mount {
-                drive,
-                id,
-                lookup_error,
-            } => {
+            PlayerEffect::Mount { drive, id } => {
                 self.player.mounted[drive] = id;
-                self.file_error = lookup_error;
             }
             PlayerEffect::DiskControl => {}
             PlayerEffect::Reset => {
@@ -353,43 +347,40 @@ impl EmulatorApp {
     }
 
     pub(crate) fn mount_player_disk(&mut self, drive: usize, id: Option<String>) {
-        let lookup = || -> Result<Option<SessionDisk>, String> {
-            let Some(id) = &id else { return Ok(None) };
-            if let Some(disk) = self.library_session_disk(id)? {
-                return Ok(Some(disk));
-            }
-            self.player
-                .disks
-                .iter()
-                .find(|disk| &disk.id == id)
-                .cloned()
-                .map(Some)
-                .ok_or_else(|| "Disk is unavailable; return to setup".into())
+        let selection = id
+            .as_ref()
+            .and_then(|id| self.player.disks.iter().find(|disk| &disk.id == id));
+        let name = selection.map(|disk| disk.label.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let library_command = self
+            .player
+            .native
+            .active_game
+            .as_ref()
+            .zip(id.as_ref())
+            .map(|(game, disk_id)| HostCommand::MountLibraryDisk {
+                drive,
+                game: game.clone(),
+                disk_id: disk_id.clone(),
+                name: name.clone(),
+            });
+        let direct_mount = || HostCommand::MountDisk {
+            drive,
+            disk_id: id.clone(),
+            name,
+            bytes: selection.and_then(|disk| disk.bytes.clone()),
+            file: selection.and_then(|disk| disk.file.clone()),
+            read_only: selection.is_none_or(|disk| disk.read_only),
         };
-        let (disk, lookup_error) = match lookup() {
-            Ok(disk) => (disk, None),
-            Err(error) => (None, Some(format!("Could not open DF{drive}: {error}"))),
-        };
-        let id = id.filter(|_| lookup_error.is_none());
-        let (bytes, name, file, read_only) = disk.map_or((None, None, None, true), |disk| {
-            (disk.bytes, Some(disk.label), disk.file, disk.read_only)
-        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let command = library_command.unwrap_or_else(direct_mount);
+        #[cfg(target_arch = "wasm32")]
+        let command = direct_mount();
         self.player.captured = false;
         self.player.busy = true;
         self.host.queue_effect(
-            HostCommand::MountDisk {
-                read_only,
-                drive,
-                bytes,
-                disk_id: id.clone(),
-                name,
-                file,
-            },
-            HostEffect::Player(PlayerEffect::Mount {
-                drive,
-                id,
-                lookup_error,
-            }),
+            command,
+            HostEffect::Player(PlayerEffect::Mount { drive, id }),
         );
     }
 

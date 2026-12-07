@@ -917,12 +917,30 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     assert!(h.state().player.mounted[0].is_none());
     assert!(!h.state().host.status.drives[0].inserted);
     assert!(h.state().host.status.drives[0].read_only);
-    assert!(h
-        .state()
-        .file_error
-        .as_deref()
-        .is_some_and(|error| error.contains("Could not open DF0")));
+    let error = h.state().file_error.as_deref().unwrap();
+    assert!(error.contains("Could not open DF0 (Disk 2.adf)"), "{error}");
+    h.get_by_label("OK");
+    assert!(h.query_by_label("Storage errors").is_none());
     assert_eq!(observe_drive(h.state_mut(), 0, None), (false, None));
+    h.get_by_label("OK").click_accesskit();
+    common::settle_harness(&mut h);
+
+    let invalid_adf = b"readable but invalid ADF";
+    std::fs::write(&source, invalid_adf).unwrap();
+    h.state_mut().start_library_game(game.clone(), None);
+    common::wait_harness(&mut h, |app| {
+        app.player.mounted[0].as_deref() == Some("disk-one")
+    });
+    open_player_drive(&mut h, "DF0:");
+    h.get_by_label("2 - Disk 2.adf").click();
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    let error = h.state().file_error.as_deref().unwrap();
+    assert!(error.contains("Could not open DF0 (Disk 2.adf)"), "{error}");
+    assert!(error.contains("Unsupported ADF length"), "{error}");
+    assert!(h.state().host.status.drives[0].read_only);
+    assert_eq!(observe_drive(h.state_mut(), 0, None), (false, None));
+    assert_eq!(std::fs::read(&source).unwrap(), invalid_adf);
+    assert!(h.query_by_label("Storage errors").is_none());
     h.get_by_label("OK").click_accesskit();
     common::settle_harness(&mut h);
 
@@ -2085,8 +2103,9 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
             h.get_by_label("Reset").click_accesskit();
             common::wait_harness(&mut h, |app| app.file_error.is_some());
             let error = h.state().file_error.as_deref().unwrap();
-            assert!(error.contains(expected_error));
-            assert!(error.contains(&format!("DF{drive}")));
+            assert!(error.contains(expected_error), "{error}");
+            assert!(error.contains(&format!("DF{drive}")), "{error}");
+            assert!(error.contains("Disk 2.adf"), "{error}");
             h.get(
                 by().role(egui::accesskit::Role::Label)
                     .value(error)

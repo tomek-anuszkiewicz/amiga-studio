@@ -150,11 +150,10 @@ fn select(owner: &mut MachineOwner, drive: usize, surface: usize) {
     for _ in 0..100 {
         let reply = request(owner, HostCommand::Studio(StudioCommand::StepCck));
         reply.value.unwrap();
-        if captured_state(owner)
-            .floppy
-            .drives
-            .map(|unit| unit.selected)
+        let state = captured_state(owner);
+        if state.floppy.drives.each_ref().map(|unit| unit.selected)
             == std::array::from_fn(|unit| unit == drive)
+            && usize::from(state.floppy.drives[drive].side) == surface % 2
         {
             return;
         }
@@ -306,6 +305,85 @@ fn raw_track_length_change_rejects_the_recording_without_replay() {
     execute(&mut owner, read_only(0, false));
     assert_image(&fs::read(&path).unwrap(), &original);
     assert!(owner.take_storage_reports().is_empty());
+}
+
+#[test]
+fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("collision.adf");
+    let data_directory = directory.path().join("app-data");
+    let mut coarse_track = vec![0; BYTES];
+    coarse_track[0] = 0x80;
+    let blank = vec![0; BYTES];
+    let mut original = extended_adf(&[(0, coarse_track), (1, blank.clone())]);
+    // The first track has 16 bits and a larger, padded allocation. Its only
+    // original pulse is one sixteenth of a turn after INDEX.
+    original[20..24].copy_from_slice(&16u32.to_be_bytes());
+    fs::write(&path, &original).unwrap();
+
+    let session = ready_session([true, false, false, false], 0);
+    let index_cck = session.machine.cck;
+    let mut owner = MachineOwner::from_debugger(*session, gui::ViewMode::Developer);
+    execute(&mut owner, file_mount(0, "collision", &path));
+    execute(&mut owner, read_only(0, false));
+    select(&mut owner, 0, 0);
+
+    let record = |owner: &mut MachineOwner, payload: &[u8], count| {
+        assert_eq!(payload.len() % 2, 0);
+        execute(
+            owner,
+            HostCommand::Studio(StudioCommand::WriteMemory {
+                address: u32::from(BUFFER),
+                bytes: payload.to_vec(),
+                restart_instruction: false,
+            }),
+        );
+        let words = (payload.len() / 2) as u16;
+        let origin = start_write(owner, 0, words, index_cck);
+        finish_transfer(owner, count, Some(words));
+        origin
+    };
+
+    // The guest writes two pulses in adjacent FAST cells. Each lies between
+    // INDEX and the halfway point to the next boundary on the file grid.
+    let first = record(&mut owner, &[0xc0, 0], 1);
+    let second = first + FAST_CCK;
+    assert!(first > 0 && second < TURN_CCK / 32);
+    let status = owner.status();
+    assert!(!status.running && !status.storage_exhausted);
+    let drive = status.drives[0];
+    assert!(drive.inserted && drive.write_access && !drive.read_only && drive.write_failed);
+    let state = captured_state(&mut owner);
+    let live_track = &state.floppy.drives[0].tracks().as_ref().unwrap()[0];
+    let clock = config::VideoStandard::Pal.color_clock_hz();
+    let pulses: Vec<_> = (0..(16 * FAST_CCK))
+        .map(|offset| first + offset)
+        .filter(|&tick| live_track.pulse_at(tick as u32, clock))
+        .collect();
+    assert_eq!(pulses, [first, second]);
+    assert_image(&fs::read(&path).unwrap(), &original);
+
+    select(&mut owner, 0, 1);
+    record(&mut owner, &[0, 0], 2);
+    assert_image(&fs::read(&path).unwrap(), &original);
+    let payload = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
+    let origin = record(&mut owner, &payload, 3);
+    let projected = expected_recording(&blank, &payload, origin);
+    assert_ne!(projected, blank);
+    let mut expected = original.clone();
+    expected[TABLE_END + BYTES..].copy_from_slice(&projected);
+    assert_image(&fs::read(&path).unwrap(), &expected);
+    let state = captured_state(&mut owner);
+    let retained_track = &state.floppy.drives[0].tracks().as_ref().unwrap()[0];
+    assert_eq!(retained_track, live_track);
+
+    let runtime = start_floppy_log(owner, &data_directory);
+    let log = finish_floppy_log(runtime, &data_directory);
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["Write disk recording | DF0 | collision.adf | UAE-1ADF track 0, bit 15: two magnetic transitions cannot fit in one raw bit | The update did not reach storage."]
+    );
+    assert_image(&fs::read(&path).unwrap(), &expected);
 }
 
 #[test]

@@ -244,20 +244,6 @@ impl EmulatorApp {
         );
     }
 
-    pub(super) fn library_session_disk(&self, id: &str) -> Result<Option<SessionDisk>, String> {
-        if let Some(active) = &self.player.native.active_game {
-            let game = active.resolve_current()?;
-            let disk = game
-                .manifest
-                .disks
-                .iter()
-                .find(|disk| disk.id == id)
-                .ok_or("This disk is missing from the game's manifest")?;
-            return SessionDisk::from_library(disk, &game.directory).map(Some);
-        }
-        Ok(None)
-    }
-
     pub(super) fn library_startup_disks(&self) -> Result<Option<GameStartup>, String> {
         self.player
             .native

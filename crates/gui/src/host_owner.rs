@@ -2,7 +2,7 @@
 
 use crate::host_commands::{
     HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue, InputObservation,
-    StorageFailure, StorageFailures,
+    StorageFailure,
 };
 use crate::host_video::{FrameInfo, InterlacedPair, VideoExchange, VideoExchangeError};
 use crate::playback::Playback;
@@ -58,7 +58,9 @@ pub struct MachineOwner {
     #[cfg(target_arch = "wasm32")]
     resume_after_overlap: Option<bool>,
     storage_exhausted: bool,
-    storage_failures: StorageFailures,
+    storage_failures: Vec<StorageFailure>,
+    #[cfg(not(target_arch = "wasm32"))]
+    floppy_log: Option<async_channel::Sender<StorageFailure>>,
     revision: u64,
     association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
@@ -109,6 +111,8 @@ impl MachineOwner {
             resume_after_overlap: None,
             storage_exhausted: false,
             storage_failures: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            floppy_log: None,
             revision: 0,
             association: SaveAssociation::default(),
             manual_quicksave: None,
@@ -170,26 +174,26 @@ impl MachineOwner {
     }
 
     pub(crate) fn report_storage_failure(&mut self, failure: StorageFailure) {
-        if failure.space_exhausted {
-            if self.storage_exhausted {
-                return;
-            }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(log) = &self.floppy_log {
+            let _ = log.try_send(failure.clone());
+        }
+        if failure.space_exhausted && !self.storage_exhausted {
             self.suspend_for_storage();
         }
         self.storage_failures.push(failure);
     }
 
     pub fn take_storage_reports(&mut self) -> Vec<StorageFailure> {
-        let failures = self.drain_storage_failures();
-        failures
-            .reports
-            .into_iter()
-            .chain(failures.exhausted)
-            .collect()
+        std::mem::take(&mut self.storage_failures)
     }
 
-    pub(crate) fn drain_storage_failures(&mut self) -> StorageFailures {
-        std::mem::take(&mut self.storage_failures)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn attach_floppy_log(&mut self, log: async_channel::Sender<StorageFailure>) {
+        for failure in &self.storage_failures {
+            let _ = log.try_send(failure.clone());
+        }
+        self.floppy_log = Some(log);
     }
 
     pub fn read_audio_samples(&mut self, destination: &mut [StereoSample]) -> usize {
@@ -571,6 +575,13 @@ impl MachineOwner {
                 file,
                 read_only,
             } => self.mount_player_disk(drive, bytes, disk_id, name, file, read_only)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::MountLibraryDisk {
+                drive,
+                game,
+                disk_id,
+                name,
+            } => self.mount_library_disk(drive, &game, disk_id, name.as_deref())?,
             HostCommand::SetDiskReadOnly { drive, read_only } => {
                 self.set_disk_read_only(drive, read_only)?
             }

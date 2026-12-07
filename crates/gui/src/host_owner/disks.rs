@@ -270,11 +270,27 @@ impl MachineOwner {
         {
             return Ok(());
         }
+        let label = name.as_deref().or(disk_id.as_deref());
+        self.eject_for_replacement(drive)
+            .map_err(|error| mount_rejection(drive, label, error))?;
         let file = file.or_else(|| self.disks.authorized_file(disk_id.as_deref()).cloned());
-        self.eject_for_replacement(drive)?;
         if disk_id.is_none() && bytes.is_none() && file.is_none() {
             return Ok(());
         }
+        let label = label.map(str::to_owned);
+        self.mount_disk_source(drive, bytes, disk_id, name, file, read_only)
+            .map_err(|error| mount_rejection(drive, label.as_deref(), error))
+    }
+
+    fn mount_disk_source(
+        &mut self,
+        drive: usize,
+        bytes: Option<Vec<u8>>,
+        disk_id: Option<String>,
+        name: Option<String>,
+        file: Option<DiskFile>,
+        read_only: bool,
+    ) -> Result<(), String> {
         let file = file.as_ref();
         let locator = source_locator(
             self.association.game_id.as_deref(),
@@ -282,26 +298,20 @@ impl MachineOwner {
             name,
             file,
         )?;
-        let (source, binding) = self
-            .disks
-            .resolve(file, bytes, locator, read_only, false)
-            .map_err(|error| format!("Could not open DF{drive}: {error}"))?;
+        let (source, binding) = self.disks.resolve(file, bytes, locator, read_only, false)?;
         if disk_id.is_some() && source.is_none() {
-            return Err(format!(
-                "Disk is unavailable for DF{drive}; return to setup"
-            ));
+            return Err("The disk source is unavailable. Return to setup.".into());
         }
         if let Some(binding) = &binding {
             if let Some(other) = self.disks.duplicate(drive, binding) {
                 if binding.writable || self.disks.write_access(other) {
-                    return Err(format!("DF{drive} cannot mount this ADF because DF{other} also uses it and one mount requests writing"));
+                    return Err(format!(
+                        "DF{other} also uses this ADF and one mount requests writing"
+                    ));
                 }
             }
         }
-        let disk = source
-            .map(launch::prepare_disk)
-            .transpose()
-            .map_err(|error| format!("Could not open DF{drive}: {error}"))?;
+        let disk = source.map(launch::prepare_disk).transpose()?;
         self.disks.mounted_formats[drive] =
             launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
         self.disks.authorize(disk_id.as_deref(), binding.as_ref());
@@ -406,8 +416,11 @@ impl MachineOwner {
             if unchanged[drive] {
                 continue;
             }
+            let label = disk.name.as_deref().unwrap_or(&disk.id);
             if !physical.connected {
-                return Err(format!("DF{drive} is disconnected in this session"));
+                return Err(format!(
+                    "Cannot mount startup disk {label} because DF{drive} is disconnected in this session"
+                ));
             }
             let file = file
                 .as_ref()
@@ -422,15 +435,12 @@ impl MachineOwner {
                     true,
                 )
                 .map_err(|error| {
-                    format!(
-                        "Startup disk {} for DF{drive} is unavailable: {error}",
-                        disk.id
-                    )
+                    format!("Startup disk {label} for DF{drive} is unavailable: {error}")
                 })?;
             let source = source
-                .ok_or_else(|| format!("Startup disk {} for DF{drive} is unavailable", disk.id))?;
+                .ok_or_else(|| format!("Startup disk {label} for DF{drive} is unavailable"))?;
             let disk = launch::prepare_disk(source)
-                .map_err(|error| format!("Startup disk {} for DF{drive}: {error}", disk.id))?;
+                .map_err(|error| format!("Startup disk {label} for DF{drive}: {error}"))?;
             if let Some(binding) = binding.as_ref().filter(|binding| binding.writable) {
                 if let Some(other) = prepared.iter().position(|(_, other)| {
                     other
@@ -475,6 +485,13 @@ impl MachineOwner {
         self.association.mounted = startup.disks.map(|disk| disk.map(|disk| disk.id));
         self.refresh_disk_protection();
         Ok(())
+    }
+}
+
+fn mount_rejection(drive: usize, name: Option<&str>, error: String) -> String {
+    match name {
+        Some(name) => format!("Could not open DF{drive} ({name}): {error}"),
+        None => format!("Could not open DF{drive}: {error}"),
     }
 }
 

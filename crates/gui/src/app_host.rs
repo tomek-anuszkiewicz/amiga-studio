@@ -18,6 +18,9 @@ mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 mod studio;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../tests/support/test_app_host_disk_mount.rs"]
+mod test_app_host_disk_mount;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../tests/support/test_app_host_storage.rs"]
 mod test_app_host_storage;
 
@@ -35,6 +38,14 @@ pub(crate) enum HostEffect {
     GameFpsReply,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Default)]
+enum FloppyLog {
+    #[default]
+    Disabled,
+    PerUser(Option<std::path::PathBuf>),
+}
+
 #[derive(Debug)]
 pub struct AppHost {
     pub(crate) keyboard_pending: VecDeque<(KeyboardEvent, u64)>,
@@ -46,6 +57,8 @@ pub struct AppHost {
     pub data: Option<Box<HostInspection>>,
     pub presented: Option<crate::host_video::FrameInfo>,
     pub runtime: Option<HostRuntime>,
+    #[cfg(not(target_arch = "wasm32"))]
+    floppy_log: FloppyLog,
     startup: Option<MachineOwner>,
     queued: VecDeque<(HostCommand, HostEffect)>,
     pending: HashMap<u64, HostEffect>,
@@ -99,6 +112,8 @@ impl AppHost {
             data: None,
             presented: None,
             runtime: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            floppy_log: FloppyLog::default(),
             startup: Some(owner),
             queued: VecDeque::new(),
             pending: HashMap::new(),
@@ -256,6 +271,11 @@ impl AppHost {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn enable_floppy_log(&mut self, directory: Option<std::path::PathBuf>) {
+        self.floppy_log = FloppyLog::PerUser(directory);
+    }
+
     fn start_runtime(&mut self, context: &egui::Context) -> Result<bool, ()> {
         if self.error.is_some() {
             return Err(());
@@ -263,7 +283,16 @@ impl AppHost {
         let Some(owner) = self.startup.take() else {
             return Ok(false);
         };
-        match HostRuntime::start(owner, context.clone()) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let runtime = match std::mem::take(&mut self.floppy_log) {
+            FloppyLog::Disabled => HostRuntime::start(owner, context.clone()),
+            FloppyLog::PerUser(directory) => {
+                HostRuntime::start_with_floppy_log(owner, context.clone(), directory)
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let runtime = HostRuntime::start(owner, context.clone());
+        match runtime {
             Ok(runtime) => {
                 self.runtime = Some(runtime);
                 Ok(true)

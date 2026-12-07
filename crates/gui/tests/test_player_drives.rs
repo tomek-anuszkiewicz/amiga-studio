@@ -15,6 +15,8 @@ use gui::host_commands::{
     StudioCommand, StudioValue,
 };
 use gui::host_owner::{select_manual_disks, DiskChoice, MachineOwner};
+#[cfg(not(target_arch = "wasm32"))]
+use gui::host_runtime::HostRuntime;
 use gui::host_video::VideoExchange;
 use gui::EditRegister;
 use physical_memory::{AddressBus, BusResult};
@@ -384,6 +386,54 @@ fn captured_state(owner: &mut MachineOwner) -> Box<machine_loop::A500State> {
         panic!("Missing full machine state");
     };
     state
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_floppy_log(owner: MachineOwner, data_directory: &Path) -> HostRuntime {
+    HostRuntime::start_with_floppy_log(
+        owner,
+        egui::Context::default(),
+        Some(data_directory.to_owned()),
+    )
+    .unwrap()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn runtime_reply(runtime: &mut HostRuntime, command: HostCommand) -> HostReply {
+    use std::time::{Duration, Instant};
+
+    let request_id = runtime.submit(command).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(reply) = runtime
+            .poll()
+            .unwrap()
+            .into_iter()
+            .find(|reply| reply.id == request_id)
+        {
+            return reply;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing reply for request {request_id}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn finish_floppy_log(mut runtime: HostRuntime, data_directory: &Path) -> String {
+    use std::time::{Duration, Instant};
+
+    runtime_reply(&mut runtime, HostCommand::Shutdown)
+        .value
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while runtime.finish_shutdown().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "Shutdown did not finish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    fs::read_to_string(data_directory.join("floppy-errors.log")).unwrap()
 }
 
 fn snapshot_json(owner: &mut MachineOwner) -> String {
