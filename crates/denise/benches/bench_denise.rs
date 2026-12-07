@@ -6,7 +6,7 @@ mod bench_denise_frame_buffer;
 mod bench_denise_rendering;
 #[path = "bench_denise/bench_denise_work.rs"]
 mod bench_denise_work;
-#[path = "../../component_benchmark_trace.rs"]
+#[path = "../../benchmark_support/component_benchmark_trace.rs"]
 mod component_benchmark_trace;
 
 use bench_denise_work::Work;
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "Usage: cargo bench -p denise --bench bench_denise -- \
 --case CASE --min-ms MILLISECONDS --series COUNT [--output PATH]\n\
-Final protocol: --prepare-final CASE DIRECTORY, then --measure-final CASE DIRECTORY";
+Peak protocol: --prepare-peak CASE DIRECTORY, then --measure-peak CASE DIRECTORY";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -85,7 +85,7 @@ impl Case {
 
 enum Mode<'a> {
     Diagnostic { minimum: Duration, series: usize },
-    Final(&'a component_benchmark_trace::Request),
+    Peak(&'a component_benchmark_trace::Request),
 }
 
 struct Options {
@@ -229,7 +229,7 @@ fn measure<T>(
         verify,
     };
     let (minimum, series) = match mode {
-        Mode::Final(request) => {
+        Mode::Peak(request) => {
             let mut replay = (measurement.prepare)();
             (measurement.run)(&mut replay)?;
             measurement.verify_trial(&replay)?;
@@ -334,7 +334,7 @@ fn main() -> ExitCode {
             let result = Case::all()
                 .find(|case| case.id() == request.case)
                 .ok_or_else(|| format!("Unknown case {}", request.case))
-                .and_then(|case| case.report(Mode::Final(&request)))
+                .and_then(|case| case.report(Mode::Peak(&request)))
                 .and_then(|workload| request.write_workload(&workload));
             return match result {
                 Ok(()) => ExitCode::SUCCESS,

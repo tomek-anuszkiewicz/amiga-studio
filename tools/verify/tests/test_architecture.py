@@ -10,9 +10,6 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "check"))
 import check_architecture as architecture
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/skills/TA-WF-Step-review-docs/scripts"))
-import audit_vault as vault
-
 
 FPS_GAME_SOURCES = tuple(
     "tests/fps/runners/gui/" + name
@@ -323,27 +320,6 @@ edition = "2021"
             path.write_text("", encoding="utf-8")
         self.check(name, False, "at least 300 links")
 
-    def test_vault_audit_covers_nested_notes_and_resolves_links_from_their_parent(self):
-        directory = "Obsidian/Amiga/Design/"
-        properties = '---\nsubsystem: "gui"\ntags: [design, gui]\n---\n'
-        target = self.write(directory + "Target Note.md", properties + "[GUI](Application/GUI.md)\n")
-        self.write(directory + "Application/GUI.md", properties + "[target](../Target%20Note.md#heading)\n")
-        with patch.object(vault, "REPO_ROOT", self.root):
-            links = vault.check_vault_links()
-            self.assertEqual(links["total_docs"], 2)
-            self.assertEqual(links["total_links"], 2)
-            self.assertEqual(links["broken_links"], [])
-            self.assertEqual(vault.check_frontmatter_compliance()["total_docs"], 2)
-            self.assertEqual(vault.check_frontmatter_compliance()["issues"], [])
-            target.unlink()
-            broken = vault.check_vault_links()["broken_links"]
-            self.assertEqual(len(broken), 1)
-            self.assertEqual(broken[0]["file"], "Application/GUI.md")
-            self.write(directory + "Application/GUI.md", "# Missing properties\n")
-            issues = vault.check_frontmatter_compliance()["issues"]
-            self.assertEqual(len(issues), 1)
-            self.assertEqual(issues[0]["file"], "Application/GUI.md")
-
     def test_inline_tests_include_nested_sources_but_ignore_external_tests(self):
         name = "test_zero_inline_tests_in_crates_src"
         self.write("crates/example/tests/test_example.rs", "#[test]\n")
@@ -464,7 +440,7 @@ path = "src/{name}.rs"
 
     def test_module_paths_report_filename_based_names(self):
         name = "test_rust_module_paths"
-        self.module_workspace("agnus", "machine_loop", "test_runner")
+        self.module_workspace("agnus", "machine_loop", "cpu_tests")
         self.write("crates/agnus/src/agnus.rs", "mod blitter;\n")
         self.write("crates/agnus/src/blitter_control.rs", "")
         self.write("crates/machine_loop/tests/test_audio_spectrum.rs",
@@ -472,8 +448,8 @@ path = "src/{name}.rs"
         self.write("crates/machine_loop/tests/audio_spectrum/attachment.rs", "")
         self.write("crates/machine_loop/tests/programs/display/mixed_load_fps/host.rs", "")
         self.write("benchmarks/m68k/runner.rs", "")
-        manifest = self.root / "crates/test_runner/Cargo.toml"
-        self.write("crates/test_runner/Cargo.toml", manifest.read_text(encoding="utf-8") + """
+        manifest = self.root / "crates/cpu_tests/Cargo.toml"
+        self.write("crates/cpu_tests/Cargo.toml", manifest.read_text(encoding="utf-8") + """
 [[bench]]
 name = "bench_instructions"
 path = "benches/bench_instructions/cli.rs"
@@ -482,12 +458,12 @@ path = "benches/bench_instructions/cli.rs"
             ("crates/agnus/src/blitter.rs", "blitter_control.rs", "registers", "control"),
             ("crates/machine_loop/examples/mixed_load_fps.rs", "../tests/programs/display/mixed_load_fps/host.rs",
              "scene", "host"),
-            ("crates/test_runner/benches/bench_instructions/cli.rs", "../../../../benchmarks/m68k/runner.rs",
+            ("crates/cpu_tests/benches/bench_instructions/cli.rs", "../../../../benchmarks/m68k/runner.rs",
              "asm_runner", "runner"),
         )
         for file, target, declared, _ in cases:
             self.write(file, f'#[path = "{target}"]\nmod {declared};\n')
-        bench_directory = "crates/test_runner/benches/bench_instructions/"
+        bench_directory = "crates/cpu_tests/benches/bench_instructions/"
         bench_cli = bench_directory + "cli.rs"
         bench_source = (self.root / bench_cli).read_text(encoding="utf-8")
         self.write(bench_cli, bench_source + '#[path = "bench_instructions_inventory.rs"]\nmod inventory;\n')
@@ -496,10 +472,10 @@ path = "benches/bench_instructions/cli.rs"
         output = self.check(name, False)
         self.assertEqual([line for line in output.splitlines() if line.startswith("crates/")], [
             """crates/agnus/src/blitter.rs:2: "blitter_control.rs" declares 'registers', expected 'control'""",
+            """crates/cpu_tests/benches/bench_instructions/cli.rs:2: "../../../../benchmarks/m68k/runner.rs" """
+            "declares 'asm_runner', expected 'runner'",
             """crates/machine_loop/examples/mixed_load_fps.rs:2: "../tests/programs/display/mixed_load_fps/host.rs" """
             "declares 'scene', expected 'host'",
-            """crates/test_runner/benches/bench_instructions/cli.rs:2: "../../../../benchmarks/m68k/runner.rs" """
-            "declares 'asm_runner', expected 'runner'",
         ])
         for file, _, declared, expected in cases:
             source = (self.root / file).read_text(encoding="utf-8")

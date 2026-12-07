@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_tests
-from test_case_report import TASK_CONTEXT, init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import TASK_CONTEXT, init_repository
 
 
 ARCHIVE = Path(".agent/task-archives/task/execution/test-runs")

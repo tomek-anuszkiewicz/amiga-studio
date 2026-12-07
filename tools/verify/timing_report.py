@@ -5,7 +5,9 @@ from hashlib import sha256
 from pathlib import Path
 import time
 
-from repository import git
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repository import git
 
 
 REPORT_NAME = "test-runtime-report.md"

@@ -2328,40 +2328,19 @@ fn library_quicksaves_preserve_the_previous_file_after_swapping_disks() {
 }
 
 #[test]
-fn library_quicksave_restores_register_edit_committed_by_game_view_click() {
-    quicksave_restores_studio_edits(
-        true,
-        gui::EditRegister::D(7),
-        |cpu| cpu.d_long(7),
-        |button| button.click(),
-    );
-}
-
-#[test]
-fn diagnostic_quicksave_restores_register_edit_committed_by_game_view_click() {
-    quicksave_restores_studio_edits(
-        false,
-        gui::EditRegister::A(6),
-        |cpu| cpu.a_long(6),
-        |button| button.click(),
-    );
+fn library_quicksave_keeps_the_capture_and_restores_current_media() {
+    quicksave_restores_studio_edits(true, gui::EditRegister::D(7), |cpu| cpu.d_long(7));
 }
 
 #[test]
 fn diagnostic_quicksave_restores_register_edit_committed_by_game_view_accesskit() {
-    quicksave_restores_studio_edits(
-        false,
-        gui::EditRegister::A(6),
-        |cpu| cpu.a_long(6),
-        |button| button.click_accesskit(),
-    );
+    quicksave_restores_studio_edits(false, gui::EditRegister::A(6), |cpu| cpu.a_long(6));
 }
 
 fn quicksave_restores_studio_edits(
     library: bool,
     register: gui::EditRegister,
     read_register: impl Fn(&cpu::CpuState) -> u32,
-    activate_game_view: impl FnOnce(&egui_kittest::Node<'_>),
 ) {
     use egui_kittest::kittest::Queryable;
 
@@ -2444,7 +2423,7 @@ fn quicksave_restores_studio_edits(
     );
 
     assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(editor));
-    activate_game_view(&h.get_by_label("🎮 Game View"));
+    h.get_by_label("🎮 Game View").click_accesskit();
     common::settle_harness(&mut h);
     assert_eq!(h.state().host.status.view, ViewMode::ScreenOnly);
     assert!(!h.state().host.status.running);

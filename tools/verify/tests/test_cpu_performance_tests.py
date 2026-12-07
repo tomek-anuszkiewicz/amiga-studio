@@ -17,8 +17,9 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cpu_performance_tests as bench
 import benchmark_anomalies as anomalies
-from case_report import CONTEXT, run_reported
-from test_case_report import TASK_CONTEXT, init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.verification_case_report import CONTEXT, run_reported
+from tools.artifacts.tests.test_case_report import TASK_CONTEXT, init_repository
 
 
 class CatalogTests(unittest.TestCase):

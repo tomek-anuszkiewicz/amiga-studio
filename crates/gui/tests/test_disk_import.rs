@@ -4,6 +4,7 @@
 mod common;
 
 use egui_kittest::{kittest::Queryable, Harness};
+use gui::file_actions::{FileDialogMode, FilePicker};
 use gui::game_library::{GameLibrary, GameManifest};
 use gui::library_edit::{GameDraft, StartupDisk};
 use gui::EmulatorApp;
@@ -450,10 +451,12 @@ fn selecting_an_archive_startup_disk_can_be_canceled_then_saved() {
     let (selected, calls) = async_channel::bounded(2);
     let mut paths = [zip_file.clone(), zip_file.clone()].into_iter();
     let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
-    let mut app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+    let picker = FilePicker::new(move |_, mode| {
+        assert_eq!(mode, FileDialogMode::Multiple);
         selected.try_send(()).unwrap();
-        paths.next()
+        paths.next().map(|path| vec![path])
     });
+    let mut app = EmulatorApp::with_file_picker(&creation, picker);
     app.player.native.library_root = Some(root.to_owned());
     app.navigate_player(gui::player::PlayerScreen::Library);
     let mut h = Harness::builder()

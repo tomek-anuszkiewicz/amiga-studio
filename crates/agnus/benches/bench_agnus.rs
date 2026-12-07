@@ -2,7 +2,7 @@
 
 #[path = "bench_agnus/bench_agnus_workloads.rs"]
 mod bench_agnus_workloads;
-#[path = "../../component_benchmark_trace.rs"]
+#[path = "../../benchmark_support/component_benchmark_trace.rs"]
 mod component_benchmark_trace;
 
 use bench_agnus_workloads::{Case, Fixture, Trial, Work};
@@ -16,7 +16,7 @@ const USAGE: &str = "Usage: cargo bench -p agnus --bench bench_agnus -- \
 --case CASE --min-ms MILLISECONDS --series COUNT [--output PATH]\n\
 Cases: BLT-01, BLT-02, BLT-03, BLT-04-inclusive, BLT-04-exclusive, BLT-05, BLT-06,\n\
        BLT-07-down-right, BLT-07-up-left, COP-01, all\n\
-Without --output, the benchmark writes the report to stdout.\nFinal protocol: --prepare-final CASE DIRECTORY, then --measure-final CASE DIRECTORY";
+Without --output, the benchmark writes the report to stdout.\nPeak protocol: --prepare-peak CASE DIRECTORY, then --measure-peak CASE DIRECTORY";
 const TIMER_PROBES: usize = 32;
 
 #[derive(Debug)]
@@ -131,7 +131,7 @@ fn batch(
     ))
 }
 
-fn final_run(request: &component_benchmark_trace::Request) -> Result<(), String> {
+fn run_peak(request: &component_benchmark_trace::Request) -> Result<(), String> {
     let case = Case::ALL
         .into_iter()
         .find(|case| case.id() == request.case)
@@ -239,7 +239,7 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match component_benchmark_trace::Request::parse(&args) {
         Ok(Some(request)) => {
-            return match final_run(&request) {
+            return match run_peak(&request) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("{} failed: {error}", request.case);

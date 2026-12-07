@@ -14,7 +14,16 @@ def copy_verifier_cli(destination, *, modules=None):
     )
     for script in scripts:
         shutil.copyfile(script, destination / script.name)
-    package = destination / "fps"
-    package.mkdir()
-    for name in ("__init__.py", "selection.py"):
-        shutil.copyfile(VERIFY_ROOT / "fps" / name, package / name)
+    root = destination.parents[1]
+    sources = (
+        "tools/repository.py",
+        "tools/artifacts/verification_case_report.py",
+        "tools/test_launchers/run_rust_tests.py",
+        "tools/test_launchers/run_python_unit_tests.py",
+        "tests/fps/__init__.py",
+        "tests/fps/selection.py",
+    )
+    for name in sources:
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(VERIFY_ROOT.parents[1] / name, target)

@@ -6,7 +6,7 @@ if it gives enough information to diagnose the failure. Otherwise, use the
 [verification command](../../tools/verify/README.md) below to reproduce the failure in the selected group or sample.
 
 ```text
-python tools/verify/verify.py test runner singlestep case <filter> sample <count>
+python tools/verify/verify.py test cpu singlestep case <filter> sample <count>
 ```
 
 Use `full` only when the requested diagnosis covers the entire group or suite.

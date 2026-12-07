@@ -1,16 +1,14 @@
 """Public selection of developer test launchers and fixture commands."""
 
 import io
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli import parse_args
 from commands import select_phases
-import verify
 
 
 def selected(*words):
@@ -28,7 +26,7 @@ class LauncherSelectionTests(unittest.TestCase):
         ):
             with self.subTest(cargo=cargo):
                 command, env = selected("runner", "rust", "--", *cargo)
-                self.assertEqual(command, [sys.executable, "tools/verify/run_rust_tests.py", "--", *cargo])
+                self.assertEqual(command, [sys.executable, "tools/test_launchers/run_rust_tests.py", "--", *cargo])
                 self.assertEqual(env, {})
 
     def test_python_launchers_preserve_ids_and_options(self):
@@ -37,12 +35,12 @@ class LauncherSelectionTests(unittest.TestCase):
         parallel_options = ["--workers", "2", "-s", "tools/artifacts/tests", "-p", "test_report.py",
                             "--report", ".agent/tmp/test reports/result.json", test_id]
         for action, script, options in (
-            ("unittest", "run_unittest.py", unittest_options),
-            ("python", "run_tests.py", parallel_options),
+            ("unittest", "tools/test_launchers/run_python_unit_tests.py", unittest_options),
+            ("python", "tools/verify/run_tests.py", parallel_options),
         ):
             with self.subTest(action=action):
                 command, env = selected("runner", action, "--", *options)
-                self.assertEqual(command, [sys.executable, f"tools/verify/{script}", *options])
+                self.assertEqual(command, [sys.executable, script, *options])
                 self.assertEqual(env, {})
 
     def test_raw_arguments_require_a_separator_before_the_launcher_arguments(self):
@@ -67,25 +65,10 @@ class LauncherSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "check architecture"):
             selected("runner", "unittest", "--", "--architecture")
 
-    def test_kickstart_copy_selects_the_fixture_script_with_a_literal_path(self):
-        destination = "-private fixture.rom"
-        command, env = selected("runner", "kickstart", "copy", destination)
-        self.assertEqual(command, [sys.executable, "tools/verify/kickstart_fixture.py", "--", destination])
-        self.assertEqual(env, {})
-        for arguments in (["copy"], ["copy", " "], ["copy", "one.rom", "two.rom"], ["check", "one.rom"]):
-            with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, "kickstart copy PATH"):
-                selected("runner", "kickstart", *arguments)
-
-    def test_kickstart_copy_plan_creates_neither_the_fixture_nor_the_results_directory(self):
-        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()) as output:
-            directory = Path(temporary)
-            destination = directory / "private fixture.rom"
-            results = directory / "verify results"
-            self.assertEqual(verify.main(["runner", "kickstart", "copy", str(destination), "--plan",
-                                          "--results-dir", str(results)]), 0)
-            self.assertIn("tools/verify/kickstart_fixture.py", output.getvalue())
-            self.assertIn(str(destination), output.getvalue())
-            self.assertEqual(list(directory.iterdir()), [])
+    def test_old_kickstart_route_is_rejected_before_launch(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as outcome:
+            parse_args(["runner", "kickstart", "copy", "-private fixture.rom"])
+        self.assertEqual(outcome.exception.code, 2)
 
 
 class SingleStepProfileTests(unittest.TestCase):

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 
 RUNNER = Path(__file__).resolve().parents[1] / "run_tests.py"
-SPEC = importlib.util.spec_from_file_location("book_review_test_runner", RUNNER)
+SPEC = importlib.util.spec_from_file_location("book_review_cpu_tests", RUNNER)
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run explicitly selected repository checks and report their actual outcomes."""
+import json
 import subprocess
 import sys
 import io
@@ -10,14 +11,14 @@ import tempfile
 import time
 from uuid import uuid4
 
-from case_report import CaseReport, run_reported
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.artifacts.verification_case_report import CaseReport, run_reported
 from cli import parse_args
 from commands import (
-    NATIVE_APPLICATIONS, FLOPPY_FPS_WORKER, MIXED_LOAD_FPS_WORKER, NATIVE_MIXED_LOAD_FPS_WORKER,
-    SELECTED_FPS_WORKER, select_phases,
+    NATIVE_APPLICATIONS, NATIVE_MIXED_LOAD_FPS_WORKER, SELECTED_FPS_WORKER, select_phases,
 )
 from execution import COMMAND_LOG, execute_command, print_info, result_label
-from repository import REPO_ROOT, collect_changes
+from tools.repository import REPO_ROOT, collect_changes
 from timing_report import measurement, publish
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -28,43 +29,56 @@ def main(argv=None):
     started = time.perf_counter()
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == [NATIVE_MIXED_LOAD_FPS_WORKER]:
-        from fps.mixed_load_fps.native import windowless
+        from fps.mixed_load_fps.native import engine
 
-        return windowless.run_worker(argv[1:])
-    if argv[:1] == [MIXED_LOAD_FPS_WORKER]:
-        from fps.mixed_load_fps import suite
-
-        if len(argv) not in (2, 3) or argv[1] not in suite.FPS_SCOPES:
-            print("[ERROR] Mixed Load FPS worker requires all, engine or game and accepts one results directory.")
-            return 2
-        return suite.run(argv[2] if len(argv) == 3 else None, scope=argv[1])
-    if argv[:1] == [FLOPPY_FPS_WORKER]:
-        from fps.floppy_fps import suite
-
-        if len(argv) not in (2, 3) or argv[1] not in suite.SCOPES:
-            print("[ERROR] Floppy FPS worker requires a scope or case ID and accepts one results directory.")
-            return 2
-        return suite.run(argv[2] if len(argv) == 3 else None, scope=argv[1])
+        return engine.run_worker(argv[1:])
     if argv[:1] == [SELECTED_FPS_WORKER]:
-        from fps.selection import run, select_cases
-
-        if len(argv) not in (4, 5):
-            print("[ERROR] FPS worker requires a suite, group or case, platform and optional results directory.")
-            return 2
-        suite, selector, platform = argv[1:4]
-        selector = None if selector == "-" else selector
-        try:
-            select_cases(suite, selector, platform)
-        except ValueError as error:
-            print(f"[ERROR] {error}")
-            return 2
-        return run(argv[4] if len(argv) == 5 else None, suite, selector, platform)
+        return run_fps_worker(argv[1:])
     separator = argv.index("--") if "--" in argv else len(argv)
     preview = not argv or any(value in argv[:separator] for value in ("--plan", "--help", "-h"))
     if preview:
         return select_and_run(argv, started)
     return run_reported("Verifier", [sys.executable, str(REPO_ROOT / "tools/verify/verify.py"), *argv],
                         lambda report: select_and_run(argv, started, report), cwd=REPO_ROOT)
+
+
+def run_fps_worker(words):
+    from fps import runner, selection
+
+    try:
+        action, *options = words
+        if action == "compare":
+            directory, = options
+            return runner.compare(directory)
+        suite, selector, platform, *results = options
+        if len(results) > 1 or action not in ("inventory", "check", "measure"):
+            raise ValueError("Invalid FPS operation or results directory")
+        cases = selection.select_cases(suite, None if selector == "-" else selector, platform)
+        if action == "inventory":
+            return runner.inventory(cases)
+        directory = Path(results[0]) if results else None
+        return runner.run(cases, directory, check=action == "check")
+    except (OSError, ValueError) as error:
+        print(f"[ERROR] {error}")
+        return 2
+
+
+def component_diagnostic(action, words):
+    if action == "inventory":
+        from component_performance import inventory
+
+        for case in inventory(words[1] if words else None):
+            print(f"{case['case_id']} ({case['platform']}, {case['group']}) {case['description']}")
+        return 0
+    from component_performance_peak import compare_run
+
+    try:
+        summary = compare_run(Path(words[0]))
+    except (OSError, ValueError, KeyError) as error:
+        print(f"[ERROR] Cannot compare the component run. {error}")
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["status"] == "passed" else 1
 
 
 def standalone_english(args):
@@ -106,9 +120,11 @@ def run_verification(parser, args, started, archive=None):
     """Execute diagnostics or the selected completion phases."""
     if archive:
         archive.phase("work selection")
-    automatic_python = args.command == "test" and args.kind == "python" and not args.words
+    automatic_python = args.command == "test" and args.kind == "python" and args.words == ["changed"]
     commit = args.command == "commit"
-    calibration = args.command == "runner" and args.action == "bench" and args.words[:1] == ["final-performance"]
+    batch = args.command == "bench" and args.family in ("all", "components")
+    operation = args.words[0] if batch and args.words else ""
+    calibration = batch and operation == "measure"
     cases = ()
     try:
         if args.results_dir is not None and not args.results_dir.strip():
@@ -116,10 +132,11 @@ def run_verification(parser, args, started, archive=None):
         results_dir = (REPO_ROOT / args.results_dir).resolve() if args.results_dir else None
         changes = collect_changes(REPO_ROOT) if automatic_python else ()
         phases = select_phases(args, changes, results_dir=results_dir)
-        if commit or calibration:
-            from final_performance import select_batch
+        if commit or batch and operation in ("measure", "check"):
+            from performance_batch import select_batch
 
-            cases = select_batch(args.words[1:] if calibration else ())
+            backend = "component" if batch and args.family == "components" else None
+            cases = select_batch(args.words[1:] if batch else (), backend=backend)
     except (RuntimeError, OSError, ValueError) as error:
         if archive:
             archive.event("selection_error", detail=str(error), started=0)
@@ -146,8 +163,10 @@ def run_verification(parser, args, started, archive=None):
                 print(f"  {phase}: {name}\n    {subprocess.list2cmdline(command)}")
                 if overrides:
                     print(f"    Environment: {overrides}")
+        if batch and operation in ("inventory", "compare"):
+            print(f"  Performance: Component {operation}")
         if cases:
-            from final_performance import preview
+            from performance_batch import preview
 
             if commit and args.performance_only:
                 print("[PLAN] Require matching ordinary commit results before benchmark preparation.")
@@ -157,7 +176,9 @@ def run_verification(parser, args, started, archive=None):
         return 0
     if any(phase == NATIVE_APPLICATIONS and not commands for phase, commands in phases):
         print(f"[SKIP] {native_skip}")
-    if not cases and not any(commands for _, commands in phases):
+    if args.command == "test" and args.kind == "e2e" and args.action == "inventory":
+        return 0
+    if not batch and not cases and not any(commands for _, commands in phases):
         if archive:
             archive.event("empty_selection", started=0)
             archive.event("counts", started=0, completed=0)
@@ -170,8 +191,10 @@ def run_verification(parser, args, started, archive=None):
             for name, command, overrides in commands:
                 archive.event("command_selected", phase=phase, name=name, command=command, overrides=overrides)
     try:
-        if calibration:
-            return run_performance(results_dir, cases, archive, calibration=True)
+        if batch and cases:
+            return run_performance(results_dir, cases, archive, calibration=calibration)
+        if batch and operation in ("inventory", "compare"):
+            return component_diagnostic(operation, args.words[1:])
         if commit:
             return execute_commit(args, phases, results_dir, cases, started, archive)
         return execute_diagnostic(args, phases, results_dir, started, archive)
@@ -181,20 +204,20 @@ def run_verification(parser, args, started, archive=None):
 
 
 def run_performance(directory, cases, archive, **options):
-    from final_performance import run
+    from performance_batch import run
 
     if archive:
-        archive.phase("final performance")
+        archive.phase("performance batch")
     code, path, report = run(REPO_ROOT, directory, cases, **options)
     if archive:
-        archive.event("final_performance", artifact=archive.link(path), outcome=report["status"],
+        archive.event("performance_batch", artifact=archive.link(path), outcome=report["status"],
                       pending=report["pending"])
     return code
 
 
 def execute_commit(args, phases, results_dir, cases, started, archive):
     import commit_handoff as handoff
-    from final_performance import RESULTS_FOLDER
+    from performance_batch import RESULTS_FOLDER
 
     directory = results_dir or REPO_ROOT / ".agent/tmp/verification/commit-runs" / uuid4().hex
     outputs = (*handoff.ordinary_outputs(directory), directory / RESULTS_FOLDER)
@@ -251,7 +274,7 @@ def execute_commit(args, phases, results_dir, cases, started, archive):
     if archive:
         archive.event("ordinary_commit", outcome=record["status"], artifact=evidence["path"])
     if args.ordinary_only:
-        print(f"[PENDING] Final performance ({len(cases)} cases)")
+        print(f"[PENDING] Performance batch ({len(cases)} cases)")
         return code
     pending = "Required ordinary commit checks did not pass" if code else None
     final_code = run_performance(directory, cases, archive, ordinary=evidence, candidate=source, blocked=pending)
@@ -323,6 +346,7 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None, *, obse
     own_report = args.command == "runner" and args.action in ("bench", "analyze", "refresh")
     check_unused = args.command == "check" and args.name == "unused" and args.words[0] == "dependencies"
     native_english_status = standalone_english(args)
+    workspace_test = args.command == "test" and args.kind == "rust" and args.words == ["workspace"]
     error_code = 2 if native_english_status else 1
     directory = None if own_report else REPO_ROOT / ".agent/tmp/verification/diagnostics" / uuid4().hex
     phase_timings = [
@@ -378,7 +402,8 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None, *, obse
                     if native_code == 130:
                         raise KeyboardInterrupt
                     ok = type(native_code) is int and native_code == 0
-                    code = native_code if native_english_status else int(not ok)
+                    native_status = native_english_status or workspace_test
+                    code = native_code if native_status and type(native_code) is int else int(not ok)
                 except KeyboardInterrupt:
                     code = 130
                     if coverage_run is not None:

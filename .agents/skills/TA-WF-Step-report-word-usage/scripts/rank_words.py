@@ -35,7 +35,7 @@ DIRECTORIES = {
     "tools/verify": "tool_docs",
     "tools/telemetry": "tool_docs",
     "crates/machine_loop/tests": "test_docs",
-    "crates/test_runner/tests/overrides/singlestep": "test_docs",
+    "crates/cpu_tests/tests/overrides/singlestep": "test_docs",
     "benchmarks/m68k": "m68k_docs",
 }
 SOURCE_ROOTS = ROOT_FILES | DIRECTORIES

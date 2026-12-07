@@ -13,6 +13,9 @@ use save_state::{launch, ManualProgress, MediaSources, SaveAssociation};
 #[cfg(target_arch = "wasm32")]
 mod browser;
 mod disks;
+#[cfg(all(windows, feature = "native-app-tests"))]
+#[path = "../tests/support/native_vigilante_observation.rs"]
+mod native_vigilante_observation;
 mod restore;
 #[cfg(not(target_arch = "wasm32"))]
 mod views;
@@ -42,6 +45,8 @@ pub struct MachineOwner {
     #[cfg(feature = "fps-benchmark")]
     fps_peak: Option<crate::session::PeakMeasurement>,
     playback: Playback,
+    #[cfg(all(windows, feature = "native-app-tests"))]
+    vigilante_checkpoint: Option<native_vigilante_observation::Checkpoint>,
     generation: u64,
     publication: u64,
     pending_image: bool,
@@ -84,6 +89,8 @@ impl MachineOwner {
             drive_reset_sequence: 0,
             sources: MediaSources::default(),
             playback: Playback::default(),
+            #[cfg(all(windows, feature = "native-app-tests"))]
+            vigilante_checkpoint: None,
             #[cfg(feature = "fps-benchmark")]
             fps_peak: None,
             generation,
@@ -581,6 +588,10 @@ impl MachineOwner {
     }
 
     fn advance_game(&mut self, now: f64, elapsed: impl Fn() -> f64) -> bool {
+        #[cfg(all(windows, feature = "native-app-tests"))]
+        if self.vigilante_checkpoint.is_some() {
+            return self.advance_to_vigilante_checkpoint(now, elapsed);
+        }
         self.playback
             .advance(now, &mut self.machine, elapsed, A500Machine::run_slice)
     }

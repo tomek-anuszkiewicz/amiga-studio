@@ -36,7 +36,7 @@ the proposed grouping of changes.
    Reuse the full workspace static result when its source, specifications,
    checker and settings still cover the current candidate. If the result is
    missing or those inputs changed in a way that could affect it, run
-   `python tools/skills/audit_semantic_sync.py --semantic-sync`. In either case,
+   `python tools/verify/verify.py check semantic-sync`. In either case,
    compare behavior, timing, ownership and interactions across the stage with
    the approved specifications. Trace supported actions and state changes to
    their observable consequences. Attribute observed behavior to the run that

@@ -9,6 +9,7 @@ use egui_kittest::{
     kittest::{By, NodeT, Queryable},
     Harness,
 };
+use gui::file_actions::{FileDialogMode, FilePicker};
 use gui::game_library::{GameLibrary, GameManifest};
 use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
@@ -55,7 +56,7 @@ fn open(root: &Path) -> EmulatorApp {
     open_with_picker(root, None)
 }
 
-fn open_with_picker(root: &Path, disk: Option<PathBuf>) -> EmulatorApp {
+fn open_with_picker(root: &Path, selection: Option<(FileDialogMode, PathBuf)>) -> EmulatorApp {
     let mut storage = MemoryStorage::default();
     #[derive(serde::Serialize)]
     struct NativeSettings<'a> {
@@ -72,10 +73,14 @@ fn open_with_picker(root: &Path, disk: Option<PathBuf>) -> EmulatorApp {
             migrated_legacy: true,
         },
     );
-    if let Some(path) = disk {
+    if let Some((expected_mode, path)) = selection {
         let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
         context.storage = Some(&storage);
-        EmulatorApp::with_native_file_picker(&context, move |_| Some(path.clone()))
+        let picker = FilePicker::new(move |_, mode| {
+            assert_eq!(mode, expected_mode);
+            Some(vec![path.clone()])
+        });
+        EmulatorApp::with_file_picker(&context, picker)
     } else {
         reopen(&storage)
     }
@@ -291,7 +296,7 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
     let original_manifests =
         [&first_manifest, &second_manifest].map(|path| fs::read(path).unwrap());
     let disk = write(&temp.path().join("disks/disk.adf"), vec![0; 901_120]);
-    let mut app = open_with_picker(&root, Some(disk.clone()));
+    let mut app = open_with_picker(&root, Some((FileDialogMode::Multiple, disk.clone())));
     app.import_kickstart(&source_a).unwrap();
     app.import_kickstart(&source_b).unwrap();
     assert_eq!(
@@ -574,7 +579,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x3132_3334);
 
     let renamed = write(&temp.path().join("renamed.bin"), fs::read(&a).unwrap());
-    let mut fresh = open_with_picker(&root, Some(renamed));
+    let mut fresh = open_with_picker(&root, Some((FileDialogMode::Single, renamed)));
     let before = common::snapshot(&mut fresh);
     let status = fresh.host.status;
     let ctx = egui::Context::default();

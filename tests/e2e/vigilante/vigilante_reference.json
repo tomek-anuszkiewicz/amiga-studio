@@ -1,0 +1,22 @@
+{
+  "checkpoint": {
+    "cck": 152948988,
+    "field": 2153,
+    "instruction_pc": 28784,
+    "running": false
+  },
+  "files": {
+    "title-chip.bin": {
+      "bytes": 524288,
+      "sha256": "9bd15f2badc9b89dcd7fed650d99c22b501ddedbdfb3f67aa211241dbb811335"
+    },
+    "title-slow.bin": {
+      "bytes": 524288,
+      "sha256": "d8becd1d54a71eb76cea461ca2d22ca1ad435fd0af014187079e3cc0e96cbeb5"
+    },
+    "title.rgb": {
+      "bytes": 1226880,
+      "sha256": "f9cef5e23ec03849bca19a8085079c2f0720298385d97bfaba165128547daa37"
+    }
+  }
+}

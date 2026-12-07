@@ -1,32 +1,13 @@
 # Local task artifacts
 
-These tools report local storage usage, preserve task outputs and append
-engineering diary entries.
+These tools report local storage usage, and preserve task outputs.
 
-## Append a diary entry
+## Record engineering decisions
 
-When the user explicitly requests an entry, the caller supplies its content to
-`diary.py`. The script formats the entry and appends it to the final Rolling
-Changelog in the checkout's `DIARY.md`. An ordinary commit can proceed without
-a diary entry. When closing a milestone, the agent follows the
-[diary compaction procedure](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md)
-to move lasting decisions and the results and sources that support them from
-the changelog into the chapters that cover those topics.
-
-Use the [history criteria](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria)
-to write the entry. Check the selected committed changes for what was
-completed, why and what results were recorded. Use the task plan to record
-which edits still need work or a commit, and what Git has committed.
-
-Preview an entry before writing it.
-
-```text
-python tools/artifacts/diary.py --title "Describe the change" --subsystems "tools" --changes "Describe the result" --rationale "Explain the decision" --results "Record actual checks" --dry-run
-```
-
-Omit `--dry-run` to append the entry. `--date` accepts an explicit timestamp.
-The script selects `DIARY.md` relative to its own checkout, independently of the
-current directory. It does not inspect changes or run verification.
+When the user requests a diary entry, add it to the Rolling Changelog in
+`DIARY.md`. Follow the [history criteria](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md#history-criteria).
+At milestone closure, use the [diary compaction procedure](../../.agents/skills/TA-WF-Step-compact-diary/SKILL.md)
+to move lasting decisions and their supporting results into the relevant chapters.
 
 ## Assess local storage
 
@@ -34,7 +15,7 @@ When the user requests a storage assessment, run this command from the
 repository root.
 
 ```text
-python tools/artifacts/report.py
+python tools/artifacts/report_artifact_disk_usage.py
 ```
 
 The report measures `target` and `.agent/tmp` and lists their largest directories.
@@ -83,7 +64,7 @@ finished. Choose the task's ignored archive in the primary checkout. For a
 dedicated task worktree, run this command from a checkout that will remain.
 
 ```text
-python tools/artifacts/preserve.py --worktree <task-checkout> --destination <primary-checkout>/.agent/task-archives/<selected-task-archive>/outputs
+python tools/artifacts/archive_task_outputs.py --worktree <task-checkout> --destination <primary-checkout>/.agent/task-archives/<selected-task-archive>/outputs
 ```
 
 The tool copies ignored files from `.agent/tmp/verification`, `.agent/tmp/verify`,
@@ -106,7 +87,7 @@ commands produced. Select the run's subdirectory when a directory holds outputs
 from several runs.
 
 ```text
-python tools/artifacts/preserve.py --worktree <primary-checkout> --destination <primary-checkout>/.agent/task-archives/<selected-task-archive>/outputs --include .agent/tmp/verification/<run> --include benchmarks/results/<run>
+python tools/artifacts/archive_task_outputs.py --worktree <primary-checkout> --destination <primary-checkout>/.agent/task-archives/<selected-task-archive>/outputs --include .agent/tmp/verification/<run> --include benchmarks/results/<run>
 ```
 
 To preserve one coverage run, pass `--include .agent/tmp/coverage/<run>` with
@@ -126,4 +107,4 @@ Use `--worktree`, `--destination` and any `--include` paths to identify
 what gets archived.
 
 [TA-WF-Main-close-task](../../.agents/skills/TA-WF-Main-close-task/SKILL.md) runs preservation
-before the existing `tools/worktree.ps1` removal command.
+before the existing `tools/worktree/worktree.ps1` removal command.

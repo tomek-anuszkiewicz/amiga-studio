@@ -18,6 +18,19 @@ impl Default for EmulatorApp {
 }
 
 impl EmulatorApp {
+    #[cfg(all(windows, feature = "native-app-tests"))]
+    #[doc(hidden)]
+    pub fn for_vigilante_checkpoint(
+        cc: &eframe::CreationContext<'_>,
+        directory: std::path::PathBuf,
+        cck: u64,
+    ) -> Result<Self, String> {
+        let owner = MachineOwner::for_vigilante_checkpoint(directory, cck)?;
+        let mut app = Self::with_defaults(AppHost::new(owner));
+        app.initialize_appearance(&cc.egui_ctx);
+        Ok(app)
+    }
+
     /// Builds the native app with a monotonic clock for named start-state deletions.
     pub fn with_start_state_deletion_clock(
         now: impl FnMut() -> Instant + Send + Sync + 'static,
@@ -46,15 +59,8 @@ impl EmulatorApp {
         Self::with_file_picker(cc, FilePicker::default())
     }
 
-    /// Supplies at most one path per open-file dialog.
-    pub fn with_native_file_picker(
-        cc: &eframe::CreationContext<'_>,
-        pick_file: impl FnMut(rfd::FileDialog) -> Option<std::path::PathBuf> + Send + Sync + 'static,
-    ) -> Self {
-        Self::with_file_picker(cc, FilePicker::with_callback(pick_file))
-    }
-
-    fn with_file_picker(cc: &eframe::CreationContext<'_>, file_picker: FilePicker) -> Self {
+    /// Initializes the native application with the supplied file picker.
+    pub fn with_file_picker(cc: &eframe::CreationContext<'_>, file_picker: FilePicker) -> Self {
         let mut app = Self {
             file_picker,
             ..Self::default()

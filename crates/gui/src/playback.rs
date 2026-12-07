@@ -18,6 +18,8 @@ const NTSC_PRESENTATION_HZ: f64 = 60.0;
 #[derive(Debug)]
 pub struct Playback {
     speed_index: usize,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+    pub(crate) uncapped_test_run: bool,
     next_field_time: Option<f64>,
     presentation_start: Option<f64>,
     last_presentation_slot: u64,
@@ -38,6 +40,10 @@ impl Default for Playback {
     fn default() -> Self {
         Self {
             speed_index: NORMAL_SPEED_INDEX,
+            #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+            uncapped_test_run: std::env::args_os()
+                .nth(1)
+                .is_some_and(|argument| argument == "--test-native-e2e"),
             next_field_time: None,
             presentation_start: None,
             last_presentation_slot: 0,
@@ -105,12 +111,21 @@ impl Playback {
             self.sample_start = Some(now);
         }
 
-        let accelerated = self.speed_index > NORMAL_SPEED_INDEX;
+        #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+        let paced = !self.uncapped_test_run;
+        #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+        let paced = false;
+        #[cfg(not(any(
+            all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+            all(target_arch = "wasm32", feature = "browser-test-observation")
+        )))]
+        let paced = true;
+        let accelerated = paced && self.speed_index > NORMAL_SPEED_INDEX;
         let standard = machine.config.video_standard();
         let presentation_period = 1.0 / presentation_hz(standard);
         self.presentation_start.get_or_insert(now);
         self.next_field_time.get_or_insert(now);
-        if now < self.wake_time(now) && !machine.pause_at_field {
+        if paced && now < self.wake_time(now) && !machine.pause_at_field {
             return accelerated && self.presentation_due(now, standard);
         }
         let mut deadline = self.next_field_time.unwrap_or(now);
@@ -227,6 +242,16 @@ impl Playback {
 
     /// Host-worker wait without the GUI integration's predicted-frame adjustment.
     pub(crate) fn worker_delay(&self, now: f64, standard: VideoStandard) -> Duration {
+        #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+        if self.uncapped_test_run {
+            return Duration::ZERO;
+        }
+        if cfg!(all(
+            target_arch = "wasm32",
+            feature = "browser-test-observation"
+        )) {
+            return Duration::ZERO;
+        }
         let mut wake = self.wake_time(now);
         if self.speed_index > NORMAL_SPEED_INDEX {
             if let Some(start) = self.presentation_start {

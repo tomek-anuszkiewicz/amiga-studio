@@ -11,7 +11,9 @@ import subprocess
 import tempfile
 import time
 
-from repository import git
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repository import git
 from unused_public_cargo import (
     DEAD_CODE_FLAG, RESTRICTED, VISIBILITY, OriginalOffsets, build_contexts, build_scope, diagnostic_key,
     effective_build, metadata, probe_rustflags, record_comparison, retry_candidate, retry_resolution, run_build,

@@ -13,8 +13,6 @@ mod native;
 pub use browser::{commit, BoundAdf, DiskReads};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{commit, read_native_adf, BoundAdf, DiskReads};
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
-pub use native::{delay_native_adf_acknowledgement, DelayedAdfAcknowledgement};
 
 #[derive(Debug, Clone)]
 pub struct OpenedAdf {

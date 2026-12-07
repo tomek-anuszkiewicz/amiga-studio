@@ -13,7 +13,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from test_case_report import init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import init_repository
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -210,7 +211,7 @@ class CoverageExportTests(unittest.TestCase):
         self.target = self.root / coverage_run.TARGET
         self.target.mkdir()
         self.report = self.inputs / coverage_run.RAW_REPORT
-        self.packages = [{"id": "project", "name": "cpu"}, {"id": "harness", "name": "test_runner"}]
+        self.packages = [{"id": "project", "name": "cpu"}, {"id": "harness", "name": "cpu_tests"}]
         self.inventory = {
             "rust-binaries": {},
             "rust-build-meta": {"target-directory": str(self.target), "build-directory": str(self.target),
@@ -462,7 +463,7 @@ class CoverageExportTests(unittest.TestCase):
         self.assertEqual(list(self.inputs.iterdir()), [self.inputs / coverage_run.SCOPE])
 
 
-class RetainedCoverageTests(unittest.TestCase):
+class RetainedCoverageFixture:
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(directory).resolve()
@@ -520,42 +521,7 @@ class RetainedCoverageTests(unittest.TestCase):
         run, = directories
         return code, output.getvalue(), run, stages
 
-    def test_same_timestamp_reports_remain_readable_and_collector_selects_one_run(self):
-        for name in REPORTS:
-            (self.coverage / name).write_bytes(b"legacy shared report")
-        attempts = []
-        first_reports = {}
-        for marker in (b"first counters", b"second counters"):
-            code, output, run, stages = self.coverage_attempt(marker)
-            self.assertEqual(code, 0, output)
-            self.assertEqual(stages, ["test", "export", "summary"])
-            self.assertTrue(run.name.startswith("run-2026-11-30_16-00-00-"), run.name)
-            for name in REPORTS:
-                self.assertIn(str(run / name), output)
-                self.assertTrue((run / name).is_file(), name)
-                if not attempts:
-                    first_reports[name] = (run / name).read_bytes()
-            attempts.append(run)
-        first, second = attempts
-        self.assertNotEqual(first, second)
-        self.assertEqual((first / "current.profraw").read_bytes(), b"first counters")
-        self.assertEqual((second / "current.profraw").read_bytes(), b"second counters")
-        for name in REPORTS:
-            self.assertEqual((first / name).read_bytes(), first_reports[name])
-            self.assertEqual((self.coverage / name).read_bytes(), b"legacy shared report")
-
-        destination = self.root / ".agent/task-archives/coverage-fixture/outputs"
-        relative = second.relative_to(self.root)
-        result = subprocess.run([sys.executable, "-B", str(TOOLS.parent / "artifacts/preserve.py"),
-                                 "--worktree", str(self.root), "--destination", str(destination),
-                                 "--include", relative.as_posix()],
-                                cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        files = {entry["source"] for entry in json.loads(result.stdout)["files"]}
-        self.assertEqual(files, {path.relative_to(self.root).as_posix() for path in second.iterdir()})
-        self.assertEqual((destination / relative / "current.profraw").read_bytes(), b"second counters")
-        self.assertFalse((destination / first.relative_to(self.root)).exists())
-
+class RetainedCoverageTests(RetainedCoverageFixture, unittest.TestCase):
     def test_failed_or_interrupted_steps_keep_inputs_and_earlier_success(self):
         code, output, prior, _ = self.coverage_attempt(b"prior counters")
         self.assertEqual(code, 0, output)

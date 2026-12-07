@@ -8,7 +8,7 @@ describes the component catalog and the [FPS guide](../tests/fps/README.md)
 lists the Mixed Load and floppy cases, platforms and report paths.
 
 ```text
-python tools/verify/verify.py runner bench components all
+python tools/verify/verify.py bench components measure
 python tools/verify/verify.py runner bench fps mixed_load_fps all
 python tools/verify/verify.py runner bench fps floppy_fps all --platform browser
 ```
@@ -21,7 +21,7 @@ python tools/verify/verify.py runner bench fps floppy_fps all --platform browser
   selected task outputs and verifies the copies without a telemetry registration.
 - [Dependency Updates](check_updates.py) reports available dependency and tool
   updates.
-- [Browser launcher](web.py) builds and serves the browser application.
+- [Application commands](../docs/developers.md#build-and-run) build and run the native Studio and browser Player.
 - [Bootstrap](bootstrap/bootstrap.ps1) provisions selected reference sources,
   code graphs, hardware documentation, RAG service and the assembler.
 - [Worktree tool](worktree.ps1) provisions task checkouts.

@@ -125,7 +125,7 @@ or belongs to later work. For a branch worktree, check that its branch tip is
 in the verified commit's history using the ancestry check below. Coordinate
 with other writers when a worktree or branch can change during removal. From a surviving
 checkout, use
-`./tools/worktree.ps1 remove <selected-path> -ExpectedBranch <full-branch-ref>`
+`./tools/worktree/worktree.ps1 remove <selected-path> -ExpectedBranch <full-branch-ref>`
 for a branch worktree. Record whether Git removed its registration and whether
 the directory was removed. Leave any leftovers from a failed Git removal in
 place and report them.

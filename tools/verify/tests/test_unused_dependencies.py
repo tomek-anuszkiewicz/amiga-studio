@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from test_case_report import TASK_CONTEXT, init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import TASK_CONTEXT, init_repository
 from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -20,7 +21,7 @@ sys.path.insert(0, str(TOOLS))
 import commands
 import execution
 import unused_dependencies
-from case_report import CONTEXT
+from tools.artifacts.verification_case_report import CONTEXT
 from cli import parse_args
 
 
@@ -55,10 +56,10 @@ class RecordedDiagnosticsTests(unittest.TestCase):
         command, = (command for name, command, _ in commands.select_coverage_commands()
                     if name == "All ordinary crate tests")
         self.assertEqual(command[:3], [sys.executable, COVERAGE_LAUNCHER, "test"])
-        self.assertEqual(command[command.index("--workspace") + 1:][:2], ["--exclude", "test_runner"])
+        self.assertEqual(command[command.index("--workspace") + 1:][:2], ["--exclude", "cpu_tests"])
         expected = ["`bitflags` at crates/cpu/Cargo.toml:15",
                     "`serde_json` at crates/physical_memory/Cargo.toml:14"]
-        excluded = "warning: unused dependency `test_fixture`\n  --> crates/test_runner/Cargo.toml:8:1\n"
+        excluded = "warning: unused dependency `test_fixture`\n  --> crates/cpu_tests/Cargo.toml:8:1\n"
         duplicate = "warning: unused dependency `bitflags`\n  --> crates/cpu/Cargo.toml:15:1\n"
         runtime = ("    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s\n"
                    "    Starting 2 tests across 2 binaries\n"
@@ -71,7 +72,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
                 with self.subTest(level=level, archived=archived), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     packages = [{"name": name, "manifest_path": str(root / "crates" / name / "Cargo.toml")}
-                                for name in ("cpu", "physical_memory", "test_runner")]
+                                for name in ("cpu", "physical_memory", "cpu_tests")]
                     process = MagicMock()
                     process.__enter__.return_value = process
                     process.stdout = full_output.splitlines(keepends=True)
@@ -99,7 +100,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
         command, = (command for phase, groups in commands.select_phases(args) if phase == "Rust tests"
                     for _, command, _ in groups)
         diagnostic = "warning: unused dependency `bitflags`\n  --> crates/cpu/Cargo.toml:15:1\n"
-        excluded = "warning: unused dependency `test_fixture`\n  --> crates/test_runner/Cargo.toml:8:1\n"
+        excluded = "warning: unused dependency `test_fixture`\n  --> crates/cpu_tests/Cargo.toml:8:1\n"
         started = "    Starting 1 test across 1 binary\n"
         completed = "     Summary [0.020s] 1 test run: 1 passed, 0 skipped\n"
         expected_finding = "`bitflags` at crates/cpu/Cargo.toml:15"
@@ -113,7 +114,7 @@ class RecordedDiagnosticsTests(unittest.TestCase):
                 with self.subTest(scenario=scenario, archived=archived), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     packages = [{"name": name, "manifest_path": str(root / "crates" / name / "Cargo.toml")}
-                                for name in ("cpu", "test_runner")]
+                                for name in ("cpu", "cpu_tests")]
                     process = MagicMock()
                     process.__enter__.return_value = process
                     process.stdout = native_output.splitlines(keepends=True)
@@ -148,8 +149,8 @@ class OfflineCargoTests(unittest.TestCase):
         self.env.update(CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never",
                         CARGO_TARGET_DIR=str(self.root / "target"), PYTHONIOENCODING="utf-8")
         copy_verifier_cli(self.root / "tools/verify", modules=(
-            "case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
-            "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
+            "cli", "commands", "coverage_attribution", "coverage_merge",
+            "coverage_report", "coverage_run", "execution",
             "timing_report", "unused_dependencies", "verify",
         ))
         self.write(".config/nextest.toml", '[profile.default]\nsuccess-output = "immediate"\n')

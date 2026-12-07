@@ -58,8 +58,6 @@ pub mod window_pointer;
 pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_commands::{EditRegister, ViewMode};
-#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
-pub use host_media::{delay_native_adf_acknowledgement, DelayedAdfAcknowledgement};
 #[cfg(not(target_arch = "wasm32"))]
 pub use layout::studio::{workspace::disassembly::DisasmEditState, StudioView};
 pub use theme::AppTheme;

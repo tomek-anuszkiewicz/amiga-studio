@@ -9,8 +9,8 @@ created: 2026-08-31
 updated: 2026-12-04
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)"]
 tracked_paths:
-  - "crates/test_runner/tests"
-  - "crates/test_runner/Cargo.toml"
+  - "crates/cpu_tests/tests"
+  - "crates/cpu_tests/Cargo.toml"
   - "tools/verify/run_singlestep.py"
 ---
 
@@ -81,7 +81,7 @@ write after it commits the data. The runner compares the timed operations with
 A comparison of the fixture's final bytes with `final.ram` would check the
 resulting contents but could miss an earlier read or write at the wrong time.
 
-The [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md)
+The [SingleStep override catalog](../../../../crates/cpu_tests/tests/overrides/singlestep/README.md)
 lists reviewed corrections for specific reference records. The upstream JSON
 files stay intact, and reports identify executed overrides separately.
 
@@ -106,7 +106,7 @@ commits writes.
 
 ## 3. Where and how we run it
 
-The [`test_runner` integration target](../../../../crates/test_runner/tests/test_singlestep.rs)
+The [`cpu_tests` integration target](../../../../crates/cpu_tests/tests/test_singlestep.rs)
 loads the JSON vectors and runs them against the CPU and its isolated bus.
 The aggregate test groups instruction families and finalizes the results
 once the selected groups finish. The [verification frontend reference](../../../../tools/verify/README.md#saved-singlestep-reports)
@@ -115,13 +115,13 @@ isolate result directories.
 
 ```powershell
 # Focused diagnostic sample for one instruction group
-python tools/verify/verify.py test runner singlestep case test_add_b sample 50
+python tools/verify/verify.py test cpu singlestep case test_add_b sample 50
 
 # All vectors in the selected SingleStep suites
-python tools/verify/verify.py test runner singlestep full
+python tools/verify/verify.py test cpu singlestep full
 ```
 
-Select `test runner singlestep full` explicitly to run the complete suite.
+Select `test cpu singlestep full` explicitly to run the complete suite.
 Sampled and full runs use the same state, clock and bus comparisons. The
 [completion profiles](Testing%20Strategy%20and%20Quality%20Assurance.md#completion-entry-point)
 exclude the full reference dataset. The commit profile still runs the
@@ -129,7 +129,7 @@ ordinary standard harness, including the JSON mutation and override tests.
 
 ## 4. Checks around the comparator
 
-The ordinary [JSON mutation tests](../../../../crates/test_runner/tests/test_singlestep_mutations.rs)
+The ordinary [JSON mutation tests](../../../../crates/cpu_tests/tests/test_singlestep_mutations.rs)
 alter selected reference cases and pass them
 through the normal loader and CPU comparator. They check that changing state,
 transfer or timing expectations produces the corresponding failure and that
@@ -186,7 +186,7 @@ baseline for comparison.
 
 The [CPU performance tests](../Performance/CPU%20Instruction%20Benchmarking.md)
 have their own target in
-`crates/test_runner/benches/bench_instructions/`. They time complete assembly
+`crates/cpu_tests/benches/bench_instructions/`. They time complete assembly
 programs on the host, including helpers and stepping overhead. SingleStep
 uses JSON timings to check whether an emulated instruction matches its
 generated reference. Host-speed measurements come from running the
@@ -213,7 +213,7 @@ the tests in that run observed and asserted.
 - [Upstream 680x0 methodology](https://github.com/SingleStepTests/680x0#methodology): Describes how the reference cases were generated and checked.
 - [CPU design](../CPU%20Motorola%20M68000.md): Register, exception, and instruction semantics compared by the tests.
 - [CPU micro-step model](../CPU%20Micro-Step%20State%20Machine.md): CCK phases and bus timing represented by the callbacks.
-- [SingleStep integration target](../../../../crates/test_runner/tests/test_singlestep.rs): Living test entry point and instruction-group selection.
-- [SingleStep override catalog](../../../../crates/test_runner/tests/overrides/singlestep/README.md): Reviewed record corrections and the sources behind them.
+- [SingleStep integration target](../../../../crates/cpu_tests/tests/test_singlestep.rs): Living test entry point and instruction-group selection.
+- [SingleStep override catalog](../../../../crates/cpu_tests/tests/overrides/singlestep/README.md): Reviewed record corrections and the sources behind them.
 - [Verification frontend](../../../../tools/verify/README.md) lists commands, profiles and reports and explains how each profile handles failures.
 - [CPU instruction benchmarking](../Performance/CPU%20Instruction%20Benchmarking.md): Separate host-performance measurement model.

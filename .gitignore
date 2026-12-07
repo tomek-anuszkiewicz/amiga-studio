@@ -35,6 +35,9 @@ __pycache__/
 # Private Kickstart test fixtures supplied by the operator.
 /tests/kickstarts/*
 !/tests/kickstarts/manifest.json
+!/tests/kickstarts/kickstart_copy.py
+!/tests/kickstarts/tests/
+!/tests/kickstarts/synthetic_rom.py
 # Legacy generated SingleStep reports; current runs use .agent/tmp/singlestep.
 /tests/singlestep/
 # Legacy generated benchmark reports; tracked baselines and traces remain visible.

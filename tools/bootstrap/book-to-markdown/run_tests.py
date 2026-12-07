@@ -11,7 +11,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools/verify"))
-from case_report import ReportArgumentParser, run_reported
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.verification_case_report import ReportArgumentParser, run_reported
 
 
 def ensure_python_packages():
@@ -52,7 +53,8 @@ def execute(argv, report):
     parser = ReportArgumentParser(report, description=__doc__)
     parser.add_argument("-p", "--pattern")
     parser.add_argument("-k", "--case", action="append")
-    args = parser.parse_args(argv)
+    separator = argv.index("--") if "--" in argv else len(argv)
+    args = parser.parse_args(argv[:separator])
     try:
         report.phase("dependency setup")
         ensure_python_packages()
@@ -62,6 +64,7 @@ def execute(argv, report):
             command += ["-p", args.pattern]
         for case in args.case or ():
             command += ["-k", case]
+        command.extend(argv[separator + 1:])
         report.phase("test execution", command=command)
         return subprocess.run(command, cwd=REPO_ROOT, check=False, env=report.child_environment()).returncode
     except (OSError, subprocess.CalledProcessError) as error:

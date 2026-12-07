@@ -3,8 +3,29 @@
 #[cfg(not(target_arch = "wasm32"))]
 use gui::{app::APPLICATION_TITLE, EmulatorApp, ViewMode};
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+#[path = "../tests/support/native_e2e_window.rs"]
+mod native_e2e_window;
+#[cfg(all(windows, feature = "native-app-tests"))]
+#[path = "../tests/support/native_vigilante_window.rs"]
+mod native_vigilante_window;
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(all(windows, feature = "native-app-tests"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--test-vigilante")
+    {
+        return native_vigilante_window::run(native_options(), std::env::args_os().skip(2));
+    }
+    #[cfg(feature = "native-app-tests")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--test-native-e2e")
+    {
+        return native_e2e_window::run(native_options(), std::env::args_os().skip(2));
+    }
     let mut force_mode = None;
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
@@ -18,23 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let native_options = eframe::NativeOptions {
-        renderer: eframe::Renderer::Wgpu,
-        wgpu_options: eframe::WgpuConfiguration {
-            surface: eframe::SurfaceConfig {
-                present_mode: eframe::wgpu::PresentMode::Fifo,
-                desired_maximum_frame_latency: Some(2),
-            },
-            ..Default::default()
-        },
-        viewport: egui::ViewportBuilder::default()
-            .with_title(APPLICATION_TITLE)
-            .with_app_id("amiga-studio")
-            .with_inner_size([1600.0, 840.0])
-            .with_min_inner_size([1024.0, 600.0]),
-        ..Default::default()
-    };
-
+    let native_options = native_options();
     #[cfg(feature = "fps-benchmark")]
     let (native_options, game_fps) = gui::session::NativeStartup::configure(native_options)?;
 
@@ -54,6 +59,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     )?;
     Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn native_options() -> eframe::NativeOptions {
+    eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        wgpu_options: eframe::WgpuConfiguration {
+            surface: eframe::SurfaceConfig {
+                present_mode: eframe::wgpu::PresentMode::Fifo,
+                desired_maximum_frame_latency: Some(2),
+            },
+            ..Default::default()
+        },
+        viewport: egui::ViewportBuilder::default()
+            .with_title(APPLICATION_TITLE)
+            .with_app_id("amiga-studio")
+            .with_inner_size([1600.0, 840.0])
+            .with_min_inner_size([1024.0, 600.0]),
+        ..Default::default()
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -8,12 +8,13 @@ import sys
 import time
 import uuid
 
-from case_report import ReportArgumentParser, run_reported
-from repository import REPO_ROOT
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.artifacts.verification_case_report import ReportArgumentParser, run_reported
+from tools.repository import REPO_ROOT
 
 
 def build_artifact(profile, log=None, archive=None):
-    command = ["cargo", "test", "--profile", profile, "-p", "test_runner",
+    command = ["cargo", "test", "--profile", profile, "-p", "cpu_tests",
                "--test", "test_singlestep", "--no-run", "--message-format=json-render-diagnostics"]
     executable = None
     with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True,

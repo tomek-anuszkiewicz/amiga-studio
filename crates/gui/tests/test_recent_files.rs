@@ -4,8 +4,9 @@
 mod common;
 use eframe::{App, Storage};
 use egui_kittest::{kittest::Queryable, Harness};
+use gui::file_actions::{FileDialogMode, FileHistory, FilePicker};
 use gui::player::PlayerScreen;
-use gui::{file_actions::FileHistory, EmulatorApp, ViewMode};
+use gui::{EmulatorApp, ViewMode};
 use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Default)]
@@ -289,10 +290,15 @@ fn confirmed_library_disk_directory_is_restored_and_falls_back_independently() {
     let mut selections = [None, Some(disk.clone())].into_iter();
     let mut creation = eframe::CreationContext::_new_kittest(egui::Context::default());
     creation.storage = Some(&storage);
-    let app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+    let picker = FilePicker::new(move |_, mode| {
+        assert_eq!(mode, FileDialogMode::Multiple);
         picker_calls.try_send(()).unwrap();
-        selections.next().expect("Unexpected open-file dialog")
+        selections
+            .next()
+            .expect("Unexpected open-file dialog")
+            .map(|path| vec![path])
     });
+    let app = EmulatorApp::with_file_picker(&creation, picker);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1024.0, 800.0))
         .build_ui_state(common::show_full_viewport, app);

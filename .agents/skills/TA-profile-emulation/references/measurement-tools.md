@@ -41,7 +41,7 @@ From the repository root, a focused example is:
 
 ```powershell
 python tools/verify/verify.py runner bench mnemonic ABCD
-python tools/verify/verify.py test runner singlestep case test_abcd sample 50
+python tools/verify/verify.py test cpu singlestep case test_abcd sample 50
 ```
 
 Select the actual affected instructions and appropriate correctness coverage.

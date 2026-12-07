@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import sys
 from coverage_run import RAW_REPORT, SCOPE
-from repository import workspace_packages
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repository import workspace_packages
 
 
 def scope_report(document, roots):
@@ -53,7 +54,7 @@ def render_gaps(document, root):
              "Test packages: " + ", ".join(scope["test_packages"]), "",
              "Scope: " + ("all ordinary workspace packages" if scope["full_workspace"] else "selected packages only") + ".",
              f"Build target: `{target}`. Cargo target directory: `{scope['build_target']}`.",
-             "Current build target and instrumented code only; test_runner, doctests and branch coverage are not measured.",
+             "Current build target and instrumented code only; cpu_tests, doctests and branch coverage are not measured.",
              "Use only with a successful verifier run whose source and index remained unchanged.",
              "Review assertions as well as execution. Missing instrumentation is not proof of coverage.", "",
              "Locations are line:column; source spans have an exclusive end. Function entries combine instantiations.",
@@ -114,7 +115,7 @@ def main(argv=None):
         document = json.loads((directory / RAW_REPORT).read_text(encoding="utf-8"))
         scope = json.loads((directory / SCOPE).read_text(encoding="utf-8"))
         _, roots = workspace_packages(root)
-        names = set(roots.values()) - {"test_runner"}
+        names = set(roots.values()) - {"cpu_tests"}
         packages = args.package
         if args.saved_scope and scope["full_workspace"] is False:
             packages = scope["test_packages"]

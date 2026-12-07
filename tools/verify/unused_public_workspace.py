@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 import tempfile
 
-from repository import workspace_packages
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repository import workspace_packages
 from unused_public import probe_package
 from unused_public_cargo import effective_build
 

@@ -119,7 +119,7 @@ backend = SimpleNamespace(prepare=prepare)
 with (patch.object(verify, "REPO_ROOT", Path.cwd()),
       patch.object(execution, "REPO_ROOT", Path.cwd()),
       patch.object(verify, "select_phases", return_value=phases),
-      patch.dict(sys.modules, {"fps.final": backend, "component_performance_final": backend})):
+      patch.dict(sys.modules, {"fps.peak": backend, "component_performance_peak": backend})):
     sys.exit(verify.select_and_run([profile], time.perf_counter()))
 """
         for profile, code, outcome, child_result in (("commit", 0, "passed", "executed"),

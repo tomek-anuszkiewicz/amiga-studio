@@ -3,7 +3,7 @@
 Run the test from the repository root.
 
 ```powershell
-python tools/verify/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum -- --nocapture
+python tools/test_launchers/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum -- --nocapture
 ```
 
 The [integration test](../test_audio_spectrum.rs) writes signed eight-bit periodic
@@ -87,7 +87,7 @@ The command above also runs the [attachment tests](attachment.rs). Use the
 following command to run only those two scenarios.
 
 ```powershell
-python tools/verify/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum attachment:: -- --nocapture
+python tools/test_launchers/run_rust_tests.py -- cargo test -p machine_loop --test test_audio_spectrum attachment:: -- --nocapture
 ```
 
 In attachment mode, Paula uses a source channel's audio words to change the

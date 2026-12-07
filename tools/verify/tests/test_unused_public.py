@@ -13,12 +13,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from test_case_report import git_fixture, init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import git_fixture, init_repository
 from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
-from case_report import CONTEXT
+from tools.artifacts.verification_case_report import CONTEXT
 import unused_public
 from unused_public_syntax import Discovery
 from unused_public_workspace import build_failures, check_report

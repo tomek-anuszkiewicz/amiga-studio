@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "report.py"
+SOURCE = Path(__file__).resolve().parents[1] / "report_artifact_disk_usage.py"
 SPEC = importlib.util.spec_from_file_location("artifact_report", SOURCE)
 report = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = report

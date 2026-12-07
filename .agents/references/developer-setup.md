@@ -36,8 +36,8 @@ the installation.
 For runnable exports with Docker, see
 [Run the Emulator](../../README.md#run-the-emulator).
 
-For native builds, use the standard Stable Rust toolchain from
-[rustup.rs](https://rustup.rs). For the shared-memory browser build, use Python,
+Use Python 3.11 or later. For native builds, use the standard Stable Rust toolchain
+from [rustup.rs](https://rustup.rs). For the shared-memory browser build, use
 Nightly with `rust-src`, the Wasm target and Trunk. Both frontends run without
 the documentation database services.
 
@@ -46,12 +46,12 @@ the documentation database services.
 
 Run the optimized native GUI (Developer Studio & Interactive Debugger):
 ```powershell
-cargo run --release -p gui
+python tools/app.py native run
 ```
 
 > To build the standalone release binary without running it immediately:
 > ```powershell
-> cargo build --release -p gui
+> python tools/app.py native build
 > ```
 
 <a id="webassembly-browser-canvas-trunk"></a>
@@ -69,13 +69,13 @@ cargo install --locked trunk
 rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
 
 # Build and serve the optimized application with shared-memory settings:
-python tools/web.py serve
+python tools/app.py browser run
 ```
 
 Open the address printed by Trunk. The launcher rebuilds Rust's standard
 library with atomic support for shared Wasm memory, and Trunk serves the
-isolation headers used by the machine worker. Run `python tools/web.py build`
-to write a distribution under `.agent/tmp/web-dist`.
+isolation headers used by the machine worker. Run `python tools/app.py browser build`
+to write a distribution under `.agent/tmp/web-dist` and print its path.
 
 ---
 

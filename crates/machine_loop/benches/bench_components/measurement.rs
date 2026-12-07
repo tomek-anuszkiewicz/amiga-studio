@@ -1,4 +1,4 @@
-#[path = "../../../component_benchmark_trace.rs"]
+#[path = "../../../benchmark_support/component_benchmark_trace.rs"]
 pub mod component_benchmark_trace;
 
 use serde::Serialize;
@@ -8,7 +8,7 @@ use std::time::Instant;
 
 pub enum Options {
     Diagnostic { min_ms: u64, series: usize },
-    Final(component_benchmark_trace::Request),
+    Peak(component_benchmark_trace::Request),
 }
 
 pub struct Workload {
@@ -68,7 +68,7 @@ pub fn measure<State, Observation>(
 
     let (min_ms, series) = match options {
         Options::Diagnostic { min_ms, series } => (*min_ms, *series),
-        Options::Final(request) => {
+        Options::Peak(request) => {
             if request.measure {
                 component_benchmark_trace::measure(&request.directory, || {
                     let (elapsed, _, _, _) = execute_batch(true)?;

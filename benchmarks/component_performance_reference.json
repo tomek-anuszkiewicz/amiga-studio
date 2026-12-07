@@ -1,15 +1,25 @@
 {
   "schema_version": 1,
+  "id": "final-performance-2026-12-06-r1",
   "status": "approved",
-  "max_attempts": 2,
-  "statistic": "median of the session medians",
+  "protocol": {
+    "name": "component-peak-v1",
+    "warmup_ns": 250000000,
+    "observation_ns": 2500000000,
+    "minimum_window_ns": 250000000,
+    "window_step": "one verified batch",
+    "statistic": "minimum execution time per verified unit"
+  },
   "cases": {
     "cpu/rle_roundtrip": {
       "workload": {
+        "case_id": "cpu/rle_roundtrip",
         "unit": "block round trip",
-        "expected_units": 1,
-        "instructions_per_batch": 8701,
-        "clocks_per_batch": 68464,
+        "expected_per_batch": {
+          "units": 1,
+          "instructions": 8701,
+          "clocks": 68464
+        },
         "fixture": {
           "source_sha256": "045de0e63b38ad902dfb4d76969fc3bb7a14255f164f4f6f01a1c8e929dc384e",
           "assembly_source_sha256": "045de0e63b38ad902dfb4d76969fc3bb7a14255f164f4f6f01a1c8e929dc384e",
@@ -33,19 +43,16 @@
           "guard_value": 165,
           "initial_sr": 9984,
           "instruction_limit": 10000
-        }
-      },
-      "protocol": {
-        "name": "cpu-rle-roundtrip-v1",
-        "minimum_ms": 1000,
-        "sample_count": 3,
-        "maximum_sample_count": 6
+        },
+        "assembler_sha256": "30ce9b1cee0eabb9cd6c74d5149d31407f309ea8eb6f1cba886c9720a874265d"
       },
       "environment": {
         "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
         "cargo_profile": "bench",
         "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
         "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
         "profile": {
           "opt_level": "3",
           "debuginfo": 0,
@@ -54,40 +61,2558 @@
           "test": true
         }
       },
-      "reference_ns": 280506.1455456378,
-      "lower_percent": -10.0,
-      "upper_percent": 10.0,
-      "max_spread_percent": 15.0,
-      "origin": [
+      "reference_ns": 269520.7461965709,
+      "lower_percent": -10,
+      "upper_percent": 10,
+      "evidence": [
         {
-          "attempt": "cpu-train-01",
-          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
-          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
-          "median_ns": 282140.874471086,
-          "spread_percent": 0.9850657788849337
+          "case_id": "cpu/rle_roundtrip",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
         },
         {
-          "attempt": "cpu-train-02",
-          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
-          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
-          "median_ns": 278871.4166201896,
-          "spread_percent": 0.908808018145912
+          "case_id": "cpu/rle_roundtrip",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-01": {
+      "workload": {
+        "case_id": "BLT-01",
+        "fixture": {
+          "id": "blitter-held-a-8x128-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 2050,
+          "reads": 0,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 14.272971586697711,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
         },
         {
-          "attempt": "cpu-train-03",
-          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
-          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
-          "median_ns": 272927.4836244541,
-          "spread_percent": 0.18719444968372778
+          "case_id": "BLT-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-02": {
+      "workload": {
+        "case_id": "BLT-02",
+        "fixture": {
+          "id": "blitter-xor-8x128-v2",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 3074,
+          "reads": 2048,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 20.48131610129715,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
         },
         {
-          "attempt": "cpu-train-04",
-          "base_revision": "4c1d0e23c5c6209f258c07752aac4d11dec4a570",
-          "executable_sha256": "18f413c63fb0e0db7f4bda2dd9779da1dbab150ce07737651e697e879faefd9b",
-          "median_ns": 297415.1650312221,
-          "spread_percent": 3.7894557789304057
+          "case_id": "BLT-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-03": {
+      "workload": {
+        "case_id": "BLT-03",
+        "fixture": {
+          "id": "blitter-masked-copy-8x128-v2",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 4098,
+          "reads": 3072,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 25.993323676872812,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-04-inclusive": {
+      "workload": {
+        "case_id": "BLT-04-inclusive",
+        "fixture": {
+          "id": "blitter-edge-fill-8x128-inclusive-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 3074,
+          "reads": 1024,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 28.36109571506296,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-04-inclusive",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-04-inclusive",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-04-exclusive": {
+      "workload": {
+        "case_id": "BLT-04-exclusive",
+        "fixture": {
+          "id": "blitter-edge-fill-8x128-exclusive-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 3074,
+          "reads": 1024,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 27.015241438255792,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-04-exclusive",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-04-exclusive",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-05": {
+      "workload": {
+        "case_id": "BLT-05",
+        "fixture": {
+          "id": "blitter-xor-fill-8x128-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 3074,
+          "reads": 2048,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 30.75520900815141,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-05",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-05",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-06": {
+      "workload": {
+        "case_id": "BLT-06",
+        "fixture": {
+          "id": "blitter-masked-fill-8x128-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "destination_word",
+        "expected_per_batch": {
+          "units": 1024,
+          "ccks": 4098,
+          "reads": 3072,
+          "writes": 1024,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 37.709258138399974,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-06",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-06",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-07-down-right": {
+      "workload": {
+        "case_id": "BLT-07-down-right",
+        "fixture": {
+          "id": "blitter-line-down-right-449-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "line_pixel",
+        "expected_per_batch": {
+          "units": 449,
+          "ccks": 1797,
+          "reads": 449,
+          "writes": 449,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 17.09348344378806,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-07-down-right",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-07-down-right",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "BLT-07-up-left": {
+      "workload": {
+        "case_id": "BLT-07-up-left",
+        "fixture": {
+          "id": "blitter-line-up-left-449-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "line_pixel",
+        "expected_per_batch": {
+          "units": 449,
+          "ccks": 1797,
+          "reads": 449,
+          "writes": 449,
+          "moves": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 17.005911008008177,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "BLT-07-up-left",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "BLT-07-up-left",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "COP-01": {
+      "workload": {
+        "case_id": "COP-01",
+        "fixture": {
+          "id": "copper-palette-moves-512-v1",
+          "source_sha256": "a255650ec0a4bbf2bd941409c4ebc2e0a735ac3fa2a86014d41b008a1fa71569"
+        },
+        "unit": "move",
+        "expected_per_batch": {
+          "units": 512,
+          "ccks": 0,
+          "reads": 1024,
+          "writes": 0,
+          "moves": 512
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5.65592915813035,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "COP-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "COP-01",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "COP-02": {
+      "workload": {
+        "case_id": "COP-02",
+        "expected_per_batch": {
+          "bitplane_fetches": 8,
+          "ccks": 27,
+          "copper_fetches": 8,
+          "denied_fetches": 4,
+          "moves": 1,
+          "units": 1,
+          "wait_ccks": 6
+        },
+        "fixture": {
+          "id": "copper-masked-wait-skip-hires-contention-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "list"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 428.3880145544141,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "COP-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "COP-02",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-01-light": {
+      "workload": {
+        "case_id": "AGN-01-light",
+        "expected_per_batch": {
+          "audio_slots": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bitplane_slots": [
+            0,
+            0
+          ],
+          "blitter_slots": 0,
+          "copper_slots": 0,
+          "cpu_slots": 15,
+          "disk_slots": 0,
+          "idle_slots": 208,
+          "refresh_slots": 4,
+          "sprite_slots": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "units": 227
+        },
+        "fixture": {
+          "id": "scheduler-pal-light-line-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 2.978117994734888,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-01-light",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-01-light",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-01-contended": {
+      "workload": {
+        "case_id": "AGN-01-contended",
+        "expected_per_batch": {
+          "audio_slots": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "bitplane_slots": [
+            20,
+            20
+          ],
+          "blitter_slots": 10,
+          "copper_slots": 112,
+          "cpu_slots": 52,
+          "disk_slots": 3,
+          "idle_slots": 0,
+          "refresh_slots": 4,
+          "sprite_slots": [
+            2,
+            0,
+            0,
+            0,
+            2,
+            0,
+            0,
+            0
+          ],
+          "units": 227
+        },
+        "fixture": {
+          "id": "scheduler-pal-contended-line-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 4.70248739761228,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-01-contended",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-01-contended",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-02-lores": {
+      "workload": {
+        "case_id": "AGN-02-lores",
+        "expected_per_batch": {
+          "ccks": 454,
+          "units": 2,
+          "words": 80,
+          "words_per_plane_row": 20
+        },
+        "fixture": {
+          "id": "kickstart-lores-two-plane-rows-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "two_plane_row"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 2460.6211602187122,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-02-lores",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-02-lores",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-02-hires": {
+      "workload": {
+        "case_id": "AGN-02-hires",
+        "expected_per_batch": {
+          "ccks": 454,
+          "units": 2,
+          "words": 160,
+          "words_per_plane_row": 40
+        },
+        "fixture": {
+          "id": "workbench-hires-two-plane-rows-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "two_plane_row"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 2542.8349022996613,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-02-hires",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-02-hires",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-03": {
+      "workload": {
+        "case_id": "AGN-03",
+        "expected_per_batch": {
+          "bitplane_words": 2,
+          "denied_sprite_fetches": 1,
+          "lines": 6,
+          "sprite_words": 63,
+          "units": 1362
+        },
+        "fixture": {
+          "id": "pal-eight-sprite-streams-with-bitplane-denial-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 11.007840407367958,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-03",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-04-pal": {
+      "workload": {
+        "case_id": "AGN-04-pal",
+        "expected_per_batch": {
+          "fields": 2,
+          "lines": 625,
+          "refresh_slots": 2500,
+          "units": 141875
+        },
+        "fixture": {
+          "id": "beam-pal-two-interlaced-fields-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 8.514505855205519,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-04-pal",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-04-pal",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-04-ntsc": {
+      "workload": {
+        "case_id": "AGN-04-ntsc",
+        "expected_per_batch": {
+          "fields": 2,
+          "lines": 525,
+          "refresh_slots": 2100,
+          "units": 119437
+        },
+        "fixture": {
+          "id": "beam-ntsc-two-interlaced-fields-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 8.481990571675341,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-04-ntsc",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-04-ntsc",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-05-audio": {
+      "workload": {
+        "case_id": "AGN-05-audio",
+        "expected_per_batch": {
+          "ccks": 665,
+          "restart_reads": 4,
+          "units": 12
+        },
+        "fixture": {
+          "id": "machine-pal-four-audio-restarts-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "audio_word"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 3431.2999337491788,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-05-audio",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-05-audio",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-05-disk-read": {
+      "workload": {
+        "case_id": "AGN-05-disk-read",
+        "expected_per_batch": {
+          "ccks": 12,
+          "empty_slots": 1,
+          "units": 3
+        },
+        "fixture": {
+          "id": "machine-pal-disk-fifo-to-ram-and-empty-slot-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "disk_word"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 404.96840737368785,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-05-disk-read",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-05-disk-read",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "AGN-05-disk-write": {
+      "workload": {
+        "case_id": "AGN-05-disk-write",
+        "expected_per_batch": {
+          "ccks": 12,
+          "empty_slots": 0,
+          "units": 3
+        },
+        "fixture": {
+          "id": "machine-pal-ram-to-disk-fifo-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "disk_word"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 454.44823246785234,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "AGN-05-disk-write",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "AGN-05-disk-write",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-01-active": {
+      "workload": {
+        "case_id": "PAU-01-active",
+        "expected_per_batch": {
+          "byte_transitions": 344,
+          "dma_words": 181,
+          "interrupts": 47,
+          "pcm_pairs": 198,
+          "reloads": 45,
+          "requests": 173,
+          "units": 16000
+        },
+        "fixture": {
+          "id": "paula-audio-dma-pal-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5.387110390254023,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-01-active",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-01-active",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-01-quiet": {
+      "workload": {
+        "case_id": "PAU-01-quiet",
+        "expected_per_batch": {
+          "byte_transitions": 0,
+          "dma_words": 0,
+          "interrupts": 0,
+          "pcm_pairs": 198,
+          "reloads": 0,
+          "requests": 0,
+          "units": 16000
+        },
+        "fixture": {
+          "id": "paula-audio-idle-pal-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 3.490505411793741,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-01-quiet",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-01-quiet",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-02-filter-off": {
+      "workload": {
+        "case_id": "PAU-02-filter-off",
+        "expected_per_batch": {
+          "ccks": 6400,
+          "drains": 8,
+          "manual_words": 8,
+          "units": 79
+        },
+        "fixture": {
+          "id": "paula-pcm-pal-filter-off-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "stereo_pair"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 291.43215104673106,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-02-filter-off",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-02-filter-off",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-02-filter-on": {
+      "workload": {
+        "case_id": "PAU-02-filter-on",
+        "expected_per_batch": {
+          "ccks": 6400,
+          "drains": 8,
+          "manual_words": 8,
+          "units": 79
+        },
+        "fixture": {
+          "id": "paula-pcm-pal-filter-on-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "stereo_pair"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 294.42965094343106,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-02-filter-on",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-02-filter-on",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-03-read-empty": {
+      "workload": {
+        "case_id": "PAU-03-read-empty",
+        "expected_per_batch": {
+          "block_interrupts": 1,
+          "dma_words": 3,
+          "input_bit_cells": 96,
+          "sync_interrupts": 1,
+          "units": 674
+        },
+        "fixture": {
+          "id": "paula-disk-read-empty-fifo-fast-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 10.914379648241985,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-03-read-empty",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-03-read-empty",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-03-read-queued": {
+      "workload": {
+        "case_id": "PAU-03-read-queued",
+        "expected_per_batch": {
+          "block_interrupts": 1,
+          "dma_words": 4,
+          "input_bit_cells": 96,
+          "sync_interrupts": 1,
+          "units": 674
+        },
+        "fixture": {
+          "id": "paula-disk-read-queued-fifo-fast-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 10.882595275532683,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-03-read-queued",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-03-read-queued",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-03-write": {
+      "workload": {
+        "case_id": "PAU-03-write",
+        "expected_per_batch": {
+          "block_interrupts": 1,
+          "dma_words": 3,
+          "output_bit_cells": 48,
+          "output_pulses": 26,
+          "units": 338
+        },
+        "fixture": {
+          "id": "paula-disk-write-full-fifo-fast-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "cck"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 10.26745376741546,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-03-write",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-03-write",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-04-stable": {
+      "workload": {
+        "case_id": "PAU-04-stable",
+        "expected_per_batch": {
+          "level_changes": 5,
+          "units": 8192
+        },
+        "fixture": {
+          "id": "paula-ipl-grouped-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "ipl_evaluation"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 0.4005237720361562,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-04-stable",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-04-stable",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PAU-04-changing": {
+      "workload": {
+        "case_id": "PAU-04-changing",
+        "expected_per_batch": {
+          "level_changes": 6143,
+          "units": 8192
+        },
+        "fixture": {
+          "id": "paula-ipl-interleaved-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "ipl_evaluation"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 0.43991712485638257,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PAU-04-changing",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PAU-04-changing",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MEM-01-contiguous": {
+      "workload": {
+        "case_id": "MEM-01-contiguous",
+        "expected_per_batch": {
+          "ccks": 8192,
+          "read_digest": 13355864764182823717,
+          "units": 8192,
+          "word_reads": 4096,
+          "word_writes": 4096
+        },
+        "fixture": {
+          "id": "512 KiB Chip RAM, direct contiguous word writes and readback",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "word_transfer"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 0.8519446513966481,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "MEM-01-contiguous",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MEM-01-contiguous",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MEM-01-stride": {
+      "workload": {
+        "case_id": "MEM-01-stride",
+        "expected_per_batch": {
+          "ccks": 8192,
+          "read_digest": 13355864764182823717,
+          "units": 8192,
+          "word_reads": 4096,
+          "word_writes": 4096
+        },
+        "fixture": {
+          "id": "512 KiB Chip RAM, direct word writes and readback at a 62-byte stride",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "word_transfer"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 1.438777443777728,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "MEM-01-stride",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MEM-01-stride",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MEM-02-ready": {
+      "workload": {
+        "case_id": "MEM-02-ready",
+        "expected_per_batch": {
+          "ccks": 7161,
+          "read_digest": 17984180848694860733,
+          "reads": 4092,
+          "units": 7161,
+          "waits": 0,
+          "writes": 3069
+        },
+        "fixture": {
+          "id": "CPU bus, Chip RAM bank $01, words and both byte lanes, ready on every attempt",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "completed_transfer"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 4.3889510268383,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "MEM-02-ready",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MEM-02-ready",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "MEM-02-contention": {
+      "workload": {
+        "case_id": "MEM-02-contention",
+        "expected_per_batch": {
+          "ccks": 14322,
+          "read_digest": 17984180848694860733,
+          "reads": 4092,
+          "units": 7161,
+          "waits": 7161,
+          "writes": 3069
+        },
+        "fixture": {
+          "id": "CPU bus, Chip RAM bank $01, words and both byte lanes, scripted waits and retries",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "completed_transfer"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 10.324799736874072,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "MEM-02-contention",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "MEM-02-contention",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "CIA-01-stopped": {
+      "workload": {
+        "case_id": "CIA-01-stopped",
+        "expected_per_batch": {
+          "ccks": 16386,
+          "falling_e_edges": 3277,
+          "final_e_phase": 3,
+          "final_icr": 0,
+          "final_timer_a": 17,
+          "final_timer_b": 5,
+          "rising_e_edges": 3277,
+          "timer_a_underflows": 0,
+          "timer_b_underflows": 0,
+          "units": 16386
+        },
+        "fixture": {
+          "id": "one CIA with released inputs, loaded timers and Timer B interrupt enabled",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "CCK"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 3.080194640243224,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "CIA-01-stopped",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "CIA-01-stopped",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "CIA-01-cascade": {
+      "workload": {
+        "case_id": "CIA-01-cascade",
+        "expected_per_batch": {
+          "ccks": 16386,
+          "falling_e_edges": 3277,
+          "final_e_phase": 3,
+          "final_icr": 131,
+          "final_timer_a": 16,
+          "final_timer_b": 3,
+          "rising_e_edges": 3277,
+          "timer_a_underflows": 182,
+          "timer_b_underflows": 30,
+          "units": 16386
+        },
+        "fixture": {
+          "id": "one CIA with released inputs, loaded timers and Timer B interrupt enabled",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "CCK"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 3.000237595151317,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "CIA-01-cascade",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "CIA-01-cascade",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PORT-01-idle": {
+      "workload": {
+        "case_id": "PORT-01-idle",
+        "expected_per_batch": {
+          "event_intervals": 16,
+          "units": 8192
+        },
+        "fixture": {
+          "id": "mouse-reversal-and-joystick-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "CCK"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 2.1486000086857313,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PORT-01-idle",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PORT-01-idle",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "PORT-01-active": {
+      "workload": {
+        "case_id": "PORT-01-active",
+        "expected_per_batch": {
+          "event_intervals": 16,
+          "units": 8192
+        },
+        "fixture": {
+          "id": "mouse-reversal-and-joystick-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "CCK"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 2.1759781294925986,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "PORT-01-active",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "PORT-01-active",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "KEY-01-idle": {
+      "workload": {
+        "case_id": "KEY-01-idle",
+        "expected_per_batch": {
+          "messages": 0,
+          "units": 34640
+        },
+        "fixture": {
+          "id": "idle-and-key-burst-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "CCK"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 1.063753035050746,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "KEY-01-idle",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "KEY-01-idle",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "KEY-01-active": {
+      "workload": {
+        "case_id": "KEY-01-active",
+        "expected_per_batch": {
+          "messages": 8,
+          "units": 34640
+        },
+        "fixture": {
+          "id": "idle-and-key-burst-v1",
+          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+        },
+        "unit": "CCK"
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 1.078222845854977,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "KEY-01-active",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "KEY-01-active",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-01-lores": {
+      "workload": {
+        "case_id": "DEN-01-lores",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 768,
+          "active_channels": 0,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 4171.0163377192985,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-01-lores",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-01-lores",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-01-hires": {
+      "workload": {
+        "case_id": "DEN-01-hires",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 768,
+          "active_channels": 0,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5712.710426772926,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-01-hires",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-01-hires",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-02-separated": {
+      "workload": {
+        "case_id": "DEN-02-separated",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 64,
+          "active_channels": 2,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5133.712620875048,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-02-separated",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-02-separated",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-02-overlap": {
+      "workload": {
+        "case_id": "DEN-02-overlap",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 64,
+          "active_channels": 2,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5177.968546716465,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-02-overlap",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-02-overlap",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-03-dual-playfield": {
+      "workload": {
+        "case_id": "DEN-03-dual-playfield",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 768,
+          "active_channels": 0,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 4320.755349480578,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-03-dual-playfield",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-03-dual-playfield",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-03-ham": {
+      "workload": {
+        "case_id": "DEN-03-ham",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 2304,
+          "active_channels": 0,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 4494.977931944826,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-03-ham",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-03-ham",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-03-ehb": {
+      "workload": {
+        "case_id": "DEN-03-ehb",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 2304,
+          "active_channels": 0,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 4347.779982631768,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-03-ehb",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-03-ehb",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-03-blank": {
+      "workload": {
+        "case_id": "DEN-03-blank",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 128,
+          "active_channels": 2,
+          "output_samples": 0,
+          "stored_samples": 0,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 3833.918024799188,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-03-blank",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-03-blank",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-04-separated": {
+      "workload": {
+        "case_id": "DEN-04-separated",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 320,
+          "active_channels": 2,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5249.095287557792,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-04-separated",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-04-separated",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "DEN-04-attached": {
+      "workload": {
+        "case_id": "DEN-04-attached",
+        "fixture": {
+          "id": "pal-ocs-64-lines-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "row",
+        "expected_per_batch": {
+          "units": 64,
+          "lines": 64,
+          "ccks": 14530,
+          "bitplane_words": 320,
+          "active_channels": 2,
+          "output_samples": 46080,
+          "stored_samples": 92160,
+          "cleared_samples": 0,
+          "fields": 0,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 5187.709887732941,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "DEN-04-attached",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "DEN-04-attached",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FRM-01-progressive": {
+      "workload": {
+        "case_id": "FRM-01-progressive",
+        "fixture": {
+          "id": "pal-patterned-field-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "field",
+        "expected_per_batch": {
+          "units": 1,
+          "lines": 282,
+          "ccks": 0,
+          "bitplane_words": 0,
+          "active_channels": 0,
+          "output_samples": 198528,
+          "stored_samples": 397056,
+          "cleared_samples": 11904,
+          "fields": 1,
+          "buffer_exchanges": 0
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 89438.81833505727,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "FRM-01-progressive",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FRM-01-progressive",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+        }
+      ]
+    },
+    "FRM-01-interlaced-exchange": {
+      "workload": {
+        "case_id": "FRM-01-interlaced-exchange",
+        "fixture": {
+          "id": "pal-patterned-field-v1",
+          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+        },
+        "unit": "field",
+        "expected_per_batch": {
+          "units": 1,
+          "lines": 282,
+          "ccks": 0,
+          "bitplane_words": 0,
+          "active_channels": 0,
+          "output_samples": 198528,
+          "stored_samples": 198528,
+          "cleared_samples": 5952,
+          "fields": 1,
+          "buffer_exchanges": 1
+        }
+      },
+      "environment": {
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "cargo_profile": "bench",
+        "cargo_config_sha256": "ead2590503de58fcb6dbdf3025a14a8b71f8d72421b12d101ea1ece5867b84c2",
+        "local_build_overrides_present": false,
+        "launch_mode": "native benchmark process",
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "reference_ns": 70817.4782878412,
+      "lower_percent": -5,
+      "upper_percent": 5,
+      "evidence": [
+        {
+          "case_id": "FRM-01-interlaced-exchange",
+          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
+          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+        },
+        {
+          "case_id": "FRM-01-interlaced-exchange",
+          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
+          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
         }
       ]
     }
-  }
+  },
+  "approval": "final-performance-verification/approval-2026-12-06"
 }

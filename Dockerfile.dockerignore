@@ -5,6 +5,7 @@
 !.cargo/config.toml
 !crates/*/Cargo.toml
 !crates/*/src/**/*.rs
+!crates/agnus/benches/bench_agnus.rs
 !crates/gui/index.html
 !crates/gui/main.js
 !crates/gui/machine_worker.js
@@ -13,6 +14,7 @@
 !tools/blep_generator/Cargo.toml
 !tools/blep_generator/src/*.rs
 !tools/web.py
+!tools/app.py
 !tools/docker/package_windows.py
 !docs/player.md
 !docs/game-library.md

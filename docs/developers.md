@@ -15,16 +15,17 @@ appears under `dist/linux-x64/` when its build and dependency check succeed.
 
 ### Native application
 
-The native emulator builds from a Rust workspace. You can build and launch it
-without external test collections, hardware manuals or a running knowledge
-database. Run the following command from the repository root.
+From the repository root, build and start the optimized native application.
 
 ```powershell
-cargo run --release -p gui
+python tools/app.py native run
 ```
 
-The GUI provides the emulator display and Developer Studio. See the
-[debugger guide](debugger.md) for execution controls and inspection tools.
+Use `python tools/app.py native build` to print the path of the compiled
+executable. Use `--profile dev` with either command for a debug build.
+Pass application arguments after `--`, as in
+`python tools/app.py native run -- --dev` to open Developer Studio
+directly. See the [debugger guide](debugger.md) for its controls.
 
 ### WebAssembly in a browser
 
@@ -39,13 +40,15 @@ rustup toolchain install nightly --component rust-src --target wasm32-unknown-un
 From the repository root, build and serve the optimized browser application.
 
 ```powershell
-python tools/web.py serve
+python tools/app.py browser run
 ```
 
-Open the local address printed by Trunk after the build completes. The launcher
-sets up the build and server for the emulator's shared WebAssembly memory.
-Press Ctrl+C in the terminal to stop the server. For build-only instructions,
-see the [environment setup reference](../.agents/references/developer-setup.md#webassembly-browser-canvas-trunk).
+Open the address printed by the server after the build completes. Trunk
+watches the sources and serves the isolation headers for the machine worker.
+Press Ctrl+C in the terminal to stop the server. Use
+`python tools/app.py browser build` to build the Player and print the
+distribution path. Set `TRUNK_BUILD_DIST` to override the output directory or
+`TRUNK_SERVE_PORT` to change the server port.
 
 ### Reuse Windows compiler results
 
@@ -53,7 +56,7 @@ Reusing libraries compiled in another worktree can shorten the first release
 build in a new checkout.
 Download [sccache 0.20.1](https://github.com/mozilla/sccache/releases/tag/v0.20.1)
 for Windows MSVC and put `sccache.exe` on `PATH`. Run
-`./tools/update-sccache.ps1` in PowerShell 7.2 or later from the checkout.
+`./tools/worktree/update-sccache.ps1` in PowerShell 7.2 or later from the checkout.
 For a direct build, use `cargo --config "build.rustc-wrapper=''" build`.
 
 ### Docker Linux runtime
@@ -96,7 +99,7 @@ The table shows where to start in the Rust workspace under [crates/](../crates/)
 | Machine scheduling and chip coordination | [machine_loop](../crates/machine_loop/) |
 | Custom chips and peripherals | Their individual crates and the [design index](../Obsidian/Amiga/Design/General%20Architecture.md) |
 | Execution inspection and frontend | [debugger](../crates/debugger/) and [gui](../crates/gui/) |
-| External CPU vectors and diagnostic workloads | [test_runner](../crates/test_runner/) |
+| External CPU vectors and diagnostic workloads | [cpu_tests](../crates/cpu_tests/) |
 
 Trace the behavior through the components involved. For a CPU memory access,
 start with the CPU's instruction state, then follow address decoding and check

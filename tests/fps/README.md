@@ -1,25 +1,20 @@
 # FPS benchmarks
 
-Run the verifier from the repository root. The `test fps` command
-accepts the same selectors as `runner bench fps`.
+Run these commands from the repository root.
 
 ```powershell
-python tools/verify/verify.py runner bench fps mixed_load_fps all --platform all
-python tools/verify/verify.py runner bench fps MX-FPS-03 engine
-python tools/verify/verify.py runner bench fps FL-FPS-13 engine --platform native
-python tools/verify/verify.py runner bench fps floppy_fps all --platform browser
-python tools/verify/verify.py runner bench fps floppy_fps game --platform browser
-python tools/verify/verify.py runner bench fps FL-FPS-08 game
-python tools/verify/verify.py runner bench fps all all --platform all
+python tools/verify/verify.py bench fps inventory
+python tools/verify/verify.py bench fps inventory suite mixed-load
+python tools/verify/verify.py bench fps measure case MX-FPS-03
+python tools/verify/verify.py bench fps check case FL-FPS-13
+python tools/verify/verify.py bench fps check suite floppy group game --platform browser
+python tools/verify/verify.py bench fps compare .agent/tmp/fps/run-EXAMPLE
 ```
 
-Select a suite or case ID, then select `engine`, `game` or `all` as the group.
-A case ID selects one platform. Use its group or `all` and omit the platform
-or pass its platform or `--platform all`. An opposing group or platform fails
-selection. The `floppy_fps` suite defaults to the seven native cases.
-`mixed_load_fps` and the `all` suite default to both platforms.
-Add `--plan` to preview the cases. The `browser` platform runs WebAssembly
-built for `wasm32`.
+A case ID selects its workload, group and platform. To select a set of
+cases, combine a suite, group and platform as needed. Omit a filter to
+include every registered case in that category. Add `--plan` to preview a
+selection. Browser cases compile the workload to WebAssembly.
 
 | Case | Group | Platform | Workload |
 | --- | --- | --- | --- |
@@ -42,10 +37,9 @@ built for `wasm32`.
 | FL-FPS-13 | Engine | Native | Eject after READY. Confirm that the empty drive keeps turning with READY inactive and both INDEX and READ DATA high. |
 | FL-FPS-14 | Engine | Browser | Turn the empty drive after ejecting the disk in a headless Chromium worker. |
 
-Both forms of \`commit\` prepare and run all 18 cases in the order shown
-after their other verification checks pass. Use \`runner bench final-performance\`
-for a separate calibration run, or append \`case ID\` to calibrate one case.
-Milestone ends with browser integration.
+The `commit` profile runs all 18 cases serially in the order shown after
+preparing the selected benchmarks. The `milestone` profile ends with browser
+integration.
 
 ## Source layout
 
@@ -97,7 +91,7 @@ Chromium, use a visible window, a disposable external ADF and a writable file
 handle. Browser Game must finish saving through that handle before the
 verifier can reopen the external file and check it.
 
-## Read final performance results
+## Read the peak FPS report
 
 Each case keeps its existing warmup and then records one continuous
 24-second observation. The engine or Game machine owner timestamps each
@@ -116,78 +110,30 @@ Game at 190 FPS or higher fails. Browser Game writes must complete through the
 application's file handle before the verifier checks the scratch sector and
 the surrounding bytes on disk.
 
-Acceptance requires an approved reference matching the case's protocol,
-workload, standard release settings and launch environment. The comparison
-includes both ends of a 5% band in fields per second. Calibration records
-measurements and evidence for a reference proposal. The existing suite
-references apply to focused diagnostics.
+`measure` records the inputs and raw trace for a reference proposal. `check`
+requires an approved reference with the same protocol, workload, release
+settings and launch environment. It applies the inclusive ±5% band in fields
+per second. `compare` validates the saved observations and calculates the peak
+again using the same acceptance checks.
+
+Each command writes a new `fps.json` in a unique directory under
+`.agent/tmp/fps/`. Pass `--results-dir DIR` to `measure` or `check` to put the
+run under `DIR/fps/`. The report records the source revision, build and input
+digests, raw observations, winning window and verdict. The browser Mixed
+Load engine uses one native observation to confirm equivalent guest work
+at the same field count. When the native case is outside the selection, its
+trace appears with the browser result as supporting evidence.
 
 The approved peak references for `MX-FPS-02`, `FL-FPS-02` and `FL-FPS-06`
-describe Manual boot. The native runner now boots these cases from the
-Library. The commit profile stops in preparation until the three cases have
-approved references for Library boot.
+describe Manual boot. A valid measurement from the Library is `unverified`
+against those references. An unavailable prerequisite also leaves the
+affected case unverified. A failed workload check or out-of-band rate fails
+the case. Later independent cases still run. An explicit interruption stops
+the run and its completed results remain in the report.
 
-## Read focused diagnostic results
-
-The verifier runs selected cases serially and counts completed emulated fields
-per actual host second. Mixed Load FPS engine runs three timed 120-field samples
-from the same state after 32 warmup fields. Mixed Load FPS Game measures at least
-ten seconds in each of three fresh sessions and compares the median. An
-MX-FPS-03 selection runs the native engine to check equivalent guest work.
-The native measurement appears as supporting evidence when MX-FPS-01 was not
-selected.
-
-For native Mixed Load Game (MX-FPS-02), the verifier starts up to six fresh Game
-processes and keeps the first three valid samples, including slow ones. Give
-Game steady foreground focus, then leave the mouse and keyboard alone until the
-sample finishes. Game can request a replacement after an initial focus timeout,
-a loss of focus or delivered input such as pointer movement. The result lists
-each launch in order with its outcome and the observed event and stage for
-interruptions. Independent failures such as a guest fault, changed display
-settings or a missing result end the case immediately. An unexplained process
-timeout records an unknown stage. Fewer than three valid samples after six
-launches fail the case without a median. Use a separate `--results-dir` to
-investigate a completed run and keep both reports.
-
-Floppy cases settle for one second and sample for four seconds. In the
-transfer cases, both completed fields and guest transfer counts must advance
-in each half, with zero guest faults. The idle cases require advancing fields
-and the stated drive conditions at both boundaries. The windowless write
-checks that the guest completion count agrees with the number of recordings.
-Both writes compare all 512 expected bytes in linear sector 21 and preserve
-the image length and all other bytes. Native Game reopens the managed write
-disk and verifies that the original input ADF is unchanged. Floppy Game
-checks fullscreen, focus,
-playback speed and the session through sampling. Any Game sample at 190 FPS
-or higher fails its case before comparison.
-
-Use `--results-dir DIR` to collect the reports and verifier logs under a
-chosen directory. Suite-specific reports use `mixed-load-fps/` or
-`floppy-fps/`. The shared runner writes under `fps/` and identifies each
-result by case ID and platform. For example,
-`MX-FPS-03 engine --platform browser` writes
-`fps/mixed_load_fps-MX-FPS-03-browser.json`. Results record the sample counts,
-elapsed time, FPS, compatible reference and verdict. Read the
-reason and workload observations before interpreting a failed result.
-A valid measurement with a missing or incompatible reference is
-`unverified`. All selected rows must pass for the command to succeed.
-
-For initial browser floppy calibration, run three independent, functionally
-valid sessions per case at matched settings. Save the unrounded rates,
-median, spread and raw observations. Record each approved median with its
-case settings in `benchmarks/floppy_fps_browser_reference.json`, then run each
-case again against its own reference. The inclusive tolerance is ±5%.
-Compare the workload digests, boot and emulated machine settings, sampling,
-standard release build and browser settings. The report can record a
-fixed build target such as `wasm32-unknown-unknown`. A detected local compiler
-or release build override makes a valid measurement `unverified`. The report
-records whether an override was present.
-
-For floppy Game, match the ROM, speed, graphics backend, scale and fullscreen
-state. The runner checks viewport stability during measurement. The saved
-[Mixed Load FPS references](../../benchmarks/mixed_load_fps_reference.json)
-and [native floppy references](../../benchmarks/floppy_fps_reference.json)
-provide the comparison points for their existing cases.
+The two reference files hold the approved peak values and their settings.
+[Mixed Load FPS reference](../../benchmarks/mixed_load_fps_reference.json) ·
+[Floppy FPS reference](../../benchmarks/floppy_fps_reference.json)
 
 ## Rebuild the guest fixtures
 

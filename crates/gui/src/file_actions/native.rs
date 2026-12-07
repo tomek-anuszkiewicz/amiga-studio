@@ -15,13 +15,27 @@ pub(super) struct HostFileSelection {
     path: PathBuf,
 }
 
-type PickFile = dyn FnMut(rfd::FileDialog) -> Option<PathBuf> + Send + Sync;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileDialogMode {
+    Single,
+    Multiple,
+}
 
-#[derive(Default)]
+type PickPaths = dyn FnMut(rfd::FileDialog, FileDialogMode) -> Option<Vec<PathBuf>> + Send + Sync;
+
 pub struct FilePicker {
     history: FileHistory,
-    pick_file_override: Option<Box<PickFile>>,
+    pick_paths: Box<PickPaths>,
     pending: Option<FileAction>,
+}
+
+impl Default for FilePicker {
+    fn default() -> Self {
+        Self::new(|dialog, mode| match mode {
+            FileDialogMode::Single => dialog.pick_file().map(|path| vec![path]),
+            FileDialogMode::Multiple => dialog.pick_files(),
+        })
+    }
 }
 
 impl std::fmt::Debug for FilePicker {
@@ -34,12 +48,17 @@ impl std::fmt::Debug for FilePicker {
 }
 
 impl FilePicker {
-    pub(crate) fn with_callback(
-        pick_file: impl FnMut(rfd::FileDialog) -> Option<PathBuf> + Send + Sync + 'static,
+    /// Runs each configured dialog in the requested mode. Cancellation returns `None`.
+    pub fn new(
+        pick_paths: impl FnMut(rfd::FileDialog, FileDialogMode) -> Option<Vec<PathBuf>>
+            + Send
+            + Sync
+            + 'static,
     ) -> Self {
         Self {
-            pick_file_override: Some(Box::new(pick_file)),
-            ..Self::default()
+            history: FileHistory::default(),
+            pick_paths: Box::new(pick_paths),
+            pending: None,
         }
     }
 
@@ -67,10 +86,8 @@ impl FilePicker {
         if let Some(directory) = picker.history.rom_picker_directory() {
             dialog = dialog.set_directory(directory);
         }
-        let path = match &mut picker.pick_file_override {
-            Some(pick_file) => pick_file(dialog),
-            None => dialog.pick_file(),
-        };
+        let path = (picker.pick_paths)(dialog, FileDialogMode::Single)
+            .and_then(|paths| paths.into_iter().next());
         Ok(path.map(|path| FileSelection::Host(HostFileSelection { action, path })))
     }
 
@@ -92,10 +109,7 @@ impl FilePicker {
         if let Some(directory) = self.history.disk_picker_directory() {
             dialog = dialog.set_directory(directory);
         }
-        match &mut self.pick_file_override {
-            Some(pick_file) => pick_file(dialog).map(|path| vec![path]),
-            None => dialog.pick_files(),
-        }
+        (self.pick_paths)(dialog, FileDialogMode::Multiple)
     }
 }
 

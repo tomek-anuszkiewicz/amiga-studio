@@ -8,7 +8,8 @@ import sys
 import tempfile
 import unittest
 
-from test_case_report import case_report, init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import case_report, init_repository
 from verifier_fixtures import copy_verifier_cli
 
 
@@ -40,11 +41,11 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.write("tools/bootstrap/book-to-markdown/run_tests.py", "import sys\n"
                    "raise SystemExit(bool(sys.argv[1:]))\n")
         # Supply stand-ins so the public scan can run without a browser or WebAssembly toolchain.
-        self.write("tools/web.py", "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
-        self.write("crates/gui/tests/browser_test_support.py",
+        self.write("tools/app.py", "import sys\nraise SystemExit(sys.argv[1:] != ['browser', 'build'])\n")
+        self.write("tests/e2e/browser_support.py",
                    "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
-        for script in ("browser_disk_write_back", "browser_worker_runtime"):
-            self.write(f"crates/gui/tests/{script}.py", "import sys\nraise SystemExit(bool(sys.argv[1:]))\n")
+        for script in ("browser_disk_write_back/test_disk_write_back", "browser_worker_runtime/test_worker_runtime"):
+            self.write(f"tests/e2e/{script}.py", "import sys\nraise SystemExit(sys.argv[1:] != ['--visible'])\n")
         # A mistaken automatic vector launch leaves a marker and fails.
         self.write("tools/verify/run_singlestep.py", "from pathlib import Path\n"
                    "Path('.agent/singlestep-launched').touch()\nraise SystemExit(9)\n")

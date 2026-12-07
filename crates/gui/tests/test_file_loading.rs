@@ -4,6 +4,7 @@
 mod common;
 use egui::accesskit::Role;
 use egui_kittest::{kittest::Queryable, Harness};
+use gui::file_actions::{FileDialogMode, FilePicker};
 use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::EmulatorApp;
@@ -19,10 +20,15 @@ fn native_add_kickstart_picker_can_cancel_then_import() {
     let (picker_calls, calls) = async_channel::bounded(2);
     let mut selections = [None, Some(path.clone())].into_iter();
     let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
-    let mut app = EmulatorApp::with_native_file_picker(&creation, move |_| {
+    let picker = FilePicker::new(move |_, mode| {
+        assert_eq!(mode, FileDialogMode::Single);
         picker_calls.try_send(()).unwrap();
-        selections.next().expect("Unexpected open-file dialog")
+        selections
+            .next()
+            .expect("Unexpected open-file dialog")
+            .map(|path| vec![path])
     });
+    let mut app = EmulatorApp::with_file_picker(&creation, picker);
     app.player.native.library_root = Some(library.path().to_owned());
     app.navigate_player(PlayerScreen::Configuration);
     let mut harness = Harness::builder()

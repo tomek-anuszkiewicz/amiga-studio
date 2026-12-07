@@ -9,8 +9,8 @@ created: 2026-09-10
 updated: 2026-12-05
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU SingleStepTests.md](../Verification/CPU%20SingleStepTests.md)"]
 tracked_paths:
-  - "crates/test_runner/Cargo.toml"
-  - "crates/test_runner/benches"
+  - "crates/cpu_tests/Cargo.toml"
+  - "crates/cpu_tests/benches"
   - "benchmarks/m68k"
   - "tools/verify/cpu_performance_tests.py"
 ---
@@ -30,7 +30,7 @@ Complete Amiga throughput is outside their scope.
 ## Workload and measurement
 
 Each case has `program.s` and `case.json`. All cases use the shared settings in
-`config.json`. The [runner](../../../../crates/test_runner/benches/bench_instructions/runner.rs) checks the pinned assembler, substitutes
+`config.json`. The [runner](../../../../crates/cpu_tests/benches/bench_instructions/runner.rs) checks the pinned assembler, substitutes
 the configured target count, and assembles the complete image. It initializes
 the CPU and memory and runs the program to the declared end marker, checking
 execution bounds and instruction count. The first timed execution establishes
@@ -131,7 +131,7 @@ pair as the next baseline under [Reference Artifact Integrity](../../../../.agen
 The pair may include documented filtered-run refreshes. After approval, follow
 the [baseline promotion procedure](../../../../tools/verify/README.md#promote-the-approved-cpu-benchmark-baseline).
 
-The separate coverage audit can use the [decoder inventory](../../../../crates/test_runner/benches/bench_instructions/inventory.rs).
+The separate coverage audit can use the [decoder inventory](../../../../crates/cpu_tests/benches/bench_instructions/inventory.rs).
 Timing runs use the assembly case catalog.
 
 ## References

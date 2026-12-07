@@ -44,7 +44,7 @@ Reference books use the [book metadata schema](../../tools/bootstrap/book-to-mar
 Preserve source-note metadata while editing. Raw conversion follows the
 [nested bootstrap instructions](../../tools/bootstrap/AGENTS.md).
 
-The [recursive Design audit](../skills/TA-WF-Step-review-docs/scripts/audit_vault.py)
+The [recursive Design audit](../../tools/scripts/audit_vault.py)
 checks that it can read at least one `tags` entry from each note's frontmatter and
 that the local file paths it extracts from Markdown links exist.
 

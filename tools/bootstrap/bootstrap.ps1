@@ -14,7 +14,7 @@
     - Tier 5: M68000 Assembler (-Assembler -> tools/bootstrap/bootstrap_assembler.ps1)
 
     NOTE: Bootstrapping is NOT required to build, test, or run the emulator.
-    A bare clone compiles and runs the GUI immediately via 'cargo run -p gui'.
+    With Python 3.11 or later and Rust installed, use 'python tools/app.py native run --profile dev'.
 
 .PARAMETER Sources
     Verifies and provisions software-generated SingleStepTests 68000 test vectors,
@@ -99,7 +99,7 @@ function Show-Usage {
     Write-Host "=========================================" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "NOTE: Bootstrapping is NOT required to build or run the emulator!" -ForegroundColor Yellow
-    Write-Host "      A bare clone compiles and runs the GUI immediately via 'cargo run -p gui'."
+    Write-Host "      With Python 3.11 or later and Rust installed, use 'python tools/app.py native run --profile dev'."
     Write-Host ""
     Write-Host "Usage:" -ForegroundColor White
     Write-Host "  ./tools/bootstrap/bootstrap.ps1 -Sources         : Provision external sources (reference emulators, test suites & vectors)"

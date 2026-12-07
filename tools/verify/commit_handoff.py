@@ -9,8 +9,10 @@ from uuid import uuid4
 
 from coverage_run import RAW_REPORT
 from execution import COMMAND_LOG, VERIFIER_LOG_PATH
-from fps.execution import publish_report
-from repository import git
+from performance_evidence import publish_report
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repository import git
 
 
 RECEIPT = "commit-ordinary.json"

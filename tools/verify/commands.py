@@ -2,17 +2,16 @@
 import sys
 from pathlib import Path
 from coverage_run import NEXTEST_RUN, SCRIPT as COVERAGE_LAUNCHER
-from repository import REPO_ROOT, workspace_packages
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repository import REPO_ROOT, workspace_packages
 
 
 CAPTURE_CONTRACTS = "Workflow capture contracts"
 PUBLIC_PROBE = "tools/verify/unused_public.py"
-MIXED_LOAD_FPS_WORKER = "--_mixed-load-fps"
 NATIVE_MIXED_LOAD_FPS_WORKER = "--_native-mixed-load-fps"
 SELECTED_FPS_WORKER = "--_fps"
-FLOPPY_FPS_WORKER = "--_floppy-fps"
 NATIVE_APPLICATIONS = "Windows native applications"
-ORDINARY_WORKSPACE_ARGS = ("--workspace", "--exclude", "test_runner")
+ORDINARY_WORKSPACE_ARGS = ("--workspace", "--exclude", "cpu_tests")
 
 
 def singlestep_command(profile="verification", case=None, exact=False):
@@ -29,37 +28,78 @@ def full_singlestep():
             {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"})
 
 
+NATIVE_E2E = {
+    "APP-01": ("Workbench", "workbench/test_workbench.py", (),
+               "Copy a Workbench disk and read it back after relaunch"),
+    "APP-02": ("X-Copy", "xcopy/test_xcopy.py", (),
+               "Run DOSCOPY with Verify and compare both mounted ADF files"),
+    "EXT-06": ("Vigilante", "vigilante/test_vigilante.py", (),
+               "Compare the final title frame and both complete RAM banks"),
+    "native-library-quicksave": ("Library quicksave", "native_quicksave/test_native_quicksave.py",
+                                 ("--launch", "library"), "Restore Studio edits in a Library game"),
+    "native-diagnostic-quicksave": ("Diagnostic quicksave", "native_quicksave/test_native_quicksave.py",
+                                    ("--launch", "diagnostic"), "Restore Studio edits after a diagnostic launch"),
+}
+BROWSER_E2E = {
+    "disk-write-back": ("Browser disk write-back", "browser_disk_write_back/test_disk_write_back.py",
+                        ("--visible",), "Write and reopen guest disks and restore saved progress"),
+    "worker-runtime": ("Browser worker runtime", "browser_worker_runtime/test_worker_runtime.py",
+                       ("--visible",), "Check machine-worker startup and scheduling"),
+}
+MILESTONE_NATIVE_IDS = ("APP-01", "APP-02", "EXT-06")
+
+
+def e2e_commands(cases, case_ids):
+    commands = []
+    for case_id in case_ids:
+        label, script, options, _ = cases[case_id]
+        commands.append((f"{case_id} {label}", [sys.executable, f"tests/e2e/{script}", *options], {}))
+    return commands
+
+
 def milestone_native_commands():
-    return native_commands("all") if sys.platform == "win32" else []
+    return e2e_commands(NATIVE_E2E, MILESTONE_NATIVE_IDS) if sys.platform == "win32" else []
 
 
-def native_commands(case):
-    cargo = ["cargo", "test", "--release", "--locked", "-p", "gui",
-             "--features", "native-app-tests", "--test"]
-    exact = ["--", "--ignored", "--nocapture", "--exact"]
-    cases = (
-        ("APP-01", "Workbench", "test_native_floppy_apps", "workbench"),
-        ("APP-02", "X-Copy DOSCOPY with Verify", "test_native_floppy_apps", "xcopy_ndos"),
-        ("EXT-06", "Vigilante", "test_vigilante", "vigilante"),
-    )
-    return [(f"{case_id} {label}", [*cargo, target, *exact, test], {})
-            for case_id, label, target, test in cases if case in ("all", case_id)]
+def e2e_phases(args):
+    from cli import keyword_values
 
-
-def browser_commands(case):
-    cases = (
-        ("disk-write-back", "Browser disk write-back", "browser_disk_write_back.py"),
-        ("worker-runtime", "Browser worker runtime", "browser_worker_runtime.py"),
-    )
-    return [(label, [sys.executable, f"crates/gui/tests/{script}"], {})
-            for case_id, label, script in cases if case in ("all", case_id)]
+    case_id = keyword_values(args.words, ("case",)).get("case")
+    if args.action == "inventory" and case_id is not None:
+        raise ValueError("Inventory accepts a group. Use run case ID for exact selection.")
+    native = tuple(case for case in NATIVE_E2E if args.group != "browser" and case_id in (None, case))
+    browser = tuple(case for case in BROWSER_E2E if args.group != "native" and case_id in (None, case))
+    if not native and not browser:
+        raise ValueError(f"No end-to-end case {case_id!r} in the selected group")
+    floppy = tuple(case for case in native if case in MILESTONE_NATIVE_IDS)
+    quicksave = tuple(case for case in native if case not in MILESTONE_NATIVE_IDS)
+    if args.action == "inventory":
+        for cases, ids, group, platform in (
+            (NATIVE_E2E, floppy, "native", "Windows"),
+            (NATIVE_E2E, quicksave, "native", "Windows, macOS, Linux"),
+            (BROWSER_E2E, browser, "browser", "Chromium"),
+        ):
+            for identifier in ids:
+                print(f"{identifier} ({group}, {platform}) - {cases[identifier][3]}")
+        return []
+    if case_id in floppy and sys.platform != "win32":
+        raise ValueError("The selected native floppy case runs only on Windows")
+    phases = []
+    if floppy:
+        runnable = e2e_commands(NATIVE_E2E, floppy) if sys.platform == "win32" else []
+        phases.append((NATIVE_APPLICATIONS, runnable))
+    if quicksave:
+        phases.append(("Native quicksave", e2e_commands(NATIVE_E2E, quicksave)))
+    if browser:
+        phases.extend([*browser_build_phases(), ("Browser integration", e2e_commands(BROWSER_E2E, browser))])
+    return phases
 
 
 def browser_build_phases():
     return [
         ("Build checks", check_commands("web", [])),
         ("Build checks", [("Browser observation build",
-                           [sys.executable, "crates/gui/tests/browser_test_support.py", "build"], {})]),
+                           [sys.executable, "tests/e2e/browser_support.py", "build"], {})]),
     ]
 
 
@@ -85,8 +125,8 @@ def select_coverage_commands(package=None):
 
 def coverage_package(package):
     _, roots = workspace_packages(REPO_ROOT)
-    if package not in set(roots.values()) - {"test_runner"}:
-        raise ValueError("Coverage requires an ordinary workspace package, excluding test_runner")
+    if package not in set(roots.values()) - {"cpu_tests"}:
+        raise ValueError("Coverage requires an ordinary workspace package, excluding cpu_tests")
     return package
 
 
@@ -121,7 +161,7 @@ def select_quality_commands():
         ("Obsidian Frontmatter", script("check_obsidian_frontmatter"), {}),
         ("Formatting", ["cargo", "fmt", "--all", "--", "--check"], {}),
         ("Clippy Invariants", script("check_clippy_policy"), {}),
-        ("WebAssembly build", [sys.executable, "tools/web.py", "build"], {}),
+        ("WebAssembly build", [sys.executable, "tools/app.py", "browser", "build"], {}),
         ("Architecture Rules", script("check_architecture"), {}),
         ("Hardware Quality", script("audit_hardware_quality"), {}),
         ("Code Quality", script("audit_code_quality"), {}),
@@ -164,11 +204,21 @@ PYTHON_SUITES = (
     ("Artifact report contracts", "tools/artifacts/tests", "commit"),
     ("Verification CLI contracts", "tools/verify/tests", "commit"),
     (CAPTURE_CONTRACTS, "tools/telemetry/tests", "commit"),
+    ("Application and repository contracts", "tools/test", "commit"),
+    ("Repository change contracts", "tests/repository", "commit"),
+    ("Worktree contracts", "tools/worktree/test", "commit"),
+    ("Test launcher contracts", "tools/test_launchers/tests", "commit"),
+    ("Kickstart copy contracts", "tests/kickstarts/tests", "commit"),
+    ("Vigilante checkpoint contracts", "tests/vigilante", "commit"),
+    ("Floppy media contracts", "tests/media", "commit"),
+    ("FPS contracts", "tests/fps", "commit"),
+    ("Design vault contracts", "tools/scripts/tests", "commit"),
+    ("Roadmap checker contracts", "tools/skills/tests", "commit"),
 )
 
 CAPTURE_TEST_INPUTS = (
     "tools/verify/run_tests.py", "tools/verify/worker_processes.py",
-    "tools/verify/case_report.py", "tools/verify/repository.py",
+    "tools/artifacts/verification_case_report.py", "tools/repository.py",
     "tools/verify/tests/git_fixtures.py", "tools/verify/tests/fixtures/build_repositories.py",
 )
 
@@ -195,13 +245,30 @@ PYTHON_INPUTS = {
         "tools/bootstrap/conversion/",
     ),
     "RAG MCP contracts": ("tools/amiga-rag-mcp-server/", ".codex/config.toml"),
-    "Artifact report contracts": ("tools/artifacts/",),
+    "Artifact report contracts": ("tools/artifacts/", "tools/verify/tests/test_coverage_report.py"),
     "Verification CLI contracts": (
-        "tools/verify/", "tools/web.py", "tools/worktree.ps1",
-        "tools/graphify_query.py", "tools/skills/check_roadmap.py", "tools/skills/audit_semantic_sync.py",
-        ".agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py",
+        "tools/verify/", "tools/repository.py", "tools/artifacts/verification_case_report.py",
+        "tools/test_launchers/", "tools/app.py", "tools/web.py", "tools/worktree/worktree.ps1",
+        "tools/graphify_query.py", "tools/skills/check_roadmap.py", "tools/verify/audit_semantic_sync.py",
+        "tools/scripts/audit_vault.py",
         "tests/apps/", "tests/kickstarts/manifest.json", ".gitignore",
     ),
+    "Application and repository contracts": (
+        "tools/test/", "tools/repository.py", "tools/app.py", "tools/web.py", "Trunk.toml", ".gitignore",
+    ),
+    "Repository change contracts": (
+        "tests/repository/", "tools/test/", "tools/repository.py", "tools/app.py", "tools/web.py",
+        "Trunk.toml", ".gitignore",
+    ),
+    "Worktree contracts": ("tools/worktree/", "tests/kickstarts/synthetic_rom.py"),
+    "Test launcher contracts": ("tools/test_launchers/", "tools/artifacts/verification_case_report.py"),
+    "Kickstart copy contracts": ("tests/kickstarts/",),
+    "Vigilante checkpoint contracts": ("tests/vigilante/", "tests/e2e/", "tests/apps/", "tests/kickstarts/"),
+    "Floppy media contracts": ("tests/media/", "tests/e2e/", "tests/apps/", "tests/kickstarts/"),
+    "FPS contracts": ("tests/fps/", "tools/verify/performance_evidence.py", "tools/web.py",
+                      "benchmarks/floppy_fps_reference.json", "benchmarks/mixed_load_fps_reference.json"),
+    "Roadmap checker contracts": ("tools/skills/check_roadmap.py", "tools/skills/tests/"),
+    "Design vault contracts": ("tools/scripts/audit_vault.py", "tools/scripts/tests/"),
     CAPTURE_CONTRACTS: ("tools/telemetry/", ".gitignore", *CAPTURE_TEST_INPUTS),
 
 }
@@ -222,7 +289,7 @@ def verification_contract_input(path):
             and python_contract_input("Verification CLI contracts", path))
 
 
-def python_commands(directory=None, pattern=None, case=None, changes=None, *, profile=None):
+def python_commands(directory=None, pattern=None, case=None, changes=None, *, profile=None, tool_args=()):
     registered_directories = {REPO_ROOT / target for _, target, _ in PYTHON_SUITES}
     if directory is None:
         selections = [(name, target) for name, target, owner in PYTHON_SUITES
@@ -246,51 +313,64 @@ def python_commands(directory=None, pattern=None, case=None, changes=None, *, pr
         resolved = path.resolve()
         if resolved == REPO_ROOT / "tools/bootstrap/book-to-markdown/tests":
             command = [sys.executable, "tools/bootstrap/book-to-markdown/run_tests.py"]
-        elif resolved in registered_directories:
+        elif resolved in registered_directories and not tool_args:
             command = [sys.executable, "tools/verify/run_tests.py", "-s", str(target), "-q"]
         else:
-            command = [sys.executable, "tools/verify/run_unittest.py", "discover", "-s", str(target), "-q"]
+            command = [sys.executable, "tools/test_launchers/run_python_unit_tests.py", "discover", "-s", str(target), "-q"]
         if pattern:
             command += ["-p", pattern]
         if case:
             command += ["-k", case]
+        if tool_args and resolved == REPO_ROOT / "tools/bootstrap/book-to-markdown/tests":
+            command.append("--")
+        command.extend(tool_args)
         result.append((name, command, {}))
     return result
 
 
 def standard_harness(root):
-    suites = {p.stem for p in (root / "crates/test_runner/tests").glob("test_*.rs") if p.is_file()}
+    suites = {p.stem for p in (root / "crates/cpu_tests/tests").glob("test_*.rs") if p.is_file()}
     standard = suites - {"test_singlestep"}
     if not standard:
         return []
-    command = ["cargo", "test", "--no-fail-fast", "-p", "test_runner"]
+    command = ["cargo", "test", "--no-fail-fast", "-p", "cpu_tests"]
     for suite in sorted(standard):
         command += ["--test", suite]
     return [("All standard harness tests", command + ["--", "--quiet"], {})]
 
 
-def rust_commands(words, exact=False):
+def rust_commands(words, exact=False, tool_args=()):
     from cli import keyword_values
     if not words or words in (["unit"], ["integration"], ["all"]):
         tier = words[0] if words else "all"
         return select_diagnostic_commands(unit=tier in ("unit", "all"),
                                           integration=tier in ("integration", "all"))
     if words == ["workspace"]:
-        return [("Ordinary workspace tests", ["cargo", "test", "--no-fail-fast", "--workspace",
-                                               "--exclude", "test_runner", "--", "--quiet"], {})]
+        return [("Workspace Rust tests", ["cargo", "test", "--workspace"], {})]
     values = keyword_values(words, ("crate", "suite", "case"))
     if "crate" not in values:
         raise ValueError("Rust tests require crate NAME")
-    if values["crate"] == "test_runner" and values.get("suite") == "test_singlestep":
+    if not tool_args and values["crate"] == "cpu_tests" and values.get("suite") == "test_singlestep":
         return [("Focused SingleStepTests", singlestep_command("test", values.get("case"), exact), {})]
     command = ["cargo", "test", "-p", values["crate"]]
     if "suite" in values:
         command += ["--test", values["suite"]]
-    command += ["--", "--quiet"]
+    arguments = list(tool_args)
+    if "--" in arguments:
+        index = arguments.index("--")
+        command.extend(arguments[:index])
+        test_args = arguments[index + 1:]
+    else:
+        command.extend(arguments)
+        test_args = []
     if "case" in values:
-        command.append(values["case"])
+        test_args.insert(0, values["case"])
     if exact:
-        command.append("--exact")
+        test_args.append("--exact")
+    if not tool_args:
+        test_args.insert(0, "--quiet")
+    if test_args:
+        command.extend(("--", *test_args))
     return [("Focused Rust tests", command, {})]
 
 
@@ -385,27 +465,21 @@ def check_commands(name, words, results_dir=None):
 
 
 def direct_runner_commands(action, words):
-    if action == "kickstart":
-        if len(words) != 2 or words[0] != "copy" or not words[1].strip():
-            raise ValueError("Use runner kickstart copy PATH")
-        return [("Copy verified Kickstart fixture",
-                 [sys.executable, "tools/verify/kickstart_fixture.py", "--", words[1]], {})]
-
     if words[:1] != ["--"]:
         raise ValueError(f"Use runner {action} -- followed by the launcher arguments")
     options = words[1:]
     if action == "rust":
-        from run_rust_tests import is_rust_test
+        from tools.test_launchers.run_rust_tests import is_rust_test
 
         if not is_rust_test(options):
             raise ValueError("Use runner rust -- with cargo test, cargo nextest run or cargo llvm-cov nextest")
-        return [("Rust native test cases", [sys.executable, "tools/verify/run_rust_tests.py", "--", *options], {})]
+        return [("Rust native test cases", [sys.executable, "tools/test_launchers/run_rust_tests.py", "--", *options], {})]
     if action == "unittest":
         if not options:
             raise ValueError("Use runner unittest -- TEST_ID ...")
         if options[:1] == ["--architecture"]:
             raise ValueError("Use check architecture for architecture tests")
-        return [("Python unittest cases", [sys.executable, "tools/verify/run_unittest.py", *options], {})]
+        return [("Python unittest cases", [sys.executable, "tools/test_launchers/run_python_unit_tests.py", *options], {})]
     if action == "python":
         if any(option == "--worker" or option.startswith("--worker=") for option in options):
             raise ValueError("Python worker mode is internal to the parallel launcher")
@@ -424,7 +498,7 @@ def runner_commands(action, words, *, results_dir=None):
     if action == "build":
         if args:
             raise ValueError("Runner build accepts no additional arguments")
-        return [("Build test harness targets", ["cargo", "test", "--release", "--no-run", "-p", "test_runner", "--tests", "--benches"], {})]
+        return [("Build test harness targets", ["cargo", "test", "--release", "--no-run", "-p", "cpu_tests", "--tests", "--benches"], {})]
     if action == "analyze":
         if len(args) != 1:
             raise ValueError("Use runner analyze RUN_DIRECTORY")
@@ -438,10 +512,8 @@ def runner_commands(action, words, *, results_dir=None):
     if action == "gui":
         return [("GUI inspector", ["cargo", "run", "-p", "gui", "--bin", "gui-inspector", "--", *args], {})]
     if action == "bench":
-        if args[:1] == ["components"]:
-            return component_benchmark_commands(args[1:], results_dir)
         if args == ["inventory"]:
-            return [("Decoder inventory", ["cargo", "bench", "-p", "test_runner", "--bench",
+            return [("Decoder inventory", ["cargo", "bench", "-p", "cpu_tests", "--bench",
                                             "bench_instructions", "--", "--inventory"], {})]
         selector = []
         if args and args[0] in ("case", "cases", "mnemonic", "opcode"):
@@ -457,104 +529,84 @@ def runner_commands(action, words, *, results_dir=None):
     raise ValueError(f"Unsupported runner action: {action}")
 
 
-def component_benchmark_commands(args, results_dir):
-    from cli import keyword_values
-    from component_performance import CASES, COMPONENTS
-    from component_performance_compare import document_cases, read_json
-
-    measure = [sys.executable, "tools/verify/component_performance.py"]
-    results = ["--results-parent", str(results_dir / "component-performance")] if results_dir is not None else []
-    if args == ["inventory"]:
-        return [("Component benchmark inventory", [*measure, "--inventory"], {})]
-    if args == ["check"]:
-        args = ["check", "reference", "benchmarks/component_performance_reference.json", "case", "cpu/rle_roundtrip"]
-    if args[:1] == ["check"]:
-        if len(args) < 3 or args[1] != "reference" or not args[2].strip():
-            raise ValueError("Use runner bench components check [reference FILE [case ID]...]")
-        reference = args[2]
-        selectors = args[3:]
-        if selectors:
-            if len(selectors) % 2 or any(key != "case" for key in selectors[::2]):
-                raise ValueError("Use one case ID pair per selected component performance case")
-            case_ids = selectors[1::2]
-        else:
-            case_ids = list(document_cases(read_json(REPO_ROOT / reference), "reference"))
-        if not case_ids or len(case_ids) != len(set(case_ids)):
-            raise ValueError("Select one or more distinct component benchmark cases")
-        for case_id in case_ids:
-            if case_id not in CASES:
-                raise ValueError(f"Unknown component benchmark case: {case_id}")
-        command = [sys.executable, "tools/verify/component_performance_gate.py", "--reference", reference]
-        for case_id in case_ids:
-            command.extend(("--case", case_id))
-        return [("Component performance", [*command, *results], {})]
-    if args[:1] == ["compare"]:
-        values = keyword_values(args[1:], ("reference", "attempts", "report"))
-        if not {"reference", "attempts"} <= values.keys():
-            raise ValueError("Use runner bench components compare reference FILE attempts FILE [report FILE]")
-        command = [sys.executable, "tools/verify/component_performance_compare.py"]
-        for key, value in values.items():
-            command.extend((f"--{key}", value))
-        return [("Compare component benchmark attempts", command, {})]
-
-    case_ids = ()
-    if args[:1] == ["all"]:
-        args = args[1:]
-    elif args and args[0] in ("component", "case"):
-        if len(args) < 2:
-            raise ValueError(f"{args[0]} requires a value")
-        selector, value, *args = args
-        if selector == "component":
-            if value not in COMPONENTS:
-                raise ValueError(f"Unknown benchmark component: {value}. Choose from {', '.join(COMPONENTS)}")
-            _, case_ids = COMPONENTS[value]
-        else:
-            if value not in CASES:
-                raise ValueError(f"Unknown component benchmark case: {value}")
-            case_ids = (value,)
-    values = keyword_values(args, ("duration-ms", "series"))
-    for key, value in values.items():
-        if not value.isascii() or not value.isdecimal() or int(value) <= 0:
-            raise ValueError(f"{key} must be a positive integer")
-    for case_id in case_ids:
-        measure.extend(("--case", case_id))
-    measure.extend(("--minimum-ms", values.get("duration-ms", "100"), "--series", values.get("series", "3")))
-    return [("Measure component benchmarks", [*measure, *results], {})]
-
-
-def mixed_load_fps_group(results_dir, scope, *, labels=None):
-    command = [sys.executable, "tools/verify/verify.py", MIXED_LOAD_FPS_WORKER, scope]
-    if results_dir is not None:
+def fps_command(action, options, results_dir=None, *, label=None):
+    command = [sys.executable, "tools/verify/verify.py", SELECTED_FPS_WORKER, action, *options]
+    if results_dir is not None and action in ("measure", "check"):
         command.append(str(results_dir))
-    name = "Mixed Load FPS" if scope == "all" and labels is None else f"Mixed Load FPS ({labels or scope})"
-    return ("Performance", [(name, command, {})])
-
-
-def floppy_fps_group(results_dir, scope, *, labels=None):
-    command = [sys.executable, "tools/verify/verify.py", FLOPPY_FPS_WORKER, scope]
-    if results_dir is not None:
-        command.append(str(results_dir))
-    name = "Floppy FPS" if scope == "all" and labels is None else f"Floppy FPS ({labels or scope})"
-    return ("Performance", [(name, command, {})])
+    return ("Performance", [(label or f"FPS {action}", command, {})])
 
 
 def select_fps_group(args, results_dir):
-    from fps.selection import FLOPPY_FPS, GROUPS, MIXED_LOAD_FPS, resolve_selection, select_cases
+    from fps.selection import MIXED_LOAD_FPS, resolve_selection, select_cases
 
     suite, selector, platform = resolve_selection(args.target, args.group, args.platform)
     cases = select_cases(suite, selector, platform)
     labels = ", ".join(f"{case.id}/{case.platform}" for case in cases)
-    preview_labels = labels if args.plan else None
-    if args.target == MIXED_LOAD_FPS and args.platform is None:
-        return mixed_load_fps_group(results_dir, args.group, labels=preview_labels)
-    if suite == FLOPPY_FPS and platform == "native" and selector not in GROUPS:
-        return floppy_fps_group(results_dir, selector or "all", labels=preview_labels)
-    command = [sys.executable, "tools/verify/verify.py", SELECTED_FPS_WORKER,
-               suite, selector or "-", platform]
-    if results_dir is not None:
-        command.append(str(results_dir))
-    name = "Mixed Load FPS" if suite == MIXED_LOAD_FPS else "FPS"
-    return ("Performance", [(f"{name} ({labels})", command, {})])
+    label = "Mixed Load FPS" if suite == MIXED_LOAD_FPS else "FPS"
+    return fps_command("check", [suite, selector or "-", platform], results_dir, label=f"{label} ({labels})")
+
+
+def bench_fps(action, words, results_dir):
+    from cli import keyword_values
+    from fps.selection import FLOPPY_FPS, MIXED_LOAD_FPS, PLATFORMS, select_cases
+
+    if action == "compare":
+        if len(words) != 1 or not words[0].strip():
+            raise ValueError("Use bench fps compare RUN_DIRECTORY")
+        return fps_command(action, words)
+    allowed = ("suite",) if action == "inventory" else ("suite", "group", "case", "--platform")
+    values = keyword_values(words, allowed)
+    if "case" in values and len(values) != 1:
+        raise ValueError("An FPS case ID already selects a suite, group and platform")
+    suites = {"floppy": FLOPPY_FPS, "mixed-load": MIXED_LOAD_FPS}
+    suite = values.get("suite")
+    if suite is not None and suite not in suites:
+        raise ValueError("FPS suite must be floppy or mixed-load")
+    selected_suite = suites[suite] if suite else "all"
+    selector = values.get("case", values.get("group"))
+    if "group" in values and selector not in ("engine", "game"):
+        raise ValueError("FPS group must be engine or game")
+    if "case" in values and selector in ("engine", "game"):
+        raise ValueError("An FPS case ID identifies one registered case")
+    platform = values.get("--platform", "all")
+    if "--platform" in values and platform not in PLATFORMS[:2]:
+        raise ValueError("FPS platform must be native or browser")
+    cases = select_cases(selected_suite, selector, platform)
+    labels = ", ".join(f"{case.id}/{case.platform}" for case in cases)
+    return fps_command(action, [selected_suite, selector or "-", platform], results_dir,
+                       label=f"FPS {action} ({labels})")
+
+
+def bench_phases(args, results_dir):
+    from cli import keyword_values
+
+    if not args.words:
+        raise ValueError("Specify a benchmark operation")
+    action, *words = args.words
+    if args.family == "instructions":
+        if action in ("analyze", "update-current"):
+            operation = "analyze" if action == "analyze" else "refresh"
+            selected = runner_commands(operation, words)
+        elif action == "inventory" and not words or action == "measure":
+            selected = runner_commands("bench", ["inventory"] if action == "inventory" else words)
+        else:
+            raise ValueError("Use bench instructions inventory, measure, analyze or update-current")
+        return [("Performance", selected)]
+    if action not in ("compare", "inventory", "measure", "check"):
+        raise ValueError("Use inventory, measure, check or compare")
+    if args.family == "fps":
+        return [bench_fps(action, words, results_dir)]
+    if args.family == "all" and action != "measure":
+        raise ValueError("Use bench all measure [case ID]")
+    if action == "inventory":
+        keyword_values(words, ("group",))
+        if words:
+            from component_performance import COMPONENTS
+            if words[1] not in COMPONENTS:
+                raise ValueError(f"Unknown benchmark group: {words[1]}")
+    if action == "compare" and (len(words) != 1 or not words[0].strip()):
+        raise ValueError("Use bench components compare RUN_DIRECTORY")
+    return []
 
 
 def select_phases(args, changes=(), *, results_dir=None):
@@ -568,11 +620,11 @@ def select_phases(args, changes=(), *, results_dir=None):
                 ("Verification", python_commands(profile="milestone")),
                 (NATIVE_APPLICATIONS, milestone_native_commands()),
                 *browser_build_phases(),
-                ("Browser integration", browser_commands("all")),
+                ("Browser integration", e2e_commands(BROWSER_E2E, BROWSER_E2E)),
             ]
         harness = standard_harness(REPO_ROOT)
         if not harness:
-            raise ValueError("No standard harness test targets in crates/test_runner/tests")
+            raise ValueError("No standard harness test targets in crates/cpu_tests/tests")
         quality = select_quality_commands()
         build_checks = {"Clippy Invariants", "WebAssembly build"}
         if args.no_coverage:
@@ -584,18 +636,30 @@ def select_phases(args, changes=(), *, results_dir=None):
             ("Preflight", [item for item in quality if item[0] not in build_checks]),
             ("Build checks", [item for item in quality if item[0] in build_checks]),
             rust_phase,
-            ("Verification", [*harness, *python_commands(profile="commit")]),
+            ("Verification", [*harness, full_singlestep(), *python_commands(profile="commit")]),
         ]
     if args.command == "check":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        selected = check_commands(args.name, args.words, results_dir)
+        if args.name == "semantic-sync":
+            if args.words:
+                raise ValueError("Use check semantic-sync without selectors")
+            return [("Diagnostics", [("Semantic consistency",
+                     [sys.executable, "tools/verify/audit_semantic_sync.py", "--semantic-sync"], {})])]
+        name = "build" if args.name == "compile" else args.name
+        selected = check_commands(name, args.words, results_dir)
+    elif args.command == "coverage":
+        if args.exact or args.words[0] not in ("export", "report"):
+            raise ValueError("Use coverage export RUN_DIR or coverage report RUN_DIR [crate NAME]")
+        return [coverage_selection(args.words)]
+    elif args.command == "bench":
+        if args.exact:
+            raise ValueError("Benchmarks select an exact case with case ID")
+        return bench_phases(args, results_dir)
     elif args.command == "runner":
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        if args.action == "bench" and args.words[:1] == ["final-performance"]:
-            return []
-        if args.action in ("rust", "unittest", "python", "kickstart"):
+        if args.action in ("rust", "unittest", "python"):
             selected = direct_runner_commands(args.action, args.words)
         else:
             selected = runner_commands(args.action, args.words, results_dir=results_dir)
@@ -607,28 +671,32 @@ def select_phases(args, changes=(), *, results_dir=None):
         if args.exact:
             raise ValueError("Coverage measures all ordinary tests of the selected packages; --exact is unsupported")
         return [coverage_selection(args.words)]
-    elif args.kind in ("browser", "native"):
+    elif args.kind == "e2e":
         if args.exact:
-            raise ValueError("--exact requires a focused Rust or SingleStep case")
-        if args.kind == "browser":
-            return [*browser_build_phases(), ("Browser integration", browser_commands(args.words))]
-        if sys.platform != "win32":
-            raise ValueError("Native floppy application tests run only on Windows")
-        return [(NATIVE_APPLICATIONS, native_commands(args.words))]
+            raise ValueError("Select an exact end-to-end case by its case ID")
+        return e2e_phases(args)
     elif args.kind == "rust":
         if args.exact and not all(word in args.words for word in ("crate", "suite", "case")):
             raise ValueError("--exact requires test rust crate NAME suite NAME case NAME")
-        selected = rust_commands(args.words, exact=args.exact)
-    elif args.kind == "runner":
+        if args.words[-1:] == ["--coverage"]:
+            if args.exact:
+                raise ValueError("Coverage does not accept a case filter")
+            return [coverage_selection(args.words[:-1])]
+        selected = rust_commands(args.words, exact=args.exact, tool_args=args.tool_args)
+    elif args.kind in ("runner", "cpu"):
+        if args.kind == "cpu" and args.words[0] != "singlestep":
+            raise ValueError("CPU tests select singlestep")
         if args.exact and (not args.words or args.words[0] != "singlestep" or "case" not in args.words):
             raise ValueError("--exact requires test runner singlestep case NAME")
         selected = harness_commands(args.words, exact=args.exact)
     else:
         if args.exact:
             raise ValueError("--exact requires a focused Rust or SingleStep case")
-        values = keyword_values(args.words, ("directory", "file", "case"))
+        words = [] if args.words == ["changed"] else args.words
+        values = keyword_values(words, ("directory", "file", "case"))
         if values and "directory" not in values:
             raise ValueError("Focused Python selection requires directory PATH")
         selected = python_commands(values.get("directory"), values.get("file"), values.get("case"),
-                                   changes=changes)
+                                   changes=changes if args.words == ["changed"] else None,
+                                   tool_args=args.tool_args)
     return [("Diagnostics", selected)]

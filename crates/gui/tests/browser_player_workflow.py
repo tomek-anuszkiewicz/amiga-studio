@@ -1,6 +1,6 @@
 """Exercise Manual setup, local quick saves and disk swaps in Chromium.
 
-Build the observation distribution with browser_test_support.py build, then
+Build the observation distribution with python tests/e2e/browser_support.py build, then
 provide local ROM/ADF files and an installed Chromium executable.
 File selection exercises the HTML input fallback and the picker adapter.
 The write-back regression supplies real external file handles through that
@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 from operator import xor
 from struct import iter_unpack, pack
+import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -26,7 +27,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from playwright.sync_api import sync_playwright
 
 from browser_test_server import serve_distribution
-from browser_test_support import (
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests/e2e"))
+from browser_support import (
     OBSERVATION_DIST, VIEWPORT_DEVICE_SCALE_FACTOR, chromium_options,
     fixed_viewport_launch_options, observed_context, require_distribution,
 )
@@ -1309,13 +1312,13 @@ def supply_local_disk_handle(context, page, path, permission):
     page.wait_for_timeout(300)
 
 
-def persistent_player_context(chromium, executable, profile, write_guard, *, launch_options=None):
+def persistent_player_context(chromium, executable, profile, write_guard, *, launch_options=None, visible=False):
     preferences = Path(profile) / "Default" / "Preferences"
     preferences.parent.mkdir()
     preferences.write_text(json.dumps({
         "profile": {"default_content_setting_values": {"file_system_write_guard": write_guard}},
     }), encoding="utf-8")
-    options = (chromium_options(chromium, executable) if launch_options is None else
+    options = (chromium_options(chromium, executable, visible=visible) if launch_options is None else
                fixed_viewport_launch_options(launch_options))
     context = chromium.launch_persistent_context(
         profile, viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
@@ -1388,7 +1391,7 @@ def check_restored_write_protection_reason(page, permission):
     assert " ".join(text.split()) == reason, text
 
 
-def check_browser_disk_write_back(chromium, executable, url, output):
+def check_browser_disk_write_back(chromium, executable, url, output, *, visible=False):
     output.mkdir(parents=True, exist_ok=True)
     source_sector = bytes(range(256)) * 2
     changed_sector = bytes(511) + b"\xf1"
@@ -1408,7 +1411,7 @@ def check_browser_disk_write_back(chromium, executable, url, output):
         disk = case / "recording.adf"
         disk.write_bytes(original)
         with TemporaryDirectory(prefix="chrome-", dir=case) as profile:
-            context = persistent_player_context(chromium, executable, profile, chrome_setting)
+            context = persistent_player_context(chromium, executable, profile, chrome_setting, visible=visible)
             with observed_context(context, case, "write-back-failure.png"):
                 errors = []
                 page = start_page(context, url, errors)
@@ -1586,7 +1589,7 @@ def check_pause_during_pending_write(page, output, rom, disk, disk_id, original,
     assert disk.read_bytes() == expected, "Chromium committed unexpected ADF bytes"
 
 
-def check_manual_restore_with_handles(chromium, executable, url, output):
+def check_manual_restore_with_handles(chromium, executable, url, output, *, visible=False):
     output.mkdir(parents=True, exist_ok=True)
     saved_disk = output / "saved-a.adf"
     live_disk = output / "live-b.adf"
@@ -1602,7 +1605,7 @@ def check_manual_restore_with_handles(chromium, executable, url, output):
     rom.write_bytes(disk_recording_rom(recording))
 
     with TemporaryDirectory(prefix="chrome-", dir=output) as profile:
-        context = persistent_player_context(chromium, executable, profile, 1)
+        context = persistent_player_context(chromium, executable, profile, 1, visible=visible)
         with observed_context(context, output, "manual-restore-failure.png"):
             errors = []
             page = start_page(context, url, errors)
@@ -1740,7 +1743,7 @@ def main():
         result = {}
         if not args.write_back_only:
             browser = playwright.chromium.launch(
-                **chromium_options(playwright.chromium, args.browser_executable),
+                **chromium_options(playwright.chromium, args.browser_executable, visible=True),
             )
             try:
                 result = check_workflow(browser, url, args.rom, args.disk, args.output)
@@ -1749,10 +1752,10 @@ def main():
             finally:
                 browser.close()
         result["disk_write_back"] = check_browser_disk_write_back(
-            playwright.chromium, args.browser_executable, url, args.output / "write-back",
+            playwright.chromium, args.browser_executable, url, args.output / "write-back", visible=True,
         )
         result["manual_restore_with_handles"] = check_manual_restore_with_handles(
-            playwright.chromium, args.browser_executable, url, args.output / "manual-restore",
+            playwright.chromium, args.browser_executable, url, args.output / "manual-restore", visible=True,
         )
         (args.output / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         print(json.dumps(result, indent=2))

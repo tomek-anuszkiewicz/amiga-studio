@@ -13,7 +13,7 @@ execution conditions.
 1. Confirm the selected scope and the availability of required tools and
    fixtures. Read the coverage command contract in the
    [verifier reference](../../../tools/verify/README.md).
-   The ordinary coverage population excludes `test_runner`. Implement Task
+   The ordinary coverage population excludes `cpu_tests`. Implement Task
    uses a whole-package or workspace coverage command for both test outcomes
    and measurement. Verify Master uses ordinary test commands.
    Keep separate measurements within the selected request or preparation scope. Wait

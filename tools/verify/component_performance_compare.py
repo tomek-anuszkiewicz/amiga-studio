@@ -1,4 +1,4 @@
-"""Compare stored component benchmark attempts with a read-only timing reference."""
+"""Compare saved historical median attempts with their matching reference."""
 
 import argparse
 from decimal import Decimal

@@ -24,11 +24,12 @@ import execution
 from fps.selection import CASES as FPS_CASES
 import component_performance
 import commit_handoff
-import final_performance
-from repository import git
+import performance_batch
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.repository import git
 from timing_report import REPORT_NAME
 import timing_report
-from test_case_report import ignore_archive
+from tools.artifacts.tests.test_case_report import ignore_archive
 
 
 MILESTONE_PYTHON_GROUPS = (
@@ -44,28 +45,34 @@ COMMIT_PYTHON_GROUPS = (
     ('Artifact report contracts', 'tools/artifacts/tests'),
     ('Verification CLI contracts', 'tools/verify/tests'),
     ('Workflow capture contracts', 'tools/telemetry/tests'),
+    ('Application and repository contracts', 'tools/test'),
+    ('Repository change contracts', 'tests/repository'),
+    ('Worktree contracts', 'tools/worktree/test'),
+    ('Test launcher contracts', 'tools/test_launchers/tests'),
+    ('Kickstart copy contracts', 'tests/kickstarts/tests'),
+    ('Vigilante checkpoint contracts', 'tests/vigilante'),
+    ('Floppy media contracts', 'tests/media'),
+    ('FPS contracts', 'tests/fps'),
+    ('Design vault contracts', 'tools/scripts/tests'),
+    ('Roadmap checker contracts', 'tools/skills/tests'),
 )
 PYTHON_GROUPS = (*MILESTONE_PYTHON_GROUPS, *COMMIT_PYTHON_GROUPS)
 FULL_SINGLESTEP_ENV = {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}
-FPS_GROUP = 'Mixed Load FPS'
-FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_mixed-load-fps']
-ENGINE_FPS_GROUP = f'{FPS_GROUP} (engine)'
-ENGINE_FPS_COMMAND = [*FPS_COMMAND, 'engine']
-GAME_FPS_GROUP = f'{FPS_GROUP} (game)'
-GAME_FPS_COMMAND = [*FPS_COMMAND, 'game']
-FLOPPY_FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_floppy-fps']
+FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_fps', 'check']
 WEB_BUILD_GROUP = 'WebAssembly build'
-WEB_BUILD_COMMAND = [sys.executable, 'tools/web.py', 'build']
+WEB_BUILD_COMMAND = [sys.executable, 'tools/app.py', 'browser', 'build']
 BROWSER_OBSERVATION_BUILD = 'Browser observation build'
-BROWSER_OBSERVATION_COMMAND = [sys.executable, 'crates/gui/tests/browser_test_support.py', 'build']
+BROWSER_OBSERVATION_COMMAND = [sys.executable, 'tests/e2e/browser_support.py', 'build']
 BROWSER_COMMANDS = (
-    ('Browser disk write-back', [sys.executable, 'crates/gui/tests/browser_disk_write_back.py']),
-    ('Browser worker runtime', [sys.executable, 'crates/gui/tests/browser_worker_runtime.py']),
+    ('disk-write-back Browser disk write-back',
+     [sys.executable, 'tests/e2e/browser_disk_write_back/test_disk_write_back.py', '--visible']),
+    ('worker-runtime Browser worker runtime',
+     [sys.executable, 'tests/e2e/browser_worker_runtime/test_worker_runtime.py', '--visible']),
 )
 NATIVE_CASES = (
-    ('APP-01 Workbench', 'test_native_floppy_apps', 'workbench'),
-    ('APP-02 X-Copy DOSCOPY with Verify', 'test_native_floppy_apps', 'xcopy_ndos'),
-    ('EXT-06 Vigilante', 'test_vigilante', 'vigilante'),
+    ('APP-01 Workbench', 'workbench/test_workbench.py', 'workbench'),
+    ('APP-02 X-Copy', 'xcopy/test_xcopy.py', 'xcopy'),
+    ('EXT-06 Vigilante', 'vigilante/test_vigilante.py', 'vigilante'),
 )
 STANDARD_TARGETS = ('test_benchmark_workloads', 'test_singlestep_mutations',
                     'test_singlestep_overrides', 'test_transactions')
@@ -73,14 +80,12 @@ COMMIT_FORMS = ((), ('--no-coverage',))
 COVERAGE_LAUNCHER = 'tools/verify/coverage_run.py'
 ORDINARY_TEST_GROUP = 'All ordinary crate tests'
 ORDINARY_NEXTEST_COMMAND = ['cargo', 'nextest', 'run', '--no-fail-fast', '--workspace', '--exclude',
-                            'test_runner', '--config-file', '.config/nextest.toml', '--profile', 'default',
+                            'cpu_tests', '--config-file', '.config/nextest.toml', '--profile', 'default',
                             '--retries', '0', '--no-tests', 'fail']
 
 
 def native_command(target, case):
-    return ['cargo', 'test', '--release', '--locked', '-p', 'gui',
-            '--features', 'native-app-tests', '--test', target,
-            '--', '--ignored', '--nocapture', '--exact', case]
+    return [sys.executable, f'tests/e2e/{target}']
 
 
 def python_inventory(suites):
@@ -94,7 +99,7 @@ def python_inventory(suites):
 
 
 def coverage_inventory(package=None, run_directory=None):
-    scope = ['-p', package] if package else ['--workspace', '--exclude', 'test_runner']
+    scope = ['-p', package] if package else ['--workspace', '--exclude', 'cpu_tests']
     report_scope = ['--package', package] if package else []
     directory = ['--run-dir', str(run_directory)] if run_directory is not None else []
     return [
@@ -144,9 +149,11 @@ def commit_inventory(*, ordinary=False, run_directory=None):
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         *rust_tests,
         ('Verification', 'All standard harness tests',
-         ['cargo', 'test', '--no-fail-fast', '-p', 'test_runner',
+         ['cargo', 'test', '--no-fail-fast', '-p', 'cpu_tests',
           '--test', 'test_benchmark_workloads', '--test', 'test_singlestep_mutations',
           '--test', 'test_singlestep_overrides', '--test', 'test_transactions', '--', '--quiet']),
+        ('Verification', 'Full SingleStepTests',
+         [sys.executable, 'tools/verify/run_singlestep.py', '--profile', 'verification']),
         *python_inventory(COMMIT_PYTHON_GROUPS),
     ]
 
@@ -186,12 +193,12 @@ class SelectionTests(unittest.TestCase):
                     _, args = parse_args(argv)
                     self.assertIsNone(args)
             help_text = output.getvalue()
-            for command in ('commit [--no-coverage]', 'milestone\n', 'verify.py test fps', 'crate NAME [suite NAME] [case FILTER]', 'python [directory PATH [file PATTERN] [case FILTER]]', 'singlestep [case FILTER] [profile test|verification|release] [full|sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze RUN_DIRECTORY',
+            for command in ('commit [--no-coverage]', 'milestone\n', 'verify.py bench fps measure suite mixed-load', 'crate NAME [suite NAME] [case FILTER]', 'python directory PATH [file PATTERN] [case FILTER]', 'singlestep [case FILTER] [profile PROFILE] [full | sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze|update-current RUN_DIRECTORY',
                             'check unused dependencies\n', 'check unused dependencies crate cpu\n',
                             'check unused public crate cpu\n'):
                 self.assertIn(command, help_text)
             help_text = ' '.join(help_text.split())
-            self.assertIn('Artifact report, Verification CLI and Workflow capture contracts', help_text)
+            self.assertIn('registered commit Python suites', help_text)
             self.assertIn('Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book review '
                           'and RAG MCP contracts', help_text)
 
@@ -208,7 +215,7 @@ class SelectionTests(unittest.TestCase):
             self.assertIn('unrecognized arguments: --no-coverage', diagnostics.getvalue())
 
     def test_focused_rust_preserves_suite_and_case_without_completion(self):
-        commands = selected('test rust crate test_runner suite test_singlestep case test_sub')
+        commands = selected('test rust crate cpu_tests suite test_singlestep case test_sub')
         self.assertEqual(len(commands), 1)
         self.assertEqual(commands[0][1], [sys.executable, 'tools/verify/run_singlestep.py', '--profile', 'test', '--case', 'test_sub'])
         self.assertEqual(commands[0][2], {})
@@ -225,16 +232,15 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(sentence=sentence), self.assertRaises(ValueError):
                 selected(sentence)
 
-    def test_runner_build_compiles_test_and_benchmark_targets_without_execution(self):
+    def cpu_tests_build_compiles_test_and_benchmark_targets_without_execution(self):
         commands = selected('runner build')
         self.assertEqual(len(commands), 1)
-        self.assertEqual(commands[0][1], ['cargo', 'test', '--release', '--no-run', '-p', 'test_runner', '--tests', '--benches'])
+        self.assertEqual(commands[0][1], ['cargo', 'test', '--release', '--no-run', '-p', 'cpu_tests', '--tests', '--benches'])
 
     def test_python_selection_preserves_directory_file_and_case(self):
         suites = PYTHON_GROUPS
         repo = Path(__file__).resolve().parents[3]
-        owning_changes = [f'{directory}/test_trial.py' for _, directory in suites]
-        batch = selected('test python', reversed(owning_changes))
+        batch = selected('test python')
         self.assertEqual([name for name, _, _ in batch], [name for name, _ in suites])
         for (name, directory), automatic in zip(suites, batch, strict=True):
             for target in (directory, str(repo / directory)):
@@ -249,7 +255,7 @@ class SelectionTests(unittest.TestCase):
                     if target == directory:
                         self.assertEqual(automatic, (name, runner, {}))
 
-        defaults = {name: command for name, command, _ in selected('test python', ['tools/verify/run_tests.py'])}
+        defaults = {name: command for name, command, _ in selected('test python changed', ['tools/verify/run_tests.py'])}
         self.assertEqual(defaults['Verification CLI contracts'], [sys.executable, 'tools/verify/run_tests.py', '-s', 'tools/verify/tests', '-q'])
         self.assertEqual(set(defaults), {'Verification CLI contracts', 'Workflow capture contracts'})
         capture = 'Workflow capture contracts'
@@ -261,32 +267,52 @@ class SelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='unregistered python suite ') as directory:
             command, = selected(['test', 'python', 'directory', directory,
                                  'file', 'test_sample.py', 'case', 'test_sample'])
-            self.assertEqual(command, ('Python contracts', [sys.executable, 'tools/verify/run_unittest.py',
+            self.assertEqual(command, ('Python contracts', [sys.executable, 'tools/test_launchers/run_python_unit_tests.py',
                               'discover', '-s', directory, '-q', '-p', 'test_sample.py', '-k', 'test_sample'], {}))
 
     def test_default_python_selection_skips_unrelated_changes(self):
         for changes in ([], ['crates/cpu/src/state.rs'], ['docs/testing.md'], ['tools/bootstrap/conversion-old/client.py']):
-            self.assertEqual(selected('test python', changes), [])
+            self.assertEqual(selected('test python changed', changes), [])
 
     def test_default_python_selection_covers_owned_code_and_shared_dependencies(self):
         parallel_suites = {'Verification CLI contracts', 'Workflow capture contracts'}
-        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/query.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_graph_refresh.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/telemetry/records.py', {'Workflow capture contracts'}), ('tools/telemetry/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verify/tests/git_fixtures.py', parallel_suites), ('tools/verify/case_report.py', parallel_suites), ('tools/verify/repository.py', parallel_suites), ('tools/verify/commands.py', {'Verification CLI contracts'}), ('tools/web.py', {'Verification CLI contracts'}))
+        cases = (('tools/bootstrap/ensure_qdrant.ps1', {'Bootstrap contracts'}), ('tools/bootstrap/bootstrap_graphify.ps1', {'Bootstrap contracts'}), ('tools/graphify/refresh.py', {'Graphify contracts'}), ('tools/graphify/query.py', {'Graphify contracts'}), ('tools/graphify/read.py', {'Graphify contracts'}), ('tools/graphify/tests/test_graph_refresh.py', {'Graphify contracts'}), ('tools/bootstrap/tests/test_bootstrap_contract.py', {'Bootstrap contracts'}), ('tools/bootstrap/html-to-markdown/pipeline.py', {'Conversion contracts', 'HTML conversion contracts'}), ('tools/bootstrap/conversion/client.py', {'Conversion contracts', 'HTML conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/pdf-to-markdown/pipeline.py', {'Conversion contracts', 'PDF conversion contracts', 'Book review contracts'}), ('tools/bootstrap/book-to-markdown/review/model.py', {'Book review contracts'}), ('tools/amiga-rag-mcp-server/server.py', {'RAG MCP contracts'}), ('.codex/config.toml', {'RAG MCP contracts'}), ('tools/artifacts/report_artifact_disk_usage.py', {'Artifact report contracts'}), ('tools/artifacts/tests/test_report.py', {'Artifact report contracts'}), ('tools/telemetry/records.py', {'Workflow capture contracts'}), ('tools/telemetry/tests/test_records.py', {'Workflow capture contracts'}), ('tools/verify/tests/git_fixtures.py', parallel_suites), ('tools/artifacts/verification_case_report.py', parallel_suites | {'Artifact report contracts', 'Test launcher contracts'}),
+                 ('tools/repository.py', parallel_suites | {'Application and repository contracts',
+                                                            'Repository change contracts'}),
+                 ('tools/verify/commands.py', {'Verification CLI contracts'}),
+                 ('tools/web.py', {'Verification CLI contracts', 'Application and repository contracts',
+                                   'Repository change contracts', 'FPS contracts'}))
         for path, expected in cases:
             with self.subTest(path=path):
-                self.assertEqual({item[0] for item in selected('test python', [path])}, expected)
+                self.assertEqual({item[0] for item in selected('test python changed', [path])}, expected)
 
-    def test_default_python_selects_moved_diagnostic_and_skill_helpers(self):
-        for path in ('tools/verify/verify.py', 'tools/verify/fps/mixed_load_fps/native/windowless.py',
-                     'tools/verify/fps/mixed_load_fps/suite.py',
-                     'tools/skills/check_roadmap.py', 'tools/skills/audit_semantic_sync.py'):
+    def test_changed_python_selects_contracts_at_their_new_locations(self):
+        for path, suites in (
+            ('tools/verify/verify.py', ('Verification CLI contracts',)),
+            ('tests/media/test_floppy_copy_media.py', ('Floppy media contracts',)),
+            ('tests/vigilante/test_checkpoint.py', ('Vigilante checkpoint contracts',)),
+            ('tests/e2e/vigilante/test_vigilante.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
+            ('tests/e2e/floppy_copy_media.py', ('Vigilante checkpoint contracts', 'Floppy media contracts')),
+            ('tests/apps/manifest.json', ('Verification CLI contracts', 'Vigilante checkpoint contracts',
+                                          'Floppy media contracts')),
+            ('tests/kickstarts/kickstart_copy.py', ('Kickstart copy contracts', 'Vigilante checkpoint contracts',
+                                                    'Floppy media contracts')),
+            ('tests/fps/mixed_load_fps/native/engine.py', ('FPS contracts',)),
+            ('tests/fps/mixed_load_fps/suite.py', ('FPS contracts',)),
+            ('tools/skills/check_roadmap.py', ('Verification CLI contracts', 'Roadmap checker contracts')),
+            ('tools/verify/audit_semantic_sync.py', ('Verification CLI contracts',)),
+            ('tools/scripts/audit_vault.py', ('Verification CLI contracts', 'Design vault contracts')),
+            ('tools/worktree/test/test_worktree.py', ('Worktree contracts',)),
+            ('tests/repository/test_repository.py', ('Repository change contracts',)),
+        ):
             with self.subTest(path=path):
-                self.assertEqual([name for name, _, _ in selected('test python', [path])],
-                                 ['Verification CLI contracts'])
+                self.assertEqual(tuple(name for name, _, _ in selected('test python changed', [path])), suites)
 
-    def test_default_python_selects_both_consumers_of_root_ignore_rules(self):
+    def test_default_python_selects_consumers_of_root_ignore_rules(self):
         changes = ['.gitignore']
-        consumers = {'Verification CLI contracts', 'Workflow capture contracts'}
-        self.assertEqual({name for name, _, _ in selected('test python', changes)}, consumers)
+        consumers = {'Verification CLI contracts', 'Workflow capture contracts',
+                     'Application and repository contracts', 'Repository change contracts'}
+        self.assertEqual({name for name, _, _ in selected('test python changed', changes)}, consumers)
 
     def test_full_and_sampled_silicon_runs_override_inherited_selection(self):
         commands = selected('test runner singlestep case test_add_b sample 500')
@@ -294,10 +320,12 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(commands[0][1][-1], 'test_add_b')
         self.assertEqual(selected('test runner singlestep')[0][2], {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'})
 
-    def test_commit_excludes_full_singlestep_even_for_cpu_changes(self):
+    def test_commit_selects_one_full_singlestep_even_for_cpu_changes(self):
         for changes in ([], ['crates/cpu/src/cpu.rs'], ['Cargo.toml'], ['crates/cpu/tests/test_cck_bus.rs'], ['docs/testing.md']):
             commands = selected('commit', changes)
-            self.assertFalse(any(('tools/verify/run_singlestep.py' in item[1] for item in commands)))
+            full, = (job for job in commands if 'tools/verify/run_singlestep.py' in job[1])
+            self.assertEqual(full[0], 'Full SingleStepTests')
+            self.assertEqual(full[2], FULL_SINGLESTEP_ENV)
 
     def test_commit_checks_obsidian_frontmatter_without_git_change_selection(self):
         for changes in ([], ['tools/verify/commands.py']):
@@ -308,7 +336,7 @@ class SelectionTests(unittest.TestCase):
         web = selected('check web')
         self.assertEqual(len(web), 1)
         self.assertEqual(web[0][0], 'WebAssembly build')
-        self.assertEqual(web[0][1], [sys.executable, 'tools/web.py', 'build'])
+        self.assertEqual(web[0][1], [sys.executable, 'tools/app.py', 'browser', 'build'])
         for changes in ([], ['docs/testing.md'], ['crates/gui/src/app.rs'], ['Cargo.toml'], ['tools/web.py']):
             with self.subTest(changes=changes):
                 commands = selected('commit', changes)
@@ -318,16 +346,16 @@ class SelectionTests(unittest.TestCase):
     def test_standard_harness_keeps_explicit_ordinary_targets(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            tests = root / 'crates/test_runner/tests'
+            tests = root / 'crates/cpu_tests/tests'
             tests.mkdir(parents=True)
             for target in ('test_singlestep', 'test_reports'):
                 (tests / f'{target}.rs').touch()
             with patch.object(selection, 'REPO_ROOT', root):
                 commands = selection.harness_commands(['standard'])
-            self.assertEqual(commands[0][1], ['cargo', 'test', '--no-fail-fast', '-p', 'test_runner',
+            self.assertEqual(commands[0][1], ['cargo', 'test', '--no-fail-fast', '-p', 'cpu_tests',
                                               '--test', 'test_reports', '--', '--quiet'])
 
-    def test_full_vectors_are_selected_only_by_explicit_diagnostics(self):
+    def test_explicit_full_vector_selectors_are_equivalent(self):
         explicit, = selected('test runner singlestep full')
         self.assertEqual(explicit[2], FULL_SINGLESTEP_ENV)
         self.assertEqual(selected('test runner silicon')[0][1:], explicit[1:])
@@ -340,10 +368,11 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(unit[1][unit[1].index('cpu') - 1], '-p')
 
 
-    def test_mixed_load_fps_keeps_the_suite_report_routes(self):
-        self.assertEqual(selected('test fps mixed_load_fps all'), [(FPS_GROUP, [*FPS_COMMAND, 'all'], {})])
-        self.assertEqual(selected('test fps mixed_load_fps engine'), [(ENGINE_FPS_GROUP, ENGINE_FPS_COMMAND, {})])
-        self.assertEqual(selected('test fps mixed_load_fps game'), [(GAME_FPS_GROUP, GAME_FPS_COMMAND, {})])
+    def test_legacy_mixed_load_fps_uses_the_shared_check_route(self):
+        for group in ('all', 'engine', 'game'):
+            with self.subTest(group=group):
+                command, = selected(f'test fps mixed_load_fps {group}')
+                self.assertEqual(command[1], [*FPS_COMMAND, 'mixed_load_fps', '-' if group == 'all' else group, 'both'])
         with self.assertRaisesRegex(ValueError, '--exact requires a focused Rust or SingleStep case'):
             selected('test fps mixed_load_fps all --exact')
 
@@ -363,10 +392,10 @@ class SelectionTests(unittest.TestCase):
                                 ['tools/bootstrap/conversion/client.py']):
                     self.assertEqual(selected('milestone', changes), expected)
 
-    def test_native_floppy_fps_keeps_the_suite_and_case_report_routes(self):
-        self.assertEqual(selected('test fps floppy_fps all'), [('Floppy FPS', [*FLOPPY_FPS_COMMAND, 'all'], {})])
-        self.assertEqual(selected('test fps FL-FPS-13 engine --platform native'),
-                         [('Floppy FPS (FL-FPS-13)', [*FLOPPY_FPS_COMMAND, 'FL-FPS-13'], {})])
+    def test_legacy_native_floppy_selection_uses_the_shared_check_route(self):
+        for form, selector in (('floppy_fps all', '-'), ('FL-FPS-13 engine --platform native', 'FL-FPS-13')):
+            command, = selected(f'test fps {form}')
+            self.assertEqual(command[1], [*FPS_COMMAND, 'floppy_fps', selector, 'native'])
 
     def test_slow_native_cases_are_outside_routine_and_fast_selectors(self):
         with patch.object(sys, 'platform', 'win32'):
@@ -391,7 +420,7 @@ class SelectionTests(unittest.TestCase):
                                                           for _, name, command in coverage_inventory(package)])
 
     def test_coverage_rejects_unknown_packages_harness_and_partial_test_filters(self):
-        for sentence in ('test coverage crate unknown_package', 'test coverage crate test_runner', 'test coverage crate cpu suite test_add', 'test coverage workspace --exact'):
+        for sentence in ('test coverage crate unknown_package', 'test coverage crate cpu_tests', 'test coverage crate cpu suite test_add', 'test coverage workspace --exact'):
             with self.subTest(sentence=sentence), self.assertRaises(ValueError):
                 selected(sentence)
 
@@ -651,7 +680,7 @@ class ExecutionTests(unittest.TestCase):
                 groups = milestone_inventory(results)
                 with (patch.object(verify, 'execute_command', return_value=(0, 'ok', 0.25)) as execute,
                       patch.object(verify, 'collect_changes', side_effect=AssertionError('Milestone read changed paths')),
-                      patch.object(final_performance, 'prepare_backends') as prepare,
+                      patch.object(performance_batch, 'prepare_backends') as prepare,
                       patch.object(subprocess, 'check_output') as compiler_probe,
                       patch('urllib.request.urlopen') as release_probe,
                       contextlib.redirect_stdout(io.StringIO()) as output):
@@ -701,7 +730,7 @@ class ExecutionTests(unittest.TestCase):
                       contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as exit):
                     verify.main([profile, 'singlestep', *plan])
                 self.assertEqual(exit.exception.code, 2)
-                self.assertIn('test runner singlestep full', errors.getvalue())
+                self.assertIn('test cpu singlestep full', errors.getvalue())
                 execute.assert_not_called()
 
     def test_failed_milestone_scan_prevents_all_later_checks(self):
@@ -742,53 +771,35 @@ class ExecutionTests(unittest.TestCase):
 
     def test_milestone_reports_native_outcomes_and_runs_independent_cases(self):
         self.prepare_profile_checkout()
-        cases = (
+        expected = {target: (label, case) for label, target, case in NATIVE_CASES}
+        scenarios = (
             ('workbench', 'tests/apps/workbench-1.3.adf: presence check failed.', True),
-            ('xcopy_ndos', 'tests/apps/x-copy-1.2-19881001.adf: SHA-256 check failed.', True),
+            ('xcopy', 'tests/apps/x-copy-1.2-19881001.adf: SHA-256 check failed.', True),
             ('workbench', 'Missing amitools==0.9.1', True),
-            ('workbench', 'thread panicked: expected Workbench copy output', False),
-            ('workbench', '--exact selected 0 tests; expected one.', False),
-            ('vigilante', 'Vigilante reference fixture reference/manifest.json: file not found', False),
-            ('vigilante', 'DMA record 1: expected read 0, $001000 = $4489. Got read 0, $001000 = $0000.', False),
-            ('vigilante', '--exact selected 0 tests; expected one.', False),
+            ('workbench', 'The copied file was absent after relaunch', False),
+            ('vigilante', 'The title checkpoint did not yield a paused image', False),
+            ('vigilante', 'The final Chip RAM SHA-256 differs from the reference', False),
             (None, None, False),
         )
         native = verify.execute_command
-        for index, (failed, issue, fixture_failure) in enumerate(cases):
+        for index, (failed, issue, fixture_failure) in enumerate(scenarios):
             with self.subTest(issue=issue):
                 observed = []
 
                 def substitute(command, overrides, **options):
                     observed.append(command)
-                    if command[:2] != ['cargo', 'test']:
+                    name = command[1].removeprefix('tests/e2e/')
+                    if name not in expected:
                         return 0, 'ok', 0.25
-                    case = command[-1]
+                    _, case = expected[name]
                     process = unittest.mock.MagicMock()
                     process.__enter__.return_value = process
-                    if case == failed and issue.startswith('--exact'):
-                        process.stdout = ['running 0 tests\n']
-                        process.wait.return_value = 0
-                    else:
-                        process.stdout = ['running 1 test\n']
-                        if case == 'vigilante':
-                            if case != failed or not issue.startswith('Vigilante reference fixture'):
-                                process.stdout += ['[INFO] Vigilante evidence directory: vigilante-evidence\n',
-                                                   '[INFO] EXT-06 native cold boot elapsed 2.00s\n']
-                        else:
-                            process.stdout += [f'[INFO] Evidence directory: {case}-evidence\n']
-                        if case == failed:
-                            if fixture_failure:
-                                process.stdout += [f'FAILED. Fixture preparation failed for {case}. '
-                                                   f'Guest checks did not run. {issue}\n']
-                            elif case == 'vigilante':
-                                process.stdout += [f"thread 'vigilante' panicked at test_vigilante.rs:\n{issue}\n"]
-                            else:
-                                process.stdout += [f'{issue}\n']
-                            process.wait.return_value = 101
-                        else:
-                            if case != 'vigilante':
-                                process.stdout += [f'[INFO] Native floppy case {case} passed after 2.00s\n']
-                            process.wait.return_value = 0
+                    process.stdout = [f'[INFO] Evidence directory: {case}-evidence\n']
+                    if case == failed:
+                        if fixture_failure:
+                            process.stdout += ['[ERROR] Guest checks did not run.\n']
+                        process.stdout += [f'[ERROR] {issue}\n']
+                    process.wait.return_value = int(case == failed)
                     with patch.object(execution.subprocess, 'Popen', return_value=process):
                         return native(command, overrides, **options)
 
@@ -797,32 +808,15 @@ class ExecutionTests(unittest.TestCase):
                       patch.object(verify, 'execute_command', side_effect=substitute),
                       contextlib.redirect_stdout(io.StringIO()) as output):
                     self.assertEqual(verify.main(['milestone', '--results-dir', result]), int(failed is not None))
-                self.assertEqual([command for command in observed if command[:2] == ['cargo', 'test']],
-                                 [native_command(target, case) for _, target, case in NATIVE_CASES])
-                expected_tail = [
-                    WEB_BUILD_COMMAND, BROWSER_OBSERVATION_COMMAND, *(command for _, command in BROWSER_COMMANDS),
-                ]
-                self.assertEqual(observed[-len(expected_tail):], expected_tail)
+                    groups = milestone_inventory(self.root / result)
+                self.assertEqual(observed, [command for _, _, command in groups])
                 text = output.getvalue()
-                report = self.read_diagnostic_report(text)
-                for name, _, case in NATIVE_CASES:
-                    self.assertIn(f"[{'FAIL' if case == failed else 'PASS'}] {name} (", text)
-                    self.assertRegex(report, rf"\| {re.escape(name)} \| .* \| "
-                                             rf"{'failed' if case == failed else 'executed'} \| \d+\.\d{{3}} \|")
-                    if case == 'vigilante':
-                        booted = case != failed or issue.startswith('DMA record')
-                        self.assertEqual('Vigilante evidence directory: vigilante-evidence' in text, booted)
-                        self.assertEqual('EXT-06 native cold boot elapsed 2.00s' in text, booted)
-                    elif case != failed:
-                        self.assertIn(f'Evidence directory: {case}-evidence', text)
-                        self.assertIn(f'Native floppy case {case} passed after 2.00s', text)
-                if failed == 'vigilante' and not issue.startswith('--exact'):
-                    logs = (self.root / result / 'verify').glob('cargo-*.log')
-                    vigilante_logs = [log for log in (path.read_text(encoding='utf-8') for path in logs)
-                                      if '--exact vigilante\n' in log]
-                    self.assertEqual(len(vigilante_logs), 1)
-                    self.assertIn(issue, vigilante_logs[0])
-                elif issue:
+                failed_labels = [label for label, _, case in NATIVE_CASES if case == failed]
+                self.assert_profile_report(text, groups, failed=failed_labels)
+                for label, _, case in NATIVE_CASES:
+                    self.assertIn(f"[{'FAIL' if case == failed else 'PASS'}] {label} (", text)
+                    self.assertIn(f'Evidence directory: {case}-evidence', text)
+                if issue:
                     self.assertIn(issue, text)
                 self.assertEqual('Guest checks did not run.' in text, fixture_failure)
 
@@ -874,7 +868,7 @@ class ExecutionTests(unittest.TestCase):
     def prepare_profile_checkout(self):
         for _, directory in PYTHON_GROUPS:
             (self.root / directory).mkdir(parents=True, exist_ok=True)
-        harness = self.root / 'crates/test_runner/tests'
+        harness = self.root / 'crates/cpu_tests/tests'
         harness.mkdir(parents=True)
         for target in (*STANDARD_TARGETS, 'test_singlestep'):
             (harness / f'{target}.rs').touch()
@@ -930,6 +924,8 @@ class ExecutionTests(unittest.TestCase):
                         if phase == 'Coverage' and name == ORDINARY_TEST_GROUP:
                             expected.append('[PLAN] Coverage artifacts: a fresh run directory under .agent/tmp/coverage/')
                         expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
+                        if name == 'Full SingleStepTests':
+                            expected.append(f'    Environment: {FULL_SINGLESTEP_ENV}')
                     with (self.subTest(flags=flags),
                           patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
                           patch.object(verify, 'execute_command') as execute,
@@ -967,7 +963,7 @@ class ExecutionTests(unittest.TestCase):
                 with (self.subTest(pending=pending, flags=flags),
                       patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
                       patch.object(verify, 'execute_command', side_effect=successful_profile_command) as execute,
-                      patch.object(final_performance, 'prepare_backends', side_effect=synthetic_backends),
+                      patch.object(performance_batch, 'prepare_backends', side_effect=synthetic_backends),
                       contextlib.redirect_stdout(io.StringIO()) as output):
                     self.assertEqual(verify.main(['commit', *flags, *options]), 0, output.getvalue())
                 new_runs = set(coverage.glob('*')) - before
@@ -1005,7 +1001,7 @@ class ExecutionTests(unittest.TestCase):
             '[PLAN] Preview only; no checks or tests will run.',
             f"[PLAN] Verifier logs: {results / 'verify'}",
             '  Performance: Mixed Load FPS (MX-FPS-01/native, MX-FPS-02/native, MX-FPS-03/browser, MX-FPS-04/browser)',
-            '    ' + subprocess.list2cmdline([*FPS_COMMAND, 'all', str(results)]),
+            '    ' + subprocess.list2cmdline([*FPS_COMMAND, 'mixed_load_fps', '-', 'both', str(results)]),
         ])
         self.assertFalse(results.exists())
 
@@ -1027,7 +1023,7 @@ class ExecutionTests(unittest.TestCase):
         for flags in COMMIT_FORMS if other == 'commit' else ((),):
             with (self.subTest(profile=other, flags=flags),
                   patch.object(verify, 'execute_command', side_effect=successful_profile_command) as execute,
-                  patch.object(final_performance, 'prepare_backends', side_effect=synthetic_backends),
+                  patch.object(performance_batch, 'prepare_backends', side_effect=synthetic_backends),
                   contextlib.redirect_stdout(io.StringIO()) as output):
                 self.assertEqual(verify.main([other, *flags]), 0, output.getvalue())
             if other == 'milestone':
@@ -1062,7 +1058,7 @@ class ExecutionTests(unittest.TestCase):
                     verify.main(['commit', *flags])
                 self.assertEqual(status.exception.code, 2)
                 execute.assert_not_called()
-                self.assertIn('No standard harness test targets in crates/test_runner/tests', diagnostics.getvalue())
+                self.assertIn('No standard harness test targets in crates/cpu_tests/tests', diagnostics.getvalue())
                 self.assertFalse((self.root / '.agent/tmp/coverage').exists())
 
     def test_milestone_reports_python_test_and_launcher_failures_and_runs_later_groups(self):
@@ -1217,7 +1213,7 @@ class ExecutionTests(unittest.TestCase):
     def test_diagnostic_interrupt_retains_completed_and_interrupted_commands(self):
         (self.root / '.gitignore').write_text('.agent/tmp/\n', encoding='utf-8')
         with patch.object(verify, 'execute_command', side_effect=[(0, 'ok', 1.25), KeyboardInterrupt()]) as execute, contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(verify.main(['test', 'python']), 130)
+            self.assertEqual(verify.main(['test', 'python', 'changed']), 130)
         self.assertEqual(execute.call_count, 2)
         report = self.read_diagnostic_report(output.getvalue())
         self.assertIn('tools/verify/tests -q | executed | 1.250 |', report)
@@ -1228,7 +1224,7 @@ class ExecutionTests(unittest.TestCase):
         (self.root / '.gitignore').write_text('.agent/tmp/\n', encoding='utf-8')
         for error in (OSError('command unavailable'), RuntimeError('command unavailable')):
             with self.subTest(error=type(error).__name__), patch.object(verify, 'execute_command', side_effect=[(0, 'ok', 1.25), error]) as execute, contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(verify.main(['test', 'python']), 1)
+                self.assertEqual(verify.main(['test', 'python', 'changed']), 1)
             self.assertEqual(execute.call_count, 2)
             report = self.read_diagnostic_report(output.getvalue())
             self.assertIn('tools/verify/tests -q | executed | 1.250 |', report)
@@ -1244,7 +1240,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(execute.call_args.args[0], groups[0][2])
         report = self.assert_profile_report(output.getvalue(), groups, failed=(ORDINARY_TEST_GROUP,),
                                             missing=[name for _, name, _ in groups[1:]])
-        self.assertIn(f'{COVERAGE_LAUNCHER} test --workspace --exclude test_runner --run-dir '
+        self.assertIn(f'{COVERAGE_LAUNCHER} test --workspace --exclude cpu_tests --run-dir '
                       f'{run_directory.relative_to(self.root).as_posix()} | failed | 2.000 |', report)
 
     def test_diagnostic_report_publication_failure_exits_without_receipt(self):
@@ -1275,7 +1271,7 @@ class ExecutionTests(unittest.TestCase):
     def test_unrelated_changes_execute_no_python_contracts(self):
         with patch.object(verify, 'collect_changes', return_value={'crates/cpu/src/state.rs'}), patch.object(verify, 'execute_command') as execute:
             with contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(verify.main(['test', 'python']), 0)
+                self.assertEqual(verify.main(['test', 'python', 'changed']), 0)
         execute.assert_not_called()
         self.assertIn('inputs are unchanged', output.getvalue())
         self.assertFalse((self.root / '.agent/tmp/verification/diagnostics').exists())
@@ -1291,7 +1287,7 @@ class ExecutionTests(unittest.TestCase):
         with patch.object(selection, 'REPO_ROOT', self.root), \
              patch.object(verify, 'execute_command', return_value=(0, 'ok', 0)) as execute, \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(verify.main(['test', 'python']), 0)
+            self.assertEqual(verify.main(['test', 'python', 'changed']), 0)
             execute.assert_not_called()
             self.assertIn('inputs are unchanged', output.getvalue())
             self.assertEqual(verify.main(['test', 'python', 'directory', suite,
@@ -1300,7 +1296,7 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual([call.args[0] for call in execute.call_args_list],
                              [[*runner, '-p', 'test_capture.py', '-k', 'capture']])
             source.write_text('edited\n', encoding='utf-8')
-            self.assertEqual(verify.main(['test', 'python']), 0)
+            self.assertEqual(verify.main(['test', 'python', 'changed']), 0)
             self.assertEqual(execute.call_count, 2)
             self.assertEqual(execute.call_args.args[0], runner)
 
@@ -1321,7 +1317,7 @@ class ExecutionTests(unittest.TestCase):
             execute.reset_mock()
 
             source.write_text('edited\n', encoding='utf-8')
-            self.assertEqual(verify.main(['test', 'python']), 0, output.getvalue())
+            self.assertEqual(verify.main(['test', 'python', 'changed']), 0, output.getvalue())
         runner = [sys.executable, 'tools/verify/run_tests.py', '-s']
         self.assertEqual([call.args[0] for call in execute.call_args_list], [
             [*runner, 'tools/bootstrap/conversion/tests', '-q'],

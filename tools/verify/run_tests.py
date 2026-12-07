@@ -13,7 +13,8 @@ import tempfile
 import time
 import unittest
 
-from case_report import CONTEXT, ReportArgumentParser, run_reported
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.artifacts.verification_case_report import CONTEXT, ReportArgumentParser, run_reported
 from worker_processes import CLEANUP_POLL_SECONDS, WorkerProcesses
 
 

@@ -8,10 +8,11 @@ use crate::EmulatorApp;
 #[cfg_attr(not(target_arch = "wasm32"), path = "file_actions/native.rs")]
 mod platform;
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use platform::FileHistory;
+#[cfg(target_arch = "wasm32")]
 pub(crate) use platform::FilePicker;
 use platform::HostFileSelection;
+#[cfg(not(target_arch = "wasm32"))]
+pub use platform::{FileDialogMode, FileHistory, FilePicker};
 
 enum FileSelection {
     #[cfg(target_arch = "wasm32")]

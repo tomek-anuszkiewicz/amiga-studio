@@ -10,7 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_case_report import init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import init_repository
 from test_cli import (
     BROWSER_COMMANDS, BROWSER_OBSERVATION_COMMAND, NATIVE_CASES, WEB_BUILD_COMMAND, native_command,
 )
@@ -54,10 +55,11 @@ class FocusedProfileTests(unittest.TestCase):
     def test_browser_default_and_each_case_start_with_both_profile_builds(self):
         cases = dict(zip(("disk-write-back", "worker-runtime"),
                          (command for _, command in BROWSER_COMMANDS)))
-        for selector in ([], ["all"], *([key] for key in cases)):
+        for selector in ([], *([key] for key in cases)):
             with self.subTest(selector=selector):
                 expected = [cases[selector[0]]] if selector and selector[0] in cases else list(cases.values())
-                self.assertEqual(self.selected_commands(["test", "browser", *selector]),
+                self.assertEqual(self.selected_commands(["test", "e2e", "run", "--group", "browser",
+                                                         *(("case", selector[0]) if selector else ())]),
                                  [WEB_BUILD_COMMAND, BROWSER_OBSERVATION_COMMAND, *expected])
 
     def test_browser_build_failure_prevents_case_execution(self):
@@ -67,22 +69,48 @@ class FocusedProfileTests(unittest.TestCase):
                   patch.object(verify, "execute_command", side_effect=lambda command, *_a, **_kw: (
                       int(command == failed_build), "build result", 0.1,
                   )) as launch, contextlib.redirect_stdout(io.StringIO()) as output):
-                self.assertEqual(verify.main(["test", "browser", "disk-write-back"]), 1)
+                self.assertEqual(verify.main(["test", "e2e", "run", "case", "disk-write-back"]), 1)
             self.assertEqual([call.args[0] for call in launch.call_args_list], builds[:index + 1])
             self.assertIn("[MISSING]", output.getvalue())
 
     def test_native_default_and_each_case_use_the_profile_release_commands(self):
         cases = {label.split()[0]: native_command(target, test) for label, target, test in NATIVE_CASES}
+        for launch in ("library", "diagnostic"):
+            cases[f"native-{launch}-quicksave"] = [
+                sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py", "--launch", launch,
+            ]
         with patch.object(sys, "platform", "win32"):
-            for selector in ([], ["all"], *([key] for key in cases)):
+            for selector in ([], *([key] for key in cases)):
                 with self.subTest(selector=selector):
                     expected = [cases[selector[0]]] if selector and selector[0] in cases else list(cases.values())
-                    self.assertEqual(self.selected_commands(["test", "native", *selector]), expected)
+                    self.assertEqual(self.selected_commands(["test", "e2e", "run", "--group", "native",
+                                                             *(("case", selector[0]) if selector else ())]), expected)
+
+    def test_bare_end_to_end_selection_includes_portable_quicksaves_and_browser_cases(self):
+        for host in ("win32", "linux", "darwin"):
+            with self.subTest(host=host), patch.object(sys, "platform", host):
+                actual = self.selected_commands(["test", "e2e", "run"])
+            floppy = [native_command(target, test) for _, target, test in NATIVE_CASES] if host == "win32" else []
+            quicksaves = [[sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py",
+                           "--launch", launch] for launch in ("library", "diagnostic")]
+            self.assertEqual(actual, [*floppy, *quicksaves, WEB_BUILD_COMMAND,
+                                      BROWSER_OBSERVATION_COMMAND, *(command for _, command in BROWSER_COMMANDS)])
+
+    def test_inventory_lists_exact_case_ids_by_group_without_dispatch(self):
+        for group, expected in (
+            ("native", ["APP-01", "APP-02", "EXT-06", "native-library-quicksave", "native-diagnostic-quicksave"]),
+            ("browser", ["disk-write-back", "worker-runtime"]),
+        ):
+            with self.subTest(group=group), contextlib.redirect_stdout(io.StringIO()) as output, \
+                 patch.object(verify, "execute_command") as launch:
+                self.assertEqual(verify.main(["test", "e2e", "inventory", "--group", group]), 0)
+            launch.assert_not_called()
+            self.assertEqual([line.split()[0] for line in output.getvalue().splitlines()], expected)
 
     def test_explicit_native_selection_rejects_an_unsupported_host(self):
         with (patch.object(sys, "platform", "linux"), contextlib.redirect_stderr(io.StringIO()) as output,
               self.assertRaises(SystemExit) as error):
-            verify.main(["test", "native", "APP-01", "--plan"])
+            verify.main(["test", "e2e", "run", "case", "APP-01", "--plan"])
         self.assertEqual(error.exception.code, 2)
         self.assertIn("only on Windows", output.getvalue())
 
@@ -92,12 +120,12 @@ class FocusedProfileTests(unittest.TestCase):
             ["check", "unused", "public", "workspace", "crate", "cpu"],
             ["test", "coverage", "export", "saved", "crate", "cpu"],
             ["test", "coverage", "report", "saved", "crate"],
-            ["test", "coverage", "report", "saved", "crate", "test_runner"],
+            ["test", "coverage", "report", "saved", "crate", "cpu_tests"],
             ["test", "browser", "save-exchange"],
             ["test", "native", "APP-03"],
             ["test", "desktop", "APP-01"],
         )
-        packages = {self.root / "crates/test_runner": "test_runner"}
+        packages = {self.root / "crates/cpu_tests": "cpu_tests"}
         for words in forms:
             with (self.subTest(words=words), patch.object(commands, "workspace_packages", return_value=([], packages)),
                   patch.object(verify, "execute_command") as launch, contextlib.redirect_stderr(io.StringIO()),
@@ -125,7 +153,7 @@ class FocusedProfileTests(unittest.TestCase):
         self.assertEqual(launch.call_args.args[0], selected)
 
     def test_coverage_report_resumes_saved_scope_and_preserves_existing_artifacts(self):
-        packages = {self.root / "crates" / package: package for package in ("cpu", "gui", "test_runner")}
+        packages = {self.root / "crates" / package: package for package in ("cpu", "gui", "cpu_tests")}
         source = self.root / "crates/cpu/src/lib.rs"
         other_source = self.root / "crates/gui/src/lib.rs"
         for path in (source, other_source):

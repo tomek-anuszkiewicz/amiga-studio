@@ -12,37 +12,20 @@ before running the CPU case or the full inventory. See the
 [assembler setup](README.md#cpu-benchmark-entry-point).
 
 ```powershell
-python tools/verify/verify.py runner bench components inventory
-python tools/verify/verify.py runner bench components all
-python tools/verify/verify.py runner bench components component agnus
-python tools/verify/verify.py runner bench components case CIA-01-cascade
+python tools/verify/verify.py bench components inventory
+python tools/verify/verify.py bench components measure group agnus
+python tools/verify/verify.py bench components check case CIA-01-cascade
+python tools/verify/verify.py bench components compare RUN_DIRECTORY
 ```
 
-`inventory` lists the exact IDs without building. Use `component` with
-`cpu`, `agnus`, `machine_loop` or `denise` to run a group. Use `case` with an
-exact ID to run one variant. Each measurement defaults to three series of at
-least 100 ms of timed work. Append `duration-ms 200 series 5`, for example, to
-change the minimum duration and series count.
+`inventory` lists the exact IDs, workloads and platform without building.
+Use `group` with `cpu`, `agnus`, `machine_loop` or `denise` to select a group.
+Use `case` with an exact ID to measure or check one variant. Both commands
+select the full native catalog when you omit the group or case.
 
-The tool prints a fresh results directory with a raw JSON report per case and
-an `attempts.json` summary. The raw report gives elapsed host time and verified
-work counts. Divide elapsed nanoseconds by completed units to read time per
-unit. The tables list the unit for each variant. A CCK is one emulated color
-clock. For compatible reference comparisons and custom result locations, see the
-[verifier guide](README.md#component-performance-benchmarks).
+## Peak measurement and comparison
 
-The explicit component check uses the [approved CPU reference](../../benchmarks/component_performance_reference.json)
-with its median-based protocol. The final performance selection in the commit
-profile includes every case below.
-
-## Final performance measurements
-
-Run a focused calibration session with the final protocol.
-
-```powershell
-python tools/verify/verify.py runner bench final-performance case MEM-01-stride
-```
-
+Standalone and completion runs use the same measurement protocol.
 Each case warms up for 250 ms and observes batches over 2.5 seconds of wall
 time. Each batch resets or prepares the fixture, times its execution and checks
 the observed work. For every verified batch boundary, the verifier uses the
@@ -61,14 +44,23 @@ since the start of observation, its execution duration and its verified units.
 The wall time and execution duration are in nanoseconds. The first batch starts
 at wall time zero. Each later batch starts at the preceding batch's end.
 
-Calibration records measurements after checking the workload. Acceptance
-requires separately approved component references for this protocol and the
-selected fixtures and build settings. The acceptance report retains the
-reference identity and the time-per-unit verdict.
+`measure` records valid timing evidence. `check` also compares each case with
+its [approved reference](../../benchmarks/component_performance_reference.json).
+`compare` repeats the comparison from the saved trace and workload without
+running the benchmark again. The comparison requires the matching fixture,
+verified work counts, unit, protocol and build settings. The fixture source hash
+remains in the capture as provenance. The approved reference can use a different
+source hash when the rest of the workload description agrees. A failed or
+unverified case leaves independent cases available to run. The profile returns
+failure if any required case fails or remains unverified.
+
+The [historical median reader](component_performance_compare.py) can compare
+saved median attempts with their corresponding reference from repository history.
+The current reference uses the peak protocol.
 
 ## CPU
 
-Select `component cpu`. The [round-trip runner](../../crates/test_runner/benches/bench_instructions/runner/rle_roundtrip.rs)
+Select `group cpu`. The [round-trip runner](../../crates/cpu_tests/benches/bench_instructions/runner/rle_roundtrip.rs)
 executes the [guest program](../../benchmarks/cpu_workloads/rle_roundtrip/program.s)
 on the cycle-stepped CPU with mapped memory.
 
@@ -78,7 +70,7 @@ on the cycle-stepped CPU with mapped memory.
 
 ## Blitter and Copper with supplied grants
 
-Select `component agnus` to run the [Blitter and Copper fixtures](../../crates/agnus/benches/bench_agnus/bench_agnus_workloads.rs).
+Select `group agnus` to run the [Blitter and Copper fixtures](../../crates/agnus/benches/bench_agnus/bench_agnus_workloads.rs).
 The Blitter block cases check the complete RAM image, including surrounding
 bytes, transfer counts, final pointers and completion. The line cases also
 check the read and write slots against the [expected line coordinates](../../crates/agnus/benches/bench_agnus/bench_agnus_blitter_line.rs).
@@ -102,7 +94,7 @@ known fill boundaries.
 
 ## Copper, Agnus and DMA
 
-Select `component machine_loop`. The fixtures cover [Copper list execution](../../crates/machine_loop/benches/bench_components/agnus_workloads/copper.rs),
+Select `group machine_loop`. The fixtures cover [Copper list execution](../../crates/machine_loop/benches/bench_components/agnus_workloads/copper.rs),
 [bus arbitration and beam progression](../../crates/machine_loop/benches/bench_components/agnus_workloads.rs),
 [video transfers](../../crates/machine_loop/benches/bench_components/agnus_workloads/video_dma.rs)
 and [audio and disk transfers through the machine](../../crates/machine_loop/benches/bench_components/agnus_workloads/peripheral_dma.rs).
@@ -123,7 +115,7 @@ and [audio and disk transfers through the machine](../../crates/machine_loop/ben
 
 ## Paula
 
-Select `component machine_loop` for the [Paula fixtures](../../crates/machine_loop/benches/bench_components/paula_workloads.rs).
+Select `group machine_loop` for the [Paula fixtures](../../crates/machine_loop/benches/bench_components/paula_workloads.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -139,7 +131,7 @@ Select `component machine_loop` for the [Paula fixtures](../../crates/machine_lo
 
 ## Memory and CIAs
 
-Select `component machine_loop` for the [CIA and memory fixtures](../../crates/machine_loop/benches/bench_components/cia_memory_workloads.rs).
+Select `group machine_loop` for the [CIA and memory fixtures](../../crates/machine_loop/benches/bench_components/cia_memory_workloads.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -152,7 +144,7 @@ Select `component machine_loop` for the [CIA and memory fixtures](../../crates/m
 
 ## Input connectors
 
-Select `component machine_loop` for the [game-port and keyboard fixtures](../../crates/machine_loop/benches/bench_components/input_workloads.rs).
+Select `group machine_loop` for the [game-port and keyboard fixtures](../../crates/machine_loop/benches/bench_components/input_workloads.rs).
 
 | Case ID | Work measured | What the fixture checks | Timing unit |
 | --- | --- | --- | --- |
@@ -163,7 +155,7 @@ Select `component machine_loop` for the [game-port and keyboard fixtures](../../
 
 ## Denise and frame builder
 
-Select `component denise`. The [Denise fixture](../../crates/denise/benches/bench_denise/bench_denise_rendering.rs)
+Select `group denise`. The [Denise fixture](../../crates/denise/benches/bench_denise/bench_denise_rendering.rs)
 steps the receiver and checks the resulting raster. The
 [frame builder fixture](../../crates/denise/benches/bench_denise/bench_denise_frame_buffer.rs)
 starts with composed color samples and measures writing and finishing fields.

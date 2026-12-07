@@ -2,7 +2,7 @@
     dead_code,
     reason = "This test target exercises the collector without file I/O"
 )]
-#[path = "../../component_benchmark_trace.rs"]
+#[path = "../../benchmark_support/component_benchmark_trace.rs"]
 mod component_benchmark_trace;
 
 use component_benchmark_trace::{collect, Trace};

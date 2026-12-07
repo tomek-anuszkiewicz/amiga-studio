@@ -54,8 +54,8 @@ _INVERTED_INDEX_CACHE: dict = {}
 EXEMPT_CRATES = {
     # cpu instruction handlers are referenced via compile-time function pointer table
     "cpu",
-    # test_runner is a dedicated test harness and verification crate, not production code
-    "test_runner",
+    # cpu_tests is a dedicated test harness and verification crate, not production code
+    "cpu_tests",
 }
 
 # Hardware register specification catalogs whose constants reflect physical silicon memory maps

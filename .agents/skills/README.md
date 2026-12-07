@@ -196,7 +196,7 @@ flowchart TD
 Use [collect-task-records](TA-WF-Step-collect-task-records/SKILL.md) to preserve
 records and [Graphify-refresh](TA-Graphify-refresh/SKILL.md) to refresh the graph
 after the selected branch, worktree and plan removal steps.
-The [artifact tool](../../tools/artifacts/README.md), `tools/worktree.ps1` and
+The [artifact tool](../../tools/artifacts/README.md), `tools/worktree/worktree.ps1` and
 ordinary Git and file operations preserve and remove the selected resources.
 For a selected tracked plan, commit only its removal as housekeeping. Close
 the task only when the records of the required checks and reviews establish

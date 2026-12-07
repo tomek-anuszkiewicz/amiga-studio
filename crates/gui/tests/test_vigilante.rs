@@ -13,7 +13,7 @@ use config::{
 use machine_loop::A500Machine;
 use save_state::disk_image::tracks_match_adf;
 use save_state::launch::{DeviceKind, MachineSetup};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -41,31 +41,7 @@ const TITLE_RAM: [&str; 2] = ["title-chip.bin", "title-slow.bin"];
 const TITLE_FRAME: &str = "title.rgb";
 const DMA_CAPTURE: &str = "dma.bin";
 
-#[derive(Deserialize)]
-struct Reference {
-    title_fields_after_read: u32,
-    files: BTreeMap<String, CaptureDigest>,
-}
-
-impl Reference {
-    fn digest(&self, name: &str) -> &CaptureDigest {
-        let digest = self
-            .files
-            .get(name)
-            .unwrap_or_else(|| panic!("Reference fixture entry missing: {name}"));
-        assert!(
-            digest.sha256.len() == 64
-                && digest
-                    .sha256
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
-            "Reference fixture {name}: invalid SHA-256"
-        );
-        digest
-    }
-}
-
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 struct CaptureDigest {
     bytes: usize,
     sha256: String,
@@ -107,7 +83,7 @@ fn prepare(input_root: &Path, dir: &Path) {
     let python = std::env::var_os("AMIGA_NATIVE_APP_PYTHON").unwrap_or_else(|| "python".into());
     let output = Command::new(python)
         .current_dir(repository())
-        .arg("tests/apps/vigilante_fixture.py")
+        .arg("tests/e2e/vigilante/prepare_vigilante_media.py")
         .arg(dir)
         .arg("--input-root")
         .arg(input_root)
@@ -388,11 +364,6 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     (dir, digests)
 }
 
-fn compare_digest(name: &str, expected: &CaptureDigest, actual: &CaptureDigest) {
-    assert_eq!(actual.bytes, expected.bytes, "{name}: byte length");
-    assert_eq!(actual.sha256, expected.sha256, "{name}: SHA-256 mismatch");
-}
-
 fn compare_bytes(name: &str, expected: &[u8], actual: &[u8]) {
     assert_eq!(expected.len(), actual.len(), "{name}: byte length");
     let Some(offset) = expected
@@ -402,81 +373,9 @@ fn compare_bytes(name: &str, expected: &[u8], actual: &[u8]) {
     else {
         return;
     };
-    if name == TITLE_FRAME {
-        let pixel = offset / 3;
-        let range = pixel * 3..(pixel + 1) * 3;
-        panic!(
-            "Title pixel ({}, {}): expected {:?}, got {:?}",
-            pixel % WIDTH,
-            pixel / WIDTH,
-            &expected[range.clone()],
-            &actual[range]
-        );
-    }
     panic!(
         "{name} at ${offset:06X}: expected ${:02X}, got ${:02X}",
         expected[offset], actual[offset]
-    );
-}
-
-#[test]
-#[ignore = "requires private media and the accepted Vigilante reference"]
-fn vigilante() {
-    let baseline = std::env::var_os("AMIGA_VIGILANTE_BASELINE").map_or_else(
-        || repository().join(".agent/tmp/vigilante/reference"),
-        PathBuf::from,
-    );
-    let manifest = baseline.join("manifest.json");
-    let bytes = fs::read(&manifest).unwrap_or_else(|error| {
-        panic!(
-            "Vigilante reference fixture {}: {error}",
-            manifest.display()
-        )
-    });
-    let reference: Reference =
-        serde_json::from_slice(&bytes).expect("Invalid Vigilante reference manifest");
-    assert!(
-        (1..=50).contains(&reference.title_fields_after_read),
-        "Invalid reference title field offset"
-    );
-    let mut expected = BTreeMap::new();
-    for name in [FIRMWARE_RAM, GAME_RAM, TITLE_RAM].into_iter().flatten() {
-        let digest = reference.digest(name);
-        assert_eq!(
-            digest.bytes, RAM_BYTES,
-            "Reference fixture {name}: capture length"
-        );
-        expected.insert(name, digest);
-    }
-    let dma = reference.digest(DMA_CAPTURE);
-    assert!(
-        dma.bytes > 0 && dma.bytes.is_multiple_of(WRITE_BYTES),
-        "Reference fixture {DMA_CAPTURE}: incomplete DMA records"
-    );
-    expected.insert(DMA_CAPTURE, dma);
-
-    let frame_path = baseline.join(TITLE_FRAME);
-    let frame = fs::read(&frame_path)
-        .unwrap_or_else(|error| panic!("Reference fixture {}: {error}", frame_path.display()));
-    assert_eq!(
-        frame.len(),
-        WIDTH * HEIGHT * 3,
-        "Reference fixture {TITLE_FRAME}: capture length"
-    );
-    compare_digest(
-        "Reference fixture title.rgb",
-        reference.digest(TITLE_FRAME),
-        &CaptureDigest::from_bytes(&frame),
-    );
-
-    let (output, actual) = run(repository(), reference.title_fields_after_read);
-    for (name, digest) in expected {
-        compare_digest(name, digest, &actual[name]);
-    }
-    compare_bytes(
-        TITLE_FRAME,
-        &frame,
-        &fs::read(output.join(TITLE_FRAME)).unwrap(),
     );
 }
 

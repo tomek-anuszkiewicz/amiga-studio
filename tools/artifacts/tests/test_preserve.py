@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "preserve.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "archive_task_outputs.py"
 spec = importlib.util.spec_from_file_location("artifact_preservation", SCRIPT)
 preservation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preservation)

@@ -188,7 +188,7 @@ graph TD
         DBG["debugger<br/><code>crates/debugger</code>"]:::tool
         SAVE["save_state<br/><code>crates/save_state</code>"]:::tool
         GUI["gui<br/><code>crates/gui</code>"]:::tool
-        TR["test_runner<br/><code>crates/test_runner</code>"]:::tool
+        TR["cpu_tests<br/><code>crates/cpu_tests</code>"]:::tool
     end
 
     SAVE --> ML

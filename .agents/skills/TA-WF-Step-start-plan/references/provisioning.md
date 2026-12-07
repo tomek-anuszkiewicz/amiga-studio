@@ -5,7 +5,7 @@
 Run this command directly from the surviving checkout.
 
 ```powershell
-./tools/worktree.ps1 add <branch> -Base <base>
+./tools/worktree/worktree.ps1 add <branch> -Base <base>
 ```
 
 The script handles local asset copying. If the command fails, report the error
@@ -17,7 +17,7 @@ From the selected worktree, run this command once in PowerShell before handing
 off the checkout or starting a build.
 
 ```powershell
-./tools/update-sccache.ps1
+./tools/worktree/update-sccache.ps1
 ```
 
 If the selected revision lacks the script, invoke the updated primary
@@ -30,12 +30,12 @@ describes the cache setup.
 
 ## Run detached diagnostics
 
-Use `./tools/worktree.ps1 test <name> -Base <commit>` for bounded diagnostics in a
+Use `./tools/worktree/worktree.ps1 test <name> -Base <commit>` for bounded diagnostics in a
 detached checkout. Reproduce any intended uncommitted inputs explicitly in
 addition to the baseline HEAD. Run acceptance checks in the real task checkout.
 Before removing the disposable checkout, confirm ownership and check for active
 commands and unfinished work in the checkout, including uncommitted changes.
-Run `./tools/worktree.ps1 remove <name>` from a surviving checkout and report
+Run `./tools/worktree/worktree.ps1 remove <name>` from a surviving checkout and report
 any failure to remove the worktree. This procedure serves
 technical diagnostics only. It does not dispatch public lifecycle operations.
 

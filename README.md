@@ -115,8 +115,8 @@ folder before starting the server. In PowerShell, use
 `$env:AMIGA_WEB_DIR = (Resolve-Path ./dist-2/web).Path`. In a Linux or macOS shell,
 use `export AMIGA_WEB_DIR="$PWD/dist-2/web"`.
 
-For direct Cargo and Trunk builds, follow the
-[developer build instructions](docs/developers.md#build-and-run).
+For building and running from source with Python, see the
+[application commands](docs/developers.md#build-and-run).
 
 ### Boot a disk
 

@@ -16,10 +16,11 @@ import sys
 import tempfile
 from uuid import uuid4
 
-from case_report import CONTEXT
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.artifacts.verification_case_report import CONTEXT
 from coverage_attribution import attribute_profiles, quote_response_path
 from coverage_merge import merge_reports
-from repository import REPO_ROOT, workspace_packages
+from tools.repository import REPO_ROOT, workspace_packages
 
 
 SCRIPT = "tools/verify/coverage_run.py"
@@ -204,7 +205,7 @@ def run_nextest(command, root, inputs, environment):
 def run_tests(root, inputs, selection):
     packages, _ = workspace_packages(root)
     full_workspace = selection[0] == "--workspace"
-    ordinary = {package["name"] for package in packages} - {"test_runner"}
+    ordinary = {package["name"] for package in packages} - {"cpu_tests"}
     names = sorted(ordinary if full_workspace else {selection[1]})
     if not names or set(names) - ordinary:
         raise ValueError("Coverage selection contains unknown ordinary packages")
@@ -228,7 +229,7 @@ def run_tests(root, inputs, selection):
     with nextest_inventory(inputs, inventory) as endpoint:
         command = ["cargo", "nextest", "run", "--binaries-metadata", endpoint, "--no-fail-fast", *NEXTEST_RUN]
         if environment.get(CONTEXT["parent_invocation_id"]):
-            command = [sys.executable, str(Path(__file__).with_name("run_rust_tests.py")), "--", *command]
+            command = [sys.executable, str(REPO_ROOT / "tools/test_launchers/run_rust_tests.py"), "--", *command]
         return run_nextest(command, root, inputs, environment)
 
 
@@ -343,7 +344,7 @@ def coverage_filter(root):
     workspace = separator.join(re.sub(r"([\\.^$*+?{}\[\]|()])", r"\\\1", part)
                                for part in root.as_posix().split("/"))
     prefix = f"^{workspace}{separator}(.+{separator})?"
-    return (f"{prefix}(tests|examples|benches|test_runner){separator}|"
+    return (f"{prefix}(tests|examples|benches|cpu_tests){separator}|"
             rf"{prefix}(tests\.rs|[0-9a-zA-Z_-]+[_-]tests\.rs)$")
 
 
@@ -398,7 +399,7 @@ def export(root, inputs):
     packages, _ = workspace_packages(root)
     workspace_ids = {package["id"] for package in packages}
     names = set(scope["test_packages"])
-    ordinary = {package["name"] for package in packages} - {"test_runner"}
+    ordinary = {package["name"] for package in packages} - {"cpu_tests"}
     expected_scope = names == ordinary if scope["full_workspace"] else len(names) == 1 and names <= ordinary
     if not names or not expected_scope:
         raise ValueError("Coverage scope contains incorrect package names")
@@ -433,11 +434,11 @@ def main(argv=None):
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("-p", dest="package")
     scope.add_argument("--workspace", action="store_true")
-    parser.add_argument("--exclude", choices=("test_runner",))
+    parser.add_argument("--exclude", choices=("cpu_tests",))
     parser.add_argument("--run-dir", required=True, type=Path)
     args = parser.parse_args(argv)
     if args.operation == "test" and not (args.package and args.exclude is None or args.workspace and args.exclude):
-        parser.error("Select a package or the workspace with test_runner excluded")
+        parser.error("Select a package or the workspace with cpu_tests excluded")
     if args.operation == "export" and (args.package or args.workspace or args.exclude):
         parser.error("Export uses the test scope saved in the run directory")
     try:

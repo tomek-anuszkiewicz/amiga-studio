@@ -89,58 +89,17 @@ boot media through private page routes and uses Manual setup. Both use the
 normal Faster controls. The displayed game image continues to update at the
 normal presentation rate.
 
-The command reports the sample counts, elapsed times and rates, the median
-FPS, reference FPS, signed percentage change and verdict.
+The regression cases use a single 24-second measurement after warmup.
+The browser engine checks its guest state against the native engine after the
+same 120 fields. The report retains both traces when a focused browser run
+needs a supporting native observation. Game records the boot progress and
+the field counts at warmup start and both timing boundaries, together with the
+ADF digest, renderer and scale. The browser report identifies the served
+distribution by the SHA-256 digest of each file.
 
-- If you omit `--platform` from a suite command, the verifier saves a schema-2
-  report under `.agent/tmp/mixed-load-fps/` or under `DIR/mixed-load-fps/` with
-  `--results-dir DIR`. The report is `result.json` for all four cases,
-  `engine.json` for the engine pair and `game.json` for the Game pair.
-- Selecting a case ID, or adding `--platform` to a suite command, saves a
-  schema-1 report under `.agent/tmp/fps/` or under `DIR/fps/` with
-  `--results-dir DIR`. For example, `mixed_load_fps all --platform all`
-  writes `mixed_load_fps-both.json`, and `MX-FPS-03 engine` writes
-  `mixed_load_fps-MX-FPS-03-both.json`. The report stores each result under
-  its case ID and platform. A group or individual case adds its selector to
-  the filename. Selecting `--platform native` or `--platform browser` uses
-  that platform in place of `both`.
-
-With `--results-dir DIR` the verifier also writes command logs in
-`DIR/verify/`. Game reports record the field counts at warmup start and
-both timing boundaries. The command reads the
-[approved reference](../../../benchmarks/mixed_load_fps_reference.json)
-and succeeds when every selected case passes. If a reference is missing or
-the recorded settings differ, the report retains the measured FPS and marks
-the row `unverified`. Compare the case's `compatibility` settings in the
-result with the reference to locate the mismatch. The current MX-FPS-02
-reference describes a Manual boot. A valid measurement from the Library is
-`unverified` against that reference.
-
-The reference is a JSON object with `schema` set to `2` and `cases` keyed
-by `MX-FPS-01` through `MX-FPS-04`. Each case records its approved
-`reference_fps`, fractional `tolerance` (0.05 for 5%) and `compatibility`
-settings from the result. These cover the workload, standard release build
-and sampling settings. Browser cases record Chromium and Playwright versions,
-the configured launch window size, headless mode and the fixed WebAssembly
-build target. When the verifier detects a local compiler or release build
-override, it records that fact, omits the value and marks an otherwise valid
-measurement `unverified`.
-
-Game compatibility includes the completed-field metric, 4× speed, boot mode,
-ADF SHA-256 digest, graphics backend and scale. The runner checks that the
-viewport stays stable through warmup and timing. Reports and references omit
-actual display dimensions, adapter and driver names, and monitor refresh rate.
-The comparison ignores historical monitor refresh and ROM digest values in
-Mixed Load FPS references.
-
-MX-FPS-03 and MX-FPS-04 record the generated WebAssembly module's SHA-256 digest
-as `artifact_sha256` to identify the measured build. The verifier omits the
-launcher's digest from new reports and ignores `web_pipeline_sha256` in
-older schema-2 results and references when comparing either case.
-
-The unrounded median passes from
-`reference_fps × (1 − tolerance)`
-through `reference_fps × (1 + tolerance)`, including both endpoints.
+The approved MX-FPS-02 reference describes Manual boot. The verifier retains
+the measured peak from the Library and reports it as `unverified` against
+that reference. [Approved peak references](../../../benchmarks/mixed_load_fps_reference.json)
 
 ## Workload
 

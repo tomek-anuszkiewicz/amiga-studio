@@ -117,7 +117,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
     - Enable the tracer only with the feature flag (`--features tracer`) so it adds zero overhead in production builds.
   - **Verification Gate:**
     - In a synthetic test, inject a known regression and verify that the tracer identifies its CCK and field.
-    - `python tools/verify/verify.py test rust crate test_runner suite test_lockstep_tracer` (smoke test against a trivial ROM loop).
+    - `python tools/verify/verify.py test rust crate cpu_tests suite test_lockstep_tracer` (smoke test against a trivial ROM loop).
 
 ---
 
@@ -469,10 +469,10 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Actionable Scope:**
     - Load and execute `AmigaTestKit.adf`, `SysInfo.adf`, and Dhrystone on the authentic Kickstart / Amiga chipset stack.
     - Use suitable Amiga hardware-diagnostic programs, including the existing AmigaTestKit candidate, to exercise the whole path from physical host input to the guest. Cover keyboard keys, modifiers, and press/release combinations. Exercise mouse motion and buttons, joystick directions, diagonals, and fire, and routing from gamepad to joystick. Check selected mappings as they become available. Use the diagnostic tests each program supports for these input checks and record any gaps separately.
-    - Add the planned `test_boot_adf` integration suite to `test_runner`. Use address guards, breakpoint traps, and instruction bounds as parameters for when execution stops. Record cases blocked by unavailable private ROMs or disk images as unrun and name the missing inputs.
+    - Add the planned `test_boot_adf` integration suite to `cpu_tests`. Use address guards, breakpoint traps, and instruction bounds as parameters for when execution stops. Record cases blocked by unavailable private ROMs or disk images as unrun and name the missing inputs.
     - Assert functional correctness and deterministic numerical results. Measure baseline throughput (MIPS, host CPU cycle cost per emulated CCK).
   - **Verification Gate:**
-    - Once the suite exists, run `python tools/verify/verify.py test rust crate test_runner suite test_boot_adf` with the required media and verify that it passes.
+    - Once the suite exists, run `python tools/verify/verify.py test rust crate cpu_tests suite test_boot_adf` with the required media and verify that it passes.
     - Record the diagnostic program and version, ROM and image, machine configuration, host platform, physical devices, selected mappings, exercised controls, and results observed by the guest. Exercise delivery on native and WASM and report unrun cases explicitly. Use physical controls to verify interactive delivery from the host to the guest. A successful Workbench boot shows that Workbench starts, and synthetic events exercise only the part of the input path after injection.
 
 <a id="task-8-3"></a>
@@ -510,8 +510,8 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
     - Ensure every optimized handler retains 100% cycle-exact Color Clock fidelity.
     - Pass the full exhaustive SingleStepTests suite ($env:SINGLESTEP_FULL = "1") and full workspace unit/integration test suites.
   - **Verification Gate:**
-    - `python tools/verify/verify.py test runner singlestep full`
-    - `cargo test --workspace`
+    - `python tools/verify/verify.py test cpu singlestep full`
+    - `python tools/verify/verify.py test rust workspace`
 
 ---
 

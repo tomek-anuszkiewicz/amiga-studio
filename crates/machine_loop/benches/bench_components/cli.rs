@@ -83,7 +83,7 @@ fn main() -> ExitCode {
     match component_benchmark_trace::Request::parse(&args) {
         Ok(Some(request)) => {
             let case = request.case.clone();
-            return match run_case(&case, &Options::Final(request)) {
+            return match run_case(&case, &Options::Peak(request)) {
                 Ok(_) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("{case} failed: {error}");
@@ -106,7 +106,9 @@ fn main() -> ExitCode {
         Ok(Some(request)) => request,
         Ok(None) => {
             println!("Usage: bench_components --case CASE --min-ms MILLISECONDS --series COUNT --output PATH");
-            println!("Final protocol: --prepare-final CASE DIRECTORY, then --measure-final CASE DIRECTORY");
+            println!(
+                "Peak protocol: --prepare-peak CASE DIRECTORY, then --measure-peak CASE DIRECTORY"
+            );
             for (cases, _) in WORKLOADS {
                 println!("{}", cases.join(", "));
             }

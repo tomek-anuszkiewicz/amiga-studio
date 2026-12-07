@@ -16,8 +16,9 @@ import psutil
 from benchmark_anomalies import (compare_a7, compare_baseline, compare_related, csv_bytes,
                                   load_snapshot, publish_current, publish_reports, report_lines,
                                   snapshot_from_run, write_snapshot)
-from case_report import run_reported
-from repository import REPO_ROOT
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.artifacts.verification_case_report import run_reported
+from tools.repository import REPO_ROOT
 
 CASES = REPO_ROOT / "benchmarks/m68k"
 RESULTS = REPO_ROOT / "benchmarks/results"
@@ -67,7 +68,7 @@ def select_cases(cases, selector=None):
 
 
 def executable(archive=None):
-    command = ["cargo", "bench", "-p", "test_runner", "--bench", "bench_instructions",
+    command = ["cargo", "bench", "-p", "cpu_tests", "--bench", "bench_instructions",
                "--no-run", "--message-format=json-render-diagnostics"]
     result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True,
                             encoding="utf-8", errors="replace")

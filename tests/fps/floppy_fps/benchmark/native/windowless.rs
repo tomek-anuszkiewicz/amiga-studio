@@ -11,7 +11,7 @@ fn main() -> Result<(), String> {
     let peak = match args.next().as_deref() {
         Some("--peak") => true,
         None => false,
-        Some(_) => return Err("Pass --peak for the final measurement protocol".into()),
+        Some(_) => return Err("Pass --peak to measure completed-field windows".into()),
     };
     if args.next().is_some() {
         return Err("Unexpected floppy benchmark argument".into());

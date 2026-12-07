@@ -51,7 +51,7 @@ or write even when the total clocks match. The
 [CPU verification specification](../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md#2-timing-and-observation-boundary)
 explains the timing resolution and which signals the fixture can observe.
 
-SingleStep uses the [reviewed SingleStep override catalog](../crates/test_runner/tests/overrides/singlestep/README.md)
+SingleStep uses the [reviewed SingleStep override catalog](../crates/cpu_tests/tests/overrides/singlestep/README.md)
 for approved corrections to exact records, with the originals retained in `ref_src`.
 
 The ordinary CPU crate suite includes tests that use PhysicalMemory and a small
@@ -65,7 +65,7 @@ Production Agnus arbitration and the complete chipset scheduler require
 integration tests. The memory-placement and DMA-schedule permutation tests have
 been removed.
 
-For source and procedure details, start with [test_runner](../crates/test_runner/)
+For source and procedure details, start with [cpu_tests](../crates/cpu_tests/)
 and the [verification command reference](../tools/verify/README.md).
 
 ## Whole-Machine Behavior and Performance

@@ -29,7 +29,7 @@ missing inputs require reassessment.
    audit of Design links and metadata headers.
 
    ```powershell
-   python .agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py --vault-links --frontmatter
+   python tools/scripts/audit_vault.py --vault-links --frontmatter
    ```
 
    Use the [vault schema and review criteria](../../references/vault-metadata.md)

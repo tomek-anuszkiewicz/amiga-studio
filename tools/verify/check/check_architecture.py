@@ -74,7 +74,7 @@ APPROVED_CRATE_DEPENDENCIES = {
     "physical_memory": {"normal": {"config", "rtc"}},
     "rtc": {"normal": {"config"}},
     "save_state": {"normal": {"machine_loop"}, "dev": {"config"}},
-    "test_runner": {"dev": {
+    "cpu_tests": {"dev": {
         "agnus", "cia", "cpu", "denise", "disassembler", "memory_bus", "paula", "physical_memory", "rtc",
     }},
 }

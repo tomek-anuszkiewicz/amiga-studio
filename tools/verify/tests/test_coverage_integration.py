@@ -10,13 +10,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_case_report import init_repository
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.artifacts.tests.test_case_report import init_repository
 from verifier_fixtures import copy_verifier_cli
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 import coverage_run
-from case_report import CONTEXT
+from tools.artifacts.verification_case_report import CONTEXT
 from execution import COMMAND_LOG
 
 
@@ -70,14 +71,14 @@ class OfflineCoverageTests(unittest.TestCase):
         self.env = {name: value for name, value in os.environ.items() if name not in (*CONTEXT.values(), COMMAND_LOG)}
         self.env.update(CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never", PYTHONIOENCODING="utf-8")
         copy_verifier_cli(self.root / "tools/verify", modules=(
-            "case_report", "cli", "commands", "coverage_attribution", "coverage_merge",
-            "coverage_report", "coverage_run", "execution", "repository", "run_rust_tests",
+            "cli", "commands", "coverage_attribution", "coverage_merge",
+            "coverage_report", "coverage_run", "execution",
             "timing_report", "unused_dependencies", "verify",
         ))
         self.write(".config/nextest.toml", '[profile.default]\ntest-threads = 2\n')
-        self.workspace("observed", "unchanged", "retired", "test_runner")
+        self.workspace("observed", "unchanged", "retired", "cpu_tests")
         self.package("observed", PRODUCTION)
-        self.package("test_runner", 'compile_error!("The standard harness is outside ordinary coverage.");\n')
+        self.package("cpu_tests", 'compile_error!("The standard harness is outside ordinary coverage.");\n')
         self.write("crates/observed/src/bin/companion.rs", """\
 fn main() {
     assert_eq!(observed::child_value(7), 10);
@@ -224,7 +225,7 @@ fn reads_integration_and_companion_values() {{
         retired_binary, = (Path(binary["binary-path"]).resolve()
                            for binary in retired_inventory["rust-binaries"].values())
         retired_profiles = {path.relative_to(retired): path.read_bytes() for path in retired.rglob("*.profraw")}
-        self.workspace("observed", "unchanged", "test_runner")
+        self.workspace("observed", "unchanged", "cpu_tests")
         self.command("cargo", "generate-lockfile", "--offline")
 
         cold = self.run_coverage("workspace")

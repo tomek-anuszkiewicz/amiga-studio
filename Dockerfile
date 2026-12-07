@@ -44,9 +44,10 @@ RUN apt-get update \
     && rm /tmp/trunk.tar.gz \
     && trunk --version
 COPY tools/web.py tools/web.py
+COPY tools/app.py tools/app.py
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/workspace/target,id=amiga-web \
-    python3 tools/web.py build \
+    python3 tools/app.py browser build \
     && mkdir -p /export \
     && cp -a .agent/tmp/web-dist /export/web
 

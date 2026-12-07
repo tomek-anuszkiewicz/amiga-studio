@@ -9,10 +9,11 @@ import tempfile
 import time
 from collections import deque
 from pathlib import Path
-from case_report import CONTEXT
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.artifacts.verification_case_report import CONTEXT
 from coverage_run import SCRIPT as COVERAGE_LAUNCHER
-from repository import REPO_ROOT
-from run_rust_tests import is_rust_test
+from tools.repository import REPO_ROOT
+from tools.test_launchers.run_rust_tests import is_rust_test
 from unused_dependencies import UnusedDependencies
 
 
@@ -286,10 +287,10 @@ def execute_command(command, overrides, log_level="warn", log_dir=None, check_un
     native = None
     if env.get(CONTEXT["parent_invocation_id"]):
         if is_rust_test(command):
-            runner = Path(__file__).with_name("run_rust_tests.py")
+            runner = REPO_ROOT / "tools/test_launchers/run_rust_tests.py"
             native = [sys.executable, str(runner), "--", *command]
         elif command[1:2] == ["tools/verify/check/check_architecture.py"]:
-            runner = Path(__file__).with_name("run_unittest.py")
+            runner = REPO_ROOT / "tools/test_launchers/run_python_unit_tests.py"
             native = [sys.executable, str(runner), "--architecture", *command[2:]]
     try:
         options = {"env": env, "log_level": log_level, "log_dir": log_dir}

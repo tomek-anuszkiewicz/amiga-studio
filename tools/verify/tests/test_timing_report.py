@@ -14,7 +14,8 @@ from git_fixtures import restore_repository
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import commands
 import timing_report
-from repository import git
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.repository import git
 
 
 class TimingReportTests(unittest.TestCase):
@@ -39,9 +40,9 @@ class TimingReportTests(unittest.TestCase):
             "tools/verify/README.md": False,
             "tests/test-runtime-report.md": False,
             ".agent/tmp/verification/diagnostics/attempt/test-runtime-report.md": False,
-            "tools/worktree.ps1": True,
+            "tools/worktree/worktree.ps1": True,
             "tools/graphify_query.py": True,
-            ".agents/skills/TA-WF-Step-review-docs/scripts/audit_vault.py": True,
+            "tools/scripts/audit_vault.py": True,
         }
         for path, expected in routes.items():
             with self.subTest(path=path):

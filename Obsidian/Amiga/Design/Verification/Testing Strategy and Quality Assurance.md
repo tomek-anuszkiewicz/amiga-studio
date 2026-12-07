@@ -10,10 +10,9 @@ updated: 2026-12-07
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
-  - "crates/test_runner/tests"
+  - "crates/cpu_tests/tests"
   - "tools/verify"
   - "benchmarks/component_performance_reference.json"
-  - "benchmarks/floppy_fps_browser_reference.json"
   - "benchmarks/floppy_fps_reference.json"
   - "benchmarks/mixed_load_fps_reference.json"
   - "tests/fps"
@@ -34,9 +33,12 @@ tracked_paths:
 
 The engineer can run focused checks or select the `commit` or `milestone` profile.
 Both forms of the commit profile run preflight quality checks, Clippy, the
-production browser build, ordinary workspace Rust tests and the standard harness
-in that order. They then run Artifact report contracts, Verification CLI
-contracts and Workflow capture contracts once each in that order. An empty standard harness fails commit selection.
+production browser build, ordinary workspace Rust tests, the standard harness
+and exactly one exhaustive SingleStep run in that order. They then run the
+registered commit Python suites, starting with Artifact report, Verification CLI
+and Workflow capture contracts. An empty standard harness fails commit selection.
+The ordinary-only invocation includes the exhaustive SingleStep run. The
+performance-only invocation uses retained ordinary results.
 
 Both forms finish with all registered FPS cases in published order, followed by
 every exact ID in the component inventory. Each case runs once. The verifier
@@ -47,9 +49,10 @@ and tooling, the component executables, and writable disposable media where
 required. Each case finishes warmup, observation, validation and reporting before
 the next starts. Required builds, tests, coverage, checks, reviews and corrections
 finish before timing. A failed, missing, interrupted or invalid prerequisite
-leaves performance pending. Later independent ordinary checks still run where
-applicable. A failed or interrupted case ends acceptance and retains earlier
-results. A separate recovery identifies why it ran and which evidence it replaces.
+blocks the affected measurements. Later independent checks and measurements
+still run. Case-local failures and unverified results fail acceptance. A user
+interruption stops measurement and retains completed results. A separate
+recovery identifies why it ran and which evidence it replaces.
 
 A standalone commit profile runs its own prerequisites and obtains fresh timing
 evidence. A workflow with review or correction stages collects the same ordinary
@@ -69,7 +72,10 @@ including the observations needed to reproduce the winning window.
 
 Both performance groups retain the candidate and build identities, protocol,
 fixtures, runtime, launch mode, workload checks and reference verdicts. A valid
-comparison requires an approved reference with compatible inputs and units.
+comparison requires an approved reference with compatible workloads, units,
+protocol and execution settings. Component reports can record the benchmark
+source fingerprint as evidence. Eligibility for reference comparison follows
+the workload checks and does not require the source fingerprint to match.
 The bands include both endpoints. FPS uses a 5% band in fields per second and
 the CPU round trip uses a 10% band in time per verified unit. Incompatible
 historical references remain available for their own protocols. New references
@@ -77,11 +83,11 @@ require explicit approval after independent calibration starts.
 
 Bare `python tools/verify/verify.py commit` runs all ordinary workspace
 Rust tests under coverage, including integration tests, and excludes the separate
-`test_runner` package. `test coverage workspace` measures the same Rust
+`cpu_tests` package. `test coverage workspace` measures the same Rust
 selection. `test coverage crate NAME` measures one whole ordinary package and
 rejects suite, case and exact filters. `commit --no-coverage` runs the same
 ordinary Rust population once through `cargo nextest run --no-fail-fast
---workspace --exclude test_runner` with the existing configuration, default
+--workspace --exclude cpu_tests` with the existing configuration, default
 profile and zero retries. It fails if the selection is empty, keeps the
 selected-manifest dependency diagnostics during compilation and performs no
 coverage setup, counter processing or export.
@@ -103,12 +109,12 @@ MCP contracts once each in that order. On Windows, Workbench, X-Copy DOSCOPY wit
 Verify, and Vigilante follow in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
 lists the required media and the approved Vigilante reference.
 The profile then builds the production browser application and uses it for
-the disk write-back and worker runtime tests in headless Chromium.
-The [browser worker test](../../../../crates/gui/tests/browser_worker_runtime.py)
+the disk write-back and worker runtime tests in visible Chromium.
+The [browser worker test](../../../../tests/e2e/browser_worker_runtime/test_worker_runtime.py)
 serves that application and checks ordinary and delayed startup, shared memory
 and idle notifications.
 
-The engineer can request the complete CPU vector suite or run focused benchmarks.
+The engineer can also run the complete CPU vector suite or focused benchmarks independently.
 The engineer must authorize committing,
 publishing and closing the task. They can ask to close and publish the
 work in the same request.
@@ -123,8 +129,8 @@ independent checks. Use `--plan` with either profile to preview its commands
 without running checks, preparing media or writing reports. The
 [verification reference](../../../../tools/verify/README.md#completion-verification)
 defines the commands, environment requirements and failure handling.
-The engineer can name any of the ten Python suites to run it. A bare
-`test python` [selects from the same ten suites based on changed inputs](../../../../tools/verify/README.md#selection-from-changed-inputs),
+The engineer can run all registered Python suites with `test python`.
+`test python changed` [selects suites based on changed inputs](../../../../tools/verify/README.md#selection-from-changed-inputs),
 including staged changes, unstaged changes, new nonignored files and both
 paths of a rename.
 
@@ -360,7 +366,7 @@ graph TD
     end
 
     subgraph Tier3["Tier 3: CPU Reference Vectors (L3)"]
-        V1["Generated SingleStepTests<br/><code>crates/test_runner/tests/test_singlestep.rs</code>"]:::t3
+        V1["Generated SingleStepTests<br/><code>crates/cpu_tests/tests/test_singlestep.rs</code>"]:::t3
     end
 
     V3["Tier 4: vAmigaTS Whole-Machine Captures<br/><code>Execution entry point unavailable</code>"]:::t3
@@ -459,9 +465,9 @@ Debugger history stores CPU states. Rewinding the full machine remains future wo
 
 ### Tier 3: Generated CPU Reference Vectors and Verification Harness (L3)
 - **Scope**: CPU state, instruction clocks and timed callbacks against external 68000 vectors. Ordinary crate tests own focused waiting invariants.
-- **Execution Commands**: `python tools/verify/verify.py test runner singlestep` for explicit diagnosis, or add `full` for the complete vector suite.
+- **Execution Commands**: `python tools/verify/verify.py test cpu singlestep` for explicit diagnosis, or add `full` for the complete vector suite.
 - **Key Verification Suites**:
-  - **Tom Harte SingleStepTests ([`crates/test_runner/tests/test_singlestep.rs`](../../../../crates/test_runner/tests/test_singlestep.rs))**: Every executed vector compares state, instruction clocks and timed bus callbacks. Sampling changes input count only; abstract callback and state-comparison limits remain explicit (see [CPU SingleStepTests.md](CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)).
+  - **Tom Harte SingleStepTests ([`crates/cpu_tests/tests/test_singlestep.rs`](../../../../crates/cpu_tests/tests/test_singlestep.rs))**: Every executed vector compares state, instruction clocks and timed bus callbacks. Sampling changes input count only; abstract callback and state-comparison limits remain explicit (see [CPU SingleStepTests.md](CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)).
 
 Repository architecture checks are a separate gate, implemented in
 [`tools/verify/check/check_architecture.py`](../../../../tools/verify/check/check_architecture.py).
@@ -517,7 +523,7 @@ triggers above for commit and milestone profiles.
 | :---: | :--- | :--- | :--- |
 | **L1** | **Crate Behavior** | `python tools/verify/verify.py test rust crate <crate>` | Selected behavior and failure-mode assertions pass |
 | **L2** | **Production Integration** | `python tools/verify/verify.py test rust crate machine_loop` | Existing or extended fixtures protect the affected coordination |
-| **L3** | **CPU Vectors and Synthetic Contention** | `python tools/verify/verify.py test runner singlestep` | Selected vectors pass state, clocks and timed bus comparisons; limits reported |
+| **L3** | **CPU Vectors and Synthetic Contention** | `python tools/verify/verify.py test cpu singlestep` | Selected vectors pass state, clocks and timed bus comparisons; limits reported |
 | **L4** | **Whole-Machine Captures** | Unavailable; needs a future execution and comparison entry point | Hardware workload and expected capture comparison |
 | **Separate gate** | **Architecture and Quality** | Relevant `check` command. Run the full profile after commit during final master verification. | Static constraints pass; source review remains necessary |
 
