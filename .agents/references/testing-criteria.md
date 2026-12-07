@@ -12,6 +12,14 @@ Tests belong in the owning crate/tool's local `tests/`, never inline in producti
 `src/` or in a new global component-test directory. Cross-component tests belong
 to the integration owner. Test case names describe the scenario and expected result.
 
+When creating, editing, or renaming a test file, check what each case exercises.
+If the file groups independent cases for different source modules, split them
+by module. Reuse an existing test file when it covers the relevant module and
+behavior. Keep cases that verify how modules work together in the same file.
+
+Apply the same criteria when reviewing changes to a test file. Flag any groups
+of cases that should be split by module.
+
 Use `test_<module>.py` or `test_<module>.rs` for test files that primarily
 exercise a single module. When several test files cover that module, append a
 suffix that identifies the behavior under test, as in
