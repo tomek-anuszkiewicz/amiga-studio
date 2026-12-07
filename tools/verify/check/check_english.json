@@ -81,7 +81,7 @@
     "crates/gui/src/browser_package.rs": ["amigagame"],
     "crates/gui/src/game_library/saves.rs": ["ord"],
     "crates/gui/tests/test_browser_package.rs": ["amigagame"],
-    "tests/fps/contracts/mixed_load_fps/browser/test_game.py": ["mx"],
+    "tests/fps/contracts/mixed_load_fps/browser/test_game.py": ["cdp", "mx"],
     "tools/web.py": ["favicon", "getgid", "getuid", "ico", "iidfile", "lineterminator", "writerow"],
     "tools/verify/tests/test_test_arguments.py": ["failfast"],
     "tools/verify/tests/test_fps_routing.py": ["mx"],
@@ -110,7 +110,7 @@
       "ucrtbase", "uiautomationcore", "userenv", "uxtheme", "winmm", "ws", "xinput"
     ],
     "crates/gui/host_bridge.js": ["fullscreenchange", "pagehide", "readwrite"],
-    "crates/gui/src/file_actions/browser_files.js": ["readwrite"],
+    "crates/gui/src/file_actions/browser_files.js": [],
     "crates/gui/tests/browser_storage_owner.py": ["cdp", "imul"],
     "crates/gui/tests/browser_player_workflow.py": ["aaaa", "bb", "btoa", "cdp", "hhi", "hhih", "hhii", "xaa"],
     "tests/e2e/browser_worker_runtime/test_worker_runtime.py": ["bb", "cdp", "getdata", "hhbb"],
@@ -131,6 +131,7 @@
     "tools/verify/README.md": ["mx"],
     "tools/verify/cli.py": ["mx"],
     "tests/fps/floppy_fps/browser/game.py": ["cdp"],
+    "tests/fps/mixed_load_fps/browser/game.py": ["cdp", "hmodule", "outofcontext", "winevent"],
     "tests/fps/floppy_fps/suite.py": ["writeback"],
     "tests/fps/observations.py": ["isclose", "tol", "writeback"],
     "crates/benchmark_support/component_benchmark_trace.rs": ["amigacp"],
@@ -152,7 +153,7 @@
     "tools/verify/worker_processes.py": [],
     "tests/fps/contracts/test_peak.py": ["mx"],
     "tests/fps/contracts/test_execution.py": ["backgrounding", "lto", "mx", "xff"],
-    "tests/fps/contracts/test_selection_and_reports.py": ["itertools", "mx"],
+    "tests/fps/contracts/test_selection_and_reports.py": [],
     "tests/fps/contracts/mixed_load_fps/test_suite.py": ["mx"],
     "tests/fps/contracts/floppy_fps/fixtures.py": ["writeback"],
     "tests/fps/contracts/floppy_fps/test_suite.py": ["writeback"],
@@ -276,9 +277,7 @@
     "tools/bootstrap/pdf-to-markdown/stages/04_stream_reduction/prompt_seam.md": [],
     "tools/bootstrap/pdf-to-markdown/stages/09_transform_prose/prompt.md": [],
     "tools/bootstrap/book-to-markdown/prompts/proofreading.md": [],
-    "tools/bootstrap/pdf-to-markdown/tests/test_pdf_conversion_codex.py": [
-      "obj"
-    ],
+    "tools/bootstrap/pdf-to-markdown/tests/test_pdf_conversion_codex.py": [],
     "tools/bootstrap/book-to-markdown/tests/test_book_text_recipe.py": [
       "abc",
       "addo",
