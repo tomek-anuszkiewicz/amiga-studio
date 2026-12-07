@@ -117,7 +117,7 @@
     "crates/gui/tests/desktop_floppy_apps/workbench.rs": [],
     "tests/e2e/workbench/test_workbench_file_copy.py": ["tem"],
     "crates/gui/tests/test_disk_import.rs": ["xa"],
-    "crates/gui/tests/test_host_input.rs": ["ilog"],
+    "crates/gui/tests/test_host_input.rs": [],
     "tests/e2e/floppy_copy_media.py": ["blkdev"],
     "tests/e2e/vigilante/prepare_vigilante_media.py": ["iread", "xb"],
     "benchmarks/floppy_fps_reference.json": ["boi", "hyha", "itg", "upf", "vay", "wd"],
@@ -148,10 +148,10 @@
     "tools/verify/tests/test_coverage_attribution.py": ["covmap", "lcovmap", "lprfn", "prf", "versioned", "zażółć"],
     "tools/verify/tests/test_coverage_integration.py": ["profdata", "rsp", "źródło", "東京"],
     "tools/verify/tests/test_coverage_merge.py": ["mcdc"],
-    "tools/verify/tests/test_coverage_report.py": ["dylib", "joinpath", "libdir", "ord", "profdata", "rsp", "żółć"],
+    "tools/verify/tests/test_coverage_report.py": [],
     "tools/tests/test_web.py": ["iidfile", "runpy"],
     "tools/verify/worker_processes.py": [],
-    "tests/fps/contracts/test_peak.py": ["mx"],
+    "tests/fps/contracts/test_peak.py": [],
     "tests/fps/contracts/test_execution.py": ["backgrounding", "lto", "mx", "xff"],
     "tests/fps/contracts/test_selection_and_reports.py": [],
     "tests/fps/contracts/mixed_load_fps/test_suite.py": ["mx"],
@@ -177,7 +177,7 @@
     "tools/dependency_updates/python_packages.py": ["za"],
     "tools/dependency_updates/setup_tools.py": ["taiki"],
     "tools/dependency_updates/tests/test_app_contents.py": ["pyo"],
-    "tools/dependency_updates/tests/test_check_updates.py": ["aa", "aaaaaaaaaaaa", "aabbcc", "aahelp", "abc", "bbbbbbbbbbbb", "ddeeff", "fwidget", "globalconfig", "npmrc", "tgz", "toomanyrequests", "userconfig", "vers", "vnd", "yml", "zzlate"],
+    "tools/dependency_updates/tests/test_check_updates.py": ["aa", "aahelp", "zzlate"],
     "tools/graphify/README.md": ["pyproject"],
     "tools/graphify/refresh.py": ["csproj", "dmi", "dmm", "fsproj", "psd", "sln", "slnx", "tfvars", "vbproj", "yml"],
     "tools/graphify/tests/test_refresh_graph_inputs.py": ["apm", "graphifyrc", "yml"],
@@ -217,7 +217,7 @@
     "tools/telemetry/tests/fixtures/run_saved_receiver.py": ["runpy"],
     "tools/telemetry/tests/capture_fixtures.py": ["getgid", "getuid", "linesep", "namelist", "pythonnousersite"],
     "tools/telemetry/tests/fixtures/build_record_inputs.py": ["nunparsed", "xfe", "xff"],
-    "tools/telemetry/tests/test_capture_registration_and_startup.py": ["cls", "getresponse", "joinpath", "xb"],
+    "tools/telemetry/tests/test_capture_registration_and_startup.py": ["cls", "getresponse"],
     "tools/telemetry/tests/test_preservation.py": ["xff"],
     "tools/telemetry/receiver/receiver.py": ["fstat", "nofollow", "nonblock", "nonregular", "xb"],
     "tools/telemetry/control.py": ["getresponse"],
@@ -279,19 +279,7 @@
     "tools/bootstrap/book-to-markdown/prompts/proofreading.md": [],
     "tools/bootstrap/pdf-to-markdown/tests/test_pdf_conversion_codex.py": [],
     "tools/bootstrap/book-to-markdown/tests/test_book_text_recipe.py": [
-      "abc",
-      "addo",
-      "comm",
-      "csi",
-      "ecooo",
-      "hcooo",
-      "idlist",
-      "ination",
-      "infonnation",
-      "ooo",
-      "speci\ufb01ed",
-      "stra\u00dfe",
-      "\u03bf\u03c2"
+      "comm"
     ],
     "tools/bootstrap/book-to-markdown/review/text_recipe.py": [
       "ffl",
@@ -325,8 +313,6 @@
       "eid"
     ],
     "tools/bootstrap/book-to-markdown/tests/test_book_codex.py": [
-      "da",
-      "rr",
       "za"
     ],
     "tools/bootstrap/html-to-markdown/tests/test_pipeline_assembly_sources.py": [
@@ -336,8 +322,7 @@
       "readclock"
     ],
     "tools/bootstrap/book-to-markdown/tests/test_book_review_commands.py": [
-      "eid",
-      "nold"
+      "eid"
     ],
     "tools/bootstrap/book-to-markdown/README.md": [
       "userprofile"
@@ -355,8 +340,6 @@
       "gu"
     ],
     "tools/bootstrap/book-to-markdown/tests/test_codex_agent.py": [
-      "addo",
-      "cdq",
       "\u03b1\u03b2\u03b3"
     ],
     "tools/bootstrap/book-to-markdown/tests/test_source_alignment.py": [
@@ -381,13 +364,11 @@
       "hardw"
     ],
     "tools/bootstrap/book-to-markdown/tests/test_book_library.py": [
-      "aaa",
-      "bbb",
       "fvariant"
     ],
     "tools/bootstrap/book-to-markdown/tests/test_library.py": ["aaa", "bbb"],
     "tools/worktree/test/test_worktree.py": ["allowlisted", "xfd", "xfe", "xff", "\u0142"],
-    "tools/verify/tests/test_cli.py": ["xb", "mx"],
+    "tools/verify/tests/test_cli.py": ["mx"],
     "tools/tests/test_repository.py": [],
     "tools/verify/tests/test_unused_dependencies.py": [],
     "tools/verify/tests/test_unused_public.py": ["ż"],
