@@ -10,7 +10,7 @@ use config::{
     },
     A500Config, VideoStandard,
 };
-use debugger::DebuggerSession;
+use machine_loop::A500Machine;
 use save_state::disk_image::tracks_match_adf;
 use save_state::launch::{DeviceKind, MachineSetup};
 use serde::{Deserialize, Serialize};
@@ -121,19 +121,19 @@ fn prepare(input_root: &Path, dir: &Path) {
 }
 
 fn record_ram_digests(
-    session: &DebuggerSession,
+    machine: &A500Machine,
     digests: &mut CaptureDigests,
     [chip_name, slow_name]: [&'static str; 2],
 ) {
-    let (chip, slow, _, _) = session.machine.physical_memory.storage();
+    let (chip, slow, _, _) = machine.physical_memory.storage();
     let slow = slow.as_deref().expect("Missing slow RAM");
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     digests.insert(chip_name, CaptureDigest::from_bytes(chip));
     digests.insert(slow_name, CaptureDigest::from_bytes(slow));
 }
 
-fn frame_rgb(session: &DebuggerSession) -> Vec<u8> {
-    let frame = &session.machine.denise.frame_builder;
+fn frame_rgb(machine: &A500Machine) -> Vec<u8> {
+    let frame = &machine.denise.frame_builder;
     assert_eq!(
         (frame.width as usize, frame.height as usize),
         (WIDTH, HEIGHT)
@@ -157,11 +157,7 @@ enum Read {
     },
 }
 
-fn capture(
-    session: &mut DebuggerSession,
-    dir: &Path,
-    title_fields_after_read: u32,
-) -> CaptureDigests {
+fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) -> CaptureDigests {
     let mut digests = CaptureDigests::new();
     let mut dma = Sha256::new();
     let mut dma_writes = 0;
@@ -169,11 +165,10 @@ fn capture(
     let mut read_number = 0u16;
     let mut game_end = None;
     let mut firmware_seen = false;
-    let mut last_field = session.machine.denise.frame_builder.frame_number;
+    let mut last_field = machine.denise.frame_builder.frame_number;
     let limit = u64::from(VideoStandard::Pal.color_clock_hz()) * 48;
 
-    while session.machine.cck < limit {
-        let machine = &mut session.machine;
+    while machine.cck < limit {
         let address = machine.agnus.dskpt;
         let source = machine.paula.disk_dma_word();
         let armed = machine.paula.dma_armed;
@@ -253,11 +248,10 @@ fn capture(
                 } else {
                     game_end = Some((machine.denise.frame_builder.frame_number, machine.cck));
                 }
-                record_ram_digests(session, &mut digests, ram);
+                record_ram_digests(machine, &mut digests, ram);
             }
         }
 
-        let machine = &session.machine;
         let start = machine
             .paula
             .mutations
@@ -318,19 +312,18 @@ fn capture(
                         machine.cck,
                         machine.cck - end_cck
                     );
-                    record_ram_digests(session, &mut digests, TITLE_RAM);
+                    record_ram_digests(machine, &mut digests, TITLE_RAM);
                     digests.insert(
                         DMA_CAPTURE,
                         CaptureDigest::from_hash(dma_writes * WRITE_BYTES, &dma.finalize()),
                     );
-                    fs::write(dir.join(TITLE_FRAME), frame_rgb(session)).unwrap();
+                    fs::write(dir.join(TITLE_FRAME), frame_rgb(machine)).unwrap();
                     return digests;
                 }
             }
         }
     }
-    let machine = &session.machine;
-    fs::write(dir.join("last-field.rgb"), frame_rgb(session)).unwrap();
+    fs::write(dir.join("last-field.rgb"), frame_rgb(machine)).unwrap();
     panic!(
         "Title checkpoint not reached. CCK {}, PC ${:06X}, {read_number} disk reads started. See last-field.rgb.",
         machine.cck,
@@ -345,7 +338,7 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     prepare(input_root, &dir);
     let rom = fs::read(dir.join("kickstart.rom")).unwrap();
     let disk = fs::read(dir.join("mounted.adf")).unwrap();
-    let mut session = MachineSetup {
+    let mut machine = MachineSetup {
         config: A500Config::standard_1mb(VideoStandard::Pal),
         ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         drives: [true, false, false, false],
@@ -353,8 +346,8 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
         disks: [Some(disk.clone()), None, None, None],
     }
     .prepare()
-    .unwrap();
-    let machine = &mut session.machine;
+    .unwrap()
+    .machine;
     machine.rtc.set_time(RTC_UTC);
     machine.floppy.drive_mut(0).write_protected = true;
     let (chip, slow, fast, _) = machine.physical_memory.storage();
@@ -367,13 +360,13 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
         tracks_match_adf(&machine.floppy.drive(0), &disk),
         Some(true)
     );
-    let digests = capture(&mut session, &dir, title_fields_after_read);
+    let digests = capture(&mut machine, &dir, title_fields_after_read);
     fs::write(
         dir.join("digests.json"),
         serde_json::to_vec_pretty(&digests).unwrap(),
     )
     .unwrap();
-    let drive = &session.machine.floppy.drive(0);
+    let drive = &machine.floppy.drive(0);
     assert!(drive.write_protected);
     assert_eq!(tracks_match_adf(drive, &disk), Some(true));
     for (path, expected) in [
