@@ -4,6 +4,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
+#[cfg(test)]
+#[path = "../../tests/support/test_host_media_native.rs"]
+mod test_host_media_native;
+
 #[derive(Debug)]
 pub struct BoundAdf {
     pub file: DiskFile,
@@ -29,6 +33,14 @@ impl BoundAdf {
     pub fn release_write(&mut self) {
         self.write_handle = None;
         self.writable = false;
+    }
+
+    fn open_destination(&mut self) -> io::Result<File> {
+        File::open(&self.path).inspect_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                self.release_write();
+            }
+        })
     }
 
     pub fn authorization_copy(&self) -> Self {
@@ -73,7 +85,12 @@ pub fn commit(
     binding: &mut BoundAdf,
     recording: &FloppyRecording,
 ) -> Poll<Result<Vec<u8>, StorageFailure>> {
-    Poll::Ready(commit_file(binding, recording))
+    Poll::Ready(commit_file(
+        binding,
+        recording,
+        #[cfg(test)]
+        |_| {},
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +217,7 @@ fn adf_bytes(file: File) -> io::Result<Vec<u8>> {
 fn commit_file(
     binding: &mut BoundAdf,
     recording: &FloppyRecording,
+    #[cfg(test)] before_destination_recheck: impl FnOnce(&Path),
 ) -> Result<Vec<u8>, StorageFailure> {
     const OPERATION: &str = "Write disk recording";
     let check_destination = |error| StorageFailure::from_io(OPERATION, error);
@@ -208,15 +226,7 @@ fn commit_file(
     if binding.write_handle.is_none() {
         return Err(missing_access());
     }
-    let file = match File::open(&binding.path) {
-        Ok(file) => file,
-        Err(error) => {
-            if error.kind() == io::ErrorKind::NotFound {
-                binding.release_write();
-            }
-            return Err(check_destination(error));
-        }
-    };
+    let file = binding.open_destination().map_err(check_destination)?;
     let current = FileIdentity::read(&file).map_err(check_destination)?;
     if current != binding.identity {
         binding.release_write();
@@ -227,6 +237,7 @@ fn commit_file(
     }
     let permissions = file.metadata().map_err(check_destination)?.permissions();
     if permissions.readonly() {
+        binding.release_write();
         return Err(StorageFailure::unpublished(
             OPERATION,
             "The ADF file is read-only",
@@ -251,7 +262,10 @@ fn commit_file(
         .and_then(|()| staged.as_file().sync_all())
         .map_err(|error| StorageFailure::from_io("Stage disk recording", error))?;
     let replacement = FileIdentity::read(staged.as_file()).map_err(check_destination)?;
-    let still_current = File::open(&binding.path)
+    #[cfg(test)]
+    before_destination_recheck(&binding.path);
+    let still_current = binding
+        .open_destination()
         .and_then(|file| FileIdentity::read(&file))
         .map_err(check_destination)?;
     if still_current != current {

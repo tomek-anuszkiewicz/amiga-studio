@@ -6,6 +6,9 @@ mod common;
 #[path = "player_drives/extended_copy.rs"]
 mod extended_copy;
 
+#[path = "player_drives/native_write_access.rs"]
+mod native_write_access;
+
 use debugger::DebuggerSession;
 use gui::host_commands::{
     DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
@@ -513,9 +516,14 @@ fn sector_at_index(surface: u8, data: &[u8; 512], label: u32) -> Vec<u8> {
     bytes
 }
 
-fn indexed_sector_write(surface: u8, data: &[u8; 512]) -> (Vec<u8>, Vec<u8>) {
+fn indexed_sector_write(
+    surface: u8,
+    data: &[u8; 512],
+    trailing_bytes: usize,
+) -> (Vec<u8>, Vec<u8>) {
     use config::custom_reg::{agnus, paula};
-    let sector = sector_at_index(surface, data, 0x1234_5678);
+    let mut sector = sector_at_index(surface, data, 0x1234_5678);
+    sector.resize(sector.len() + trailing_bytes, 0xaa);
     let length = 0xc000 | sector.len() as u16 / 2;
     let head_select = 0x77 & !(surface << 2);
     let mut program = vec![
@@ -576,7 +584,7 @@ fn write_at_index(owner: &mut MachineOwner, data: &[u8; 512]) {
 }
 
 fn write_sector_on_surface(owner: &mut MachineOwner, surface: u8, data: &[u8; 512]) {
-    let (sector, program) = indexed_sector_write(surface, data);
+    let (sector, program) = indexed_sector_write(surface, data, 0);
     execute(
         owner,
         HostCommand::Studio(StudioCommand::WriteMemory {
