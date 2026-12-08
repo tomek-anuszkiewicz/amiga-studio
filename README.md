@@ -64,115 +64,135 @@ The [development roadmap](ROADMAP.md) tracks the remaining implementation work.
 
 Run these commands from the repository root.
 
-### Play the browser demo locally
+### Create and play a Library game in the native app
 
-Install Python 3.11 or later and Rustup. Install Trunk and the nightly
-components the first time you build the browser Player.
+For a build without Docker, install Python 3.11 or later, Rust with Cargo, and
+any other build prerequisites for your platform. [Native developer setup](docs/developers.md#native-application)
+
+Build and open the app.
+
+```text
+python tools/app.py native run
+```
+
+If you only need the executable, use this command to build it and print its
+path.
+
+```text
+python tools/app.py native build
+```
+
+1. Open **Configurations**, choose a Library directory and add your Kickstart.
+   Assign the ROM to a configuration, set the hardware and controls, then choose
+   **Save**.
+2. Open **Library** and choose **Add game**. Select the configuration and add a
+   bootable ADF or a disk from an unencrypted ZIP or 7z archive. Assign it to
+   **DF0** under **Startup disks** and choose **Save game**.
+3. Select the game and choose **Start game**. Check that the game boots with the
+   disk and controls you chose. To give players a named starting point, save
+   your position, choose **Add to start states** and give the position a name.
+
+[Game Library](docs/game-library.md) · [Configurations](docs/configurations.md)
+
+<a id="play-the-browser-demo-locally"></a>
+<a id="build-your-library-game-for-the-browser"></a>
+
+### Play your Library game in a browser without Docker
+
+Install Python 3.11 or later and Rustup. Run these setup commands before your
+first browser build. [Browser developer setup](docs/developers.md#webassembly-in-a-browser)
 
 ```text
 cargo install --locked trunk
 rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
-python tools/app.py browser run
 ```
 
-Open the address printed by the server, usually
-[http://127.0.0.1:8080/](http://127.0.0.1:8080/). On a fresh browser profile,
-**Disk Patrol** boots directly into Game. Its startup ROM reads the board from
-the supplied DF0 disk. Click the picture to play, move with the direction keys
-and press Space to fire. Press Ctrl+C in the terminal to stop the server.
-The [example Library](examples/disk-patrol) contains the game, configuration
-and synthetic media used by the default browser build.
-
-[Playing in your browser](docs/player-browser.md) · [Controls](docs/configurations-browser.md) · [Game & saves](docs/game-library-browser.md)
-
-### Play the browser demo with Docker
-
-Install Docker with Buildx and Compose, and use a builder that can run Linux
-x64 containers. On Windows, use Linux-container mode. The build downloads its
-toolchain and dependencies on the first run.
-
-```text
-python tools/app.py browser build --docker --output ./dist/demo
-```
-
-Tell Compose which completed site to serve. These commands start the same
-demo from the Docker build.
-
-```powershell
-$env:AMIGA_WEB_DIR = (Resolve-Path ./dist/demo).Path
-docker compose -f tools/docker/compose.yaml up web
-```
-
-In a Linux or macOS shell, set `export AMIGA_WEB_DIR="$PWD/dist/demo"`
-before running the Compose command. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
-Both local and Compose servers supply the isolation headers the machine worker
-needs for shared WebAssembly memory.
-
-### Create and play a Library game in the native app
-
-Install the native build prerequisites for your platform and run these
-commands without Docker. [Developer setup](docs/developers.md#native-application)
-
-```text
-python tools/app.py native build
-python tools/app.py native run
-```
-
-1. Open **Configurations**, choose a Library directory and add your Kickstart.
-   Assign the ROM to a configuration and set the hardware and controls. Choose
-   **Save**.
-2. Open **Library** and choose **Add game**. Select the configuration and add
-   a bootable ADF or a disk from an unencrypted ZIP or 7z archive. Assign it
-   to **DF0** under **Startup disks** and choose **Save game**.
-3. Select the game and choose **Start game**. Check that the game boots with
-   the disk and controls you chose. You can also designate a saved position
-   with **Add to start states** and give that position a name.
-
-[Game Library](docs/game-library.md) · [Configurations](docs/configurations.md)
-
-### Build your Library game for the browser
-
-Pass the game's directory, the one containing `game.json`, as the game
-argument. The builder reads the configuration and its Kickstart from the
-parent Library directory. Quote the path if it contains spaces.
+Pass the game directory containing `game.json`. Its parent Library directory
+supplies the configuration and Kickstart. Quote the game path if it contains
+spaces.
 
 ```text
 python tools/app.py browser run "../Amiga Library/My Game" --output ./dist/my-game-local
-python tools/app.py browser build "../Amiga Library/My Game" --docker --output ./dist/my-game-docker
 ```
 
-The first command builds and serves the site locally. For the second, set
-`AMIGA_WEB_DIR` to the absolute path of `./dist/my-game-docker` and start
-Compose as in the demo instructions. To build locally and print the site path,
-use `browser build` without `--docker`. When omitted, `--output` defaults to
-`.agent/tmp/web-dist`.
+The command builds the site and starts a local server. Open the address it
+prints, usually [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Press Ctrl+C in
+the terminal to stop the server. To build the site and print its path without
+serving it, use `browser build` in place of `browser run`. If you omit
+`--output`, the site goes to `.agent/tmp/web-dist`.
 
-The complete site contains `index.html`, `index.js`, `index.wasm` and
-the files needed by the loader and worker. The compiled game supplies its
-Kickstart, disks, controls and named start states. If any starting point or
-browser save is available, **Game & saves** opens so you can choose
-where to start. Otherwise the game boots from its configured drives. During
-play you can swap supplied disks in connected drives and edit your input
-mappings in **Controls**. The browser keeps progress in its local
-database. [Game & saves](docs/game-library-browser.md)
+If you omit the game directory, the build packages **Disk Patrol**.
+[Example Library](examples/disk-patrol)
 
-### Export the native applications and demo together
+The completed site contains `index.html`, `index.js`, `index.wasm` and the files
+needed by the loader and worker. The game package supplies its Kickstart,
+disks, controls and named start states. When a named start or browser save is
+available, **Game & saves** opens so you can choose where to start. Otherwise
+the game boots from its configured drives. During play you can swap supplied
+disks in connected drives and change your input mappings in **Controls**. The
+browser stores progress in its local database.
 
-Use the following command to export the Windows x64 player and browser demo
-together. The export includes a Linux x64 player when its build and
-dependency check succeed.
+[Playing in your browser](docs/player-browser.md) · [Controls](docs/configurations-browser.md) · [Game & saves](docs/game-library-browser.md)
+
+<a id="export-the-native-applications-and-demo-together"></a>
+
+### Build and export the native applications with Docker
+
+Install Docker with Buildx and use a builder that supports Linux x64
+containers. On Windows, use Linux-container mode. The first build downloads
+its toolchain and dependencies. Choose a fresh export directory so that files
+from an earlier export do not get mixed with the new ones.
 
 ```text
 docker buildx build --platform linux/amd64 --target artifacts --output type=local,dest=./dist .
 ```
 
-Choose a fresh destination for each combined export. Buildx can leave files
-from an earlier export in a directory you reuse. On Windows, keep
-`dist/windows-x64/` together and open `amiga-studio.exe`. To run the Linux
-player, copy `dist/linux-x64/` to a compatible desktop and open
-`./amiga-studio`. Run `chmod +x amiga-studio` if copying removed the executable
-permission. Start Compose with its default directory `dist/web/` to serve
-the exported demo. [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
+- On Windows, keep the contents of `dist/windows-x64/` together and open
+  `amiga-studio.exe` from that directory.
+- If the Linux build and dependency check succeed, the export also contains
+  `dist/linux-x64/`. Copy that directory to a compatible Linux desktop and
+  run `./amiga-studio` from it. If copying removed execute permission, run
+  `chmod +x amiga-studio` first. [Linux runtime requirements](docs/developers.md#docker-linux-runtime)
+
+The export also writes the Disk Patrol browser site to `dist/web/`.
+
+<a id="play-the-browser-demo-with-docker"></a>
+
+### Play your Library game in a browser with Docker
+
+Use the Docker setup above. Install Python 3.11 or later for the launcher and
+Docker Compose to serve the site. Pass the game directory that contains
+`game.json`. If you omit it, the build packages **Disk Patrol**.
+
+```text
+python tools/app.py browser build "../Amiga Library/My Game" --docker --output ./dist/my-game-docker
+```
+
+After the build completes, set `AMIGA_WEB_DIR` to the absolute path of the
+output directory so Compose serves the site you just built. In PowerShell,
+run the following command.
+
+```powershell
+$env:AMIGA_WEB_DIR = (Resolve-Path ./dist/my-game-docker).Path
+```
+
+In a Linux or macOS shell, run the following command.
+
+```sh
+export AMIGA_WEB_DIR="$PWD/dist/my-game-docker"
+```
+
+In the same shell, start Compose.
+
+```text
+docker compose -f tools/docker/compose.yaml up web
+```
+
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) at the default port.
+Compose serves `dist/web/` if you leave `AMIGA_WEB_DIR` unset. Both the local and
+Compose servers send the isolation headers that let the emulator's browser
+worker use shared WebAssembly memory. The site has the same contents, controls
+and progress options described above. [Browser site and play instructions](#play-your-library-game-in-a-browser-without-docker)
 
 ## Check Development Dependencies
 
