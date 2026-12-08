@@ -426,6 +426,9 @@ submitted for an older view or while Game is active. Game selects its
 machine execution loop before each slice. That loop bypasses breakpoints,
 disassembly, trace collection, CPU history and memory diff snapshots. On return, previously collected history is still available.
 Game adds a progress autosave after each ten seconds of active Game time.
+The Game toolbar shows **Progress saved** after **Save** or **Quick save**
+commits. A successful autosave is silent. A failed autosave appears under
+**Storage errors**.
 Studio keeps its existing debugger history and save actions. In both views, chip clocks, video and
 interrupts keep advancing when the CPU is stopped. A CPU halt ends Run.
 

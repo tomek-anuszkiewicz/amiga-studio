@@ -192,8 +192,8 @@ impl EmulatorApp {
                     self.save_configuration_edit();
                 }
             }
-            "save" => {
-                self.toast_message = Some(("Progress saved".into(), super::TOAST_DURATION_FRAMES))
+            "save" if slot != "auto" => {
+                self.toast_message = Some(("Progress saved".into(), super::TOAST_DURATION_FRAMES));
             }
             _ => {}
         }

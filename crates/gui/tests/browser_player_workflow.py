@@ -505,6 +505,69 @@ def copy_label(page, point):
     return " ".join(page.evaluate("globalThis.copiedText").split())
 
 
+def toolbar_message_mask(page, screenshot):
+    # Isolate the default dark toolbar's cyan feedback text. The machine
+    # status uses different colors, and its changing width shifts the label.
+    points = page.evaluate("""async encoded => {
+        const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+        const {width, height} = bitmap;
+        const context = new OffscreenCanvas(width, height).getContext('2d');
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const pixels = context.getImageData(0, 0, width, height).data;
+        const points = [];
+        for (let i = 0; i < width * height; i++) {
+            const red = pixels[4 * i], green = pixels[4 * i + 1], blue = pixels[4 * i + 2];
+            if (green >= 120 && green > 1.6 * red && blue > green && blue - green <= 24) {
+                points.push([i % width, Math.floor(i / width)]);
+            }
+        }
+        return points;
+    }""", b64encode(screenshot).decode("ascii"))
+    if not points:
+        return None, set()
+    left = min(x for x, _ in points)
+    top = min(y for _, y in points)
+    return (left, top), {(x - left, y - top) for x, y in points}
+
+
+def toolbar_screenshot(page):
+    return page.screenshot(clip={"x": 0, "y": 0, "width": VIEWPORT["width"], "height": 28})
+
+
+def wait_for_toolbar_message_to_clear(page):
+    deadline = monotonic() + 15
+    while monotonic() < deadline:
+        page.mouse.move(2, 2)
+        wait_for_gui_draw(page)
+        if not toolbar_message_mask(page, toolbar_screenshot(page))[1]:
+            return
+        # A pointer move also repaints when Game is paused.
+        page.mouse.move(3, 2)
+    raise AssertionError("An earlier Game toolbar message did not expire")
+
+
+def read_progress_saved(page, screenshot):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        image = toolbar_screenshot(page)
+        origin, mask = toolbar_message_mask(page, image)
+        if origin is not None:
+            screenshot.write_bytes(image)
+            left, top = origin
+            assert copy_label(page, (left + 12, top + 4)) == "Progress saved"
+            return mask
+        wait_for_gui_draw(page)
+    raise AssertionError("The Game toolbar did not display Progress saved after the write committed")
+
+
+def matches_toolbar_message(mask, expected):
+    # Allow for differences in rasterization when the label moves with the
+    # status text. Compare its visible glyphs at their new position.
+    return len(mask & expected) > 0.75 * len(mask | expected)
+
+
 def storage_panel_region(page):
     # This corner lies outside the guest picture at the fixture's fixed size.
     page.mouse.move(0, 0)
@@ -809,8 +872,15 @@ def check_packaged_quick_restore(page, rom, first, second, output):
     wait_for_gui_draw(page)
     assert observe_owner(page)["generation"] == generation, "Quick Load ran without a saved slot"
     check_restored_state(observe_owner(page)["snapshot"], read)
+    wait_for_toolbar_message_to_clear(page)
+    transaction = hold_progress_write(page, "quick")
     page.keyboard.press("F6")
+    wait_for_held_progress_write(page, transaction)
+    assert not toolbar_message_mask(page, toolbar_screenshot(page))[1], "Quick save confirmed before commit"
+    finish_progress_write(page, transaction, "release", "commits")
+    quick_message = read_progress_saved(page, output / "quick-save-confirmation.png")
     first_slot = check_progress_capture(page, "quick", read)
+    reset_progress_write_tracking(page)
     assert first_slot["bases"][first_id] == sha256(first.read_bytes()).hexdigest()
     check_retired_program_inputs(page, read)
     label = drive_label(page)
@@ -852,7 +922,7 @@ def check_packaged_quick_restore(page, rom, first, second, output):
                                                   output / "quick-empty-restored.json", running=False)
     check_empty_drive(restored_empty)
     assert drive_label(page) == empty_label
-    return {"mounted": first_id, "saved_cck": empty["state"]["cck"], "empty_restored": True}
+    return {"mounted": first_id, "saved_cck": empty["state"]["cck"], "empty_restored": True}, quick_message
 
 
 def check_rejected_later_drive_restore(page, second, output, generation):
@@ -1376,24 +1446,73 @@ def ordinary_slots(page):
             if game == GAME_ID and slot.startswith("save-")}
 
 
-def create_ordinary_save(page, snapshot):
+def hold_progress_write(page, slot):
+    return page.evaluate("""slot => {
+        const {puts, commits, aborts} = adfTransactions;
+        Object.assign(adfTransactions, {store: 'progress', slot, hold: true});
+        return {puts, commits, aborts};
+    }""", slot)
+
+
+def wait_for_held_progress_write(page, before):
+    page.wait_for_function("adfTransactions.held", timeout=30000)
+    assert page.evaluate("() => adfTransactions.puts") == before["puts"] + 1
+    assert page.evaluate("() => adfTransactions.commits") == before["commits"]
+    assert page.evaluate("() => adfTransactions.aborts") == before["aborts"]
+
+
+def finish_progress_write(page, before, action, counter):
+    page.evaluate("action => adfTransactions[action]()", action)
+    page.wait_for_function("([counter, count]) => adfTransactions[counter] === count",
+                           arg=(counter, before[counter] + 1), timeout=30000)
+    assert not page.evaluate("adfTransactions.held")
+
+
+def reset_progress_write_tracking(page):
+    page.evaluate("Object.assign(adfTransactions, {store: 'disks', slot: null})")
+
+
+def create_ordinary_save(page, snapshot, *, confirmation=None):
     before = ordinary_slots(page)
+    if confirmation is not None:
+        wait_for_toolbar_message_to_clear(page)
+        transaction = hold_progress_write(page, None)
     click(page, "Save progress")
+    if confirmation is not None:
+        wait_for_held_progress_write(page, transaction)
+        assert not toolbar_message_mask(page, toolbar_screenshot(page))[1], "Save confirmed before commit"
+        finish_progress_write(page, transaction, "release", "commits")
+        screenshot, quick_message = confirmation
+        ordinary_message = read_progress_saved(page, screenshot)
+        assert matches_toolbar_message(ordinary_message, quick_message), "Save and Quick save labels differ"
     for _ in range(60):
         created = ordinary_slots(page) - before
         if created:
             assert len(created) == 1, created
             slot, = created
-            return slot, check_progress_capture(page, slot, snapshot)
+            record = check_progress_capture(page, slot, snapshot)
+            if confirmation is not None:
+                reset_progress_write_tracking(page)
+            return slot, record
         page.wait_for_timeout(200)
     raise AssertionError("Save did not create an ordinary progress entry")
 
 
-def check_ordinary_and_autosave(page, sectors, output):
+def assert_no_autosave_confirmation(page, message, screenshot):
+    image = toolbar_screenshot(page)
+    _, mask = toolbar_message_mask(page, image)
+    if matches_toolbar_message(mask, message):
+        screenshot.write_bytes(image)
+        raise AssertionError("The Game toolbar displayed Progress saved for an autosave")
+
+
+def check_ordinary_and_autosave(page, sectors, output, quick_message):
     select_disk(page, "DF0 first disk", "first ordinary save disk")
     page.keyboard.press("F5")
     first_state = checked_guest_read(page, output / "ordinary-first.json", sectors[0])
-    first_id, first = create_ordinary_save(page, first_state)
+    first_id, first = create_ordinary_save(
+        page, first_state, confirmation=(output / "ordinary-save-confirmation.png", quick_message),
+    )
 
     select_disk(page, "DF0 third disk", "second ordinary save disk")
     page.keyboard.press("F5")
@@ -1407,16 +1526,36 @@ def check_ordinary_and_autosave(page, sectors, output):
     initial_auto = browser_record(page, "progress", [GAME_ID, "auto"])
     second_cck = second_state["state"]["cck"]
     select_disk(page, "DF0 second disk", "autosave disk")
+    wait_for_toolbar_message_to_clear(page)
+    enabled_drive = drive_label(page)
+    transaction = hold_progress_write(page, "auto")
     page.keyboard.press("F5")
     wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=second_cck)
-    for _ in range(120):
-        auto = browser_record(page, "progress", [GAME_ID, "auto"])
-        if auto is not None and auto != initial_auto:
-            auto_document = json.loads(auto["document"])
-            if guest_dma_sector(auto_document) == sectors[1]:
+    unexpected = output / "unexpected-autosave-confirmation.png"
+    for _ in range(2):
+        wait_for_held_progress_write(page, transaction)
+        wait_for_gui_draw(page)
+        assert drive_label(page) != enabled_drive, "The held autosave did not disable the drive selector"
+        assert_no_autosave_confirmation(page, quick_message, unexpected)
+        finish_progress_write(page, transaction, "release", "commits")
+        # Keep sampling after commit until the visible controls confirm Game
+        # processed the reply. The drive selector is disabled while saving.
+        deadline = monotonic() + 5
+        while monotonic() < deadline:
+            enabled = drive_label(page) == enabled_drive
+            assert_no_autosave_confirmation(page, quick_message, unexpected)
+            if enabled:
                 break
-            initial_auto = auto
-        page.wait_for_timeout(200)
+            wait_for_gui_draw(page)
+        else:
+            raise AssertionError("The drive selector stayed disabled after the autosave")
+        auto = browser_record(page, "progress", [GAME_ID, "auto"])
+        assert auto is not None and auto != initial_auto
+        auto_document = json.loads(auto["document"])
+        if guest_dma_sector(auto_document) == sectors[1]:
+            break
+        initial_auto = auto
+        transaction = hold_progress_write(page, "auto")
     else:
         raise AssertionError("Running in Game did not autosave the second disk's marker")
     after = pause_game(page)["snapshot"]
@@ -1427,19 +1566,52 @@ def check_ordinary_and_autosave(page, sectors, output):
     assert guest_completed_reads(auto_document) > guest_completed_reads(second_state)
     assert guest_dma_sector(auto_document) == sectors[1]
     assert browser_record(page, "progress", [GAME_ID, "auto"]) == auto
+    reset_progress_write_tracking(page)
     return (first_id, first), auto, (second_id, second)
+
+
+def check_failed_autosave(page, expected, message, output):
+    wait_for_toolbar_message_to_clear(page)
+    no_report = storage_panel_region(page)
+    transaction = hold_progress_write(page, "auto")
+    page.keyboard.press("F5")
+    wait_for_held_progress_write(page, transaction)
+    unexpected = output / "unexpected-aborted-autosave-confirmation.png"
+    assert_no_autosave_confirmation(page, message, unexpected)
+    finish_progress_write(page, transaction, "abort", "aborts")
+    for _ in range(40):
+        assert_no_autosave_confirmation(page, message, unexpected)
+        if storage_panel_region(page) != no_report:
+            break
+        page.wait_for_timeout(100)
+    else:
+        raise AssertionError("The aborted autosave did not produce a storage report")
+    pause_game(page)
+    assert_no_autosave_confirmation(page, message, unexpected)
+    assert browser_record(page, "progress", [GAME_ID, "auto"]) == expected
+    click(page, "Storage Show")
+    page.screenshot(path=str(output / "autosave-storage-report.png"))
+    for point, expected_text in (
+        ((25, 721), "Storage errors"),
+        ((35, 745), "Autosave"),
+        ((45, 765), "Error: IndexedDB transaction aborted"),
+        ((45, 785), "The update did not reach storage."),
+    ):
+        assert copy_label(page, point) == expected_text
+    click(page, "Storage Hide")
+    reset_progress_write_tracking(page)
 
 
 def check_failed_quick_overwrite(page, expected, snapshot):
     assert json.loads(expected["document"])["state"]["cck"] != snapshot["state"]["cck"]
-    page.evaluate("Object.assign(adfTransactions, {store: 'progress', slot: 'quick', hold: true})")
+    transaction = hold_progress_write(page, "quick")
     page.keyboard.press("F6")
-    page.wait_for_function("adfTransactions.held", timeout=30000)
-    page.evaluate("adfTransactions.abort()")
-    page.wait_for_function("adfTransactions.aborts === 1", timeout=30000)
+    wait_for_held_progress_write(page, transaction)
+    finish_progress_write(page, transaction, "abort", "aborts")
     assert browser_record(page, "progress", [GAME_ID, "quick"]) == expected
-    assert page.evaluate("adfTransactions.puts") == 1
+    assert page.evaluate("adfTransactions.puts") == transaction["puts"] + 1
     check_restored_state(observe_owner(page)["snapshot"], snapshot)
+    reset_progress_write_tracking(page)
 
 
 def control_worker_utc(context):
@@ -1518,6 +1690,7 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
         control_worker_utc(context)
         with observed_context(context, output):
             page = context.new_page()
+            page.emulate_media(color_scheme="dark")
             page.on("pageerror", lambda error: errors.append(str(error)))
             with page.expect_response(lambda response: urlparse(response.url).path.endswith("/index.wasm")) as wasm:
                 page.goto(url)
@@ -1527,11 +1700,14 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
             check_player_controls(wasm.value.body())
             assert GAME_TITLE.encode() in wasm.value.body()
             check_same_game_overlap(context, page, url, errors)
-            quick = check_packaged_quick_restore(page, rom, first, second, output)
+            quick, quick_message = check_packaged_quick_restore(page, rom, first, second, output)
             row, saved = wait_for_progress(page, "quick", quick["saved_cck"])
             assert row["bases"] == {}, row["bases"]
             check_empty_drive(saved)
-            (first_slot, first_save), auto, (second_slot, second_save) = check_ordinary_and_autosave(page, sectors, output)
+            ordinary_first, auto, ordinary_second = check_ordinary_and_autosave(page, sectors, output, quick_message)
+            first_slot, first_save = ordinary_first
+            second_slot, second_save = ordinary_second
+            check_failed_autosave(page, auto, quick_message, output)
             check_failed_quick_overwrite(page, row, observe_owner(page)["snapshot"])
             assert_single_worker(page, errors)
             close_cck = saved["state"]["cck"]
