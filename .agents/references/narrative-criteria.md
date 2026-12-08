@@ -31,20 +31,24 @@ links resolve.
 
 ## Read the text as its intended reader
 
-Read the assigned text in the order the reader would use it. Use the document,
-its links and what that reader already knows about the task. At each action
-or decision, check who acts, which object or record they use, what permits the
-action, what they do and how they recognize the result. State the condition
-where the reader needs it. Check what the reader should do if a required input
-is missing or a check fails.
+Explain project-specific terms in familiar words. When introducing a mechanism,
+name who or what acts, where it runs if that matters, and when it acts or what
+triggers it. Describe what it does. Explain the effect or say how the reader
+can recognize the result. For a step or decision, name the object or record the
+reader uses and state what permits the action where the reader needs it.
+Explain what to do if a required input is missing or a check fails. Give the
+actual label, command, code identifier or link after the explanation when it
+helps the reader find or use the item.
 
-Check ordinary words with a project-specific meaning, unexplained letters,
-pronouns or labels, and broad names that cover several different actions. Name
-the specific object or action the reader needs. Use plain words where you can.
-Keep actual labels, commands and code names when readers need them, and explain
-what they mean or do wherever the reader could misread them.
+When reviewing the assigned text, first read it in the order the intended reader
+would use it. Use the document, its links and what the reader already knows about
+the task. Before consulting the implementation, try to restate who or what acts,
+under what condition, what they do and what result follows. If you have to guess,
+quote the phrase and say what the reader needs to know. Look for ordinary words
+with a project-specific meaning, unexplained letters, pronouns or labels, and
+broad names that cover several different actions.
 
-Check claims against the sources. Say what a rule or setting specifies, which
+Then check claims against the sources. Say what a rule or setting specifies, which
 action someone took and what they observed. Preserve the conditions, exceptions,
 failed or partial results and the exact scope of earlier checks. If a decision
 remains open, name the condition, approval, record, comparison or observation
