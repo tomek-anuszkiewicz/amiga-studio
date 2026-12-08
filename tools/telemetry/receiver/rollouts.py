@@ -1,6 +1,7 @@
 """Resolve mounted native rollouts and attribute their turns to a registration."""
 
-from functools import lru_cache
+from collections import OrderedDict
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -49,50 +50,60 @@ def rollout_files(codex_home):
                     yield root / name
 
 
-def rollout_headers(codex_home, *, paths=None):
-    found = {}
-    for path in rollout_files(codex_home) if paths is None else paths:
-        name = path.name
-        try:
-            safe_file(path)
-            with path.open("rb") as stream:
-                first = json.loads(stream.readline())
-            payload = first["payload"]
-            if first["type"] != "session_meta":
-                continue
-            thread = identifier(payload["id"])
-            if not name.endswith(f"-{thread}.jsonl"):
-                continue
-            source = payload.get("source")
-            parent = None
-            if isinstance(source, dict):
-                subagent = source.get("subagent")
-                if isinstance(subagent, dict):
-                    spawn = subagent.get("thread_spawn")
-                    if isinstance(spawn, dict):
-                        parent = identifier(spawn["parent_thread_id"])
-            cwd = payload.get("cwd")
-            rollout = Rollout(path, thread, parent, utc(first["timestamp"]),
-                              Path(cwd) if cwd else None, first)
-        except (OSError, KeyError, TypeError, ValueError):
-            continue
-        found.setdefault(thread, []).append(rollout)
-    return found
+def source_stamp(path):
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino
 
 
-def unique_rollout(candidates):
+@dataclass(eq=False)
+class RolloutSource:
+    rollout: Rollout
+    header_size: int
+    stamp: tuple[int, int, int, int]
+
+
+def source_from_header(path, first, header_size, stamp):
+    payload = first["payload"]
+    if first["type"] != "session_meta":
+        return None
+    thread = identifier(payload["id"])
+    if not path.name.endswith(f"-{thread}.jsonl"):
+        return None
+    source = payload.get("source")
+    parent = None
+    if isinstance(source, dict):
+        subagent = source.get("subagent")
+        if isinstance(subagent, dict):
+            spawn = subagent.get("thread_spawn")
+            if isinstance(spawn, dict):
+                parent = identifier(spawn["parent_thread_id"])
+    cwd = payload.get("cwd")
+    rollout = Rollout(path, thread, parent, utc(first["timestamp"]), Path(cwd) if cwd else None, first)
+    return RolloutSource(rollout, header_size, stamp)
+
+
+def read_rollout_header(path, stamp):
+    safe_file(path)
+    with path.open("rb") as stream:
+        line = stream.readline()
+    if not line.endswith(b"\n"):
+        return None
+    return source_from_header(path, json.loads(line), len(line), stamp)
+
+
+def unique_rollout(candidates, read):
     if len(candidates) == 1:
         return candidates[0]
     if candidates:
-        original = candidates[0].path.read_bytes()
-        if all(candidate.path.read_bytes() == original for candidate in candidates[1:]):
+        original, _ = read(candidates[0])
+        if all(read(candidate)[0] == original for candidate in candidates[1:]):
             return candidates[0]
     return None
 
 
 def select_rollout(rollout, bounds, repository, *, ancestors=(), covered_roots=frozenset(),
-                   inherited_turns=(), resolve_common):
-    data, changing = snapshot(rollout.path)
+                   inherited_turns=(), resolve_common, read):
+    data, changing = read(rollout)
     rows, error = json_lines(data)
     if not rows or rows[0].value != rollout.header:
         rollout.gap = "The rollout header changed while collecting"
@@ -163,9 +174,7 @@ def select_rollout(rollout, bounds, repository, *, ancestors=(), covered_roots=f
     rollout.gap = "; ".join(gaps) or None
 
 
-def selected_rollouts(codex_home, registration, repository, *, headers=None, resolve_common):
-    if headers is None:
-        headers = rollout_headers(codex_home)
+def selected_rollouts(registration, repository, headers, *, resolve_common, read):
     admitted = {}
     boundary = {}
     gaps = {}
@@ -174,24 +183,24 @@ def selected_rollouts(codex_home, registration, repository, *, headers=None, res
         if thread == registration["root_thread_id"] and registration.get("after_turn_id"):
             thread_bounds = {**thread_bounds, "after_turn_id": registration["after_turn_id"]}
         boundary[thread] = thread_bounds
-        item = unique_rollout(headers.get(thread, []))
+        item = unique_rollout(headers.get(thread, []), read)
         if item is None:
             gaps[thread] = "Rollout missing or conflicting copies share the same identity"
         elif item.cwd is None or resolve_common(item.cwd) != repository:
             gaps[thread] = "Rollout checkout does not verify against the registered Git identity"
         elif item.parent is not None:
             # An explicitly resumed child still must exclude its copied parent history.
-            parent = unique_rollout(headers.get(item.parent, []))
+            parent = unique_rollout(headers.get(item.parent, []), read)
             if parent is None:
                 gaps[thread] = "Parent history is unavailable to separate the resumed child's own turns"
                 continue
-            parent_rows, _ = json_lines(parent.path.read_bytes())
+            parent_rows, _ = json_lines(read(parent)[0])
             parent_turns = rollout_turns(parent_rows)
             select_rollout(item, thread_bounds, repository, inherited_turns=parent_turns,
-                           resolve_common=resolve_common)
+                           resolve_common=resolve_common, read=read)
             admitted[thread] = (item, ())
         else:
-            select_rollout(item, thread_bounds, repository, resolve_common=resolve_common)
+            select_rollout(item, thread_bounds, repository, resolve_common=resolve_common, read=read)
             admitted[thread] = (item, ())
     while True:
         newly_admitted = {}
@@ -212,7 +221,7 @@ def selected_rollouts(codex_home, registration, repository, *, headers=None, res
                     roots.append((candidate, bounds, (parent, *ancestors), root.covered_turns))
             if not roots:
                 continue
-            item = unique_rollout(candidates)
+            item = unique_rollout(candidates, read)
             if item is None:
                 gaps[thread] = "Conflicting descendant rollouts share the same identity"
                 continue
@@ -228,7 +237,7 @@ def selected_rollouts(codex_home, registration, repository, *, headers=None, res
             if parent is not ancestors[-1]:
                 covered = covered & {parent.turns[key]["root"] for key in parent.covered_turns}
             select_rollout(candidate, child_bounds, repository, ancestors=ancestors, covered_roots=covered,
-                           resolve_common=resolve_common)
+                           resolve_common=resolve_common, read=read)
             if candidate.covered_turns:
                 newly_admitted[thread] = (candidate, ancestors)
                 boundary[thread] = child_bounds
@@ -242,22 +251,6 @@ def selected_rollouts(codex_home, registration, repository, *, headers=None, res
     return lineage, boundary, gaps
 
 
-@lru_cache(maxsize=32)
-def native_turns(common, codex_home, root, bounds, sources, resolve_common):
-    # Cache covered IDs and excluded intervals rather than retaining native records.
-    headers = rollout_headers(codex_home, paths=[path for path, *_ in sources])
-    selection = dict(bounds)
-    registration = {"root_thread_id": root, "threads": [selection]}
-    selected_rollouts(codex_home, registration, common, headers=headers, resolve_common=resolve_common)
-    # A checked descendant can have only excluded turns and be absent from the
-    # selected lineage. Its known intervals still apply before forwarding.
-    return {
-        thread: otlp_turn_coverage(rollout, selection["end_utc"])
-        for thread, candidates in headers.items()
-        for rollout in candidates if rollout.turns
-    }
-
-
 class RolloutLineage:
     def __init__(self, project, codex_home: Path, source_id=None):
         self.project = project
@@ -265,30 +258,196 @@ class RolloutLineage:
         self.source_id = source_id or path_identity(self.codex_home)
         self.path = project.plain_path(project.control / f"lineage-{self.source_id}.json")
         self.verified = read_json(self.path) if self.path.exists() else {}
-        self.unsaved = set()
+        self.by_thread = {}
+        self.by_path = {}
+        self.unusable = {}
+        self.coverage = OrderedDict()
+
+    def request(self):
+        return RolloutRequest(self)
+
+    def remember(self, source):
+        rollout = source.rollout
+        self.by_thread.setdefault(rollout.thread, {})[rollout.path] = source
+        self.by_path[rollout.path] = source
+
+    def forget(self, source):
+        rollout = source.rollout
+        del self.by_path[rollout.path]
+        paths = self.by_thread[rollout.thread]
+        del paths[rollout.path]
+        if not paths:
+            del self.by_thread[rollout.thread]
+
+
+class RolloutChanged(Exception):
+    """A discovered rollout disappeared or no longer has the indexed header."""
+
+
+class RolloutRequest:
+    """Share one directory sweep and any reads needed to validate changes."""
+
+    def __init__(self, lineage):
+        self.lineage = lineage
+        self.scanned = False
+
+    def scan(self):
+        if self.scanned:
+            return
+        self.scanned = True
+        unusable = {}
+        for path in rollout_files(self.lineage.codex_home):
+            if path in self.lineage.by_path:
+                continue
+            try:
+                stamp = source_stamp(path)
+            except OSError:
+                continue
+            try:
+                source = None if self.lineage.unusable.get(path) == stamp else read_rollout_header(path, stamp)
+            except OSError:
+                continue
+            except (KeyError, TypeError, ValueError, OverflowError):
+                source = None
+            if source is None:
+                unusable[path] = stamp
+            else:
+                self.lineage.remember(source)
+        self.lineage.unusable = unusable
+
+    def read(self, source, stamp):
+        path = source.rollout.path
+        try:
+            data, changing = snapshot(path)
+            end = data.find(b"\n")
+            changing = changing or stamp != source_stamp(path)
+        except OSError:
+            pass
+        else:
+            try:
+                first = json.loads(data[:end]) if end >= 0 else None
+            except ValueError:
+                first = None
+            if first == source.rollout.header:
+                if not changing:
+                    source.stamp = stamp
+                return data, changing
+            if not changing:
+                self.replace_header(source, first, end + 1, stamp)
+                self.scan()
+                raise RolloutChanged()
+        self.lineage.forget(source)
+        self.scan()
+        raise RolloutChanged()
+
+    def replace_header(self, source, first, header_size, stamp):
+        path = source.rollout.path
+        self.lineage.forget(source)
+        try:
+            replacement = source_from_header(path, first, header_size, stamp)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            replacement = None
+        if replacement is None:
+            self.lineage.unusable[path] = stamp
+        else:
+            self.lineage.remember(replacement)
+
+    def current(self, thread):
+        sources = list(self.lineage.by_thread.get(thread, {}).values())
+        current = {}
+        for source in sources:
+            try:
+                current[source] = source_stamp(source.rollout.path)
+            except OSError:
+                self.lineage.forget(source)
+        return current, len(current) == len(sources)
+
+    def candidates(self, thread):
+        sources, intact = self.current(thread)
+        if not self.scanned and (not sources or not intact):
+            self.scan()
+            sources, _ = self.current(thread)
+        return sources
 
     def parent(self, child: str, resolve_common) -> tuple[str, int] | None:
-        if child in self.verified:
-            return tuple(self.verified[child])
-        candidates = rollout_paths(self.codex_home, child)
+        candidates = self.candidates(child)
+        if not candidates:
+            previous = self.lineage.verified.get(child)
+            return tuple(previous) if previous is not None else None
         if len(candidates) != 1:
             return None
-        try:
-            with candidates.pop().open("rb") as stream:
-                info = rollout_header(stream, child, self.project.common, resolve_common=resolve_common)
-            parent = thread_id(info["source"]["subagent"]["thread_spawn"]["parent_thread_id"])
-            evidence = (parent, epoch_ns(info["timestamp"]))
-        except (KeyError, OSError, TypeError, ValueError):
+        source = next(iter(candidates))
+        if source.header_size > ROLLOUT_HEADER_LIMIT:
             return None
-        self.verified[child] = evidence
-        self.unsaved.add(child)
-        return evidence
+        rollout = source.rollout
+        if rollout.parent is None or rollout.cwd is None or resolve_common(rollout.cwd) != self.lineage.project.common:
+            return None
+        try:
+            parent = thread_id(rollout.parent)
+            return parent, epoch_ns(rollout.header["payload"]["timestamp"])
+        except (KeyError, TypeError, ValueError):
+            return None
 
-    def save(self, proved: set[str]):
-        # The persistent cache contains only descendants of a selected thread.
-        if proved & self.unsaved:
-            durable = {key: value for key, value in self.verified.items() if key not in self.unsaved}
-            durable.update({child: self.verified[child] for child in proved})
-            self.project.require_ignored(self.path)
-            write_json(self.path, durable)
-            self.unsaved.difference_update(proved)
+    def native_turns(self, root, bounds, threads, resolve_common):
+        scanned = self.scanned
+        sources = self.sources(threads)
+        if self.scanned != scanned:
+            # A miss can also discover another copy of a previously looked-up rollout.
+            sources = self.sources(threads)
+        if not sources:
+            return {}
+        coverage = self.lineage.coverage
+        versions = tuple(sorted(sources.items(), key=lambda entry: entry[0].rollout.path))
+        key = (root, tuple(sorted(bounds.items())), versions, resolve_common)
+        if key in coverage:
+            coverage.move_to_end(key)
+            return coverage[key]
+
+        headers = {}
+        snapshots = {}
+
+        def read(rollout):
+            source = self.lineage.by_path[rollout.path]
+            if source not in snapshots:
+                snapshots[source] = self.read(source, sources[source])
+            return snapshots[source]
+
+        for source, stamp in versions:
+            rollout = replace(source.rollout)
+            headers.setdefault(rollout.thread, []).append(rollout)
+            # A header used to match a descendant can change even when no native
+            # turns in its file overlap this selection.
+            if source.stamp != stamp:
+                read(rollout)
+        registration = {"root_thread_id": root, "threads": [bounds]}
+        selected_rollouts(registration, self.lineage.project.common, headers, resolve_common=resolve_common, read=read)
+        # A checked descendant can have only excluded turns and be absent from the
+        # selected lineage. Its known intervals still apply before forwarding.
+        result = {
+            thread: otlp_turn_coverage(rollout, bounds["end_utc"])
+            for thread, candidates in headers.items()
+            for rollout in candidates if rollout.turns
+        }
+        if not any(changing for _, changing in snapshots.values()):
+            coverage[key] = result
+            if len(coverage) > 32:
+                coverage.popitem(last=False)
+        return result
+
+    def sources(self, threads):
+        sources = {}
+        for thread in sorted(threads):
+            sources.update(self.candidates(thread))
+        return sources
+
+    def save(self, proved: dict[str, tuple[str, int]]):
+        # Persist only ancestry used to accept telemetry for a selected run.
+        verified = self.lineage.verified
+        confirmed = {
+            child: list(evidence) for child, evidence in proved.items() if list(evidence) != verified.get(child)
+        }
+        if confirmed:
+            updated = {**verified, **confirmed}
+            self.lineage.project.require_ignored(self.lineage.path)
+            write_json(self.lineage.path, updated)
+            self.lineage.verified = updated

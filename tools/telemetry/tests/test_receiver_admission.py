@@ -31,8 +31,9 @@ class RoutingTests(unittest.TestCase):
         ]
         project = SimpleNamespace(registrations=lambda: iter(selections), archive=Path("fixture-archive"),
                                   require_ignored=lambda _path: None)
-        lineage = SimpleNamespace(parent=lambda thread, _: (ROOT_THREAD, AT + 5) if thread == CHILD_THREAD else None,
-                                  save=lambda _proofs: None)
+        lookup = SimpleNamespace(parent=lambda thread, _: (ROOT_THREAD, AT + 5) if thread == CHILD_THREAD else None,
+                                 save=lambda _proofs: None)
+        lineage = SimpleNamespace(request=lambda: lookup)
         admission = Admission(project, lineage)
         records = [log_record(thread, AT + 9) for thread in
                    (ROOT_THREAD, OTHER_THREAD, UNRELATED, CHILD_THREAD, CONTINUATION)]

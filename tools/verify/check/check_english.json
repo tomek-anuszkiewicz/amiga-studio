@@ -217,6 +217,7 @@
     "tools/telemetry/common/registration.py": ["isreserved", "ntpath", "za"],
     "tools/telemetry/common/rollouts.py": ["za"],
     "tools/telemetry/receiver/project.py": ["isabs", "ntpath", "posixpath"],
+    "tools/telemetry/receiver/rollouts.py": ["popitem"],
     "tools/telemetry/snapshots.py": ["xb"],
     "tools/telemetry/tests/fixtures/run_saved_receiver.py": ["runpy"],
     "tools/telemetry/tests/capture_fixtures.py": ["getgid", "getuid", "linesep", "namelist", "pythonnousersite"],

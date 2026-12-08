@@ -27,6 +27,7 @@ from common.deadline import Deadline
 from common.registration import CaptureError, path_identity, read_json, write_json
 from compose_service import PROJECT_LABEL, ComposeService, saved_settings
 from control import send_registration, status
+from receiver import rollouts
 from receiver.project import HostCheckouts
 from receiver.receiver import Receiver
 from register import main
@@ -150,20 +151,22 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
     def collector(self, endpoint, payload, token, timeout):
         self.assertEqual(token, self.service.settings["token"])
         self.assertLessEqual(timeout, 1)
-        for group in payload.get("resourceLogs", []):
+        resource, signal = ("resourceLogs", "logs") if endpoint.endswith("/v1/logs") else ("resourceSpans", "traces")
+        for group in payload.get(resource, []):
             ticket = next(item["value"]["stringValue"] for item in group["resource"]["attributes"]
                           if item["key"] == "capture.output")
-            spool = self.project.spool / f"logs-{ticket}.jsonl"
-            spool.write_bytes(json.dumps({"resourceLogs": [group]}).encode() + b"\n")
+            spool = self.project.spool / f"{signal}-{ticket}.jsonl"
+            spool.write_bytes(json.dumps({resource: [group]}).encode() + b"\n")
         return {}
 
-    def rollout(self, thread, *, cwd=None, source=None, events=()):
-        path = self.args.codex_home / "sessions" / f"rollout-fixture-{thread}.jsonl"
+    def rollout(self, thread, *, cwd=None, source=None, events=(), directory="sessions"):
+        path = self.args.codex_home / directory / f"rollout-fixture-{thread}.jsonl"
         records = [{"type": "session_meta", "timestamp": "2026-11-18T10:00:00.000005Z", "payload": {
             "id": thread, "cwd": str(cwd or self.primary), "timestamp": "2026-11-18T10:00:00.000005Z",
             "source": source,
         }}, *events]
         path.write_bytes(b"".join(json.dumps(record).encode() + b"\n" for record in records))
+        return path
 
     def post(self, endpoint, data, headers):
         connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
@@ -190,7 +193,10 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         return self.post(ENDPOINT, raw, headers)
 
     def otlp(self, records):
-        code, reply = self.post("/v1/logs", json.dumps(envelope(records)).encode(), {
+        self.emit("/v1/logs", envelope(records))
+
+    def emit(self, endpoint, message):
+        code, reply = self.post(endpoint, json.dumps(message).encode(), {
             "X-Amiga-Codex-Capture": self.service.settings["client_token"],
         })
         self.assertEqual((code, reply), (200, {}))
@@ -499,6 +505,29 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
                 self.assertTrue(receipt["receiver"]["ready"])
                 self.assertEqual(receipt["receiver"]["config_id"], self.service.config_id)
                 self.assertEqual(read_json(self.registration(execution))["root_thread_id"], thread)
+        self.check_readiness_reply_budget()
+
+    def check_readiness_reply_budget(self):
+        instant = 1_000_000_000
+        for remaining, delay, expected in ((180, 6, 10), (3, 2, 3)):
+            with self.subTest(remaining=remaining):
+                self.service.deadline = Deadline(instant + remaining * 1_000_000_000)
+                clock = instant
+
+                def delayed_status(_port, *, timeout):
+                    nonlocal clock
+                    self.assertEqual(timeout, expected)
+                    if timeout < delay:
+                        raise TimeoutError
+                    clock += delay * 1_000_000_000
+                    return self.receiver_status()
+
+                with patch("common.deadline.time.time_ns", side_effect=lambda: clock), \
+                        patch.object(self.service, "containers") as inspect:
+                    running = {name: {"Id": name, "State": {"Running": True}}
+                               for name in ("receiver", "collector")}
+                    self.assertTrue(self.service.wait_ready(running, delayed_status, START)["ready"])
+                inspect.assert_not_called()
 
     def test_provision_reuses_installed_services_without_creating_registration(self):
         self.receiver()
@@ -575,10 +604,21 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         self.cli("start", at=START)
         self.cli("start", execution="b", thread=OTHER_THREAD, at=START)
         self.cli("include", thread=CONTINUATION, at=START)
+        self.check_rollout_lookup_reuse()
         self.otlp([log_record(thread, AT + 9000, label) for thread, label in [
             (ROOT_THREAD, "root"), (CHILD_THREAD, "child"), (CONTINUATION, "continuation"),
             (OTHER_THREAD, "other"), (UNRELATED, "unrelated"),
         ]])
+        accepted = {"traceId": "12" * 16, "spanId": "34" * 8, "name": "accepted",
+                    "startTimeUnixNano": str(AT + 8000), "endTimeUnixNano": str(AT + 9000),
+                    "attributes": [attribute("conversation.id", CHILD_THREAD)]}
+        unmatched = {**accepted, "spanId": "56" * 8, "name": "unmatched",
+                     "attributes": [attribute("conversation.id", UNRELATED)]}
+        self.emit("/v1/traces", {"resourceSpans": [{"scopeSpans": [{"spans": [accepted, unmatched]}]}]})
+        trace_paths = (self.registration("a").parent / "otel").glob("traces-*.jsonl")
+        self.assertEqual([span for path in trace_paths for group in read_json(path)["resourceSpans"]
+                          for scope in group["scopeSpans"] for span in scope["spans"]], [accepted])
+        self.assertEqual(list((self.registration("b").parent / "otel").glob("traces-*.jsonl")), [])
         with self.assertRaisesRegex(CaptureError, "Telemetry accepted after"):
             self.cli("stop", at="2026-11-18T10:00:00.000008Z")
         self.assertIsNone(read_json(self.registration())["end_utc"])
@@ -586,9 +626,74 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         self.otlp([log_record(ROOT_THREAD, AT + 7000, "delayed"),
                    log_record(ROOT_THREAD, AT + 11000, "after"),
                    log_record(OTHER_THREAD, AT + 11000, "still-open")])
-        self.assertEqual(self.archive_labels("a"), {"root", "child", "continuation", "delayed"})
+        self.assertEqual(self.archive_labels("a"), {"root", "child", "continuation", "delayed", ROOT_THREAD,
+                                                   CHILD_THREAD, str(UUID(int=50)), str(UUID(int=51))})
         self.assertEqual(self.archive_labels("b"), {"other", "still-open"})
         self.assertIsNone(read_json(self.registration("b"))["end_utc"])
+
+    def check_rollout_lookup_reuse(self):
+        parent = self.rollout(ROOT_THREAD)
+        child_source = {"subagent": {"thread_spawn": {"parent_thread_id": ROOT_THREAD}}}
+        child = self.rollout(CHILD_THREAD, source=child_source, directory="archived_sessions")
+        (self.args.codex_home / "sessions" / child.name).unlink(missing_ok=True)
+        initial = list(self.args.codex_home.rglob("rollout-*.jsonl"))
+        self.assertIn(parent, initial)
+        self.assertIn(child, initial)
+        def send(*threads):
+            self.otlp([log_record(thread, AT + 9000) for thread in threads])
+
+        def verify_sweep():
+            self.assertCountEqual([call.args[0] for call in walk.call_args_list], [
+                self.args.codex_home / "sessions", self.args.codex_home / "archived_sessions",
+            ])
+            walk.reset_mock()
+
+        def verify_header_reads(paths):
+            self.assertCountEqual([call.args[0] for call in read_header.call_args_list], paths)
+            read_header.reset_mock()
+
+        with patch("receiver.rollouts.os.walk", wraps=os.walk) as walk, \
+                patch.object(rollouts, "read_rollout_header", wraps=rollouts.read_rollout_header) as read_header:
+            send(ROOT_THREAD, CHILD_THREAD)
+            verify_sweep()
+            verify_header_reads(initial)
+
+            send(ROOT_THREAD, CHILD_THREAD)
+            walk.assert_not_called()
+            read_header.assert_not_called()
+
+            new_thread, newest_thread = str(UUID(int=50)), str(UUID(int=51))
+            newer = self.rollout(new_thread, source=child_source)
+            newest = self.rollout(newest_thread, source=child_source, directory="archived_sessions")
+            send(new_thread, newest_thread, UNRELATED)
+            verify_sweep()
+            verify_header_reads([newer, newest])
+
+            child.unlink()
+            moved = self.rollout(CHILD_THREAD, source=child_source)
+            send(CHILD_THREAD)
+            verify_sweep()
+            verify_header_reads([moved])
+
+            send(CHILD_THREAD)
+            walk.assert_not_called()
+            read_header.assert_not_called()
+
+            # Keep the old path present while changing the session found by a normal read.
+            relocated = self.args.codex_home / "archived_sessions" / parent.name
+            relocated.write_bytes(parent.read_bytes())
+            parent.write_bytes(newer.read_bytes())
+            send(ROOT_THREAD)
+            verify_sweep()
+            verify_header_reads([relocated])
+
+            send(ROOT_THREAD, CHILD_THREAD)
+            walk.assert_not_called()
+            read_header.assert_not_called()
+
+            send(UNRELATED)
+            verify_sweep()
+            read_header.assert_not_called()
 
     def test_direct_control_cannot_start_after_upgrade_closed_check(self):
         self.receiver()

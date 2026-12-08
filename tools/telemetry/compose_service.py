@@ -310,7 +310,7 @@ class ComposeService:
         ):
             return False
         try:
-            report = status(self.port, timeout=min(2, self.deadline.remaining("Receiver and Collector readiness")))
+            report = status(self.port, timeout=min(10, self.deadline.remaining("Receiver and Collector readiness")))
         except (HTTPError, URLError, TimeoutError, ConnectionError):
             return False
         except ValueError as error:
