@@ -275,6 +275,7 @@ rglob
 rhs
 rmdir
 rmtree
+rposition
 rsplit
 rstrip
 rw
@@ -390,6 +391,7 @@ backpressure
 framebuffer
 accesskit
 texel
+texels
 birthtime
 islnk
 lstat
