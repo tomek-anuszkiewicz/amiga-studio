@@ -22,6 +22,7 @@ def copy_verifier_cli(destination, *, modules=None):
         "tools/test_launchers/run_python_unit_tests.py",
         "tests/fps/__init__.py",
         "tests/fps/selection.py",
+        ".config/nextest.toml",
     )
     for name in sources:
         target = root / name

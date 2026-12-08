@@ -18,7 +18,7 @@ COMMAND_TREE = """Command tree (run from the repository root):
   │  ├─ rust crate NAME [suite NAME] [case FILTER] [-- [CARGO_ARGS] [-- TEST_ARGS]]
   │  ├─ python [changed]
   │  ├─ python directory PATH [file PATTERN] [case FILTER] [-- UNITTEST_ARGS]
-  │  ├─ cpu singlestep [case FILTER] [profile PROFILE] [full | sample N]
+  │  ├─ cpu singlestep [case FILTER] [profile PROFILE] [full]
   │  ├─ e2e inventory [--group native|browser]
   │  ├─ e2e run [case ID] [--group native|browser]
   │  └─ fps SUITE_OR_CASE (engine|game|all) [--platform native|browser|all]
@@ -75,7 +75,7 @@ EXAMPLES = """Examples (run from the repository root):
   python tools/verify/verify.py bench components measure case CIA-01-cascade
   python tools/verify/verify.py bench components check
   python tools/verify/verify.py test cpu singlestep full
-  python tools/verify/verify.py test cpu singlestep case test_add_b sample 500
+  python tools/verify/verify.py test cpu singlestep case test_add_b --exact
   python tools/verify/verify.py check architecture case test_file_size_limits
   python tools/verify/verify.py check english removals .agent/tmp/proposal.json
   python tools/verify/verify.py check unused dependencies
@@ -93,7 +93,8 @@ fail the profile. Later independent cases still run.
 
 Use test python for all registered tool suites or test python changed to
 choose suites from changed inputs. Coverage measures ordinary Rust tests.
-Use test rust workspace for the same selection as cargo test --workspace.
+Workspace and crate diagnostics use Nextest for ordinary Rust tests and Cargo for
+eligible doctests. test rust workspace includes an exhaustive SingleStep run.
 
 Milestone scans the workspace for potentially unused public Rust functions, then
 runs the Bootstrap, Graphify, Conversion, HTML conversion, PDF conversion, Book

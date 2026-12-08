@@ -41,6 +41,17 @@ from [rustup.rs](https://rustup.rs). For the shared-memory browser build, use
 Nightly with `rust-src`, the Wasm target and Trunk. Both frontends run without
 the documentation database services.
 
+Install Nextest 0.9.123 or later for ordinary Rust verification and coverage.
+
+```powershell
+cargo install --locked cargo-nextest
+cargo nextest --version
+```
+
+Nextest also publishes [prebuilt binaries](https://nexte.st/docs/installation/pre-built-binaries/).
+The verifier runs doctests with Cargo and rustdoc on the native toolchain.
+[Verification command reference](../../tools/verify/README.md)
+
 <a id="standalone-native-gui-release"></a>
 ### Standalone Native GUI (Release)
 

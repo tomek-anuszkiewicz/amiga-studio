@@ -38,7 +38,7 @@ def render(root, profile, revision, rows, wall_seconds):
              "  Timings describe the working candidate, which may contain pending changes beyond HEAD.",
              f"- Recorded at: {datetime.now(timezone.utc).isoformat(timespec='seconds')}.",
              f"- Invocation wall time before report generation: {wall_seconds:.3f} s.",
-             "- Command times include child startup and bookkeeping. Cargo test commands include",
+             "- Command times include child startup and bookkeeping. Rust test commands include",
              "  compilation/reuse and test execution; those shares are not separately measured.",
              "- Reused times describe the retained execution, not time spent running tests now.",
              "  Missing or skipped work provides no current test evidence. Internal evidence owns the verdict.",

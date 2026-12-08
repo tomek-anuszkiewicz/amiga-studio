@@ -34,7 +34,6 @@ COMMIT_PYTHON_GROUPS = (
     ('Roadmap checker contracts', 'tools/skills/tests'),
 )
 PYTHON_GROUPS = (*MILESTONE_PYTHON_GROUPS, *COMMIT_PYTHON_GROUPS)
-FULL_SINGLESTEP_ENV = {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'}
 FPS_COMMAND = [sys.executable, 'tools/verify/verify.py', '--_fps', 'check']
 WEB_BUILD_GROUP = 'WebAssembly build'
 WEB_BUILD_COMMAND = [sys.executable, 'tools/app.py', 'browser', 'build']
@@ -126,9 +125,10 @@ def commit_inventory(*, ordinary=False, run_directory=None):
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
         *rust_tests,
         ('Verification', 'All standard harness tests',
-         ['cargo', 'test', '--no-fail-fast', '-p', 'cpu_tests',
+         ['cargo', 'nextest', 'run', '--profile', 'default', '--retries', '0',
+          '--no-tests', 'fail', '--config-file', '.config/nextest.toml', '--no-fail-fast', '-p', 'cpu_tests',
           '--test', 'test_benchmark_workloads', '--test', 'test_singlestep_mutations',
-          '--test', 'test_singlestep_overrides', '--test', 'test_transactions', '--', '--quiet']),
+          '--test', 'test_singlestep_overrides', '--test', 'test_transactions']),
         ('Verification', 'Full SingleStepTests',
          [sys.executable, 'tools/verify/run_singlestep.py', '--profile', 'verification']),
         *python_inventory(COMMIT_PYTHON_GROUPS),

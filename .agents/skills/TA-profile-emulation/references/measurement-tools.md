@@ -41,12 +41,12 @@ From the repository root, a focused example is:
 
 ```powershell
 python tools/verify/verify.py runner bench mnemonic ABCD
-python tools/verify/verify.py test cpu singlestep case test_abcd sample 50
+python tools/verify/verify.py test cpu singlestep case test_abcd --exact
 ```
 
 Select the actual affected instructions and appropriate correctness coverage.
-The first command measures execution time. The second checks 50 reference
-vectors for correctness. Choose a sample suited to the change. Use `--plan`
+The first command measures execution time. The second checks every eligible
+ABCD reference vector for correctness. Use `--plan`
 to see the selection before running either command.
 
 The CPU benchmark measures whole guest programs, including their helpers and

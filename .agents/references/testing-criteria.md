@@ -26,7 +26,8 @@ suffix that identifies the behavior under test, as in
 `test_<module>_<behavior>.py` or `test_<module>_<behavior>.rs`. Name integration
 and end-to-end test files for the behavior they exercise.
 
-Design tests to run in parallel. Isolate writable files and state so execution
+Nextest runs ordinary Rust tests in separate processes. Design tests to run
+in parallel. Isolate writable files and state so execution
 order and overlap cannot affect another case. Read-only inputs may be shared.
 If full isolation is impossible or disproportionately complex or costly, mark
 the case for serial execution and record why it needs exclusive execution.
@@ -88,8 +89,8 @@ The four verification tiers cover isolated crate behavior, machine/debugger/GUI
 integration, CPU reference vectors and whole-machine hardware captures. Capture
 execution is currently unavailable. For each SingleStep vector it runs, the
 harness compares final state, instruction clocks and timed bus transactions
-with the JSON reference. Sampling changes only how many vectors the harness
-runs. Report harness limits explicitly. All comparison modes must retain the
+with the JSON reference. The harness runs every eligible vector in the selected
+instruction groups. Report harness limits explicitly. All comparison modes must retain the
 required checks, and any skipped case without verification cannot count as a
 success. The [CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md)
 defines the vector fields and explains what the harness observes and what its

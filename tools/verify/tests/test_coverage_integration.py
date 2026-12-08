@@ -71,7 +71,7 @@ class OfflineCoverageTests(unittest.TestCase):
         self.env.update(CARGO_NET_OFFLINE="true", CARGO_TERM_COLOR="never", PYTHONIOENCODING="utf-8")
         copy_verifier_cli(self.root / "tools/verify", modules=(
             "cli", "commands", "coverage_attribution", "coverage_merge",
-            "coverage_report", "coverage_run", "execution",
+            "coverage_report", "coverage_run", "execution", "rust_test_commands",
             "timing_report", "unused_dependencies", "verify",
         ))
         self.write(".config/nextest.toml", '[profile.default]\ntest-threads = 2\n')

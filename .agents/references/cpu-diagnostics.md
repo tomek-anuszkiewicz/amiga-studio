@@ -3,13 +3,12 @@
 Read the [CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md)
 and the requirements for the affected behavior. Reuse an isolated failing vector
 if it gives enough information to diagnose the failure. Otherwise, use the
-[verification command](../../tools/verify/README.md) below to reproduce the failure in the selected group or sample.
+[verification command](../../tools/verify/README.md) below to run every eligible vector in the selected instruction group.
 
 ```text
-python tools/verify/verify.py test cpu singlestep case <filter> sample <count>
+python tools/verify/verify.py test cpu singlestep case <name> --exact
 ```
 
-Use `full` only when the requested diagnosis covers the entire group or suite.
 Report differences in final state, total instruction clocks and timed bus
 callbacks separately. The final state records the results at the end of
 execution. To determine when changes occurred, trace the relevant micro-steps,

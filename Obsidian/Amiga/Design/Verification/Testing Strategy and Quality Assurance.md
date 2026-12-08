@@ -95,6 +95,14 @@ This option applies only to `commit`. Verify Master uses it when the full
 profile is due. A further reduction in execution or measurement requires
 explicit approval and an update to this specification.
 
+Workspace, tier and focused crate diagnostics use Nextest for ordinary Rust
+tests. Stable Cargo runs eligible doctests separately. The workspace diagnostic
+selects every workspace package, including the SingleStep aggregate, which
+runs all eligible vectors under the Cargo test profile. The commit profile
+runs the standard CPU harness in Nextest before the exhaustive SingleStep
+execution under the verification profile.
+[Verification command reference](../../../../tools/verify/README.md#command-syntax)
+
 The ordinary workspace tests include the native Kickstart catalog case. It
 checks the displayed recognition and support labels and the bytes loaded at
 startup. The case requires an authorized local `tests/kickstarts/kickstart-1.3.rom`
@@ -475,9 +483,9 @@ Debugger history stores CPU states. Rewinding the full machine remains future wo
 
 ### Tier 3: Generated CPU Reference Vectors and Verification Harness (L3)
 - **Scope**: CPU state, instruction clocks and timed callbacks against external 68000 vectors. Ordinary crate tests own focused waiting invariants.
-- **Execution Commands**: `python tools/verify/verify.py test cpu singlestep` for explicit diagnosis, or add `full` for the complete vector suite.
+- **Execution Commands**: `python tools/verify/verify.py test cpu singlestep` runs the complete vector suite. Add `case FILTER` to select instruction groups.
 - **Key Verification Suites**:
-  - **Tom Harte SingleStepTests ([`crates/cpu_tests/tests/test_singlestep.rs`](../../../../crates/cpu_tests/tests/test_singlestep.rs))**: Every executed vector compares state, instruction clocks and timed bus callbacks. Sampling changes input count only; abstract callback and state-comparison limits remain explicit (see [CPU SingleStepTests.md](CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)).
+  - **Tom Harte SingleStepTests ([`crates/cpu_tests/tests/test_singlestep.rs`](../../../../crates/cpu_tests/tests/test_singlestep.rs))**: Every executed vector compares state, instruction clocks and timed bus callbacks. The harness checks all eligible vectors in its selected groups. The specification defines the callback and state-comparison limits (see [CPU SingleStepTests.md](CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)).
 
 Repository architecture checks are a separate gate, implemented in
 [`tools/verify/check/check_architecture.py`](../../../../tools/verify/check/check_architecture.py).

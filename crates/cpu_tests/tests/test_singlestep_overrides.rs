@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::reporting::{resolve_results_dir, SuiteResult};
+use common::reporting::SuiteResult;
 use common::singlestep_runner::{run_single_test_detail, run_test_file, run_test_file_filtered};
 use common::singlestep_vectors::load_test_vectors;
 use flate2::write::GzEncoder;
@@ -91,32 +91,42 @@ fn test_plain_and_gzip_apply_identical_overrides() {
 }
 
 #[test]
-fn test_filtered_and_sampled_override_execution() {
+fn test_exhaustive_and_filtered_override_execution() {
     let cases = source_cases();
     let source = fixture("selection", &cases, false);
+    let results = source.parent().unwrap().join("results");
+    let source = source.to_str().unwrap();
+    assert_eq!(run_test_file(source, &results).unwrap(), (3, 0));
+    let full_path = results.join("latest/Real68k__ASL.b.json");
+    let full_bytes = fs::read(&full_path).unwrap();
+    let full: SuiteResult = serde_json::from_slice(&full_bytes).unwrap();
+    assert_eq!(full.total_executed, 3);
+    assert_eq!(full.overridden_test_names.len(), 2);
+    assert_eq!(full.sample_limit, None);
+
+    let first = cases[0]["name"].as_str().unwrap();
     assert_eq!(
-        run_test_file(source.to_str().unwrap(), Some(1)).unwrap(),
+        run_test_file_filtered(source, &results, "original", |test| test.name == first).unwrap(),
         (1, 0)
     );
-    let result_path = resolve_results_dir().join("latest/Real68k__ASL.b.json");
-    let sampled: SuiteResult = serde_json::from_slice(&fs::read(&result_path).unwrap()).unwrap();
-    assert_eq!(sampled.total_executed, 1);
-    assert!(sampled.overridden_test_names.is_empty());
+    let original_path = results.join("latest/Real68k__ASL.b__original.json");
+    let original: SuiteResult = serde_json::from_slice(&fs::read(original_path).unwrap()).unwrap();
+    assert!(original.overridden_test_names.is_empty());
+
     assert_eq!(
-        run_test_file_filtered(source.to_str().unwrap(), None, "reviewed", |test| test
-            .name
-            .ends_with("1583")
-            || test.name.ends_with("1761"))
+        run_test_file_filtered(source, &results, "reviewed", |test| {
+            test.name.ends_with("1583") || test.name.ends_with("1761")
+        })
         .unwrap(),
         (2, 0)
     );
-    let filtered_path = resolve_results_dir().join("latest/Real68k__ASL.b__reviewed.json");
+    let filtered_path = results.join("latest/Real68k__ASL.b__reviewed.json");
     let filtered: SuiteResult = serde_json::from_slice(&fs::read(filtered_path).unwrap()).unwrap();
     assert_eq!(filtered.total_executed, 2);
-    assert_eq!(filtered.overridden_test_names.len(), 2);
-    let retained: SuiteResult = serde_json::from_slice(&fs::read(result_path).unwrap()).unwrap();
+    assert_eq!(filtered.overridden_test_names, full.overridden_test_names);
     assert_eq!(
-        retained.total_executed, 1,
+        fs::read(full_path).unwrap(),
+        full_bytes,
         "Filtered results overwrote the full suite"
     );
 }

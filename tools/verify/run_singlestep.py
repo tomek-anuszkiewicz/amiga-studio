@@ -11,28 +11,48 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.artifacts.verification_case_report import ReportArgumentParser, run_reported
 from tools.repository import REPO_ROOT
+from rust_test_commands import BUILD_INVENTORY, nextest_build_args
+
+
+def build_diagnostic(message, log, archive):
+    if message:
+        print(message, end="", file=sys.stderr, flush=True)
+        if log is not None:
+            try:
+                log.write(message)
+                log.flush()
+            except OSError as error:
+                if archive is not None:
+                    archive.record_error(error)
+                return None
+    return log
 
 
 def build_artifact(profile, log=None, archive=None, *, cargo_args=()):
-    command = ["cargo", "test", "--profile", profile, "-p", "cpu_tests",
-               "--test", "test_singlestep", *cargo_args,
-               "--no-run", "--message-format=json-render-diagnostics"]
+    selection = ["-p", "cpu_tests", "--test", "test_singlestep"]
+    translated, _ = nextest_build_args(cargo_args)
+    if translated is None:
+        # Keep the explicit Cargo build options Nextest cannot translate.
+        command = ["cargo", "test", "--profile", profile, *selection, *cargo_args,
+                   "--no-run", "--message-format=json-render-diagnostics"]
+    else:
+        command = [*BUILD_INVENTORY, "--message-format", "json", "--cargo-message-format",
+                   "json-render-diagnostics", "--cargo-profile", profile, *selection, *translated]
     executable = None
-    with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True,
+    cpu_library_seen = False
+    build_finished = False
+    inventory = None
+    invalid_profile = False
+    with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                           encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
-            message = json.loads(line)
+            try:
+                message = json.loads(line)
+            except ValueError:
+                log = build_diagnostic(line, log, archive)
+                continue
             if message.get("reason") == "compiler-message":
-                rendered = message["message"].get("rendered")
-                if rendered:
-                    print(rendered, end="", file=sys.stderr)
-                    if log is not None:
-                        try:
-                            log.write(rendered)
-                            log.flush()
-                        except OSError as error:
-                            archive.record_error(error)
-                            log = None
+                log = build_diagnostic(message["message"].get("rendered"), log, archive)
             elif message.get("reason") == "compiler-artifact":
                 target = message.get("target", {})
                 selected = target.get("name") == "test_singlestep" and "test" in target.get("kind", [])
@@ -44,13 +64,28 @@ def build_artifact(profile, log=None, archive=None, *, cargo_args=()):
                         and settings.get("debug_assertions") is True
                         and settings.get("overflow_checks") is True
                     ):
-                        raise RuntimeError("Verification requires optimization level 3, debug assertions "
-                                           "and overflow checks; Cargo configuration overrides changed them")
+                        invalid_profile = True
                     if selected:
                         executable = message.get("executable")
+                    cpu_library_seen |= cpu_library
+            elif message.get("reason") == "build-finished":
+                build_finished = message.get("success") is True
+            elif "rust-binaries" in message:
+                inventory = message["rust-binaries"]
         code = process.wait()
-    if not code and not executable:
-        raise RuntimeError("Cargo did not report the test_singlestep executable")
+    if code:
+        return code, None
+    if invalid_profile:
+        raise RuntimeError("Verification requires optimization level 3, debug assertions "
+                           "and overflow checks; Cargo configuration overrides changed them")
+    if not build_finished or not cpu_library_seen:
+        raise RuntimeError("Cargo did not report a successful build including the CPU library")
+    if not executable or not Path(executable).is_file():
+        raise RuntimeError("Cargo did not report an existing test_singlestep executable")
+    if translated is not None:
+        binary = (inventory or {}).get("cpu_tests::test_singlestep", {})
+        if not binary.get("binary-path") or Path(binary["binary-path"]) != Path(executable):
+            raise RuntimeError("Nextest did not list the test_singlestep executable from this build")
     return code, executable
 
 
@@ -73,18 +108,18 @@ def completion(directory, run_id, exit_code):
     return metadata, timing
 
 
-def execute_tests(executable, options, directory, archive=None):
-    run_id = uuid.uuid4().hex
+def write_run_status(directory, run_id, profile, status, code=None):
+    metadata = dict(id=run_id, status=status, profile=profile, selected_tests=0,
+                    completed_tests=0, exit_code=code)
+    (directory / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+
+def execute_tests(executable, options, directory, archive=None, *, run_id=None):
+    run_id = run_id or uuid.uuid4().hex
     env = dict(os.environ, SINGLESTEP_RESULTS_DIR=str(directory), SINGLESTEP_RUN_ID=run_id,
                SINGLESTEP_PROFILE=options.profile, SINGLESTEP_CASE=options.case or "",
                SINGLESTEP_EXACT="1" if options.exact else "0")
-    if options.full:
-        env.update(SINGLESTEP_FULL="1", SINGLESTEP_LIMIT="all")
-    elif options.sample is not None:
-        env.update(SINGLESTEP_FULL="0", SINGLESTEP_LIMIT=str(options.sample))
-    metadata = dict(id=run_id, status="running", profile=options.profile,
-                    selected_tests=0, completed_tests=0, exit_code=None)
-    (directory / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    write_run_status(directory, run_id, options.profile, "running")
     log_path = directory / "execution.log"
     output = log_path
     command = [executable, *(options.test_args or ("--quiet", "--nocapture"))]
@@ -163,9 +198,7 @@ def run(argv, archive):
     parser.add_argument("--profile", choices=("test", "verification", "release"), default="verification")
     parser.add_argument("--case")
     parser.add_argument("--exact", action="store_true", help="Match the group name exactly; requires --case")
-    scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--full", action="store_true")
-    scope.add_argument("--sample", type=int)
+    parser.add_argument("--full", action="store_true", help="Run all eligible vectors, the default")
     launcher_args, separator, tool_args = split_at_separator(argv)
     options = parser.parse_args(launcher_args)
     cargo_args, _, options.test_args = split_at_separator(tool_args)
@@ -178,8 +211,6 @@ def run(argv, archive):
         cargo_options, cargo_args = cargo_parser.parse_known_args(cargo_args)
         if cargo_options.profile is not None:
             options.profile = cargo_options.profile
-    if options.sample is not None and options.sample <= 0:
-        parser.error("Sample count must be positive")
     if options.exact and not options.case:
         parser.error("--exact requires --case")
     archive.phase("results lock", selection=vars(options))
@@ -198,7 +229,9 @@ def run(argv, archive):
             lock.write(str(os.getpid()))
             lock.flush()
             started = time.perf_counter()
-            archive.phase("build", profile=options.profile)
+            run_id = uuid.uuid4().hex
+            write_run_status(directory, run_id, options.profile, "building")
+            archive.phase("build", profile=options.profile, native_run_id=run_id)
             build_log = archive.attachment("singlestep-build.log")
             log = None
             if build_log:
@@ -208,16 +241,21 @@ def run(argv, archive):
                     archive.record_error(error)
                 else:
                     archive.event("build_log", artifact=archive.link(build_log))
-            if log is not None:
-                with log:
-                    code, executable = build_artifact(options.profile, log, archive, cargo_args=cargo_args)
-            else:
-                code, executable = build_artifact(options.profile, cargo_args=cargo_args)
+            try:
+                if log is not None:
+                    with log:
+                        code, executable = build_artifact(options.profile, log, archive, cargo_args=cargo_args)
+                else:
+                    code, executable = build_artifact(options.profile, cargo_args=cargo_args)
+            except (OSError, ValueError, RuntimeError):
+                write_run_status(directory, run_id, options.profile, "build_failed", 1)
+                raise
             if code:
+                write_run_status(directory, run_id, options.profile, "build_failed", code)
                 return code
             print(f"[INFO] Build/reuse {time.perf_counter() - started:.3f}s "
                   f"(profile {options.profile}); selected tests retain all comparisons.", flush=True)
-            return execute_tests(executable, options, directory, archive)
+            return execute_tests(executable, options, directory, archive, run_id=run_id)
     finally:
         lock_path.unlink()
 

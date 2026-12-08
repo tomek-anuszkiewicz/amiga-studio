@@ -72,23 +72,23 @@ class LauncherSelectionTests(unittest.TestCase):
 
 
 class SingleStepProfileTests(unittest.TestCase):
-    def test_profiles_preserve_exact_case_and_sample_selection(self):
+    def test_profiles_preserve_exact_and_exhaustive_group_selection(self):
         for profile in ("test", "verification", "release"):
             with self.subTest(profile=profile):
                 command, env = selected("test", "runner", "singlestep", "case", "test_add_b", "profile", profile,
-                                        "sample", "5", "--exact")
+                                        "full", "--exact")
                 self.assertEqual(command, [sys.executable, "tools/verify/run_singlestep.py", "--profile", profile,
                                            "--case", "test_add_b", "--exact"])
-                self.assertEqual(env, {"SINGLESTEP_FULL": "0", "SINGLESTEP_LIMIT": "5"})
+                self.assertEqual(env, {})
 
     def test_default_profile_and_explicit_full_use_all_vectors(self):
         for selectors, profile in (([], "verification"), (["profile", "release", "full"], "release")):
             with self.subTest(selectors=selectors):
                 command, env = selected("test", "runner", "singlestep", *selectors)
                 self.assertEqual(command, [sys.executable, "tools/verify/run_singlestep.py", "--profile", profile])
-                self.assertEqual(env, {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"})
+                self.assertEqual(env, {})
 
-    def test_rejects_invalid_profiles_and_conflicting_vector_counts(self):
+    def test_rejects_invalid_profiles_and_retired_sample_counts(self):
         for selectors in (["profile", "dev"], ["profile", "test", "profile", "release"],
                           ["profile", "release", "sample", "1", "full"], ["profile", "test", "sample", "0"]):
             with self.subTest(selectors=selectors), self.assertRaises(ValueError):

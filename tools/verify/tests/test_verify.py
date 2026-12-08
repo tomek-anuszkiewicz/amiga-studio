@@ -27,7 +27,7 @@ from timing_report import REPORT_NAME
 import timing_report
 from tools.artifacts.tests.test_verification_case_report import ignore_archive
 from verification_profile_fixtures import (
-    COMMIT_FORMS, COVERAGE_LAUNCHER, FPS_COMMAND, FULL_SINGLESTEP_ENV, NATIVE_CASES,
+    COMMIT_FORMS, COVERAGE_LAUNCHER, FPS_COMMAND, NATIVE_CASES,
     ORDINARY_NEXTEST_COMMAND, ORDINARY_TEST_GROUP, PYTHON_GROUPS, STANDARD_TARGETS,
     WEB_BUILD_GROUP, commit_inventory, coverage_inventory, milestone_inventory, selected,
     successful_profile_command, synthetic_backends,
@@ -464,8 +464,6 @@ class ExecutionTests(unittest.TestCase):
                         if phase == 'Coverage' and name == ORDINARY_TEST_GROUP:
                             expected.append('[PLAN] Coverage artifacts: a fresh run directory under .agent/tmp/coverage/')
                         expected.extend((f'  {phase}: {name}', '    ' + subprocess.list2cmdline(command)))
-                        if name == 'Full SingleStepTests':
-                            expected.append(f'    Environment: {FULL_SINGLESTEP_ENV}')
                     with (self.subTest(flags=flags),
                           patch.object(verify, 'collect_changes', side_effect=AssertionError('Commit read changed paths')),
                           patch.object(verify, 'execute_command') as execute,
@@ -585,21 +583,22 @@ class ExecutionTests(unittest.TestCase):
         self.assert_missing_suite_fails_only_its_profile('commit', 'milestone', 'Artifact report contracts',
                                                        'tools/artifacts/tests')
 
-    def test_commit_rejects_empty_standard_harness(self):
+    def test_standard_harness_is_required_by_diagnostics_and_commit(self):
         harness = self.prepare_profile_checkout()
         for target in STANDARD_TARGETS:
             (harness / f'{target}.rs').unlink()
-        self.assertEqual(selected('test runner standard'), [])
-        for form in COMMIT_FORMS:
-            for flags in (form, (*form, '--plan')):
+        commands = [('test', 'runner', 'standard'), ('test', 'runner')]
+        commands.extend(('commit', *form) for form in COMMIT_FORMS)
+        for command in commands:
+            for flags in (command, (*command, '--plan')):
                 with (self.subTest(flags=flags), patch.object(verify, 'execute_command') as execute,
                       contextlib.redirect_stderr(io.StringIO()) as diagnostics,
                       self.assertRaises(SystemExit) as status):
-                    verify.main(['commit', *flags])
-                self.assertEqual(status.exception.code, 2)
-                execute.assert_not_called()
-                self.assertIn('No standard harness test targets in crates/cpu_tests/tests', diagnostics.getvalue())
-                self.assertFalse((self.root / '.agent/tmp/coverage').exists())
+                    verify.main(list(flags))
+                    self.assertEqual(status.exception.code, 2)
+                    execute.assert_not_called()
+                    self.assertIn('No standard harness test targets in crates/cpu_tests/tests', diagnostics.getvalue())
+                    self.assertFalse((self.root / '.agent/tmp/coverage').exists())
 
     def test_milestone_reports_python_test_and_launcher_failures_and_runs_later_groups(self):
         self.prepare_profile_checkout()

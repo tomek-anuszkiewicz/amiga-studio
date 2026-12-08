@@ -505,7 +505,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
   - **Objective:** Check for regressions after all optimization and refactoring work.
   - **Actionable Scope:**
     - Ensure every optimized handler retains 100% cycle-exact Color Clock fidelity.
-    - Pass the full exhaustive SingleStepTests suite ($env:SINGLESTEP_FULL = "1") and full workspace unit/integration test suites.
+    - Pass the exhaustive SingleStepTests command and the separate workspace diagnostic.
   - **Verification Gate:**
     - `python tools/verify/verify.py test cpu singlestep full`
     - `python tools/verify/verify.py test rust workspace`

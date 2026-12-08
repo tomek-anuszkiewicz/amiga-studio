@@ -404,6 +404,10 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None, *, obse
                     ok = type(native_code) is int and native_code == 0
                     native_status = native_english_status or workspace_test
                     code = native_code if native_status and type(native_code) is int else int(not ok)
+                    if workspace_test and command[:3] == ["cargo", "nextest", "run"] and code:
+                        # The workspace diagnostic exposes Cargo's failure status. The command log
+                        # and case report still contain the original Nextest status.
+                        code = 101 if code > 0 else code
                 except KeyboardInterrupt:
                     code = 130
                     if coverage_run is not None:
@@ -424,7 +428,8 @@ def execute_diagnostic(args, phases, results_dir, started, archive=None, *, obse
                 print(f"{result_label(ok)} {name} ({elapsed:.2f}s): {detail}", flush=True)
                 if not ok and coverage_run is not None:
                     report_incomplete_coverage(name, "failed", coverage_run, log_dir)
-                if not ok and (phase == "Coverage" or args.command == "runner" and args.action in ("bench", "profile")):
+                if not ok and (workspace_test or phase == "Coverage"
+                               or args.command == "runner" and args.action in ("bench", "profile")):
                     break
     except (KeyboardInterrupt, OSError, RuntimeError) as error:
         if own_report:

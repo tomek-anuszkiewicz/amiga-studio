@@ -27,7 +27,7 @@ for associating a report with a task execution.
 | `milestone` | Workspace public function scan, seven Python tool suites, Windows floppy applications and browser integration |
 | `runner bench fps SUITE GROUP [--platform PLATFORM]` | Select `mixed_load_fps`, `floppy_fps` or `all`, then `engine`, `game` or `all`. The platform defaults to `native` for `floppy_fps` and `all` for the other suite selectors. |
 | `runner bench fps CASE-ID GROUP [--platform PLATFORM]` | Select a case in `engine`, `game` or `all`. The platform defaults to every platform available for that case. The `test fps` forms accept the same selectors. |
-| `test rust workspace` | Select the same tests as `cargo test --workspace`, including doctests and the default SingleStep sample |
+| `test rust workspace` | Select the same tests as `cargo test --workspace`, including doctests and one exhaustive SingleStep run |
 | `test rust workspace --coverage` | Run and report coverage for ordinary workspace tests |
 | `test rust crate NAME [suite NAME] [case FILTER]` | One Cargo package, optionally one integration target and filter |
 | `test coverage crate NAME` | All ordinary tests of one package with detailed coverage; excludes cpu_tests |
@@ -40,7 +40,7 @@ for associating a report with a task execution.
 | `test python changed` | Run suites affected by changed owning inputs and shared dependencies |
 | `test python directory PATH [file PATTERN] [case FILTER]` | One Python test directory and optional discovery filters |
 | `test runner [standard\|silicon]` | The default `standard` runs the explicit `test_*.rs` integration targets in `crates/cpu_tests/tests/` except `test_singlestep`. `silicon` runs full SingleStep. |
-| `test cpu singlestep [case FILTER] [profile PROFILE] [full\|sample N]` | Run all vectors by default. Profiles are `test`, `verification` (default) and `release`. |
+| `test cpu singlestep [case FILTER] [profile PROFILE] [full]` | Run all vectors by default. Profiles are `test`, `verification` (default) and `release`. |
 | `check all` | Full English scan and the commit quality and build gates |
 | `check frontmatter` | Check Obsidian document metadata |
 | `check architecture [case FILTER]` | Python repository architecture checks; no Rust compilation |
@@ -84,8 +84,7 @@ benchmarks keep their own output paths.
 `--exact` is accepted only with `test rust crate NAME suite NAME case NAME` or
 `test cpu singlestep case NAME`; it does not change the selected build profile
 or vector comparisons. The focused Rust command fails if the named suite runs
-zero or multiple tests. In SingleStep, `case` names one instruction group and
-`sample` controls how many vectors from that group run.
+zero or multiple eligible tests. In SingleStep, `case` selects groups by name.
 CPU benchmarks use the Cargo benchmark target described below.
 The aggregate SingleStep test saves suite results and combines the reports once
 all selected groups finish. This reporting step runs even when a group fails.
@@ -103,22 +102,36 @@ Examples:
 
 ```powershell
 python tools/verify/verify.py test rust crate cpu_tests suite test_singlestep case test_sub
-python tools/verify/verify.py test cpu singlestep case test_move_w sample 500
-python tools/verify/verify.py test cpu singlestep case test_add_b --exact sample 5 --results-dir .agent/tmp/experiments/add
+python tools/verify/verify.py test cpu singlestep case test_move_w
+python tools/verify/verify.py test cpu singlestep case test_add_b --exact --results-dir .agent/tmp/experiments/add
 python tools/verify/verify.py test python directory tools/bootstrap/tests file test_bootstrap_contract.py case test_all
 python tools/verify/verify.py check architecture case test_file_size_limits
 python tools/verify/verify.py bench instructions inventory --plan
 ```
 
-The generic Rust path preserves the selected Cargo test's normal environment.
+Use Nextest for ordinary Rust tests. The verifier follows Cargo's package and
+target selection and runs eligible doctests separately with Cargo and rustdoc.
+An explicit integration suite runs only that target. The workspace diagnostic
+can take substantially longer than an ordinary crate run because it includes
+the full SingleStep dataset under the Cargo test profile. The commit profile
+runs SingleStep separately with the verification profile.
+
+For focused tests, the first `--` opens Cargo build arguments and the second
+opens test arguments. Use `-- --release -- --nocapture` for an optimized run
+with live output. With no build flags, use `-- -- --nocapture`. Nextest runs
+such tests serially and streams their output. Without `--nocapture`, Nextest
+runs isolated cases concurrently. Use the explicit native route when a build
+or libtest option requires Cargo, such as a custom benchmark or `--format`.
+Nextest can invoke custom benchmark executables while discovering tests.
+`runner build` uses Nextest's binary-only listing so it compiles those targets
+without invoking their executables.
+
 Selecting `test_singlestep` as the target uses the launcher with the unoptimized
-`test` profile. Dedicated SingleStep commands use
-`verification`: release optimization with debug symbols, debug assertions and
-overflow checks enabled. The launcher checks the CPU library and selected Cargo artifact's
-settings and rejects configuration overrides that disable these checks.
-Ordinary crate tests and coverage retain their existing profiles.
-In the dedicated SingleStep command, use `full` or `sample N` to choose how
-many vectors to run.
+`test` profile. Dedicated SingleStep commands default to `verification`, which
+uses release optimization with debug symbols, debug assertions and overflow
+checks enabled. The launcher checks the CPU library and selected executable
+using the Cargo build records forwarded by Nextest. It rejects configuration
+overrides that disable the required verification settings.
 Skill-owned scripts remain owned by their skills. Bootstrap, conversion,
 indexing, worktree management, diary appending, tool installation and baseline
 recording remain workflow operations with their own entry points.
@@ -300,7 +313,7 @@ invocation metadata and interrupted-run recovery.
 
 | Entry point | Details recorded for each case |
 | --- | --- |
-| `verify.py test rust`, `test runner standard` | Cargo test binary and case or doctest identity, outcome and native failure output. Stable libtest leaves per-case elapsed time unavailable. |
+| `verify.py test rust`, `test runner standard` | Nextest records binary and case identities, outcomes and attempt durations. Cargo records doctest identities and failure output. Stable libtest leaves per-case elapsed time unavailable. |
 | `verify.py test coverage`, commit coverage and direct nextest | Native nextest starts, outcomes and each reported attempt's elapsed seconds. |
 | `verify.py test python`, `runner unittest`, `runner python` | Unittest cases, native outcomes and monotonic timing. The parallel runner also captures subtest intervals and worker output. Standard discovery retains suite fixtures. |
 | Book Review `run_tests.py` | Dependency setup, native unittest results and the suite's shared browser lifecycle. |
@@ -364,23 +377,21 @@ launcher still returns a failure.
 
 Full CMP and filtered CMPM have distinct report identities, for example
 `Real68k::CMP.b` and `Real68k::CMP.b::CMPM`. Diffs require matching selection
-identities and sample limits. Reports missing required fields such as `selection`
+identities and historical sample limits. Reports missing required fields such as `selection`
 fail to load; parsed reports with an explicit empty selection are excluded from
 comparisons. New and removed case names remain excluded from status-change comparisons.
 
-Direct Cargo execution of `test_singlestep` also finalizes reports automatically.
-The standard libtest runner sees one aggregate test. The existing verify `case`
-selector matches group names inside Rust through `SINGLESTEP_CASE`; sample limits
-still control vector counts only. For direct Cargo execution, select a group with
-the same environment variable. Set `SINGLESTEP_EXACT=1` when the group name must
-match exactly:
+Both Cargo and Nextest see one SingleStep aggregate test. It runs every
+eligible vector in every selected group and finalizes those reports. The
+verifier's `case` selector matches group names inside Rust. Direct execution can
+set `SINGLESTEP_CASE` to select groups and `SINGLESTEP_EXACT=1` to match a full
+group name.
 
 ```powershell
-python tools/verify/verify.py test cpu singlestep case test_add_b profile verification sample 50
+python tools/verify/verify.py test cpu singlestep case test_add_b --exact
 ```
 
-Set `SINGLESTEP_FULL=1` for all vectors; direct Cargo otherwise retains the
-per-group sample defaults. `RUST_TEST_THREADS` controls group worker count,
+`RUST_TEST_THREADS` controls the group worker count,
 defaulting to available logical CPUs. `SINGLESTEP_RESULTS_DIR` selects an isolated
 report/history directory. Launchers reject concurrent use of the same directory
 through `run.lock`; direct Cargo runs must also be kept separate. A killed or
@@ -803,7 +814,7 @@ scope. Both steps create new files in the supplied directory. To reproduce an
 existing report, preserve the original run and work in a separate directory
 containing its inputs.
 
-Coverage requires `cargo-nextest` 0.9.123 or later. The
+Rust verification requires `cargo-nextest` 0.9.123 or later. The
 [Nextest 0.9.123 release notes](https://github.com/nextest-rs/nextest/releases/tag/cargo-nextest-0.9.123)
 describe the option that streams Cargo's build records while Nextest collects
 the test binary inventory. The verifier saves the build records and the binary
@@ -911,45 +922,28 @@ A software implementation generated the vectors. They provide no direct physical
 68000 measurements. The [upstream methodology](https://github.com/SingleStepTests/680x0#methodology)
 describes the checks applied to that software implementation.
 
-### Execution Modes
+### Select instruction groups or the whole suite
 
-#### A. Fast Smoke Test (Sampled)
-For an explicit sample of up to 50 cases per ordinary instruction test:
-```powershell
-# Run sampled SingleStepTests across all implemented opcodes
-python tools/verify/verify.py test cpu singlestep sample 50
-
-# Run tests for a specific instruction or family
-python tools/verify/verify.py test rust crate cpu_tests suite test_singlestep case test_nop
-python tools/verify/verify.py test rust crate cpu_tests suite test_singlestep case test_add_b
-python tools/verify/verify.py test rust crate cpu_tests suite test_singlestep case test_move_w
-```
-
-#### B. Full Exhaustive Verification (`SINGLESTEP_FULL`)
-Setting `SINGLESTEP_FULL=1` removes the ordinary per-suite sample limit. For each
-vector it executes, the test compares CPU state, instruction clocks and the time,
-direction, address, size and data of each transaction callback. Internal delays
-remain part of the expected timeline. Every mode uses the same assertions. The
-named tests select all 124 JSON files. Filtered CMPM tests also exercise subsets
-of the CMP files. The test loads initial RAM into the isolated fixture and checks
-writes through committed transaction callbacks. The reference's `final.ram`
-adds no separate CPU assertion. See the callback interface's timing and
-electrical signal limits in the
-[CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md#12-input-scope-and-complete-verification).
+Run the whole dataset or select instruction groups for a shorter check.
+The dedicated launcher uses the optimized verification profile by default.
 
 ```powershell
 python tools/verify/verify.py test cpu singlestep full
+python tools/verify/verify.py test cpu singlestep case test_nop --exact
+python tools/verify/verify.py test cpu singlestep case test_add
 ```
 
-#### C. Custom Sample Limit (`SINGLESTEP_LIMIT`)
-To evaluate an arbitrary sample size (e.g. 200 or 500 test cases per opcode):
-```powershell
-python tools/verify/verify.py test cpu singlestep sample 500
-```
+The test compares CPU state, instruction clocks and the time, direction,
+address, size and data of each transaction callback. Internal delays remain
+part of the expected timeline. The named groups cover all 124 JSON files.
+Filtered CMPM groups also exercise subsets of the CMP files. The test loads
+initial RAM into the isolated fixture and checks writes through committed
+transaction callbacks. The reference's `final.ram` adds no separate CPU
+assertion. [CPU verification specification](../../Obsidian/Amiga/Design/Verification/CPU%20SingleStepTests.md#12-input-scope-and-complete-verification)
 
 <a id="provisioning-vectors"></a>
 
-#### D. Provision the SingleStep vectors
+#### Provision the SingleStep vectors
 
 Run this command from the repository root to prepare the SingleStep vectors.
 
@@ -1030,8 +1024,8 @@ older suite results in these reports. Check which suites were selected and when
 their results were written before interpreting the totals.
 
 ```powershell
-# Run sampled SingleStep tests for one opcode with live failure diagnostics
-python tools/verify/verify.py test cpu singlestep case test_add_b sample 50
+# Run the complete ADD.b group and print its execution log
+python tools/verify/verify.py test cpu singlestep case test_add_b --exact --log-level full
 ```
 
 - 🔴 **Regressions:** Tests that previously passed but now fail are highlighted with `⚠️ [REGRESSION DETECTED]`.

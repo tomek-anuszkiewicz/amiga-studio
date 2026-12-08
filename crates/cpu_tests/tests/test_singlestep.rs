@@ -2,37 +2,16 @@
 
 mod common;
 
+use common::reporting::resolve_results_dir;
 use common::schema::SingleStepTest;
 use common::singlestep_runner::is_cmpm_postinc_opcode;
 use common::singlestep_runner::{run_test_file, run_test_file_filtered};
 
-/// Default number of test cases to run per opcode from each test suite
-const DEFAULT_SAMPLE_LIMIT: usize = 50;
-
-/// Resolves effective sample limit, allowing full execution via SINGLESTEP_FULL=1 or custom limit via SINGLESTEP_LIMIT=<N>
-fn resolve_limit(explicit: usize) -> Option<usize> {
-    if let Ok(val) = std::env::var("SINGLESTEP_FULL") {
-        if val == "1" || val.eq_ignore_ascii_case("true") {
-            return None;
-        }
-    }
-    if let Ok(val) = std::env::var("SINGLESTEP_LIMIT") {
-        if val.eq_ignore_ascii_case("full") || val.eq_ignore_ascii_case("all") {
-            return None;
-        }
-        if let Ok(num) = val.parse::<usize>() {
-            return Some(num);
-        }
-    }
-    Some(explicit)
-}
-
 /// Executes a software-generated Tom Harte reference group.
-fn run_test(name: &str, limit: usize) {
-    let effective = resolve_limit(limit);
+fn run_test(name: &str) {
     let harte_path = format!("ref_src/SingleStepTests-680x0/68000/v1/{}.json", name);
 
-    let harte_res = run_test_file(&harte_path, effective).unwrap_or_else(|err| {
+    let harte_res = run_test_file(&harte_path, &resolve_results_dir()).unwrap_or_else(|err| {
         panic!(
             "Failed to open/parse Real 68k test '{}': {}",
             harte_path, err
@@ -56,15 +35,14 @@ fn run_test(name: &str, limit: usize) {
 }
 
 /// Executes a filtered software-generated Tom Harte reference group.
-fn run_test_filtered<F>(name: &str, limit: usize, filter: F)
+fn run_test_filtered<F>(name: &str, filter: F)
 where
     F: Fn(&SingleStepTest) -> bool + Copy,
 {
-    let effective = resolve_limit(limit);
     let harte_path = format!("ref_src/SingleStepTests-680x0/68000/v1/{}.json", name);
 
-    let harte_res =
-        run_test_file_filtered(&harte_path, effective, "CMPM", filter).unwrap_or_else(|err| {
+    let harte_res = run_test_file_filtered(&harte_path, &resolve_results_dir(), "CMPM", filter)
+        .unwrap_or_else(|err| {
             panic!(
                 "Failed to open/parse Real 68k test '{}': {}",
                 harte_path, err
@@ -92,59 +70,59 @@ where
 // ============================================================================
 
 fn test_nop() {
-    run_test("NOP", 100);
+    run_test("NOP");
 }
 
 fn test_rts() {
-    run_test("RTS", DEFAULT_SAMPLE_LIMIT);
+    run_test("RTS");
 }
 
 fn test_trap() {
-    run_test("TRAP", DEFAULT_SAMPLE_LIMIT);
+    run_test("TRAP");
 }
 
 fn test_bcc() {
-    run_test("Bcc", DEFAULT_SAMPLE_LIMIT);
+    run_test("Bcc");
 }
 
 fn test_bsr() {
-    run_test("BSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("BSR");
 }
 
 fn test_jmp() {
-    run_test("JMP", DEFAULT_SAMPLE_LIMIT);
+    run_test("JMP");
 }
 
 fn test_jsr() {
-    run_test("JSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("JSR");
 }
 
 fn test_pea() {
-    run_test("PEA", DEFAULT_SAMPLE_LIMIT);
+    run_test("PEA");
 }
 
 fn test_move_w() {
-    run_test("MOVE.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVE.w");
 }
 
 fn test_move_q() {
-    run_test("MOVE.q", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVE.q");
 }
 
 fn test_movea_w() {
-    run_test("MOVEA.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEA.w");
 }
 
 fn test_movea_l() {
-    run_test("MOVEA.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEA.l");
 }
 
 fn test_movem_w() {
-    run_test("MOVEM.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEM.w");
 }
 
 fn test_movem_l() {
-    run_test("MOVEM.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEM.l");
 }
 
 // ============================================================================
@@ -152,67 +130,67 @@ fn test_movem_l() {
 // ============================================================================
 
 fn test_add_b() {
-    run_test("ADD.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADD.b");
 }
 
 fn test_add_w() {
-    run_test("ADD.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADD.w");
 }
 
 fn test_add_l() {
-    run_test("ADD.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADD.l");
 }
 
 fn test_adda_w() {
-    run_test("ADDA.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADDA.w");
 }
 
 fn test_adda_l() {
-    run_test("ADDA.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADDA.l");
 }
 
 fn test_addx_b() {
-    run_test("ADDX.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADDX.b");
 }
 
 fn test_addx_w() {
-    run_test("ADDX.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADDX.w");
 }
 
 fn test_addx_l() {
-    run_test("ADDX.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ADDX.l");
 }
 
 fn test_sub_b() {
-    run_test("SUB.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUB.b");
 }
 
 fn test_sub_w() {
-    run_test("SUB.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUB.w");
 }
 
 fn test_sub_l() {
-    run_test("SUB.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUB.l");
 }
 
 fn test_suba_w() {
-    run_test("SUBA.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUBA.w");
 }
 
 fn test_suba_l() {
-    run_test("SUBA.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUBA.l");
 }
 
 fn test_subx_b() {
-    run_test("SUBX.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUBX.b");
 }
 
 fn test_subx_w() {
-    run_test("SUBX.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUBX.w");
 }
 
 fn test_subx_l() {
-    run_test("SUBX.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("SUBX.l");
 }
 
 // ============================================================================
@@ -220,51 +198,51 @@ fn test_subx_l() {
 // ============================================================================
 
 fn test_not_b() {
-    run_test("NOT.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("NOT.b");
 }
 
 fn test_not_w() {
-    run_test("NOT.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("NOT.w");
 }
 
 fn test_not_l() {
-    run_test("NOT.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("NOT.l");
 }
 
 fn test_and_b() {
-    run_test("AND.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("AND.b");
 }
 
 fn test_and_w() {
-    run_test("AND.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("AND.w");
 }
 
 fn test_and_l() {
-    run_test("AND.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("AND.l");
 }
 
 fn test_or_b() {
-    run_test("OR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("OR.b");
 }
 
 fn test_or_w() {
-    run_test("OR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("OR.w");
 }
 
 fn test_or_l() {
-    run_test("OR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("OR.l");
 }
 
 fn test_eor_b() {
-    run_test("EOR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("EOR.b");
 }
 
 fn test_eor_w() {
-    run_test("EOR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("EOR.w");
 }
 
 fn test_eor_l() {
-    run_test("EOR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("EOR.l");
 }
 
 // ============================================================================
@@ -272,7 +250,7 @@ fn test_eor_l() {
 // ============================================================================
 
 fn test_bset() {
-    run_test("BSET", DEFAULT_SAMPLE_LIMIT);
+    run_test("BSET");
 }
 
 // ============================================================================
@@ -280,15 +258,15 @@ fn test_bset() {
 // ============================================================================
 
 fn test_asl_b() {
-    run_test("ASL.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ASL.b");
 }
 
 fn test_asl_w() {
-    run_test("ASL.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ASL.w");
 }
 
 fn test_asl_l() {
-    run_test("ASL.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ASL.l");
 }
 
 // ============================================================================
@@ -300,41 +278,35 @@ fn test_asl_l() {
 // ============================================================================
 
 fn test_cmpm_b() {
-    run_test_filtered("CMP.b", DEFAULT_SAMPLE_LIMIT, |t| {
-        is_cmpm_postinc_opcode(t.initial.prefetch[0])
-    });
+    run_test_filtered("CMP.b", |t| is_cmpm_postinc_opcode(t.initial.prefetch[0]));
 }
 
 fn test_cmpm_w() {
-    run_test_filtered("CMP.w", DEFAULT_SAMPLE_LIMIT, |t| {
-        is_cmpm_postinc_opcode(t.initial.prefetch[0])
-    });
+    run_test_filtered("CMP.w", |t| is_cmpm_postinc_opcode(t.initial.prefetch[0]));
 }
 
 fn test_cmpm_l() {
-    run_test_filtered("CMP.l", DEFAULT_SAMPLE_LIMIT, |t| {
-        is_cmpm_postinc_opcode(t.initial.prefetch[0])
-    });
+    run_test_filtered("CMP.l", |t| is_cmpm_postinc_opcode(t.initial.prefetch[0]));
 }
 
 fn test_cmp_b() {
-    run_test("CMP.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("CMP.b");
 }
 
 fn test_cmp_w() {
-    run_test("CMP.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("CMP.w");
 }
 
 fn test_cmp_l() {
-    run_test("CMP.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("CMP.l");
 }
 
 fn test_cmpa_w() {
-    run_test("CMPA.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("CMPA.w");
 }
 
 fn test_cmpa_l() {
-    run_test("CMPA.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("CMPA.l");
 }
 
 // ============================================================================
@@ -342,15 +314,15 @@ fn test_cmpa_l() {
 // ============================================================================
 
 fn test_tst_b() {
-    run_test("TST.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("TST.b");
 }
 
 fn test_tst_w() {
-    run_test("TST.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("TST.w");
 }
 
 fn test_tst_l() {
-    run_test("TST.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("TST.l");
 }
 
 // ============================================================================
@@ -358,87 +330,87 @@ fn test_tst_l() {
 // ============================================================================
 
 fn test_asr_b() {
-    run_test("ASR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ASR.b");
 }
 
 fn test_asr_w() {
-    run_test("ASR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ASR.w");
 }
 
 fn test_asr_l() {
-    run_test("ASR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ASR.l");
 }
 
 fn test_lsl_b() {
-    run_test("LSL.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("LSL.b");
 }
 
 fn test_lsl_w() {
-    run_test("LSL.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("LSL.w");
 }
 
 fn test_lsl_l() {
-    run_test("LSL.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("LSL.l");
 }
 
 fn test_lsr_b() {
-    run_test("LSR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("LSR.b");
 }
 
 fn test_lsr_w() {
-    run_test("LSR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("LSR.w");
 }
 
 fn test_lsr_l() {
-    run_test("LSR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("LSR.l");
 }
 
 fn test_rol_b() {
-    run_test("ROL.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROL.b");
 }
 
 fn test_rol_w() {
-    run_test("ROL.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROL.w");
 }
 
 fn test_rol_l() {
-    run_test("ROL.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROL.l");
 }
 
 fn test_ror_b() {
-    run_test("ROR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROR.b");
 }
 
 fn test_ror_w() {
-    run_test("ROR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROR.w");
 }
 
 fn test_ror_l() {
-    run_test("ROR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROR.l");
 }
 
 fn test_roxl_b() {
-    run_test("ROXL.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROXL.b");
 }
 
 fn test_roxl_w() {
-    run_test("ROXL.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROXL.w");
 }
 
 fn test_roxl_l() {
-    run_test("ROXL.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROXL.l");
 }
 
 fn test_roxr_b() {
-    run_test("ROXR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROXR.b");
 }
 
 fn test_roxr_w() {
-    run_test("ROXR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROXR.w");
 }
 
 fn test_roxr_l() {
-    run_test("ROXR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("ROXR.l");
 }
 
 // ============================================================================
@@ -446,15 +418,15 @@ fn test_roxr_l() {
 // ============================================================================
 
 fn test_btst() {
-    run_test("BTST", DEFAULT_SAMPLE_LIMIT);
+    run_test("BTST");
 }
 
 fn test_bclr() {
-    run_test("BCLR", DEFAULT_SAMPLE_LIMIT);
+    run_test("BCLR");
 }
 
 fn test_bchg() {
-    run_test("BCHG", DEFAULT_SAMPLE_LIMIT);
+    run_test("BCHG");
 }
 
 // ============================================================================
@@ -462,11 +434,11 @@ fn test_bchg() {
 // ============================================================================
 
 fn test_move_b() {
-    run_test("MOVE.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVE.b");
 }
 
 fn test_move_l() {
-    run_test("MOVE.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVE.l");
 }
 
 // ============================================================================
@@ -474,19 +446,19 @@ fn test_move_l() {
 // ============================================================================
 
 fn test_mulu() {
-    run_test("MULU", DEFAULT_SAMPLE_LIMIT);
+    run_test("MULU");
 }
 
 fn test_muls() {
-    run_test("MULS", DEFAULT_SAMPLE_LIMIT);
+    run_test("MULS");
 }
 
 fn test_divu() {
-    run_test("DIVU", DEFAULT_SAMPLE_LIMIT);
+    run_test("DIVU");
 }
 
 fn test_divs() {
-    run_test("DIVS", DEFAULT_SAMPLE_LIMIT);
+    run_test("DIVS");
 }
 
 // ============================================================================
@@ -494,59 +466,59 @@ fn test_divs() {
 // ============================================================================
 
 fn test_clr_b() {
-    run_test("CLR.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("CLR.b");
 }
 
 fn test_clr_w() {
-    run_test("CLR.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("CLR.w");
 }
 
 fn test_clr_l() {
-    run_test("CLR.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("CLR.l");
 }
 
 fn test_neg_b() {
-    run_test("NEG.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("NEG.b");
 }
 
 fn test_neg_w() {
-    run_test("NEG.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("NEG.w");
 }
 
 fn test_neg_l() {
-    run_test("NEG.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("NEG.l");
 }
 
 fn test_negx_b() {
-    run_test("NEGX.b", DEFAULT_SAMPLE_LIMIT);
+    run_test("NEGX.b");
 }
 
 fn test_negx_w() {
-    run_test("NEGX.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("NEGX.w");
 }
 
 fn test_negx_l() {
-    run_test("NEGX.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("NEGX.l");
 }
 
 fn test_ext_w() {
-    run_test("EXT.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("EXT.w");
 }
 
 fn test_ext_l() {
-    run_test("EXT.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("EXT.l");
 }
 
 fn test_abcd() {
-    run_test("ABCD", DEFAULT_SAMPLE_LIMIT);
+    run_test("ABCD");
 }
 
 fn test_sbcd() {
-    run_test("SBCD", DEFAULT_SAMPLE_LIMIT);
+    run_test("SBCD");
 }
 
 fn test_nbcd() {
-    run_test("NBCD", DEFAULT_SAMPLE_LIMIT);
+    run_test("NBCD");
 }
 
 // ============================================================================
@@ -554,11 +526,11 @@ fn test_nbcd() {
 // ============================================================================
 
 fn test_dbcc() {
-    run_test("DBcc", DEFAULT_SAMPLE_LIMIT);
+    run_test("DBcc");
 }
 
 fn test_scc() {
-    run_test("Scc", DEFAULT_SAMPLE_LIMIT);
+    run_test("Scc");
 }
 
 // ============================================================================
@@ -566,27 +538,27 @@ fn test_scc() {
 // ============================================================================
 
 fn test_swap() {
-    run_test("SWAP", DEFAULT_SAMPLE_LIMIT);
+    run_test("SWAP");
 }
 
 fn test_exg() {
-    run_test("EXG", DEFAULT_SAMPLE_LIMIT);
+    run_test("EXG");
 }
 
 fn test_link() {
-    run_test("LINK", DEFAULT_SAMPLE_LIMIT);
+    run_test("LINK");
 }
 
 fn test_unlink() {
-    run_test("UNLINK", DEFAULT_SAMPLE_LIMIT);
+    run_test("UNLINK");
 }
 
 fn test_lea() {
-    run_test("LEA", DEFAULT_SAMPLE_LIMIT);
+    run_test("LEA");
 }
 
 fn test_chk() {
-    run_test("CHK", DEFAULT_SAMPLE_LIMIT);
+    run_test("CHK");
 }
 
 // ============================================================================
@@ -594,23 +566,23 @@ fn test_chk() {
 // ============================================================================
 
 fn test_move_to_ccr() {
-    run_test("MOVEtoCCR", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEtoCCR");
 }
 
 fn test_move_to_sr() {
-    run_test("MOVEtoSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEtoSR");
 }
 
 fn test_move_from_sr() {
-    run_test("MOVEfromSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEfromSR");
 }
 
 fn test_move_to_usp() {
-    run_test("MOVEtoUSP", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEtoUSP");
 }
 
 fn test_move_from_usp() {
-    run_test("MOVEfromUSP", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEfromUSP");
 }
 
 fn test_stop() {
@@ -630,56 +602,56 @@ fn test_stop() {
 }
 
 fn test_reset() {
-    run_test("RESET", DEFAULT_SAMPLE_LIMIT);
+    run_test("RESET");
 }
 
 fn test_tas() {
-    run_test("TAS", DEFAULT_SAMPLE_LIMIT);
+    run_test("TAS");
 }
 
 fn test_rte() {
-    run_test("RTE", DEFAULT_SAMPLE_LIMIT);
+    run_test("RTE");
 }
 
 fn test_rtr() {
-    run_test("RTR", DEFAULT_SAMPLE_LIMIT);
+    run_test("RTR");
 }
 
 fn test_trapv() {
-    run_test("TRAPV", DEFAULT_SAMPLE_LIMIT);
+    run_test("TRAPV");
 }
 
 fn test_andi_to_ccr() {
-    run_test("ANDItoCCR", DEFAULT_SAMPLE_LIMIT);
+    run_test("ANDItoCCR");
 }
 
 fn test_andi_to_sr() {
-    run_test("ANDItoSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("ANDItoSR");
 }
 
 fn test_ori_to_ccr() {
-    run_test("ORItoCCR", DEFAULT_SAMPLE_LIMIT);
+    run_test("ORItoCCR");
 }
 
 fn test_ori_to_sr() {
-    run_test("ORItoSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("ORItoSR");
 }
 
 fn test_eori_to_ccr() {
-    run_test("EORItoCCR", DEFAULT_SAMPLE_LIMIT);
+    run_test("EORItoCCR");
 }
 
 fn test_eori_to_sr() {
-    run_test("EORItoSR", DEFAULT_SAMPLE_LIMIT);
+    run_test("EORItoSR");
 }
 
 // Both MOVEP reference files were previously absent from the SingleStep suite.
 fn test_movep_w() {
-    run_test("MOVEP.w", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEP.w");
 }
 
 fn test_movep_l() {
-    run_test("MOVEP.l", DEFAULT_SAMPLE_LIMIT);
+    run_test("MOVEP.l");
 }
 
 /// Runs every selected group before finalizing reports and asserting the result.
