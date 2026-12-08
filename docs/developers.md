@@ -55,6 +55,12 @@ command again after changing the game assets or source.
 Use `--port` to choose a loopback port and `--output` to choose the completed
 site directory. The default destination is `.agent/tmp/web-dist`.
 
+Changing the port changes the browser origin, which the browser identifies
+by the URL scheme, host and port. The Player stores progress separately for
+each game, browser profile and origin. When the original address is available
+again, serve the same game there and open it in the same browser profile to
+find your earlier progress.
+
 Pass the native Library game's directory to build its package. It contains
 `game.json`, with `configurations.json` in its parent Library. The builder
 validates the game and reads the selected configuration, Kickstart and

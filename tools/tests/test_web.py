@@ -1,6 +1,7 @@
 """Exercise the browser launcher and its child process contracts."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+import errno
 from hashlib import sha256
 from io import StringIO
 import json
@@ -128,6 +129,85 @@ RECORD_CALLER = dedent("""\
             "environment_unchanged": os.environ == environment,
         }), encoding="utf-8")
 """)
+
+
+class LocalServerStartup(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory(prefix="local browser server "))
+        self.site = Path(directory).resolve() / "site"
+
+    def test_local_socket_errors_report_the_failed_port_and_preserve_the_site(self):
+        access_denied = OSError("Fixture socket access denied")
+        access_denied.winerror = 10013
+        windows_address_in_use = OSError("Fixture Windows address in use")
+        windows_address_in_use.winerror = 10048
+        address_in_use = OSError(errno.EADDRINUSE, "Fixture address in use")
+        address_unavailable = OSError(errno.EADDRNOTAVAIL, "Fixture address not available")
+        cases = (
+            (access_denied, {}, [], 8080, 8081),
+            (address_in_use, {"TRUNK_SERVE_PORT": "8123"}, ["--port", "8081"], 8081, 8082),
+            (windows_address_in_use, {"TRUNK_SERVE_PORT": "8123"}, [], 8123, 8081),
+            (address_unavailable, {}, [], 8080, None),
+        )
+        contents = b"fixture browser site"
+
+        def build(destination, **_):
+            destination.mkdir(exist_ok=True)
+            (destination / "index.html").write_bytes(contents)
+
+        for error, environment, port_args, port, alternate_port in cases:
+            with self.subTest(error=error, port=port):
+                # Each attempt must publish its own site before opening the port.
+                index = self.site / "index.html"
+                index.unlink(missing_ok=True)
+
+                def start_server(address, handler):
+                    self.assertEqual(address, ("127.0.0.1", port))
+                    self.assertEqual(index.read_bytes(), contents)
+                    raise error
+
+                stdout, stderr = StringIO(), StringIO()
+                with (
+                    patch.dict(os.environ, environment, clear=True),
+                    patch.object(web, "build_site", side_effect=build),
+                    patch.object(web, "ThreadingHTTPServer", side_effect=start_server) as start,
+                    redirect_stdout(stdout),
+                    redirect_stderr(stderr),
+                ):
+                    status = web.main(["serve", "--output", str(self.site), *port_args])
+
+                self.assertEqual(status, 1)
+                start.assert_called_once()
+                self.assertEqual(index.read_bytes(), contents)
+                self.assertEqual(stdout.getvalue(), "")
+                message = stderr.getvalue()
+                if alternate_port is None:
+                    self.assertEqual(message, f"{error}\n")
+                else:
+                    self.assertEqual(message.count(str(error)), 1)
+                    self.assertIn(f"127.0.0.1:{port}.", message)
+                    self.assertIn(f"`python tools/app.py browser run --port {alternate_port}`", message)
+                    self.assertIn("Keep any game directory and `--output` arguments from your original command.",
+                                  message)
+
+    def test_site_preparation_error_does_not_suggest_a_port_or_start_a_server(self):
+        error = OSError("Fixture game preparation denied")
+        error.winerror = 10013
+        stdout, stderr = StringIO(), StringIO()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(web, "prepare_game", side_effect=error) as prepare,
+            patch.object(web, "ThreadingHTTPServer") as start,
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            status = web.main(["serve", "--output", str(self.site)])
+
+        self.assertEqual(status, 1)
+        prepare.assert_called_once()
+        start.assert_not_called()
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(stderr.getvalue(), f"{error}\n")
 
 
 class WebLauncherContracts(unittest.TestCase):

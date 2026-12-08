@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import errno
 from functools import partial
 from hashlib import sha256
 from http import HTTPStatus
@@ -244,8 +245,21 @@ def serve_site(directory, port, *, docker=False):
         run_child(["docker", "compose", "-f", "tools/docker/compose.yaml", "up", "web"], env=environment)
         return
     handler = partial(IsolatedFiles, directory=directory)
-    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
-        print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+    host = "127.0.0.1"
+    try:
+        server = ThreadingHTTPServer((host, port), handler)
+    except OSError as error:
+        if getattr(error, "winerror", None) in (10013, 10048) or error.errno == errno.EADDRINUSE:
+            alternate_port = 8082 if port == 8081 else 8081
+            raise OSError(
+                f"{error}\n"
+                f"Could not start the local browser server on {host}:{port}. "
+                f"Try another port with `python tools/app.py browser run --port {alternate_port}`. "
+                "Keep any game directory and `--output` arguments from your original command."
+            ) from error
+        raise
+    with server:
+        print(f"http://{host}:{server.server_port}/", flush=True)
         server.serve_forever()
 
 
