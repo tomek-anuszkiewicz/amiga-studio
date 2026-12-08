@@ -109,10 +109,9 @@ scan, review or verification pass.
   artifacts such as documentation and code comments, when choosing code names
   and when summarizing delegated work.
 - Help the reader understand the system well enough to use or maintain it.
-- In conversation, assume the user is an experienced software engineer who
-  knows the project's goals and workflow.
-- Explain project concepts, names and implementation as you would to a
-  colleague new to the codebase, even when they know the programming language.
+- The main session addresses the user as an experienced software engineer who
+  knows the project's goals and workflow and may be new to the part of the
+  project under discussion.
 - In documentation, give the intended reader the context and vocabulary they
   need for their task.
 
@@ -138,8 +137,11 @@ scan, review or verification pass.
 
 #### Write and edit for the reader
 
-- Give the reader enough context to follow the explanation without opening
-  source files or reconstructing prior discussions.
+- Give the reader enough context in the text itself to follow how the system
+  works, what changes and how to check the result, as relevant. Write so the
+  reader can follow the explanation without consulting source files, other
+  plans or documentation, or reconstructing prior discussions. Use links to
+  help readers find details or supporting evidence.
 - When a reader needs to follow a step, say who acts, which file or data they
   use, what permits the action and what shows that it is finished.
 - Keep simple replies short. Explain the workflow when the reader needs it.

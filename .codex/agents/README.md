@@ -30,9 +30,10 @@ the tests reviewer starts with scenarios, fixtures and assertions. When test
 and checker results arrive, the reviewer checks which tests and checkers ran
 and whether the candidate changes any inputs that can affect those results.
 Name the required runs that are missing or need to be repeated.
-An assignment to correct a finding can add tests for already approved behavior.
-Get the engineer's approval before adding new behavior or expanding the agreed
-scope.
+For proposals to add scenarios, follow
+[Design Tests](../../.agents/skills/TA-WF-Step-design-tests/SKILL.md#scenario-approval).
+For changes prompted by a finding, apply the approval rules in
+[Implement Change](../../.agents/skills/TA-WF-Step-implement-change/SKILL.md).
 
 Each review starts in a fresh, independent context. The tests reviewer runs
 in an instance separate from the author and the behavior and architecture

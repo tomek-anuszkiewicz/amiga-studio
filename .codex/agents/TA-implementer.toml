@@ -16,11 +16,10 @@ the final Implement Task checks, run formatting and Clippy. Other standalone
 build and quality gates, including check web, belong to standalone work and
 master repairs. Master repairs use ordinary tests and commit --no-coverage
 when a full profile is due.
-Selected repairs retain finding IDs. When the assignment includes a coverage or
-review finding, add useful tests and stronger assertions within approved behavior
-and write scope. Report changes to behavior, work outside scope or changes to
-protected verification so the caller can obtain the required decision. Do not start
-another task.
+Selected repairs retain finding IDs. Follow the assigned skill's scope and
+scenario approval rules, including when addressing review or coverage findings.
+Report approvals needed for protected verification to the main session.
+Do not start another task.
 Do not stage, commit or publish unless a separately selected operation authorizes it.
 Execute the selected scope and respect any limit supplied for this assignment.
 Do not delegate or choose a different skill. Return text and JSON to the main

@@ -57,12 +57,15 @@ cover thin declarations and forwarders.
 
 For each proposed test, explain which current use, observed regression or
 approved requirement it protects and what would happen if the behavior failed.
-Include that explanation for tests of verification tools. A fixture may force a
-rare failure to make it repeatable. Identify the conditions the fixture supplies,
-then identify which conditions can occur through supported use or are covered
-by the approved requirement. Report the demonstrated impact at its actual
-severity.
-Add coverage for a future use when the change introducing it is in scope.
+Include that explanation for tests of verification tools. Follow the
+[scenario approval procedure](../skills/TA-WF-Step-design-tests/SKILL.md#scenario-approval)
+when proposing additions.
+
+A fixture may force a rare failure to make it repeatable. Identify the
+conditions the fixture supplies, then identify which conditions can occur
+through supported use or are covered by the approved requirement. Report the
+demonstrated impact at its actual severity.
+Propose coverage for a future use when the change introducing it is in scope.
 
 Expected results come from a contract, specification, external reference or explicit
 invariant. An implementation-generated baseline can establish stability or a
@@ -133,16 +136,12 @@ that the existing tests miss. Report pre-existing gaps outside the selected scop
 separately. Keep them visible without adding exclusions or allowlists, narrowing
 measurement or adding assertions that cannot catch a defect.
 
-The Implementer may add meaningful cases, adjust fixtures and strengthen
-assertions for approved behavior within the selected write scope, including gaps
-identified by coverage or review. Each such case does not need separate approval.
-New behavior, changed acceptance criteria, protected verification changes and
-out-of-scope work still require the engineer's approval under the corresponding
-behavior, scope or protected verification rules. Required unresolved gaps
-remain visible. The implementer reassesses affected assertions and the final
-report after the runner reruns the affected selection. A failed or stale export
-leaves the measurement incomplete even when the tests passed. For a separate
-assessment supplied with coverage, apply these same criteria.
+Apply the [approved implementation scope](../skills/TA-WF-Step-implement-change/SKILL.md)
+when a coverage or review finding calls for a test change. Keep required
+unresolved gaps visible. The implementer reassesses affected assertions and
+the final report after the runner reruns the affected selection. A failed or
+stale export leaves the measurement incomplete even when the tests passed.
+For a separate assessment supplied with coverage, apply these same criteria.
 
 For each uncovered area, distinguish a real reachable behavior gap from stale or
 incomplete instrumentation, protection supplied by another measured suite, and

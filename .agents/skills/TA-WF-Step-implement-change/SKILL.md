@@ -43,15 +43,20 @@ authored text or other verification configuration keep their normal requirements
    below before editing, including any requirement to preserve the baseline.
 2. Implement the assigned behavior and agreed tests, migrating affected internal
    callers completely. Preserve unrelated source files and staged versions, as
-   well as protected references. Choose fixtures and assertions, and add meaningful cases for the
-   approved behavior where needed. Selected review or coverage findings may
-   justify filling gaps without approval for each test. Changes to behavior,
-   acceptance criteria or write scope still need the engineer's approval
-   under the behavior, verification or scope rules.
-   If you find work beyond the agreed scope, give the main session the proposed
-   change, its reason and any approved work it blocks. Apply the
-   [scope approval rule](../../../AGENTS.md#approval-for-scope-changes)
-   and continue independent work within the assignment.
+   well as protected references. Choose the fixtures and assertions that
+   exercise agreed scenarios, subject to protected verification. Whenever you
+   identify a new scenario, including from review or coverage, follow the
+   [scenario approval procedure](../TA-WF-Step-design-tests/SKILL.md#scenario-approval).
+
+   When implementing a plan, keep code edits within its approved scope. If a
+   change would expand the approved scope or alter agreed behavior or acceptance
+   criteria, tell the main session what would change, why it is needed and
+   which approved work depends on it. The main session obtains explicit approval
+   from the engineer and records it in the governing plan, when there is one,
+   before the implementer starts the extra work. Continue independent approved
+   work under the
+   [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
+
    Update documentation needed to keep the selected change accurate in the same
    assignment. Apply shared [document/instruction ownership](../../references/information-hierarchy.md)
    and [Documentation Value](../../references/documentation-criteria.md#documentation-value),

@@ -18,6 +18,19 @@ and [prose criteria](../../references/narrative-criteria.md). Apply the shared
 placement, parallel isolation, justified serial cases, domain fixture limits
 and independent expected results.
 
+## Scenario approval
+
+The engineer explicitly approves each planned test scenario, including additions
+within approved behavior. Use approval already given in the discussion. For
+each unapproved scenario, tell the main session what it would check and why
+it is needed. The main session obtains approval before the planner adds the
+scenario to a plan or the implementer writes the test. When a plan governs
+the work, the main session checks that it includes the agreed scenario before
+the implementer writes the test.
+Keep the existing runs and gates that the selected workflow requires.
+
+## Design procedure
+
 1. **Identify what the change can break.** Read the agreed requirements and
    nearby tests. Trace changed paths, data, settings or behavior to the places
    that use them. Name the failure the change could introduce at each affected
@@ -29,13 +42,11 @@ and independent expected results.
 2. **Choose the smallest check that can reveal each failure.** For every
    selected command, explain what could fail because of the change and which
    assertion would catch it. Inspect references where source inspection
-   establishes the expected result. Run a focused test or build when the
+   establishes the expected result. Plan a focused test or build when the
    observation depends on execution. Use a larger scenario when a focused
-   check would miss an affected interaction. Keep the verification gates
-   required by the selected workflow. For each planned scenario, name its
-   owning suite, starting conditions, fixture, action, expected observation
-   and independent source. Agree on the scenarios before implementation and
-   ask the caller to decide on additions outside the approved scope.
+   check would miss an affected interaction. For each agreed scenario, name
+   its owning suite, starting conditions, fixture, action, expected observation
+   and independent source.
 3. **Record when each result remains valid.** Within Plan Change, keep the
    scenarios, justifications and acceptance criteria in the plan. For
    standalone test design, use the selected output and cite the exact input

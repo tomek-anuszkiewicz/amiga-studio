@@ -29,9 +29,18 @@ criteria and tests, search the [review decisions register](../../references/revi
 by subject and owning requirement. Check the entries that cover the change against the current
 requirements and plan inputs. Identify the starting state, intended behavior and
 unresolved choices. Preserve existing decisions and unfinished work when amending
-a plan. List optional ideas as separate proposals. They require the user's
-explicit selection under the
+a plan. Include requirements, implementation steps, acceptance criteria and
+deployment actions the engineer requested or explicitly approved in the
+discussion. For a proposed addition awaiting approval, give the main session
+a separate proposal that explains what would change and why it is needed.
+The main session obtains the engineer's explicit approval before the planner
+adds the change under the
 [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
+
+Name the affected component and the concrete change in the plan title. Keep
+changes together when they can be delivered and checked together. Use phases
+when the order reflects an actual dependency or a checkpoint agreed with the
+engineer.
 
 Immediately below the plan title, answer these questions in a short list.
 
@@ -43,7 +52,11 @@ Immediately below the plan title, answer these questions in a short list.
    criteria, with one short, verifiable expected behavior or result per bullet.
 
 Put supporting detail and test design after this opening. Refer to the listed
-acceptance criteria when describing how to verify them.
+acceptance criteria when describing how to verify them. Include enough context
+in the plan itself for an experienced software engineer new to this part of
+the project to understand the proposed change, what results to expect and how
+to verify them. Apply the shared
+[intended reader criteria](../../references/narrative-criteria.md#read-the-text-as-its-intended-reader).
 
 On every creation or amendment, apply
 [TA-WF-Step-design-tests](../TA-WF-Step-design-tests/SKILL.md) to the resulting
@@ -71,15 +84,26 @@ to record or reconcile the status in the primary plan. Keep prior status and
 decisions when amending an older plan.
 
 The planner returns the summary, risks, decisions and path of each saved plan
-to the main session. List unresolved behavior and missing authorization among
-the open decisions. As the final step for each saved plan, the main session assigns
+to the main session. Report unresolved behavior and approvals still needed.
+Before handing over each saved plan, the main session assigns
 one wording-only pass to `TA-doc-updater` using
 [Update Docs](../TA-WF-Step-update-docs/SKILL.md). Give the updater the saved
-plan with its test scenarios as the only editable file. Preserve requirements,
-scope, decisions, operational status, scenario IDs and expected results.
-The main session checks the diff against the planner's result and links the
-plan in its reply. Report a pass that could not finish. For chat-only drafts,
-the planner supplies the complete draft directly.
+plan with its test scenarios as the only editable file. The updater first
+reads the plan on its own to find passages where the reader would need more
+context or would have to guess what a term means. The updater fills those gaps
+from approved requirements and recorded facts. At first use, explain a
+project-specific term through the action, input or result it refers to, then
+give the exact name if it helps the reader find it. Ask the planner or main
+session about passages whose meaning remains unclear. Preserve requirements,
+scope, decisions, open questions, operational status, scenario IDs, inputs,
+assertions and expected results.
+For chat-only drafts, the planner supplies the complete draft directly.
+Before presenting a plan or draft, the main session checks that it provides
+the context needed to understand the change, expected results and checks.
+Compare the wording diff for saved plans with the planner's result. Check the
+final scope, phases and checks against the engineer's decisions, including the
+approved test scenarios. Resolve discrepancies before handoff. Link each
+saved plan in the reply and report any wording pass that could not finish.
 
 Planning ends with the plan and reconciled scenarios. It requires no telemetry
 registration, checkout provisioning or implementation.
