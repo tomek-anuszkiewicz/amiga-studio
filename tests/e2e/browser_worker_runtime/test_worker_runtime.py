@@ -106,6 +106,11 @@ def check_startup(browser, url, delayed, output):
         assert not initial["failures"], initial
         startup = page.evaluate("startupWorker")
         assert startup == {"created": 1, "shared": True}, startup
+        bridge_modules = page.evaluate("""() => [...new Set(performance.getEntriesByType('resource')
+            .map(entry => new URL(entry.name))
+            .filter(url => url.pathname.endsWith('/host_bridge.js'))
+            .map(url => url.pathname + url.search + url.hash))]""")
+        assert len(bridge_modules) == 1, f"Expected one production host bridge module, saw {bridge_modules}"
 
         # A fresh package runs as soon as its game starts. Stop that machine
         # before measuring whether its worker and the window both settle.
@@ -127,12 +132,13 @@ def check_startup(browser, url, delayed, output):
         exported_probe_hooks = page.evaluate("""async () => {
             const module = await WebAssembly.compileStreaming(fetch('index.wasm'));
             return WebAssembly.Module.exports(module).filter(
-                item => /runtimeprobe|worker_observe|worker_test_panic/i.test(item.name));
+                item => /runtimeprobe|worker_observe|worker_test_panic|arm_emulation_failure/i.test(item.name));
         }""")
         assert not exported_probe_hooks, "Production artifact contains diagnostic exports"
         assert not errors, errors
         assert not any(message["type"] == "error" for message in console), console
-        result = {"delayed_initialization": delayed, "startup": startup, "initial": initial,
+        result = {"delayed_initialization": delayed, "startup": startup, "bridge_modules": bridge_modules,
+                  "initial": initial,
                   "idle": after, "resumed": resumed, "page_errors": errors, "console": console}
         return result
 
@@ -141,8 +147,8 @@ def check_unread_video(browser, url, directory):
     """Run a colored guest while the window holds back every animation frame."""
     with observed_context(player_context(browser), directory) as context:
         errors = []
-        # Keep browser event delivery active so worker outputs can be counted while
-        # no GUI frame runs. Restore every queued callback exactly once on release.
+        # Keep browser event delivery active while drawing is held. Restore
+        # every queued callback exactly once on release.
         context.add_init_script("""
             const request = window.requestAnimationFrame.bind(window);
             const pending = [];
@@ -160,13 +166,19 @@ def check_unread_video(browser, url, directory):
         """)
         page = start_page(context, url, errors)
         wait_gameplay_input(page, True)
-        started = observe_owner(page)["snapshot"]["state"]["denise"]["frame_builder"]["frame_number"]
         page.evaluate("holdGui = true")
         page.wait_for_function("heldGuiFrames > 0", timeout=30000, polling=20)
-        start = page.evaluate("workerReport.outputs")
-        page.wait_for_function("start => workerReport.outputs >= start + 5",
-                               arg=start, timeout=30000, polling=20)
-        outputs = page.evaluate("workerReport.outputs") - start
+        started = observe_owner(page)
+        started_field = started["snapshot"]["state"]["denise"]["frame_builder"]["frame_number"]
+        deadline = monotonic() + 30
+        while True:
+            held = observe_owner(page)
+            held_field = held["snapshot"]["state"]["denise"]["frame_builder"]["frame_number"]
+            if held_field >= started_field + 5:
+                break
+            assert monotonic() < deadline, "Fewer than five guest fields finished while GUI frames were held"
+            page.wait_for_timeout(20)
+        assert held["cck"] > started["cck"], (started["cck"], held["cck"])
         page.evaluate("releaseGui()")
         page.keyboard.press("F5")
         wait_gameplay_input(page, False)
@@ -175,11 +187,13 @@ def check_unread_video(browser, url, directory):
         frame = saved["state"]["denise"]["frame_builder"]
         frame_number = frame["frame_number"]
         d0 = saved["state"]["cpu"]["d"][0]
-        assert frame_number >= started + 5, f"Only {frame_number - started} fields completed after starting the hold"
+        assert frame_number >= held_field, f"Field number went backward from {held_field} to {frame_number}"
         assert d0 == 0x2A, f"Guest did not set D0 to $2A (observed ${d0:X})"
         assert saved["state"]["denise"]["frame_cursor"]["field_finished"]
         assert not errors and not page.evaluate("workerReport.failures"), errors
-        return {"outputs_while_window_held": outputs, "starting_field": started, "paused_field": frame_number, "d0": d0}
+        return {"starting_field": started_field, "field_while_window_held": held_field,
+                "starting_cck": started["cck"], "cck_while_window_held": held["cck"],
+                "paused_field": frame_number, "d0": d0}
 
 
 def field_color_rom(*, field_actions=()):
@@ -307,6 +321,7 @@ def build_worker_games(directory, *, observation):
                                        "Worker field colors", drive_activity_rom())
     video_dist = directory / "site" / "video"
     build_browser_distribution(video_dist, game=video_game)
+    build_browser_distribution(directory / "site" / "video-observation", game=video_game, observation=True)
     if observation is None:
         control_game = write_library_fixture(
             directory / "control-library", CONTROL_GAME, "Worker input", field_color_rom(),
@@ -1036,41 +1051,60 @@ def check_game_controls(browser, url, directory, other_game_url):
 
 
 
-# Keep RTC queries from adding worker replies to the counted video notifications.
-# Playback still uses the live monotonic clock in each realm.
+# Keep the two realms' UTC readings stable. Playback uses the worker's live
+# monotonic clock while the test can independently advance the GUI clock.
 HELD_VIDEO_CLOCK = "Date.now = () => 1795958400123;\n"
 
 
 def control_worker_video_ticks(route):
     response = route.fetch()
     source = response.text()
-    # Stop between real worker ticks, after the notification and matching shared
-    # image/status have been published. Both the producer and the GUI use Wasm.
+    # Stop between real worker ticks. The opt-in export reads actual field,
+    # picture and command state after a tick. The JS wake carries none of it.
     replacements = {
         "let wasm;": """let wasm;
-let testOutputCount = 0;
-let testOutputLimit = 12;
-const testPostMessage = globalThis.postMessage.bind(globalThis);
-globalThis.postMessage = (message, ...options) => {
-    if (message.type === 'output') testOutputCount++;
-    testPostMessage(message, ...options);
-};""",
+let videoGate = {id: 0, field: 12};
+let videoHeld = false;
+let videoTicks = 0;
+const videoState = () => ({...JSON.parse(host_worker_observe_video()), ticks: videoTicks});
+function videoGateReached(target, state) {
+    return (target.field === undefined || state.field >= target.field)
+        && (target.fieldFinished === undefined || state.field_finished === target.fieldFinished)
+        && (target.pausePending === undefined || state.pause_pending === target.pausePending)
+        && (target.running === undefined || state.running === target.running)
+        && (target.requests === undefined || state.current_picture_requests >= target.requests)
+        && (target.pictures === undefined || state.picture_count >= target.pictures);
+}""",
         "    schedule++;": """    schedule++;
-    if (testOutputCount >= testOutputLimit) return;""",
+    if (videoHeld) return;
+    videoTicks++;""",
         "        const delay = host_worker_tick();": """        const delay = host_worker_tick();
-        if (testOutputCount >= testOutputLimit) {
-            testPostMessage({type: 'test-video-held', outputs: testOutputCount});
-            return;
+        if (videoGate && delay !== STOPPED) {
+            const state = videoState();
+            if (videoGateReached(videoGate, state)) {
+                videoHeld = true;
+                postMessage({type: 'test-video-state', id: videoGate.id, state});
+                return;
+            }
         }""",
         "        onmessage = event => {": """        onmessage = event => {
+            if (event.data?.type === 'test-video-read') {
+                postMessage({type: 'test-video-state', id: event.data.id, state: videoState()});
+                return;
+            }
             if (event.data?.type === 'test-video-advance') {
-                testOutputLimit = testOutputCount + event.data.outputs;
+                videoGate = event.data.target && {...event.data.target, id: event.data.id};
+                videoHeld = false;
+                tick();
+                return;
             }""",
     }
     for marker, replacement in replacements.items():
         assert source.count(marker) == 1, f"Worker scheduling boundary changed at {marker!r}"
         source = source.replace(marker, replacement)
-    route.fulfill(response=response, body=HELD_VIDEO_CLOCK + source)
+    route.fulfill(response=response, body=(
+        'import {host_worker_observe_video} from "./index.js";\n' + HELD_VIDEO_CLOCK + source
+    ))
 
 
 def displayed_colors(page, clip):
@@ -1101,12 +1135,18 @@ def marker_rgb(field):
     return ",".join(str(17 * ((color >> shift) & 15)) for shift in (8, 4, 0))
 
 
-def advance_held_worker(page, outputs):
-    initial = page.evaluate("window.videoWorkerHeldAt")
-    page.evaluate("outputs => videoWorker.postMessage({type: 'test-video-advance', outputs})", outputs)
-    page.wait_for_function("expected => window.videoWorkerHeldAt === expected && hasHeldGuiFrame()",
-                           arg=initial + outputs, timeout=30000, polling=20)
-    return page.evaluate("window.videoWorkerHeldAt") - initial
+def wait_video_state(page, request):
+    page.wait_for_function("id => id in videoStates", arg=request, timeout=30000, polling=20)
+    return page.evaluate("id => videoStates[id]", request)
+
+
+def read_video_state(page):
+    return wait_video_state(page, page.evaluate("sendVideoRequest('test-video-read')"))
+
+
+def advance_held_worker(page, **target):
+    request = page.evaluate("target => sendVideoRequest('test-video-advance', target)", target)
+    return wait_video_state(page, request)
 
 
 def draw_held_gui_frame(page):
@@ -1115,46 +1155,159 @@ def draw_held_gui_frame(page):
     page.evaluate("waitForCompositor()")
 
 
-def check_drive_activity_after_skipped_fields(page, initial_field):
+def assert_displayed_marker(page, marker):
+    displayed = displayed_center_colors(page)
+    assert displayed == [marker_rgb(marker)], f"Expected ROM color for marker {marker}, saw {displayed}"
+
+
+def assert_publication(state, field, count, depth):
+    assert state["field"] == field, state
+    assert state["picture_field"] == field, state
+    assert state["picture_count"] == count and state["picture_depth"] == depth, state
+    assert state["picture_cck"] == state["cck"], state
+
+
+def check_latest_eligible_picture(page, initial, initial_marker):
+    first, second = initial["field"] + 1, initial["field"] + 2
+    initial_count = initial["picture_count"]
+    a = advance_held_worker(page, field=first)
+    assert_publication(a, first, initial_count + 1, 1)
+    b = advance_held_worker(page, field=second)
+    assert_publication(b, second, initial_count + 2, 2)
+    skipped = advance_held_worker(page, field=second + 3)
+    assert skipped["field"] == second + 3 and skipped["cck"] > b["cck"], skipped
+    assert skipped["picture_count"] == b["picture_count"] and skipped["picture_depth"] == 2, skipped
+    assert skipped["picture_field"] == second, skipped
+    assert_displayed_marker(page, initial_marker)
+
+    draw_held_gui_frame(page)
+    assert_displayed_marker(page, initial_marker + 2)
+    drained = read_video_state(page)
+    assert drained["picture_depth"] == 0 and drained["cck"] == skipped["cck"], drained
+
+    recovered = advance_held_worker(page, field=skipped["field"] + 1)
+    assert_publication(recovered, skipped["field"] + 1, b["picture_count"] + 1, 1)
+    assert_displayed_marker(page, initial_marker + 2)
+    draw_held_gui_frame(page)
+    assert_displayed_marker(page, initial_marker + 6)
+    return recovered, {"A": first, "B": second, "fields_while_full": [second + 1, skipped["field"]],
+                       "ccks_while_full": [b["cck"], skipped["cck"]], "recovered_field": recovered["field"]}
+
+
+def check_drive_activity_after_skipped_fields(page, recovered, marker_offset):
     # Sample the DF0 light between its label and dropdown at the player viewport.
     clip = {"x": 1096, "y": 70, "width": 32, "height": 18}
     idle_color, active_color = "46,54,70", "52,211,153"
-    selected_field = DRIVE_SELECTION_FIELD + 1
-    quiet_field = DRIVE_SEEK_FIELD + 2
-    assert initial_field < DRIVE_SELECTION_FIELD
+    selection = DRIVE_SELECTION_FIELD + marker_offset
+    seek = DRIVE_SEEK_FIELD + marker_offset
+    assert recovered["field"] <= selection, recovered
+
+    # Leave DF0 at its idle color while the next two pictures occupy both slots.
+    current = recovered
+    while current["field"] < selection:
+        current = advance_held_worker(page, field=current["field"] + 1)
+        draw_held_gui_frame(page)
+    assert_displayed_marker(page, DRIVE_SELECTION_FIELD)
 
     # Hold the GUI clock while taking screenshots. Worker time remains live.
     page.evaluate("freezeGuiClock()")
-    advance_held_worker(page, selected_field - initial_field)
-    draw_held_gui_frame(page)
-    assert displayed_center_colors(page) == [marker_rgb(selected_field)], (
-        "Guest did not confirm DF0 selection"
-    )
     selected = displayed_colors(page, clip)
     assert idle_color in selected and active_color not in selected, (
         f"Expected idle after selecting empty DF0, saw {selected}"
     )
 
-    # Skip the field that began the seek and the following field. The first
-    # resumed GUI frame must see the latest picture and the retained activity.
-    advance_held_worker(page, quiet_field - selected_field)
+    b = advance_held_worker(page, field=seek - 1)
+    assert_publication(b, seek - 1, current["picture_count"] + 2, 2)
+    active_owner = advance_held_worker(page, field=seek + 1)
+    assert active_owner["field"] == seek + 1 and active_owner["cck"] > b["cck"], active_owner
+    assert active_owner["drive_activity"] > b["drive_activity"], (b, active_owner)
+    assert active_owner["status_events"] > b["status_events"], (b, active_owner)
+    assert active_owner["picture_count"] == b["picture_count"] and active_owner["picture_depth"] == 2, active_owner
     assert displayed_colors(page, clip) == selected, "DF0 changed while GUI frames were held"
     draw_held_gui_frame(page)
-    assert displayed_center_colors(page) == [marker_rgb(quiet_field)], (
-        "Guest did not confirm DF0 left track zero while selected and empty"
-    )
+    assert_displayed_marker(page, DRIVE_SEEK_FIELD - 1)
     active = displayed_colors(page, clip)
-    assert active_color in active, f"DF0 did not light after the skipped seek field: {active}"
+    assert active_color in active, f"An owner-only status should light DF0 after the skipped seek field: {active}"
 
-    # No new worker output is needed for the light to return to idle.
-    outputs = page.evaluate("workerReport.outputs")
+    # The light can expire while the worker is still held at the same CCK.
     page.evaluate("advanceGuiClock(200)")
     draw_held_gui_frame(page)
     expired = displayed_colors(page, clip)
     assert expired == selected, f"DF0 did not return to its idle appearance: {expired}"
-    assert page.evaluate("workerReport.outputs") == outputs, "DF0 idle required new worker output"
-    return {"first_field_after_selection": selected_field, "seek_field": DRIVE_SEEK_FIELD,
-            "first_resumed_field": quiet_field, "active_rgb": active_color, "idle_rgb": idle_color}
+    expired_owner = read_video_state(page)
+    for key in ("cck", "ticks", "picture_count", "status_events"):
+        assert expired_owner[key] == active_owner[key], (key, active_owner, expired_owner)
+
+    quiet = advance_held_worker(page, field=seek + 2)
+    assert_publication(quiet, seek + 2, b["picture_count"] + 1, 1)
+    draw_held_gui_frame(page)
+    # The ROM writes this marker only after confirming TRACK0 changed and DF0
+    # stayed selected and empty.
+    assert_displayed_marker(page, DRIVE_SEEK_FIELD + 2)
+    page.evaluate("unfreezeGuiClock()")
+    return quiet, {"seek_field": seek, "first_resumed_field": b["field"],
+                   "next_published_field": quiet["field"], "active_rgb": active_color, "idle_rgb": idle_color}
+
+
+def check_pause_at_marked_field(page, previous):
+    old_marker = DRIVE_SEEK_FIELD + 2
+    partial = advance_held_worker(page, field=previous["field"], fieldFinished=False)
+    assert partial["field"] == previous["field"] and partial["cck"] > previous["cck"], partial
+    assert partial["running"] and not partial["pause_pending"], partial
+    assert (partial["d2"] & 0xFFFF) == FIRST_FIELD_COLOR + old_marker + 1, partial
+
+    page.locator("#amiga_canvas").focus()
+    page.keyboard.press("F5")
+    draw_held_gui_frame(page)
+    acknowledged = advance_held_worker(page, pausePending=True)
+    assert acknowledged["running"] and acknowledged["field"] == partial["field"], acknowledged
+    assert acknowledged["pause_replies"] == partial["pause_replies"] + 1, acknowledged
+    assert acknowledged["pause_reply_pending"] is True, acknowledged
+    draw_held_gui_frame(page)
+    after_acknowledgement = read_video_state(page)
+    requests = partial["current_picture_requests"]
+    assert after_acknowledgement["current_picture_requests"] == requests, after_acknowledgement
+    assert not after_acknowledgement["queued_current_picture"], after_acknowledgement
+    assert_displayed_marker(page, old_marker)
+
+    stopped = advance_held_worker(page, running=False)
+    assert stopped["field_finished"] and stopped["field"] == partial["field"] + 1, stopped
+    assert not stopped["pause_pending"] and stopped["cck"] > acknowledged["cck"], stopped
+    assert stopped["status_events"] > acknowledged["status_events"], (acknowledged, stopped)
+    assert stopped["last_status_running"] is False, stopped
+    assert stopped["picture_count"] == partial["picture_count"], stopped
+    assert stopped["current_picture_requests"] == requests, stopped
+    assert_displayed_marker(page, old_marker)
+    draw_held_gui_frame(page)
+    wait_gameplay_input(page, False)
+    submitted = read_video_state(page)
+    assert submitted["queued_current_picture"], submitted
+    assert_displayed_marker(page, old_marker)
+
+    published = advance_held_worker(page, requests=requests + 1, pictures=stopped["picture_count"] + 1)
+    assert_publication(published, stopped["field"], stopped["picture_count"] + 1, 1)
+    assert published["current_picture_requests"] == requests + 1, published
+    assert published["current_picture_cck"] == published["cck"] == stopped["cck"], published
+    assert_displayed_marker(page, old_marker)
+    draw_held_gui_frame(page)
+    assert_displayed_marker(page, old_marker + 1)
+
+    # Restore natural scheduling before checking idle. Eframe continues to
+    # receive animation callbacks, but should perform no more WebGL draws.
+    page.evaluate("resumeVideoWorker(); releaseGuiFrames();")
+    page.wait_for_timeout(300)
+    idle = read_video_state(page)
+    draws = page.evaluate("videoDraws")
+    assert draws > 0, "The WebGL draw observer did not see the Player"
+    page.wait_for_timeout(300)
+    later = read_video_state(page)
+    assert idle == later, (idle, later)
+    assert later["cck"] == stopped["cck"] and later["current_picture_requests"] == requests + 1, later
+    assert page.evaluate("videoDraws") == draws, "The settled Player continued repainting"
+    assert_displayed_marker(page, old_marker + 1)
+    return {"pause_ack_cck": acknowledged["cck"], "stopped_cck": stopped["cck"],
+            "stopped_field": stopped["field"], "picture_cck": published["picture_cck"],
+            "picture_requests": later["current_picture_requests"] - requests}
 
 
 def check_latest_video_after_window_resumes(browser, url, directory):
@@ -1165,28 +1318,46 @@ def check_latest_video_after_window_resumes(browser, url, directory):
         context.add_init_script(HELD_VIDEO_CLOCK)
         context.add_init_script("""
             const VideoWorker = Worker;
+            let videoRequestId = 0;
+            window.videoStates = {};
             window.Worker = class extends VideoWorker {
                 constructor(url, options) {
                     super(url, options);
+                    if (!new URL(url, location.href).pathname.endsWith('/machine_worker.js')) return;
                     window.videoWorker = this;
                     this.addEventListener('message', event => {
-                        if (event.data.type === 'test-video-held') window.videoWorkerHeldAt = event.data.outputs;
+                        if (event.data.type === 'test-video-state') videoStates[event.data.id] = event.data.state;
                     });
                 }
             };
+            window.sendVideoRequest = (type, target) => {
+                const id = ++videoRequestId;
+                videoWorker.postMessage({type, id, target});
+                return id;
+            };
+            window.resumeVideoWorker = () => sendVideoRequest('test-video-advance', null);
             const request = window.requestAnimationFrame.bind(window);
             const pending = [];
             let held = false;
             const realNow = performance.now.bind(performance);
             let guiTime;
-            performance.now = () => guiTime ?? realNow();
-            window.freezeGuiClock = () => { guiTime = realNow(); };
+            let guiTimeOffset = 0;
+            performance.now = () => guiTime ?? (realNow() + guiTimeOffset);
+            window.freezeGuiClock = () => { guiTime = performance.now(); };
             window.advanceGuiClock = elapsed => { guiTime += elapsed; };
+            window.unfreezeGuiClock = () => {
+                guiTimeOffset = Math.max(guiTimeOffset, guiTime - realNow());
+                guiTime = undefined;
+            };
             window.requestAnimationFrame = callback => request(time => {
                 if (held) pending.push(callback);
                 else callback(time);
             });
             window.holdGuiFrames = () => { held = true; };
+            window.releaseGuiFrames = () => {
+                held = false;
+                for (const callback of pending.splice(0)) request(callback);
+            };
             window.hasHeldGuiFrame = () => pending.length > 0;
             window.waitForCompositor = () => new Promise(resolve => request(() => request(resolve)));
             window.drawOneHeldGuiFrame = () => new Promise(resolve => {
@@ -1197,38 +1368,46 @@ def check_latest_video_after_window_resumes(browser, url, directory):
                     resolve();
                 });
             });
+            window.videoDraws = 0;
+            for (const context of [WebGLRenderingContext, WebGL2RenderingContext]) {
+                const draw = context.prototype.drawElements;
+                context.prototype.drawElements = function (...args) {
+                    if (this.canvas.id === 'amiga_canvas') videoDraws++;
+                    return draw.apply(this, args);
+                };
+            }
         """)
         page = start_page(context, url, errors)
         wait_gameplay_input(page, True)
-        # Startup replies also notify the window. Identify the first visible
-        # marker from the screenshot once the worker has stopped ticking.
-        page.wait_for_function("window.videoWorkerHeldAt === 12", timeout=30000)
-        initial_outputs = page.evaluate("window.videoWorkerHeldAt")
+        warmup = wait_video_state(page, 0)
+        assert warmup["field"] == 12, warmup
         page.evaluate("waitForCompositor()")
         page.evaluate("holdGuiFrames()")
-        initial = displayed_center_colors(page)
-        first_marker = next((field for field in range(initial_outputs + 1)
-                             if initial == [marker_rgb(field)]), None)
-        assert first_marker is not None, f"Expected a guest field marker, saw {initial}"
-
-        # At normal speed with no new commands, each output from the running
-        # worker announces one complete progressive picture. Each picture
-        # has its own marker, including the pictures the GUI should skip.
-        more_outputs = 5
-        outputs_while_held = advance_held_worker(page, more_outputs)
-        held = displayed_center_colors(page)
-        assert held == initial, f"Picture changed while GUI frames were held: {held}"
         draw_held_gui_frame(page)
-        resumed = displayed_center_colors(page)
-        expected_marker = first_marker + more_outputs
-        expected = marker_rgb(expected_marker)
-        assert resumed == [expected], f"First resumed draw should show {expected}, saw {resumed}"
-        drive_activity = check_drive_activity_after_skipped_fields(page, expected_marker)
+        drained = read_video_state(page)
+        assert drained["picture_depth"] == 0, drained
+
+        # The ROM changes D2 once at the top of each new field, before any
+        # visible row. Read it partway into the field after this publication.
+        # The preceding field must show the preceding literal ROM color.
+        seed = advance_held_worker(page, field=warmup["field"] + 1)
+        assert_publication(seed, warmup["field"] + 1, drained["picture_count"] + 1, 1)
+        draw_held_gui_frame(page)
+        initial_state = advance_held_worker(page, field=seed["field"], fieldFinished=False)
+        assert initial_state["field"] == seed["field"] and initial_state["cck"] > seed["cck"], initial_state
+        assert initial_state["picture_depth"] == 0 and initial_state["picture_count"] == seed["picture_count"], initial_state
+        first_marker = (initial_state["d2"] & 0xFFFF) - FIRST_FIELD_COLOR - 1
+        assert 0 <= first_marker <= seed["field"] + 1, initial_state
+        initial = displayed_center_colors(page)
+        assert initial == [marker_rgb(first_marker)], (first_marker, initial)
+
+        recovered, video = check_latest_eligible_picture(page, initial_state, first_marker)
+        quiet, drive_activity = check_drive_activity_after_skipped_fields(page, recovered, seed["field"] - first_marker)
+        paused = check_pause_at_marked_field(page, quiet)
         worker_failures = page.evaluate("workerReport.failures")
         assert not errors and not worker_failures, (errors, worker_failures)
-        return {"initial_marker": first_marker, "initial_rgb": initial, "held_rgb": held,
-                "expected_marker": expected_marker, "first_resumed_rgb": resumed,
-                "outputs_while_window_held": outputs_while_held, "drive_activity": drive_activity}
+        return {"initial_marker": first_marker, "initial_rgb": initial, "video": video,
+                "drive_activity": drive_activity, "pause": paused}
 
 
 def observe_worker_failures(context):
@@ -1399,8 +1578,10 @@ def main():
                 **chromium_options(playwright.chromium, args.browser_executable, visible=args.visible),
             )
             try:
-                results = run_cases(browser, url, fixture_url + "video/", observation_url or fixture_url + "controls/",
-                                    output, args.output, args.rust_failure)
+                results = run_cases(
+                    browser, url, fixture_url, observation_url or fixture_url + "controls/",
+                    output, args.output, args.rust_failure,
+                )
             finally:
                 browser.close()
     encoded = json.dumps(results, indent=2)
@@ -1409,7 +1590,8 @@ def main():
     print(encoded)
 
 
-def run_cases(browser, url, video_url, observation_url, output, report, rust_failure):
+def run_cases(browser, url, fixture_url, observation_url, output, report, rust_failure):
+    video_url = fixture_url + "video/"
     results = {
         "browser": browser.version,
         "cases": [
@@ -1422,7 +1604,7 @@ def run_cases(browser, url, video_url, observation_url, output, report, rust_fai
         "flat_preferences": check_flat_preferences(browser, video_url, output / "flat-preferences"),
         "unread_video": check_unread_video(browser, observation_url, output / "unread-video"),
         "latest_video_after_window_resumes": check_latest_video_after_window_resumes(
-            browser, video_url, output / "latest-video",
+            browser, fixture_url + "video-observation/", output / "latest-video",
         ),
         "failure": check_failure_delivery(
             browser, url, output / "injected-failure", report.with_suffix(".png") if report else None,

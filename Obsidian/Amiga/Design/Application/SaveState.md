@@ -174,13 +174,22 @@ order from DF0 through DF3. A browser load that finds a competing writer for
 a readable, valid disk installs that drive protected and retains the saved
 unchecked request. A read or validation failure rejects the entire load.
 
-Before replacing the drives, the frontend settles outstanding recordings.
-It prepares every source before installing any of them. The restored drives
-may include a given native physical file or packaged browser disk only once,
-including read-only drives. A duplicate rejects the load. Installation advances
-no CCK and creates no disk insertion edge. A rejected load leaves the machine,
-run state and bindings intact. A successful explicit load runs unless the
-player manually paused the current machine. [Disk outcomes](../Floppy.md#durable-disk-images)
+Before capturing a manual or quick save, the frontend settles completed
+recordings relevant to source validation. Capture leaves an open gate active.
+Before replacing the drives on load, the frontend settles outstanding
+recordings and reads the current committed sources. The settlement applies
+to the dependent command. While storage is pending, CCKs continue at the
+normal cadence when running, and an independent **Pause** reaches its usual
+stop.
+
+The frontend prepares every source before installing any of them. The restored
+drives may include a given native physical file or packaged browser disk only
+once, including read-only drives. A duplicate rejects the load. The frontend
+installs the validated machine, prepared drives and bindings together.
+Installation advances no CCK and creates no disk insertion edge. A rejected
+load leaves the machine, run state and bindings intact. A successful explicit
+load runs unless the player manually paused the current machine.
+[Disk outcomes](../Floppy.md#durable-disk-images)
 
 The native in-memory slot outside a Library game also retains samples already
 written during an open recording. Quick Load installs those samples over the
@@ -190,12 +199,14 @@ recordings and updates still waiting on disk storage stay with the live session.
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
 recording against the newly prepared source. The drive's current effective
-write protection governs subsequent physical writes. When the write gate
-closes, the frontend can apply the resumed recording once to the restored
-writable file. An ordinary ADF can keep changed, validated sector payloads.
-An Extended ADF can keep raw transitions from the recorded interval when they
-fit the track's bit grid. A failed publication preserves the latest committed
-image. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)
+write protection governs subsequent physical writes. When the resumed write
+changes the track and the gate closes, the worker delivers its complete
+magnetic snapshot at field end or an earlier actual stop. The host can apply
+it once to the restored writable binding using the rules of the image format.
+Ordinary ADF keeps validated sector payloads. Extended ADF can keep the raw
+transitions when they fit the track's bit grid. A failed publication preserves
+the latest committed image. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)
+
 A file load starts with the complete current source and continues its saved
 transfer normally. File saves and full internal snapshots exclude recording
 observations.

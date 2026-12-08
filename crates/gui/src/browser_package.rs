@@ -1,5 +1,6 @@
 //! One validated Library game and the assets compiled into a browser Player.
 
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
 #[cfg(not(target_arch = "wasm32"))]
 mod builder;
 
@@ -21,7 +22,7 @@ pub struct PackagedGame {
     pub mappings: Vec<JoystickMapping>,
     pub rom: Vec<u8>,
     pub disks: Vec<PackagedDisk>,
-    pub mounted: [Option<String>; config::FLOPPY_DRIVE_COUNT],
+    pub mounted: [Option<String>; FLOPPY_DRIVE_COUNT],
     pub start_states: Vec<PackagedStartState>,
     pub artwork: Option<Vec<u8>>,
     pub description: String,
@@ -52,7 +53,7 @@ struct Manifest {
     configuration: NamedConfiguration,
     mappings: Vec<JoystickMapping>,
     disks: Vec<Disk>,
-    mounted: [Option<String>; config::FLOPPY_DRIVE_COUNT],
+    mounted: [Option<String>; FLOPPY_DRIVE_COUNT],
     start_states: Vec<StartState>,
     has_artwork: bool,
     description: String,

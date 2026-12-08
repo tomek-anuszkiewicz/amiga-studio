@@ -1,0 +1,202 @@
+//! Update the ordered control and status queues and synchronize input admission.
+use super::{
+    CommandWork, FrontendEvent, HostCommand, HostEvent, HostInputEvent, HostRequest, HostStatus,
+    Mailboxes,
+};
+impl Mailboxes {
+    pub(super) fn push_disk_write(&mut self, outcome: crate::host_media::DiskWriteFinished) {
+        self.pending_completions = true;
+        self.commands
+            .push_back(CommandWork::DiskWriteFinished(outcome));
+    }
+
+    pub(super) fn take_request(
+        &mut self,
+        independent: bool,
+        allow_clock: bool,
+    ) -> Option<HostRequest> {
+        let index = self
+            .commands
+            .iter()
+            .position(|work| matches!(work, CommandWork::Request(_)))?;
+        let CommandWork::Request(request) = &self.commands[index] else {
+            return None;
+        };
+        if independent {
+            let allowed = (allow_clock && matches!(request.command, HostCommand::SupplyUtc(_)))
+                || matches!(
+                    request.command,
+                    HostCommand::Pause
+                        | HostCommand::PauseForNavigation
+                        | HostCommand::CurrentPicture { .. }
+                );
+            #[cfg(not(target_arch = "wasm32"))]
+            let allowed = allowed
+                || matches!(
+                    request.command,
+                    HostCommand::Studio(crate::host_commands::StudioCommand::Inspect)
+                );
+            if !allowed {
+                return None;
+            }
+        }
+        let CommandWork::Request(request) = self.commands.remove(index)? else {
+            return None;
+        };
+        self.queued_commands -= 1;
+        Some(request)
+    }
+
+    pub(super) fn synchronize_input(&mut self, status: HostStatus, processed_control: Option<u64>) {
+        if self.input_generation != status.generation {
+            self.mapping.release();
+            self.input.clear();
+            self.input_generation = status.generation;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.gamepads_started_at = std::time::SystemTime::now();
+            }
+        }
+        let control_complete = self.input_barrier == processed_control;
+        #[cfg(not(target_arch = "wasm32"))]
+        let control_complete = control_complete && !status.switch_pending;
+        if control_complete {
+            self.input_barrier = None;
+        }
+        self.gameplay_enabled = status.gameplay_enabled();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.input_view = status.view;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.input_poll_seconds = status.input_poll_seconds;
+        }
+    }
+
+    pub(super) fn send_status(
+        &mut self,
+        last_sent: &mut Option<HostStatus>,
+        status: HostStatus,
+    ) -> bool {
+        let significant = last_sent.is_none_or(|old| {
+            old.generation != status.generation
+                || old.running != status.running
+                || old.continuous_run != status.continuous_run
+                || old.pause_pending != status.pause_pending
+                || old.manually_paused != status.manually_paused
+                || old.shutdown != status.shutdown
+                || old.halted != status.halted
+                || old.stopped != status.stopped
+                || old.storage_exhausted != status.storage_exhausted
+                || old.ports != status.ports
+                || old.drives != status.drives
+                || old.drive_reset_sequence != status.drive_reset_sequence
+                || old.has_quicksave != status.has_quicksave
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let significant = significant
+            || last_sent.is_some_and(|old| {
+                old.view_epoch != status.view_epoch || old.switch_pending != status.switch_pending
+            });
+        #[cfg(feature = "fps-benchmark")]
+        let significant =
+            significant || last_sent.is_some_and(|old| old.fps_peak_ready != status.fps_peak_ready);
+        if !significant {
+            if self.periodic_pending
+                || last_sent.is_some_and(|mut old| {
+                    old.revision = status.revision;
+                    old == status
+                })
+            {
+                return false;
+            }
+            self.periodic_pending = true;
+            self.events.push_back(HostEvent::RunningSample(status));
+        } else {
+            self.events
+                .push_back(HostEvent::Frontend(FrontendEvent::StatusChanged(status)));
+        }
+        *last_sent = Some(status);
+        true
+    }
+
+    pub(super) fn gameplay_active(&self) -> bool {
+        self.gameplay_enabled && self.input_barrier.is_none()
+    }
+
+    pub(super) fn gamepads_active(&self) -> bool {
+        self.gamepad_enabled && self.gameplay_active()
+    }
+
+    pub(super) fn sample_gamepads(
+        &mut self,
+        samples: Vec<crate::input_mapping::GamepadSample>,
+        active: bool,
+        frontend_allowed: bool,
+    ) -> bool {
+        let actions_before = self.mapping.actions.len();
+        let devices = samples
+            .iter()
+            .map(|pad| crate::input_mapping::GamepadInfo {
+                identity: pad.identity.clone(),
+                name: pad.name.clone(),
+            })
+            .collect();
+        let recording_change = self
+            .gamepad_recorder
+            .as_mut()
+            .is_some_and(|recorder| recorder.sample(&samples, frontend_allowed));
+        let devices_changed = self.mapping.available != devices;
+        for event in self.mapping.update_devices(devices) {
+            self.push_input(event);
+        }
+        for sample in &samples {
+            self.mapping.frontend_gamepad(
+                &sample.identity,
+                &sample.buttons,
+                self.frontend_enabled && frontend_allowed,
+            );
+            if active {
+                for event in self.mapping.sample_gamepad(
+                    &sample.identity,
+                    &sample.axes,
+                    &sample.buttons,
+                    frontend_allowed,
+                ) {
+                    self.push_input(event);
+                }
+            }
+        }
+        self.gamepad_samples = samples;
+        devices_changed || recording_change || self.mapping.actions.len() != actions_before
+    }
+
+    pub(super) fn resolve_input(&mut self, event: HostInputEvent) {
+        let events = match event {
+            HostInputEvent::Key { code, pressed } => self.mapping.keyboard(code.into(), pressed),
+            HostInputEvent::MouseMotion { .. } | HostInputEvent::MouseButtons { .. } => {
+                self.mapping.pointer(event)
+            }
+            HostInputEvent::ReleaseMouse { port } => {
+                self.mapping.mouse_release(port).into_iter().collect()
+            }
+            HostInputEvent::ReleaseAll => {
+                self.mapping.release();
+                vec![event]
+            }
+            _ => vec![event],
+        };
+        for event in events {
+            self.push_input(event);
+        }
+    }
+
+    pub(super) fn push_input(&mut self, event: HostInputEvent) {
+        let overflow = self.input.overflow_count;
+        self.input.push(event);
+        if overflow != self.input.overflow_count {
+            self.mapping.release();
+        }
+    }
+}

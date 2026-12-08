@@ -10,11 +10,13 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
+use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::machine_config::KICKSTART_ROM_SIZE;
+use exchange::test_support::TestSave;
 use gui::game_library::{
     add_start_state, persist_quicksave, persist_save, GameLibrary, GameManifest, GameStartState,
     LibraryGame,
 };
-use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
 use std::fs;
@@ -55,7 +57,7 @@ fn add_state(game: &mut LibraryGame, suffix: &str, name: &str, bytes: Option<&[u
 }
 
 fn test_rom() -> Vec<u8> {
-    let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
+    let mut rom = vec![0; KICKSTART_ROM_SIZE];
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
@@ -145,7 +147,7 @@ fn set_d7(app: &mut EmulatorApp, value: u32) {
     common::edit_fixture(
         app,
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: gui::EditRegister::D(7),
+            register: exchange::host_commands::EditRegister::D(7),
             value,
         }),
     )
@@ -165,9 +167,9 @@ fn paused_game(root: &Path, game: &LibraryGame) -> EmulatorApp {
     app
 }
 
-fn snapshot_with_time(app: &mut EmulatorApp, time: u64, marker: u32) -> save_state::SaveState {
+fn snapshot_with_time(app: &mut EmulatorApp, time: u64, marker: u32) -> TestSave {
     set_d7(app, marker);
-    let mut saved = save_state::SaveState::from_json(&common::snapshot_json(app)).unwrap();
+    let mut saved = TestSave::from_json(&common::snapshot_json(app)).unwrap();
     saved.header.timestamp = time;
     saved
 }
@@ -668,5 +670,5 @@ fn loading_a_named_state_can_repair_its_games_missing_configuration() {
     );
     click(&mut h, "Pause");
     common::wait_harness(&mut h, |app| !app.host.status.running);
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x3456);
+    assert_eq!(common::snapshot(h.state_mut()).cpu().d_long(7), 0x3456);
 }

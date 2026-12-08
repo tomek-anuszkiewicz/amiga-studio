@@ -2,6 +2,7 @@
 
 use super::{floppy_window, GameFps, Media};
 use crate::EmulatorApp;
+use exchange::fps::FloppyWorkload;
 
 /// Inputs for launching the native application in benchmark mode.
 #[derive(Debug)]
@@ -9,7 +10,7 @@ pub struct NativeStartup {
     rom: std::path::PathBuf,
     adf: std::path::PathBuf,
     result_path: std::path::PathBuf,
-    floppy: Option<floppy_window::Workload>,
+    floppy: Option<FloppyWorkload>,
     peak: bool,
 }
 
@@ -31,7 +32,12 @@ impl NativeStartup {
                 peak: std::env::var_os("AMIGA_GAME_FPS_PEAK").is_some_and(|mode| mode == "1"),
                 floppy: floppy
                     .as_deref()
-                    .map(floppy_window::Workload::try_from)
+                    .map(|value| {
+                        value
+                            .to_str()
+                            .and_then(|value| FloppyWorkload::try_from(value).ok())
+                            .ok_or("AMIGA_FLOPPY_FPS must be read or write")
+                    })
                     .transpose()?,
             },
             _ => return Err("Game FPS requires ROM, ADF and result paths"),

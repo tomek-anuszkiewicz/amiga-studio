@@ -16,7 +16,7 @@
 !tests/browser_demo/library/Disk Patrol/disks/Disk Patrol Board.adf
 !crates/gui/main.js
 !crates/gui/machine_worker.js
-!crates/gui/host_bridge.js
+!crates/exchange/host_bridge.js
 !tools/blep_generator/Cargo.toml
 !tools/blep_generator/src/*.rs
 !tools/web.py

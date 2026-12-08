@@ -3,16 +3,14 @@
 mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
-use gui::host_commands::{HostCommand, StudioCommand};
+use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::host_inspection::disassemble;
+use exchange::test_support::NativeFixture;
 use gui::{DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
 #[test]
 fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session
-        .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
-        .unwrap();
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = common::app_with_program(&[0x4e, 0x71, 0x60, 0xfc]);
     app.set_view_mode(ViewMode::Developer);
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
@@ -36,7 +34,7 @@ fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
         );
         common::settle(&mut app, &ctx);
         assert_eq!(
-            common::inspect(&mut app).memory.read_byte_debug(address),
+            common::inspect(&mut app).memory().read_byte_debug(address),
             0xaa,
             "Hex edit at {address:06x}; remaining editor: {:?}",
             app.studio.hex_edit_buffer
@@ -47,11 +45,7 @@ fn hex_editor_commits_ram_and_rom_bytes_through_the_owner() {
 #[test]
 fn breakpoint_form_reaches_the_owner_and_stops_before_execution() {
     use egui_kittest::{kittest::Queryable, Harness};
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session
-        .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
-        .unwrap();
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = common::app_with_program(&[0x4e, 0x71, 0x60, 0xfc]);
     app.set_view_mode(ViewMode::Developer);
     app.studio.breakpoint_form.new_pc_str = "001000".into();
     let mut harness = Harness::builder()
@@ -65,7 +59,7 @@ fn breakpoint_form_reaches_the_owner_and_stops_before_execution() {
     harness.get_by_label("Add PC Breakpoint").click_accesskit();
     common::settle_harness(&mut harness);
     let data = common::inspect(harness.state_mut());
-    assert!(data.debugger.breakpoints.has_pc_breakpoint(0x1000));
+    assert!(data.breakpoints.has_pc_breakpoint(0x1000));
     let cck = data.cck;
     common::command(harness.state_mut(), HostCommand::Run);
     let ctx = harness.ctx.clone();
@@ -113,22 +107,23 @@ fn instruction_editor_patches_rom_without_requiring_a_complete_firmware_image() 
     common::settle(&mut app, &ctx);
     assert!(app.studio.active_disasm_edit.is_none());
     let state = common::inspect(&mut app);
-    assert_eq!(state.memory.read_word_debug(0xfc0000), 0x4e71);
+    assert_eq!(state.memory().read_word_debug(0xfc0000), 0x4e71);
+    let (decoded, length) = disassemble(state.memory(), 0xfc0000);
+    assert_eq!(length, 2);
+    assert_eq!(decoded.mnemonic(), "NOP");
+    assert_eq!(decoded.words(), &[0x4e71]);
     assert_eq!(state.cpu.instruction_pc(), 0xfc0000);
 }
 
 #[test]
 fn replacing_a_partial_instruction_checks_its_breakpoint_before_execution() {
     for patch_instruction in [false, true] {
-        let mut session = Box::new(debugger::DebuggerSession::new());
-        session
-            .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
-            .unwrap();
-        session
-            .load_binary(0x2000, &[0x52, 0x80, 0x60, 0xfc], false)
-            .unwrap();
-        session.control().step_cck();
-        let mut app = EmulatorApp::with_session(session);
+        let mut app = common::app_with_fixture(
+            NativeFixture::default()
+                .memory(0x2000, &[0x52, 0x80, 0x60, 0xfc])
+                .program(0x1000, &[0x4e, 0x71, 0x60, 0xfc]),
+        );
+        app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
         app.set_view_mode(ViewMode::Developer);
         let ctx = egui::Context::default();
         common::settle(&mut app, &ctx);
@@ -159,7 +154,7 @@ fn replacing_a_partial_instruction_checks_its_breakpoint_before_execution() {
         assert!(app.studio.active_reg_edit.is_none());
         assert!(app.studio.active_disasm_edit.is_none());
         assert_eq!(app.host.data.as_ref().unwrap().cpu.instruction_pc(), target);
-        let mut breakpoints = app.host.data.as_ref().unwrap().debugger.breakpoints.clone();
+        let mut breakpoints = app.host.data.as_ref().unwrap().breakpoints.clone();
         breakpoints.add_pc_breakpoint(target);
         common::command(
             &mut app,

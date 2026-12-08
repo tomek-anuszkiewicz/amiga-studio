@@ -17,30 +17,25 @@ pub use native::NativeStartup;
 mod mixed_load_fps {
     pub(super) mod window;
 }
-mod peak;
 mod progress;
-mod protocol;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "tests/test_native_interruption.rs"]
 mod test_native_interruption;
 
 use floppy::window as floppy_window;
-pub(crate) use floppy_window::{floppy_write_idle, observe_floppy_guest, validate_floppy_playback};
-pub use floppy_window::{stopped_floppy_flushed, validate_writable_df0};
+pub use floppy_window::stopped_floppy_flushed;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use focus::native::observe_native_event;
-pub(crate) use mixed_load_fps::window::observe_boot;
-pub(crate) use peak::PeakMeasurement;
-pub use protocol::{
-    FloppyFpsObservation, FpsCommand, FpsObservation, FpsValue, PeakResult, PeakWorkload,
-};
 
 use crate::app_host::HostEffect;
-use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
+#[cfg(target_arch = "wasm32")]
+use exchange::fps::validate_writable_df0;
+use exchange::fps::{validate_floppy_playback, FpsCommand, FpsObservation, FpsValue, PeakWorkload};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::ViewMode;
+use exchange::host_commands::ViewMode;
+use exchange::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 #[cfg(not(target_arch = "wasm32"))]
 use focus::native as native_focus;
 use mixed_load_fps::window::{Boot, Progress, Sample, Sampler};
@@ -205,7 +200,7 @@ impl GameFps {
         #[cfg(not(target_arch = "wasm32"))]
         return self.clock.elapsed().as_secs_f64();
         #[cfg(target_arch = "wasm32")]
-        return crate::host_runtime::host_now();
+        return exchange::host_runtime::host_now();
     }
 
     fn interrupted(&self) -> bool {
@@ -452,7 +447,7 @@ impl GameFps {
             {
                 let boot = browser::PackageBoot::observe(app, *previous, input)?;
                 if let Some(workload) = input.floppy {
-                    floppy_window::validate_writable_df0(status)?;
+                    validate_writable_df0(status)?;
                     let mut run = floppy_window::Run::new(workload, elapsed, self.peak);
                     run.set_disk(&boot.disk_id);
                     self.floppy = Some(run);

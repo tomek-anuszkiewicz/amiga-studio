@@ -6,7 +6,9 @@ mod preferences;
 
 use common::TestContext as _;
 use eframe::Storage;
-use gui::host_commands::{HostCommand, StudioCommand};
+use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::machine_config::DeviceKind;
+use exchange::rtc_battery::RtcBattery;
 use gui::EmulatorApp;
 use preferences::MemoryStorage;
 
@@ -17,13 +19,13 @@ fn battery_offset_persists_separately_and_ui_refreshes_host_utc() {
     let mut app = EmulatorApp::default();
     common::command(
         &mut app,
-        HostCommand::LoadRtcBattery(rtc::RtcBattery {
+        HostCommand::LoadRtcBattery(RtcBattery {
             offset_seconds: -123,
         }),
     );
     let snapshot = common::snapshot_json(&mut app);
     app.save(&mut storage);
-    let battery: rtc::RtcBattery = eframe::get_value(&storage, "rtc_battery").unwrap();
+    let battery: RtcBattery = eframe::get_value(&storage, "rtc_battery").unwrap();
     assert_eq!(battery.offset_seconds, -123);
     let encoded = storage.get_string("rtc_battery").unwrap();
     assert!(!encoded.contains("timestamp"));
@@ -36,13 +38,10 @@ fn battery_offset_persists_separately_and_ui_refreshes_host_utc() {
     assert!(common::command(
         &mut restarted,
         HostCommand::RestorePlayer {
-            media: gui::host_commands::RestoreMedia::default(),
+            media: exchange::host_commands::RestoreMedia::default(),
             json: snapshot,
             game_id: None,
-            ports: [
-                save_state::launch::DeviceKind::Mouse,
-                save_state::launch::DeviceKind::Joystick
-            ],
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
             resume: false
         }
     )

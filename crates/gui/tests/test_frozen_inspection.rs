@@ -4,23 +4,38 @@ mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::{kittest::Queryable, Harness};
-use gui::host_commands::{HostCommand, HostObservation, HostValue, StudioCommand};
+use exchange::host_commands::{
+    EditRegister, HistoryCommand, HostCommand, HostObservation, HostValue, RestoreMedia,
+    StudioCommand, StudioValue,
+};
+use exchange::host_inspection::{BreakpointCondition, ConditionRegister};
+use exchange::machine_config::{DeviceKind, KICKSTART_ROM_SIZE};
+use exchange::media::{MachineSetup, SourceImage};
+use exchange::test_support::NativeFixture;
+use exchange::Startup;
 use gui::{EmulatorApp, ViewMode};
 
 fn inspection_app() -> EmulatorApp {
-    let mut session = Box::new(debugger::DebuggerSession::new());
+    inspection_app_in_view(ViewMode::Developer)
+}
+
+fn inspection_app_in_view(view: ViewMode) -> EmulatorApp {
     // ADDQ.L #1,D0; MOVE.W D0,$3000; BRA.S $1000.
-    session
-        .load_binary(
-            0x1000,
-            &[0x52, 0x80, 0x33, 0xc0, 0, 0, 0x30, 0, 0x60, 0xf6],
-            true,
-        )
-        .unwrap();
-    session.machine.cpu.state.set_d_long(0, 0x112233);
-    session.studio.temporal.set_recording(true);
-    let mut app = EmulatorApp::with_session(session);
-    app.set_view_mode(ViewMode::Developer);
+    let fixture = NativeFixture::default()
+        .program(0x1000, &[0x52, 0x80, 0x33, 0xc0, 0, 0, 0x30, 0, 0x60, 0xf6]);
+    let mut startup = Startup::default().with_native_fixture(fixture);
+    startup.view = view;
+    let mut app = EmulatorApp::with_startup(startup);
+    if view == ViewMode::Developer {
+        app.host
+            .queue(HostCommand::Studio(StudioCommand::SetRegister {
+                register: EditRegister::D(0),
+                value: 0x112233,
+            }));
+        app.host.queue(HostCommand::Studio(StudioCommand::History(
+            HistoryCommand::ToggleRecording,
+        )));
+    }
     app.studio.hex_base_addr = 0x3000;
     app.studio.disassembly_view_addr = Some(0x3000);
     app
@@ -83,6 +98,15 @@ fn run_retains_inspector_text_and_rows_until_stop_then_steps_refresh() {
         );
     common::settle_harness(&mut harness);
     let before = texts(harness.output());
+    let reply = common::idle_command(
+        harness.state_mut(),
+        HostCommand::Studio(StudioCommand::Inspect),
+    );
+    let HostValue::Studio(StudioValue::Inspection(stopped)) = reply.value.unwrap() else {
+        panic!("Missing stopped inspection");
+    };
+    assert_eq!(stopped.cpu.d_long(0), 0x112233);
+    assert_eq!(stopped.memory().read_word_debug(0x3000), 0);
     assert!(before.iter().any(|s| s == "$00112233"));
     assert!(before.iter().any(|s| s.starts_with("00003000:")));
     harness.get_by_label("▶ Run").click_accesskit();
@@ -100,16 +124,9 @@ fn run_retains_inspector_text_and_rows_until_stop_then_steps_refresh() {
         common::settle_harness(&mut harness);
     }
     assert_same_text(texts(harness.output()), before.clone());
-    assert!(harness
-        .state()
-        .host
-        .data
-        .as_ref()
-        .unwrap()
-        .debugger
-        .trace
-        .entries()
-        .is_empty());
+    assert_eq!(stopped.cpu.d_long(0), 0x112233);
+    assert_eq!(stopped.memory().read_word_debug(0x3000), 0);
+    assert!(harness.state().host.data.as_ref().unwrap().trace.is_empty());
     assert!(harness
         .state()
         .host
@@ -132,16 +149,7 @@ fn run_retains_inspector_text_and_rows_until_stop_then_steps_refresh() {
         .unwrap()
         .temporal
         .is_recording());
-    assert!(harness
-        .state()
-        .host
-        .data
-        .as_ref()
-        .unwrap()
-        .debugger
-        .trace
-        .entries()
-        .is_empty());
+    assert!(harness.state().host.data.as_ref().unwrap().trace.is_empty());
     assert_same_text(texts(harness.output()), before.clone());
 
     harness.get_by_label("⏸ Pause").click_accesskit();
@@ -166,16 +174,7 @@ fn run_retains_inspector_text_and_rows_until_stop_then_steps_refresh() {
         assert!(cck > previous_cck);
         harness.get_by_label(&format!("CCK: {cck}"));
     }
-    assert!(!harness
-        .state()
-        .host
-        .data
-        .as_ref()
-        .unwrap()
-        .debugger
-        .trace
-        .entries()
-        .is_empty());
+    assert!(!harness.state().host.data.as_ref().unwrap().trace.is_empty());
     assert!(!harness
         .state()
         .host
@@ -213,10 +212,10 @@ fn live_execution(
 fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data() {
     let mut app = inspection_app();
     let saved = common::snapshot_json(&mut app);
-    let mut breakpoints = common::inspect(&mut app).debugger.breakpoints;
+    let mut breakpoints = common::inspect(&mut app).breakpoints;
     breakpoints.add_conditional_breakpoint(
         0x1000,
-        debugger::BreakpointCondition::eq(debugger::ConditionRegister::D(0), 0x112234),
+        BreakpointCondition::eq(ConditionRegister::D(0), 0x112234),
     );
     common::command(
         &mut app,
@@ -253,18 +252,13 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     );
     output.append(common::wait(&mut app, &ctx, |app| !app.host.status.running));
     assert!(!app.host.status.running);
-    assert_eq!(app.host.data.as_ref().unwrap().cpu.instruction_pc(), 0x1000);
-    assert_eq!(app.host.data.as_ref().unwrap().cpu.d_long(0), 0x112234);
+    let stopped = app.host.data.as_ref().unwrap();
+    assert_eq!(stopped.cck, app.host.status.cck);
+    assert_eq!(stopped.cpu.instruction_pc(), 0x1000);
+    assert_eq!(stopped.cpu.d_long(0), 0x112234);
+    assert_eq!(stopped.memory().read_word_debug(0x3000), 0x2234);
     assert!(texts(&output).contains(&"$00112234".to_string()));
-    assert!(app
-        .host
-        .data
-        .as_ref()
-        .unwrap()
-        .debugger
-        .trace
-        .entries()
-        .is_empty());
+    assert!(app.host.data.as_ref().unwrap().trace.is_empty());
     common::command(&mut app, HostCommand::Reset);
     let mut output = render(&mut app, vec![]);
     output.append(common::settle(&mut app, &ctx));
@@ -272,13 +266,10 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
-            media: gui::host_commands::RestoreMedia::default(),
+            media: RestoreMedia::default(),
             json: saved,
             game_id: None,
-            ports: [
-                save_state::launch::DeviceKind::Mouse,
-                save_state::launch::DeviceKind::Joystick,
-            ],
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
             resume: false,
         },
     );
@@ -288,31 +279,33 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
 
     // Restore a snapshot of a ROM boot, then Run before another paused repaint.
     // The ROM executes a tight loop at its reset vector.
-    let mut rom = vec![0; 256 * 1024];
+    let mut rom = vec![0; KICKSTART_ROM_SIZE];
     rom[..10].copy_from_slice(&[0, 7, 0, 0, 0, 0xfc, 0, 8, 0x60, 0xfe]);
-    let mut replacement = debugger::DebuggerSession::new();
-    let rom_source = save_state::SourceImage {
+    let rom_source = SourceImage {
         name: None,
         bytes: rom.clone(),
     };
-    save_state::launch::install_rom(
-        &mut replacement.machine,
-        &mut replacement.sources,
-        rom_source.clone(),
-    )
-    .unwrap();
+    let mut replacement = EmulatorApp::with_startup(Startup {
+        boot: Some(MachineSetup {
+            config: Default::default(),
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            drives: [true, false, false, false],
+            rom: rom.clone(),
+            disks: std::array::from_fn(|_| None),
+        }),
+        ..Default::default()
+    });
+    let replacement_json = common::snapshot_json(&mut replacement);
+    drop(replacement);
     let generation = app.host.status.generation;
     app.host.queue(HostCommand::RestorePlayer {
-        json: replacement.save_state_to_json().unwrap(),
-        media: gui::host_commands::RestoreMedia {
+        json: replacement_json,
+        media: RestoreMedia {
             roms: vec![rom_source],
             ..Default::default()
         },
         game_id: None,
-        ports: [
-            save_state::launch::DeviceKind::Mouse,
-            save_state::launch::DeviceKind::Joystick,
-        ],
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         resume: false,
     });
     app.host.queue(HostCommand::Run);
@@ -367,8 +360,7 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
     assert!(app.host.status.field_number >= 1);
     assert_same_text(texts(&output), texts(&before));
 
-    let mut game = inspection_app();
-    game.set_view_mode(ViewMode::ScreenOnly);
+    let mut game = inspection_app_in_view(ViewMode::ScreenOnly);
     game.host.queue(HostCommand::Run);
     let ctx = egui::Context::default();
     common::wait(&mut game, &ctx, |app| {
@@ -396,15 +388,7 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
             && !app.host.status.running
             && app.host.data.is_some()
     }));
-    assert!(game
-        .host
-        .data
-        .as_ref()
-        .unwrap()
-        .debugger
-        .trace
-        .entries()
-        .is_empty());
+    assert!(game.host.data.as_ref().unwrap().trace.is_empty());
     assert!(!game.host.status.running);
     assert!(texts(&output).contains(&format!("CCK: {}", game.host.status.cck)));
 }
@@ -418,7 +402,7 @@ fn outgoing_studio_remains_visible_while_its_switch_awaits_the_owner() {
     common::wait(&mut app, &ctx, |app| app.host.status.continuous_run);
 
     // Withhold access to the worker so this frame must render its last view.
-    let runtime = app.host.runtime.take().unwrap();
+    let frontend = app.host.frontend.take().unwrap();
     app.set_view_mode(ViewMode::ScreenOnly);
     let pending = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
     assert_eq!(app.host.status.view, ViewMode::Developer);
@@ -428,7 +412,7 @@ fn outgoing_studio_remains_visible_while_its_switch_awaits_the_owner() {
         .iter()
         .any(|label| label.starts_with("Switching view")));
 
-    app.host.runtime = Some(runtime);
+    app.host.frontend = Some(frontend);
     common::settle(&mut app, &ctx);
     assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
     assert!(!app.host.status.running);
@@ -469,16 +453,7 @@ fn run_keeps_an_open_editor_inactive_across_keyboard_input_and_resize() {
     assert_eq!(harness.state().studio.hex_base_addr, 0x3000);
     assert_eq!(harness.state().studio.disassembly_view_addr, Some(0x3000));
     harness.get_by_label("$00112233");
-    assert!(harness
-        .state()
-        .host
-        .data
-        .as_ref()
-        .unwrap()
-        .debugger
-        .trace
-        .entries()
-        .is_empty());
+    assert!(harness.state().host.data.as_ref().unwrap().trace.is_empty());
 }
 
 #[test]
@@ -487,7 +462,13 @@ fn a_delayed_inspection_cannot_reappear_after_two_view_switches() {
 
     let mut app = inspection_app();
     let ctx = egui::Context::default();
-    let _ = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+    let startup_generation = app.host.status.generation;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.host.status.generation == startup_generation {
+        let _ = ctx.run_test_ui(egui::RawInput::default(), |ui| app.update_ui(ui));
+        assert!(Instant::now() < deadline, "Missing initial owner status");
+        std::thread::yield_now();
+    }
     assert!(
         app.host.data.is_none(),
         "The first inspection still belongs to the worker"
@@ -497,9 +478,9 @@ fn a_delayed_inspection_cannot_reappear_after_two_view_switches() {
     // Keep the first inspection reply in the mailbox while the same owner
     // executes one CCK. Neither this loop nor the next two requests polls it.
     let deadline = Instant::now() + Duration::from_secs(10);
-    let runtime = app.host.runtime.as_mut().unwrap();
-    while runtime
-        .submit(HostCommand::Studio(StudioCommand::StepCck))
+    let commands = &mut app.host.frontend.as_mut().unwrap().commands;
+    while commands
+        .try_send(initial.request(u64::MAX, HostCommand::Studio(StudioCommand::StepCck)))
         .is_err()
     {
         assert!(Instant::now() < deadline);

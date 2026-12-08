@@ -47,5 +47,5 @@ executable from the one found on `PATH`.
 
 ```powershell
 $env:AMIGA_VIGILANTE_TITLE_FIELDS = '8'
-python tools/verify/verify.py test rust crate gui suite test_vigilante_checkpoint_capture case vigilante_capture -- --release --features native-app-tests -- --ignored --nocapture --exact
+python tools/verify/verify.py test rust crate exchange suite test_vigilante_checkpoint_capture case vigilante_capture -- --release --features native-app-tests -- --ignored --nocapture --exact
 ```

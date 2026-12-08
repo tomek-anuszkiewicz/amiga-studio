@@ -5,6 +5,9 @@ use crate::app_host::HostEffect;
 use crate::game_library::{self, LibraryGame};
 use crate::host_commands::{GameStartup, HostCommand, RestoreMedia};
 use crate::EmulatorApp;
+use exchange::machine_config::MachineConfig;
+use exchange::media::{MachineSetup, SourceImage, StartupDisk};
+use exchange::save_metadata::SaveAssociation;
 use std::path::Path;
 
 impl PlayerState {
@@ -34,7 +37,7 @@ impl LibraryGame {
         Ok(GameStartup {
             game_id: self.manifest.id.clone(),
             disks: selected.map(|disk| {
-                disk.map(|disk| save_state::launch::StartupDisk {
+                disk.map(|disk| StartupDisk {
                     id: disk.id.clone(),
                     bytes: None,
                     name: Some(disk.label.clone()),
@@ -50,7 +53,7 @@ impl EmulatorApp {
     fn library_restore_media(
         &self,
         game: &LibraryGame,
-        association: &save_state::SaveAssociation,
+        association: &SaveAssociation,
     ) -> Result<RestoreMedia, String> {
         game.manifest.validate_association(association)?;
         let mut media = self.player.restore_media();
@@ -145,7 +148,7 @@ impl EmulatorApp {
                 ));
             }
             let disks = game.session_disks()?;
-            let association = save_state::SaveAssociation {
+            let association = SaveAssociation {
                 game_id: Some(game.manifest.id.clone()),
                 mounted: game.manifest.mounted.clone(),
             };
@@ -220,11 +223,11 @@ impl EmulatorApp {
                 let disk_names = selected_disks.map(|disk| disk.map(|disk| disk.label.clone()));
                 let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file.clone()));
                 HostCommand::Launch {
-                    setup: save_state::launch::MachineSetup {
-                        config: config::A500Config::from_preset(
-                            configuration.launch.preset,
-                            configuration.launch.video,
-                        ),
+                    setup: MachineSetup {
+                        config: MachineConfig {
+                            preset: configuration.launch.preset,
+                            video: configuration.launch.video,
+                        },
                         ports: configuration.controls.ports.each_ref().map(|p| p.device),
                         drives: configuration.launch.drives,
                         rom: rom.bytes,
@@ -274,12 +277,12 @@ impl EmulatorApp {
         &self,
         root: &std::path::Path,
         configuration: &crate::player_config::NamedConfiguration,
-    ) -> Option<save_state::SourceImage> {
+    ) -> Option<SourceImage> {
         if crate::kickstarts::native::managed_path(root, &configuration.launch.rom).is_ok() {
             return None;
         }
         let path = crate::library_catalog::rom_path(root, &configuration.launch.rom).ok()?;
-        Some(save_state::SourceImage {
+        Some(SourceImage {
             name: path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned()),

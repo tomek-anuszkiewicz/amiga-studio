@@ -1,7 +1,6 @@
 // Exercise the emitted storage adapter without advancing an emulated machine.
-// The normal worker owns the disk codec. This fixture supplies known changed
-// bytes so reservation, revision and complete-image results are independent.
-import {poll_adf_read, poll_adf_write, release_adf_write} from './host_bridge.js';
+// Writes are exercised by the page. This worker requests the production reads and reservations.
+import {poll_adf_read, release_adf_write} from './host_bridge.js';
 
 let pending;
 onmessage = ({data}) => {
@@ -14,22 +13,16 @@ onmessage = ({data}) => {
     }
     poll();
 };
-addEventListener('amiga-storage-settled', poll);
 
 function poll() {
     if (!pending) return;
-    const {command, writable, revision, offset, value, append} = pending;
+    const {command, writable} = pending;
     let result;
     if (command === 'read') {
         result = poll_adf_read(1, writable);
     } else if (command === 'release') {
         release_adf_write(1);
         result = true;
-    } else {
-        result = poll_adf_write(1, revision, bytes => {
-            bytes[offset] = value;
-            return append === undefined ? bytes : new Uint8Array([...bytes, append]);
-        });
     }
     if (result !== undefined) {
         if (Array.isArray(result)) result[0] = Array.from(result[0]);

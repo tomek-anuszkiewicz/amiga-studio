@@ -50,7 +50,7 @@ test('document keyboard focus and mouse release leave gamepad polling independen
         Object.defineProperty(globalThis, name, {value, configurable: true, writable: true});
     }
     try {
-        const source = await readFile(join(__dirname, '../host_bridge.js'), 'utf8');
+        const source = await readFile(join(__dirname, '../../exchange/host_bridge.js'), 'utf8');
         const bridge = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
         const events = [];
         let backendReady = true;

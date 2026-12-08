@@ -6,11 +6,15 @@ mod disk_dma;
 #[path = "common/library_save.rs"]
 mod library_save;
 use egui_kittest::kittest::NodeT;
+use exchange::host_commands::{DiskFile, HostCommand, StudioCommand};
+use exchange::host_inspection::CpuInspection;
+use exchange::machine_config::{A500Preset, DeviceKind, MachineConfig, VideoStandard};
+use exchange::media::{MachineSetup, SourceImage};
+use exchange::save_metadata::SaveAssociation;
+use exchange::test_support::{NativeFixture, TestMediaSources, TestSave};
 use gui::game_library::{GameDisk, GameLibrary, GameManifest, LibraryGame};
-use gui::host_commands::{DiskFile, HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
-use save_state::disk_image::tracks_match_adf;
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -103,7 +107,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &ctx, |app| !app.host.status.running);
     let json = common::snapshot_json(&mut app);
-    let state = save_state::SaveState::from_json(&json).unwrap();
+    let state = TestSave::from_json(&json).unwrap();
     assert!(state.header.timestamp > 0);
     assert!(!state.header.screenshot_png.is_empty());
     assert_eq!(state.header.association.game_id.as_deref(), Some("one"));
@@ -174,7 +178,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             state.header.screenshot_png
         );
     }
-    let snapshot = serde_json::to_value(&state).unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&state.to_json().unwrap()).unwrap();
     let mut old_memory = snapshot.clone();
     old_memory["state"]["physical_memory"]["chip_ram"] = serde_json::json!([1, 2]);
     let mut track_overrides = snapshot.clone();
@@ -267,7 +271,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     reopened.player.catalog = catalog;
     reopened.player.catalog.configurations[0].name = "Renamed configuration".into();
     reopened.player.catalog.configurations[0].launch.rom = "Renamed Kickstart.rom".into();
-    reopened.player.catalog.configurations[0].launch.preset = config::A500Preset::ExpandedPowerUser;
+    reopened.player.catalog.configurations[0].launch.preset = A500Preset::ExpandedPowerUser;
     reopened.player.catalog.configurations[0]
         .controls
         .ports
@@ -321,26 +325,14 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     common::command(&mut reopened, HostCommand::Pause);
     common::wait(&mut reopened, &ctx, |app| !app.host.status.running);
     let restored = common::snapshot(&mut reopened);
-    assert_eq!(
-        restored.config.active_preset(),
-        config::A500Preset::Standard1Mb
-    );
-    assert!(restored.floppy.drives[0].disk_inserted);
-    assert_eq!(
-        tracks_match_adf(&restored.floppy.drives[0], &disk),
-        Some(true)
-    );
-    assert_eq!(
-        tracks_match_adf(&restored.floppy.drives[0], &old_disk),
-        Some(false)
-    );
+    assert_eq!(restored.active_preset(), A500Preset::Standard1Mb);
+    assert!(restored.drive(0).inserted());
+    assert_eq!(restored.drive(0).tracks_match_adf(&disk), Some(true));
+    assert_eq!(restored.drive(0).tracks_match_adf(&old_disk), Some(false));
     assert_eq!(std::fs::read(&old_copy).unwrap(), old_disk);
     assert_eq!(
         reopened.host.status.ports,
-        [
-            save_state::launch::DeviceKind::Joystick,
-            save_state::launch::DeviceKind::Mouse
-        ]
+        [DeviceKind::Joystick, DeviceKind::Mouse]
     );
     assert_eq!(reopened.player.mounted[0].as_deref(), Some("disk-one"));
     assert_eq!(std::fs::read(&save_path).unwrap(), save_bytes);
@@ -401,17 +393,11 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         [None, Some("disk-one".into()), None, None]
     );
     let reset = common::snapshot(h.state_mut());
-    assert!(!reset.floppy.drives[0].disk_inserted);
-    assert!(reset.floppy.drives[1].disk_inserted);
-    assert_eq!(reset.config, restored.config);
-    assert_eq!(
-        reset.physical_memory.kickstart_rom(),
-        restored.physical_memory.kickstart_rom()
-    );
-    assert_eq!(
-        serde_json::to_value(&reset.floppy.drives[1]).unwrap()["track_data"],
-        serde_json::to_value(&restored.floppy.drives[0]).unwrap()["track_data"]
-    );
+    assert!(!reset.drive(0).inserted());
+    assert!(reset.drive(1).inserted());
+    assert!(reset.same_configuration(&restored));
+    assert_eq!(reset.kickstart_rom(), restored.kickstart_rom());
+    assert!(reset.drive(1).same_tracks(&restored.drive(0)));
 }
 #[test]
 fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
@@ -419,12 +405,9 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
     let before = common::snapshot(&mut app);
-    let setup = save_state::launch::MachineSetup {
-        config: config::A500Config::default(),
-        ports: [
-            save_state::launch::DeviceKind::Mouse,
-            save_state::launch::DeviceKind::Joystick,
-        ],
+    let setup = MachineSetup {
+        config: MachineConfig::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         drives: [true; 4],
         rom: vec![0; 12],
         disks: std::array::from_fn(|_| None),
@@ -437,7 +420,7 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
             rom_name: None,
             disk_names: [None, None, None, None],
             setup,
-            association: save_state::SaveAssociation::default()
+            association: SaveAssociation::default()
         }
     )
     .value
@@ -515,7 +498,7 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     common::edit_fixture(
         &mut app,
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: gui::EditRegister::D(7),
+            register: exchange::host_commands::EditRegister::D(7),
             value: 0x12345678,
         }),
     );
@@ -554,7 +537,7 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     );
     assert_eq!(h.state().player.screen, PlayerScreen::Session);
     common::command(h.state_mut(), HostCommand::Pause);
-    let restored = save_state::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
+    let restored = TestSave::from_json(&common::snapshot_json(h.state_mut())).unwrap();
     assert_eq!(restored.cpu().d_long(7), 0x12345678);
     assert_eq!(restored.header.association.game_id.as_deref(), Some("one"));
     assert_eq!(
@@ -567,7 +550,6 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
 fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_game_id() {
     use egui_kittest::kittest::Queryable;
     use gui::library_edit::GameDraft;
-    use save_state::launch::DeviceKind;
 
     let (first_root, first_library) = library();
     let (second_root, second_library) = library();
@@ -757,12 +739,13 @@ fn assert_player_disk_layout(
         snapshot.header.association.mounted,
         h.state().player.mounted
     );
-    for (drive, expected) in snapshot.state.floppy.drives.iter().zip(layout) {
-        assert!(drive.connected);
-        assert_eq!(drive.disk_inserted, expected.is_some());
+    for (index, expected) in layout.into_iter().enumerate() {
+        let drive = snapshot.state.drive(index);
+        assert!(drive.connected());
+        assert_eq!(drive.inserted(), expected.is_some());
         if let Some((id, _, fill)) = expected {
             assert_eq!(
-                tracks_match_adf(drive, &vec![fill; ADF_BYTES]),
+                drive.tracks_match_adf(&vec![fill; ADF_BYTES]),
                 Some(true),
                 "Full tracks for {id}"
             );
@@ -846,7 +829,7 @@ fn unassigned_imports_stay_empty_on_boot_and_reset_and_remain_available() {
 #[test]
 fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     use egui_kittest::{kittest::Queryable, Harness};
-    use gui::host_commands::HostObservation;
+    use exchange::host_commands::HostObservation;
 
     let (root, mut library) = library();
     let game = &mut library.games[0];
@@ -1207,7 +1190,12 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
     .value
     .unwrap();
     assert!(!h.state().host.status.drives[0].read_only);
-    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), [0x11; 512]);
+    // Allow time for cold spindle acceleration and the full-track read under coverage.
+    let timeout = std::time::Duration::from_secs(30);
+    assert_eq!(
+        disk_dma::read_sector_with_timeout(h.state_mut(), 0, 0, timeout),
+        [0x11; 512]
+    );
 }
 
 #[test]
@@ -1273,7 +1261,7 @@ fn observe_drive(
     drive: usize,
     expected_adf: Option<Vec<u8>>,
 ) -> (bool, Option<bool>) {
-    use gui::host_commands::{HostObservation, HostValue};
+    use exchange::host_commands::{HostObservation, HostValue};
 
     let reply = common::idle_command(
         app,
@@ -1362,11 +1350,11 @@ fn start_diagnostic_fixture(app: &mut EmulatorApp, disks: DiskLayout<'_>) {
     app.player.active_configuration = app.player.catalog.selected().cloned();
     app.player.active_mappings = app.player.catalog.mappings.clone();
     let configuration = app.player.active_configuration.as_ref().unwrap();
-    let setup = save_state::launch::MachineSetup {
-        config: config::A500Config::from_preset(
-            configuration.launch.preset,
-            configuration.launch.video,
-        ),
+    let setup = MachineSetup {
+        config: MachineConfig {
+            preset: configuration.launch.preset,
+            video: configuration.launch.video,
+        },
         ports: configuration
             .controls
             .ports
@@ -1396,7 +1384,7 @@ fn start_diagnostic_fixture(app: &mut EmulatorApp, disks: DiskLayout<'_>) {
         HostCommand::Launch {
             read_only: [true; 4],
             setup,
-            association: save_state::SaveAssociation {
+            association: SaveAssociation {
                 game_id: None,
                 mounted: mounted.clone(),
             },
@@ -1630,16 +1618,15 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     settle_caption(&mut h, &[]);
     assert_eq!(h.state().player.native.saves.len(), 1);
     let save_path = &h.state().player.native.saves[0].path;
-    let saved =
-        save_state::SaveState::from_json(&std::fs::read_to_string(save_path).unwrap()).unwrap();
+    let saved = TestSave::from_json(&std::fs::read_to_string(save_path).unwrap()).unwrap();
     assert_eq!(saved.header.association.game_id.as_deref(), Some("one"));
-    let sources = save_state::MediaSources {
-        rom: Some(save_state::SourceImage {
+    let sources = TestMediaSources {
+        rom: Some(SourceImage {
             name: None,
             bytes: std::fs::read(root.join("kick.rom")).unwrap(),
         }),
         disks: [
-            Some(save_state::SourceImage {
+            Some(SourceImage {
                 name: None,
                 bytes: std::fs::read(root.join(RENAMED).join("disks/Disk 1.adf")).unwrap(),
             }),
@@ -1648,7 +1635,7 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
             None,
         ],
     };
-    assert_eq!(*saved.restore(&sources).unwrap(), first_snapshot);
+    assert_eq!(saved.restore(sources).unwrap(), first_snapshot);
 
     h.get_by_label("Library").click_accesskit();
     settle_caption(&mut h, &[]);
@@ -1902,7 +1889,7 @@ fn start_game_cold_boot_ignores_a_corrupt_legacy_snapshot() {
 #[test]
 fn player_reset_runs_after_running_paused_and_loaded_sessions() {
     use egui_kittest::kittest::Queryable;
-    use gui::host_commands::{HostObservation, HostValue};
+    use exchange::host_commands::{HostObservation, HostValue};
 
     // Slow RAM remains visible when Reset enables the Kickstart overlay.
     const SLOW_RAM_ADDRESS: u32 = 0xc0_0000;
@@ -1947,7 +1934,7 @@ fn player_reset_runs_after_running_paused_and_loaded_sessions() {
     };
     for library_game in [true, false] {
         let mut app = game_app(&root);
-        app.player.catalog.configurations[0].launch.preset = config::A500Preset::Standard1Mb;
+        app.player.catalog.configurations[0].launch.preset = A500Preset::Standard1Mb;
         if library_game {
             app.start_library_game(game.clone(), None);
         } else {
@@ -2127,8 +2114,8 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
         }
         let mounted = [Some("disk-one".into()), None, None, None];
         let before = common::snapshot(h.state_mut());
-        assert!(before.floppy.drives[0].disk_inserted);
-        assert!(!before.floppy.drives[3].connected);
+        assert!(before.drive(0).inserted());
+        assert!(!before.drive(3).connected());
         for running in [true, false] {
             if !running {
                 h.get_by_label("Pause").click_accesskit();
@@ -2165,7 +2152,7 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
             assert_player_drive_text(&h, "DF0:", "Disk 1.adf");
             let snapshot = common::observe_save(h.state_mut());
             assert_eq!(snapshot.header.association.mounted, mounted);
-            assert_eq!(snapshot.state.floppy.drives, before.floppy.drives);
+            assert!(snapshot.state.same_drives(&before));
         }
     }
 }
@@ -2323,7 +2310,7 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
         save.path.clone()
     };
     let first_bytes = std::fs::read(&first_save).unwrap();
-    let first_state = save_state::SaveState::from_bytes(&first_bytes).unwrap();
+    let first_state = TestSave::from_bytes(&first_bytes).unwrap();
     assert_eq!(first_state.cpu().d_long(7), 0);
     assert_eq!(
         first_state.header.association.game_id.as_deref(),
@@ -2345,7 +2332,7 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: gui::EditRegister::D(7),
+            register: exchange::host_commands::EditRegister::D(7),
             value: NEW_D7,
         }),
     );
@@ -2360,8 +2347,7 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
         std::fs::read_to_string(&legacy).unwrap(),
         old.file_name().unwrap().to_str().unwrap()
     );
-    let second_state =
-        save_state::SaveState::from_bytes(&std::fs::read(&designated.path).unwrap()).unwrap();
+    let second_state = TestSave::from_bytes(&std::fs::read(&designated.path).unwrap()).unwrap();
     assert_eq!(second_state.cpu().d_long(7), NEW_D7);
     assert_eq!(
         second_state.header.association.game_id.as_deref(),
@@ -2372,10 +2358,10 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
         [Some("disk-two".into()), None, None, None]
     );
     assert!(second_state
-        .saved_drives()
+        .inserted_disks()
         .into_iter()
         .skip(1)
-        .all(|drive| !drive.inserted));
+        .all(|inserted| !inserted));
     assert!(!second_state.header.screenshot_png.is_empty());
     let committed = std::fs::read(&first_save).unwrap();
     assert_ne!(committed, first_bytes);
@@ -2389,7 +2375,7 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: gui::EditRegister::D(7),
+            register: exchange::host_commands::EditRegister::D(7),
             value: 0xfedc_ba98,
         }),
     );
@@ -2414,18 +2400,22 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
 
 #[test]
 fn library_quicksave_keeps_the_capture_and_restores_current_media() {
-    quicksave_restores_studio_edits(true, gui::EditRegister::D(7), |cpu| cpu.d_long(7));
+    quicksave_restores_studio_edits(true, exchange::host_commands::EditRegister::D(7), |cpu| {
+        cpu.d_long(7)
+    });
 }
 
 #[test]
 fn diagnostic_quicksave_restores_register_edit_committed_by_game_view_accesskit() {
-    quicksave_restores_studio_edits(false, gui::EditRegister::A(6), |cpu| cpu.a_long(6));
+    quicksave_restores_studio_edits(false, exchange::host_commands::EditRegister::A(6), |cpu| {
+        cpu.a_long(6)
+    });
 }
 
 fn quicksave_restores_studio_edits(
     library: bool,
-    register: gui::EditRegister,
-    read_register: impl Fn(&cpu::CpuState) -> u32,
+    register: exchange::host_commands::EditRegister,
+    read_register: impl Fn(&CpuInspection) -> u32,
 ) {
     use egui_kittest::kittest::Queryable;
 
@@ -2536,8 +2526,8 @@ fn quicksave_restores_studio_edits(
                     .any(|entry| entry.quicksave()))
     });
     let saved = if let (Some(game), Some(captured)) = (&game, &captured) {
-        assert!(captured.paula.dma_active);
-        assert!(captured.agnus.dskpt > u32::from(disk_dma::BUFFER_ADDRESS));
+        assert!(captured.disk_dma().active);
+        assert!(captured.disk_dma().pointer > u32::from(disk_dma::BUFFER_ADDRESS));
         let catalog = gui::game_library::saves(game).unwrap();
         let quicksave = catalog
             .entries
@@ -2545,9 +2535,9 @@ fn quicksave_restores_studio_edits(
             .find(|entry| entry.quicksave())
             .unwrap();
         let bytes = std::fs::read(&quicksave.path).unwrap();
-        let save = save_state::SaveState::from_bytes(&bytes).unwrap();
-        assert_eq!(read_register(save.cpu()), SAVED_REGISTER);
-        assert_eq!(save.cck(), captured.cck);
+        let save = TestSave::from_bytes(&bytes).unwrap();
+        assert_eq!(read_register(&save.cpu()), SAVED_REGISTER);
+        assert_eq!(save.cck(), captured.cck());
         assert!(save.rom_matches(&firmware));
         assert_eq!(
             save.header.association.game_id.as_deref(),
@@ -2558,11 +2548,8 @@ fn quicksave_restores_studio_edits(
             [Some("disk-one".into()), None, None, None]
         );
         assert_eq!(save.header.read_only, [true; 4]);
-        assert_eq!(
-            save.saved_drives().map(|drive| drive.inserted),
-            [true, false, false, false]
-        );
-        let frame = &captured.denise.frame_builder;
+        assert_eq!(save.inserted_disks(), [true, false, false, false]);
+        let frame = captured.picture();
         let preview = image::load_from_memory_with_format(
             &save.header.screenshot_png,
             image::ImageFormat::Png,
@@ -2571,22 +2558,22 @@ fn quicksave_restores_studio_edits(
         .into_rgba8();
         assert_eq!(preview.dimensions(), (frame.width, frame.height));
         assert!(preview.pixels().any(|pixel| pixel.0[..3] != [0; 3]));
-        let frame_pixels = frame.frame_buffer();
+        let frame_pixels = &frame.pixels;
         for (x, y, pixel) in preview.enumerate_pixels() {
-            let argb = frame_pixels[y as usize * frame.row_stride() + x as usize];
+            let argb = frame_pixels[y as usize * frame.stride + x as usize];
             assert_eq!(
                 pixel.0,
                 argb.rotate_left(8).to_be_bytes(),
                 "pixel ({x}, {y})"
             );
         }
-        let sources = save_state::MediaSources {
-            rom: Some(save_state::SourceImage {
+        let sources = TestMediaSources {
+            rom: Some(SourceImage {
                 name: Some("kick.rom".into()),
                 bytes: firmware,
             }),
             disks: [
-                Some(save_state::SourceImage {
+                Some(SourceImage {
                     name: Some("Disk 1.adf".into()),
                     bytes: vec![0x11; ADF_BYTES],
                 }),
@@ -2596,7 +2583,7 @@ fn quicksave_restores_studio_edits(
             ],
         };
         assert!(
-            save.restore(&sources).unwrap().as_ref() == captured,
+            save.restore(sources).unwrap() == *captured,
             "The saved document must restore the capture-time machine with unchanged sources"
         );
         open_player_drive(&mut h, "DF0:");
@@ -2629,7 +2616,7 @@ fn quicksave_restores_studio_edits(
         common::edit_fixture(
             h.state_mut(),
             HostCommand::Studio(StudioCommand::SetRegister {
-                register: gui::EditRegister::PC,
+                register: exchange::host_commands::EditRegister::PC,
                 value: LATER_PROGRAM,
             }),
         );
@@ -2672,11 +2659,10 @@ fn quicksave_restores_studio_edits(
     assert_eq!(common::read_memory(h.state_mut(), RAM, 1), [LATER_BYTE]);
     if let Some(captured) = &captured {
         let later = common::snapshot(h.state_mut());
-        assert!(later.cck > captured.cck);
-        assert!(!later.paula.dma_active);
+        assert!(later.cck() > captured.cck());
+        assert!(!later.disk_dma().active);
         assert!(
-            later.denise.frame_builder.frame_buffer()
-                != captured.denise.frame_builder.frame_buffer(),
+            later.picture().pixels != captured.picture().pixels,
             "The live display must differ from the saved frame before Quick Load"
         );
         assert!(h.state().host.status.manually_paused);
@@ -2686,7 +2672,7 @@ fn quicksave_restores_studio_edits(
     h.get_by_label("Quick load").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
     if let Some(captured) = &captured {
-        use gui::host_commands::{HostObservation, HostValue};
+        use exchange::host_commands::{HostObservation, HostValue};
 
         let reply = common::idle_command(
             h.state_mut(),
@@ -2696,20 +2682,17 @@ fn quicksave_restores_studio_edits(
         let HostValue::MachineState(restored) = reply.value.unwrap() else {
             panic!("Missing machine state immediately after Library Quick Load");
         };
-        assert_eq!(reply.status.cck, captured.cck);
-        assert_eq!(restored.cck, captured.cck);
+        assert_eq!(reply.status.cck, captured.cck());
+        assert_eq!(restored.cck(), captured.cck());
         assert!(
-            restored.denise == captured.denise,
+            restored.same_video_state(captured),
             "Quick Load must restore the saved video state and frame"
         );
-        assert!(restored.paula.dma_active);
-        assert_eq!(restored.paula.dsklen, captured.paula.dsklen);
-        assert_eq!(restored.paula.disk, captured.paula.disk);
-        assert_eq!(restored.agnus.dskpt, captured.agnus.dskpt);
-        assert_eq!(
-            restored.physical_memory.kickstart_rom(),
-            captured.physical_memory.kickstart_rom()
-        );
+        assert!(restored.disk_dma().active);
+        assert_eq!(restored.disk_dma().length, captured.disk_dma().length);
+        assert!(restored.same_disk_transfer(captured));
+        assert_eq!(restored.disk_dma().pointer, captured.disk_dma().pointer);
+        assert_eq!(restored.kickstart_rom(), captured.kickstart_rom());
     } else {
         assert!(h.state().host.status.running);
         h.get_by_label("Pause").click_accesskit();
@@ -2825,7 +2808,7 @@ fn screenshot_clicks_keep_the_active_game_destination_and_existing_files() {
     common::wait_harness(&mut h, |app| !app.host.status.running);
     let save = common::snapshot_json(h.state_mut());
     gui::game_library::persist_quicksave(one, &save).unwrap();
-    let mut other_save = save_state::SaveState::from_json(&save).unwrap();
+    let mut other_save = TestSave::from_json(&save).unwrap();
     other_save.header.association.game_id = Some(two.manifest.id.clone());
     gui::game_library::persist_save(two, &other_save.to_json().unwrap()).unwrap();
     let before = [one, two].map(saved_progress_and_artwork);
@@ -2974,9 +2957,10 @@ impl egui_kittest::TestRenderer for ScreenTextureObserver {
 
 #[test]
 fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset() {
-    use config::VideoStandard;
     use egui_kittest::kittest::Queryable;
     use std::time::{Duration, Instant};
+
+    const GAME_ZOOM: f32 = 1.25;
 
     for (standard, height, command) in [
         (VideoStandard::Pal, 568, None),
@@ -2985,27 +2969,35 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
     ] {
         let (_, library) = library();
         let game = &library.games[0];
-        let mut session = Box::new(debugger::DebuggerSession::from_config(
-            config::A500Config::standard_1mb(standard),
-        ));
-        session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-        let frame = &mut session.machine.denise.frame_builder;
         let width = 720;
-        let stride = frame.row_stride();
         let mut expected = Vec::new();
+        let mut pixels = Vec::new();
         for y in 0..height {
             for x in 0..width {
                 let rgba = screenshot_pixel(x, y, width, height);
                 let [r, g, b, a] = rgba;
-                frame.frame_buffer_mut()[y * stride + x] = u32::from_be_bytes([a, r, g, b]);
+                pixels.push(u32::from_be_bytes([a, r, g, b]));
                 expected.extend_from_slice(&rgba);
             }
         }
-        let mut app = EmulatorApp::with_session(session);
+        let fixture = NativeFixture::default()
+            .program(0x1000, &[0x60, 0xfe])
+            .picture_pixels(width, height, pixels);
+        let mut app = EmulatorApp::with_startup(
+            exchange::Startup {
+                config: MachineConfig {
+                    video: standard,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+            .with_native_fixture(fixture),
+        );
         app.set_view_mode(ViewMode::ScreenOnly);
         // Attach the fixture game while the real host presents the prepared machine image.
         app.player.native.active_game = Some(game.clone());
         app.game_appearance.screen_scale = gui::ScreenScale::Four;
+        app.game_appearance.zoom_factor = GAME_ZOOM;
         // The paused image can arrive during harness construction. Observe each
         // texture update starting with the first frame.
         let mut h = session_harness_builder()
@@ -3014,66 +3006,68 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
                 capture: common::ScreenCapture::new([width, height]),
             })
             .build_ui_state(|ui, app| app.update_ui(ui), app);
-        h.ctx.set_zoom_factor(1.25);
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            if h.state().host.is_idle()
-                && h.state().host.presented.is_some()
-                && h.ctx.zoom_factor() == 1.25
+            let host = &h.state().host;
+            if host.is_idle()
+                && host.status.view == ViewMode::ScreenOnly
+                && host.presented.is_some()
+                && h.ctx.zoom_factor() == GAME_ZOOM
             {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "Prepared {standard:?} texture did not reach Game view at 1.25 zoom"
+                "Prepared {standard:?} texture did not reach Game view at {GAME_ZOOM} zoom: view {:?}, picture {:?}, zoom {}",
+                host.status.view,
+                host.presented,
+                h.ctx.zoom_factor(),
             );
             h.step();
             std::thread::sleep(Duration::from_millis(1));
         }
+        let host = &h.state().host;
+        let previous = host.presented.unwrap();
+        assert!(!host.status.running);
+        assert_eq!(previous.generation, host.status.generation);
+        assert_eq!(previous.view_epoch, host.status.view_epoch);
+        assert_eq!(previous.cck, host.status.cck);
+        assert!(previous.request_id.is_some());
         let observed_texture = h.render().unwrap();
         assert_eq!(observed_texture.as_raw(), &expected);
 
-        let previous = h.state().host.presented.unwrap();
-        let pending = if let Some(mut command) = command {
-            // Let the worker change the machine without advancing the GUI.
-            let runtime = h.state_mut().host.runtime.as_mut().unwrap();
+        let pending = command.map(|command| {
+            // Let the worker publish without drawing the replacement texture.
+            let context = h.ctx.clone();
             let running = matches!(&command, HostCommand::Run);
-            let generation = if running {
-                previous.generation
-            } else {
-                previous.generation.wrapping_add(1)
-            };
+            let generation = previous.generation.wrapping_add(u64::from(!running));
+            // Running fills both picture slots. Reset produces one requested
+            // stopped picture. In either case the newest queued picture is stable.
+            let expected_publication =
+                previous
+                    .publication
+                    .wrapping_add(if running { 2 } else { 1 });
+            let app = h.state_mut();
+            app.host.queue(command);
             let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
-                match runtime.submit(command) {
-                    Ok(_) => break,
-                    Err(busy) => command = busy.0,
-                }
-                runtime.poll().unwrap();
-                assert!(Instant::now() < deadline, "Could not submit the command");
-                std::thread::sleep(Duration::from_millis(1));
-            }
             let pending = loop {
-                runtime.poll().unwrap();
-                let status = runtime.status();
+                app.poll_host(&context);
+                let status = app.host.status;
                 if status.running == running
                     && status.generation == generation
-                    && status.publication > previous.publication
+                    && status.publication == expected_publication
                 {
                     break status.publication;
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "The new image did not reach the exchange"
+                    "The replacement pictures did not reach the exchange"
                 );
                 std::thread::sleep(Duration::from_millis(1));
             };
-            assert_eq!(h.state().host.presented, Some(previous));
-            Some((pending, generation, running))
-        } else {
-            assert!(!h.state().host.status.running);
-            None
-        };
+            assert_eq!(h.render().unwrap().as_raw(), &expected);
+            (pending, generation, running)
+        });
 
         // Contention may postpone the upload. Keep clicking the old texture until
         // one click and the pending upload complete in the same update.
@@ -3103,9 +3097,15 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
                 break;
             };
             if let Some(presented) = h.state().host.presented.filter(|info| *info != previous) {
-                assert_eq!(h.state().host.status.running, running);
+                let status = h.state().host.status;
+                assert_eq!(status.running, running);
                 assert_eq!(presented.generation, generation);
+                assert_eq!(presented.view_epoch, previous.view_epoch);
                 assert_eq!(presented.publication, pending);
+                if !running {
+                    assert_eq!(presented.cck, status.cck);
+                    assert!(presented.request_id.is_some());
+                }
                 let observed_texture = h.render().unwrap();
                 assert_ne!(observed_texture.as_raw(), &expected);
                 break;
@@ -3121,18 +3121,15 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
 #[test]
 fn game_capture_after_returning_from_studio_uses_the_newly_displayed_picture() {
     use egui_kittest::kittest::Queryable;
+    use exchange::host_video::FrameInfo;
 
     let (_, library) = library();
     let game = &library.games[0];
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    session
-        .machine
-        .denise
-        .frame_builder
-        .frame_buffer_mut()
-        .fill(0xff2a71b0);
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = common::app_with_fixture(
+        NativeFixture::default()
+            .program(0x1000, &[0x60, 0xfe])
+            .picture_color(0xff2a71b0),
+    );
     app.set_view_mode(ViewMode::ScreenOnly);
     app.player.native.active_game = Some(game.clone());
     app.game_appearance.screen_scale = gui::ScreenScale::Four;
@@ -3166,7 +3163,23 @@ fn game_capture_after_returning_from_studio_uses_the_newly_displayed_picture() {
 
     h.state_mut().set_view_mode(ViewMode::ScreenOnly);
     common::settle_harness(&mut h);
-    assert_eq!(h.state().host.presented, Some(stopped));
+    let incoming = h.state().host.presented.unwrap();
+    assert_eq!(h.state().host.status.view, ViewMode::ScreenOnly);
+    assert_eq!(incoming.view_epoch, stopped.view_epoch + 1);
+    assert!(incoming.publication > stopped.publication);
+    assert!(matches!(
+        (stopped.request_id, incoming.request_id),
+        (Some(previous), Some(current)) if previous != current
+    ));
+    assert_eq!(
+        incoming,
+        FrameInfo {
+            view_epoch: incoming.view_epoch,
+            publication: incoming.publication,
+            request_id: incoming.request_id,
+            ..stopped
+        }
+    );
     assert_eq!(h.render().unwrap(), studio_image);
     h.get_by_label("Screenshot").click_accesskit();
     h.step();
@@ -3446,18 +3459,18 @@ fn cover_replaces_one_png_and_updates_the_drawn_thumbnail_at_each_precedence() {
         std::fs::write(&manifest_path, &before).unwrap();
         let files_before = directory_files(&one.directory);
 
-        let mut session = Box::new(debugger::DebuggerSession::new());
-        session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-        let frame = &mut session.machine.denise.frame_builder;
-        let stride = frame.row_stride();
+        let mut pixels = Vec::new();
         let first = image::RgbaImage::from_fn(720, 568, |x, y| {
             let rgba = screenshot_pixel(x as usize, y as usize, 720, 568);
             let [r, g, b, a] = rgba;
-            frame.frame_buffer_mut()[y as usize * stride + x as usize] =
-                u32::from_be_bytes([a, r, g, b]);
+            pixels.push(u32::from_be_bytes([a, r, g, b]));
             image::Rgba(rgba)
         });
-        let mut app = EmulatorApp::with_session(session);
+        let mut app = common::app_with_fixture(
+            NativeFixture::default()
+                .program(0x1000, &[0x60, 0xfe])
+                .picture_pixels(720, 568, pixels),
+        );
         app.set_view_mode(ViewMode::ScreenOnly);
         app.player.native.library_root = Some(root.clone());
         app.player.native.library = GameLibrary::discover(&root).unwrap();
@@ -3775,10 +3788,11 @@ fn mixed_catalog_keeps_healthy_progress_and_legacy_files_while_creating_a_quick_
     let game = &library.games[0];
     let directory = game.directory.join("saves");
     std::fs::create_dir(&directory).unwrap();
-    let mut session = debugger::DebuggerSession::new();
-    session.machine.cpu.state.set_d_long(7, 0x11223344);
-    let mut saved = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
-    saved.header.association.game_id = Some(game.manifest.id.clone());
+    let association = SaveAssociation {
+        game_id: Some(game.manifest.id.clone()),
+        ..Default::default()
+    };
+    let mut saved = TestSave::synthetic(association, 0x11223344).unwrap();
     saved.header.timestamp = 1_700_000_000;
     saved.header.description = Some("Earlier part".into());
     let healthy = saved.to_json().unwrap();
@@ -3925,7 +3939,7 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     assert!(before_bytes.contains(r#""version":20"#));
     let before_bytes = before_bytes.as_bytes();
     std::fs::write(&original, before_bytes).unwrap();
-    let before = save_state::SaveState::from_bytes(before_bytes).unwrap();
+    let before = TestSave::from_bytes(before_bytes).unwrap();
     let pointer = directory.join("quicksave.txt");
     std::fs::write(&pointer, original.file_name().unwrap().to_str().unwrap()).unwrap();
     let initial = game.directory.join("initial.json");
@@ -3948,7 +3962,7 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     h.get_by_label("Save description").click_accesskit();
     common::settle_harness(&mut h);
     let edited_bytes = std::fs::read(&original).unwrap();
-    let mut edited = save_state::SaveState::from_bytes(&edited_bytes).unwrap();
+    let mut edited = TestSave::from_bytes(&edited_bytes).unwrap();
     assert_eq!(
         edited.header.description.take().as_deref(),
         Some("After the introduction")
@@ -4189,7 +4203,7 @@ fn native_autosave_counts_running_game_time_and_keeps_quick_and_ordinary_slots()
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: gui::EditRegister::D(7),
+            register: exchange::host_commands::EditRegister::D(7),
             value: 0x1357_2468,
         }),
     );
@@ -4202,7 +4216,7 @@ fn native_autosave_counts_running_game_time_and_keeps_quick_and_ordinary_slots()
     tick(&mut h, 93.5);
     let row = autosave().unwrap();
     let first = std::fs::read(&row.path).unwrap();
-    let saved = save_state::SaveState::from_bytes(&first).unwrap();
+    let saved = TestSave::from_bytes(&first).unwrap();
     assert_eq!(saved.cpu().d_long(7), 0x1357_2468);
     assert!(saved.header.timestamp != 0 && !saved.header.screenshot_png.is_empty());
     assert!(h.state().host.status.running);
@@ -4226,7 +4240,7 @@ fn native_autosave_counts_running_game_time_and_keeps_quick_and_ordinary_slots()
     assert!(h.state().host.status.running);
     drop(lock);
     tick(&mut h, 114.0);
-    let next = save_state::SaveState::from_bytes(&std::fs::read(&row.path).unwrap()).unwrap();
+    let next = TestSave::from_bytes(&std::fs::read(&row.path).unwrap()).unwrap();
     assert!(next.cck() > saved.cck());
     assert_eq!(catalog().len(), 3);
     let before_close = std::fs::read(&row.path).unwrap();
@@ -4653,9 +4667,11 @@ fn saved_preview_preserves_the_frame_and_integrates_source_pixels_at_display_sca
     let image = save_preview_pattern();
     let mut png = std::io::Cursor::new(Vec::new());
     image.write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let session = debugger::DebuggerSession::new();
-    let mut save = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
-    save.header.association.game_id = Some(game.manifest.id.clone());
+    let association = SaveAssociation {
+        game_id: Some(game.manifest.id.clone()),
+        ..Default::default()
+    };
+    let mut save = TestSave::synthetic(association, 0).unwrap();
     save.header.timestamp = 1_710_054_000;
     save.header.screenshot_png = png.into_inner();
     save.header.description = Some("Saved preview test".into());
@@ -4778,10 +4794,7 @@ fn saved_preview_preserves_the_frame_and_integrates_source_pixels_at_display_sca
         "{observed:?}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    let original = save_state::SaveState::from_bytes(&bytes)
-        .unwrap()
-        .header
-        .screenshot_png;
+    let original = TestSave::from_bytes(&bytes).unwrap().header.screenshot_png;
     assert_eq!(
         image::load_from_memory(&original).unwrap().into_rgba8(),
         image

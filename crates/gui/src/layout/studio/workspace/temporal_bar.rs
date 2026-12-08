@@ -22,7 +22,7 @@ pub struct TemporalPresentation {
 }
 
 impl TemporalPresentation {
-    fn refresh(&mut self, history: &crate::host_inspection::HistoryInspection) {
+    fn refresh(&mut self, history: &exchange::host_inspection::HistoryInspection) {
         self.recording = history.is_recording();
         self.count = history.len();
         self.cursor = history.scrub_cursor;
@@ -61,7 +61,7 @@ pub(in crate::layout::studio) fn render_temporal_bar(
     app: &mut EmulatorApp,
     inspection: &mut crate::inspection::Inspection,
     ui: &mut egui::Ui,
-    history: &crate::host_inspection::HistoryInspection,
+    history: &exchange::host_inspection::HistoryInspection,
 ) {
     let tokens = super::super::tokens(app.studio.appearance.theme);
     if !inspection.frozen {

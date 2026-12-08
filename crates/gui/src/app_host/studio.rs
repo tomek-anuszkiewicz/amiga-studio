@@ -4,7 +4,6 @@ use super::{AppHost, HostEffect};
 use crate::host_commands::{
     HistoryCommand, HostCommand, HostReply, HostValue, StudioCommand, StudioValue, ViewMode,
 };
-use crate::host_runtime::HostRuntime;
 
 #[derive(Debug, Default)]
 pub(super) struct InspectionRequests {
@@ -27,7 +26,7 @@ impl AppHost {
 
     pub(crate) fn switch_pending(&self) -> bool {
         self.status.switch_pending
-            || self.runtime.as_ref().is_some_and(HostRuntime::view_pending)
+            || self.view_pending()
             || self
                 .queued
                 .iter()
@@ -47,7 +46,7 @@ impl AppHost {
             || self
                 .pending
                 .values()
-                .any(|effect| matches!(effect, HostEffect::Run))
+                .any(|pending| matches!(pending.effect, HostEffect::Run))
     }
 
     pub(super) fn accept_inspection(&mut self, view: ViewMode, reply: HostReply) {

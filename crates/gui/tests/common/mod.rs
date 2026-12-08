@@ -2,10 +2,14 @@
 
 use egui::{Context, RawInput, Ui};
 use egui_kittest::{Harness, TestRenderer};
-use gui::host_commands::{
-    HostCommand, HostObservation, HostReply, HostValue, InputObservation, StudioCommand,
-    StudioValue,
+use exchange::host_commands::{
+    FrontendEvent, HostCommand, HostObservation, HostReply, HostValue, InputObservation,
+    StudioCommand, StudioValue, MAX_INSPECTION_BYTES,
 };
+use exchange::host_inspection::{CpuInspection, HostInspection};
+use exchange::save_metadata::{read_save_header, SaveStateHeader};
+use exchange::test_support::{MachineObservation, NativeFixture};
+use exchange::Startup;
 use gui::{EmulatorApp, ViewMode};
 use std::cell::Cell;
 use std::ops::Deref;
@@ -105,9 +109,11 @@ impl TestRenderer for TextureUploads {
 }
 
 pub fn app_with_program(code: &[u8]) -> EmulatorApp {
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session.load_binary(0x1000, code, true).unwrap();
-    EmulatorApp::with_session(session)
+    app_with_fixture(NativeFixture::default().program(0x1000, code))
+}
+
+pub fn app_with_fixture(fixture: NativeFixture) -> EmulatorApp {
+    EmulatorApp::with_startup(Startup::default().with_native_fixture(fixture))
 }
 
 pub fn dropped_file(path: impl Into<PathBuf>) -> egui::DroppedFileHandle {
@@ -208,6 +214,27 @@ pub fn select_library(harness: &mut Harness<'_, EmulatorApp>, root: &std::path::
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub fn open_library_game_editor(harness: &mut Harness<'_, EmulatorApp>) {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let add_game = loop {
+        if let Some(button) = harness.query_by_role_and_label(Role::Button, "Add game") {
+            let node = button.accesskit_node();
+            if !node.is_disabled() && !node.is_hidden() {
+                break button;
+            }
+        }
+        assert!(Instant::now() < deadline, "Library did not become writable");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    add_game.click_accesskit();
+    wait_harness(harness, |app| app.player.native.library_editor.is_some());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open_configurations(harness: &mut Harness<'_, EmulatorApp>) {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
@@ -276,23 +303,23 @@ pub fn empty_library_game(root: &Path, title: &str) -> gui::game_library::Librar
 }
 
 /// Associates a library configuration before installing a stopped diagnostic owner fixture.
-pub fn with_library_configuration(
-    session: Box<debugger::DebuggerSession>,
-    library: &Path,
-) -> EmulatorApp {
+pub fn with_library_configuration(startup: Startup, library: &Path) -> EmulatorApp {
     let game = empty_library_game(library, "Configuration fixture");
     let mut launch = EmulatorApp::default();
     launch.player.native.library_root = Some(library.to_path_buf());
-    let mut save = save_state::SaveState::from_json(&snapshot_json(&mut launch)).unwrap();
-    save.header.association.game_id = Some(game.manifest.id.clone());
-    let path = gui::game_library::persist_save(&game, &save.to_json().unwrap()).unwrap();
+    let save = MachineObservation::save_with_game(
+        snapshot_json(&mut launch).as_bytes(),
+        game.manifest.id.clone(),
+    )
+    .unwrap();
+    let path = gui::game_library::persist_save(&game, &save).unwrap();
     launch.start_library_game(game, Some(path));
     settle(&mut launch, &Context::default());
     assert!(launch.file_error.is_none(), "{:?}", launch.file_error);
     assert!(launch.player.native.active_game.take().is_some());
     launch.player.native.saves.clear();
 
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = EmulatorApp::with_startup(startup);
     app.player = std::mem::take(&mut launch.player);
     app
 }
@@ -301,7 +328,7 @@ pub fn with_library_configuration(
 pub fn command(app: &mut EmulatorApp, command: HostCommand) -> HostReply {
     settle(app, &Context::default());
     let reply = idle_command(app, command);
-    app.host.status = app.host.runtime.as_ref().unwrap().status();
+    app.host.status = reply.status;
     reply
 }
 
@@ -311,20 +338,14 @@ pub fn idle_command(app: &mut EmulatorApp, command: HostCommand) -> HostReply {
         app.host.is_idle(),
         "GUI replies must settle before polling the owner"
     );
-    let runtime = app.host.runtime.as_mut().unwrap();
+    let id = submit_owner_command(app, command);
+    let endpoints = app.host.frontend.as_mut().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut pending = command;
-    let id = loop {
-        match runtime.submit(pending) {
-            Ok(id) => break id,
-            Err(busy) => pending = busy.0,
-        }
-        runtime.poll().unwrap();
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    };
     loop {
-        for reply in runtime.poll().unwrap() {
+        while let Some(event) = endpoints.events.try_recv().unwrap() {
+            let FrontendEvent::Reply(reply) = event else {
+                continue;
+            };
             if reply.id == id {
                 return reply;
             }
@@ -333,6 +354,22 @@ pub fn idle_command(app: &mut EmulatorApp, command: HostCommand) -> HostReply {
             Instant::now() < deadline,
             "Owner did not acknowledge command"
         );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Submits one fixture request without running the GUI or advancing the draw clock.
+pub fn submit_owner_command(app: &mut EmulatorApp, mut command: HostCommand) -> u64 {
+    let status = app.host.status;
+    let endpoints = app.host.frontend.as_mut().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let id = u64::MAX;
+    loop {
+        match endpoints.commands.try_send(status.request(id, command)) {
+            Ok(()) => return id,
+            Err(busy) => command = busy.0,
+        }
+        assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -368,7 +405,7 @@ pub fn edit_fixture(app: &mut EmulatorApp, edit: HostCommand) -> HostReply {
     result
 }
 
-fn stopped_machine(app: &mut EmulatorApp) -> Box<machine_loop::A500State> {
+fn stopped_machine(app: &mut EmulatorApp) -> MachineObservation {
     let reply = idle_command(app, HostCommand::Observe(HostObservation::MachineState));
     assert!(
         !reply.status.running,
@@ -380,23 +417,19 @@ fn stopped_machine(app: &mut EmulatorApp) -> Box<machine_loop::A500State> {
     state
 }
 
-pub fn read_cpu(app: &mut EmulatorApp) -> Box<cpu::CpuState> {
-    Box::new(stopped_machine(app).cpu)
+pub fn read_cpu(app: &mut EmulatorApp) -> Box<CpuInspection> {
+    Box::new(stopped_machine(app).cpu())
 }
 
 pub fn read_memory(app: &mut EmulatorApp, address: u32, length: usize) -> Vec<u8> {
-    assert!(length <= gui::host_commands::MAX_INSPECTION_BYTES);
+    assert!(length <= MAX_INSPECTION_BYTES);
     let state = stopped_machine(app);
     (0..length)
-        .map(|offset| {
-            state.physical_memory.read_byte_debug(
-                address.wrapping_add(offset as u32) & physical_memory::MASK_PHYSICAL_ADDRESS,
-            )
-        })
+        .map(|offset| state.memory_byte(address.wrapping_add(offset as u32)))
         .collect()
 }
 
-pub fn inspect(app: &mut EmulatorApp) -> Box<gui::host_inspection::HostInspection> {
+pub fn inspect(app: &mut EmulatorApp) -> Box<HostInspection> {
     let reply = command(app, HostCommand::Studio(StudioCommand::Inspect));
     let Ok(HostValue::Studio(StudioValue::Inspection(data))) = reply.value else {
         panic!("Missing inspector data");
@@ -412,26 +445,22 @@ pub fn snapshot_json(app: &mut EmulatorApp) -> String {
     json
 }
 
-pub fn snapshot(app: &mut EmulatorApp) -> machine_loop::A500State {
-    let reply = command(
-        app,
-        HostCommand::Observe(gui::host_commands::HostObservation::MachineState),
-    );
+pub fn snapshot(app: &mut EmulatorApp) -> MachineObservation {
+    let reply = command(app, HostCommand::Observe(HostObservation::MachineState));
     let Ok(HostValue::MachineState(state)) = reply.value else {
         panic!("Missing machine snapshot");
     };
-    *state
+    state
 }
 
 pub struct ObservedSave {
-    pub header: save_state::SaveStateHeader,
-    pub state: Box<machine_loop::A500State>,
+    pub header: SaveStateHeader,
+    pub state: Box<MachineObservation>,
 }
 
 pub fn observe_save(app: &mut EmulatorApp) -> ObservedSave {
-    let saved = save_state::SaveState::from_json(&snapshot_json(app)).unwrap();
     ObservedSave {
-        header: saved.header,
+        header: read_save_header(snapshot_json(app).as_bytes()).unwrap(),
         state: Box::new(snapshot(app)),
     }
 }

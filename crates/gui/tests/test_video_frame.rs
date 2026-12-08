@@ -1,5 +1,5 @@
 use egui::Color32;
-use gui::{host_commands, host_video};
+use exchange::{host_commands, host_video};
 
 #[path = "../src/video_frame.rs"]
 #[allow(dead_code)]
@@ -15,6 +15,9 @@ fn conversion_respects_visible_rows_and_argb_alpha() {
         publication: 1,
         cck: 0,
         generation: 1,
+        #[cfg(not(target_arch = "wasm32"))]
+        view_epoch: 0,
+        request_id: None,
         interlaced: false,
         field_odd: false,
         complete: true,

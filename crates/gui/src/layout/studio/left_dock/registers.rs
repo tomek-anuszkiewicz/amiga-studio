@@ -4,8 +4,11 @@
 
 use crate::host_commands::{EditRegister, HostCommand, StudioCommand};
 use crate::theme::ColorTokens;
-use cpu::CpuState;
 use egui::{Color32, RichText, Ui};
+use exchange::host_inspection::{
+    CpuInspection, BIT_CCR_C, BIT_CCR_N, BIT_CCR_V, BIT_CCR_X, BIT_CCR_Z, MASK_PHYSICAL_ADDRESS,
+    REGISTER_COUNT, REGISTER_STACK_POINTER,
+};
 
 const D_LABELS: [&str; 8] = ["D0:", "D1:", "D2:", "D3:", "D4:", "D5:", "D6:", "D7:"];
 const D_TOOLTIPS: [&str; 8] = [
@@ -41,8 +44,8 @@ impl RegisterValue {
 
 #[derive(Debug, Default)]
 pub struct RegisterPresentation {
-    d: [RegisterValue; cpu::state::REGISTER_COUNT],
-    a: [RegisterValue; cpu::state::REGISTER_COUNT],
+    d: [RegisterValue; REGISTER_COUNT],
+    a: [RegisterValue; REGISTER_COUNT],
     pc: RegisterValue,
     sr: RegisterValue,
     alt: RegisterValue,
@@ -55,7 +58,7 @@ pub struct RegisterPresentation {
 }
 
 impl RegisterPresentation {
-    fn refresh(&mut self, state: &CpuState, previous: Option<&CpuState>) {
+    fn refresh(&mut self, state: &CpuInspection, previous: Option<&CpuInspection>) {
         self.d = std::array::from_fn(|i| {
             RegisterValue::new(state.d_long(i), previous.map(|p| p.d_long(i)), 8)
         });
@@ -63,8 +66,8 @@ impl RegisterPresentation {
             RegisterValue::new(state.a_long(i), previous.map(|p| p.a_long(i)), 8)
         });
         self.pc = RegisterValue::new(
-            state.instruction_pc() & physical_memory::MASK_PHYSICAL_ADDRESS,
-            previous.map(CpuState::instruction_pc),
+            state.instruction_pc() & MASK_PHYSICAL_ADDRESS,
+            previous.map(CpuInspection::instruction_pc),
             8,
         );
         self.sr = RegisterValue::new(
@@ -74,15 +77,15 @@ impl RegisterPresentation {
         );
         self.supervisor = state.is_supervisor();
         self.alt = if self.supervisor {
-            RegisterValue::new(state.usp(), previous.map(CpuState::usp), 8)
+            RegisterValue::new(state.usp(), previous.map(CpuInspection::usp), 8)
         } else {
-            RegisterValue::new(state.ssp(), previous.map(CpuState::ssp), 8)
+            RegisterValue::new(state.ssp(), previous.map(CpuInspection::ssp), 8)
         };
-        self.previous_sr = previous.map_or_else(|| state.sr(), CpuState::sr);
+        self.previous_sr = previous.map_or_else(|| state.sr(), CpuInspection::sr);
         self.ir = format!("IR: ${:04X}", state.ir());
-        self.irc = format!("IRC: ${:04X}", state.micro().irc);
+        self.irc = format!("IRC: ${:04X}", state.irc());
         self.ipl = format!("IPL Mask: {}", state.interrupt_mask());
-        self.pc_tooltip = format!("Active instruction address: ${:06X}\nHardware prefetch bus PC: ${:06X}\n\nThe M68000 prefetch pipeline primes 2 instruction words (IR and IRC) ahead from the bus, advancing the hardware bus register by 4 bytes.", self.pc.value, state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS);
+        self.pc_tooltip = format!("Active instruction address: ${:06X}\nHardware prefetch bus PC: ${:06X}\n\nThe M68000 prefetch pipeline primes 2 instruction words (IR and IRC) ahead from the bus, advancing the hardware bus register by 4 bytes.", self.pc.value, state.pc() & MASK_PHYSICAL_ADDRESS);
     }
 }
 
@@ -92,9 +95,9 @@ pub(in crate::layout::studio) fn render_registers(
     refresh: bool,
     interactive: bool,
     tokens: &ColorTokens,
-    state: &CpuState,
+    state: &CpuInspection,
     commands: &mut Vec<HostCommand>,
-    prev_state: Option<&CpuState>,
+    prev_state: Option<&CpuInspection>,
     active_reg_edit: &mut Option<(EditRegister, String)>,
     finish_edit: bool,
 ) {
@@ -132,7 +135,7 @@ pub(in crate::layout::studio) fn render_registers(
                     .num_columns(6)
                     .spacing([10.0, 4.0])
                     .show(ui, |ui| {
-                        for i in 0..cpu::state::REGISTER_COUNT {
+                        for i in 0..REGISTER_COUNT {
                             let val = presentation.d[i].value;
                             let changed = presentation.d[i].changed;
                             let col = diff_color(changed);
@@ -229,13 +232,13 @@ pub(in crate::layout::studio) fn render_registers(
                     .num_columns(6)
                     .spacing([10.0, 4.0])
                     .show(ui, |ui| {
-                        for i in 0..cpu::state::REGISTER_COUNT {
+                        for i in 0..REGISTER_COUNT {
                             let val = presentation.a[i].value;
                             let changed = presentation.a[i].changed;
                             let col = diff_color(changed);
 
                             let is_sup = presentation.supervisor;
-                            let tooltip = if i == cpu::state::REGISTER_STACK_POINTER {
+                            let tooltip = if i == REGISTER_STACK_POINTER {
                                 if is_sup {
                                     "Address register A7 (Active Supervisor Stack Pointer - SSP)"
                                 } else {
@@ -472,7 +475,7 @@ pub(in crate::layout::studio) fn render_registers(
                                 resp.surrender_focus();
                                 let clean = buf.trim().trim_start_matches('$');
                                 if let Ok(new_pc) = u32::from_str_radix(clean, 16) {
-                                    pc_to_set = Some(new_pc & physical_memory::MASK_PHYSICAL_ADDRESS);
+                                    pc_to_set = Some(new_pc & MASK_PHYSICAL_ADDRESS);
                                 }
                                 *active_reg_edit = None;
                             }
@@ -583,11 +586,11 @@ pub(in crate::layout::studio) fn render_registers(
 
                     // Flags: X (bit 4), N (bit 3), Z (bit 2), V (bit 1), C (bit 0)
                     let flags = [
-                        ("X", cpu::BIT_CCR_X, "eXtend: Used for multi-precision arithmetic. Preserved by data movement."),
-                        ("N", cpu::BIT_CCR_N, "Negative: Set if result Most Significant Bit is 1 (negative)."),
-                        ("Z", cpu::BIT_CCR_Z, "Zero: Set if result equals zero."),
-                        ("V", cpu::BIT_CCR_V, "oVerflow: Set if signed two's complement overflow occurred."),
-                        ("C", cpu::BIT_CCR_C, "Carry: Set if unsigned carry/borrow occurred during operation."),
+                        ("X", BIT_CCR_X, "eXtend: Used for multi-precision arithmetic. Preserved by data movement."),
+                        ("N", BIT_CCR_N, "Negative: Set if result Most Significant Bit is 1 (negative)."),
+                        ("Z", BIT_CCR_Z, "Zero: Set if result equals zero."),
+                        ("V", BIT_CCR_V, "oVerflow: Set if signed two's complement overflow occurred."),
+                        ("C", BIT_CCR_C, "Carry: Set if unsigned carry/borrow occurred during operation."),
                     ];
 
                     for (name, mask, desc) in flags {

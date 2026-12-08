@@ -132,6 +132,41 @@ impl Track {
         self.transition(cell, phase, clock_hz)
     }
 
+    pub(super) fn impulse_positions(&self, clock_hz: u32) -> Vec<u32> {
+        if matches!(self.0, TrackEncoding::VariableGrid { .. }) {
+            return (0..nominal_turn_cck(clock_hz))
+                .filter(|&tick| self.pulse_at(tick, clock_hz))
+                .collect();
+        }
+
+        let mut positions = Vec::new();
+        if self.pulse_at(0, clock_hz) {
+            positions.push(0);
+        }
+        for cell in 0..TRACK_BITS {
+            let samples = self.nominal_cell_samples(cell as usize).unwrap_or_default();
+            if samples == 0 {
+                continue;
+            }
+            // A trailing boundary is sampled on the first CCK at or past it.
+            let first = u64::from(cell) * u64::from(clock_hz);
+            let end = (first + u64::from(clock_hz)).div_ceil(u64::from(RAW_CELL_HZ)) as u32;
+            let start = first.div_ceil(u64::from(RAW_CELL_HZ)) as u32;
+            let mut inside = samples & !1;
+            while inside != 0 {
+                let tick = start + inside.trailing_zeros();
+                if tick < end {
+                    positions.push(tick);
+                }
+                inside &= inside - 1;
+            }
+            if samples & 1 != 0 && cell + 1 < TRACK_BITS {
+                positions.push(end);
+            }
+        }
+        positions
+    }
+
     pub(super) fn transition(&self, rotation_bit: u32, cell_phase: u32, clock_hz: u32) -> bool {
         let blocks = match &self.0 {
             TrackEncoding::Encoded(_) if cell_phase >= RAW_CELL_HZ => return false,

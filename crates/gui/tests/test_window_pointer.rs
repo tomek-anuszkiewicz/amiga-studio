@@ -1,7 +1,7 @@
 mod common;
 
 use common::keyboard::button;
-use gui::host_input::HostInputEvent;
+use exchange::host_input::HostInputEvent;
 
 #[test]
 fn window_pointer_motion_and_button_edges_require_capture() {

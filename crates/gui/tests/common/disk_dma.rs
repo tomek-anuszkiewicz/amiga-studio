@@ -1,9 +1,10 @@
 use crate::common;
-use config::custom_reg::{agnus, paula};
-use gui::host_commands::{
+use exchange::host_commands::EditRegister;
+use exchange::host_commands::{
     HostCommand, HostObservation, HostValue, StudioCommand, MAX_INSPECTION_BYTES,
 };
-use gui::{EditRegister, EmulatorApp};
+use exchange::host_inspection::BreakpointManager;
+use gui::EmulatorApp;
 use std::time::{Duration, Instant};
 
 const PROGRAM_ADDRESS: u32 = 0xc0_1000;
@@ -39,12 +40,7 @@ fn prepare_sector_read(app: &mut EmulatorApp, drive: usize, tail: &[u8]) -> u32 
     }
     // BTST #5,CIA-A PRA and BNE.S back to BTST until READY is active low.
     program.extend([0x08, 0x39, 0, 5, 0, 0xbf, 0xe0, 1, 0x66, 0xf6]);
-    immediate(
-        &mut program,
-        0x33fc,
-        0,
-        0xdff000 + u32::from(paula::REGISTER_DSKLEN),
-    );
+    immediate(&mut program, 0x33fc, 0, 0xdff024);
     // The overlay is off and DMA is stopped. Fill the destination and its guards.
     program.extend([0x20, 0x7c]); // MOVEA.L #BUFFER_START,A0
     program.extend(BUFFER_START.to_be_bytes());
@@ -54,16 +50,16 @@ fn prepare_sector_read(app: &mut EmulatorApp, drive: usize, tail: &[u8]) -> u32 
     program.extend(BUFFER_MARKER.to_be_bytes());
     program.extend([0x51, 0xc8, 0xff, 0xfa]); // DBF D0 back to MOVE.W
     for (address, value) in [
-        (paula::REGISTER_INTREQ, 0x1002),
-        (agnus::REGISTER_DSKPTH, 0),
-        (agnus::REGISTER_DSKPTL, BUFFER_ADDRESS),
-        (paula::REGISTER_DSKSYNC, 0x4489),
-        (paula::REGISTER_ADKCON, 0x8500),
-        (agnus::REGISTER_DMACON, 0x8210),
-        (paula::REGISTER_DSKLEN, 0x8000 | WORD_COUNT),
-        (paula::REGISTER_DSKLEN, 0x8000 | WORD_COUNT),
+        (0xdff09c, 0x1002),
+        (0xdff020, 0),
+        (0xdff022, BUFFER_ADDRESS),
+        (0xdff07e, 0x4489),
+        (0xdff09e, 0x8500),
+        (0xdff096, 0x8210),
+        (0xdff024, 0x8000 | WORD_COUNT),
+        (0xdff024, 0x8000 | WORD_COUNT),
     ] {
-        immediate(&mut program, 0x33fc, value, 0xdff000 + u32::from(address));
+        immediate(&mut program, 0x33fc, value, address);
     }
     let tail_address = PROGRAM_ADDRESS + program.len() as u32;
     program.extend(tail);
@@ -87,7 +83,8 @@ fn prepare_sector_read(app: &mut EmulatorApp, drive: usize, tail: &[u8]) -> u32 
 
 /// Start a fresh guest DMA read on the installed drive, then decode one sector of track zero.
 pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512] {
-    read_sector_with_timeout(app, drive, sector, Duration::from_secs(10))
+    // Allow time for cold spindle acceleration and the full-track read under coverage.
+    read_sector_with_timeout(app, drive, sector, Duration::from_secs(30))
 }
 
 pub fn read_sector_with_timeout(
@@ -169,7 +166,7 @@ pub fn read_sector_with_timeout(
     );
     let written_words = u32::from(SECTOR_SEARCH_WORDS) + u32::from(*terminal != BUFFER_MARKER);
     assert_eq!(
-        observed.agnus.dskpt,
+        observed.disk_dma().pointer,
         u32::from(BUFFER_ADDRESS) + written_words * 2
     );
     let long = |pair: &[u16]| u32::from(pair[0]) << 16 | u32::from(pair[1]);
@@ -204,7 +201,7 @@ pub fn pause_during_sector_read(app: &mut EmulatorApp, drive: usize) {
     let mut tail = wait_for_data.to_vec();
     tail.extend([0x60, 0xfe]);
     let breakpoint = prepare_sector_read(app, drive, &tail) + wait_for_data.len() as u32;
-    let mut breakpoints = debugger::BreakpointManager::new();
+    let mut breakpoints = BreakpointManager::default();
     breakpoints.add_pc_breakpoint(breakpoint);
     common::command(
         app,
@@ -221,9 +218,7 @@ pub fn pause_during_sector_read(app: &mut EmulatorApp, drive: usize) {
     common::command(app, HostCommand::Pause).value.unwrap();
     common::command(
         app,
-        HostCommand::Studio(StudioCommand::SetBreakpoints(
-            debugger::BreakpointManager::default(),
-        )),
+        HostCommand::Studio(StudioCommand::SetBreakpoints(BreakpointManager::default())),
     )
     .value
     .unwrap();

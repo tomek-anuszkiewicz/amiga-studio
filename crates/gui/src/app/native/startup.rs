@@ -4,9 +4,8 @@ use super::EmulatorApp;
 use crate::app_host::AppHost;
 use crate::file_actions::FilePicker;
 use crate::host_commands::ViewMode;
-use crate::host_owner::MachineOwner;
 use crate::player::PlayerScreen;
-use debugger::DebuggerSession;
+use exchange::Startup;
 use std::time::Instant;
 
 pub const APPLICATION_TITLE: &str = "Amiga 500 Developer Studio";
@@ -25,11 +24,10 @@ impl EmulatorApp {
         cc: &eframe::CreationContext<'_>,
         directory: std::path::PathBuf,
         cck: u64,
-    ) -> Result<Self, String> {
-        let owner = MachineOwner::for_vigilante_checkpoint(directory, cck)?;
-        let mut app = Self::with_defaults(AppHost::new(owner));
+    ) -> Self {
+        let mut app = Self::with_startup(Startup::for_vigilante_checkpoint(directory, cck));
         app.initialize_appearance(&cc.egui_ctx);
-        Ok(app)
+        app
     }
 
     /// Builds the native app with a monotonic clock for named start-state deletions.
@@ -40,19 +38,21 @@ impl EmulatorApp {
             Ok("0") | Ok("false") | Ok("off") => ViewMode::ScreenOnly,
             _ => ViewMode::Developer,
         };
-        let host = AppHost::new(MachineOwner::new(Self::initial_machine(), view_mode));
-        let mut app = Self::with_defaults(host);
+        let mut startup = Startup::default();
+        startup.view = view_mode;
+        startup.utc = crate::host_clock::utc_now();
+        let mut app = Self::with_startup(startup);
         app.player.native.set_start_state_deletion_clock(now);
         app
     }
 
-    pub fn with_session(session: Box<DebuggerSession>) -> Self {
-        let mut app = Self::default();
-        app.host = Box::new(AppHost::new(MachineOwner::from_debugger(
-            *session,
-            app.view_mode,
-        )));
-        app
+    pub fn with_startup(startup: Startup) -> Self {
+        Self::with_startup_and_utc(startup, crate::host_clock::utc_now)
+    }
+
+    /// Builds the native app with an explicit UTC source for its RTC samples.
+    pub fn with_startup_and_utc(startup: Startup, utc_now: fn() -> i64) -> Self {
+        Self::with_defaults(AppHost::new(startup, utc_now))
     }
 
     /// Initializes the application from the host creation context.

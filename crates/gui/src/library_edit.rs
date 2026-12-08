@@ -6,6 +6,7 @@ use crate::game_library::{
     GameManifest, LibraryGame,
 };
 use crate::EmulatorApp;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -59,7 +60,7 @@ pub struct GameDraft {
     imports: Vec<ImportedDisk>,
     next_import: u64,
     existing_write_preferences: Vec<bool>,
-    startup: [Option<StartupDisk>; config::FLOPPY_DRIVE_COUNT],
+    startup: [Option<StartupDisk>; FLOPPY_DRIVE_COUNT],
 }
 
 impl GameDraft {
@@ -225,7 +226,7 @@ impl GameDraft {
     pub fn save(
         &self,
         root: &Path,
-        connected: [bool; config::FLOPPY_DRIVE_COUNT],
+        connected: [bool; FLOPPY_DRIVE_COUNT],
     ) -> Result<SavedGame, String> {
         self.save_with_rename_allowed(root, connected, true)
     }
@@ -233,7 +234,7 @@ impl GameDraft {
     pub(crate) fn save_with_rename_allowed(
         &self,
         root: &Path,
-        connected: [bool; config::FLOPPY_DRIVE_COUNT],
+        connected: [bool; FLOPPY_DRIVE_COUNT],
         rename_allowed: bool,
     ) -> Result<SavedGame, String> {
         validate_game_name(&self.name)?;

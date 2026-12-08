@@ -15,7 +15,7 @@ from browser_support import chromium_options
 
 
 PAGE = """<canvas id="amiga_canvas"></canvas><script type="module">
-import {package_task, poll_package_task, register_package, register_packaged_disk, start_machine_worker} from './host_bridge.js';
+import {package_task, poll_package_task, register_package, register_packaged_disk, start_machine_worker, write_host_track} from './host_bridge.js';
 const quota = location.search === '?quota';
 register_package(quota ? 'storage-quota-owner' : 'two-storage-owners');
 const image = quota ? new Uint8Array(901120) : new Uint8Array([10, 11, 12, 13]);
@@ -35,10 +35,19 @@ let complete;
 worker.addEventListener('message', ({data}) => {
     if (data.type === 'observed') complete(data.result);
 });
-window.command = args => new Promise(resolve => {
-    complete = resolve;
-    worker.postMessage(args);
-});
+window.command = async args => {
+    if (args.command === 'write') {
+        const result = await write_host_track(1, args.revision, current => {
+            if (args.unchanged) return null;
+            const bytes = current.slice();
+            bytes[args.offset] = args.value;
+            return args.append === undefined ? bytes : new Uint8Array([...bytes, args.append]);
+        }, () => true);
+        if (Array.isArray(result)) result[0] = Array.from(result[0]);
+        return result;
+    }
+    return new Promise(resolve => { complete = resolve; worker.postMessage(args); });
+};
 window.runPackageTask = (action, argument = '') => new Promise(resolve => {
     const id = package_task(action, '', argument);
     const collect = () => {
@@ -48,17 +57,16 @@ window.runPackageTask = (action, argument = '') => new Promise(resolve => {
     };
     collect();
 });
-const originalPost = Worker.prototype.postMessage;
-Worker.prototype.postMessage = function(message,...args) {
+window.holdDiskResult = message => {
     if (window.loseAll && message?.type === 'adf-result' && message.operation === 'write'
-        && message.result !== undefined) return;
+        && message.result !== undefined) return true;
     if (window.loseAck && message?.type === 'adf-result' && message.operation === 'write'
         && Array.isArray(message.result) && !message.confirmation) {
         window.loseAck = false;
         window.failConfirmation = true;
-        return;
+        return true;
     }
-    return originalPost.call(this, message,...args);
+    return false;
 };
 const get = IDBObjectStore.prototype.get;
 IDBObjectStore.prototype.get = function(key) {
@@ -118,7 +126,12 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
     assert len(bridges) == 1, f"Expected one emitted GUI storage adapter: {bridges}"
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
-        copyfile(bridges[0], root / "host_bridge.js")
+        source = bridges[0].read_text(encoding="utf-8")
+        marker = "function deliverDiskResult(receiver, message) {"
+        assert source.count(marker) == 1
+        (root / "host_bridge.js").write_text(source.replace(
+            marker, marker + "\n    if (globalThis.holdDiskResult?.(message)) return;",
+        ), encoding="utf-8")
         copyfile(Path(__file__).parent / "support/storage_owner_worker.js", root / "machine_worker.js")
         (root / "index.html").write_text(PAGE, encoding="utf-8")
         with serve_distribution(root) as origin:
@@ -132,6 +145,7 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
                     page.wait_for_function("typeof command === 'function'")
                 initial = [10, 11, 12, 13]
                 assert call(first, "read", writable=True) == [initial, True, 0, "fixture.adf"]
+                assert call(first, "write", revision=0, unchanged=True) == [initial, True, 0]
                 assert call(second, "read", writable=True) == [initial, False, 0, "fixture.adf"]
                 assert call(second, "read", writable=False) == [initial, False, 0, "fixture.adf"]
 

@@ -3,7 +3,10 @@ pub mod mfm;
 mod recording;
 pub use recording::{FloppyRecording, RawTrackRecording, RecordedSector};
 
-use machine_loop::floppy::{FloppyDisk, FloppyDrive, Track, TRACKS_PER_DISK, TRACK_BITS};
+use machine_loop::config::VideoStandard;
+use machine_loop::floppy::{
+    nominal_turn_cck, FloppyDisk, FloppyDrive, Track, TRACKS_PER_DISK, TRACK_BITS,
+};
 use std::borrow::Borrow;
 use std::ops::Range;
 
@@ -142,6 +145,72 @@ impl DiskImageFormat {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         Ok(Image::parse(bytes)?.format())
     }
+
+    /// Apply a complete detached magnetic track to the current confirmed image.
+    /// Returns whether any committed image bytes would change.
+    /// Angular positions count nominal-speed CCKs from INDEX in ascending order.
+    pub fn apply_track_snapshot(
+        &self,
+        bytes: &mut Vec<u8>,
+        surface: usize,
+        clock_hz: u32,
+        impulse_positions: &[u32],
+    ) -> Result<bool, String> {
+        if surface >= TRACKS_PER_DISK {
+            return Err("The recorded surface is outside the disk geometry".into());
+        }
+        if ![VideoStandard::Pal, VideoStandard::Ntsc]
+            .into_iter()
+            .any(|standard| standard.color_clock_hz() == clock_hz)
+        {
+            return Err("Unsupported clock frequency for a magnetic track snapshot".into());
+        }
+        let lap = nominal_turn_cck(clock_hz);
+        if impulse_positions.last().is_some_and(|&tick| tick >= lap)
+            || impulse_positions.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err("Expected increasing magnetic positions within one turn".into());
+        }
+        match (&self.0, Image::parse(bytes)?) {
+            (Format::Ordinary, Image::Ordinary) => {
+                let mut changed = false;
+                for (number, data) in
+                    recording::complete_sectors(impulse_positions, surface as u8, clock_hz)
+                {
+                    let offset = (surface * SECTORS_PER_TRACK + number) * SECTOR_DATA_BYTES;
+                    let payload = &mut bytes[offset..offset + SECTOR_DATA_BYTES];
+                    if *payload != data[..] {
+                        payload.copy_from_slice(&data);
+                        changed = true;
+                    }
+                }
+                Ok(changed)
+            }
+            (Format::Extended(grids), Image::Extended(entries)) => {
+                let entry = entries
+                    .get(surface)
+                    .ok_or("The current UAE-1ADF has no descriptor for the recorded surface")?;
+                let (count, current) = entry.grid(surface, bytes);
+                if count != grids.get(surface).copied().unwrap_or(TRACK_BITS) {
+                    return Err(
+                        "The current UAE-1ADF raw track length changed during recording".into(),
+                    );
+                }
+                let mut payload = recording::complete_raw_bits(impulse_positions, lap, count)
+                    .map_err(|bit| raw_collision(surface, bit))?;
+                if count % 8 != 0 {
+                    let end = payload.len() - 1;
+                    // The unused low bits of the final byte are file padding.
+                    payload[end] |= current[end] & (u8::MAX >> (count % 8));
+                }
+                if payload == current {
+                    return Ok(false);
+                }
+                write_raw_track(bytes, entry, surface, count, &payload).map(|()| true)
+            }
+            _ => Err("The bound disk image format changed during recording".into()),
+        }
+    }
 }
 
 impl Image {
@@ -254,7 +323,7 @@ impl RawTrackRecording {
     fn apply(&self, bytes: &mut Vec<u8>, entries: &[Entry]) -> Result<(), String> {
         let surface = usize::from(self.surface);
         if let Some(bit) = self.conflicting_bit {
-            return Err(format!("UAE-1ADF track {surface}, bit {bit}: two magnetic transitions cannot fit in one raw bit"));
+            return Err(raw_collision(surface, bit));
         }
         let entry = entries
             .get(surface)
@@ -266,22 +335,38 @@ impl RawTrackRecording {
         for ((byte, mask), value) in payload.iter_mut().zip(&self.mask).zip(&self.values) {
             *byte = (*byte & !mask) | (value & mask);
         }
-        let allocation = entry.data.len().max(payload.len().next_multiple_of(2));
-        let growth = allocation - entry.data.len();
-        if bytes.len() + growth > MAX_ADF_BYTES {
-            return Err("The recorded UAE-1ADF would exceed the 32 MiB limit".into());
-        }
-        if growth != 0 {
-            bytes.splice(
-                entry.data.end..entry.data.end,
-                std::iter::repeat_n(0, growth),
-            );
-        }
-        bytes[entry.data.start..entry.data.start + payload.len()].copy_from_slice(&payload);
-        let d = HEADER_BYTES + surface * DESCRIPTOR_BYTES;
-        bytes[d + 3] = 1;
-        bytes[d + 4..d + 8].copy_from_slice(&(allocation as u32).to_be_bytes());
-        bytes[d + 8..d + 12].copy_from_slice(&count.to_be_bytes());
-        Ok(())
+        write_raw_track(bytes, entry, surface, count, &payload)
     }
+}
+
+fn raw_collision(surface: usize, bit: u32) -> String {
+    format!(
+        "UAE-1ADF track {surface}, bit {bit}: two magnetic transitions cannot fit in one raw bit"
+    )
+}
+
+fn write_raw_track(
+    bytes: &mut Vec<u8>,
+    entry: &Entry,
+    surface: usize,
+    count: u32,
+    payload: &[u8],
+) -> Result<(), String> {
+    let allocation = entry.data.len().max(payload.len().next_multiple_of(2));
+    let growth = allocation - entry.data.len();
+    if bytes.len() + growth > MAX_ADF_BYTES {
+        return Err("The recorded UAE-1ADF would exceed the 32 MiB limit".into());
+    }
+    if growth != 0 {
+        bytes.splice(
+            entry.data.end..entry.data.end,
+            std::iter::repeat_n(0, growth),
+        );
+    }
+    bytes[entry.data.start..entry.data.start + payload.len()].copy_from_slice(payload);
+    let d = HEADER_BYTES + surface * DESCRIPTOR_BYTES;
+    bytes[d + 3] = 1;
+    bytes[d + 4..d + 8].copy_from_slice(&(allocation as u32).to_be_bytes());
+    bytes[d + 8..d + 12].copy_from_slice(&count.to_be_bytes());
+    Ok(())
 }

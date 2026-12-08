@@ -5,7 +5,7 @@ use crate::layout::studio::{
     default_crt_pane_height, default_disasm_pane_width, default_right_dock_bottom_height,
 };
 use crate::{AppTheme, ScreenScale, ViewMode};
-use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;
+use exchange::host_inspection::DEFAULT_TEMPORAL_CAPACITY;
 use serde::{Deserialize, Serialize};
 
 /// Visual preferences saved across application sessions.

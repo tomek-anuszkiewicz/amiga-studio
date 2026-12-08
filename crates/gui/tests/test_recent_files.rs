@@ -202,7 +202,9 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     std::fs::remove_file(&path).unwrap();
     let step = common::edit_fixture(
         &mut app,
-        gui::host_commands::HostCommand::Studio(gui::host_commands::StudioCommand::StepCck),
+        exchange::host_commands::HostCommand::Studio(
+            exchange::host_commands::StudioCommand::StepCck,
+        ),
     );
     assert!(step.value.is_ok());
     assert_eq!(step.status.cck, 1);
@@ -224,12 +226,7 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
         common::read_cpu(harness.state_mut()).instruction_pc(),
         0xfc0008
     );
-    assert_eq!(
-        common::snapshot(harness.state_mut())
-            .physical_memory
-            .kickstart_rom(),
-        rom()
-    );
+    assert_eq!(common::snapshot(harness.state_mut()).kickstart_rom(), rom());
     assert_eq!(harness.state().file_history(), &history);
     let before = common::snapshot(harness.state_mut());
     let error = harness.state_mut().import_kickstart(&path).unwrap_err();
@@ -278,8 +275,7 @@ fn confirmed_library_disk_directory_is_restored_and_falls_back_independently() {
     common::settle_harness(&mut h);
     common::select_library(&mut h, &library);
     common::wait_harness(&mut h, |app| app.player.native.library_root.is_some());
-    h.get_by_label("Add game").click_accesskit();
-    common::settle_harness(&mut h);
+    common::open_library_game_editor(&mut h);
     h.get_by_label("Add disks...").click_accesskit();
     common::settle_harness(&mut h);
     assert_eq!(calls.len(), 1);

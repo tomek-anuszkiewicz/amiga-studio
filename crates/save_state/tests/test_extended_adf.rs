@@ -74,6 +74,77 @@ fn bit(bytes: &[u8], index: u32) -> bool {
 }
 
 #[test]
+fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
+    let standard = VideoStandard::Pal;
+    let turn = standard.color_clock_hz() / 5;
+    let other = (1, 9, vec![0x10, 0xf7]);
+    let original = image(&[(1, 16, vec![0, 0x09, 0xd7, 0x65]), other.clone()]);
+    let mut drive = ScheduledFloppy::new(standard);
+    drive
+        .drive_mut(0)
+        .insert_disk(prepare_adf(&original).unwrap());
+    drive.enable_floppy_recording_observer();
+    nominal_index(&mut drive, standard);
+
+    let mut at = 0;
+    for pulse_at in [turn.div_ceil(16) + 1, (2 * turn).div_ceil(16) - 1] {
+        for _ in at + 1..pulse_at {
+            drive.step_cck();
+        }
+        capture(&mut drive, |inputs| {
+            inputs.write_enable_high = false;
+            inputs.write_data_high = false;
+        });
+        drive.step_cck();
+        capture(&mut drive, |inputs| inputs.write_enable_high = true);
+        drive.step_cck();
+        at = pulse_at + 1;
+    }
+
+    let snapshots = drive.take_floppy_recordings().into_snapshots();
+    assert_eq!(snapshots.len(), 2);
+    let first = turn.div_ceil(16) + 1;
+    let second = (2 * turn).div_ceil(16) - 1;
+    let untouched = (13 * turn).div_ceil(16);
+    assert_eq!(snapshots[0].impulse_positions(), &[0, first, untouched]);
+    assert_eq!(
+        snapshots[1].impulse_positions(),
+        &[0, first, second, untouched]
+    );
+    let format = DiskImageFormat::from_bytes(&original).unwrap();
+    let mut first_commit = original.clone();
+    let first_snapshot = &snapshots[0];
+    format
+        .apply_track_snapshot(
+            &mut first_commit,
+            first_snapshot.surface(),
+            first_snapshot.clock_hz(),
+            first_snapshot.impulse_positions(),
+        )
+        .unwrap();
+    assert_eq!(
+        first_commit,
+        image(&[(1, 16, vec![0x80, 0x09, 0xd7, 0x65]), other.clone()])
+    );
+
+    // Apply the later snapshot to both storage histories. The guest still sees
+    // the first pulse even if the first storage attempt never committed.
+    let final_image = image(&[(1, 16, vec![0xc0, 0x09, 0xd7, 0x65]), other]);
+    let later = &snapshots[1];
+    for mut confirmed in [original, first_commit] {
+        format
+            .apply_track_snapshot(
+                &mut confirmed,
+                later.surface(),
+                later.clock_hz(),
+                later.impulse_positions(),
+            )
+            .unwrap();
+        assert_eq!(confirmed, final_image);
+    }
+}
+
+#[test]
 fn startup_storage_reuses_full_turn_recordings_at_the_raw_density_limit() {
     const COUNT: u32 = 160_000;
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
@@ -230,8 +301,23 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
         drives
             .drive_mut(1)
             .insert_disk(prepare_adf(&image(&[(1, 16, vec![0xa4, 0x55])])).unwrap());
-        let recordings = take_changes(&mut drives, &original).expect("identify recording source");
+        let closed = drives.take_floppy_recordings();
+        let format = DiskImageFormat::from_bytes(&original).expect("identify recording source");
+        let snapshots = closed.clone().into_snapshots();
+        let recordings = closed.map(|gate| format.interpret(gate));
+        assert_eq!(snapshots.len(), 12);
         assert_eq!(recordings.len(), 12);
+        for (index, snapshot) in snapshots.iter().enumerate() {
+            let (surface, positions): (usize, &[u32]) = match index / 4 {
+                0 => (0, &[1]),
+                1 => (0, &[]),
+                _ => (1, &[2]),
+            };
+            assert_eq!(snapshot.drive(), index % 4);
+            assert_eq!(snapshot.surface(), surface);
+            assert_eq!(snapshot.clock_hz(), standard.color_clock_hz());
+            assert_eq!(snapshot.impulse_positions(), positions);
+        }
         let mut changed = empty.clone();
         set_bit(&mut changed.2, COUNT as usize - 1, true);
         let mut files = [(); 4].map(|_| original.clone());
@@ -377,7 +463,10 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         }
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
-        let recordings = take_changes(&mut drive, &current).expect("identify recording source");
+        let closed = drive.take_floppy_recordings();
+        let format = DiskImageFormat::from_bytes(&current).expect("identify recording source");
+        let snapshots = closed.clone().into_snapshots();
+        let recordings = closed.map(|gate| format.interpret(gate));
         assert_eq!(recordings.len(), 1);
         assert!(drive.take_floppy_recordings().is_empty());
         assert!(recordings[0].raw.is_some());
@@ -389,7 +478,21 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         for (index, value) in [(COUNT - 2, true), (COUNT - 1, true), (0, false), (1, true)] {
             set_bit(&mut expected[36..], index as usize, value);
         }
+        assert_eq!(snapshots.len(), 1);
+        let snapshot = &snapshots[0];
+        let apply_snapshot = |target: &mut Vec<u8>| {
+            format.apply_track_snapshot(
+                target,
+                snapshot.surface(),
+                snapshot.clock_hz(),
+                snapshot.impulse_positions(),
+            )
+        };
         let mut wrong_family = vec![0xe7; FORMATTED_DISK_BYTES];
+        assert!(apply_snapshot(&mut wrong_family)
+            .unwrap_err()
+            .contains("format changed"));
+        assert_eq!(wrong_family, vec![0xe7; FORMATTED_DISK_BYTES]);
         assert!(recordings[0]
             .apply_to(&mut wrong_family)
             .unwrap_err()
@@ -398,15 +501,35 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         let mut wrong_geometry = reopened.clone();
         wrong_geometry[20..24].copy_from_slice(&(COUNT - 2).to_be_bytes());
         let before = wrong_geometry.clone();
+        assert!(apply_snapshot(&mut wrong_geometry)
+            .unwrap_err()
+            .contains("raw track length changed"));
+        assert_eq!(wrong_geometry, before);
         assert!(recordings[0]
             .apply_to(&mut wrong_geometry)
             .unwrap_err()
             .contains("raw track length changed"));
         assert_eq!(wrong_geometry, before);
 
+        let mut complete = current.clone();
+        *complete.last_mut().unwrap() = 0x75;
+        assert!(apply_snapshot(&mut complete).unwrap());
+        assert!(!apply_snapshot(&mut complete).unwrap());
+        let mut expected_complete = expected.clone();
+        expected_complete[36 + 700] = current[36 + 700];
+        assert_eq!(complete, expected_complete);
         recordings[0].apply_to(&mut reopened).unwrap();
         assert_eq!(reopened, expected);
         let mut installed = ScheduledFloppy::new(standard);
+        installed
+            .drive_mut(0)
+            .insert_disk(prepare_adf(&complete).unwrap());
+        nominal_index(&mut installed, standard);
+        let actual = read_one_turn(&mut installed, COUNT, standard);
+        for i in 0..COUNT {
+            assert_eq!(bit(&actual, i), bit(&expected_complete[36..], i));
+        }
+        // Keep the old merge's independent cold-reopen observation.
         installed
             .drive_mut(0)
             .insert_disk(prepare_adf(&reopened).unwrap());
@@ -433,10 +556,25 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     drive.step_cck(); // angle 6, original bit zero still has its pulse at angle 8
     capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
-    let recordings = take_changes(&mut drive, &current).expect("identify recording source");
+    let closed = drive.take_floppy_recordings();
+    let format = DiskImageFormat::from_bytes(&current).expect("identify recording source");
+    let snapshots = closed.clone().into_snapshots();
+    let recordings = closed.map(|gate| format.interpret(gate));
     assert_eq!(recordings.len(), 1);
+    assert_eq!(snapshots.len(), 1);
     let mut preserved = current.clone();
     for _ in 0..2 {
+        let snapshot = &snapshots[0];
+        assert!(format
+            .apply_track_snapshot(
+                &mut preserved,
+                snapshot.surface(),
+                snapshot.clock_hz(),
+                snapshot.impulse_positions(),
+            )
+            .unwrap_err()
+            .contains("track 0, bit 0"));
+        assert_eq!(preserved, current);
         assert!(recordings[0]
             .apply_to(&mut preserved)
             .unwrap_err()
@@ -479,8 +617,21 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     }
     capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
-    let changes = take_changes(&mut drive, &original).expect("identify recording source");
+    let closed = drive.take_floppy_recordings();
+    let format = DiskImageFormat::from_bytes(&original).expect("identify recording source");
+    let snapshots = closed.clone().into_snapshots();
+    let changes = closed.map(|gate| format.interpret(gate));
     assert_eq!(changes.len(), 1);
+    assert_eq!(snapshots.len(), 1);
+    let snapshot = &snapshots[0];
+    let apply_snapshot = |target: &mut Vec<u8>| {
+        format.apply_track_snapshot(
+            target,
+            snapshot.surface(),
+            snapshot.clock_hz(),
+            snapshot.impulse_positions(),
+        )
+    };
     // Descriptor 165 is beyond the drive's two heads. It still participates
     // in validating the whole replacement and the whole publication target.
     let mut bad = original.clone();
@@ -490,6 +641,7 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
         validate_adf(&bad).unwrap_err(),
         prepare_adf(&bad).unwrap_err(),
         changes[0].apply_to(&mut bad).unwrap_err(),
+        apply_snapshot(&mut bad).unwrap_err(),
     ] {
         assert!(failure.contains("unsupported track type"));
     }
@@ -517,6 +669,9 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     changes[0].apply_to(&mut current).unwrap();
     entries[0] = (1, 100_000, expected_raw);
     assert_eq!(current, image(&entries));
+    let mut complete = original.clone();
+    apply_snapshot(&mut complete).unwrap();
+    assert_eq!(complete, image(&entries));
     // On the other side the second allocation still delivers all 21 actual bits.
     capture(&mut drive, |inputs| inputs.control = 0x73);
     for _ in 0..500 {

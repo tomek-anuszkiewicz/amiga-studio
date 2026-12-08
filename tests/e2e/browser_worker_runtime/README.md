@@ -4,9 +4,11 @@
 starts its machine worker and continues scheduling while GUI frames are held.
 The suite checks startup, idle scheduling, local progress and terminal failure
 in the production Player. It generates native Library fixtures and compiles
-them into the browser distributions. The video fixture runs in a release
-package. The input fixture uses the browser observation feature to read guest
-registers and controls from the worker.
+them into the browser distributions. The suite uses a release package for
+preference checks. The browser observation feature lets the input checks read
+guest registers and controls. The video checks use it to hold execution at
+known fields and verify picture selection, drive activity and the stopped
+picture request against the displayed pixels.
 
 ```powershell
 python tools/verify/verify.py test e2e run case worker-runtime

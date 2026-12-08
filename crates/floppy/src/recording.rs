@@ -198,6 +198,34 @@ impl MagneticRecording<'_> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MagneticRecordings(Vec<DetachedBatch>);
 
+/// Magnetic impulses on one surface immediately after a changed gate closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MagneticTrackSnapshot {
+    drive: usize,
+    surface: usize,
+    clock_hz: u32,
+    impulse_positions: Vec<u32>,
+}
+
+impl MagneticTrackSnapshot {
+    pub fn drive(&self) -> usize {
+        self.drive
+    }
+
+    pub fn surface(&self) -> usize {
+        self.surface
+    }
+
+    pub fn clock_hz(&self) -> u32 {
+        self.clock_hz
+    }
+
+    /// Ordered angular CCK samples over one nominal-speed turn, starting at INDEX.
+    pub fn impulse_positions(&self) -> &[u32] {
+        &self.impulse_positions
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DetachedBatch {
     closed: Vec<DetachedGate>,
@@ -214,6 +242,28 @@ struct DetachedGate {
 impl MagneticRecordings {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Collect every changed surface version, in order of physical gate closure.
+    pub fn into_snapshots(self) -> Vec<MagneticTrackSnapshot> {
+        self.map(|recording| {
+            if !(0..recording.count()).any(|offset| {
+                let (before, after) = recording.sample(offset);
+                before != after
+            }) {
+                return None;
+            }
+            let clock_hz = recording.clock_hz();
+            Some(MagneticTrackSnapshot {
+                drive: recording.drive(),
+                surface: recording.surface(),
+                clock_hz,
+                impulse_positions: recording.track().impulse_positions(clock_hz),
+            })
+        })
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// Visit gates newest first within each batch to undo overlapping writes.

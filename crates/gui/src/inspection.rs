@@ -31,7 +31,7 @@ pub struct Inspection {
 }
 
 impl Inspection {
-    pub(crate) fn refresh_status(&mut self, session: &crate::host_inspection::HostInspection) {
+    pub(crate) fn refresh_status(&mut self, session: &exchange::host_inspection::HostInspection) {
         self.cck_label = format!("CCK: {}", session.cck);
         self.instruction_label = format!("Inst: {}", session.instructions_executed);
         self.halted = session.cpu.is_halted();

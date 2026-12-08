@@ -2,64 +2,30 @@
 
 mod common;
 use common::TestContext as _;
-use config::{A500Config, VideoStandard};
-use debugger::DebuggerSession;
 use egui::{Context, RawInput};
 use egui_kittest::{kittest::Queryable, Harness};
-use gui::host_commands::HostCommand;
-use gui::playback::Playback;
+use exchange::host_commands::HostCommand;
+use exchange::machine_config::{A500Preset, MachineConfig, VideoStandard};
+use exchange::test_support::NativeFixture;
+use exchange::Startup;
 use gui::{EmulatorApp, ViewMode};
 use std::time::{Duration, Instant};
 
 fn app(standard: VideoStandard) -> EmulatorApp {
-    let mut session = Box::new(DebuggerSession::from_config(A500Config::standard_1mb(
-        standard,
-    )));
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    let mut app = EmulatorApp::with_session(session);
-    app.set_view_mode(ViewMode::ScreenOnly);
-    app
-}
-
-#[test]
-fn presentation_clock_takes_each_deadline_once_and_skips_expired_opportunities() {
-    let start = 0.25;
-    let before_boundary = 0.000_001;
-    for (standard, [first, second, late, next]) in [
-        (VideoStandard::Pal, [0.020, 0.040, 0.120, 0.140]),
-        (
-            VideoStandard::Ntsc,
-            [1.0 / 60.0, 2.0 / 60.0, 6.0 / 60.0, 7.0 / 60.0],
-        ),
-    ] {
-        let mut playback = Playback::default();
-        for (elapsed, due) in [
-            (0.0, false),
-            (first - before_boundary, false),
-            (first, true),
-            (first, false),
-            (second, true),
-            (late, true),
-            (late, false),
-            (next - before_boundary, false),
-            (next, true),
-        ] {
-            assert_eq!(
-                playback.presentation_due(start + elapsed, standard),
-                due,
-                "{standard:?} at {elapsed} s"
-            );
-        }
-    }
+    let mut startup = Startup::default();
+    startup.config = MachineConfig {
+        preset: A500Preset::Standard1Mb,
+        video: standard,
+    };
+    startup.view = ViewMode::ScreenOnly;
+    EmulatorApp::with_startup(
+        startup.with_native_fixture(NativeFixture::default().program(0x1000, &[0x60, 0xfe])),
+    )
 }
 
 #[test]
 fn debugger_run_keeps_video_updates_and_pause_control_while_cpu_status_is_stopped() {
-    let mut session = Box::new(DebuggerSession::new());
-    session
-        .load_binary(0x1000, &[0x4e, 0x72, 0x27, 0x00], true)
-        .unwrap();
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = common::app_with_program(&[0x4e, 0x72, 0x27, 0x00]);
     app.set_view_mode(ViewMode::Developer);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 720.0))

@@ -65,10 +65,12 @@ APPROVED_CRATE_DEPENDENCIES = {
     "debugger": {"normal": {"config", "cpu", "disassembler", "machine_loop", "physical_memory", "save_state"}},
     "denise": {"normal": {"config", "frame_builder"}},
     "disassembler": {},
+    "exchange": {"normal": {"config", "cpu", "debugger", "keyboard", "machine_loop",
+                            "physical_memory", "rtc", "save_state"}},
     "floppy": {"normal": {"config"}},
     "frame_builder": {"normal": {"config"}},
     "game_ports": {"normal": {"config"}},
-    "gui": {"normal": {"config", "cpu", "debugger", "keyboard", "machine_loop", "physical_memory", "rtc", "save_state"}},
+    "gui": {"normal": {"exchange"}, "dev": {"exchange"}},
     "keyboard": {},
     "machine_loop": {"normal": {
         "agnus", "cia", "config", "cpu", "denise", "floppy", "game_ports",

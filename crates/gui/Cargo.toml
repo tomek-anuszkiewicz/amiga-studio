@@ -11,9 +11,9 @@ path = "src/gui.rs"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-browser-test-observation = []
-native-app-tests = []
-fps-benchmark = []
+browser-test-observation = ["exchange/browser-test-observation"]
+native-app-tests = ["exchange/native-app-tests", "exchange/native-test-observation"]
+fps-benchmark = ["exchange/fps-benchmark"]
 
 [[bin]]
 name = "amiga-studio"
@@ -35,19 +35,12 @@ path = "../../tests/fps/runners/gui/tests/test_game_fps.rs"
 image = { workspace = true, features = ["jpeg"] }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "persistence", "wayland", "web_screen_reader", "x11"] }
 egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
-config = { path = "../config" }
-rtc = { path = "../rtc" }
-physical_memory = { path = "../physical_memory" }
-cpu = { path = "../cpu" }
-machine_loop = { workspace = true }
-save_state = { workspace = true }
-keyboard = { path = "../keyboard" }
+exchange = { path = "../exchange" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-debugger = { workspace = true }
 eframe = { version = "0.38", default-features = false, features = ["wgpu"] }
 sha1 = "0.11"
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -57,7 +50,6 @@ async-channel = "2.5"
 blocking = "1.7"
 notify = "9.0"
 winit = "0.30"
-gilrs = "0.11.2"
 getrandom = "0.4"
 rfd = "0.18"
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
@@ -81,6 +73,9 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 console_error_panic_hook = "0.1"
 web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window", "Event", "Worker"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+exchange = { path = "../exchange", features = ["native-test-observation"] }
 
 [lints]
 workspace = true

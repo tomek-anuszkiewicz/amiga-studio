@@ -12,7 +12,8 @@ pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;
 pub use recording::{
-    FloppyRecordingProgress, MagneticRecording, MagneticRecordings, RecordingStorage,
+    FloppyRecordingProgress, MagneticRecording, MagneticRecordings, MagneticTrackSnapshot,
+    RecordingStorage,
 };
 
 use config::FLOPPY_DRIVE_COUNT;

@@ -1,5 +1,5 @@
-use gui::host_input::{HostInputEvent, KeyboardEvent};
-use gui::input_mapping::InputMapping;
+use exchange::host_input::{HostInputEvent, KeyboardEvent};
+use exchange::input_mapping::InputMapping;
 use gui::keyboard_input::{
     KeyRoute, KeyboardPolicy, KeyboardRouter, PhysicalKey, StudioKeyboardPolicy,
 };

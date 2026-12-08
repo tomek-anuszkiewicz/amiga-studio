@@ -1,12 +1,13 @@
 //! File-backed Kickstart entries in a native Game Library.
 
+use exchange::machine_config::KICKSTART_ROM_SIZE;
+use exchange::media::SourceImage;
 mod inventory;
 
 use super::{sha256, validate_size, Entry};
 use crate::library_catalog::{rom_path, CatalogWrite};
 use crate::player_config::ConfigurationCatalog;
 use inventory::{Inventory, Record};
-use save_state::SourceImage;
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -33,7 +34,7 @@ pub fn read_image(path: &Path) -> Result<SourceImage, String> {
         }
     })?;
     validate_size(&location, size)?;
-    let mut bytes = Vec::with_capacity(physical_memory::KICKSTART_ROM_SIZE);
+    let mut bytes = Vec::with_capacity(KICKSTART_ROM_SIZE);
     file.take(size + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read Kickstart {location}: {error}"))?;

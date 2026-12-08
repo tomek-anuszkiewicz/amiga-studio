@@ -445,7 +445,6 @@ enqueueing
 executables
 nullcontext
 qs
-cst
 errno
 eacces
 mktree
@@ -539,3 +538,8 @@ oncomplete
 onsuccess
 onupgradeneeded
 pseudorandom
+dequeued
+dequeuing
+rposition
+texels
+unmount

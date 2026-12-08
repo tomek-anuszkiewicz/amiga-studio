@@ -62,13 +62,6 @@ pub struct EmulatorApp {
 }
 
 impl EmulatorApp {
-    fn initial_machine() -> Box<machine_loop::A500Machine> {
-        let mut machine = Box::new(machine_loop::A500Machine::new(config::A500Config::default()));
-        machine.rtc.supply_host_utc(crate::host_clock::utc_now());
-        machine.rtc.load_battery(rtc::RtcBattery::default());
-        machine
-    }
-
     fn with_defaults(host: AppHost) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         let view_mode = host.status.view;
@@ -108,7 +101,7 @@ impl EmulatorApp {
 
     fn load_battery(&mut self, storage: &dyn eframe::Storage) {
         if let Some(battery) = eframe::get_value(storage, RTC_BATTERY_STORAGE_KEY) {
-            self.host.queue(HostCommand::LoadRtcBattery(battery));
+            self.host.load_startup_battery(battery);
         }
     }
 

@@ -5,17 +5,18 @@ use super::{
     HostReply, HostStatus,
 };
 use crate::host_commands::{HostCommand, StudioCommand};
-use crate::host_input::InputQueue;
-use crate::host_runtime::{HostInputSender, HostRuntime, HOST_RETRY_DELAY};
+use crate::host_input::PendingInput;
+use crate::host_runtime::{HostInputSender, HOST_RETRY_DELAY};
 use crate::window_pointer::WindowPointer;
 use crate::EmulatorApp;
+use exchange::Lifecycle;
 
 pub(super) const NATIVE_POINTER_CAPTURE: bool = true;
 
 #[derive(Debug, Default)]
 pub(super) struct NativeInput {
     pub(super) release_generation: Option<u64>,
-    pub(super) pending: InputQueue,
+    pub(super) pending: PendingInput,
     pointer: WindowPointer,
     gamepads: bool,
 }
@@ -28,7 +29,6 @@ impl NativeInput {
         sender: &HostInputSender,
         generation: u64,
         input_applied: bool,
-        runtime: &HostRuntime,
     ) {
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if mouse {
             egui::CursorGrab::Locked
@@ -55,7 +55,7 @@ impl NativeInput {
             self.pointer.release();
             self.pending.clear();
         }
-        if self.gamepads && !runtime.start_native_gamepads() {
+        if self.gamepads && !sender.start_native_gamepads() {
             ctx.request_repaint_after(HOST_RETRY_DELAY);
         }
     }
@@ -100,15 +100,15 @@ impl EmulatorApp {
         gameplay: bool,
         frontend: bool,
     ) {
-        let Some(runtime) = &self.host.runtime else {
+        let Some(endpoints) = &self.host.frontend else {
             return;
         };
-        let sender = runtime.input_sender();
+        let sender = &endpoints.input;
         let mouse = self.player.captured;
         let activated = activate_host_input(
             ctx,
             &mut self.player,
-            &sender,
+            sender,
             &mut self.host.activation_pending,
             |recording| {
                 sender.apply_input_activation(
@@ -127,14 +127,9 @@ impl EmulatorApp {
                 sender.try_keyboard_event(event, generation)
             });
         }
-        self.host.native_input.poll(
-            ctx,
-            mouse,
-            &sender,
-            self.host.status.generation,
-            activated,
-            runtime,
-        );
+        self.host
+            .native_input
+            .poll(ctx, mouse, sender, self.host.status.generation, activated);
     }
 
     pub(super) fn poll_machine(&mut self, ctx: &egui::Context) -> Vec<(HostEffect, HostReply)> {
@@ -153,7 +148,7 @@ impl EmulatorApp {
         }
 
         let mut completed = Vec::new();
-        self.host.collect_replies(|host, effect, reply| {
+        self.host.collect_replies(ctx, |host, effect, reply| {
             if matches!(effect, HostEffect::Inspection) {
                 host.accept_inspection(view, reply);
             } else {
@@ -193,23 +188,19 @@ impl EmulatorApp {
     }
 
     pub(super) fn poll_close_completion(&mut self, ctx: &egui::Context) {
-        if self.closing {
-            if let Some(runtime) = &mut self.host.runtime {
-                match runtime.finish_shutdown() {
-                    Ok(Some(battery)) => {
-                        self.host.status = runtime.status();
-                        self.host.status.battery = battery;
-                        self.close_ready = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Err(error) => {
-                        self.file_error = Some(format!("Machine worker failed: {error:?}"));
-                        self.close_ready = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Ok(None) => ctx.request_repaint_after(HOST_RETRY_DELAY),
-                }
-            }
+        if !self.closing || self.close_ready {
+            return;
+        }
+        let finished = self.host.runtime.as_mut().map(Lifecycle::finish_shutdown);
+        if self.host.error.is_some()
+            || matches!(finished, Some(Ok(true))) && self.host.shutdown_received
+        {
+            self.close_ready = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if let Some(Err(error)) = finished {
+            self.host.fail(error);
+            self.close_ready = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 }

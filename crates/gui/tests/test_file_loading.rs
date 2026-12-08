@@ -2,10 +2,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "common/library_save.rs"]
+mod library_save;
 use egui::accesskit::Role;
 use egui_kittest::{kittest::Queryable, Harness};
+use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::machine_config::KICKSTART_BASE;
+use exchange::media::SourceImage;
 use gui::file_actions::{FileDialogMode, FilePicker};
-use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::EmulatorApp;
 
@@ -105,12 +109,7 @@ fn invalid_rom_displays_a_dismissible_error_and_can_be_retried() {
     harness.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut harness, |app| !app.host.status.running);
     assert!(harness.state().file_error.is_none());
-    assert_eq!(
-        common::snapshot(harness.state_mut())
-            .physical_memory
-            .kickstart_rom(),
-        rom
-    );
+    assert_eq!(common::snapshot(harness.state_mut()).kickstart_rom(), rom);
 }
 
 #[test]
@@ -120,26 +119,14 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     let mut app = EmulatorApp::default();
     app.player.native.library_root = Some(library.path().to_path_buf());
     let before = common::snapshot(&mut app);
-    let mut source = debugger::DebuggerSession::new();
     let rom = boot_rom();
-    save_state::launch::install_rom(
-        &mut source.machine,
-        &mut source.sources,
-        save_state::SourceImage {
-            name: None,
-            bytes: rom.clone(),
-        },
-    )
-    .unwrap();
-    source.machine.cpu.state.set_d_long(7, 0xcafe_beef);
-    let mut save = save_state::SaveState::capture(&source.machine, &source.sources).unwrap();
-    save.header.association.game_id = Some(game.manifest.id.clone());
+    let save = library_save::prepared_save(&game.manifest.id, rom.clone(), 0xcafe_beef);
     let json = save.to_json().unwrap();
     let path = gui::game_library::persist_save(&game, &json).unwrap();
     let ctx = egui::Context::default();
     let generation = app.host.status.generation;
     for size in [0, 262143, 524288, 262144] {
-        app.player.native.restore_kickstart = Some(save_state::SourceImage {
+        app.player.native.restore_kickstart = Some(SourceImage {
             name: None,
             bytes: vec![0x11; size],
         });
@@ -158,7 +145,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
         assert_eq!(std::fs::read_to_string(&path).unwrap(), json);
     }
 
-    app.player.native.restore_kickstart = Some(save_state::SourceImage {
+    app.player.native.restore_kickstart = Some(SourceImage {
         name: None,
         bytes: rom.clone(),
     });
@@ -191,8 +178,8 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     harness.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut harness, |app| !app.host.status.running);
     let restored = common::snapshot(harness.state_mut());
-    assert_eq!(restored.cpu.d_long(7), 0xcafe_beef);
-    assert_eq!(restored.physical_memory.kickstart_rom(), rom);
+    assert_eq!(restored.cpu().d_long(7), 0xcafe_beef);
+    assert_eq!(restored.kickstart_rom(), rom);
     assert_eq!(std::fs::read_to_string(path).unwrap(), json);
 }
 
@@ -226,9 +213,7 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     common::open_configurations(&mut harness);
     assert!(!harness.state().host.status.running);
     assert_eq!(
-        common::snapshot(harness.state_mut())
-            .physical_memory
-            .kickstart_rom(),
+        common::snapshot(harness.state_mut()).kickstart_rom(),
         first_rom
     );
     let generation = harness.state().host.status.generation;
@@ -277,10 +262,10 @@ fn firmware_start_boots_reset_vectors_and_preserves_the_active_rom_on_failed_imp
     assert_eq!(app.file_history(), &history);
     assert_eq!(app.host.status.generation, generation + 1);
     let inspection = common::snapshot(app);
-    assert_eq!(inspection.cpu.instruction_pc(), 0xfc0008);
-    assert_eq!(inspection.cpu.a_long(7), 0x40000);
-    assert_eq!(inspection.physical_memory.read_word_debug(0), 0x0004);
-    assert_eq!(inspection.physical_memory.kickstart_rom(), rom);
+    assert_eq!(inspection.cpu().instruction_pc(), 0xfc0008);
+    assert_eq!(inspection.cpu().a_long(7), 0x40000);
+    assert_eq!(inspection.memory_word(0), 0x0004);
+    assert_eq!(inspection.kickstart_rom(), rom);
     app.file_error = None;
     common::settle_harness(&mut harness);
     assert!(harness.query_by_label("ROM: boot.rom").is_none());
@@ -316,7 +301,7 @@ fn unavailable_patched_rom_preserves_the_previous_quicksave_slot() {
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::WriteMemory {
-            address: config::address_map::KICKSTART_BASE + 512,
+            address: KICKSTART_BASE + 512,
             bytes: vec![0x25],
             restart_instruction: false,
         }),

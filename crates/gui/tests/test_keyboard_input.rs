@@ -2,8 +2,8 @@
 mod common;
 
 use common::keyboard::{key, policy, translate};
-use gui::host_input::{HostInputEvent, KeyboardEvent};
-use gui::input_mapping::InputMapping;
+use exchange::host_input::{HostInputEvent, KeyboardEvent};
+use exchange::input_mapping::InputMapping;
 use gui::keyboard_input::{KeyCommand, KeyRoute, KeyboardRouter, StudioKeyCommand};
 use gui::player_config::ConfigurationCatalog;
 
@@ -321,7 +321,7 @@ fn configured_letter_shortcuts_are_consumed_before_guest_keys() {
 #[test]
 fn window_physical_modifiers_and_repeats_keep_guest_edges_distinct() {
     let mut events = gui::keyboard_input::KeyboardRouter::default();
-    let mut mapping = gui::input_mapping::InputMapping::default();
+    let mut mapping = InputMapping::default();
     let key = |code, pressed| Some(HostInputEvent::Key { code, pressed });
     assert_eq!(
         translate(&mut events, &mut mapping, "ShiftRight", true, true),
@@ -351,7 +351,7 @@ fn window_physical_modifiers_and_repeats_keep_guest_edges_distinct() {
 #[test]
 fn window_shortcuts_and_key_groups_keep_guest_key_codes() {
     let mut events = gui::keyboard_input::KeyboardRouter::default();
-    let mut mapping = gui::input_mapping::InputMapping::default();
+    let mut mapping = InputMapping::default();
     translate(&mut events, &mut mapping, "ControlLeft", true, true);
     assert_eq!(
         translate(&mut events, &mut mapping, "KeyR", true, true),

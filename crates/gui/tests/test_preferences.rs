@@ -14,6 +14,8 @@ mod reopen_preferences;
 use common::TestContext as _;
 use eframe::Storage;
 use egui_kittest::kittest::NodeT;
+use exchange::host_commands::{HistoryCommand, HostCommand, StudioCommand};
+use exchange::test_support::NativeFixture;
 use gui::{AppTheme, EmulatorApp, ScreenScale, UserPreferences, ViewMode};
 use preferences::MemoryStorage;
 use reopen_preferences::reopen;
@@ -199,12 +201,22 @@ fn test_user_preferences_roundtrip_via_storage() {
     let mut storage = MemoryStorage::new();
 
     // 1. Create app with modified user preferences
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session.studio.temporal.set_capacity(50_000);
-    session.load_binary(0x001000, &[0x4E, 0x71], true).unwrap();
-    session.machine.cpu.state.set_d_long(0, 0x12345678);
-    session.studio.instructions_executed = 42;
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = common::app_with_fixture(
+        NativeFixture::default()
+            .program(0x001000, &[0x4E, 0x71])
+            .data_register(0, 0x12345678)
+            .retired_instructions(42),
+    );
+    common::command(
+        &mut app,
+        HostCommand::Studio(StudioCommand::History(HistoryCommand::Capacity(50_000))),
+    )
+    .value
+    .unwrap();
+    let original = common::inspect(&mut app);
+    assert_eq!(original.temporal.capacity(), 50_000);
+    assert_eq!(original.cpu.d_long(0), 0x12345678);
+    assert_eq!(original.instructions_executed, 42);
     app.game_appearance.theme = AppTheme::ClassicWorkbench;
     app.set_view_mode(ViewMode::ScreenOnly);
     app.game_appearance.screen_scale = ScreenScale::Two;
@@ -346,19 +358,6 @@ fn startup_host_style_yields_to_an_explicit_dark_palette_in_only_its_view() {
             |ui| app.update_ui(ui),
         )
     };
-    let _ = draw(&mut app);
-    let host_style = egui::Theme::Light.default_style();
-    assert_eq!(context.global_style().visuals, host_style.visuals);
-    assert_eq!(context.global_style().spacing, host_style.spacing);
-
-    app.game_appearance.theme_selected = true;
-    let _ = draw(&mut app);
-    assert!(context.global_style().visuals.dark_mode);
-    assert_eq!(
-        context.global_style().visuals.panel_fill,
-        AppTheme::Dark.tokens().panel_bg
-    );
-
     let switch_to = |app: &mut EmulatorApp, view| {
         app.set_view_mode(view);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -371,6 +370,19 @@ fn startup_host_style_yields_to_an_explicit_dark_palette_in_only_its_view() {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     };
+    switch_to(&mut app, ViewMode::ScreenOnly);
+    let host_style = egui::Theme::Light.default_style();
+    assert_eq!(context.global_style().visuals, host_style.visuals);
+    assert_eq!(context.global_style().spacing, host_style.spacing);
+
+    app.game_appearance.theme_selected = true;
+    let _ = draw(&mut app);
+    assert!(context.global_style().visuals.dark_mode);
+    assert_eq!(
+        context.global_style().visuals.panel_fill,
+        AppTheme::Dark.tokens().panel_bg
+    );
+
     switch_to(&mut app, ViewMode::Developer);
     assert_eq!(context.global_style().visuals, host_style.visuals);
 

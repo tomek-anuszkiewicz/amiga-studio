@@ -5,8 +5,8 @@ use crate::host_keys::{amiga_key_code, host_key_name, record_frontend_key, HostK
 use crate::input_mapping::{GamepadInput, GamepadRecording};
 use crate::keyboard_input::{with_inbox, F12_POSITION};
 use crate::player_config::{
-    controller_axis_name, controller_button_name, ConfigurationCatalog, FrontendAction,
-    GamepadShortcut, JoystickMapping, JOYSTICK_CONTACTS,
+    controller_axis_name, controller_button_name, validate_controls, ConfigurationCatalog,
+    FrontendAction, GamepadShortcut, JoystickMapping, JOYSTICK_CONTACTS,
 };
 
 #[derive(Debug)]
@@ -195,8 +195,12 @@ impl BindingRecording {
         }
 
         for (before, after) in catalog.configurations.iter().zip(&proposed.configurations) {
-            if let Err(error) = after.controls.validate(&proposed.mappings) {
-                if before.controls.validate(&catalog.mappings).as_ref().err() != Some(&error) {
+            if let Err(error) = validate_controls(&after.controls, &proposed.mappings) {
+                if validate_controls(&before.controls, &catalog.mappings)
+                    .as_ref()
+                    .err()
+                    != Some(&error)
+                {
                     return Err(format!("{} — {error}", after.name));
                 }
             }

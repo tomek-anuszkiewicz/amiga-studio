@@ -2,16 +2,17 @@
 
 use super::{check_running_game, validate_speed, BOOT_SPEED};
 use crate::game_library::LibraryGame;
-use crate::host_commands::DiskFile;
 use crate::library_catalog::CatalogWrite;
 use crate::library_edit::{GameDraft, StartupDisk};
 use crate::player_config::{ConfigurationCatalog, LaunchConfiguration};
 use crate::EmulatorApp;
+use exchange::host_commands::DiskFile;
+use exchange::machine_config::{A500Preset, VideoStandard, FLOPPY_DRIVE_COUNT};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(super) const BOOT_MODE: &str = "library-start-df0";
-const DRIVES: [bool; config::FLOPPY_DRIVE_COUNT] = [true, false, false, false];
+const DRIVES: [bool; FLOPPY_DRIVE_COUNT] = [true, false, false, false];
 
 #[derive(Debug)]
 pub(super) struct Media {
@@ -47,8 +48,8 @@ impl Media {
             .first_mut()
             .ok_or("Missing Standard A500")?;
         profile.launch = LaunchConfiguration {
-            preset: config::A500Preset::Standard1Mb,
-            video: config::VideoStandard::Pal,
+            preset: A500Preset::Standard1Mb,
+            video: VideoStandard::Pal,
             rom: format!("kickstarts/{rom_name}"),
             drives: DRIVES,
         };

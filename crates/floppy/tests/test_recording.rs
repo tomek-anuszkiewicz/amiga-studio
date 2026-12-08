@@ -66,7 +66,8 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
     let hz = standard.color_clock_hz();
     let turn = hz / 5;
     let mut packed = [0; 12_500];
-    packed[12_499] = 1; // The last nominal cell's transition is at INDEX.
+    packed[0] = 0x80; // A pulse at the first trailing boundary, tick +8.
+    packed[12_499] = 0x81; // Pulses at tick -49 and at INDEX.
     let track = Track::from_nominal_cells(&packed).unwrap();
     let mut observed = ScheduledFloppy::new(standard);
     observed
@@ -129,6 +130,19 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
     let later = observed.take_floppy_recordings();
     assert!(observed.take_floppy_recordings().is_empty());
 
+    let assert_snapshot = |gates: floppy::MagneticRecordings, expected: &[u32]| {
+        let snapshots = gates.into_snapshots();
+        assert_eq!(snapshots.len(), 1);
+        let snapshot = &snapshots[0];
+        assert_eq!(
+            (snapshot.drive(), snapshot.surface(), snapshot.clock_hz()),
+            (0, 0, hz)
+        );
+        assert_eq!(snapshot.impulse_positions(), expected);
+    };
+    assert_snapshot(earlier.clone(), &[1, 8, turn - 49]);
+    assert_snapshot(later.clone(), &[3, 8, turn - 49]);
+
     let inspect = |gate: &mut floppy::MagneticRecording<'_>| {
         let header = (
             gate.drive(),
@@ -164,4 +178,29 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
             [false, false, false, false, true],
         )]
     );
+}
+
+#[test]
+fn closing_an_unchanged_gate_leaves_no_track_snapshot() {
+    let standard = VideoStandard::Ntsc;
+    let mut packed = [0; 12_500];
+    packed[0] = 0x80; // The only pulse is at tick +8 from INDEX in NTSC.
+    let track = Track::from_nominal_cells(&packed).unwrap();
+    let mut drive = ScheduledFloppy::new(standard);
+    drive
+        .drive_mut(0)
+        .insert_disk(disk_with_tracks([track]).unwrap());
+    common::spin_to_index(&mut drive, standard);
+    drive.enable_floppy_recording_observer();
+    capture(&mut drive, |pins| pins.write_enable_high = false);
+    for tick in 1..=12 {
+        capture(&mut drive, |pins| pins.write_data_high = tick != 8);
+        drive.step_cck();
+    }
+    assert!(drive.take_floppy_recordings().into_snapshots().is_empty());
+
+    capture(&mut drive, |pins| pins.write_enable_high = true);
+    drive.step_cck();
+    assert_eq!(drive.recording_storage().unwrap().gates, 1);
+    assert!(drive.take_floppy_recordings().into_snapshots().is_empty());
 }

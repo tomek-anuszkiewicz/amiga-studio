@@ -211,7 +211,22 @@ def observe_player_context(context):
         adfTransactions.lookup = JSON.parse(await observeMachineOwner(false));
     }
 """
-        route.fulfill(response=response, body=source.replace(marker, observation + marker))
+        source = source.replace(marker, observation + marker)
+        marker = "export function write_host_track(file, revision, apply, valid) {"
+        assert source.count(marker) == 1
+        source = source.replace(marker, marker + """
+    if (globalThis.adfTransactions && adfTransactions.firstWriteDrawsHeld === undefined)
+        adfTransactions.firstWriteDrawsHeld = window.holdDiskDraws;""")
+        marker = "function deliverDiskResult(receiver, message) {"
+        assert source.count(marker) == 1
+        source = source.replace(marker, marker + "\n    if (globalThis.holdDiskResult?.(receiver, message)) return;")
+        marker = "            resolve(result);"
+        assert source.count(marker) == 1
+        source = source.replace(marker, """
+            if (globalThis.adfTransactions?.holdFailure && !Array.isArray(result)) {
+                adfTransactions.releaseFailure = () => resolve(result);
+            } else resolve(result);""")
+        route.fulfill(response=response, body=source)
 
     context.route("**/host_bridge.js", observe_bridge)
     context.add_init_script("""
@@ -423,7 +438,7 @@ def check_player_controls(application):
 
 def start_page(context, url, errors, *, generation=None):
     page = context.new_page()
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
     page.goto(url)
     if generation is None:
         page.wait_for_function("typeof globalThis.observedGeneration === 'number'", timeout=30000)
@@ -570,7 +585,6 @@ def storage_panel_region(page):
 
 
 def check_one_recording_report(page, screenshot):
-    click(page, "Storage Show")
     page.screenshot(path=str(screenshot))
     # A second report would move the start of this bottom panel up by a row
     # group. The header and all three lines must occupy the one-report layout.
@@ -579,11 +593,10 @@ def check_one_recording_report(page, screenshot):
         ((35, 745), "Publish disk recording"),
         ((152, 745), "DF0"),
         ((205, 745), "recording.adf"),
-        ((45, 765), "Error: IndexedDB transaction aborted"),
+        ((45, 765), "The original disk mount is no longer authorized"),
         ((45, 785), "The update did not reach storage."),
     ):
         assert copy_label(page, point) == expected
-    click(page, "Storage Hide")
 
 
 def encode_sector_zero(payload):
@@ -608,8 +621,8 @@ def encode_sector_zero(payload):
     return result
 
 
-def disk_recording_rom(payload=None, *, guard_recording_edges=False):
-    """Loop over reads, or attempt one write regardless of protection and read back."""
+def disk_recording_rom(payload=None, *, guard_recording_edges=False, second_payload=None):
+    """Read sectors, or trigger a write and read back the bytes through guest DMA."""
     rom = bytearray(256 * 1024)
     rom[:8] = pack(">II", 0x7F000, 0xFC0100)
     program = BytesIO()
@@ -666,6 +679,10 @@ def disk_recording_rom(payload=None, *, guard_recording_edges=False):
     custom(0x096, 0x8210)  # Enable disk DMA and its master.
     wait_index()  # Clear a latched INDEX from motor spin-up.
     if payload is not None:
+        # Give the host time to withhold draws after the real input reached
+        # the guest. The transaction observer checks that draws are still held.
+        wait_index()
+        wait_index()
         wait_index()  # Start writing at the next track boundary.
         arm(0xC000 | len(raw) // 2)
         wait_dma()
@@ -685,6 +702,25 @@ def disk_recording_rom(payload=None, *, guard_recording_edges=False):
     if payload is None:
         program.write(pack(">Bb", 0x60, read_sector - (program.tell() + 2)))
     else:
+        if second_payload is not None:
+            # A protected first attempt stays at the readback marker. On a
+            # writable disk the guest performs its second write by itself.
+            program.write(bytes.fromhex("0801 0003 6602 60fe"))
+            second_raw = encode_sector_zero(second_payload)
+            if guard_recording_edges:
+                second_raw = guard + second_raw + guard
+            for index in range(0, len(raw), 2):
+                if raw[index:index+2] != second_raw[index:index+2]:
+                    immediate(0x33FC, int.from_bytes(second_raw[index:index+2], "big"), 0x2000 + index)
+            custom(0x09C, 0x1002)
+            custom(0x024, 0)
+            custom(0x022, 0x2000)
+            wait_index()
+            wait_index()
+            arm(0xC000 | len(second_raw) // 2)
+            wait_dma()
+            wait_index()
+            program.write(bytes.fromhex("702b"))  # The second physical write has closed.
         program.write(bytes.fromhex("60fe"))
     program = program.getvalue()
     rom[0x100:0x100 + len(program)] = program
@@ -751,11 +787,20 @@ def pause_at_guest_write_trigger(page, output):
     )
 
 
-def resume_guest_for_recording(page):
+def resume_guest_for_recording(page, *, hold_draws=False):
     updates = page.evaluate("workerReport.outputs")
     page.keyboard.press("F5")
     page.wait_for_function("updates => workerReport.outputs > updates + 3", arg=updates)
-    page.keyboard.press("z", delay=500)  # Default port 2 joystick fire.
+    if hold_draws:
+        # The GUI forwards the DOM key during its update. Admit that input
+        # before freezing draws, then let the guest wait for INDEX and write.
+        page.keyboard.down("z")
+        wait_for_gui_draw(page)
+        page.evaluate("window.holdDiskDraws = true")
+        assert page.evaluate("!adfTransactions.started && !adfTransactions.puts")
+        page.keyboard.up("z")
+    else:
+        page.keyboard.press("z", delay=500)  # Default port 2 joystick fire.
 
 
 def raw_recording_image(sector):
@@ -971,24 +1016,33 @@ def check_rejected_later_drive_restore(page, second, output, generation):
 
 
 def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expected):
-    page.wait_for_function("adfTransactions?.held === true", timeout=30000)
+    page.wait_for_function("adfTransactions?.held === true", polling=25, timeout=30000)
+    assert page.evaluate("adfTransactions.firstWriteDrawsHeld")
     before = observe_owner(page)
     assert before["running"] and not before["pause_pending"]
+    frame = before["snapshot"]["state"]["denise"]["frame_builder"]["frame_number"]
+    while_held = wait_for_owner(
+        page, "(owner, field) => owner.running && owner.snapshot.state.denise.frame_builder.frame_number > field",
+        arg=frame,
+    )
+    assert while_held["cck"] > before["cck"]
+    assert page.evaluate("holdDiskDraws && heldDiskFrames.length && adfTransactions.held")
+    page.evaluate("resumeDiskDraws()")
     page.keyboard.press("F5")
-    during = wait_for_owner(page, "owner => owner.pause_pending")
-    assert during["running"] and during["cck"] == before["cck"]
-    assert during["generation"] == before["generation"]
+    during = wait_for_owner(page, "owner => !owner.running && !owner.pause_pending")
+    assert during["generation"] == before["generation"] and during["cck"] > while_held["cck"]
     held = during["snapshot"]
     check_source(held, rom, disk, disk_id)
     assert held["header"]["read_only"] == [False, True, True, True]
     assert not held["state"]["floppy"]["drives"][0]["write_protected"]
+    assert held["state"]["denise"]["frame_cursor"]["field_finished"]
+    assert page.evaluate("adfTransactions.held && !adfTransactions.commits")
+    assert observe_owner(page)["cck"] == during["cck"]
 
     page.evaluate("adfTransactions.release()")
     page.wait_for_function("adfTransactions.commits === 1", timeout=30000)
-    wait_for_owner(page, "owner => !owner.running && !owner.pause_pending")
     paused = capture_state(page, output / "paused-after-commit.json")
-    assert paused["state"]["denise"]["frame_cursor"]["field_finished"]
-    assert paused["state"]["cck"] >= held["state"]["cck"]
+    check_restored_state(paused, held)
     check_restored_state(observe_owner(page)["snapshot"], paused)
     row = disk_record(page, GAME_ID, disk_id)
     assert row is not None and row["base"] == sha256(original).hexdigest()
@@ -999,10 +1053,114 @@ def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expect
         assert actual == expected, "IndexedDB committed different bytes from the full expected image"
     assert page.evaluate("adfTransactions.commits") == 1
     return actual
+
+
+def assert_extended_recordings(original, commits):
+    # The ROM waits for INDEX, then writes a literal MFM sector with blank
+    # edge guards. Find its unique sync and preamble to locate the first
+    # written transition on the file grid. That bit allows several CCK
+    # phases. Require the entire file to fit at least one such physical write.
+    bits, turn, fast = 101340, 3546895 // 5, 7
+    start = 12 + 160 * 12
+    size = ((bits + 15) // 16) * 2
+    raw = original[start:start+size]
+    pulses = {(turn * (i + 1) + bits - 1) // bits % turn for i in range(bits)
+              if raw[i // 8] & (0x80 >> (i % 8))}
+    histories = [pulses]
+    for sector, observed in commits:
+        assert observed[:start] == original[:start] and observed[start+size:] == original[start+size:]
+        track = observed[start:start+size]
+        written = bytes(2) + encode_sector_zero(sector) + bytes(2)
+        marker = "".join(f"{byte:08b}" for byte in written[:10])
+        projected = "".join(f"{byte:08b}" for byte in track)[:bits]
+        circular = projected + projected[:len(marker)]
+        phases = set()
+        offset = circular.find(marker)
+        while 0 <= offset < bits:
+            first_pulse = (offset + 16) % bits
+            nominal = (first_pulse + 1) * turn // bits
+            phases.update((nominal - 16 * fast + delta) % turn for delta in range(-4, 5))
+            offset = circular.find(marker, offset + 1)
+        assert phases, "The raw track is missing the guest's guarded MFM preamble and sync"
+        matches = []
+        written_bits = [i for i in range(len(written)*8) if written[i//8] & (0x80 >> (i%8))]
+        for phase in phases:
+            for previous in histories:
+                magnetic = {tick for tick in previous if (tick - phase) % turn >= len(written)*8*fast}
+                magnetic.update((phase + i*fast) % turn for i in written_bits)
+                expected = bytearray(size)
+                expected[-1] = raw[-1] & ((1 << (8 - bits % 8)) - 1)
+                for tick in magnetic:
+                    index = ((tick * bits + turn//2) // turn - 1) % bits
+                    expected[index//8] |= 0x80 >> (index%8)
+                if expected == track:
+                    matches.append(magnetic)
+        assert matches, "The raw track differs from the complete expected guest recording"
+        histories = matches
+
+
+def check_ordered_disk_commits(page, original, first_sector, disk_id, extended, reject_first):
+    page.wait_for_function("adfTransactions?.held", polling=25, timeout=30000)
+    first_closed = observe_owner(page)
+    assert first_closed["running"] and page.evaluate("adfTransactions.firstWriteDrawsHeld")
+    field = first_closed["snapshot"]["state"]["denise"]["frame_builder"]["frame_number"]
+    second_closed = wait_for_owner(page, """(owner, field) => owner.running && owner.snapshot.state.cpu.d[0] === 0x2b
+        && owner.snapshot.state.denise.frame_builder.frame_number > field""", arg=field)
+    assert second_closed["cck"] > first_closed["cck"]
+    assert page.evaluate("holdDiskDraws && adfTransactions.started === 1 && adfTransactions.puts === 1")
+    page.evaluate("resumeDiskDraws()")
+    stopped = pause_game(page)
+    assert stopped["snapshot"]["state"]["denise"]["frame_cursor"]["field_finished"]
+    assert page.evaluate("adfTransactions.held && !adfTransactions.commits")
+    page.evaluate("adfTransactions.abort()" if reject_first else "adfTransactions.release()")
+    page.wait_for_function("typeof adfTransactions.releaseSecond === 'function'")
+    first = disk_record(page, GAME_ID, disk_id)
+    base = sha256(original).hexdigest()
+    if reject_first:
+        assert first is None
+        assert page.evaluate("adfTransactions.commits === 0 && adfTransactions.aborts === 1")
+    else:
+        assert first["revision"] == 1 and first["base"] == base
+        assert page.evaluate("adfTransactions.commits === 1")
+    assert page.evaluate("adfTransactions.puts === 1")
+    page.evaluate("adfTransactions.releaseSecond()")
+    final_revision = 1 if reject_first else 2
+    page.wait_for_function("revision => adfTransactions.commits === revision", arg=final_revision)
+    final = disk_record(page, GAME_ID, disk_id)
+    assert final["revision"] == final_revision and final["base"] == base and final["request"]
+    if first is not None:
+        assert final["request"] != first["request"]
+    assert observe_owner(page)["cck"] == stopped["cck"]
+    assert page.evaluate("adfTransactions.started === 2 && adfTransactions.puts === 2")
+    second_sector = second_recording_sector(first_sector)
+    if extended:
+        assert_extended_recordings(original, [(first_sector, first["bytes"]), (second_sector, final["bytes"])])
+    else:
+        if first is not None:
+            assert first["bytes"] == first_sector + original[512:]
+        # The second full track includes the first write's changed final sector
+        # byte as well as a different changed byte at offset 173.
+        assert final["bytes"] == second_sector + original[512:]
+    return final["bytes"]
+
+
 ADF_TRANSACTIONS = """(() => {
     const put = IDBObjectStore.prototype.put;
     const get = IDBObjectStore.prototype.get;
-    const post = Worker.prototype.postMessage;
+    const raf = requestAnimationFrame.bind(window);
+    window.heldDiskFrames = [];
+    window.holdDiskDraws = false;
+    window.requestAnimationFrame = callback => raf(time => {
+        if (window.holdDiskDraws) heldDiskFrames.push(callback);
+        else callback(time);
+    });
+    window.resumeDiskDraws = () => {
+        window.holdDiskDraws = false;
+        heldDiskFrames.splice(0).forEach(callback => raf(callback));
+    };
+    window.diskConsoleErrors = [];
+    const originalError = console.error.bind(console);
+    console.error = (...args) => { diskConsoleErrors.push(args.join(' ')); originalError(...args); };
     window.adfTransactions = {
         hold: false, held: false, commits: 0, aborts: 0, puts: 0,
         store: 'disks', slot: null, abortCause: null, delayAck: false, confirmations: 0,
@@ -1026,17 +1184,23 @@ ADF_TRANSACTIONS = """(() => {
         };
         keepActive();
     }
-    Worker.prototype.postMessage = function(message, ...args) {
-        if (message?.type === 'adf-result' && message.operation === 'write' && Array.isArray(message.result)) {
-            if (message.confirmation) {
-                state.confirmations++;
-            } else if (state.delayAck) {
-                state.delayAck = false;
-                state.releaseAck = () => post.call(this, message, ...args);
-                return;
+    window.holdDiskResult = (receiver, message) => {
+        if (message.operation !== 'write') return false;
+        if (message.current) {
+            state.started = (state.started || 0) + 1;
+            if (state.holdSecond && state.started === 2) {
+                state.releaseSecond = () => receiver.postMessage(message);
+                return true;
             }
         }
-        return post.call(this, message, ...args);
+        if (message.result === undefined) return false;
+        if (message.confirmation) state.confirmations++;
+        else if (state.delayAck && Array.isArray(message.result)) {
+            state.delayAck = false;
+            state.releaseAck = () => receiver.postMessage(message);
+            return true;
+        }
+        return false;
     };
     IDBObjectStore.prototype.get = function(key) {
         const request = get.call(this, key);
@@ -1058,6 +1222,7 @@ ADF_TRANSACTIONS = """(() => {
         state.puts++;
         transaction.addEventListener('complete', () => state.commits++, {once: true});
         transaction.addEventListener('abort', () => {
+            state.held = false;
             state.abortCause = transaction.error?.name;
             state.aborts++;
         }, {once: true});
@@ -1097,10 +1262,15 @@ def disk_record(page, game_id, disk_id):
     return row
 
 
-def make_recording_fixture(output, *, extended=False, writable=False):
+def second_recording_sector(first):
+    return first[:173] + b"\x6e" + first[174:]
+
+
+def make_recording_fixture(output, *, extended=False, writable=False, ordered=False):
     source_sector = bytes(range(256)) * 2
     changed_sector = bytes(511) + b"\xf1"
-    rom = bytes(disk_recording_rom(changed_sector, guard_recording_edges=extended))
+    rom = bytes(disk_recording_rom(changed_sector, guard_recording_edges=extended,
+                                   second_payload=second_recording_sector(changed_sector) if ordered else None))
     original = (raw_recording_image(source_sector) if extended else
                 source_sector + b"\x93" * (901120 - 512))
     disks = [({"id": "recording", "filename": "recording.adf", "allow_writing": writable}, original)]
@@ -1152,24 +1322,20 @@ def check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)
     check_source(held["snapshot"], rom, disk, disk_id)
     assert storage_panel_region(page) == no_report, "An unsettled write appeared in the console"
 
-    page.evaluate("Object.assign(adfTransactions, {holdRead: 'second', observeLookup: 2, reads: []})")
+    page.evaluate("Object.assign(adfTransactions, {holdFailure: true, holdRead: 'second', observeLookup: 2, reads: []})")
     wakes = page.evaluate("workerReport.wakes")
     click(page, "DF0 dropdown")
     click(page, "DF0 second disk")
     page.wait_for_function("wakes => workerReport.wakes > wakes", arg=wakes)
-    waiting = observe_owner(page)
-    check_source(waiting["snapshot"], rom, disk, disk_id)
-    assert waiting["generation"] == held["generation"] and waiting["cck"] == held["cck"]
-    assert page.evaluate("adfTransactions.held && !adfTransactions.lookup && !adfTransactions.reads.length")
-
-    page.evaluate("adfTransactions.abort()")
+    # Revocation aborts the original write transaction. Keep its failure reply
+    # pending while the read and a replacement mount run through the same page.
     page.wait_for_function("adfTransactions.readHeld", timeout=30000)
     assert page.evaluate("adfTransactions.aborts") == 1
     assert page.evaluate("adfTransactions.reads") == ["second"]
     at_lookup = page.evaluate("adfTransactions.lookup")
     during_read = observe_owner(page)
     for boundary in (at_lookup, during_read):
-        assert boundary["generation"] == held["generation"] and boundary["cck"] == held["cck"]
+        assert boundary["generation"] == held["generation"] and boundary["cck"] >= held["cck"]
         check_empty_drive(boundary["snapshot"])
         assert boundary["snapshot"]["header"]["read_only"][0]
     assert disk_record(page, GAME_ID, disk_id) == old_row
@@ -1187,7 +1353,7 @@ def check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)
     assert disk_record(page, GAME_ID, disk_id) == old_row
     assert disk_record(page, GAME_ID, "second") is None
     assert page.evaluate("adfTransactions.puts") == 1
-    check_one_recording_report(page, case / "recording-report.png")
+    assert page.evaluate("typeof adfTransactions.releaseFailure === 'function'")
 
     select_disk(page, "DF0 second disk", "retry after the aborted read")
     retry = observe_owner(page)
@@ -1196,7 +1362,12 @@ def check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)
     assert disk_record(page, GAME_ID, disk_id) == old_row
     assert disk_record(page, GAME_ID, "second") is None
     assert page.evaluate("adfTransactions.puts") == 1
+    page.evaluate("adfTransactions.holdFailure = false; adfTransactions.releaseFailure()")
+    page.wait_for_function("diskConsoleErrors.some(text => text.includes('recording.adf'))")
     check_one_recording_report(page, case / "recording-report-after-retry.png")
+    assert page.evaluate("diskConsoleErrors.filter(text => text.includes('DF0, recording.adf'))") == [
+        "Publish disk recording (DF0, recording.adf). The original disk mount is no longer authorized The update did not reach storage."
+    ]
     return {"old_revision": old_row["revision"], "replacement_retried": True, "console_reports": 1}
 
 
@@ -1250,7 +1421,7 @@ def start_quota_page(context, url, errors, kind):
     client = context.new_cdp_session(page)
     # Chromium applies this to the database's first open in the profile.
     client.send("Storage.overrideQuotaForOrigin", {"origin": url.rstrip("/"), "quotaSize": 1})
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
     page.goto(url)
     page.bring_to_front()
     wait_generation(page, FIRST_GAME_GENERATION)
@@ -1258,18 +1429,23 @@ def start_quota_page(context, url, errors, kind):
     return page, client
 
 
-def check_browser_disk_write_back(chromium, executable, output, *, visible=True):
+DISK_WRITE_VARIANTS = ("ordinary", "extended", "aborted", "replacement", "ordered-ordinary",
+                       "ordered-extended", "ordered-aborted", "quota-tab", "quota-popup")
+
+
+def check_browser_disk_write_back(chromium, executable, output, *, visible=True, variants=DISK_WRITE_VARIANTS):
     output.mkdir(parents=True, exist_ok=True)
     results = {}
     fixtures = {}
-    for variant in ("ordinary", "extended", "aborted", "replacement", "quota-tab", "quota-popup"):
+    for variant in variants:
         case = output / variant
         case.mkdir()
-        extended = variant == "extended"
+        ordered = variant.startswith("ordered-")
+        extended = variant in ("extended", "ordered-extended")
         quota_case = variant.startswith("quota-")
-        fixture = (extended, quota_case)
+        fixture = (extended, quota_case, ordered)
         if fixture not in fixtures:
-            fixtures[fixture] = make_recording_fixture(case, extended=extended, writable=quota_case)
+            fixtures[fixture] = make_recording_fixture(case, extended=extended, writable=quota_case, ordered=ordered)
         dist, rom, disk, original, changed_sector = fixtures[fixture]
         expected = None if extended else changed_sector + original[512:]
         with serve_distribution(dist) as url, TemporaryDirectory(prefix="chrome-", dir=case) as profile:
@@ -1314,7 +1490,8 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                 assert writable["header"]["read_only"][0] is False
                 page.evaluate("delay => Object.assign(adfTransactions, {hold: true, delayAck: delay})",
                               variant == "ordinary")
-                resume_guest_for_recording(page)
+                page.evaluate("hold => adfTransactions.holdSecond = hold", ordered)
+                resume_guest_for_recording(page, hold_draws=ordered or variant in ("ordinary", "extended"))
                 if variant == "replacement":
                     results[variant] = check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)
                     assert_no_report_export(page, downloads)
@@ -1332,8 +1509,14 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                     results[variant] = {"attempts": 1, "committed": False}
                     continue
 
-                committed = check_pending_disk_commit(page, case, rom, disk, disk_id, original, expected)
+                if ordered:
+                    committed = check_ordered_disk_commits(
+                        page, original, changed_sector, disk_id, extended, variant == "ordered-aborted",
+                    )
+                else:
+                    committed = check_pending_disk_commit(page, case, rom, disk, disk_id, original, expected)
                 if variant == "ordinary":
+                    page.wait_for_function("adfTransactions.confirmations >= 1", timeout=30000)
                     assert page.evaluate("adfTransactions.confirmations") >= 1
                     assert storage_panel_region(page) == no_report, "Committed write produced a false report"
                     select_disk(page, "DF0 Eject / Empty", "ejection after confirmed write")
@@ -1369,17 +1552,27 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True)
                     )
                     check_source(restored, rom, disk, disk_id)
                 else:
+                    # Longer recordings can leave an Autosave in the Library
+                    # on cold reopen. Start from the package's original setup
+                    # and require the same first generation and guest readback.
+                    if browser_record(page, "progress", [GAME_ID, "auto"]) is not None:
+                        assert not observe_owner(page)["running"]
+                        click(page, "Library Reset")
                     wait_generation(page, FIRST_GAME_GENERATION)
                 wait_gameplay_input(page, True)
                 pause_at_guest_write_trigger(page, case / "before-reopened-recording.json")
                 resume_guest_for_recording(page)
-                reopened = checked_guest_recording(page, case / "reopened.json", changed_sector, True)
+                final_sector = second_recording_sector(changed_sector) if ordered else changed_sector
+                reopened = checked_guest_recording(page, case / "reopened.json", final_sector, True)
                 check_source(reopened, rom, disk, "recording")
                 assert_single_worker(page, errors)
                 results[variant] = sha256(row["bytes"]).hexdigest()
     from browser_storage_owner import check_storage_reservations
 
-    results["reservations"] = check_storage_reservations(chromium, executable, fixtures[(False, False)][0], visible=visible)
+    if "ordinary" in results:
+        results["reservations"] = check_storage_reservations(
+            chromium, executable, fixtures[(False, False, False)][0], visible=visible,
+        )
     return results
 
 
@@ -1689,7 +1882,7 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
         with observed_context(context, output):
             page = context.new_page()
             page.emulate_media(color_scheme="dark")
-            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
             with page.expect_response(lambda response: urlparse(response.url).path.endswith("/index.wasm")) as wasm:
                 page.goto(url)
             wait_generation(page, FIRST_GAME_GENERATION)

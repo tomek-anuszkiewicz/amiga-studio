@@ -6,8 +6,8 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-05
-related: ["[Machine Loop.md](Machine%20Loop.md)", "[Game Ports.md](Game%20Ports.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[Interrupts.md](Interrupts.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)", "[Testing Strategy and Quality Assurance.md](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md)"]
+updated: 2026-12-08
+related: ["[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Game Ports.md](Game%20Ports.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[Interrupts.md](Interrupts.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)", "[Testing Strategy and Quality Assurance.md](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md)"]
 ---
 
 # Amiga 500 General System Architecture
@@ -150,6 +150,11 @@ graph TD
         ML["machine_loop<br/><code>crates/machine_loop</code>"]:::top
     end
 
+    subgraph Frontend["Frontend and Emulator Boundary"]
+        GUI["gui<br/><code>crates/gui</code>"]:::tool
+        EX["exchange<br/><code>crates/exchange</code>"]:::top
+    end
+
     subgraph MemoryAndCPU["Memory Storage & CPU Core"]
         CFG["config<br/><code>crates/config</code>"]:::core
         PMEM["physical_memory<br/><code>crates/physical_memory</code>"]:::core
@@ -183,11 +188,10 @@ graph TD
         KBD["keyboard<br/><code>crates/keyboard</code>"]:::periph
     end
 
-    subgraph Diagnostics["Diagnostics, Debugger & GUI"]
+    subgraph Diagnostics["Diagnostics, Debugger & Save States"]
         DIS["disassembler<br/><code>crates/disassembler</code>"]:::tool
         DBG["debugger<br/><code>crates/debugger</code>"]:::tool
         SAVE["save_state<br/><code>crates/save_state</code>"]:::tool
-        GUI["gui<br/><code>crates/gui</code>"]:::tool
         TR["cpu_tests<br/><code>crates/cpu_tests</code>"]:::tool
     end
 
@@ -234,10 +238,15 @@ graph TD
     DBG --> CPU
     DBG --> PMEM
     DBG --> DIS
-    GUI -->|native targets| DBG
-    GUI --> ML
-    GUI --> SAVE
-    GUI --> KBD
+    GUI --> EX
+    EX --> ML
+    EX -->|native targets| DBG
+    EX --> SAVE
+    EX --> KBD
+    EX --> CFG
+    EX --> CPU
+    EX --> PMEM
+    EX --> RTC
     TR --> CPU
     TR --> PMEM
     TR --> DIS
@@ -247,12 +256,25 @@ The diagram shows ownership and selected connections. A node for an
 internal module denotes part of its owning crate. For direct dependencies,
 see the current Cargo manifests and the architecture check described above.
 
-The GUI includes the debugger crate only on native targets. The browser Player
-and its Web Worker share the Game execution path with the native app.
+On native and browser production targets, `exchange` is the GUI's sole
+emulator-facing dependency. The GUI creates the command, reply and owner
+event, gameplay input and picture queues. It passes the worker ends to
+`exchange` with owned startup values. The crate owns the native thread and
+the browser Web Worker adapters and keeps the machine owner, core state and
+raw transport private. Host integration owns wake and repaint decisions.
+[GUI runtime queues](Application/GUI.md#runtime-queues)
 
-The GUI uses the keyboard's named modifier keycodes when it translates host
-key events, so both share the same encodings. The machine owner still
-applies all input events.
+Cargo limits the GUI's direct dependencies, and Rust visibility limits its
+public access through `exchange` to directional endpoints, typed startup,
+exchange-owned values and read-only picture handles. Public re-exports,
+signatures, nested results and accessors expose no core types or live state.
+Pure helpers accept detached inputs, including values from Studio inspection,
+and return exchange-owned values. Key translation uses the canonical keyboard
+encodings through `exchange`. The worker applies input to the machine.
+
+The browser Player and the native app share the Game execution path. Only
+the native `exchange` build depends on `debugger` and supports Studio commands
+and inspection. Browser builds exclude Studio and the debugger crate.
 
 ### Workspace layout
 
@@ -260,13 +282,14 @@ Keep crates flat under `crates/*`. Each library declares
 `src/<crate_directory>.rs` as its Cargo target. Workspace crates and helper
 tools use named roots. `lib.rs` is prohibited.
 
-The machine facade exposes peer subsystems side by side to frontends.
-Collaboration alone does not justify peer-to-peer re-exports. The shared
-`config` crate provides a foundation for the workspace.
+The machine facade exposes peer subsystems side by side to its core consumers.
+`exchange` uses it privately on behalf of the GUI. Collaboration alone does
+not justify peer-to-peer re-exports. The shared `config` crate provides a
+foundation for the workspace.
 
 The `save_state` crate owns disk-image conversion for launch and restore. It
 prepares and reads magnetic tracks through the floppy API exposed by
-`machine_loop`. The GUI and debugger use the same adapter.
+`machine_loop`. `exchange` and the debugger use the same adapter.
 
 Put each contained engine in a module of its owner. Agnus owns Copper,
 Blitter and DMA. Denise owns sprites. Paula owns audio and interrupts.

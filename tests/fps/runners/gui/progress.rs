@@ -1,7 +1,7 @@
 //! Shared Game window, session and playback checks.
 
-use crate::host_commands::HostStatus;
 use crate::ScreenScale;
+use exchange::host_commands::HostStatus;
 use serde::Serialize;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;

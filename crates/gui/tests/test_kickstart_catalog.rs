@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
+#[path = "common/library_save.rs"]
+mod library_save;
 
 use eframe::{App, Storage};
 use egui::accesskit::Role;
@@ -9,9 +11,11 @@ use egui_kittest::{
     kittest::{By, NodeT, Queryable},
     Harness,
 };
+use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::media::{DiskFile, SourceImage};
+use exchange::test_support::{NativeFixture, TestSave};
 use gui::file_actions::{FileDialogMode, FilePicker};
 use gui::game_library::{GameLibrary, GameManifest};
-use gui::host_commands::{HostCommand, StudioCommand};
 use gui::player::PlayerScreen;
 use gui::player_config::{ConfigurationCatalog, NamedConfiguration};
 use gui::EmulatorApp;
@@ -259,9 +263,9 @@ fn assert_session(harness: &mut Harness<'_, EmulatorApp>, title: &str, disk: &st
     assert_eq!(app.player.mounted[0].as_deref(), Some(disk));
     assert!(app.player.disks.iter().any(|entry| entry.id == disk));
     let state = common::snapshot(app);
-    assert!(state.floppy.drives[0].disk_inserted);
+    assert!(state.drive(0).inserted());
     assert_eq!(
-        save_state::disk_image::tracks_match_adf(&state.floppy.drives[0], &vec![marker; 901_120]),
+        state.drive(0).tracks_match_adf(&vec![marker; 901_120]),
         Some(true),
         "DF0 did not contain the selected library disk"
     );
@@ -301,7 +305,7 @@ fn add_and_select_kickstarts_for_two_relocated_profiles() {
         rom(0x22)
     );
     let mut h = harness(app);
-    click(&mut h, "Add game");
+    common::open_library_game_editor(&mut h);
     click(&mut h, "Add disks...");
     h.get_by_label("To copy: disk.adf");
     click(&mut h, "Cancel");
@@ -448,17 +452,10 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     let saved_game = GameLibrary::discover(&root).unwrap().games.remove(0);
     let a = write(&temp.path().join("A.rom"), rom(0x31));
     let b = write(&temp.path().join("B.rom"), rom(0x64));
-    let mut diagnostic = Box::new(debugger::DebuggerSession::new());
-    save_state::launch::install_rom(
-        &mut diagnostic.machine,
-        &mut diagnostic.sources,
-        save_state::SourceImage {
-            name: Some("A.rom".into()),
-            bytes: rom(0x31),
-        },
-    )
-    .unwrap();
-    let mut app = EmulatorApp::with_session(diagnostic);
+    let mut app = common::app_with_fixture(NativeFixture::default().kickstart(SourceImage {
+        name: Some("A.rom".into()),
+        bytes: rom(0x31),
+    }));
     app.set_view_mode(gui::ViewMode::ScreenOnly);
     app.player.native.library_root = Some(root.clone());
     app.player.catalog = open(&root).player.catalog;
@@ -492,8 +489,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
         RAM_MARKER
     );
     let progress = common::snapshot(h.state_mut());
-    let mut saved =
-        save_state::SaveState::from_json(&common::snapshot_json(h.state_mut())).unwrap();
+    let mut saved = TestSave::from_json(&common::snapshot_json(h.state_mut())).unwrap();
     saved.header.association.game_id = Some(saved_game.manifest.id.clone());
     let state = gui::game_library::persist_save(&saved_game, &saved.to_json().unwrap()).unwrap();
     let state_bytes = fs::read(&state).unwrap();
@@ -569,7 +565,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
         common::read_memory(h.state_mut(), SLOW_RAM_ADDRESS, RAM_MARKER.len()),
         RAM_MARKER
     );
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x3132_3334);
+    assert_eq!(common::snapshot(h.state_mut()).cpu().d_long(7), 0x3132_3334);
 
     let renamed = write(&temp.path().join("renamed.bin"), fs::read(&a).unwrap());
     let mut fresh = open_with_picker(&root, Some((FileDialogMode::Single, renamed)));
@@ -610,7 +606,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
         common::read_memory(h.state_mut(), SLOW_RAM_ADDRESS, RAM_MARKER.len()),
         RAM_MARKER
     );
-    assert_eq!(common::snapshot(h.state_mut()).cpu.d_long(7), 0x3132_3334);
+    assert_eq!(common::snapshot(h.state_mut()).cpu().d_long(7), 0x3132_3334);
     assert_eq!(
         h.state().player.catalog.selected().unwrap().launch.rom,
         "kickstarts/B.rom"
@@ -688,20 +684,7 @@ fn library_cold_boot_uses_the_configured_firmware_and_leaves_the_legacy_snapshot
     game(&root, "First profile game", "standard");
     game_fixture(&root, "Ordinary boot", "other", Some(0x2b));
     let manifest = game_fixture(&root, "Demo", "other", Some(0x39));
-    let mut recorded = debugger::DebuggerSession::new();
-    save_state::launch::install_rom(
-        &mut recorded.machine,
-        &mut recorded.sources,
-        save_state::SourceImage {
-            name: None,
-            bytes: rom(0x1a),
-        },
-    )
-    .unwrap();
-    recorded.machine.cpu.state.set_d_long(7, 0xdef0_1234);
-    let mut snapshot =
-        save_state::SaveState::capture(&recorded.machine, &recorded.sources).unwrap();
-    snapshot.header.association.game_id = Some("Demo".into());
+    let snapshot = library_save::prepared_save("Demo", rom(0x1a), 0xdef0_1234);
     let legacy_bytes = snapshot.to_json().unwrap();
     let legacy = manifest.with_file_name("initial.json");
     write(&legacy, &legacy_bytes);
@@ -732,7 +715,7 @@ fn library_cold_boot_uses_the_configured_firmware_and_leaves_the_legacy_snapshot
         .is_none());
     click(&mut h, "Start game");
     stop_and_check(&mut h, 0x2b);
-    assert_ne!(common::snapshot(h.state_mut()).cpu.d_long(7), 0xdef0_1234);
+    assert_ne!(common::snapshot(h.state_mut()).cpu().d_long(7), 0xdef0_1234);
     assert_session(&mut h, "Demo", "startup", 0x39);
     assert_eq!(fs::read_to_string(&legacy).unwrap(), legacy_bytes);
 }
@@ -813,24 +796,13 @@ fn recognizes_authorized_kickstart_under_another_filename() {
     });
     click(&mut h, "Pause");
     assert_eq!(
-        common::snapshot(h.state_mut())
-            .physical_memory
-            .kickstart_rom(),
+        common::snapshot(h.state_mut()).kickstart_rom(),
         fs::read(genuine).unwrap()
     );
 }
 
 fn add_game_with_disk(h: &mut Harness<'_, EmulatorApp>, title: &str, disk: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while h
-        .get_by_role_and_label(Role::Button, "Add game")
-        .accesskit_node()
-        .is_disabled()
-    {
-        assert!(Instant::now() < deadline, "Library did not become writable");
-        h.step();
-    }
-    click(h, "Add game");
+    common::open_library_game_editor(h);
     h.get_by_role_and_label(Role::TextInput, "Game name")
         .focus();
     common::settle_harness(h);
@@ -1025,10 +997,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
         .iter()
         .find(|disk| disk.id == first_disk_id)
         .unwrap();
-    assert_eq!(
-        disk.file,
-        Some(gui::host_commands::DiskFile::Native(managed_disk.clone()))
-    );
+    assert_eq!(disk.file, Some(DiskFile::Native(managed_disk.clone())));
     assert_eq!(fs::read(&managed_disk).unwrap(), vec![0x11; 901_120]);
     assert_eq!(fs::read(&first_disk).unwrap(), vec![0x11; 901_120]);
     assert_eq!(fs::read(&second_disk).unwrap(), vec![0x22; 901_120]);

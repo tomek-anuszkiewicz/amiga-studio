@@ -5,13 +5,14 @@ use crate::app_host::HostEffect;
 use crate::game_library::{LibraryGame, ProgressWriteError, SaveKind};
 use crate::host_commands::{GameStartup, HostCommand, HostValue, RestoreMedia, StorageFailure};
 use crate::{EmulatorApp, ViewMode};
+use exchange::media::SourceImage;
 
 pub type View = ViewMode;
 pub const GAME: View = ViewMode::ScreenOnly;
 
 #[derive(Debug, Default)]
 pub struct Player {
-    pub restore_kickstart: Option<save_state::SourceImage>,
+    pub restore_kickstart: Option<SourceImage>,
     pub(crate) kickstart_error: Option<String>,
     pub(crate) kickstart_adoption_error: Option<String>,
     pub(crate) active_library_root: Option<std::path::PathBuf>,

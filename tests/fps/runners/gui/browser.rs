@@ -1,7 +1,10 @@
 //! Observe an opt-in benchmark run of the production Player.
 
-use super::{floppy_window, focus, GameFps, Stage};
-use crate::{host_commands::DiskFile, EmulatorApp};
+use super::{focus, GameFps, Stage};
+use crate::EmulatorApp;
+use exchange::fps::FloppyWorkload;
+use exchange::host_commands::DiskFile;
+use exchange::machine_config::{A500Preset, VideoStandard};
 use js_sys::{Reflect, Uint8Array};
 use sha2::{Digest, Sha256};
 use std::cell::Cell;
@@ -11,7 +14,7 @@ use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 #[derive(Debug)]
 pub(super) struct RunInput {
     pub game_id: String,
-    pub floppy: Option<floppy_window::Workload>,
+    pub floppy: Option<FloppyWorkload>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -46,8 +49,8 @@ impl PackageBoot {
             || package.id != input.game_id
             || !package.start_states.is_empty()
             || app.player.active_configuration.as_ref() != Some(&package.configuration)
-            || launch.preset != config::A500Preset::Standard1Mb
-            || launch.video != config::VideoStandard::Pal
+            || launch.preset != A500Preset::Standard1Mb
+            || launch.video != VideoStandard::Pal
             || launch.drives != [true, false, false, false]
             || status.drives.map(|drive| drive.connected) != launch.drives
             || app.player.mounted != package.mounted
@@ -67,7 +70,7 @@ impl PackageBoot {
         }
         super::check_running_game(app)?;
         super::validate_speed(status.speed, super::BOOT_SPEED)?;
-        if input.floppy == Some(floppy_window::Workload::Read) {
+        if input.floppy == Some(FloppyWorkload::Read) {
             publish(
                 "amigaGameFpsBaseAdf",
                 Uint8Array::from(disk.bytes.as_slice()).into(),
@@ -121,7 +124,7 @@ fn input() -> Result<Option<RunInput>, JsValue> {
         let workload = workload
             .as_string()
             .ok_or_else(|| JsValue::from_str("Expected a floppy Game workload name"))?;
-        Some(floppy_window::Workload::try_from(workload.as_str()).map_err(JsValue::from_str)?)
+        Some(FloppyWorkload::try_from(workload.as_str()).map_err(JsValue::from_str)?)
     };
     Ok(Some(RunInput { game_id, floppy }))
 }
@@ -176,7 +179,7 @@ impl Focus {
             window,
             document,
             focus_listener: Closure::new(move |event: web_sys::Event| {
-                if event.type_() == "blur" || !crate::host_runtime::host_window_active() {
+                if event.type_() == "blur" || !exchange::host_runtime::host_window_active() {
                     focus::record_focus_loss(&focus_ctx);
                 }
             }),

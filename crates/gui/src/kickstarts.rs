@@ -1,6 +1,6 @@
 //! Kickstart identification and firmware supplied to the frontend.
 
-use physical_memory::KICKSTART_ROM_SIZE;
+use exchange::machine_config::{validate_kickstart_size, KICKSTART_ROM_SIZE};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
@@ -84,7 +84,7 @@ fn lowercase_hex(bytes: &[u8]) -> String {
 }
 
 pub fn validate_size(name: &str, actual: u64) -> Result<(), String> {
-    if actual == KICKSTART_ROM_SIZE as u64 {
+    if usize::try_from(actual).is_ok_and(|size| validate_kickstart_size(size).is_ok()) {
         return Ok(());
     }
     Err(format!(

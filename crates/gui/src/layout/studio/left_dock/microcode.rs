@@ -2,8 +2,8 @@
 //!
 //! Visualizes micro-step state machine, CCK phases, staging registers, and bus contention.
 
-use cpu::CpuState;
 use egui::{Color32, RichText, Ui};
+use exchange::host_inspection::MicrocodeInspection;
 
 #[derive(Debug, Default)]
 pub struct MicrocodePresentation {
@@ -18,29 +18,21 @@ pub struct MicrocodePresentation {
 }
 
 impl MicrocodePresentation {
-    pub(crate) fn refresh(&mut self, state: &CpuState, bus_blocked: bool) {
-        let micro = state.micro();
-        let total_steps = micro.current_steps.len();
-        self.ir = format!("IR: ${:04X}", state.ir());
-        self.step = format!("{}/{}", micro.micro_step, total_steps.max(1));
+    pub(crate) fn refresh(&mut self, ir: u16, micro: &MicrocodeInspection, bus_blocked: bool) {
+        let total_steps = micro.steps;
+        self.ir = format!("IR: ${:04X}", ir);
+        self.step = format!("{}/{}", micro.step, total_steps.max(1));
         self.fraction = if total_steps > 0 {
-            micro.micro_step as f32 / total_steps as f32
+            micro.step as f32 / total_steps as f32
         } else {
             0.0
         };
-        self.cck1 = (state.cycle_counter() & u64::from(cpu::MicroStep::CCK_CLOCKS)) == 0;
-        let upcoming: u32 = micro
-            .current_steps
-            .iter()
-            .skip(micro.micro_step as usize + 1)
-            .map(|s| u32::from(s.base_clocks))
-            .sum();
-        let total = u32::from(micro.clocks_remaining) + upcoming;
+        self.cck1 = micro.cck1;
         self.remaining = format!(
             "Step rem: {} clk | Total rem: {} clk ({} CCK)",
             micro.clocks_remaining,
-            total,
-            (total + 1) / u32::from(cpu::MicroStep::CCK_CLOCKS)
+            micro.instruction_clocks_remaining,
+            micro.instruction_ccks_remaining
         );
         self.staging = [
             micro.addr1,

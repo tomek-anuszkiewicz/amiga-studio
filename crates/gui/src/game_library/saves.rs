@@ -1,7 +1,5 @@
 use super::{load_manifest, GameManifest, LibraryGame};
-use save_state::{SaveState, SaveStateHeader};
-use serde_json::value::{to_raw_value, RawValue};
-use std::collections::BTreeMap;
+use exchange::save_metadata::{read_save_header, replace_save_description, SaveStateHeader};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -79,11 +77,11 @@ pub struct SaveCatalog {
 }
 
 fn inspect_save(bytes: &[u8], manifest: &GameManifest) -> Result<SaveStateHeader, String> {
-    let saved = SaveState::from_bytes(bytes).map_err(|error| format!("Corrupt save: {error}"))?;
+    let header = read_save_header(bytes).map_err(|error| format!("Corrupt save: {error}"))?;
     manifest
-        .validate_association(&saved.header.association)
+        .validate_association(&header.association)
         .map_err(|error| format!("Incompatible save: {error}"))?;
-    Ok(saved.header)
+    Ok(header)
 }
 
 pub fn read_associated_save(
@@ -311,16 +309,8 @@ pub fn edit_save_description(game: &LibraryGame, path: &Path, text: &str) -> Res
         return Err("The selected file is not progress for this game".into());
     }
     let _lock = lock_catalog(&game.directory.join("saves")).map_err(|error| error.to_string())?;
-    let (bytes, mut header) = read_associated_save(path, &game.manifest)?;
-    let mut document: BTreeMap<String, Box<RawValue>> =
-        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    let description = text.trim();
-    header.description = (!description.is_empty()).then(|| description.to_owned());
-    document.insert(
-        "header".into(),
-        to_raw_value(&header).map_err(|error| error.to_string())?,
-    );
-    let updated = serde_json::to_vec(&document).map_err(|error| error.to_string())?;
+    let (bytes, _) = read_associated_save(path, &game.manifest)?;
+    let updated = replace_save_description(&bytes, text)?;
     if fs::read(path).map_err(|error| error.to_string())? != bytes {
         return Err("The save changed on disk. Reopen the editor and try again.".into());
     }

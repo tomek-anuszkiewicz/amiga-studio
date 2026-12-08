@@ -1265,6 +1265,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "exchange"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "blocking",
+ "config",
+ "cpu",
+ "debugger",
+ "gilrs",
+ "js-sys",
+ "keyboard",
+ "machine_loop",
+ "physical_memory",
+ "rtc",
+ "save_state",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "winapi-util",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1662,27 +1689,19 @@ dependencies = [
  "arboard",
  "async-channel",
  "blocking",
- "config",
  "console_error_panic_hook",
- "cpu",
- "debugger",
  "eframe",
  "egui",
  "egui_kittest",
+ "exchange",
  "getrandom",
- "gilrs",
  "image",
  "js-sys",
- "keyboard",
  "libc",
- "machine_loop",
  "notify",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
- "physical_memory",
  "rfd",
- "rtc",
- "save_state",
  "serde",
  "serde_json",
  "sevenz-rust2",
