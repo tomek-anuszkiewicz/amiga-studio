@@ -1,6 +1,7 @@
 //! Native configuration storage and one-time transfer of the previous catalog.
 
 use crate::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
+use exchange::machine_config::KICKSTART_ROM_SIZE;
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
@@ -261,7 +262,7 @@ impl LegacyCatalog {
                 )
             })?;
             let size = std::fs::metadata(&path).map_err(|error| error.to_string())?;
-            if !size.is_file() || size.len() != physical_memory::KICKSTART_ROM_SIZE as u64 {
+            if !size.is_file() || size.len() != KICKSTART_ROM_SIZE as u64 {
                 return Err(format!(
                     "Kickstart for {} must be a 256 KiB file",
                     configuration.name

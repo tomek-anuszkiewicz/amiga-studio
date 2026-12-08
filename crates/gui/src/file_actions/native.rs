@@ -128,9 +128,9 @@ impl EmulatorApp {
         self.player.captured = false;
         self.host.keyboard_pending.clear();
         self.host
-            .runtime
+            .frontend
             .as_ref()
-            .is_none_or(|runtime| runtime.input_sender().set_enabled(false, false, false))
+            .is_none_or(|frontend| frontend.input.set_enabled(false, false, false))
     }
 
     pub(super) fn accept_host_file_selection(&mut self, selection: HostFileSelection) {

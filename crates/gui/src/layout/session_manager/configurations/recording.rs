@@ -20,11 +20,7 @@ impl EmulatorApp {
             return;
         }
         let focused = self.keyboard_policy(ctx).focused;
-        let sender = self
-            .host
-            .runtime
-            .as_ref()
-            .map(|runtime| runtime.input_sender());
+        let sender = self.host.frontend.as_ref().map(|frontend| &frontend.input);
         let Some(editor) = &mut self.player.editor else {
             return;
         };
@@ -36,10 +32,7 @@ impl EmulatorApp {
             return;
         }
         let captured = if let Some(request) = &recording.controller {
-            match sender
-                .as_ref()
-                .and_then(|sender| sender.take_gamepad_recording(request))
-            {
+            match sender.and_then(|sender| sender.take_gamepad_recording(request)) {
                 Some(GamepadCapture::Input(input)) => Some(RecordedInput::Controller(input)),
                 Some(GamepadCapture::Unavailable) => {
                     editor.error = Some("Controller recording ended because the selected controller is unavailable.".into());

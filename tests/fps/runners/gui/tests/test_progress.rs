@@ -2,7 +2,8 @@ use super::{common::TestContext as _, running_owner, GENERATION};
 use crate::progress::{
     validate_game_view, validate_running, validate_session, validate_speed, Display,
 };
-use gui::{host_commands, ScreenScale};
+use exchange::host_commands::HostStatus;
+use gui::ScreenScale;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
@@ -38,7 +39,7 @@ fn rejects_lost_focus_and_machine_replacement() {
 
 #[test]
 fn rejects_leaving_game_pausing_or_dropping_from_measurement_speed() {
-    let status = running_owner().status();
+    let status = running_owner().status;
     assert!(validate_game_view(true, false).is_ok());
     assert!(validate_running(status).is_ok());
     assert!(validate_speed(4.0, 4.0).is_ok());
@@ -50,17 +51,17 @@ fn rejects_leaving_game_pausing_or_dropping_from_measurement_speed() {
         validate_game_view(true, true),
         Err("The Game session was paused".into())
     );
-    assert!(validate_running(host_commands::HostStatus {
+    assert!(validate_running(HostStatus {
         continuous_run: false,
         ..status
     })
     .is_err());
-    assert!(validate_running(host_commands::HostStatus {
+    assert!(validate_running(HostStatus {
         pause_pending: true,
         ..status
     })
     .is_err());
-    assert!(validate_running(host_commands::HostStatus {
+    assert!(validate_running(HostStatus {
         halted: true,
         ..status
     })

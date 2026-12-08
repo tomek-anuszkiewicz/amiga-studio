@@ -42,11 +42,9 @@ struct RawBit {
 }
 
 /// A prepared cell's pulse is at its trailing boundary (slot zero). A written
-/// pulse can lie between boundaries. Recover each run of zeros from the time
-/// between consecutive pulses, including the pair on opposite sides of INDEX.
-fn recover_bits(samples_at: impl Fn(usize) -> u8, clock_hz: u32) -> Vec<RawBit> {
+/// pulse can lie between boundaries.
+fn nominal_pulses(samples_at: impl Fn(usize) -> u8, clock_hz: u32) -> Vec<u64> {
     let cell_width = u64::from(clock_hz);
-    let circumference = u64::from(TRACK_BITS) * cell_width;
     let mut pulses = Vec::new();
     for cell in 0..TRACK_BITS {
         let samples = samples_at(cell as usize);
@@ -61,6 +59,14 @@ fn recover_bits(samples_at: impl Fn(usize) -> u8, clock_hz: u32) -> Vec<RawBit> 
             pulses.push(start + cell_width);
         }
     }
+    pulses
+}
+
+/// Recover each run of zeros from the time between consecutive pulses,
+/// including the pair on opposite sides of INDEX.
+fn recover_bits(pulses: &[u64], clock_hz: u32) -> Vec<RawBit> {
+    let cell_width = u64::from(clock_hz);
+    let circumference = u64::from(TRACK_BITS) * cell_width;
     let mut bits = Vec::with_capacity(TRACK_BITS as usize);
     for (i, &pulse) in pulses.iter().enumerate() {
         let next = pulses
@@ -87,14 +93,10 @@ struct SectorOnTrack {
     data: [u8; SECTOR_DATA_BYTES],
 }
 
-fn sectors_on_track(
-    samples_at: impl Fn(usize) -> u8,
-    surface: u8,
-    clock_hz: u32,
-) -> Vec<SectorOnTrack> {
+fn sectors_on_track(pulses: &[u64], surface: u8, clock_hz: u32) -> Vec<SectorOnTrack> {
     const SYNC_PAIR: u32 = ((MFM_SYNC_WORD as u32) << 16) | MFM_SYNC_WORD as u32;
     const SECTOR_FROM_SYNC: usize = RAW_MFM_SECTOR_BYTES - PREAMBLE_BYTES;
-    let bits = recover_bits(samples_at, clock_hz);
+    let bits = recover_bits(pulses, clock_hz);
     if bits.len() < SECTOR_FROM_SYNC * 8 {
         return Vec::new();
     }
@@ -130,6 +132,58 @@ fn sectors_on_track(
     result
 }
 
+fn sector_occurrences(sectors: &[SectorOnTrack]) -> [usize; SECTORS_PER_TRACK] {
+    let mut counts = [0; SECTORS_PER_TRACK];
+    for sector in sectors {
+        counts[sector.number] += 1;
+    }
+    counts
+}
+
+pub(super) fn complete_sectors(
+    positions: &[u32],
+    surface: u8,
+    clock_hz: u32,
+) -> impl Iterator<Item = (usize, [u8; SECTOR_DATA_BYTES])> {
+    let cell_width = u64::from(clock_hz);
+    let sample_width = u64::from(RAW_CELL_HZ);
+    let pulses: Vec<_> = positions
+        .iter()
+        .map(|&tick| {
+            let angle = u64::from(tick) * sample_width;
+            // The first CCK at a nominal boundary samples the boundary itself.
+            // Use the same nominal slot angles as the drive's packed track.
+            angle - (angle % cell_width) % sample_width
+        })
+        .collect();
+    let sectors = sectors_on_track(&pulses, surface, clock_hz);
+    let counts = sector_occurrences(&sectors);
+    sectors
+        .into_iter()
+        .filter(move |sector| counts[sector.number] == 1)
+        .map(|sector| (sector.number, sector.data))
+}
+
+fn raw_bit_at(tick: u32, lap: u32, bits: u32) -> u32 {
+    let boundary = (u64::from(tick) * u64::from(bits) + u64::from(lap / 2)) / u64::from(lap);
+    (boundary as u32 + bits - 1) % bits
+}
+
+pub(super) fn complete_raw_bits(positions: &[u32], lap: u32, bits: u32) -> Result<Vec<u8>, u32> {
+    let mut payload = vec![0; bits.div_ceil(8) as usize];
+    let mut conflict = None;
+    for &tick in positions {
+        let bit = raw_bit_at(tick, lap, bits);
+        let byte = &mut payload[(bit / 8) as usize];
+        let flag = 0x80 >> (bit % 8);
+        if *byte & flag != 0 {
+            conflict = Some(conflict.map_or(bit, |earlier: u32| earlier.min(bit)));
+        }
+        *byte |= flag;
+    }
+    conflict.map_or(Ok(payload), Err)
+}
+
 fn project_raw(recording: &mut MagneticRecording<'_>, bits: u32) -> Option<RawTrackRecording> {
     let bytes = bits.div_ceil(8) as usize;
     let mut mask = vec![0; bytes];
@@ -143,8 +197,7 @@ fn project_raw(recording: &mut MagneticRecording<'_>, bits: u32) -> Option<RawTr
     let start = (recording.first_tick() + lap - margin) % lap;
     for distance in 0..lap.min(recording.count() + 2 * margin) {
         let tick = (start + distance) % lap;
-        let boundary = (u64::from(tick) * u64::from(bits) + u64::from(lap / 2)) / u64::from(lap);
-        let bit = (boundary as u32 + bits - 1) % bits;
+        let bit = raw_bit_at(tick, lap, bits);
         let byte = (bit / 8) as usize;
         let flag = 0x80 >> (bit % 8);
         let offset = (tick + lap - recording.first_tick()) % lap;
@@ -221,12 +274,13 @@ impl DiskImageFormat {
         {
             return result;
         }
-        let previous = sectors_on_track(before, surface, clock_hz);
-        let current = sectors_on_track(|cell| after[cell], surface, clock_hz);
-        let mut counts = [0; SECTORS_PER_TRACK];
-        for sector in &current {
-            counts[sector.number] += 1;
-        }
+        let previous = sectors_on_track(&nominal_pulses(before, clock_hz), surface, clock_hz);
+        let current = sectors_on_track(
+            &nominal_pulses(|cell| after[cell], clock_hz),
+            surface,
+            clock_hz,
+        );
+        let counts = sector_occurrences(&current);
 
         // A sector becomes eligible only if its own angular interval changed.
         // Removing a duplicate elsewhere does not authorize writing the survivor.

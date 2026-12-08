@@ -1,6 +1,7 @@
 //! Browse the single supplied game and explicitly choose a start or saved session.
 
 use crate::EmulatorApp;
+use exchange::save_metadata::read_save_preview;
 
 impl EmulatorApp {
     pub(super) fn render_library(&mut self, ui: &mut egui::Ui) {
@@ -57,15 +58,7 @@ impl EmulatorApp {
                         image(
                             ui,
                             egui::Id::unique(("starting-preview", &start.id)),
-                            || {
-                                #[derive(serde::Deserialize)]
-                                struct Snapshot {
-                                    header: save_state::SaveStateHeader,
-                                }
-                                serde_json::from_slice::<Snapshot>(&start.bytes)
-                                    .map(|saved| saved.header.screenshot_png)
-                                    .unwrap_or_default()
-                            },
+                            || read_save_preview(&start.bytes).unwrap_or_default(),
                             ui.available_width(),
                         );
                     }

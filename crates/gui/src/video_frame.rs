@@ -32,6 +32,10 @@ impl std::fmt::Debug for VideoFrame {
 
 impl VideoFrame {
     pub(crate) fn matches(&self, status: HostStatus) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.info.view_epoch != status.view_epoch {
+            return false;
+        }
         self.info.generation == status.generation && (status.running || self.info.cck == status.cck)
     }
 }

@@ -3,7 +3,7 @@
 //! Pattern search in memory using Hex sequences or ASCII strings.
 
 use egui::{Color32, RichText, Ui};
-use physical_memory::PhysicalMemory;
+use exchange::host_inspection::{MemoryInspection, MASK_PHYSICAL_ADDRESS};
 
 const SEARCH_LIMIT_BYTES: usize = 512 * 1024;
 
@@ -23,7 +23,7 @@ pub struct MemorySearchState {
 
 pub(in crate::layout::studio) fn render_memory_search(
     ui: &mut Ui,
-    bus: &PhysicalMemory,
+    bus: &MemoryInspection,
     base_addr: &mut u32,
     state: &mut MemorySearchState,
 ) {
@@ -107,7 +107,7 @@ fn parse_query_bytes(query: &str, mode: SearchMode) -> Result<Vec<u8>, String> {
     }
 }
 
-fn find_next(bus: &PhysicalMemory, base_addr: &mut u32, state: &mut MemorySearchState) {
+fn find_next(bus: &MemoryInspection, base_addr: &mut u32, state: &mut MemorySearchState) {
     let pattern = match parse_query_bytes(&state.query, state.mode) {
         Ok(p) => p,
         Err(err) => {
@@ -116,17 +116,15 @@ fn find_next(bus: &PhysicalMemory, base_addr: &mut u32, state: &mut MemorySearch
         }
     };
 
-    let start = base_addr.wrapping_add(1) & physical_memory::MASK_PHYSICAL_ADDRESS;
+    let start = base_addr.wrapping_add(1) & MASK_PHYSICAL_ADDRESS;
     let search_limit = SEARCH_LIMIT_BYTES; // Scan up to 512 KB
 
     for offset in 0..search_limit {
-        let candidate_addr =
-            start.wrapping_add(offset as u32) & physical_memory::MASK_PHYSICAL_ADDRESS;
+        let candidate_addr = start.wrapping_add(offset as u32) & MASK_PHYSICAL_ADDRESS;
         let mut matched = true;
 
         for (i, &expected_byte) in pattern.iter().enumerate() {
-            let addr =
-                candidate_addr.wrapping_add(i as u32) & physical_memory::MASK_PHYSICAL_ADDRESS;
+            let addr = candidate_addr.wrapping_add(i as u32) & MASK_PHYSICAL_ADDRESS;
             if bus.read_byte_debug(addr) != expected_byte {
                 matched = false;
                 break;

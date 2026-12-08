@@ -4,7 +4,14 @@ mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
 use egui_kittest::{kittest::NodeT, Harness};
-use gui::host_commands::{HistoryCommand, HostCommand, StudioCommand};
+use exchange::host_commands::{
+    FrontendEvent, HistoryCommand, HostCommand, HostObservation, HostValue, StudioCommand,
+};
+use exchange::host_inspection::{disassemble, WatchAccess, DEFAULT_TEMPORAL_CAPACITY};
+use exchange::machine_config::{DeviceKind, MachineConfig, VideoStandard, KICKSTART_ROM_SIZE};
+use exchange::media::MachineSetup;
+use exchange::test_support::{MachineObservation, NativeFixture};
+use exchange::{Startup, Wake};
 use gui::{AppTheme, DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 
 fn studio_resize_harness() -> Harness<'static, EmulatorApp> {
@@ -315,7 +322,7 @@ fn studio_three_column_trace_stays_with_right_dock_tools() {
         app.host
             .data
             .as_ref()
-            .is_some_and(|data| data.debugger.trace.len() == 1)
+            .is_some_and(|data| data.trace.len() == 1)
     });
     let visible_text = |harness: &Harness<'_, EmulatorApp>, label: &str| {
         harness.output().shapes.iter().find_map(|clipped| {
@@ -369,7 +376,7 @@ fn studio_three_column_trace_stays_with_right_dock_tools() {
         app.host
             .data
             .as_ref()
-            .is_some_and(|data| data.debugger.trace.is_empty())
+            .is_some_and(|data| data.trace.is_empty())
     });
 
     harness.set_size(egui::vec2(1920.0, 1080.0));
@@ -447,7 +454,7 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(common::show_full_viewport, app);
     common::settle_harness(&mut h);
-    let mut breakpoints = common::inspect(h.state_mut()).debugger.breakpoints;
+    let mut breakpoints = common::inspect(h.state_mut()).breakpoints;
     breakpoints.add_pc_breakpoint(0x2000);
     common::command(
         h.state_mut(),
@@ -489,7 +496,6 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     assert!(!h.state().host.status.running);
     assert_eq!(common::snapshot(h.state_mut()), stopped);
     assert!(common::inspect(h.state_mut())
-        .debugger
         .breakpoints
         .has_pc_breakpoint(0x2000));
 
@@ -526,62 +532,61 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     h.get_by_label("Game View player guide");
 }
 
+fn observe_before_picture(startup: Startup) -> MachineObservation {
+    use std::time::{Duration, Instant};
+
+    let (mut frontend, worker_ends) = exchange::queues(Wake::new(|_| {}));
+    let _worker = exchange::start(worker_ends, startup).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(FrontendEvent::StatusChanged(status)) = frontend.events.try_recv().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "Missing initial status");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    while frontend
+        .commands
+        .try_send(status.request(1, HostCommand::Observe(HostObservation::MachineState)))
+        .is_err()
+    {
+        assert!(Instant::now() < deadline, "Observation was not admitted");
+        std::thread::yield_now();
+    }
+    loop {
+        if let Some(FrontendEvent::Reply(reply)) = frontend.events.try_recv().unwrap() {
+            assert_eq!(reply.id, 1);
+            let HostValue::MachineState(state) = reply.value.unwrap() else {
+                panic!("Missing initial raster state");
+            };
+            return state;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing initial raster observation"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry() {
-    for (standard, lines, blanks, ccks) in [
-        (config::VideoStandard::Pal, 313, 26, 227),
-        (config::VideoStandard::Ntsc, 263, 21, 228),
-    ] {
+    let image_width = 720;
+    for (standard, image_height) in [(VideoStandard::Pal, 568), (VideoStandard::Ntsc, 480)] {
         for interlaced in [false, true] {
-            let mut session = Box::new(debugger::DebuggerSession::from_config(
-                config::A500Config::standard_1mb(standard),
-            ));
-            let denise = &mut session.machine.denise;
-            denise.bplcon0 = (if interlaced { 4 } else { 0 }).into();
-            for _field in 0..2 {
-                for line in 0..lines {
-                    if line == 0 {
-                        denise.strobe_strequ();
-                    } else if line < blanks {
-                        denise.strobe_strvbl();
-                    } else {
-                        denise.strobe_strhor();
-                    }
-                    for _ in 0..ccks {
-                        denise.step_cck();
-                    }
-                }
-            }
-            denise.strobe_strequ();
-            for _ in 0..19 {
-                denise.step_cck();
-            }
-            let frame = &mut denise.frame_builder;
-            let stride = frame.row_stride();
-            let height = frame.height as usize;
-            let image_width = 720;
-            let image_height = if standard == config::VideoStandard::Pal {
-                568
-            } else {
-                480
+            let startup = |view| Startup {
+                view,
+                config: MachineConfig {
+                    video: standard,
+                    ..Default::default()
+                },
+                ..Startup::default()
+                    .with_native_fixture(NativeFixture::default().monitor_pattern(interlaced))
             };
-            frame.frame_buffer_mut().fill(0xff00ff00);
-            for y in 0..height {
-                let color = if y % 2 == 0 { 0xff0000ff } else { 0xffff0000 };
-                let start = y * stride;
-                frame.frame_buffer_mut()[start..start + stride].fill(color);
-                // Keep both outer columns of the monitor image, including corners.
-                frame.frame_buffer_mut()[start] = 0xffffffff;
-                frame.frame_buffer_mut()[start + image_width - 1] = 0xffffffff;
-            }
-            let before = frame.clone();
-            let expected_cck = session.machine.cck;
-            for (view, source) in [
-                (ViewMode::Developer, session.clone()),
-                (ViewMode::ScreenOnly, session),
-            ] {
-                let mut app = EmulatorApp::with_session(source);
-                app.set_view_mode(view);
+            let before = observe_before_picture(startup(ViewMode::Developer));
+            let expected_cck = before.cck();
+            for view in [ViewMode::Developer, ViewMode::ScreenOnly] {
+                let mut app = EmulatorApp::with_startup(startup(view));
                 let ctx = egui::Context::default();
                 let viewport =
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
@@ -647,7 +652,7 @@ fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry()
                         assert_eq!(image.pixels()[y * image_width + x], expected);
                     }
                 }
-                assert_eq!(common::snapshot(&mut app).denise.frame_builder, before);
+                assert!(common::snapshot(&mut app).frame_matches(&before));
             }
         }
     }
@@ -806,7 +811,7 @@ fn test_simulated_run_and_step_shortcuts() {
     assert_eq!(common::inspect(&mut app).temporal.scrub_cursor, Some(0));
 
     // 3. Press F11 -> Step CCK
-    let prev_cck = common::inspect(&mut app).debugger.current_cck;
+    let prev_cck = common::inspect(&mut app).cck;
     let input_f11 = RawInput {
         events: vec![
             Event::ModifiersChanged(Modifiers::NONE),
@@ -827,7 +832,7 @@ fn test_simulated_run_and_step_shortcuts() {
         };
     });
     common::settle(&mut app, &ctx);
-    assert_eq!(common::inspect(&mut app).debugger.current_cck, prev_cck + 1);
+    assert_eq!(common::inspect(&mut app).cck, prev_cck + 1);
 
     // 4. Press F5 -> Toggle Run
     assert!(!app.host.status.running);
@@ -935,7 +940,7 @@ fn test_simulated_disassembly_inline_patching() {
 
     // Initial instruction at $1000 is NOP
     assert_eq!(
-        common::inspect(&mut app).memory.read_word_debug(0x001000),
+        common::inspect(&mut app).memory().read_word_debug(0x001000),
         0x4E71
     );
 
@@ -967,7 +972,7 @@ fn test_simulated_disassembly_inline_patching() {
 
     // Instruction in RAM must now be $3200 and edit mode closed
     assert_eq!(
-        common::inspect(&mut app).memory.read_word_debug(0x001000),
+        common::inspect(&mut app).memory().read_word_debug(0x001000),
         0x3200
     );
     assert!(app.studio.active_disasm_edit.is_none());
@@ -1008,7 +1013,7 @@ fn test_simulated_disassembly_inline_patching() {
         .unwrap()
         .contains("Byte size mismatch"));
     assert_eq!(
-        common::inspect(&mut app).memory.read_word_debug(0x001000),
+        common::inspect(&mut app).memory().read_word_debug(0x001000),
         0x3200
     );
 }
@@ -1021,14 +1026,13 @@ fn test_simulated_breakpoint_form_and_trigger() {
     common::settle(&mut app, &egui::Context::default());
 
     // Add breakpoint at $001002
-    let mut breakpoints = common::inspect(&mut app).debugger.breakpoints;
+    let mut breakpoints = common::inspect(&mut app).breakpoints;
     breakpoints.add_pc_breakpoint(0x001002);
     common::command(
         &mut app,
         HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
     );
     assert!(common::inspect(&mut app)
-        .debugger
         .breakpoints
         .has_pc_breakpoint(0x001002));
 
@@ -1074,11 +1078,7 @@ fn test_simulated_temporal_time_travel_navigation() {
     )));
     assert_eq!(common::inspect(&mut app).temporal.scrub_cursor, Some(0));
     assert!(
-        !common::inspect(&mut app)
-            .cpu
-            .micro()
-            .current_steps
-            .is_empty(),
+        common::inspect(&mut app).microcode.steps > 0,
         "Scrubbing backward must re-hydrate CPU micro-steps via restore_state"
     );
 
@@ -1097,11 +1097,7 @@ fn test_simulated_temporal_time_travel_navigation() {
     )));
     assert_eq!(common::inspect(&mut app).temporal.scrub_cursor, None);
     assert!(
-        !common::inspect(&mut app)
-            .cpu
-            .micro()
-            .current_steps
-            .is_empty(),
+        common::inspect(&mut app).microcode.steps > 0,
         "Returning to live head must re-hydrate CPU micro-steps via restore_state"
     );
 }
@@ -1159,7 +1155,7 @@ fn test_startup_clean_memory() {
 
     // Verify memory starts clean zeroed Chip RAM without auto-loaded programs
     for addr in [0x000000, 0x001000, 0x001002, 0x002000, 0x070000] {
-        let val = common::inspect(&mut app).memory.read_word_debug(addr);
+        let val = common::inspect(&mut app).memory().read_word_debug(addr);
         assert!(
             val == 0xFFFF || val == 0x0000 || val == 0x0008,
             "Expected clean/unmapped memory or boot vector, got ${:04X}",
@@ -1273,19 +1269,19 @@ fn test_disassembly_instruction_decoding_fibonacci() {
     common::settle(&mut app, &egui::Context::default());
 
     let data = common::inspect(&mut app);
-    let (dis0, len0) = debugger::disassemble(0x001000, |a| data.memory.read_word_debug(a));
-    assert_eq!(dis0.mnemonic, "LEA");
-    assert!(dis0.operands.contains("($00002000).L, A0"));
+    let (dis0, len0) = disassemble(data.memory(), 0x001000);
+    assert_eq!(dis0.mnemonic(), "LEA");
+    assert!(dis0.operands().contains("($00002000).L, A0"));
     assert_eq!(len0, 6);
 
-    let (dis1, len1) = debugger::disassemble(0x001006, |a| data.memory.read_word_debug(a));
-    assert_eq!(dis1.mnemonic, "CLR.W");
-    assert_eq!(dis1.operands, "D0");
+    let (dis1, len1) = disassemble(data.memory(), 0x001006);
+    assert_eq!(dis1.mnemonic(), "CLR.W");
+    assert_eq!(dis1.operands(), "D0");
     assert_eq!(len1, 2);
 
-    let (dis5, len5) = debugger::disassemble(0x001010, |a| data.memory.read_word_debug(a));
-    assert!(dis5.mnemonic == "DBF" || dis5.mnemonic == "DBRA");
-    assert!(dis5.operands.contains("D3"));
+    let (dis5, len5) = disassemble(data.memory(), 0x001010);
+    assert!(dis5.mnemonic() == "DBF" || dis5.mnemonic() == "DBRA");
+    assert!(dis5.operands().contains("D3"));
     assert_eq!(len5, 4);
 }
 
@@ -1295,7 +1291,7 @@ fn test_temporal_inactive_default_and_loop_rewind() {
     let mut app = common::app_with_program(&code);
     common::settle(&mut app, &egui::Context::default());
     assert!(!common::inspect(&mut app).temporal.is_recording());
-    assert_eq!(debugger::temporal::DEFAULT_TEMPORAL_CAPACITY, 25_000);
+    assert_eq!(DEFAULT_TEMPORAL_CAPACITY, 25_000);
 
     // Enable recording before stepping the seeded program.
     common::command(
@@ -1391,10 +1387,10 @@ fn test_microcode_toggle_and_clock_metrics() {
 
     // Before stepping, ensure instruction is initiated or step 1 CCK
     app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
-    let state = &common::inspect(&mut app).cpu;
+    let state = &common::inspect(&mut app).microcode;
     // MOVE.W has 2 steps of 2 clocks each; after 1 CCK, step 0 has completed and step 1 is active
-    assert!(state.micro().micro_step <= state.micro().current_steps.len() as u16);
-    assert!(!state.micro().current_steps.is_empty());
+    assert!(usize::from(state.step) <= state.steps);
+    assert!(state.steps > 0);
 }
 
 #[test]
@@ -2037,14 +2033,13 @@ fn test_memory_hex_watchpoint_toggle_and_rendering() {
     common::settle(&mut app, &egui::Context::default());
 
     // Toggle watchpoint at $002000
-    let mut breakpoints = common::inspect(&mut app).debugger.breakpoints;
-    breakpoints.toggle_byte_watchpoint(0x002000, debugger::WatchAccess::Write);
+    let mut breakpoints = common::inspect(&mut app).breakpoints;
+    breakpoints.toggle_byte_watchpoint(0x002000, WatchAccess::Write);
     common::command(
         &mut app,
         HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
     );
     assert!(common::inspect(&mut app)
-        .debugger
         .breakpoints
         .find_watchpoint_at(0x002000)
         .is_some());
@@ -2189,7 +2184,7 @@ fn test_disassembly_inline_patch_focus_cancel_and_commit() {
 
     // Inject NOP ($4E71) at $001000
     assert_eq!(
-        common::inspect(&mut app).memory.read_word_debug(0x001000),
+        common::inspect(&mut app).memory().read_word_debug(0x001000),
         0x4E71
     );
 
@@ -2216,7 +2211,7 @@ fn test_disassembly_inline_patch_focus_cancel_and_commit() {
     common::settle(&mut app, &ctx);
     assert!(app.studio.active_disasm_edit.is_none());
     assert_eq!(
-        common::inspect(&mut app).memory.read_word_debug(0x001000),
+        common::inspect(&mut app).memory().read_word_debug(0x001000),
         0x4E71
     );
 
@@ -2243,7 +2238,7 @@ fn test_disassembly_inline_patch_focus_cancel_and_commit() {
     common::settle(&mut app, &ctx);
     assert!(app.studio.active_disasm_edit.is_none());
     assert_eq!(
-        common::inspect(&mut app).memory.read_word_debug(0x001000),
+        common::inspect(&mut app).memory().read_word_debug(0x001000),
         0x3200
     );
 }
@@ -2807,21 +2802,20 @@ fn test_right_dock_bottom_docking_and_fill() {
 #[test]
 fn test_simulated_quick_save_and_load_shortcuts() {
     let ctx = egui::Context::default();
-    let mut rom = vec![0; 262144];
+    let mut rom = vec![0; KICKSTART_ROM_SIZE];
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]); // BRA.S to itself.
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    save_state::launch::install_rom(
-        &mut session.machine,
-        &mut session.sources,
-        save_state::SourceImage {
-            name: None,
-            bytes: rom,
-        },
-    )
-    .unwrap();
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = EmulatorApp::with_startup(Startup {
+        boot: Some(MachineSetup {
+            config: Default::default(),
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            drives: [true, false, false, false],
+            rom,
+            disks: std::array::from_fn(|_| None),
+        }),
+        ..Default::default()
+    });
     common::settle(&mut app, &ctx);
 
     let saved_cck = 2;
@@ -2829,7 +2823,7 @@ fn test_simulated_quick_save_and_load_shortcuts() {
     for _ in 0..saved_cck {
         app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
     }
-    assert_eq!(common::inspect(&mut app).debugger.current_cck, saved_cck);
+    assert_eq!(common::inspect(&mut app).cck, saved_cck);
     assert_eq!(app.host.status.cck, saved_cck);
     assert!(!app.host.status.has_quicksave);
     common::settle(&mut app, &ctx);
@@ -2867,7 +2861,7 @@ fn test_simulated_quick_save_and_load_shortcuts() {
     for _ in saved_cck..later_cck {
         app.host.queue(HostCommand::Studio(StudioCommand::StepCck));
     }
-    assert_eq!(common::inspect(&mut app).debugger.current_cck, later_cck);
+    assert_eq!(common::inspect(&mut app).cck, later_cck);
     assert_eq!(app.host.status.cck, later_cck);
 
     common::command(
@@ -2945,5 +2939,5 @@ fn test_ctrl_r_leaves_machine_unchanged() {
     common::settle(&mut app, &ctx);
 
     assert_eq!(app.host.status.cck, cck);
-    assert_eq!(common::inspect(&mut app).debugger.current_cck, cck);
+    assert_eq!(common::inspect(&mut app).cck, cck);
 }

@@ -2,19 +2,24 @@
 
 use super::EmulatorApp;
 use crate::app_host::AppHost;
-use crate::host_owner::MachineOwner;
 use crate::player::PlayerScreen;
+use exchange::Startup;
 
 pub const APPLICATION_TITLE: &str = "Amiga 500 Player";
 
 impl Default for EmulatorApp {
     fn default() -> Self {
-        let host = AppHost::new(MachineOwner::new(Self::initial_machine()));
-        Self::with_defaults(host)
+        let mut startup = Startup::default();
+        startup.utc = crate::host_clock::utc_now();
+        Self::with_startup(startup)
     }
 }
 
 impl EmulatorApp {
+    pub fn with_startup(startup: Startup) -> Self {
+        Self::with_defaults(AppHost::new(startup, crate::host_clock::utc_now))
+    }
+
     /// Initializes the application from the host creation context.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut app = Self::default();

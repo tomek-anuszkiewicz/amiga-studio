@@ -3,13 +3,16 @@
 //! Provides interactive UI to inspect, toggle, add, and delete PC execution breakpoints,
 //! conditional register rules, and memory range watchpoints.
 
-use debugger::{BreakpointCondition, ConditionOp, ConditionRegister, WatchAccess};
 use egui::{Color32, RichText, Ui};
+use exchange::host_inspection::{
+    BreakpointCondition, BreakpointManager, ConditionOp, ConditionRegister, WatchAccess,
+    REGISTER_COUNT,
+};
 
 const REGISTER_DATA_FIRST: usize = 0;
-const REGISTER_DATA_LAST: usize = cpu::state::REGISTER_COUNT - 1;
-const REGISTER_ADDRESS_FIRST: usize = cpu::state::REGISTER_COUNT;
-const REGISTER_ADDRESS_LAST: usize = 2 * cpu::state::REGISTER_COUNT - 1;
+const REGISTER_DATA_LAST: usize = REGISTER_COUNT - 1;
+const REGISTER_ADDRESS_FIRST: usize = REGISTER_COUNT;
+const REGISTER_ADDRESS_LAST: usize = 2 * REGISTER_COUNT - 1;
 const REGISTER_PC_SELECTION: usize = 16;
 const REGISTER_SR_SELECTION: usize = 17;
 const EQ_SELECTION: usize = 0;
@@ -56,12 +59,11 @@ pub struct BreakpointsPresentation {
 }
 
 impl BreakpointsPresentation {
-    fn refresh(&mut self, manager: &debugger::BreakpointManager) {
-        self.pc_count = format!("({})", manager.pc_breakpoints.len());
-        self.watch_count = format!("({})", manager.watchpoints.len());
+    fn refresh(&mut self, manager: &BreakpointManager) {
+        self.pc_count = format!("({})", manager.pc_breakpoints().len());
+        self.watch_count = format!("({})", manager.watchpoints().len());
         self.program_counters = manager
-            .pc_breakpoints
-            .iter()
+            .pc_breakpoints()
             .map(|bp| {
                 (
                     bp.enabled,
@@ -73,8 +75,7 @@ impl BreakpointsPresentation {
             })
             .collect();
         self.watches = manager
-            .watchpoints
-            .iter()
+            .watchpoints()
             .map(|wp| {
                 (
                     wp.enabled,
@@ -87,7 +88,7 @@ impl BreakpointsPresentation {
 }
 
 pub(in crate::layout::studio) fn render_breakpoints_panel(
-    bpm: &mut debugger::BreakpointManager,
+    bpm: &mut BreakpointManager,
     data: &mut BreakpointsPresentation,
     refresh: bool,
     form: &mut BreakpointFormState,
@@ -131,7 +132,7 @@ pub(in crate::layout::studio) fn render_breakpoints_panel(
                     {
                         ui.horizontal(|ui| {
                             if ui.checkbox(enabled, "").changed() {
-                                bpm.pc_breakpoints[idx].enabled = *enabled;
+                                bpm.set_pc_breakpoint_enabled(idx, *enabled);
                             }
                             let addr_color = if *enabled {
                                 Color32::from_rgb(255, 80, 80)
@@ -161,7 +162,7 @@ pub(in crate::layout::studio) fn render_breakpoints_panel(
                         });
                     }
                     if let Some(idx) = to_remove {
-                        bpm.pc_breakpoints.remove(idx);
+                        bpm.remove_pc_breakpoint_at(idx);
                     }
                 }
 
@@ -291,7 +292,7 @@ pub(in crate::layout::studio) fn render_breakpoints_panel(
                     for (idx, (enabled, address, access)) in data.watches.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
                             if ui.checkbox(enabled, "").changed() {
-                                bpm.watchpoints[idx].enabled = *enabled;
+                                bpm.set_watchpoint_enabled(idx, *enabled);
                             }
                             ui.monospace(&*address);
                             let (access_label, access_color) = match access {

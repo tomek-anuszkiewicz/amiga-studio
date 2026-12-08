@@ -6,9 +6,11 @@
 
 use super::super::address_scrollbar::AddressScrollbar;
 use crate::theme::ColorTokens;
-use debugger::{BreakpointManager, WatchAccess};
 use egui::{Color32, RichText, Ui};
-use physical_memory::PhysicalMemory;
+use exchange::host_inspection::{
+    BreakpointManager, MemoryInspection, WatchAccess, CIA_A_PORT_A, MASK_PHYSICAL_ADDRESS,
+    MEMORY_DIFF_BYTES, RESET_VECTOR_BASE,
+};
 
 const CHIP_RAM_LAST_PAGE: u32 = CHIP_RAM_LAST & !(PAGE_BYTES - 1);
 const LOW_RAM_SHORTCUT: u32 = 0x001000;
@@ -51,7 +53,7 @@ const CARTRIDGE_ROM_LAST: u32 = 0xFBFFFF;
 const KICKSTART_ROM_FIRST: u32 = 0xFC0000;
 const KICKSTART_ROM_LAST: u32 = 0xFFFFFF;
 
-pub const MASK_ROW_ADDRESS: u32 = physical_memory::MASK_PHYSICAL_ADDRESS & !MASK_ROW_BYTE;
+pub const MASK_ROW_ADDRESS: u32 = MASK_PHYSICAL_ADDRESS & !MASK_ROW_BYTE;
 
 #[derive(Debug, Default)]
 pub struct MemoryPresentation {
@@ -80,12 +82,12 @@ struct MemoryRow {
 impl MemoryPresentation {
     fn refresh(
         &mut self,
-        bus: &PhysicalMemory,
+        bus: &MemoryInspection,
         breakpoints: &BreakpointManager,
         base: u32,
         count: usize,
         selected: Option<u32>,
-        previous: Option<(&[u8; debugger::studio::MEMORY_DIFF_BYTES], u32)>,
+        previous: Option<(&[u8; MEMORY_DIFF_BYTES], u32)>,
         tokens: &ColorTokens,
     ) {
         self.rows.clear();
@@ -94,12 +96,10 @@ impl MemoryPresentation {
             memory_region_name(base)
         );
         for row in 0..count {
-            let address = base.wrapping_add((row * ROW_BYTES) as u32)
-                & physical_memory::MASK_PHYSICAL_ADDRESS;
+            let address = base.wrapping_add((row * ROW_BYTES) as u32) & MASK_PHYSICAL_ADDRESS;
             let mut ascii = egui::text::LayoutJob::default();
             let bytes = std::array::from_fn(|col| {
-                let address =
-                    address.wrapping_add(col as u32) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                let address = address.wrapping_add(col as u32) & MASK_PHYSICAL_ADDRESS;
                 let value = bus.read_byte_debug(address);
                 let wp = breakpoints.find_watchpoint_at(address);
                 let is_selected = selected == Some(address);
@@ -157,13 +157,13 @@ pub(in crate::layout::studio) fn render_memory_hex(
     data: &mut MemoryPresentation,
     refresh: bool,
     interactive: bool,
-    bus: &PhysicalMemory,
+    bus: &MemoryInspection,
     commands: &mut Vec<crate::host_commands::HostCommand>,
     breakpoints: &mut BreakpointManager,
     base_addr: &mut u32,
     selected_addr: &mut Option<u32>,
     edit_buffer: &mut (u32, String),
-    prev_memory: Option<(&[u8; debugger::studio::MEMORY_DIFF_BYTES], u32)>,
+    prev_memory: Option<(&[u8; MEMORY_DIFF_BYTES], u32)>,
     tokens: &ColorTokens,
 ) {
     let row_height = ROW_HEIGHT;
@@ -252,17 +252,16 @@ pub(in crate::layout::studio) fn render_memory_hex(
             let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
 
             if let Some(sel) = *selected_addr {
-                let visible_end = base_addr.wrapping_add(nav_visible_bytes)
-                    & physical_memory::MASK_PHYSICAL_ADDRESS;
+                let visible_end = base_addr.wrapping_add(nav_visible_bytes) & MASK_PHYSICAL_ADDRESS;
 
                 if ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                    let new_sel = sel.wrapping_sub(1) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                    let new_sel = sel.wrapping_sub(1) & MASK_PHYSICAL_ADDRESS;
                     *selected_addr = Some(new_sel);
                     if new_sel < *base_addr || new_sel >= visible_end {
                         *base_addr = new_sel & MASK_ROW_ADDRESS;
                     }
                 } else if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                    let new_sel = sel.wrapping_add(1) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                    let new_sel = sel.wrapping_add(1) & MASK_PHYSICAL_ADDRESS;
                     *selected_addr = Some(new_sel);
                     if new_sel >= visible_end || new_sel < *base_addr {
                         *base_addr = new_sel
@@ -270,15 +269,13 @@ pub(in crate::layout::studio) fn render_memory_hex(
                             & MASK_ROW_ADDRESS;
                     }
                 } else if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
-                    let new_sel =
-                        sel.wrapping_sub(ROW_BYTES as u32) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                    let new_sel = sel.wrapping_sub(ROW_BYTES as u32) & MASK_PHYSICAL_ADDRESS;
                     *selected_addr = Some(new_sel);
                     if new_sel < *base_addr || new_sel >= visible_end {
                         *base_addr = new_sel & MASK_ROW_ADDRESS;
                     }
                 } else if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
-                    let new_sel =
-                        sel.wrapping_add(ROW_BYTES as u32) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                    let new_sel = sel.wrapping_add(ROW_BYTES as u32) & MASK_PHYSICAL_ADDRESS;
                     *selected_addr = Some(new_sel);
                     if new_sel >= visible_end || new_sel < *base_addr {
                         *base_addr = base_addr.wrapping_add(ROW_BYTES as u32) & MASK_ROW_ADDRESS;
@@ -295,7 +292,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                     } else {
                         nav_visible_bytes.max(PAGE_BYTES)
                     };
-                    let new_sel = sel.wrapping_sub(step) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                    let new_sel = sel.wrapping_sub(step) & MASK_PHYSICAL_ADDRESS;
                     *selected_addr = Some(new_sel);
                     *base_addr = base_addr.wrapping_sub(step) & MASK_ROW_ADDRESS;
                 } else if ui.input(|i| i.key_pressed(egui::Key::PageDown)) {
@@ -304,7 +301,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                     } else {
                         nav_visible_bytes.max(PAGE_BYTES)
                     };
-                    let new_sel = sel.wrapping_add(step) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                    let new_sel = sel.wrapping_add(step) & MASK_PHYSICAL_ADDRESS;
                     *selected_addr = Some(new_sel);
                     *base_addr = base_addr.wrapping_add(step) & MASK_ROW_ADDRESS;
                 } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -328,7 +325,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                 } else if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
                     *base_addr = base_addr.wrapping_sub(ROW_BYTES as u32) & MASK_ROW_ADDRESS;
                 } else if ui.input(|i| i.key_pressed(egui::Key::Home)) {
-                    *base_addr = cpu::vector::addr(cpu::vector::RESET_SSP);
+                    *base_addr = RESET_VECTOR_BASE;
                 } else if ui.input(|i| i.key_pressed(egui::Key::End)) {
                     *base_addr = CHIP_RAM_LAST_PAGE;
                 }
@@ -341,13 +338,13 @@ pub(in crate::layout::studio) fn render_memory_hex(
     // 1. Fast Chunk Quick-Jump Buttons
     ui.horizontal_wrapped(|ui| {
         let chunks = [
-            ("Vectors $000000", cpu::vector::addr(cpu::vector::RESET_SSP)),
+            ("Vectors $000000", RESET_VECTOR_BASE),
             ("Low RAM $001000", LOW_RAM_SHORTCUT),
             ("Screen $070000", SCREEN_RAM_SHORTCUT),
             ("Slow RAM $C00000", SLOW_RAM_FIRST),
             ("Kickstart $FC0000", KICKSTART_ROM_FIRST),
             ("Custom $DFF000", CUSTOM_REGISTERS_FIRST),
-            ("CIA-A $BFE001", config::cia_reg::cia_a::REGISTER_PRA),
+            ("CIA-A $BFE001", CIA_A_PORT_A),
         ];
 
         for (label, addr) in chunks {
@@ -474,7 +471,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                                                             || i.key_pressed(egui::Key::Enter)
                                                     }) {
                                                         next_edit_target = Some(
-                                                            byte_addr.wrapping_add(1) & physical_memory::MASK_PHYSICAL_ADDRESS,
+                                                            byte_addr.wrapping_add(1) & MASK_PHYSICAL_ADDRESS,
                                                         );
                                                     }
                                                 }
@@ -598,7 +595,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                                         {
                                             breakpoints.add_watchpoint(
                                                 byte_addr,
-                                                byte_addr.wrapping_add(1) & physical_memory::MASK_PHYSICAL_ADDRESS,
+                                                byte_addr.wrapping_add(1) & MASK_PHYSICAL_ADDRESS,
                                                 WatchAccess::Write,
                                             );
                                             ui.close_kind(egui::UiKind::Menu);
@@ -609,7 +606,7 @@ pub(in crate::layout::studio) fn render_memory_hex(
                                         {
                                             breakpoints.add_watchpoint(
                                                 byte_addr,
-                                                byte_addr.wrapping_add(3) & physical_memory::MASK_PHYSICAL_ADDRESS,
+                                                byte_addr.wrapping_add(3) & MASK_PHYSICAL_ADDRESS,
                                                 WatchAccess::Write,
                                             );
                                             ui.close_kind(egui::UiKind::Menu);
@@ -718,7 +715,7 @@ fn render_vertical_scrollbar(
 
 /// Helper mapping 24-bit addresses to descriptive Amiga hardware memory regions
 fn memory_region_name(addr: u32) -> &'static str {
-    match addr & physical_memory::MASK_PHYSICAL_ADDRESS {
+    match addr & MASK_PHYSICAL_ADDRESS {
         CHIP_RAM_FIRST..=CHIP_RAM_LAST => "Chip RAM (512 KB)",
         CHIP_HALF_TO_ONE_MB_FIRST..=CHIP_HALF_TO_ONE_MB_LAST => "Extended Chip RAM (0.5-1 MB)",
         CHIP_ONE_TO_TWO_MB_FIRST..=CHIP_ONE_TO_TWO_MB_LAST => "Extended Chip RAM (1-2 MB)",

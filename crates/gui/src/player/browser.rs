@@ -8,8 +8,13 @@ use crate::host_commands::{
 };
 use crate::player_config::{ConfigurationCatalog, ControlConfiguration, JoystickMapping};
 use crate::EmulatorApp;
+use exchange::host_runtime::{
+    package_overlapping, package_task, poll_package_task, register_package, register_packaged_disk,
+};
+use exchange::machine_config::MachineConfig;
+use exchange::media::{MachineSetup, SourceImage, StartupDisk};
+use exchange::save_metadata::SaveAssociation;
 use serde::{Deserialize, Serialize};
-use wasm_bindgen::prelude::*;
 
 #[derive(Clone, Copy)]
 pub struct View;
@@ -51,15 +56,6 @@ pub struct PackagedPlayer {
     pub(crate) overlap: bool,
     waiting_to_start: bool,
     pub(crate) autosaving: bool,
-}
-
-#[wasm_bindgen(module = "/host_bridge.js")]
-extern "C" {
-    fn register_package(id: &str);
-    fn register_packaged_disk(id: &str, name: &str, bytes: &[u8]);
-    fn package_task(action: &str, slot: &str, argument: &str) -> u32;
-    fn poll_package_task(id: u32) -> Option<String>;
-    fn package_overlapping() -> bool;
 }
 
 impl PlayerState {
@@ -260,7 +256,7 @@ impl EmulatorApp {
                 read_only: !disk.allow_writing,
             })
             .collect();
-        let association = save_state::SaveAssociation {
+        let association = SaveAssociation {
             game_id: Some(game.id.clone()),
             mounted: game.mounted.clone(),
         };
@@ -280,7 +276,7 @@ impl EmulatorApp {
                 ports,
                 resume: !self.host.status.manually_paused,
                 media: RestoreMedia {
-                    roms: vec![save_state::SourceImage {
+                    roms: vec![SourceImage {
                         name: Some(configuration.launch.rom.clone()),
                         bytes: game.rom.clone(),
                     }],
@@ -293,11 +289,11 @@ impl EmulatorApp {
             }
         } else {
             HostCommand::Launch {
-                setup: save_state::launch::MachineSetup {
-                    config: config::A500Config::from_preset(
-                        configuration.launch.preset,
-                        configuration.launch.video,
-                    ),
+                setup: MachineSetup {
+                    config: MachineConfig {
+                        preset: configuration.launch.preset,
+                        video: configuration.launch.video,
+                    },
                     rom: game.rom.clone(),
                     drives: configuration.launch.drives,
                     ports,
@@ -370,7 +366,7 @@ impl EmulatorApp {
         Ok(Some(GameStartup {
             game_id: game.id.clone(),
             disks: selected.map(|disk| {
-                disk.map(|disk| save_state::launch::StartupDisk {
+                disk.map(|disk| StartupDisk {
                     id: disk.id.clone(),
                     name: Some(disk.label.clone()),
                     bytes: None,

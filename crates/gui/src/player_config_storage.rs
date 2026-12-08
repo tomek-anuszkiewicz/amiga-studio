@@ -5,7 +5,7 @@ use super::{
     LaunchConfiguration, NamedConfiguration, PortBinding,
 };
 use crate::host_keys::HostKey;
-use config::{A500Preset, VideoStandard};
+use exchange::machine_config::{A500Preset, VideoStandard, FLOPPY_DRIVE_COUNT};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,7 +15,7 @@ pub(super) struct StoredConfiguration {
     preset: A500Preset,
     video: VideoStandard,
     rom: String,
-    drives: [bool; config::FLOPPY_DRIVE_COUNT],
+    drives: [bool; FLOPPY_DRIVE_COUNT],
     ports: [PortBinding; 2],
     mouse_sensitivity: f32,
     keyboard: Vec<(HostKey, u8)>,

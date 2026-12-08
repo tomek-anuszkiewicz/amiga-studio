@@ -14,11 +14,12 @@ use crate::host_keys::{
 };
 use crate::input_mapping::{GamepadInfo, GamepadInput};
 use crate::player_config::{
-    controller_axis_name, controller_button_name, FrontendAction, InputSource, JoystickMapping,
-    NamedConfiguration, JOYSTICK_CONTACTS, MAX_CONTROLLER_THRESHOLD, MIN_CONTROLLER_THRESHOLD,
+    controller_axis_name, controller_button_name, frontend_action_label, FrontendAction,
+    InputSource, JoystickMapping, NamedConfiguration, JOYSTICK_CONTACTS, MAX_CONTROLLER_THRESHOLD,
+    MIN_CONTROLLER_THRESHOLD,
 };
 use crate::EmulatorApp;
-use save_state::launch::DeviceKind;
+use exchange::machine_config::DeviceKind;
 
 impl EmulatorApp {
     pub(super) fn render_configuration_editor(&mut self, ui: &mut egui::Ui) {
@@ -309,7 +310,7 @@ impl EmulatorApp {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn hardware_settings(ui: &mut egui::Ui, launch: &mut crate::player_config::LaunchConfiguration) {
-    use config::{A500Preset, VideoStandard};
+    use exchange::machine_config::{A500Preset, VideoStandard};
 
     let hardware = |preset| match preset {
         A500Preset::Bare512k => ("A500 512 KB", "512 KB Chip RAM. No battery-backed clock."),
@@ -381,20 +382,20 @@ fn render_emulator_shortcuts(ui: &mut egui::Ui, editor: &mut ConfigurationEdit, 
     #[cfg(not(target_arch = "wasm32"))]
     ui.label(format!(
         "{}: {}",
-        FrontendAction::Debug.label(),
+        frontend_action_label(FrontendAction::Debug),
         crate::keyboard_input::F12_POSITION
     ));
     ui.label("Release mouse: middle mouse button. You can also assign a key.");
     for action in FrontendAction::EDITABLE_KEYS {
-        ui.push_id(action.label(), |ui| {
+        ui.push_id(frontend_action_label(action), |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(action.label());
+                ui.label(frontend_action_label(action));
                 let binding = bindings.binding(action);
                 if ui.button(frontend_binding_name(binding)).clicked() {
                     editor.recording = Some(BindingRecording::keyboard(
                         ui.ctx(),
                         BindingTarget::Frontend(profile, action),
-                        action.label().into(),
+                        frontend_action_label(action).into(),
                     ));
                 }
                 if action == FrontendAction::Release
@@ -431,7 +432,7 @@ fn render_controller_shortcuts(
                     "Controller: {} (unavailable) · Button: {} · Action: {}",
                     shortcut.identity,
                     controller_button_name(shortcut.button),
-                    shortcut.action.label()
+                    frontend_action_label(shortcut.action)
                 ));
             }
             let _ = ui.button("Add shortcut");
@@ -465,7 +466,7 @@ fn render_controller_shortcuts(
                                 profile,
                                 row: Some(row),
                             },
-                            shortcut.action.label().into(),
+                            frontend_action_label(shortcut.action).into(),
                             &shortcut.identity,
                             GamepadInput::Button,
                         ));
@@ -474,10 +475,14 @@ fn render_controller_shortcuts(
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Action");
                     egui::ComboBox::from_id_salt("shortcut_action")
-                        .selected_text(shortcut.action.label())
+                        .selected_text(frontend_action_label(shortcut.action))
                         .show_ui(ui, |ui| {
                             for &action in FrontendAction::CONTROLLER_ACTIONS {
-                                ui.selectable_value(&mut shortcut.action, action, action.label());
+                                ui.selectable_value(
+                                    &mut shortcut.action,
+                                    action,
+                                    frontend_action_label(action),
+                                );
                             }
                         });
                     if ui.button("Remove shortcut").clicked() {

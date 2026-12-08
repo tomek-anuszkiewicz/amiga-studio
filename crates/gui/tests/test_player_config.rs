@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use exchange::machine_config::DeviceKind;
 use gui::player_config::{ConfigurationCatalog, InputSource, PortBinding};
-use save_state::launch::DeviceKind;
 
 #[test]
 fn full_catalog_validation_rejects_broken_identities_and_unused_mapping_fields() {

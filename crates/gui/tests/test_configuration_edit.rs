@@ -6,21 +6,25 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use gui::host_commands::{HostCommand, StudioCommand};
+use exchange::host_commands::{HostCommand, HostObservation, StudioCommand};
+use exchange::host_input::HostInputEvent;
+use exchange::host_runtime::HostRuntimeError;
+use exchange::input_mapping::{GamepadInfo, GamepadSample, InputMapping};
+use exchange::machine_config::{A500Preset, DeviceKind};
+use exchange::test_support::NativeFixture;
+use exchange::Startup;
 use gui::player::PlayerScreen;
 use gui::player_config::{InputSource, NamedConfiguration, PortBinding};
 use gui::{EmulatorApp, ViewMode};
-use save_state::launch::DeviceKind;
 
 fn editor() -> Harness<'static, EmulatorApp> {
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session.load_binary(0xc00000, &[0x60, 0xfe], true).unwrap();
-    editor_with_session(session)
+    editor_with_fixture(NativeFixture::default().program(0xc00000, &[0x60, 0xfe]))
 }
 
-fn editor_with_session(session: Box<debugger::DebuggerSession>) -> Harness<'static, EmulatorApp> {
+fn editor_with_fixture(fixture: NativeFixture) -> Harness<'static, EmulatorApp> {
     let library = tempfile::tempdir().unwrap();
-    let mut app = common::with_library_configuration(session, library.path());
+    let startup = Startup::default().with_native_fixture(fixture);
+    let mut app = common::with_library_configuration(startup, library.path());
     app.navigate_player(PlayerScreen::Configuration);
     let mut h = Harness::builder()
         .with_size(egui::vec2(480.0, 640.0))
@@ -96,7 +100,7 @@ fn cancel_discards_new_profile_shared_mapping_and_invalid_edits() {
 #[test]
 fn save_changes_active_identity_controls_without_applying_future_launch_choices() {
     let mut h = editor();
-    let mut expected = common::snapshot(h.state_mut());
+    let expected = common::snapshot(h.state_mut());
     let catalog = &mut h.state_mut().player.editor.as_mut().unwrap().catalog;
     catalog.configurations[0].controls.ports = [
         PortBinding {
@@ -109,7 +113,7 @@ fn save_changes_active_identity_controls_without_applying_future_launch_choices(
         },
     ];
     catalog.configurations[0].controls.host.keyboard = vec![(0x20.into(), 0x21)];
-    catalog.configurations[0].launch.preset = config::A500Preset::ExpandedPowerUser;
+    catalog.configurations[0].launch.preset = A500Preset::ExpandedPowerUser;
     catalog.configurations[0].launch.rom = "future.rom".into();
     catalog.configurations[0].launch.drives[1] = true;
     catalog.mappings[0].keys[0] = 0x11;
@@ -129,11 +133,9 @@ fn save_changes_active_identity_controls_without_applying_future_launch_choices(
     let active = h.state().player.active_configuration.as_ref().unwrap();
     assert_eq!(active.id, "standard");
     assert_eq!(active.controls, committed.configurations[0].controls);
-    assert_eq!(active.launch.preset, config::A500Preset::Standard1Mb);
+    assert_eq!(active.launch.preset, A500Preset::Standard1Mb);
     let after = common::snapshot(h.state_mut());
-    expected.game_ports.state.port1 = after.game_ports.state.port1;
-    expected.game_ports.state.port2 = after.game_ports.state.port2;
-    assert_eq!(after, expected);
+    assert!(after.same_except_attached_port_states(&expected));
     assert_eq!(
         h.state().host.status.ports,
         [DeviceKind::Joystick, DeviceKind::Mouse]
@@ -327,13 +329,7 @@ fn failed_owner_request_retains_draft_catalog_and_session_controls() {
     };
     h.state_mut().save_configuration_edit();
     // A competing owner request demonstrates rejection at the real stopped guard.
-    h.state_mut()
-        .host
-        .runtime
-        .as_mut()
-        .unwrap()
-        .submit(HostCommand::Run)
-        .unwrap();
+    common::submit_owner_command(h.state_mut(), HostCommand::Run);
     common::settle_harness(&mut h);
     assert_eq!(h.state().player.catalog, committed);
     assert_eq!(h.state().host.status.generation, generation);
@@ -443,7 +439,7 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
         let (cck, machine) = if shutdown {
             let reply = common::idle_command(
                 h.state_mut(),
-                HostCommand::Observe(gui::host_commands::HostObservation::Execution {
+                HostCommand::Observe(HostObservation::Execution {
                     data_register: 0,
                     word_address: None,
                 }),
@@ -452,7 +448,7 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
             (reply.status.cck, None)
         } else {
             let state = common::snapshot(h.state_mut());
-            (state.cck, Some(state))
+            (state.cck(), Some(state))
         };
         let generation = h.state().host.status.generation;
         h.state_mut()
@@ -468,12 +464,12 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
                 .value
                 .is_ok());
         } else {
-            h.state_mut().host.queue(HostCommand::Observe(
-                gui::host_commands::HostObservation::Execution {
+            h.state_mut()
+                .host
+                .queue(HostCommand::Observe(HostObservation::Execution {
                     data_register: 0,
                     word_address: None,
-                },
-            ));
+                }));
         }
         h.state_mut().save_configuration_edit();
         assert_eq!(h.state().player.catalog, committed);
@@ -508,23 +504,13 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
 
 #[test]
 fn owner_failure_during_save_retains_draft_and_committed_controls() {
-    fn invariant_read(
-        memory: &mut physical_memory::PhysicalMemory,
-        address: u32,
-    ) -> physical_memory::BusResult<u16> {
-        use config::chip_ram::ChipRamAccess;
-        memory.read_chip_word(address);
-        physical_memory::BusResult::Ready(memory.read_chip_word(address))
-    }
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session
-        .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
-        .unwrap();
     // Reuse the runtime failure fixture's bank dispatch injection. No guest
     // execution occurs until the explicit command below; the failed owner
     // is never resumed or queried for a partially advanced machine.
-    session.machine.physical_memory.bank_map[0].read_word = invariant_read;
-    let mut h = editor_with_session(session);
+    let fixture = NativeFixture::default()
+        .program(0x1000, &[0x4e, 0x71, 0x60, 0xfc])
+        .duplicate_chip_read();
+    let mut h = editor_with_fixture(fixture);
     let committed = h.state().player.catalog.clone();
     let controls = h.state().player.active_configuration.clone();
     let generation = h.state().host.status.generation;
@@ -543,23 +529,17 @@ fn owner_failure_during_save_retains_draft_and_committed_controls() {
         );
         std::thread::yield_now();
     }
-    h.state_mut()
-        .host
-        .runtime
-        .as_mut()
-        .unwrap()
-        .submit(HostCommand::Run)
-        .unwrap();
+    common::submit_owner_command(h.state_mut(), HostCommand::Run);
     // Establish terminal failure before the GUI can submit its configuration
     // command. A normal command rejection must not satisfy this failure case.
     loop {
-        match h.state_mut().host.runtime.as_mut().unwrap().poll() {
-            Err(gui::host_runtime::HostRuntimeError::Fatal(message)) => {
+        match h.state().host.runtime.as_ref().unwrap().error() {
+            Some(HostRuntimeError::Fatal(message)) => {
                 assert!(message.starts_with("Chip RAM access invariant:"));
                 break;
             }
-            Err(error) => panic!("Unexpected owner failure: {error:?}"),
-            Ok(_) => {}
+            Some(error) => panic!("Unexpected owner failure: {error:?}"),
+            None => {}
         }
         assert!(std::time::Instant::now() < deadline, "Owner did not fail");
         std::thread::yield_now();
@@ -699,21 +679,11 @@ fn quick_load_rejects_unavailable_current_controller_without_mutation() {
 
 #[test]
 fn input_contention_defers_draft_publication_until_sender_recovers() {
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    };
+    use std::sync::mpsc;
     use std::time::Duration;
-    // The owner repaint context is separate from the GUI frame context, so
-    // holding the mailbox in its callback cannot lock the GUI context itself.
-    let owner_context = egui::Context::default();
     let library = tempfile::tempdir().unwrap();
-    let mut app = common::with_library_configuration(
-        Box::new(debugger::DebuggerSession::new()),
-        library.path(),
-    );
+    let mut app = common::with_library_configuration(Startup::default(), library.path());
     app.navigate_player(PlayerScreen::Configuration);
-    common::settle(&mut app, &owner_context);
     let mut h = Harness::builder()
         .with_size(egui::vec2(480.0, 640.0))
         .build_ui_state(
@@ -737,21 +707,14 @@ fn input_contention_defers_draft_publication_until_sender_recovers() {
         .configurations[0]
         .name = "Deferred draft".into();
     let expected = h.state().player.editor.as_ref().unwrap().catalog.clone();
-    h.state_mut().save_configuration_edit(); // Name-only save is ready to publish.
-                                             // Keep video consumption behind a real generation barrier while the GUI
-                                             // tests input contention; its independent repaint retry uses the owner context.
-    let sender = h.state().host.runtime.as_ref().unwrap().input_sender();
-    h.state_mut()
-        .host
-        .runtime
-        .as_mut()
-        .unwrap()
-        .submit(HostCommand::ReconfigurePorts([
-            DeviceKind::Mouse,
-            DeviceKind::Joystick,
-        ]))
-        .unwrap();
-    let sample = |identity: &str| gui::input_mapping::GamepadSample {
+    h.state_mut().save_configuration_edit();
+    // Let the input sender see the next owner generation before observing it in the GUI.
+    let sender = h.state().host.frontend.as_ref().unwrap().input.clone();
+    common::submit_owner_command(
+        h.state_mut(),
+        HostCommand::ReconfigurePorts([DeviceKind::Mouse, DeviceKind::Joystick]),
+    );
+    let sample = |identity: &str| GamepadSample {
         identity: identity.into(),
         name: "Contention controller".into(),
         axes: vec![0.0; 2],
@@ -766,49 +729,30 @@ fn input_contention_defers_draft_publication_until_sender_recovers() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
-    for _ in 0..2 {
-        owner_context
-            .run_pass(egui::RawInput::default(), |_| {})
-            .drop_without_applying_deltas();
-    }
     let (entered_tx, entered_rx) = mpsc::channel();
-    static RELEASE: AtomicBool = AtomicBool::new(false);
-    RELEASE.store(false, Ordering::SeqCst);
-    let armed = AtomicBool::new(true);
-    owner_context.set_request_repaint_callback(move |_| {
-        if armed.swap(false, Ordering::SeqCst) {
+    let (release_tx, release_rx) = mpsc::channel();
+    let producer_sender = sender.clone();
+    let producer = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !producer_sender.with_input_queue_held(|| {
             entered_tx.send(()).unwrap();
-            let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            while !RELEASE.load(Ordering::SeqCst) {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "GUI did not release input producer"
-                );
-                std::thread::yield_now();
-            }
+            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        }) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
         }
     });
-    let sender = h.state().host.runtime.as_ref().unwrap().input_sender();
-    let producer = std::thread::spawn(move || {
-        assert!(sender.try_gamepads(
-            vec![gui::input_mapping::GamepadSample {
-                identity: "contention-pad".into(),
-                name: "Contention controller".into(),
-                axes: vec![0.0; 2],
-                buttons: vec![false; 16],
-            }],
-            generation + 1,
-            true
-        ));
-    });
     entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(sender.gamepads().is_none());
     h.step();
     let retained = h.state().player.editor.as_ref().map(|e| e.catalog.clone());
     let unpublished = h.state().player.catalog.clone();
-    RELEASE.store(true, Ordering::SeqCst);
+    let accepted_generation = h.state().host.status.generation;
+    release_tx.send(()).unwrap();
     producer.join().unwrap();
     assert_eq!(retained, Some(expected.clone()));
     assert_eq!(unpublished, committed);
+    assert_eq!(accepted_generation, generation);
     common::settle_harness(&mut h);
     assert!(h.state().player.editor.is_none());
     assert_eq!(h.state().player.catalog, expected);
@@ -1133,9 +1077,8 @@ fn sample_edit_pads(
     h: &mut Harness<'_, EmulatorApp>,
     pads: &[(&str, &str, Option<usize>, [f32; 4])],
 ) {
-    use gui::input_mapping::GamepadSample;
     let generation = h.state().host.status.generation;
-    let sender = h.state().host.runtime.as_ref().unwrap().input_sender();
+    let sender = h.state().host.frontend.as_ref().unwrap().input.clone();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         let samples = pads
@@ -1285,9 +1228,9 @@ fn controller_editor_preserves_unavailable_bindings_and_records_selected_fresh_i
         identity: "selected".into(),
         mapping: "arrows".into(),
     };
-    let mut input = gui::input_mapping::InputMapping::default();
+    let mut input = InputMapping::default();
     input.configure(&controls, &h.state().player.catalog.mappings);
-    input.update_devices(vec![gui::input_mapping::GamepadInfo {
+    input.update_devices(vec![GamepadInfo {
         identity: "selected".into(),
         name: "Main pad".into(),
     }]);
@@ -1297,7 +1240,7 @@ fn controller_editor_preserves_unavailable_bindings_and_records_selected_fresh_i
         .is_empty());
     assert_eq!(
         input.gamepad("selected", &[0.0, 0.0, -0.8, 0.0], &[]),
-        vec![gui::host_input::HostInputEvent::Joystick {
+        vec![HostInputEvent::Joystick {
             port: 1,
             up: false,
             down: false,

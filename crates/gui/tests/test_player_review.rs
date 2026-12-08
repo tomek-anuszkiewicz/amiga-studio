@@ -8,7 +8,9 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use gui::host_commands::HostCommand;
+use exchange::host_commands::HostCommand;
+use exchange::machine_config::{A500Preset, DeviceKind};
+use exchange::test_support::TestSave;
 use gui::player::PlayerScreen;
 use gui::player_config::InputSource;
 use gui::{EmulatorApp, ViewMode};
@@ -75,7 +77,7 @@ fn harness(app: EmulatorApp) -> Harness<'static, EmulatorApp> {
 }
 #[test]
 fn returning_from_configuration_applies_new_host_bindings_without_replacing_hardware() {
-    use gui::input_mapping::GamepadSample;
+    use exchange::input_mapping::GamepadSample;
 
     let root = root();
     let mut app = started(&root);
@@ -101,8 +103,8 @@ fn returning_from_configuration_applies_new_host_bindings_without_replacing_hard
     edited.controls.host.keyboard = vec![(0x20.into(), 0x21)];
     edited.controls.host.frontend.release = "F3".into();
     edited.controls.host.mouse_sensitivity = 1.5;
-    edited.launch.preset = config::A500Preset::ExpandedPowerUser;
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    edited.launch.preset = A500Preset::ExpandedPowerUser;
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     common::wait(&mut app, &ctx, |app| {
         if app.player.gamepads.iter().any(|pad| pad.identity == "new") {
             return true;
@@ -131,7 +133,7 @@ fn returning_from_configuration_applies_new_host_bindings_without_replacing_hard
     assert_eq!(active.controls.host.keyboard, vec![(0x20.into(), 0x21)]);
     assert_eq!(active.controls.host.frontend.release, "F3");
     assert_eq!(active.controls.host.mouse_sensitivity, 1.5);
-    assert_eq!(active.launch.preset, config::A500Preset::Standard1Mb);
+    assert_eq!(active.launch.preset, A500Preset::Standard1Mb);
     common::settle(&mut app, &ctx);
     assert_eq!(common::snapshot(&mut app), before);
 }
@@ -171,7 +173,7 @@ fn local_save_uses_active_identity_and_current_controls() {
     let before = common::observe_save(&mut app);
     let status = app.host.status;
     for game_id in [None, Some(foreign_game.manifest.id)] {
-        let mut rejected = save_state::SaveState::from_json(&saved).unwrap();
+        let mut rejected = TestSave::from_json(&saved).unwrap();
         rejected.header.association.game_id = game_id;
         let rejected_path = path.with_file_name("rejected.json");
         let bytes = rejected.to_json().unwrap();
@@ -208,34 +210,31 @@ fn local_save_uses_active_identity_and_current_controls() {
     );
     assert_eq!(
         app.host.status.ports,
-        [
-            save_state::launch::DeviceKind::Joystick,
-            save_state::launch::DeviceKind::Mouse
-        ]
+        [DeviceKind::Joystick, DeviceKind::Mouse]
     );
     common::command(&mut app, HostCommand::Pause).value.unwrap();
     common::wait(&mut app, &egui::Context::default(), |app| {
         !app.host.status.running
     });
     let restored = common::snapshot(&mut app);
-    assert!(restored.cck >= original.cck);
-    assert_eq!(restored.cpu.d_long(7), original.cpu.d_long(7));
+    assert!(restored.cck() >= original.cck());
+    assert_eq!(restored.cpu().d_long(7), original.cpu().d_long(7));
     assert!(
-        restored.physical_memory.storage() == original.physical_memory.storage(),
+        restored.resident_memory_matches(&original),
         "Resuming the local save must preserve the captured RAM banks and Kickstart bytes"
     );
-    assert!(restored.floppy.drives == original.floppy.drives);
+    assert!(restored.same_drives(&original));
 }
 
 #[test]
 fn gamepad_save_preserves_capture_generation_and_held_contacts() {
-    use gui::host_input::HostInputEvent;
-    use gui::input_mapping::GamepadSample;
+    use exchange::host_input::HostInputEvent;
+    use exchange::input_mapping::GamepadSample;
     use gui::player_config::{FrontendAction, GamepadShortcut};
     let root = root();
     let mut app = started(&root);
     let ctx = egui::Context::default();
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let sample = |generation, buttons: Vec<bool>, axis: f32| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !sender.try_gamepads(
@@ -345,10 +344,11 @@ fn gamepad_save_preserves_capture_generation_and_held_contacts() {
     let save_path = &app.player.native.saves[0].path;
     assert!(save_path.ends_with("saves/slots/quicksave.json"));
     let json = std::fs::read_to_string(save_path).unwrap();
-    let saved = save_state::SaveState::from_json(&json).unwrap();
-    assert!(saved.game_ports().fire1_port1());
-    assert!(saved.game_ports().fire1_port2());
-    assert_ne!(saved.game_ports().pins.direction_pins[1], 0xf);
+    let saved = TestSave::from_json(&json).unwrap();
+    let ports = saved.port_inputs();
+    assert!(ports.fire1_pressed[0]);
+    assert!(ports.fire1_pressed[1]);
+    assert_ne!(ports.direction_pins[1], 0xf);
     held[9] = false;
     sample(generation, held.clone(), 1.0);
     held[8] = true;

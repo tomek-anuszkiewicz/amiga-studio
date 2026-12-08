@@ -1,16 +1,17 @@
 //! Brief player indicators for drive events observed between host publications.
 
 use crate::theme::ColorTokens;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
 
 const ACTIVITY_SECONDS: f64 = 0.120;
 const INDICATOR_RADIUS_RATIO: f32 = 0.22;
-const ACTIVE_LABELS: [&str; config::FLOPPY_DRIVE_COUNT] = [
+const ACTIVE_LABELS: [&str; FLOPPY_DRIVE_COUNT] = [
     "DF0 activity: active",
     "DF1 activity: active",
     "DF2 activity: active",
     "DF3 activity: active",
 ];
-const IDLE_LABELS: [&str; config::FLOPPY_DRIVE_COUNT] = [
+const IDLE_LABELS: [&str; FLOPPY_DRIVE_COUNT] = [
     "DF0 activity: idle",
     "DF1 activity: idle",
     "DF2 activity: idle",

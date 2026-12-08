@@ -9,4 +9,4 @@ Cross-Origin-Opener-Policy = "same-origin"
 Cross-Origin-Embedder-Policy = "require-corp"
 
 [watch]
-watch = ["crates/gui/src", "crates/gui/main.js", "crates/gui/machine_worker.js", "crates/gui/host_bridge.js", "crates/gui/index.html"]
+watch = ["crates/gui/src", "crates/gui/main.js", "crates/gui/machine_worker.js", "crates/exchange", "crates/gui/index.html"]

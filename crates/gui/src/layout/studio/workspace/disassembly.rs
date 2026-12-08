@@ -5,13 +5,13 @@
 
 use super::super::address_scrollbar::AddressScrollbar;
 use crate::host_commands::{HistoryCommand, HostCommand, StudioCommand};
-use crate::host_inspection::HistoryInspection;
 use crate::theme::ColorTokens;
 use crate::EditRegister;
-use cpu::CpuState;
-use debugger::{assemble_instruction, disassemble, find_aligned_disassembly_start, Debugger};
 use egui::{RichText, Ui};
-use physical_memory::PhysicalMemory;
+use exchange::host_inspection::{
+    assemble_instruction, disassemble, find_aligned_disassembly_start, BreakpointManager,
+    HostInspection, MASK_PHYSICAL_ADDRESS, MASK_WORD_ADDRESS,
+};
 
 const BOUNDARY_HISTORY_LIMIT: usize = 32;
 const MAX_SCROLL_INSTRUCTIONS: usize = 50;
@@ -51,10 +51,8 @@ pub(in crate::layout::studio) fn render_disassembly(
     data: &mut DisassemblyPresentation,
     refresh: bool,
     interactive: bool,
-    cpu: &CpuState,
-    bus: &PhysicalMemory,
-    debugger: &mut Debugger,
-    temporal: &HistoryInspection,
+    snapshot: &HostInspection,
+    breakpoints: &mut BreakpointManager,
     commands: &mut Vec<HostCommand>,
     goto_addr_str: &mut String,
     view_addr: &mut Option<u32>,
@@ -62,6 +60,9 @@ pub(in crate::layout::studio) fn render_disassembly(
     active_edit: &mut Option<DisasmEditState>,
     tokens: &ColorTokens,
 ) {
+    let memory = snapshot.memory();
+    let trace = &snapshot.trace;
+    let temporal = &snapshot.temporal;
     ui.scope(|ui| {
     if !interactive { ui.disable(); }
     let start_pos = ui.cursor().min;
@@ -72,7 +73,7 @@ pub(in crate::layout::studio) fn render_disassembly(
     ui.heading("Disassembly");
 
     if refresh {
-        data.current_pc = cpu.instruction_pc() & physical_memory::MASK_PHYSICAL_ADDRESS;
+        data.current_pc = snapshot.cpu.instruction_pc() & MASK_PHYSICAL_ADDRESS;
     }
     let current_pc = data.current_pc;
 
@@ -90,7 +91,7 @@ pub(in crate::layout::studio) fn render_disassembly(
         if should_jump {
             let clean = goto_addr_str.trim().trim_start_matches('$');
             if let Ok(addr) = u32::from_str_radix(clean, 16) {
-                let target = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
+                let target = addr & MASK_PHYSICAL_ADDRESS;
                 commands.push(HostCommand::Studio(StudioCommand::SetRegister { register: EditRegister::PC, value: target }));
                 *view_addr = None;
                 *selected_addr = Some(target);
@@ -119,9 +120,9 @@ pub(in crate::layout::studio) fn render_disassembly(
             known_boundaries.push(frame.pc);
         }
     }
-    let trace_len = debugger.trace.len();
+    let trace_len = trace.len();
     for i in 0..trace_len.min(BOUNDARY_HISTORY_LIMIT) {
-        if let Some(entry) = debugger.trace.get(trace_len - 1 - i) {
+        if let Some(entry) = trace.get(trace_len - 1 - i) {
             if !known_boundaries.contains(&entry.pc) {
                 known_boundaries.push(entry.pc);
             }
@@ -129,9 +130,9 @@ pub(in crate::layout::studio) fn render_disassembly(
     }
 
     let default_start = find_aligned_disassembly_start(
+        memory,
         current_pc,
         3,
-        |a| bus.read_word_debug(a),
         &known_boundaries,
     );
 
@@ -155,9 +156,9 @@ pub(in crate::layout::studio) fn render_disassembly(
                 if clicks > 0 {
                     let mut curr = view_addr.unwrap_or(default_start);
                     for _ in 0..steps.min(MAX_SCROLL_INSTRUCTIONS) {
-                        let (_, len) = disassemble(curr, |a| bus.read_word_debug(a));
+                        let (_, len) = disassemble(memory, curr);
                         curr =
-                            curr.wrapping_add(len.max(2)) & physical_memory::MASK_PHYSICAL_ADDRESS;
+                            curr.wrapping_add(len.max(2)) & MASK_PHYSICAL_ADDRESS;
                     }
                     *view_addr = Some(curr);
                     scrolled = true;
@@ -165,13 +166,13 @@ pub(in crate::layout::studio) fn render_disassembly(
                     let mut curr = view_addr.unwrap_or(default_start);
                     for _ in 0..steps.min(MAX_SCROLL_INSTRUCTIONS) {
                         let prev = find_aligned_disassembly_start(
+                            memory,
                             curr,
                             1,
-                            |a| bus.read_word_debug(a),
                             &known_boundaries,
                         );
                         if prev >= curr {
-                            curr = curr.wrapping_sub(2) & physical_memory::MASK_WORD_ADDRESS;
+                            curr = curr.wrapping_sub(2) & MASK_WORD_ADDRESS;
                         } else {
                             curr = prev;
                         }
@@ -190,28 +191,28 @@ pub(in crate::layout::studio) fn render_disassembly(
         if active_edit.is_none() {
             if let Some(sel) = *selected_addr {
                 if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
-                    let (_, len) = disassemble(sel, |a| bus.read_word_debug(a));
+                    let (_, len) = disassemble(memory, sel);
                     *selected_addr =
-                        Some(sel.wrapping_add(len.max(2)) & physical_memory::MASK_PHYSICAL_ADDRESS);
+                        Some(sel.wrapping_add(len.max(2)) & MASK_PHYSICAL_ADDRESS);
                 } else if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
                     let prev = find_aligned_disassembly_start(
+                        memory,
                         sel,
                         1,
-                        |a| bus.read_word_debug(a),
                         &known_boundaries,
                     );
                     let next_sel = if prev >= sel {
-                        sel.wrapping_sub(2) & physical_memory::MASK_WORD_ADDRESS
+                        sel.wrapping_sub(2) & MASK_WORD_ADDRESS
                     } else {
                         prev
                     };
                     *selected_addr = Some(next_sel);
                 } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let (disasm, _) = disassemble(sel, |a| bus.read_word_debug(a));
-                    let initial_text = if disasm.operands.is_empty() {
-                        disasm.mnemonic.to_string()
+                    let (disasm, _) = disassemble(memory, sel);
+                    let initial_text = if disasm.operands().is_empty() {
+                        disasm.mnemonic().to_string()
                     } else {
-                        format!("{} {}", disasm.mnemonic, disasm.operands)
+                        format!("{} {}", disasm.mnemonic(), disasm.operands())
                     };
                     *active_edit = Some(DisasmEditState {
                         addr: sel,
@@ -237,21 +238,21 @@ pub(in crate::layout::studio) fn render_disassembly(
 
     if refresh {
         data.rows.clear();
-        let mut address = view_addr.unwrap_or(default_start) & physical_memory::MASK_PHYSICAL_ADDRESS;
+        let mut address = view_addr.unwrap_or(default_start) & MASK_PHYSICAL_ADDRESS;
         for _ in 0..row_count {
-            let (decoded, length) = disassemble(address, |a| bus.read_word_debug(a));
+            let (decoded, length) = disassemble(memory, address);
             let historical_passes = temporal.find_matches_by_pc(address, HISTORY_PASSES_LIMIT);
             data.rows.push(InstructionRow {
                 address,
                 address_label: format!("{address:06X}:"),
                 line: decoded.format_line(),
-                edit_text: if decoded.operands.is_empty() { decoded.mnemonic.to_string() } else { format!("{} {}", decoded.mnemonic, decoded.operands) },
-                byte_len: decoded.word_count * 2,
-                breakpoint: debugger.breakpoints.check_pc(address),
+                edit_text: if decoded.operands().is_empty() { decoded.mnemonic().to_string() } else { format!("{} {}", decoded.mnemonic(), decoded.operands()) },
+                byte_len: decoded.words().len() * 2,
+                breakpoint: breakpoints.check_pc(address),
                 history_tooltip: format!("Rewind to historical execution ({} passes recorded)", historical_passes.len()),
                 historical_passes,
             });
-            address = address.wrapping_add(length.max(2)) & physical_memory::MASK_PHYSICAL_ADDRESS;
+            address = address.wrapping_add(length.max(2)) & MASK_PHYSICAL_ADDRESS;
         }
         data.scrollbar_tooltip = format!("Disassembly: ${:06X}\nDrag to scroll across 24-bit memory space", view_addr.unwrap_or(default_start));
     }
@@ -416,9 +417,9 @@ pub(in crate::layout::studio) fn render_disassembly(
                             }
                             if bp_resp.clicked() {
                                 if is_bp {
-                                    debugger.breakpoints.remove_pc_breakpoint(cur_addr);
+                                    breakpoints.remove_pc_breakpoint(cur_addr);
                                 } else {
-                                    debugger.breakpoints.add_pc_breakpoint(cur_addr);
+                                    breakpoints.add_pc_breakpoint(cur_addr);
                                 }
                             }
 
@@ -477,9 +478,9 @@ pub(in crate::layout::studio) fn render_disassembly(
                                 let bp_label = if is_bp { "• Remove Breakpoint" } else { "• Set Breakpoint" };
                                 if ui.button(bp_label).clicked() {
                                     if is_bp {
-                                        debugger.breakpoints.remove_pc_breakpoint(cur_addr);
+                                        breakpoints.remove_pc_breakpoint(cur_addr);
                                     } else {
-                                        debugger.breakpoints.add_pc_breakpoint(cur_addr);
+                                        breakpoints.add_pc_breakpoint(cur_addr);
                                     }
                                     ui.close_kind(egui::UiKind::Menu);
                                 }
@@ -552,7 +553,7 @@ fn render_disasm_scrollbar(
         track_rect,
         track_height,
         view_addr.unwrap_or(current_addr),
-        physical_memory::MASK_WORD_ADDRESS,
+        MASK_WORD_ADDRESS,
     );
 
     // Track background

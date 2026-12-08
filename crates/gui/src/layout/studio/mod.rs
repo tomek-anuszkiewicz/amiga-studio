@@ -28,13 +28,14 @@ use self::workspace::split_pane;
 use self::workspace::temporal_bar::render_temporal_bar;
 use crate::app::{EmulatorApp, ViewAppearance};
 use crate::host_commands::{HostCommand, StudioCommand};
-use crate::host_inspection::{HistoryInspection, HostInspection};
 use crate::inspection::Inspection;
 use crate::layout::help::{Guide, Placement};
 use crate::theme::ColorTokens;
 use crate::EditRegister;
-use debugger::temporal::DEFAULT_TEMPORAL_CAPACITY;
 use egui::{Align, Layout, Rect, Ui, UiBuilder};
+use exchange::host_inspection::{
+    BreakpointManager, HistoryInspection, HostInspection, DEFAULT_TEMPORAL_CAPACITY,
+};
 
 const WIDE_LAYOUT_MIN_WIDTH: f32 = 1680.0;
 const DESKTOP_LAYOUT_MIN_WIDTH: f32 = 1200.0;
@@ -248,14 +249,16 @@ impl EmulatorApp {
             self.studio.inspection = Some(inspection);
             return false;
         };
-        let original_breakpoints = data.debugger.breakpoints.clone();
+        let mut breakpoints = data.breakpoints.clone();
         if !inspection.frozen {
             inspection.refresh_status(&data);
             inspection.engine.refresh(&data);
             if self.studio.show_microcode {
-                inspection
-                    .microcode
-                    .refresh(&data.cpu, data.memory.chip_ram_blocked);
+                inspection.microcode.refresh(
+                    data.cpu.ir(),
+                    &data.microcode,
+                    data.memory().chip_ram_blocked(),
+                );
             }
         }
         let tokens = tokens(self.studio.appearance.theme);
@@ -380,13 +383,13 @@ impl EmulatorApp {
                         let tools_resp = ui.vertical(|ui| {
                             render_memory_search(
                                 ui,
-                                &data.memory,
+                                data.memory(),
                                 &mut self.studio.hex_base_addr,
                                 &mut self.studio.memory_search_state,
                             );
                             ui.add_space(6.0);
                             render_breakpoints_panel(
-                                &mut data.debugger.breakpoints,
+                                &mut breakpoints,
                                 &mut inspection.breakpoints,
                                 !inspection.frozen,
                                 &mut self.studio.breakpoint_form,
@@ -415,9 +418,9 @@ impl EmulatorApp {
                     &mut inspection.memory,
                     !inspection.frozen,
                     !self.host.status.running && self.host.can_edit(),
-                    &data.memory,
+                    data.memory(),
                     &mut self.host.commands,
-                    &mut data.debugger.breakpoints,
+                    &mut breakpoints,
                     &mut self.studio.hex_base_addr,
                     &mut self.studio.memory_selected_addr,
                     &mut self.studio.hex_edit_buffer,
@@ -458,7 +461,8 @@ impl EmulatorApp {
                             ui,
                             code_bounds,
                             &mut inspection,
-                            &mut data,
+                            &data,
+                            &mut breakpoints,
                             &tokens,
                         );
 
@@ -505,16 +509,18 @@ impl EmulatorApp {
                             ui,
                             code_bounds,
                             &mut inspection,
-                            &mut data,
+                            &data,
+                            &mut breakpoints,
                             &tokens,
                         );
                     }
                 }
             });
-        if data.debugger.breakpoints != original_breakpoints {
+        if data.breakpoints != breakpoints {
+            data.breakpoints = breakpoints.clone();
             self.host
                 .queue(HostCommand::Studio(StudioCommand::SetBreakpoints(
-                    data.debugger.breakpoints.clone(),
+                    breakpoints,
                 )));
         }
         if !self.host.status.running
@@ -583,7 +589,8 @@ impl EmulatorApp {
         ui: &mut Ui,
         bounds: Rect,
         inspection: &mut Inspection,
-        data: &mut HostInspection,
+        data: &HostInspection,
+        breakpoints: &mut BreakpointManager,
         tokens: &ColorTokens,
     ) {
         let mut code = pane_ui(ui, bounds, Align::Min);
@@ -592,10 +599,8 @@ impl EmulatorApp {
             &mut inspection.disassembly,
             !inspection.frozen,
             !self.host.status.running && self.host.can_edit(),
-            &data.cpu,
-            &data.memory,
-            &mut data.debugger,
-            &data.temporal,
+            data,
+            breakpoints,
             &mut self.host.commands,
             &mut self.studio.goto_addr_str,
             &mut self.studio.disassembly_view_addr,

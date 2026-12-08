@@ -3,6 +3,7 @@
 use super::image_preview::{draw_image_preview, preview};
 use crate::library_edit::{validate_game_name, GameDraft};
 use crate::EmulatorApp;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
 use std::borrow::Cow;
 
 impl EmulatorApp {
@@ -131,7 +132,7 @@ impl EmulatorApp {
             .map(|configuration| configuration.launch.drives);
         ui.separator();
         ui.strong("Startup disks");
-        for drive in 0..config::FLOPPY_DRIVE_COUNT {
+        for drive in 0..FLOPPY_DRIVE_COUNT {
             ui.horizontal(|ui| {
                 let label = ui.label(format!("DF{drive}"));
                 let selected = draft.startup_disk(drive);

@@ -1,42 +1,10 @@
 //! Observe Mixed Load FPS boot, warm up, and time completed fields in Game.
 
-use crate::host_commands::HostStatus;
+use exchange::host_commands::HostStatus;
 use serde::Serialize;
 use std::time::Duration;
 
 use super::super::progress::MEASUREMENT_SPEED;
-
-#[cfg(feature = "fps-benchmark")]
-pub fn observe_boot(memory: &physical_memory::PhysicalMemory) -> crate::session::FpsValue {
-    use crate::session::FpsValue;
-
-    const PAYLOAD: &[u8] = include_bytes!("fixtures/program.bin");
-    const ENTRY_ADDRESS: u32 = 0x1000;
-    const SIGNATURE_BYTES: usize = 16;
-    const STATS_ADDRESS: u32 = 0x8000;
-    const WORK_OFFSET: usize = 4;
-    const FAULT_OFFSET: usize = 36;
-
-    // Debug reads observe physical memory without touching guest bus state.
-    let signature_matches =
-        PAYLOAD[..SIGNATURE_BYTES]
-            .iter()
-            .enumerate()
-            .all(|(offset, &expected)| {
-                memory.read_byte_debug(ENTRY_ADDRESS + offset as u32) == expected
-            });
-    let read = |offset| {
-        u32::from_be_bytes(std::array::from_fn(|index| {
-            memory.read_byte_debug(STATS_ADDRESS + (offset + index) as u32)
-        }))
-    };
-    FpsValue::MixedLoadBoot {
-        signature_matches,
-        fields: read(0),
-        work_loops: read(WORK_OFFSET),
-        fault: read(FAULT_OFFSET),
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Progress {

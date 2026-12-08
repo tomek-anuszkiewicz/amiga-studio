@@ -5,6 +5,8 @@ use crate::game_library::{
 };
 use crate::library_catalog::CatalogWrite;
 use crate::EmulatorApp;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
+use exchange::media::validate_adf;
 use std::path::Path;
 
 #[derive(Debug)]
@@ -169,7 +171,7 @@ fn affected_games(root: &Path, configuration: &str) -> Result<Vec<ManifestEntry>
 
 fn validate_media(
     game: &ManifestEntry,
-    connected: [bool; config::FLOPPY_DRIVE_COUNT],
+    connected: [bool; FLOPPY_DRIVE_COUNT],
 ) -> Result<(), String> {
     for (drive, id) in game.manifest.mounted.iter().enumerate() {
         if id.is_some() && !connected[drive] {
@@ -180,9 +182,9 @@ fn validate_media(
     }
     for disk in &game.manifest.disks {
         let path = disk.asset_path(&game.directory)?;
-        let bytes = crate::host_media::read_native_adf(&path)
+        let bytes = exchange::read_native_adf(&path)
             .map_err(|error| format!("{}: {error}", disk.filename))?;
-        save_state::disk_image::validate_adf(&bytes)
+        validate_adf(&bytes)
             .map_err(|error| format!("{} is an unsupported ADF: {error}", disk.filename))?;
     }
     Ok(())

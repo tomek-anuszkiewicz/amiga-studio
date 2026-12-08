@@ -188,19 +188,16 @@ fn selector_changes_image_scale_without_changing_machine_or_interface_zoom() {
 
 #[test]
 fn switches_replay_the_current_image_only_into_the_incoming_texture() {
-    use gui::host_commands::{HostCommand, StudioCommand};
+    use exchange::host_commands::{HostCommand, StudioCommand};
+    use exchange::test_support::NativeFixture;
 
     let ctx = Context::default();
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let initial = Color32::from_rgb(0x19, 0x46, 0xa1);
-    session
-        .machine
-        .denise
-        .frame_builder
-        .frame_buffer_mut()
-        .fill(0xff1946a1);
-    let mut app = EmulatorApp::with_session(session);
+    let mut app = common::app_with_fixture(
+        NativeFixture::default()
+            .program(0x1000, &[0x60, 0xfe])
+            .picture_color(0xff1946a1),
+    );
     app.set_view_mode(ViewMode::ScreenOnly);
     let output = common::wait(&mut app, &ctx, |app| {
         app.host.status.view == ViewMode::ScreenOnly && app.host.presented.is_some()
@@ -243,7 +240,12 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
         app.host.status.view == ViewMode::ScreenOnly
     });
     assert!(!app.host.status.running);
-    assert_eq!(app.host.presented, Some(studio_info));
+    let incoming = app.host.presented.unwrap();
+    assert_eq!(incoming.cck, studio_info.cck);
+    assert_eq!(incoming.generation, studio_info.generation);
+    assert_eq!(incoming.view_epoch, studio_info.view_epoch + 1);
+    assert!(incoming.publication > studio_info.publication);
+    assert_ne!(incoming.request_id, studio_info.request_id);
     assert!(no_texture_updates(&output, studio_id));
     let (replayed_id, replayed_pixels) = drawn_screen_upload(&output, size);
     assert_eq!(replayed_id, game_id);
@@ -254,10 +256,9 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     app.host.queue(HostCommand::Run);
     let running = common::wait(&mut app, &ctx, |app| {
         app.host.status.running
-            && app
-                .host
-                .presented
-                .is_some_and(|info| info.publication > studio_info.publication)
+            && app.host.presented.is_some_and(|info| {
+                info.publication > incoming.publication && info.request_id.is_none()
+            })
     });
     assert!(no_texture_updates(&running, studio_id));
     assert_eq!(drawn_screen_upload(&running, size).0, game_id);
@@ -279,10 +280,9 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     app.host.queue(HostCommand::Run);
     let running = common::wait(&mut app, &ctx, |app| {
         app.host.status.running
-            && app
-                .host
-                .presented
-                .is_some_and(|info| info.publication > stopped_studio.publication)
+            && app.host.presented.is_some_and(|info| {
+                info.publication > stopped_studio.publication && info.request_id.is_none()
+            })
     });
     assert!(no_texture_updates(&running, game_id));
     assert_eq!(drawn_screen_upload(&running, size).0, studio_id);

@@ -8,8 +8,8 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
+use exchange::host_commands::HostCommand;
 use gui::game_library::{GameDisk, GameLibrary, GameManifest};
-use gui::host_commands::HostCommand;
 use gui::player::PlayerScreen;
 use gui::player_config::{ConfigurationCatalog, InputSource, NamedConfiguration};
 use gui::EmulatorApp;
@@ -270,7 +270,7 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
 
 #[test]
 fn occupied_catalog_preserves_the_draft_and_machine_before_owner_reconfiguration() {
-    use save_state::launch::DeviceKind;
+    use exchange::machine_config::DeviceKind;
     let root = tempfile::tempdir().unwrap();
     let catalog = fixture_catalog();
     library(root.path(), &catalog, 0);

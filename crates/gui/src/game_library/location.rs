@@ -1,6 +1,7 @@
 //! Identity and current paths of native library entries.
 
-use super::{discover_manifests, load_game, GameLibrary, LibraryGame};
+use super::{GameLibrary, LibraryGame};
+use exchange::library_media::has_duplicate_id;
 use std::path::{Path, PathBuf};
 
 impl LibraryGame {
@@ -19,33 +20,7 @@ impl LibraryGame {
     }
 
     pub(crate) fn resolve_current(&self) -> Result<LibraryGame, String> {
-        let directory = &self.directory;
-        let manifest_path = directory.join("game.json");
-        if manifest_path
-            .try_exists()
-            .map_err(|error| error.to_string())?
-            || directory.is_dir()
-        {
-            let current = load_game(directory)
-                .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-            return if current.manifest.id == self.manifest.id {
-                Ok(current)
-            } else {
-                Err("The game's entry changed on disk".into())
-            };
-        }
-        let root = directory
-            .parent()
-            .ok_or("The game has no library directory")?;
-        let (entries, errors) = discover_manifests(root)?;
-        if has_duplicate_id(&errors, &self.manifest.id) {
-            return Err("The game's current library entry is ambiguous".into());
-        }
-        let entry = entries
-            .into_iter()
-            .find(|entry| entry.manifest.id == self.manifest.id)
-            .ok_or("The game's current library entry is unavailable")?;
-        load_game(&entry.directory)
+        self.location().resolve_current().map(Self::with_assets)
     }
 
     pub(crate) fn rebase_save_path(&self, current: &Self, save: &Path) -> PathBuf {
@@ -74,13 +49,4 @@ impl GameLibrary {
                 self.games.iter().find(matching)
             })
     }
-}
-
-pub(super) fn duplicate_id_error(id: &str) -> String {
-    format!("Duplicate game ID: {id}")
-}
-
-pub(super) fn has_duplicate_id(errors: &[String], id: &str) -> bool {
-    let duplicate = duplicate_id_error(id);
-    errors.iter().any(|error| error.ends_with(&duplicate))
 }

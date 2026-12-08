@@ -79,7 +79,7 @@ impl EmulatorApp {
         }
         if let Some(frontend) = FrontendAction::EDITABLE_KEYS
             .into_iter()
-            .find(|frontend| frontend.key_command() == Some(action))
+            .find(|frontend| crate::keyboard_input::frontend_key_command(*frontend) == Some(action))
         {
             let binding = bindings.binding(frontend);
             if frontend_key_position(binding).is_some() {

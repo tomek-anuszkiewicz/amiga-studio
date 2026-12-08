@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used)]
 
 use super::{focus, native_library::Media, Display, GameFps, Progress, Sampler, Stage};
-use crate::host_commands::{HostReply, HostStatus, HostValue};
 use crate::player::PlayerScreen;
-use crate::session::{FpsValue, PeakResult};
 use crate::{EmulatorApp, ViewMode};
 use egui::{Context, RawInput, ViewportId};
+use exchange::fps::{FpsValue, PeakResult};
+use exchange::host_commands::{HostReply, HostStatus, HostValue};
 use focus::native as native_focus;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -181,7 +181,7 @@ fn loss_of_focus_during_guest_startup_waits_for_the_launch_and_guest_reply() {
     let mut game = Game::new();
     let rom_path = game.directory.path().join("fixture.rom");
     let disk_path = game.directory.path().join("fixture.adf");
-    let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
+    let mut rom = vec![0; exchange::machine_config::KICKSTART_ROM_SIZE];
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);

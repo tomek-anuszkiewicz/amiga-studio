@@ -10,6 +10,7 @@ updated: 2026-12-08
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
+  - "crates/exchange"
   - "tests/fps/runners/gui"
   - "tests/fps/floppy_fps/window.rs"
   - "tests/fps/mixed_load_fps/window.rs"
@@ -295,10 +296,13 @@ ejects their disks before renaming the directory. Protected disks can stay
 mounted. The owner checks that the new paths identify the same files before
 using them. [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
-When the player replaces a disk, the owner settles writes, ejects the old
-image and releases access before looking up and reading the replacement
-source. A failed replacement leaves that drive empty and protected. A canceled
-or unchanged selection leaves the drive as it was. Startup, insertion,
+When the player replaces a disk, the owner ejects the old image before looking
+up and reading the replacement source. The replacement can proceed while an
+earlier write attempt is pending. The host checks that an attempt still has
+access to its original target. It reports an invalidated attempt against that
+disk and keeps the replacement independent of the old write. A failed
+replacement leaves that drive empty and protected. A canceled or unchanged
+selection leaves the drive as it was. Startup, insertion,
 replacement, Reset and load allow one mount per disk, including read-only
 mounts. Reset and load prepare the complete set of drives before changing
 the live machine. Reset keeps protection
@@ -306,10 +310,11 @@ and access for an unchanged mount. A failed Reset or load leaves the running
 session intact.
 [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
-A rejected media operation shows an **OK** dialog with the cause and identifies
-the drive and selected disk when known. Technical write failures open a panel
-below the picture in Game on either host and in native Studio. The panel retains
-the latest 100 attempts in memory and shows
+A rejected mount or unmount shows an **OK** dialog with the cause and identifies
+the drive and selected disk when known. A disk that fails the initial access or
+format checks stays unmounted. Runtime write failures open the log console
+below the picture in Game on either host and in native Studio. The console retains
+the latest 100 reports in memory and shows
 the operation, cause, drive and disk when applicable, and what storage outcome
 is known. Each failed attempt appears once across polls and view changes.
 Game or Studio keeps its run or pause state, and later valid operations can
@@ -323,7 +328,8 @@ of emulation and game progress. The file receives every failure even when
 the console replaces older reports. Normal shutdown finishes the queued
 entries, and the next launch appends to the same file. If an append fails,
 the console shows the logging problem alongside the original failure and
-play can continue. Browser reports stay in the app.
+play can continue. On the web, the app sends each runtime floppy failure to
+the browser's developer console as well as showing it in the app's log console.
 
 Only confirmed filesystem space exhaustion or IndexedDB quota exhaustion
 stops the session and opens a single **OK** modal. After dismissal the native
@@ -400,10 +406,11 @@ The current view remains on screen and runs its ordinary pause before the
 owner acknowledges the switch. Run or Step Frame finishes the current video
 field. A CPU halt, a matching Studio breakpoint or a guest RESET can end the
 wait earlier. Studio cancels an active line step between bounded execution
-slices and publishes the stopped image. If the machine is already paused, the owner opens
-the requested view at the current Color Clock. Returning to Game restores the
-live CPU if the developer browsed history. After an ordinary view switch,
-the destination stays paused until the player chooses Run or Resume. A
+slices. If the machine is already paused, the owner opens the requested view
+at the current color-clock tick (CCK). Returning to Game restores the live
+CPU if the developer browsed history. After accepting the stopped view switch,
+the GUI requests the exact picture for the incoming view. After an ordinary
+view switch, the destination stays paused until the player chooses Run or Resume. A
 successful Library boot opens Game with playback running. An explicit load
 keeps a prior manual pause.
 
@@ -440,7 +447,7 @@ stops. They then refresh from current state.
 
 Explicit instruction, CCK, line and frame steps still collect diagnostics and show
 the resulting state. Reset, state loading and paused edits refresh the view
-when the owner replies with coherent data. Enabled breakpoints check the
+using the accepted command result and matching data. Enabled breakpoints check the
 current CPU state and stop before the matching instruction, even before a
 field completes.
 
@@ -661,7 +668,8 @@ Only ordinary saves can be deleted. The native Library provides ordinary save
 descriptions and its Undo window for scheduled deletion.
 [Progress format and restore](SaveState.md#player-progress)
 
-Ordered, bounded queues publish input immediately. The owner admits it at
+The host sends input immediately through the ordered, bounded gameplay input
+queue. The owner admits it at
 three evenly spaced times per emulated field, determined by the current
 PAL/NTSC and interlace geometry. Initialization aligns the first input grid
 with the receiver's field origin. If guest code suppresses synchronization,
@@ -714,11 +722,8 @@ completed field, including while the CPU is stopped. Step Line finishes at
 the next natural Agnus raster-line rollover. A matching breakpoint or CPU
 halt can stop either step early. Pause cancels an active line step between
 bounded execution slices. Instruction, CCK and line stepping, breakpoints and CPU
-halts can expose partial fields. After snapshot restoration,
-the next UI frame displays the restored pixels. A stopped inspection shows the
-logical image at the exact CCK, including a field between two halves of a
-pair. This inspection does not complete a pair. The frontend owns host
-timing, texture allocation and upload.
+halts can expose partial fields. The frontend owns host timing, texture
+allocation and upload.
 
 The [emulation core's audio subsystem](../Audio.md) generates samples.
 Before admitting playback on resume, the owner drops buffered samples from
@@ -726,34 +731,95 @@ the preceding interval. A paused save or restore retains the unread PCM ring
 in the machine snapshot. The roadmap tracks [native and browser playback](../../../../ROADMAP.md#task-6-1)
 and [advanced input mappings](../../../../ROADMAP.md#task-6-2) as features still to add.
 
-The [host runtime](../../../../crates/gui/src/host_runtime.rs) moves the complete session to one native
-thread or browser Web Worker. The [machine owner](../../../../crates/gui/src/host_runtime/worker.rs) executes
-all CPU, chip and peripheral work in the existing CCK order. GUI updates run
-outside guest execution. Commands and owned replies use bounded queues. The
-GUI tries to acquire shared locks without waiting and retains a rejected
-command for retry. The owner still services commands and continues emulation
-while the GUI holds an older image. Reset and successful loads advance a
-runtime generation. Before showing pixels, the GUI waits for the reset or
-load reply and validates the current generation.
+### Runtime queues
 
-The [video exchange](../../../../crates/gui/src/host_video.rs) uses three fixed raw allocations for the native app and
-shared-memory browser playback. The owner draws into one [frame buffer](../Frame%20Buffer.md)
-and can replace an unread picture after claiming its storage exclusively.
-During conversion the GUI holds one immutable allocation. The selected
-pixels, geometry, completed field number and parity, completion CCK,
-generation and publication sequence become visible with the matching owner
-status. Image-ready notifications announce new publications. The browser
-worker keeps raw pixels in shared memory.
+When a player selects **Pause**, the GUI sends a command to the worker that
+owns the machine. The worker executes CPU, chip and peripheral work in the
+existing CCK order. A reply can accept Pause while the worker is still
+finishing the field. The GUI waits for a matching reply or a later status
+event that confirms the stop before it requests the stopped picture.
 
-The GUI first reads the status and releases its lock. It then converts the
-immutable pixels into its own `ColorImage` and releases the image slot before
-updating the GPU texture. It consumes at most one image per UI frame, even
-when egui repeats layout. After a paused state change, the GUI keeps showing
-the previous image until an image matching the CCK arrives.
+The GUI creates four typed queues through `exchange` and transfers the
+worker's four directional endpoints and owned startup values when it starts
+the worker. It keeps two senders and two receivers on the host side.
 
-Image publication, command replies and shutdown wake the native GUI through
-`request_repaint`. In the browser, worker messages request the corresponding
-GUI repaint.
+| Queue | Direction | Contents |
+| --- | --- | --- |
+| Commands | GUI → worker | Run, Pause, speed, stopped-picture requests and other machine actions. Native Studio also sends inspection, breakpoint, register and memory commands. The GUI keeps request identifiers and order and retains rejected submissions for retry. |
+| Replies and owner events | Worker → host integration | Each accepted command has one correlated reply in submission order. An owner event can update status without a pending command, for example when Studio reaches a breakpoint. Host integration routes replies and events to their consumers. |
+| Gameplay input | Host → worker | Ordered, bounded input events. The input sender uses private admission and generation state so focus, capture and control releases take effect even before the GUI receives the corresponding status. |
+| Picture | Worker → GUI | `FrameReady` carries `FrameInfo`, which identifies the picture, and an immutable handle to its raw pixels. Scheduled running pictures and requested stopped pictures use the same message on both targets. |
+
+Status reaches the GUI directly by value in replies and events as fixed-size
+`HostStatus` data. A reply becomes visible after the input generation and
+control synchronization it promises. The GUI keeps its latest accepted
+status and applies request order, machine generation and view checks so an
+older message cannot roll it back. A queued picture holds its own buffer and
+uses no reply capacity. The worker continues after enqueueing a reply, event
+or picture without waiting for the GUI to acknowledge receipt.
+
+### Presenting a picture
+
+The worker draws into one of three reusable raw pixel allocations. Up to two
+published handles can reserve allocations, with up to two unread messages in
+publication order and at most one dequeued handle held by the GUI. Once both
+other allocations are occupied, Run skips publication and draws the next raster
+in the writable allocation. CCK and field progression, command handling and
+interlace assembly continue under that pressure. Publication resumes when a
+buffer is available at a later scheduled opportunity. The browser worker
+keeps the raw pixels in shared memory.
+[Frame buffer ownership and rotation](../Frame%20Buffer.md#field-assembly-and-snapshots)
+
+On either host, at the earliest available render opportunity the GUI drains
+available messages and releases skipped handles. It chooses the newest
+eligible picture, converts it to a `ColorImage`, releases the raw handle and
+updates the active GPU texture. It converts at most one picture per UI frame,
+even when egui repeats layout. The worker and emulation core leave repaint
+requests and browser wake messages to host integration. Host wakes prompt the
+recipient to service its queues and carry no status or pixels. The native GUI
+uses `request_repaint` when it needs a draw. Browser host integration uses
+worker messages to prompt the corresponding GUI repaint.
+
+Reset and successful loads advance the machine generation, which identifies
+one machine timeline. The GUI accepts the matching reset or load reply before
+displaying pixels for that generation. The next UI frame after the GUI accepts
+a successful restore displays the restored pixels for that generation. Pixels
+can arrive before their status or reply. The GUI keeps its previous texture until the
+new pixels become eligible and preserves the ability to present the latest
+valid picture. A failed operation follows its existing machine and image
+rules. Guest RESET sends the generation change as an owner event even when
+it has no completed picture to publish, so old input is invalidated and
+held controls are released.
+
+### Requesting the stopped picture
+
+After the GUI accepts a confirmed stop, including a Pause in either Player or
+a native Studio stop, it sends one command for the current picture. A reply
+that only accepts Pause or starts a line step does not trigger the request.
+A stopped view switch or a successful paused edit refreshes the picture for
+the accepted state. In Studio, the GUI sends a separate `Inspect` command
+when it needs updated diagnostic data.
+
+The worker sends the command result through the reply and event queue and the
+pixels through the picture queue. The GUI checks the accepted request, view,
+generation and exact stopped CCK and keeps its previous texture until matching
+pixels arrive. It can drop stale unread handles before making the request. If
+both other buffers are still occupied, the worker keeps the exact raster in
+its writable buffer and retries publication once one becomes available. The
+worker can continue to handle commands while the picture waits and needs no
+second request to finish publication. A newer Run, timeline change or view
+transition invalidates an obsolete request or result.
+
+Observation leaves the guest CCK, beam position, field and pair assembly
+unchanged. Step CCK and Step Line show the exact partial raster and preserve
+pixels and rows outside the step's rendering, including the other field of
+an incomplete interlaced pair. A deliberate repeat request for the same
+stopped state yields the same pixels and coordinates. An inspection reply,
+picture reply or publication does not start another refresh. Once the GUI
+has refreshed, it waits for notifications without polling or repeatedly
+sending the same UTC sample.
+
+### Fatal errors and idle scheduling
 
 When the emulator detects a fatal violation of an internal invariant, it
 calls the shared [`config::fatal_emulation_error`](../../../../crates/config/src/fatal.rs) helper.
@@ -775,8 +841,6 @@ for a Shutdown reply from a failed owner. In the browser, the error stays
 visible on the page. Both paths leave the partially advanced machine stopped
 and prevent it from being saved as a valid snapshot.
 
-Releasing an image slot wakes the producer. A paused GUI waits for frame
-notifications without polling or repeatedly sending the same UTC sample.
 Native workers park while waiting for events and use short sleeps between
 timed execution deadlines. Browser workers return to their event loop between
 bounded slices. Message tasks continue work that is due immediately, and
@@ -784,11 +848,15 @@ timers handle future deadlines. The eframe browser runner continues to schedule
 animation-frame callbacks while idle and runs GUI logic only when a repaint
 is due.
 
-The GUI requests inspection data from the owner through the command queue.
-The owner reads CPU state, physical memory, the clock and the retired-instruction
-total from the stopped machine. The same inspection includes trace, breakpoints
-and timeline PCs and CCK positions. Historical CPU snapshots stay with the owner.
-The GUI thread formats the returned data and prepares the visible rows.
+### Native Studio inspection
+
+The worker returns one exchange-owned inspection snapshot of the stopped
+machine. It includes CPU registers and status, a detached read-only copy of
+physical memory, the clock and retired-instruction total, trace, breakpoints
+and timeline details including PCs and CCK positions. Historical CPU snapshots
+stay with the worker. The GUI formats, browses, searches and compares owned
+data. Disassembly and assembly can use local helpers that work on copied
+inputs without a live machine.
 Before Run, the owner captures an inspection snapshot of the stopped machine.
 During continuous Run, the inspectors keep showing the prepared data. Game
 does not request inspector snapshots.
@@ -799,25 +867,38 @@ selection and its local save storage. The active machine's ROM filename
 changes after a successful owner reply. The Kickstart import picker directory changes after a
 successful catalog import.
 
-The machine owner collects completed disk recordings after each executed
-playback portion and at command boundaries, before replacing a disk binding.
-A portion can finish mid-field. Open gates continue recording while the
-host writes completed changes to their bound images. The native host publishes
-to the managed ADF. The browser publishes complete image revisions through
-IndexedDB. The owner reports a media change after the outstanding attempts
-settle.
+At field end or an earlier confirmed stop, the worker sends the completed
+disk recordings through the reply and event queue. Each changed track is an
+immutable full-turn snapshot of the magnetic impulses at write closure. The
+event identifies the original mount, disk, drive and track. An open write
+continues until the physical write ends. The host receives events even when
+picture publication is skipped or the GUI is idle. Host storage attempts for
+the same binding proceed in closure order. An outstanding attempt allows the
+machine to keep running or finish a requested Pause at the usual field boundary.
+The native host publishes to the bound file. The browser publishes complete
+image revisions through IndexedDB. [Disk publication and mount access](../Floppy.md#durable-disk-images)
+
+### Startup, shutdown and real-time clock
+
+The native worker constructs the machine on its thread and owns the debugger
+when Studio needs it. On both targets the GUI supplies typed startup values
+including the requested view, configuration, UTC and battery values and any
+startup media. The worker reports its first accepted status through the reply
+and event queue. The lifecycle handle manages the worker and reports transport
+or startup errors.
 
 The browser initializes one main Wasm instance and one worker instance that
-shares its memory. [The launcher](../../../../tools/web.py) rebuilds the Rust standard library with
+shares its memory. The worker receives its endpoints and startup data once and
+constructs the machine there. [The launcher](../../../../tools/web.py) rebuilds the Rust standard library with
 atomics and exports thread-local initialization data. Trunk provides the
 required isolation headers and disables its automatic second initializer.
 Early wake messages signal work that stays in the shared queues until the
 worker finishes its single initialization.
 
 Worker shutdown drops the owner and releases its stack and thread-local
-storage before sending its shutdown acknowledgement. On native close, the application
-waits asynchronously for the owner's final battery data before normal
-persistence.
+storage before sending its shutdown acknowledgement. The final RTC battery
+value reaches the GUI through the reply and event queue. On native close,
+the application waits asynchronously for that value before normal persistence.
 
 On the first UI pass after its latest coherent UTC sample changes, the
 frontend refreshes the [RTC's](../RTC.md) UTC seconds. The same rule applies during
@@ -897,6 +978,5 @@ The active palette supplies the colors for each cue.
 - [General Architecture](../General%20Architecture.md): Machine ownership and the boundary between emulation and host presentation.
 - [Debugger](Debugger.md): Execution and inspection behavior behind the debugger view.
 - [egui best practices](../../../../.agents/references/egui-best-practices.md) describes frontend implementation and layout ownership.
-- [Host input](../../../../crates/gui/src/host_input.rs): Ordered admission and peripheral delivery.
 - [Host key mapping](../../../../crates/gui/src/host_keys.rs): Physical positions to Amiga codes.
 - [GUI source](../../../../crates/gui/src/gui.rs): Native and browser entry points, view state, and layout modules.

@@ -244,11 +244,8 @@ impl EmulatorApp {
         let active = self
             .configuration_being_edited()
             .map(|configuration| configuration.controls.clone());
-        if let (Some(controls), Some(runtime)) = (&active, &self.host.runtime) {
-            if !runtime
-                .input_sender()
-                .configure(controls, &editor.catalog.mappings)
-            {
+        if let (Some(controls), Some(frontend)) = (&active, &self.host.frontend) {
+            if !frontend.input.configure(controls, &editor.catalog.mappings) {
                 ctx.request_repaint_after(crate::host_runtime::HOST_RETRY_DELAY);
                 return;
             }

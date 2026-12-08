@@ -1,20 +1,16 @@
 //! Observe the floppy workload and complete its normal disk writes.
 
-#[path = "benchmark/sample.rs"]
-mod sample;
-
 use super::super::check_running_game;
-use super::super::progress::{
-    validate_game_view, validate_running, validate_speed, Display, MEASUREMENT_SPEED,
-};
-use super::super::protocol::{FloppyFpsObservation, FpsCommand, FpsObservation, FpsValue};
-use crate::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
+use super::super::progress::{validate_game_view, validate_speed, Display, MEASUREMENT_SPEED};
 use crate::EmulatorApp;
+use exchange::fps::{
+    validate_floppy_playback, validate_writable_df0, FloppyFpsObservation, FloppyGuest,
+    FloppyObservation, FloppySample, FloppySampler, FloppyWorkload, FpsCommand, FpsObservation,
+    FpsValue, PeakWorkload,
+};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::ViewMode;
-pub use sample::{FieldTrace, Observation, Sample, Sampler as FloppySampler};
-use sample::{Guest, READ_MARKER, WRITE_MARKER};
-use serde::Serialize;
+use exchange::host_commands::ViewMode;
+use exchange::host_commands::{HostCommand, HostObservation, HostReply, HostValue};
 use std::time::Duration;
 
 const MEASUREMENT_TIMEOUT: Duration = Duration::from_secs(45);
@@ -26,72 +22,6 @@ const SCENE_COLORS: [egui::Color32; 3] = [
     egui::Color32::from_rgb(0xcc, 0xee, 0xff),
     egui::Color32::from_rgb(0x11, 0x33, 0x55),
 ];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Workload {
-    Read,
-    Write,
-}
-
-impl Workload {
-    pub(in super::super) fn peak_sampler(self) -> FloppySampler {
-        FloppySampler::new(Some(self.marker())).with_peak()
-    }
-
-    fn marker(self) -> u16 {
-        match self {
-            Self::Read => READ_MARKER,
-            Self::Write => WRITE_MARKER,
-        }
-    }
-}
-
-impl TryFrom<&str> for Workload {
-    type Error = &'static str;
-
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "read" => Ok(Self::Read),
-            "write" => Ok(Self::Write),
-            _ => Err("Floppy Game workload must be read or write"),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl TryFrom<&std::ffi::OsStr> for Workload {
-    type Error = &'static str;
-
-    fn try_from(value: &std::ffi::OsStr) -> Result<Self, Self::Error> {
-        value
-            .to_str()
-            .and_then(|value| Self::try_from(value).ok())
-            .ok_or("AMIGA_FLOPPY_FPS must be read or write")
-    }
-}
-
-pub fn observe_floppy_guest(memory: &physical_memory::PhysicalMemory) -> Guest {
-    sample::observe_guest(|address| memory.read_chip_word_debug(address))
-}
-
-pub fn floppy_write_idle(guest: Guest) -> Result<bool, String> {
-    if guest.marker != WRITE_MARKER || guest.fault != 0 || guest.transfers == 0 {
-        return Err("The floppy write guest lost its progress before pausing".into());
-    }
-    Ok(guest.write_idle)
-}
-
-pub fn validate_writable_df0(status: HostStatus) -> Result<(), String> {
-    let df0 = status.drives[0];
-    if df0.write_failed {
-        return Err("Game could not save a completed write to DF0".into());
-    }
-    if !df0.connected || !df0.inserted || df0.read_only || !df0.write_access {
-        return Err("The floppy Game benchmark requires its writable disk in DF0".into());
-    }
-    Ok(())
-}
 
 pub fn stopped_floppy_flushed(
     expected_marker: u16,
@@ -105,16 +35,6 @@ pub fn stopped_floppy_flushed(
     Ok(!observation.write_pending)
 }
 
-pub fn validate_floppy_playback(status: HostStatus) -> Result<(), String> {
-    #[cfg(not(target_arch = "wasm32"))]
-    if status.view != ViewMode::ScreenOnly || status.switch_pending {
-        return Err("The session left Game view".into());
-    }
-    validate_running(status)?;
-    validate_speed(status.speed, MEASUREMENT_SPEED)?;
-    validate_writable_df0(status)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Sampling,
@@ -126,7 +46,7 @@ enum Phase {
 
 #[derive(Debug)]
 pub(in super::super) struct Run {
-    workload: Workload,
+    workload: FloppyWorkload,
     launched_at: Duration,
     finish_started_at: Option<Duration>,
     phase: Phase,
@@ -134,14 +54,14 @@ pub(in super::super) struct Run {
     peak: bool,
     peak_started: bool,
     field_boundaries_ns: Option<Vec<(u64, u64)>>,
-    sample: Option<Sample>,
+    sample: Option<FloppySample>,
     disk: Option<String>,
     scene_marker_field: Option<u64>,
     scene_field: Option<u64>,
 }
 
 impl Run {
-    pub(in super::super) fn new(workload: Workload, now: Duration, peak: bool) -> Self {
+    pub(in super::super) fn new(workload: FloppyWorkload, now: Duration, peak: bool) -> Self {
         Self {
             workload,
             launched_at: now,
@@ -251,7 +171,7 @@ impl Run {
                         )))
                     } else {
                         Some(HostCommand::Fps(FpsCommand::StartPeak(
-                            super::super::PeakWorkload::Floppy(self.workload),
+                            PeakWorkload::Floppy(self.workload),
                         )))
                     }
                 } else {
@@ -271,11 +191,11 @@ impl Run {
 
     fn request_pause(&mut self) -> HostCommand {
         match self.workload {
-            Workload::Read => {
+            FloppyWorkload::Read => {
                 self.phase = Phase::Pausing;
                 HostCommand::Pause
             }
-            Workload::Write => HostCommand::Fps(FpsCommand::PauseBetweenFloppyWrites),
+            FloppyWorkload::Write => HostCommand::Fps(FpsCommand::PauseBetweenFloppyWrites),
         }
     }
 
@@ -305,7 +225,7 @@ impl Run {
                     validate_floppy_playback(status)?;
                 }
             }
-            (Phase::Pausing, HostValue::Done) if self.workload == Workload::Read => {}
+            (Phase::Pausing, HostValue::Done) if self.workload == FloppyWorkload::Read => {}
             (Phase::VerifyingStopped, HostValue::Fps(FpsValue::Floppy(observation)))
                 if !status.running =>
             {
@@ -344,9 +264,9 @@ impl Run {
         if self.peak || self.scene_field.is_none() {
             return Ok(());
         }
-        let point = Observation {
+        let point = FloppyObservation {
             field,
-            guest: Guest {
+            guest: FloppyGuest {
                 marker: observation.marker,
                 transfers: observation.transfers,
                 fault: observation.fault,
@@ -410,7 +330,7 @@ impl Run {
             "display": display,
             "fullscreen": error.is_none(),
             "scene_field": self.scene_field,
-            "write_flushed": self.workload == Workload::Write && self.finished(),
+            "write_flushed": self.workload == FloppyWorkload::Write && self.finished(),
         })
     }
 }

@@ -95,7 +95,10 @@ fn protected_dma_preserves_raw_media_and_writable_dma_publishes_the_final_labele
 #[test]
 fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
     let standard = VideoStandard::Ntsc;
-    let mut start = mounted(standard, 0, &vec![0; FORMATTED_DISK_BYTES]);
+    let mut adf = vec![0; FORMATTED_DISK_BYTES];
+    adf[11 * 512..12 * 512].fill(0x71);
+    let format = DiskImageFormat::from_bytes(&adf).unwrap();
+    let mut start = mounted(standard, 0, &adf);
     start.floppy.enable_floppy_recording_observer();
     // Write through INDEX from the gap into sector zero.
     advance_drive_clock(&mut start, standard.color_clock_hz() / 5 - 800);
@@ -112,7 +115,9 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
         }
         write_sector(&mut m, &raw);
         finish_sector(&mut m);
-        let records = take_changes(&mut m.floppy);
+        let closed = m.floppy.take_floppy_recordings();
+        let snapshots = closed.clone().into_snapshots();
+        let records = closed.map(|gate| format.interpret(gate));
         assert_eq!(records.len(), 1);
         let record = &records[0];
         if valid && payload != 0 {
@@ -130,6 +135,23 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
                 "label-only, corrupt or duplicate recording must retain the ADF"
             );
         }
+        assert_eq!(snapshots.len(), 1);
+        let snapshot = &snapshots[0];
+        assert_eq!((snapshot.drive(), snapshot.surface()), (0, 0));
+        let mut current = adf.clone();
+        format
+            .apply_track_snapshot(
+                &mut current,
+                snapshot.surface(),
+                snapshot.clock_hz(),
+                snapshot.impulse_positions(),
+            )
+            .unwrap();
+        let mut expected = adf.clone();
+        if valid {
+            expected[..512].fill(payload);
+        }
+        assert_eq!(current, expected);
     }
 }
 

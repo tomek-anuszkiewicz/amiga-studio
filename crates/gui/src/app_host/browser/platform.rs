@@ -6,8 +6,53 @@ use super::{
 };
 use crate::host_runtime::{host_release_pending, take_pointer_capture_loss};
 use crate::EmulatorApp;
+use exchange::host_commands::StorageFailure;
+use exchange::Wake;
+use wasm_bindgen::prelude::*;
 
 pub(super) const NATIVE_POINTER_CAPTURE: bool = false;
+
+pub(super) fn connect_keyboard(wake: Wake, context: &egui::Context) -> Wake {
+    let ctx = context.clone();
+    wake.with_browser_keyboard(move |kind, key, generation, focused| {
+        let generation = Some(generation);
+        match (kind, key) {
+            ("focus", _) => {
+                crate::keyboard_input::receive_focus(&ctx, focused, generation);
+                ctx.request_repaint();
+                true
+            }
+            ("key", Some(json)) => {
+                let Ok(key) = serde_json::from_str(json) else {
+                    return false;
+                };
+                crate::keyboard_input::receive_focus(&ctx, focused, generation);
+                let handled = crate::keyboard_input::receive_key(&ctx, key, generation);
+                ctx.request_repaint();
+                handled
+            }
+            _ => false,
+        }
+    })
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
+}
+
+pub(super) fn report_floppy_failure(failure: &StorageFailure) {
+    if let Some(drive) = failure.drive {
+        let medium = failure.medium.as_deref().unwrap_or("Unknown disk");
+        console_error(&format!(
+            "{} (DF{drive}, {medium}). {} {}",
+            failure.operation,
+            failure.cause,
+            failure.outcome.label()
+        ));
+    }
+}
 
 impl AppHost {
     pub(super) fn resolve_pointer_capture(&self, ctx: &egui::Context, capture: bool) -> bool {
@@ -28,15 +73,15 @@ impl EmulatorApp {
         gameplay: bool,
         frontend: bool,
     ) {
-        let Some(runtime) = &self.host.runtime else {
+        let Some(endpoints) = &self.host.frontend else {
             return;
         };
-        let sender = runtime.input_sender();
+        let sender = &endpoints.input;
         let mouse = self.player.captured;
         if activate_host_input(
             ctx,
             &mut self.player,
-            &sender,
+            sender,
             &mut self.host.activation_pending,
             |recording| {
                 sender.apply_input_activation(gameplay, mouse, gameplay, Some(frontend), recording)
@@ -55,7 +100,7 @@ impl EmulatorApp {
 
         let mut completed = Vec::new();
         self.host
-            .collect_replies(|_, effect, reply| completed.push((effect, reply)));
+            .collect_replies(ctx, |_, effect, reply| completed.push((effect, reply)));
         self.host.flush();
         completed
     }

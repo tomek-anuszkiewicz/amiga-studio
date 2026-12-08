@@ -4,6 +4,8 @@ use crate::app_host::HostEffect;
 use crate::host_commands::{HostCommand, HostValue};
 use crate::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
 use crate::EmulatorApp;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
+use exchange::save_metadata::SaveAssociation;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod active_library;
@@ -82,7 +84,7 @@ pub struct PlayerState {
     #[cfg(target_arch = "wasm32")]
     pub(crate) browser: browser::PackagedPlayer,
     pub(crate) drive_activity:
-        [crate::layout::game::drive_activity::DriveActivity; config::FLOPPY_DRIVE_COUNT],
+        [crate::layout::game::drive_activity::DriveActivity; FLOPPY_DRIVE_COUNT],
     pub screen: PlayerScreen,
     pub catalog: ConfigurationCatalog,
     pub editor: Option<crate::configuration_edit::ConfigurationEdit>,
@@ -106,7 +108,7 @@ pub(crate) enum PlayerEffect {
         configuration: NamedConfiguration,
         mappings: Vec<JoystickMapping>,
         disks: Vec<SessionDisk>,
-        association: save_state::SaveAssociation,
+        association: SaveAssociation,
         #[cfg(not(target_arch = "wasm32"))]
         target: native::LaunchTarget,
     },
@@ -317,9 +319,10 @@ impl EmulatorApp {
 
     fn validate_current_input(&self) -> Result<(), String> {
         if let Some(configuration) = self.current_input_configuration() {
-            configuration
-                .controls
-                .validate(self.player.current_mappings())?;
+            crate::player_config::validate_controls(
+                &configuration.controls,
+                self.player.current_mappings(),
+            )?;
             self.host_sources_available(&configuration.controls)?;
         }
         Ok(())
@@ -360,7 +363,7 @@ impl EmulatorApp {
             .zip(id.as_ref())
             .map(|(game, disk_id)| HostCommand::MountLibraryDisk {
                 drive,
-                game: game.clone(),
+                game: game.location(),
                 disk_id: disk_id.clone(),
                 name: name.clone(),
             });

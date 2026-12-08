@@ -2,127 +2,12 @@
 
 mod location;
 
-use crate::disk_import::validate_disk_filename;
-use serde::{Deserialize, Serialize};
-use std::path::{Component, Path, PathBuf};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GameDisk {
-    pub id: String,
-    pub filename: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub allow_writing: bool,
-}
-
-impl GameDisk {
-    pub(crate) fn asset_path(&self, directory: &Path) -> Result<PathBuf, String> {
-        validate_disk_filename(&self.filename)?;
-        Ok(directory.join("disks").join(&self.filename))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GameStartState {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GameManifest {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub configuration: String,
-    pub disks: Vec<GameDisk>,
-    pub mounted: [Option<String>; 4],
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub start_states: Vec<GameStartState>,
-    pub artwork: Option<String>,
-    pub description: Option<String>,
-}
-
-impl GameManifest {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.id.trim().is_empty() || self.title.trim().is_empty() {
-            return Err("Game ID and title are required".into());
-        }
-        let mut ids = Vec::new();
-        let mut filenames = std::collections::HashSet::new();
-        for disk in &self.disks {
-            if disk.id.is_empty() || ids.contains(&disk.id) {
-                return Err("Disk IDs must be nonempty and unique".into());
-            }
-            ids.push(disk.id.clone());
-            validate_disk_filename(&disk.filename)?;
-            if !filenames.insert(&disk.filename) {
-                return Err(format!("Disk filename collision: {}", disk.filename));
-            }
-        }
-        for id in self.mounted.iter().flatten() {
-            if !ids.contains(id) {
-                return Err(format!("Unknown mounted disk ID: {id}"));
-            }
-        }
-        self.validate_distinct_mounts(&self.mounted)?;
-        for asset in [&self.artwork, &self.description].into_iter().flatten() {
-            relative_asset(Path::new("."), asset)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_distinct_mounts(
-        &self,
-        mounted: &[Option<String>; config::FLOPPY_DRIVE_COUNT],
-    ) -> Result<(), String> {
-        for (drive, id) in mounted.iter().enumerate() {
-            let Some(id) = id else { continue };
-            if let Some(first) = mounted[..drive]
-                .iter()
-                .position(|other| other.as_ref() == Some(id))
-            {
-                let name = self
-                    .disks
-                    .iter()
-                    .find(|disk| &disk.id == id)
-                    .map_or(id.as_str(), |disk| disk.filename.as_str());
-                return Err(format!(
-                    "Disk {name} is assigned to both DF{first} and DF{drive}"
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    pub fn validate_association(
-        &self,
-        association: &save_state::SaveAssociation,
-    ) -> Result<(), String> {
-        if association.game_id.as_deref() != Some(&self.id) {
-            return Err("Save belongs to another game".into());
-        }
-        for id in association.mounted.iter().flatten() {
-            if !self.disks.iter().any(|disk| &disk.id == id) {
-                return Err(format!("Save refers to an unknown disk: {id}"));
-            }
-        }
-        Ok(())
-    }
-}
-
-pub fn relative_asset(directory: &Path, relative: &str) -> Result<PathBuf, String> {
-    let path = Path::new(relative);
-    if relative.is_empty()
-        || path
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
-    {
-        return Err(format!(
-            "Asset must use a relative path inside the game directory: {relative}"
-        ));
-    }
-    Ok(directory.join(path))
-}
+use exchange::library_media::LibraryGameLocation;
+pub(crate) use exchange::library_media::{
+    discover_manifests, load_manifest, require_unique_game_id, ManifestEntry,
+};
+pub use exchange::library_media::{relative_asset, GameDisk, GameManifest, GameStartState};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct LibraryGame {
@@ -135,6 +20,13 @@ pub struct LibraryGame {
 }
 
 impl LibraryGame {
+    pub(crate) fn location(&self) -> LibraryGameLocation {
+        LibraryGameLocation {
+            directory: self.directory.clone(),
+            game_id: self.manifest.id.clone(),
+        }
+    }
+
     fn with_assets(entry: ManifestEntry) -> Self {
         let ManifestEntry {
             directory,
@@ -176,71 +68,6 @@ impl GameLibrary {
             errors,
         })
     }
-}
-
-#[derive(Debug)]
-pub(crate) struct ManifestEntry {
-    pub directory: PathBuf,
-    pub manifest: GameManifest,
-}
-
-pub(crate) fn discover_manifests(root: &Path) -> Result<(Vec<ManifestEntry>, Vec<String>), String> {
-    let mut games: Vec<ManifestEntry> = Vec::new();
-    let mut errors = Vec::new();
-    let entries = std::fs::read_dir(root).map_err(|e| e.to_string())?;
-    for entry in entries {
-        let entry = entry.map_err(|e| e.to_string())?;
-        if !entry
-            .file_type()
-            .map_err(|error| error.to_string())?
-            .is_dir()
-        {
-            continue;
-        }
-        let directory = entry.path();
-        let manifest_path = directory.join("game.json");
-        match manifest_path.try_exists() {
-            Ok(false) => continue,
-            Ok(true) => {}
-            Err(error) => {
-                errors.push(format!("{}: {error}", manifest_path.display()));
-                continue;
-            }
-        }
-        let loaded = load_manifest(&directory).and_then(|manifest| {
-            if games
-                .iter()
-                .any(|existing| existing.manifest.id == manifest.id)
-            {
-                return Err(location::duplicate_id_error(&manifest.id));
-            }
-            Ok(manifest)
-        });
-        match loaded {
-            Ok(manifest) => games.push(ManifestEntry {
-                directory,
-                manifest,
-            }),
-            Err(error) => errors.push(format!("{}: {error}", manifest_path.display())),
-        }
-    }
-    games.sort_by(|a, b| a.manifest.title.cmp(&b.manifest.title));
-    Ok((games, errors))
-}
-
-pub(crate) fn require_unique_game_id(root: &Path, id: &str) -> Result<(), String> {
-    let (_, errors) = discover_manifests(root)?;
-    if location::has_duplicate_id(&errors, id) {
-        return Err(location::duplicate_id_error(id));
-    }
-    Ok(())
-}
-
-pub(crate) fn load_manifest(directory: &Path) -> Result<GameManifest, String> {
-    let bytes = std::fs::read(directory.join("game.json")).map_err(|e| e.to_string())?;
-    let manifest: GameManifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    manifest.validate()?;
-    Ok(manifest)
 }
 
 pub(crate) fn load_game(directory: &Path) -> Result<LibraryGame, String> {

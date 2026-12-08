@@ -228,15 +228,28 @@ Paula's write clock from the spacing of an ADF's prepared cells. The
 recorded interval may cross INDEX or end within a byte. All other positions
 retain their previous transitions. The drive asserts active-low write
 protection on CIA-A PA3 and leaves the raw track intact when the medium is
-protected. Paula can finish disk DMA before the drive consumes the last write
-signal. The controller's optional recording observer captures the drive, surface and
-angular samples that the head writes, including erasures and repeated values.
-It closes an observation when the physical write ends or before the drive's
-medium or protection changes. Reset closes all open observations. The controller
-queues the observations in the order the write gates close. Each entry preserves
-the samples written and the magnetic surface as it was when that gate closed,
-including when a later gate overwrites the same positions. A head change and
-a subsequent reset can each close a gate on every selected drive in one CCK.
+protected.
+
+The recording observer closes a write when the physical gate goes inactive,
+the head addresses a different track, or the drive otherwise ceases to be
+eligible to write. Reset closes all open writes. Ejection and loss of write
+access also close the affected write. The controller captures the old track
+before its context changes. Paula's DMA can finish before the serializer
+drains. DMA completion, a gap between pulses or a motor-off command alone
+can occur while the write continues. A head change and a subsequent reset
+can each close a write on every selected drive in one CCK.
+
+A write that changes a track produces one immutable version at closure. The
+version contains the actual angular positions of the magnetic impulses over a
+full turn, including the untouched arc. An erased impulse is absent at its
+former position. The snapshot identifies the original mount, disk, drive and
+track. A later write to the same track has its own version. The worker sends
+the waiting snapshots in closure order at field end, even when it skips the
+picture. If execution stops before the next field, the worker sends the
+waiting snapshots at the stop before advancing any further CCKs. If a
+command closes a write while execution is stopped, the worker sends the
+snapshot while stopped. An open write may span fields or a Pause and
+contributes a snapshot only when it closes with a changed track.
 
 An observing session allocates fixed space for completed gates at startup.
 The host can run for 96,000 CCKs between collections, enough for a full
@@ -259,28 +272,26 @@ If the next gate cannot fit, the observer panics before appending either its
 descriptor or its samples. The receiving session reuses its buffers across
 loads. A session with observation disabled allocates neither buffer.
 
-For a writable ordinary ADF, the disk-image adapter decodes the affected
-sectors from the circular track. It checks the track and sector numbers and
-both sector checksums before changing the payloads in the current ADF.
-Unrelated sectors keep their file contents. The adapter uses the validated sector
-number to locate each payload in the ADF. It ignores changes to sector labels
-and physical layout without a message. Invalid or ambiguous sectors cannot
-replace the file's data. The adapter leaves the ADF intact if the recording
-changes no validated sector payload. The drive retains its mounted raw
-tracks, including labels and recording phases, until ejection. Reinsertion
-prepares tracks from the current ADF. [Player disk controls](Application/GUI.md)
+For a writable ordinary ADF, the disk-image adapter decodes sectors from the
+complete circular track. It checks track and sector numbers and both sector
+checksums before changing payloads in the current ADF. The validated sector
+number locates each payload. Invalid or ambiguous sectors leave their file
+data intact, and sectors outside the accepted update keep their file contents.
+The format discards changes to sector labels and physical layout silently.
+If no validated sector payload changes, the ADF stays intact. The drive
+retains its mounted raw tracks, labels and recording phases until ejection.
+Reinsertion prepares tracks from the current ADF. [Player disk controls](Application/GUI.md)
 
-For an Extended ADF the disk-image adapter projects the recorded transitions
-onto the selected track's bit grid. Each pulse maps to the nearest trailing bit
-boundary, with an exact tie assigned to the later boundary. Two pulses in the same bit,
-including a pulse just outside the gate, cannot both fit. The host reports
-the track and bit and preserves the latest committed image.
-A populated raw entry keeps its length. A changed
-normal or unformatted entry uses the nominal 100,000-bit grid. Publication
-updates the recorded interval in the current file, extending the entry's
-allocation when necessary. Other entries keep their descriptors, contents and
-padding. The host writes the updated image bytes to the bound file. A write
-with no representable change requires no publication.
+For an Extended ADF the disk-image adapter projects the complete track's
+transitions onto its bit grid. Each pulse maps to the nearest trailing bit
+boundary, with an exact tie assigned to the later boundary. If two pulses
+map to the same bit, including across the edge of a written interval, the
+host reports the track and bit and retains the latest committed image.
+A populated raw entry keeps its declared length. A changed normal or
+unformatted entry uses the nominal 100,000-bit grid. The adapter updates the
+addressed track in the current image and extends its allocation when needed.
+Other entries keep their descriptors, contents and padding. When the snapshot
+has no representable change, the image stays intact.
 
 ## Durable disk images
 
@@ -299,15 +310,30 @@ rename. On Unix, another writer using the same advisory lock cannot acquire
 it while the mount holds the reservation. The file must be readable to mount it.
 Clearing **Read only** uses the reservation already held by the mount. It
 still requires the current path to identify that file and the write
-permission check to succeed. Write protection settles outstanding work and
-keeps the reservation. Ejection, replacement and normal close settle work
-before releasing it.
+permission check to succeed.
+
+On either host, changing write protection settles outstanding recordings and
+keeps any reservation that the new protection setting still requires. Plain
+**Eject** and normal shutdown settle outstanding recordings before releasing
+the affected reservations. A settlement requirement delays
+the dependent operation while normal CCK cadence and an independent **Pause**
+follow their usual rules.
+
+A replacement may complete while an attempt for the old disk is pending.
+The owner ejects the old disk from the drive before looking up or reading
+the replacement. If lookup, access or format validation fails, the drive
+stays empty and protected. An already committed write remains on the original
+target. Pending work may publish there only while the original authorization
+and binding are valid. A stale event or completion retains the old drive and
+disk identity and can never write to or change the replacement binding.
 
 The native owner stages a complete updated image and atomically replaces
 the bound file. It retains the reservation across publication, including
 on the replacement file. If the bound path is missing or names a different
-file, the owner rejects the operation and protects the mount. An external
-rename can cause this on Windows because the mount shares delete access.
+file, the owner rejects the operation and protects that mount if it is still
+active. An external rename can cause this on Windows because the mount shares
+delete access. Native write-back verification exercises ordinary paths.
+[Path review scope](../../../.agents/references/review-decisions.md#rd-005-filesystem-links-and-path-redirection)
 
 A packaged browser disk is identified by game, disk and base image SHA-256.
 IndexedDB holds its complete current image, committed revision and the
@@ -322,18 +348,26 @@ owner reserves writable access across drives and tabs until outstanding
 operations settle. A publication checks disk identity and the expected
 revision in the same transaction that stores the new image.
 
-The host preserves the order of completed qualifying recordings and publishes
-all changes from one recording together. An empty recording needs no host
-write. A browser write completes at transaction commit or abort. For a missing
-acknowledgment, the owner checks the attempt identity and committed revision
-before it settles the result when storage can establish it. An unresolved
-result remains unknown. A stale completion cannot change another binding.
+On native and browser, the host receives the snapshots independently of
+picture delivery and GUI draws. It matches the original mount and disk to
+their authorized storage binding and checks write access. For each valid
+snapshot, it starts one asynchronous attempt as soon as the storage for that
+binding is ready. Attempts for the same source run in closure order. The
+host applies all accepted changes from one snapshot together. It checks the
+original binding again before publication as the storage route permits.
+
+For a packaged disk, the IndexedDB transaction commits or aborts the whole
+image update. If acknowledgment is missing, the owner checks the attempt
+identity and committed revision when storage can establish the outcome.
+An unresolved result remains unknown.
 
 A confirmed failure preserves the latest committed image. The mounted surface
-can still supply the pulses written by the guest. The owner reports the failed
-attempt once and proceeds with later valid operations. A later write applies
-only its own changed data to the committed image. Loss of writable access
-protects the drive. [Storage feedback](Application/GUI.md#packaged-browser-game)
+can still supply the pulses written by the guest. The owner reports the
+failure once with the original drive, disk, cause and known storage outcome.
+Each later valid snapshot is a fresh attempt based on the complete track.
+It can include earlier changes that are still present after a failed attempt. Loss of writable
+access protects the affected mount if it is still active.
+[Storage feedback](Application/GUI.md#packaged-browser-game)
 
 A full internal machine snapshot holds raw tracks and their pulse phases and
 gaps. Durable player progress instead uses the latest committed image at load.

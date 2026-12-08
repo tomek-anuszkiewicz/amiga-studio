@@ -1,0 +1,231 @@
+//! Deliver magnetic closures at field and stop boundaries and settle dependent commands.
+
+use super::{MachineOwner, PlayerDisks};
+use crate::host_commands::HostCommand;
+use crate::host_media::{ClosedTrack, DiskWriteFinished, WriteMount};
+use config::FLOPPY_DRIVE_COUNT;
+
+#[derive(Debug)]
+pub(super) struct OutstandingWrites {
+    first: u64,
+    last: u64,
+    completed: std::collections::BTreeMap<u64, DiskWriteFinished>,
+}
+
+impl PlayerDisks {
+    pub(super) fn invalidate_mount(&mut self, drive: usize) {
+        if let Some(mount) = self.mounts[drive].take() {
+            mount.invalidate();
+        }
+    }
+
+    fn mount_for_write(
+        &mut self,
+        drive: usize,
+        disk: Option<&str>,
+        image_name: Option<&str>,
+    ) -> &mut WriteMount {
+        self.mounts[drive].get_or_insert_with(|| {
+            self.next_mount += 1;
+            let binding = self.mounted[drive].as_ref();
+            let name = binding.map_or_else(
+                || image_name.or(disk).unwrap_or("Unnamed disk").to_owned(),
+                |file| file.name(),
+            );
+            let disk = disk.unwrap_or(&name).to_owned();
+            WriteMount::new(
+                self.next_mount,
+                disk,
+                name,
+                drive,
+                self.mounted_formats[drive].as_ref(),
+                binding,
+            )
+        })
+    }
+}
+
+impl MachineOwner {
+    pub(super) fn stage_disk_writes(&mut self) {
+        let batch = self.machine.floppy.take_floppy_recordings();
+        if batch.is_empty() {
+            return;
+        }
+        for snapshot in batch.into_snapshots() {
+            let drive = snapshot.drive();
+            let name = self.sources.disks[drive]
+                .as_ref()
+                .and_then(|image| image.name.as_deref());
+            let mount =
+                self.disks
+                    .mount_for_write(drive, self.association.mounted[drive].as_deref(), name);
+            let event = mount.close_track(snapshot);
+            let outstanding = self
+                .disks
+                .outstanding
+                .entry(event.mount_id())
+                .or_insert_with(|| OutstandingWrites {
+                    first: event.sequence(),
+                    last: event.sequence(),
+                    completed: Default::default(),
+                });
+            outstanding.last = event.sequence();
+            self.disks.staged.push(event);
+        }
+    }
+
+    pub(in crate::host_owner) fn collect_disk_writes(&mut self) {
+        self.stage_disk_writes();
+        self.disks.ready.append(&mut self.disks.staged);
+    }
+
+    pub(crate) fn take_closed_tracks(&mut self) -> Vec<ClosedTrack> {
+        std::mem::take(&mut self.disks.ready)
+    }
+
+    pub(crate) fn complete_disk_write(&mut self, outcome: DiskWriteFinished) {
+        let id = outcome.mount_id;
+        // A newly delivered stale event can finish before an older in-flight
+        // attempt. Keep the original result order, including for retired mounts.
+        let Some(pending) = self.disks.outstanding.get_mut(&id) else {
+            return;
+        };
+        pending.completed.insert(outcome.sequence, outcome);
+        while let Some(pending) = self.disks.outstanding.get_mut(&id) {
+            let Some(result) = pending.completed.remove(&pending.first) else {
+                break;
+            };
+            if pending.first == pending.last {
+                self.disks.outstanding.remove(&id);
+            } else {
+                pending.first += 1;
+            }
+            self.apply_disk_outcome(result);
+        }
+    }
+
+    fn apply_disk_outcome(&mut self, outcome: DiskWriteFinished) {
+        let drive = outcome.drive;
+        let current = self.disks.mounts[drive]
+            .as_ref()
+            .is_some_and(|mount| mount.id == outcome.mount_id);
+        if current {
+            if let (Some(binding), Some(update)) =
+                (self.disks.mounted[drive].as_mut(), outcome.binding)
+            {
+                binding.apply_update(update);
+                let authorization = binding.authorization_copy();
+                self.disks.authorize(
+                    self.association.mounted[drive].as_deref(),
+                    Some(&authorization),
+                );
+            }
+            self.refresh_disk_protection();
+        }
+        match outcome.result {
+            Ok(bytes) if current => {
+                if let Some(source) = self.sources.disks[drive].as_mut() {
+                    source.bytes = bytes;
+                }
+            }
+            Err(failure) => {
+                if current {
+                    self.disks.write_failed[drive] = true;
+                }
+                self.report_storage_failure(failure);
+                if !self.machine.running {
+                    self.collect_disk_writes();
+                }
+            }
+            Ok(_) => {}
+        }
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// An explicit replacement invalidates the outgoing mount. Plain eject,
+    /// protection changes and commands that consume current sources settle first.
+    fn disk_barrier(command: &HostCommand) -> Option<Option<usize>> {
+        match command {
+            HostCommand::MountDisk {
+                drive,
+                disk_id: None,
+                bytes: None,
+                file: None,
+                ..
+            }
+            | HostCommand::SetDiskReadOnly { drive, .. } => Some(Some(*drive)),
+            HostCommand::Reset
+            | HostCommand::ResetWarm
+            | HostCommand::ResetPlayer(_)
+            | HostCommand::Launch { .. }
+            | HostCommand::QuickLoad { .. }
+            | HostCommand::Shutdown
+            | HostCommand::RestorePlayer { .. }
+            | HostCommand::LoadPlayerQuick { .. }
+            | HostCommand::SaveSnapshot
+            | HostCommand::QuickSave => Some(None),
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RelocateLibraryDisks { .. } => Some(None),
+            _ => None,
+        }
+    }
+
+    pub(in crate::host_owner) fn disk_write_pending(&self, drive: usize) -> bool {
+        self.disks.mounts[drive]
+            .as_ref()
+            .is_some_and(|mount| self.disks.outstanding.contains_key(&mount.id))
+    }
+
+    pub(crate) fn prepare_disk_command(&mut self, command: &HostCommand) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.check_disk_barrier(command).is_ok()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.check_disk_barrier(command).is_ok()
+                && (self.storage_exhausted || self.prepare_disk_reads(command))
+        }
+    }
+
+    pub(in crate::host_owner) fn check_disk_barrier(
+        &mut self,
+        command: &HostCommand,
+    ) -> Result<(), String> {
+        let Some(drive) = Self::disk_barrier(command) else {
+            return Ok(());
+        };
+        let pending = |owner: &Self| match drive {
+            Some(drive) if drive < FLOPPY_DRIVE_COUNT => owner.disk_write_pending(drive),
+            Some(_) => false,
+            None if matches!(command, HostCommand::Shutdown) => !owner.disks.outstanding.is_empty(),
+            None => owner
+                .disks
+                .mounts
+                .iter()
+                .flatten()
+                .any(|mount| owner.disks.outstanding.contains_key(&mount.id)),
+        };
+        let waiting = || "A dependent disk update is still in progress".to_owned();
+        if pending(self) {
+            return Err(waiting());
+        }
+        if let Some(drive) = drive {
+            if drive >= FLOPPY_DRIVE_COUNT {
+                return Ok(());
+            }
+            self.machine.floppy.finish_floppy_recording(drive);
+        } else if !matches!(command, HostCommand::SaveSnapshot | HostCommand::QuickSave) {
+            self.machine.floppy.finish_floppy_recordings();
+        }
+        self.stage_disk_writes();
+        if !self.machine.running {
+            self.disks.ready.append(&mut self.disks.staged);
+        }
+        if pending(self) {
+            Err(waiting())
+        } else {
+            Ok(())
+        }
+    }
+}

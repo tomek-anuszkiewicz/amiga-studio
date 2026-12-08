@@ -2,11 +2,11 @@
 
 use super::{PackagedDisk, PackagedGame, PackagedStartState};
 use crate::disk_import::read_disk_path;
-use crate::game_library::{self, GameManifest};
+use crate::game_library;
 use crate::host_keys::{amiga_key_code, amiga_key_name, frontend_key_position, HostKey};
 use crate::kickstarts::{native as kickstarts, sha256};
-use crate::player_config::{FrontendAction, InputSource, JOYSTICK_CONTACTS};
-use save_state::{MediaSources, SaveState, SourceImage};
+use crate::player_config::{frontend_action_label, FrontendAction, InputSource, JOYSTICK_CONTACTS};
+use exchange::library_media::validate_packaged_save;
 use std::collections::HashSet;
 use std::fs;
 use std::io::BufWriter;
@@ -123,6 +123,10 @@ fn load_game(directory: &Path) -> Result<PackagedGame, String> {
         .transpose()?
         .unwrap_or_default();
 
+    let disk_bytes: Vec<_> = disks
+        .iter()
+        .map(|disk| (disk.id.as_str(), disk.bytes.as_slice()))
+        .collect();
     let start_states = manifest
         .start_states
         .iter()
@@ -133,7 +137,7 @@ fn load_game(directory: &Path) -> Result<PackagedGame, String> {
                 }
                 let path = crate::start_state_storage::entry_path(directory, &manifest, &entry.id)?;
                 let bytes = fs::read(path).map_err(|error| error.to_string())?;
-                validate_start_state(&bytes, &manifest, &rom, &disks)?;
+                validate_packaged_save(&bytes, &manifest, &rom, &disk_bytes)?;
                 Ok(bytes)
             };
             let bytes = read()
@@ -162,40 +166,6 @@ fn load_game(directory: &Path) -> Result<PackagedGame, String> {
     Ok(game)
 }
 
-fn validate_start_state(
-    bytes: &[u8],
-    manifest: &GameManifest,
-    rom: &SourceImage,
-    disks: &[PackagedDisk],
-) -> Result<(), String> {
-    let state = SaveState::from_bytes(bytes).map_err(|error| error.to_string())?;
-    manifest.validate_association(&state.header.association)?;
-    manifest.validate_distinct_mounts(&state.header.association.mounted)?;
-    if !state.rom_matches(&rom.bytes) {
-        return Err("The start state's Kickstart differs from the game configuration".into());
-    }
-    let mut sources = MediaSources {
-        rom: Some(rom.clone()),
-        ..MediaSources::default()
-    };
-    for (drive, saved_drive) in state.saved_drives().into_iter().enumerate() {
-        let disk = state.header.association.mounted[drive]
-            .as_ref()
-            .and_then(|id| disks.iter().find(|disk| &disk.id == id));
-        if saved_drive.inserted != disk.is_some() {
-            return Err(format!(
-                "The saved disk for DF{drive} has no matching game association"
-            ));
-        }
-        sources.disks[drive] = disk.map(|disk| SourceImage {
-            name: Some(disk.filename.clone()),
-            bytes: disk.bytes.clone(),
-        });
-    }
-    state.restore(&sources).map_err(|error| error.to_string())?;
-    Ok(())
-}
-
 fn warn_browser_keys(game: &PackagedGame) {
     let controls = &game.configuration.controls;
     for (position, key) in [
@@ -211,7 +181,7 @@ fn warn_browser_keys(game: &PackagedGame) {
         };
         for action in FrontendAction::EDITABLE_KEYS {
             if frontend_key_position(controls.host.frontend.binding(action)) == Some(position) {
-                warn(action.label());
+                warn(frontend_action_label(action));
             }
         }
         let source_key = HostKey::Position(position.into());

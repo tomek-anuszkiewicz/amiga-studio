@@ -228,11 +228,8 @@ fn mixed_sources_preserve_original_basenames_and_boot_after_relocation() {
     app.start_library_game(reopened, None);
     let state = common::snapshot(&mut app);
     assert_eq!(app.player.mounted, game.manifest.mounted);
-    assert!(state.floppy.drives[0].disk_inserted);
-    assert_eq!(
-        save_state::disk_image::tracks_match_adf(&state.floppy.drives[0], &adf(0x33)),
-        Some(true)
-    );
+    assert!(state.drive(0).inserted());
+    assert_eq!(state.drive(0).tracks_match_adf(&adf(0x33)), Some(true));
 }
 
 #[test]

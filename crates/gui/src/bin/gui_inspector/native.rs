@@ -12,12 +12,17 @@ use egui::{pos2, vec2, Event};
 use egui_kittest::kittest::by;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
+use exchange::host_commands::{HostCommand, StudioCommand, ViewMode};
+use exchange::machine_config::{DeviceKind, KICKSTART_BASE, KICKSTART_ROM_SIZE};
+use exchange::media::MachineSetup;
+use exchange::Startup;
 use gui::library_edit::GameDraft;
 use gui::player::PlayerScreen;
 use gui::{DisasmEditState, EditRegister, EmulatorApp};
 
 const OWNER_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const OWNER_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1);
+const PREVIEW_PROGRAM_ADDRESS: u32 = 0x001000;
 
 fn print_usage() {
     eprintln!(
@@ -33,28 +38,143 @@ fn print_usage() {
     );
 }
 
-fn create_primed_app() -> Result<EmulatorApp, physical_memory::KickstartSizeError> {
-    let mut session = Box::new(debugger::DebuggerSession::new());
+fn preview_startup(code: &[u8], view: ViewMode) -> Startup {
+    let mut rom = vec![0; KICKSTART_ROM_SIZE];
+    rom[..4].copy_from_slice(&0x0008_0000_u32.to_be_bytes());
+    rom[4..8].copy_from_slice(&(KICKSTART_BASE + 8).to_be_bytes());
+    rom[8..8 + code.len()].copy_from_slice(code);
+    Startup {
+        view,
+        boot: Some(MachineSetup {
+            config: Default::default(),
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            drives: [true, false, false, false],
+            rom,
+            disks: std::array::from_fn(|_| None),
+        }),
+        ..Default::default()
+    }
+}
 
-    // Load sample assembly program: NOP, NOP, MOVE.W #$1234, D0, RTS
-    let code: [u8; 10] = [
-        0x4E, 0x71, // NOP
-        0x4E, 0x71, // NOP
-        0x30, 0x3C, 0x12, 0x34, // MOVE.W #$1234, D0
-        0x4E, 0x75, // RTS
+fn capture_app(scenario: &str) -> EmulatorApp {
+    // Program the CIA-A overlay pin as a low output so Studio edits can reach Chip RAM.
+    const ENABLE_CHIP_RAM: [u8; 18] = [
+        0x13, 0xfc, 0x00, 0x00, 0x00, 0xbf, 0xe0, 0x01, // MOVE.B #0,$BFE001
+        0x13, 0xfc, 0x00, 0x01, 0x00, 0xbf, 0xe2, 0x01, // MOVE.B #1,$BFE201
+        0x60, 0xfe, // BRA *
     ];
-    session.load_binary(debugger::DEFAULT_TARGET_ADDRESS, &code, true)?;
+    // Drive a DF0 step through the guest's CIA-B connector writes after Run.
+    const DRIVE_ACTIVITY: [u8; 34] = [
+        0x13, 0xfc, 0x00, 0xff, 0x00, 0xbf, 0xd1, 0x00, // MOVE.B #$FF,$BFD100
+        0x13, 0xfc, 0x00, 0xff, 0x00, 0xbf, 0xd3, 0x00, // MOVE.B #$FF,$BFD300
+        0x13, 0xfc, 0x00, 0xf4, 0x00, 0xbf, 0xd1, 0x00, // MOVE.B #$F4,$BFD100
+        0x13, 0xfc, 0x00, 0xf5, 0x00, 0xbf, 0xd1, 0x00, // MOVE.B #$F5,$BFD100
+        0x60, 0xfe, // BRA *
+    ];
+    match scenario {
+        "clean_startup" => EmulatorApp::default(),
+        "drive_activity" => {
+            EmulatorApp::with_startup(preview_startup(&DRIVE_ACTIVITY, ViewMode::ScreenOnly))
+        }
+        _ => EmulatorApp::with_startup(preview_startup(&ENABLE_CHIP_RAM, ViewMode::Developer)),
+    }
+}
 
-    // Seed realistic register and debugger state
-    session.machine.cpu.state.set_d_long(0, 0xCAFE_BABE);
-    session.machine.cpu.state.set_d_long(1, 0x0000_1000);
-    session.machine.cpu.state.set_a_long(0, 0x0000_2000);
-    session.machine.cpu.state.set_sr(0x2700);
+fn seed_capture_program(
+    harness: &mut Harness<'_, EmulatorApp>,
+    scenario: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if matches!(scenario, "clean_startup" | "drive_activity") {
+        return Ok(());
+    }
 
-    // Step one instruction so trace log has entries and PC moves to $1002
-    session.control().step_instruction();
+    // Allow the CIA data and direction writes to reach the output pin.
+    for _ in 0..5 {
+        harness
+            .state_mut()
+            .host
+            .queue(HostCommand::Studio(StudioCommand::StepInstruction));
+    }
+    wait_for_preview(harness, "Enable Chip RAM", |app| {
+        app.host.is_idle()
+            && app
+                .host
+                .data
+                .as_ref()
+                .is_some_and(|data| data.memory().read_word_debug(0) == 0)
+    })?;
 
-    Ok(EmulatorApp::with_session(session))
+    const SAMPLE: [u8; 10] = [
+        0x4e, 0x71, // NOP
+        0x4e, 0x71, // NOP
+        0x30, 0x3c, 0x12, 0x34, // MOVE.W #$1234,D0
+        0x4e, 0x75, // RTS
+    ];
+    let mixed = scenario == "mixed_load_fps";
+    let program: &[u8] = if mixed {
+        include_bytes!("../../../../../tests/fps/mixed_load_fps/fixtures/program.bin")
+    } else {
+        &SAMPLE
+    };
+
+    let app = harness.state_mut();
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::WriteMemory {
+            address: PREVIEW_PROGRAM_ADDRESS,
+            bytes: program.to_vec(),
+            restart_instruction: false,
+        }));
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::SetRegister {
+            register: EditRegister::PC,
+            value: PREVIEW_PROGRAM_ADDRESS,
+        }));
+    app.host
+        .queue(HostCommand::Studio(StudioCommand::ClearTrace));
+    if mixed {
+        wait_for_preview(harness, "Initialize mixed workload", |app| {
+            app.host.is_idle()
+        })?;
+        let initial_field = harness.state().host.status.field_number;
+        for offset in 1..=64 {
+            harness
+                .state_mut()
+                .host
+                .queue(HostCommand::Studio(StudioCommand::StepField));
+            wait_for_preview(harness, "Advance mixed workload", |app| {
+                app.host.is_idle()
+                    && !app.host.status.running
+                    && app.host.status.field_number == initial_field + offset
+            })?;
+        }
+        harness.state_mut().set_view_mode(ViewMode::ScreenOnly);
+        wait_for_preview(harness, "Show mixed workload picture", |app| {
+            app.host.is_idle() && app.host.status.view == ViewMode::ScreenOnly
+        })?;
+    } else {
+        for (register, value) in [
+            (EditRegister::D(0), 0xCAFE_BABE),
+            (EditRegister::D(1), 0x0000_1000),
+            (EditRegister::A(0), 0x0000_2000),
+            (EditRegister::SR, 0x2700),
+        ] {
+            app.host
+                .queue(HostCommand::Studio(StudioCommand::SetRegister {
+                    register,
+                    value,
+                }));
+        }
+        app.host
+            .queue(HostCommand::Studio(StudioCommand::StepInstruction));
+        wait_for_preview(harness, "Step sample program", |app| {
+            app.host.is_idle()
+                && app.host.data.as_ref().is_some_and(|data| {
+                    data.cpu.instruction_pc() == PREVIEW_PROGRAM_ADDRESS + 2
+                        && data.trace.len() == 1
+                })
+        })?;
+    }
+    Ok(())
 }
 
 fn wait_for_preview(
@@ -84,9 +204,9 @@ fn replace_preview_session(
     library: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     const ROM: &str = "preview.rom";
-    let mut rom = vec![0; physical_memory::KICKSTART_ROM_SIZE];
+    let mut rom = vec![0; KICKSTART_ROM_SIZE];
     rom[..4].copy_from_slice(&0x0007_0000_u32.to_be_bytes());
-    rom[4..8].copy_from_slice(&(config::address_map::KICKSTART_BASE + 8).to_be_bytes());
+    rom[4..8].copy_from_slice(&(KICKSTART_BASE + 8).to_be_bytes());
     rom[8..10].copy_from_slice(&[0x60, 0xfe]); // BRA *
     fs::write(library.join(ROM), rom)?;
     harness
@@ -208,43 +328,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         scenario, width, height
     );
 
-    let app = if scenario == "mixed_load_fps" {
-        let mut session = Box::new(debugger::DebuggerSession::new());
-        session.load_binary(
-            debugger::DEFAULT_TARGET_ADDRESS,
-            include_bytes!("../../../../../tests/fps/mixed_load_fps/fixtures/program.bin"),
-            true,
-        )?;
-        // Advance the real guest past initialization before capturing its image.
-        for _ in 0..64 {
-            session.machine.step_frame();
-        }
-        let mut app = EmulatorApp::with_session(session);
-        app.set_view_mode(gui::ViewMode::ScreenOnly);
-        app
-    } else if scenario == "drive_activity" {
-        const IDLE_GUEST_CODE: [u8; 4] = [0x4e, 0x71, 0x60, 0xfc];
-        const RELEASED_CONTROLS: u8 = u8::MAX;
-        const DF0_STEP_LOW: u8 = 0xf4;
-        const DF0_STEP_RELEASED: u8 = 0xf5;
-        const CIA_CAPTURE_CCKS: u64 = 10;
-        let mut session = Box::new(debugger::DebuggerSession::new());
-        session.load_binary(debugger::DEFAULT_TARGET_ADDRESS, &IDLE_GUEST_CODE, true)?;
-        // Commit generic CIA registers, then deliver the connector normally.
-        session.machine.cia_b.set_prb(RELEASED_CONTROLS);
-        session.machine.cia_b.set_ddrb(RELEASED_CONTROLS);
-        session.machine.step_cycles(CIA_CAPTURE_CCKS);
-        session.machine.cia_b.set_prb(DF0_STEP_LOW);
-        session.machine.step_cycles(CIA_CAPTURE_CCKS);
-        session.machine.cia_b.set_prb(DF0_STEP_RELEASED);
-        let mut app = EmulatorApp::with_session(session);
-        app.set_view_mode(gui::ViewMode::ScreenOnly);
-        app
-    } else if scenario == "clean_startup" {
-        EmulatorApp::default()
-    } else {
-        create_primed_app()?
-    };
+    let app = capture_app(&scenario);
 
     // Prepare harness with wgpu offscreen renderer
     let mut harness = Harness::builder()
@@ -274,6 +358,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         std::thread::sleep(OWNER_POLL_INTERVAL);
     }
+
+    seed_capture_program(&mut harness, &scenario)?;
 
     // Apply scenario-specific interactions
     let preview_library = matches!(
@@ -396,10 +482,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             if scenario == "drive_activity" {
                 harness.get_by_label("DF0 activity: idle");
-                harness
-                    .state_mut()
-                    .host
-                    .queue(gui::host_commands::HostCommand::Run);
+                harness.state_mut().host.queue(HostCommand::Run);
                 let deadline = std::time::Instant::now() + OWNER_REPLY_TIMEOUT;
                 loop {
                     harness.step();
@@ -427,7 +510,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         "edit_disasm" => {
             // Trigger inline edit on disassembly at $1000
             harness.state_mut().studio.active_disasm_edit = Some(DisasmEditState {
-                addr: debugger::DEFAULT_TARGET_ADDRESS,
+                addr: PREVIEW_PROGRAM_ADDRESS,
                 text: "MOVE.W D0, D1".to_string(),
                 error: None,
             });

@@ -6,11 +6,11 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness, HarnessBuilder,
 };
+use exchange::host_commands::DiskFile;
+use exchange::save_metadata::SaveAssociation;
 use gui::game_library::{GameLibrary, GameManifest};
-use gui::host_commands::DiskFile;
 use gui::library_edit::{validate_game_name, GameDraft, StartupDisk};
 use gui::player_config::ConfigurationCatalog;
-use save_state::disk_image::prepare_adf;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -142,21 +142,19 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
     app.start_library_game(game, None);
     let state = common::snapshot(&mut app);
     assert_eq!(app.player.mounted, expected_ids);
-    let mut expected = debugger::DebuggerSession::new();
-    expected.machine.floppy.set_connections([true; 4]).unwrap();
-    let expected = &mut expected.machine.floppy;
-    expected
-        .drive_mut(2)
-        .insert_disk(prepare_adf(&std::fs::read(third).unwrap()).unwrap());
-    expected
-        .drive_mut(3)
-        .insert_disk(prepare_adf(&std::fs::read(second).unwrap()).unwrap());
-    for (actual, expected) in state.floppy.drives.iter().zip(expected.drives()) {
-        assert_eq!(actual.connected, expected.connected);
-        assert_eq!(actual.disk_inserted, expected.disk_inserted);
-        assert_eq!(
-            serde_json::to_value(actual).unwrap()["track_data"],
-            serde_json::to_value(&expected).unwrap()["track_data"]
+    let expected_disks = [
+        None,
+        None,
+        Some(std::fs::read(third).unwrap()),
+        Some(std::fs::read(second).unwrap()),
+    ];
+    for (index, bytes) in expected_disks.iter().enumerate() {
+        let drive = state.drive(index);
+        assert!(drive.connected(), "DF{index} must be connected");
+        assert_eq!(drive.inserted(), bytes.is_some(), "DF{index} media");
+        assert!(
+            drive.matches_prepared_tracks(bytes.as_deref()).unwrap(),
+            "DF{index} tracks"
         );
     }
 }
@@ -1213,17 +1211,11 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     assert_eq!(harness.state().player.mounted, startup);
     assert!(harness.state().host.status.running);
     let state = common::snapshot(harness.state_mut());
-    assert!(!state.floppy.drives[0].disk_inserted);
-    let mut expected = debugger::DebuggerSession::new();
-    expected
-        .machine
-        .floppy
-        .drive_mut(1)
-        .insert_disk(prepare_adf(&vec![0x55; 901120]).unwrap());
-    assert_eq!(
-        serde_json::to_value(&state.floppy.drives[1]).unwrap()["track_data"],
-        serde_json::to_value(&expected.machine.floppy.drive(1)).unwrap()["track_data"]
-    );
+    assert!(!state.drive(0).inserted());
+    assert!(state
+        .drive(1)
+        .matches_prepared_tracks(Some(&vec![0x55; 901120]))
+        .unwrap());
 }
 
 #[test]
@@ -1291,7 +1283,7 @@ fn invalid_manifests_and_duplicate_ids_are_reported_without_hiding_valid_games()
     assert!(relative_asset(&root, "disks/disk.adf")
         .unwrap()
         .starts_with(&root));
-    let association = save_state::SaveAssociation {
+    let association = SaveAssociation {
         game_id: Some(valid.id.clone()),
         mounted: [Some("unknown".into()), None, None, None],
     };

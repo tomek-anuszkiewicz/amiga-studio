@@ -1,15 +1,15 @@
-//! The native package builder and the default guest use their production paths.
+//! The native package builder uses its production paths.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use config::A500Config;
+use exchange::machine_config::{DeviceKind, MachineConfig};
+use exchange::media::MachineSetup;
+use exchange::save_metadata::SaveAssociation;
+use exchange::test_support::TestSave;
 use gui::game_library::GameLibrary;
 use gui::library_edit::GameDraft;
 use gui::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
-use machine_loop::A500Machine;
-use save_state::launch::{DeviceKind, MachineSetup};
-use save_state::SaveState;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -113,10 +113,11 @@ impl Fixture {
         let mut manifest = self.manifest_value();
         manifest["start_states"] = json!([{"id": START_ID, "name": "At the board"}]);
         self.manifest(manifest);
-        let prepared = setup(rom, self.disk.clone()).prepare().unwrap();
-        let mut state = SaveState::capture(&prepared.machine, &prepared.sources).unwrap();
-        state.header.association.game_id = Some(game.into());
-        state.header.association.mounted[0] = Some(disk.into());
+        let association = SaveAssociation {
+            game_id: Some(game.into()),
+            mounted: [Some(disk.into()), None, None, None],
+        };
+        let state = TestSave::prepare(setup(rom, self.disk.clone()), association, 0).unwrap();
         let bytes = state.to_json().unwrap().into_bytes();
         fs::write(
             self.game.join(format!("initial_states/{START_ID}.json")),
@@ -149,7 +150,7 @@ fn write_json(path: &Path, value: &Value) {
 
 fn setup(rom: Vec<u8>, disk: Vec<u8>) -> MachineSetup {
     MachineSetup {
-        config: A500Config::default(),
+        config: MachineConfig::default(),
         ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         drives: [true, true, false, false],
         rom,
@@ -417,10 +418,11 @@ fn a_named_start_with_a_duplicate_disk_fails_before_publishing() {
     fixture.manifest(manifest);
     let mut setup = setup(fixture.rom.clone(), fixture.disk.clone());
     setup.disks[1] = Some(fixture.disk.clone());
-    let prepared = setup.prepare().unwrap();
-    let mut state = SaveState::capture(&prepared.machine, &prepared.sources).unwrap();
-    state.header.association.game_id = Some("test-game".into());
-    state.header.association.mounted = [Some("board".into()), Some("board".into()), None, None];
+    let association = SaveAssociation {
+        game_id: Some("test-game".into()),
+        mounted: [Some("board".into()), Some("board".into()), None, None],
+    };
+    let state = TestSave::prepare(setup, association, 0).unwrap();
     fs::write(
         fixture.game.join(format!("initial_states/{START_ID}.json")),
         state.to_json().unwrap(),
@@ -464,57 +466,4 @@ fn invalid_manifests_and_named_state_associations_fail_before_publishing() {
     )
     .unwrap();
     fixture.assert_rejected("At the board");
-}
-
-fn run_fields(machine: &mut A500Machine, fields: usize) {
-    for _ in 0..fields {
-        machine.run_slice(72_000);
-    }
-}
-
-fn pixel(machine: &A500Machine, x: usize, y: usize) -> u32 {
-    let screen = &machine.denise.frame_builder;
-    screen.frame_buffer()[y * screen.row_stride() + x]
-}
-
-#[test]
-fn changing_the_adf_sector_changes_the_screen_with_the_same_demo_rom() {
-    let (rom, original_disk) = demo_media();
-    for (first_cell, color, first_word) in [(1, 0xFF22_4488, 0x0102), (3, 0xFF44_77CC, 0x0302)] {
-        let mut disk = original_disk.clone();
-        disk[0] = first_cell;
-        let mut machine = setup(rom.clone(), disk).prepare().unwrap().machine;
-        machine.run();
-        run_fields(&mut machine, 40);
-        assert!(!machine.cpu.state.is_halted());
-        assert_eq!(
-            machine.physical_memory.read_chip_word_debug(0x5500),
-            first_word
-        );
-        assert_eq!(machine.physical_memory.read_chip_word_debug(0x5502), 0x0300);
-        assert_eq!(pixel(&machine, 138, 118), color);
-        assert_eq!(pixel(&machine, 170, 118), 0xFF33_66AA);
-        assert_eq!(pixel(&machine, 202, 118), 0xFF44_77CC);
-
-        let background = pixel(&machine, 80, 80);
-        let ship = machine.physical_memory.read_chip_word_debug(0x6100);
-        machine
-            .game_ports
-            .set_joystick(1, [true, false, true, false, false, false]);
-        run_fields(&mut machine, 10);
-        let moved = machine.physical_memory.read_chip_word_debug(0x6100);
-        assert!((moved >> 8) < (ship >> 8));
-        assert!((moved & 0xFF) < (ship & 0xFF));
-        assert_ne!(pixel(&machine, 80, 80), background);
-
-        machine
-            .game_ports
-            .set_joystick(1, [false, false, false, false, true, false]);
-        run_fields(&mut machine, 5);
-        let shot = machine.physical_memory.read_chip_word_debug(0x6140);
-        assert_eq!(shot & 0xFF, moved & 0xFF);
-        assert!(shot >> 8 < moved >> 8);
-        let projectile_color = 0xFFFF_FFDD;
-        assert!((220..244).any(|y| (330..340).any(|x| pixel(&machine, x, y) == projectile_color)));
-    }
 }

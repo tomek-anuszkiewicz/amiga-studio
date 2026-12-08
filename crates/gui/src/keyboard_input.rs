@@ -419,7 +419,7 @@ impl KeyboardRouter {
                     && physical == "Escape"
                     && policy.native_capture_active())
         }) {
-            return action.key_command();
+            return frontend_key_command(action);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(command) = self.studio_command(physical, policy) {
@@ -429,15 +429,13 @@ impl KeyboardRouter {
     }
 }
 
-impl FrontendAction {
-    pub(crate) fn key_command(self) -> Option<KeyCommand> {
-        match self {
-            Self::Release => Some(KeyCommand::Release),
-            Self::Pause => Some(KeyCommand::Pause),
-            Self::Save => Some(KeyCommand::QuickSave),
-            Self::Load => Some(KeyCommand::QuickLoad),
-            Self::Debug => None,
-        }
+pub(crate) fn frontend_key_command(action: FrontendAction) -> Option<KeyCommand> {
+    match action {
+        FrontendAction::Release => Some(KeyCommand::Release),
+        FrontendAction::Pause => Some(KeyCommand::Pause),
+        FrontendAction::Save => Some(KeyCommand::QuickSave),
+        FrontendAction::Load => Some(KeyCommand::QuickLoad),
+        FrontendAction::Debug => None,
     }
 }
 

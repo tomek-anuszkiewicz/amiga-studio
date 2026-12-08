@@ -1,20 +1,21 @@
-use super::{AppHost, HostCommand, MachineOwner, StorageFailure, ViewMode, HOST_RETRY_DELAY};
+use super::{HostCommand, StorageFailure, ViewMode, HOST_RETRY_DELAY};
 use crate::host_commands::StorageOutcome;
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 use egui_kittest::{kittest::Queryable, Harness};
+use exchange::test_support::NativeFixture;
+use exchange::Startup;
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-fn paused_game() -> EmulatorApp {
-    let mut session = debugger::DebuggerSession::new();
-    let loaded = session.load_binary(0x1000, &[0x60, 0xfe], true);
-    assert!(loaded.is_ok(), "Could not load the guest loop: {loaded:?}");
-    let owner = MachineOwner::from_debugger(session, ViewMode::ScreenOnly);
-    let mut app = EmulatorApp::default();
-    *app.host = AppHost::new(owner);
-    app.view_mode = ViewMode::ScreenOnly;
+fn paused_game(failures: impl IntoIterator<Item = StorageFailure>) -> EmulatorApp {
+    let mut startup = Startup::default();
+    startup.view = ViewMode::ScreenOnly;
+    let fixture = NativeFixture::default()
+        .program(0x1000, &[0x60, 0xfe])
+        .with_storage_reports(failures);
+    let mut app = EmulatorApp::with_startup(startup.with_native_fixture(fixture));
     app.player.screen = PlayerScreen::Session;
     app
 }
@@ -70,12 +71,8 @@ fn log_line(number: usize) -> String {
 #[test]
 fn owner_storage_reports_keep_the_latest_hundred_across_native_views() {
     let profile = tempfile::tempdir().unwrap();
-    let mut app = paused_game();
+    let mut app = paused_game((0..112).map(recording_failure));
     app.host.enable_floppy_log(Some(profile.path().to_owned()));
-    let owner = app.host.startup.as_mut().unwrap();
-    for number in 0..112 {
-        owner.report_storage_failure(recording_failure(number));
-    }
     let mut harness = game_harness(app);
     wait(&mut harness, |app| {
         app.host.storage_reports.reports.len() == 100 && app.host.presented.is_some()
@@ -141,13 +138,8 @@ fn desktop_error_log_appends_after_app_process_restart() {
         assert_ne!(exe.parent().unwrap(), directory);
         assert_ne!(std::env::current_dir().unwrap(), directory);
         let number = std::env::var(ATTEMPT).unwrap().parse().unwrap();
-        let mut app = paused_game();
+        let mut app = paused_game([recording_failure(number)]);
         app.host.enable_floppy_log(Some(directory));
-        app.host
-            .startup
-            .as_mut()
-            .unwrap()
-            .report_storage_failure(recording_failure(number));
         let mut harness = game_harness(app);
         close(&mut harness).unwrap();
         return;
@@ -190,13 +182,8 @@ fn refused_log_append_keeps_the_original_report_and_game_controls() {
     let refused_path = profile.path().join("floppy-errors.log");
     std::fs::create_dir(&refused_path).unwrap();
     for directory in [Some(profile.path().to_owned()), None] {
-        let mut app = paused_game();
+        let mut app = paused_game([recording_failure(7)]);
         app.host.enable_floppy_log(directory.clone());
-        app.host
-            .startup
-            .as_mut()
-            .unwrap()
-            .report_storage_failure(recording_failure(7));
         let mut harness = game_harness(app);
         wait(&mut harness, |app| {
             app.host.storage_reports.reports.len() == 2
@@ -234,7 +221,7 @@ fn refused_log_append_keeps_the_original_report_and_game_controls() {
 
 #[test]
 fn reported_native_storage_full_prompts_once_then_shuts_down() {
-    let mut harness = game_harness(paused_game());
+    let mut harness = game_harness(paused_game([]));
     wait(&mut harness, |app| app.host.runtime.is_some());
     // Exercise classification and application routing with a controlled I/O result.
     let exhausted =

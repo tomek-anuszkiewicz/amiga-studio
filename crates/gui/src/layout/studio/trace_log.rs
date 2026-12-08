@@ -16,7 +16,7 @@ pub(super) fn render_trace_log(
     app: &mut EmulatorApp,
     inspection: &mut crate::inspection::Inspection,
     ui: &mut Ui,
-    data: &crate::host_inspection::HostInspection,
+    data: &exchange::host_inspection::HostInspection,
 ) {
     ui.scope(|ui| {
         let refresh = !inspection.frozen;
@@ -24,7 +24,7 @@ pub(super) fn render_trace_log(
             ui.disable();
         }
         if refresh {
-            inspection.trace.count = data.debugger.trace.len();
+            inspection.trace.count = data.trace.len();
             inspection.trace.label = format!("Recorded: {} / 1024 entries", inspection.trace.count);
         }
         egui::CollapsingHeader::new(RichText::new("📜 Execution Trace Log").strong())
@@ -74,7 +74,7 @@ pub(super) fn render_trace_log(
                         if refresh {
                             inspection.trace.rows.clear();
                             for idx in row_range.clone() {
-                                if let Some(entry) = data.debugger.trace.get(idx) {
+                                if let Some(entry) = data.trace.get(idx) {
                                     inspection.trace.rows.push((
                                         idx,
                                         format!(

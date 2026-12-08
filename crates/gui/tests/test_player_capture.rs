@@ -2,7 +2,15 @@
 mod common;
 use common::TestContext as _;
 use egui_kittest::kittest::NodeT;
-use gui::host_commands::{HostCommand, HostValue, StudioCommand};
+use exchange::host_commands::{
+    HostCommand, HostObservation, HostValue, RestoreMedia, StudioCommand,
+};
+use exchange::host_input::{HostInputEvent, INPUT_QUEUE_CAPACITY};
+use exchange::host_runtime::HostInputSender;
+use exchange::input_mapping::GamepadSample;
+use exchange::machine_config::DeviceKind;
+use exchange::save_metadata::SaveAssociation;
+use exchange::test_support::{MachineObservation, NativeFixture, TestSave};
 use gui::{EmulatorApp, ViewMode};
 
 fn running() -> (EmulatorApp, egui::Context) {
@@ -14,17 +22,15 @@ fn running_with(
     captured: bool,
     configuration: gui::player_config::NamedConfiguration,
 ) -> (EmulatorApp, egui::Context) {
-    let mut session = Box::new(debugger::DebuggerSession::new());
-    session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
-    save_state::launch::reconcile_ports(
-        &mut session.machine,
-        configuration
-            .controls
-            .ports
-            .each_ref()
-            .map(|port| port.device),
-    );
-    let mut app = EmulatorApp::with_session(session);
+    let ports = configuration
+        .controls
+        .ports
+        .each_ref()
+        .map(|port| port.device);
+    let fixture = NativeFixture::default()
+        .program(0x1000, &[0x60, 0xfe])
+        .ports(ports);
+    let mut app = common::app_with_fixture(fixture);
     app.set_view_mode(view);
     let ctx = egui::Context::default();
     common::settle(&mut app, &ctx);
@@ -141,11 +147,6 @@ fn guest_key_held(app: &mut EmulatorApp, code: u8) -> bool {
     common::observe_input(app, Some(code)).key_held.unwrap()
 }
 
-fn saved_key_held(state: &machine_loop::A500State, code: usize) -> bool {
-    let keyboard = serde_json::to_value(&state.keyboard).unwrap();
-    keyboard["held"][code / 64].as_u64().unwrap() & (1 << (code % 64)) != 0
-}
-
 fn wait_guest_key(app: &mut EmulatorApp, ctx: &egui::Context, code: u8, held: bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
@@ -179,7 +180,7 @@ fn active_running_sessions_deliver_keys_and_keyboard_joystick_with_the_mouse_fre
         delivered(&mut app, &ctx);
         assert!(fire(&mut app));
         assert_ne!(
-            owner_snapshot(&mut app).game_ports.pins.direction_pins[1] & 1,
+            owner_snapshot(&mut app).port_inputs().direction_pins[1] & 1,
             1
         );
         assert!(!guest_key_held(&mut app, 0x4c));
@@ -244,13 +245,13 @@ fn window_ingress_rejects_stale_generations_and_delivers_physical_hold_and_relea
     let (mut app, ctx) = running();
     let generation = app.host.status.generation;
     // Keep the physical key waiting for owner activation while the mouse is released.
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !sender.set_enabled(false, false, true) {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
-    let runtime = app.host.runtime.take().unwrap();
+    let frontend = app.host.frontend.take().unwrap();
     window_keys(
         &mut app,
         &ctx,
@@ -262,7 +263,7 @@ fn window_ingress_rejects_stale_generations_and_delivers_physical_hold_and_relea
     assert!(app.player.captured);
     app.player.captured = false;
     draw(&mut app, &ctx, None);
-    app.host.runtime = Some(runtime);
+    app.host.frontend = Some(frontend);
     draw(&mut app, &ctx, None);
     wait_guest_key(&mut app, &ctx, 0x35, true);
     assert!(!guest_key_held(&mut app, 0x20), "Stale A reached the guest");
@@ -310,7 +311,7 @@ fn window_ingress_focus_loss_and_inbox_overflow_release_held_guest_input() {
         &[("KeyB", false, generation), ("KeyA", true, generation)],
     );
     wait_guest_key(&mut app, &ctx, 0x20, true);
-    let overflow: Vec<_> = (0..=gui::host_input::INPUT_QUEUE_CAPACITY)
+    let overflow: Vec<_> = (0..=INPUT_QUEUE_CAPACITY)
         .map(|edge| ("KeyB", edge % 2 == 0, generation))
         .collect();
     window_keys(&mut app, &ctx, &overflow);
@@ -376,7 +377,7 @@ fn configured_letter_shortcuts_take_priority_over_guest_keys_and_joystick() {
     assert_eq!(app.host.status.generation, generation);
     delivered(&mut app, &ctx);
     assert_eq!(
-        owner_snapshot(&mut app).game_ports.pins.direction_pins[1] & 1,
+        owner_snapshot(&mut app).port_inputs().direction_pins[1] & 1,
         1
     );
     assert!(!guest_key_held(&mut app, 0x20));
@@ -514,11 +515,10 @@ fn saved_escape_release_binding_stays_ineffective_in_native_capture() {
 #[test]
 fn middle_mouse_cancels_motion_and_buttons_but_preserves_keyboard_and_joystick() {
     let (mut app, ctx) = running();
-    use gui::host_input::HostInputEvent;
-    // The Run reply can arrive before the worker publishes input-ready status.
+    // Let the running machine finish sampling input before injecting motion.
     delivered(&mut app, &ctx);
     let generation = app.host.status.generation;
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     for input in [
         HostInputEvent::MouseMotion {
@@ -546,10 +546,10 @@ fn middle_mouse_cancels_motion_and_buttons_but_preserves_keyboard_and_joystick()
     wait_guest_key(&mut app, &ctx, 0x20, true);
     delivered(&mut app, &ctx);
     let before = owner_snapshot(&mut app);
-    assert_eq!(before.game_ports.sample_ciaa_port_a_inputs() & 0x40, 0);
-    assert_eq!(before.game_ports.pins.direction_pins[1] & 1, 0);
-    let mouse = serde_json::to_value(before.game_ports.state.port1).unwrap();
-    assert!(mouse["Mouse"]["pending_x"].as_i64().unwrap() > 0);
+    assert_eq!(before.port_inputs().ciaa_port_a & 0x40, 0);
+    assert_eq!(before.port_inputs().direction_pins[1] & 1, 0);
+    let mouse = before.mouse(0).unwrap();
+    assert!(mouse.pending_x > 0);
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique("capture_requested"), true));
     let _ = ctx.run_test_ui(
         egui::RawInput {
@@ -570,12 +570,12 @@ fn middle_mouse_cancels_motion_and_buttons_but_preserves_keyboard_and_joystick()
     assert!(app.host.status.running);
     delivered(&mut app, &ctx);
     let after = owner_snapshot(&mut app);
-    let mouse = serde_json::to_value(after.game_ports.state.port1).unwrap();
-    assert_eq!(mouse["Mouse"]["pending_x"], 0);
-    assert_eq!(mouse["Mouse"]["left_button"], false);
-    assert_eq!(mouse["Mouse"]["right_button"], false);
-    assert_eq!(mouse["Mouse"]["middle_button"], false);
-    assert_eq!(after.game_ports.pins.direction_pins[1] & 1, 0);
+    let mouse = after.mouse(0).unwrap();
+    assert_eq!(mouse.pending_x, 0);
+    assert!(!mouse.left_button);
+    assert!(!mouse.right_button);
+    assert!(!mouse.middle_button);
+    assert_eq!(after.port_inputs().direction_pins[1] & 1, 0);
     assert!(guest_key_held(&mut app, 0x20));
     window_keys(
         &mut app,
@@ -585,7 +585,7 @@ fn middle_mouse_cancels_motion_and_buttons_but_preserves_keyboard_and_joystick()
     wait_guest_key(&mut app, &ctx, 0x20, false);
     delivered(&mut app, &ctx);
     assert_eq!(
-        owner_snapshot(&mut app).game_ports.pins.direction_pins[1] & 1,
+        owner_snapshot(&mut app).port_inputs().direction_pins[1] & 1,
         1
     );
     draw(&mut app, &ctx, None);
@@ -658,28 +658,23 @@ fn released_mouse_reads_help_and_returns_to_gameplay_without_guest_input() {
     wait_guest_key(h.state_mut(), &ctx, 0x20, false);
 }
 
-fn pad(sender: &gui::host_runtime::HostInputSender, generation: u64, pressed: bool) {
+fn pad(sender: &HostInputSender, generation: u64, pressed: bool) {
     // Standard controller south and up buttons.
     pad_buttons(sender, generation, if pressed { &[0, 12] } else { &[] });
 }
 
-fn pad_buttons(sender: &gui::host_runtime::HostInputSender, generation: u64, pressed: &[usize]) {
+fn pad_buttons(sender: &HostInputSender, generation: u64, pressed: &[usize]) {
     gamepad_sample(sender, generation, pressed, true);
 }
 
-fn gamepad_sample(
-    sender: &gui::host_runtime::HostInputSender,
-    generation: u64,
-    pressed: &[usize],
-    focused: bool,
-) {
+fn gamepad_sample(sender: &HostInputSender, generation: u64, pressed: &[usize], focused: bool) {
     let mut buttons = vec![false; 16];
     for &index in pressed {
         buttons[index] = true;
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let sample = gui::input_mapping::GamepadSample {
+        let sample = GamepadSample {
             identity: "pad".into(),
             name: "Test controller".into(),
             axes: vec![0.0, 0.0],
@@ -721,17 +716,14 @@ fn delivered_after(
     });
 }
 fn fire(app: &mut EmulatorApp) -> bool {
-    owner_snapshot(app).game_ports.sample_ciaa_port_a_inputs() & 0x80 == 0
+    owner_snapshot(app).port_inputs().ciaa_port_a & 0x80 == 0
 }
 
 fn observed_fire(app: &mut EmulatorApp) -> bool {
     common::observe_input(app, None).ciaa_port_a_inputs & 0x80 == 0
 }
-fn owner_snapshot(app: &mut EmulatorApp) -> Box<machine_loop::A500State> {
-    let reply = common::idle_command(
-        app,
-        HostCommand::Observe(gui::host_commands::HostObservation::MachineState),
-    );
+fn owner_snapshot(app: &mut EmulatorApp) -> MachineObservation {
+    let reply = common::idle_command(app, HostCommand::Observe(HostObservation::MachineState));
     let Ok(HostValue::MachineState(state)) = reply.value else {
         panic!("Missing machine snapshot");
     };
@@ -770,20 +762,20 @@ fn click_view_toolbar(app: &mut EmulatorApp, ctx: &egui::Context) {
 }
 
 #[track_caller]
-fn assert_held_view_controls(snapshot: &machine_loop::A500State, held: bool) {
-    assert_eq!(saved_key_held(snapshot, 0x20), held, "Amiga A key");
+fn assert_held_view_controls(snapshot: &MachineObservation, held: bool) {
+    assert_eq!(snapshot.key_held(0x20), held, "Amiga A key");
     assert_eq!(
-        snapshot.game_ports.pins.direction_pins[0] & 1 == 0,
+        snapshot.port_inputs().direction_pins[0] & 1 == 0,
         held,
         "Keyboard joystick up"
     );
     assert_eq!(
-        snapshot.game_ports.pins.direction_pins[1] & 1 == 0,
+        snapshot.port_inputs().direction_pins[1] & 1 == 0,
         held,
         "Gamepad up"
     );
     assert_eq!(
-        snapshot.game_ports.sample_ciaa_port_a_inputs() & 0x80 == 0,
+        snapshot.port_inputs().ciaa_port_a & 0x80 == 0,
         held,
         "Gamepad fire"
     );
@@ -798,7 +790,7 @@ fn view_change_releases_gameplay(start: ViewMode, via_toolbar: bool) {
         mapping: "arrows".into(),
     };
     let (mut app, ctx) = running_with(start, false, configuration);
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let generation = app.host.status.generation;
     delivered(&mut app, &ctx);
     pad(&sender, generation, false);
@@ -831,18 +823,14 @@ fn view_change_releases_gameplay(start: ViewMode, via_toolbar: bool) {
     let paused_cck = app.host.status.cck;
     let paused = owner_snapshot(&mut app);
     assert!(!app.host.status.running);
-    assert_eq!(paused.cck, paused_cck);
-    assert!(!saved_key_held(&paused, 0x20), "Amiga A key at pause");
-    for (port, label) in [
-        (paused.game_ports.port1(), "Keyboard joystick"),
-        (paused.game_ports.port2(), "Gamepad"),
-    ] {
-        let device = serde_json::to_value(port).unwrap();
-        let contacts = device["Joystick"]["direction_contacts"].as_u64().unwrap();
+    assert_eq!(paused.cck(), paused_cck);
+    assert!(!paused.key_held(0x20), "Amiga A key at pause");
+    for (port, label) in [(0, "Keyboard joystick"), (1, "Gamepad")] {
+        let contacts = paused.joystick_contacts(port).unwrap();
         assert_eq!(contacts & 1, 0, "{label} Up contact at pause");
     }
     assert!(
-        !paused.game_ports.fire1_port2(),
+        !paused.port_inputs().fire1_pressed[1],
         "Gamepad fire contact at pause"
     );
 
@@ -858,9 +846,9 @@ fn view_change_releases_gameplay(start: ViewMode, via_toolbar: bool) {
         assert_eq!(step.status.cck, paused_cck + 1);
         let sampled = owner_snapshot(&mut app);
         assert!(!app.host.status.running);
-        assert_eq!(sampled.cck, step.status.cck);
+        assert_eq!(sampled.cck(), step.status.cck);
         assert_held_view_controls(&sampled, false);
-        assert_ne!(sampled.cia_a.pins.port_a_input & 0x80, 0, "CIA-A Fire pin");
+        assert_ne!(sampled.ciaa_port_a_input() & 0x80, 0, "CIA-A Fire pin");
     }
     common::command(&mut app, HostCommand::Run);
     delivered(&mut app, &ctx);
@@ -938,7 +926,7 @@ fn configured_developer_button_opens_studio_on_a_focused_press_edge() {
         action: FrontendAction::Debug,
     }];
     let (mut app, ctx) = running_with(ViewMode::ScreenOnly, true, configuration);
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let initial = app.host.status;
     let generation = initial.generation;
 
@@ -978,16 +966,16 @@ fn configured_developer_button_opens_studio_on_a_focused_press_edge() {
     assert_eq!(studio.view_epoch, initial.view_epoch + 1);
     assert!(!app.player.captured);
     let stopped = owner_snapshot(&mut app);
-    assert!(stopped.denise.frame_cursor.field_finished);
-    assert!(!saved_key_held(&stopped, 0x20));
-    assert!(!stopped.game_ports.fire1_port2());
-    assert_eq!(app.host.data.as_ref().unwrap().cck, stopped.cck);
+    assert!(stopped.field_finished());
+    assert!(!stopped.key_held(0x20));
+    assert!(!stopped.port_inputs().fire1_pressed[1]);
+    assert_eq!(app.host.data.as_ref().unwrap().cck, stopped.cck());
 
     click_view_toolbar(&mut app, &ctx);
     common::settle(&mut app, &ctx);
     assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
     assert_eq!(app.host.status.generation, generation);
-    assert_eq!(app.host.status.cck, stopped.cck);
+    assert_eq!(app.host.status.cck, stopped.cck());
     assert!(!app.host.status.running);
     let returned_epoch = app.host.status.view_epoch;
 
@@ -1015,7 +1003,7 @@ fn switching_to_game_accepts_the_first_press_from_a_neutral_gamepad() {
         mapping: "arrows".into(),
     };
     let (mut app, ctx) = running_with(ViewMode::Developer, false, configuration);
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let generation = app.host.status.generation;
     delivered(&mut app, &ctx);
     pad(&sender, generation, false);
@@ -1040,12 +1028,12 @@ fn switching_to_game_accepts_the_first_press_from_a_neutral_gamepad() {
     delivered(&mut app, &ctx);
     let snapshot = owner_snapshot(&mut app);
     assert_eq!(
-        snapshot.game_ports.pins.direction_pins[1] & 1,
+        snapshot.port_inputs().direction_pins[1] & 1,
         0,
         "The first gamepad direction press reaches the guest"
     );
     assert_eq!(
-        snapshot.game_ports.sample_ciaa_port_a_inputs() & 0x80,
+        snapshot.port_inputs().ciaa_port_a & 0x80,
         0,
         "The first gamepad fire press reaches the guest"
     );
@@ -1053,10 +1041,9 @@ fn switching_to_game_accepts_the_first_press_from_a_neutral_gamepad() {
 
 #[test]
 fn changing_views_releases_the_captured_mouse_button() {
-    use gui::host_input::HostInputEvent;
     let (mut app, ctx) = running_with(ViewMode::Developer, true, Default::default());
     delivered(&mut app, &ctx);
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let generation = app.host.status.generation;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !sender.try_host_event(
@@ -1075,13 +1062,7 @@ fn changing_views_releases_the_captured_mouse_button() {
     app.set_view_mode(ViewMode::Developer);
     delivered(&mut app, &ctx);
     assert!(app.player.captured);
-    assert_eq!(
-        owner_snapshot(&mut app)
-            .game_ports
-            .sample_ciaa_port_a_inputs()
-            & 0x40,
-        0
-    );
+    assert_eq!(owner_snapshot(&mut app).port_inputs().ciaa_port_a & 0x40, 0);
 
     click_view_toolbar(&mut app, &ctx);
     common::settle(&mut app, &ctx);
@@ -1090,10 +1071,7 @@ fn changing_views_releases_the_captured_mouse_button() {
     assert!(!app.host.status.running);
     assert!(!app.player.captured);
     assert_eq!(
-        owner_snapshot(&mut app)
-            .game_ports
-            .sample_ciaa_port_a_inputs()
-            & 0x40,
+        owner_snapshot(&mut app).port_inputs().ciaa_port_a & 0x40,
         0x40
     );
 }
@@ -1108,7 +1086,7 @@ fn gamepad_plays_without_capture_survives_mouse_release_and_stops_outside_sessio
         mapping: "arrows".into(),
     };
     let (mut app, ctx) = running_with(ViewMode::ScreenOnly, false, configuration);
-    let sender = app.host.runtime.as_ref().unwrap().input_sender();
+    let sender = app.host.frontend.as_ref().unwrap().input.clone();
     let generation = app.host.status.generation;
     delivered_after_input_read(&mut app, &ctx);
     pad(&sender, generation, false);
@@ -1163,10 +1141,7 @@ fn gamepad_plays_without_capture_survives_mouse_release_and_stops_outside_sessio
         "Obsolete-generation controller samples must be discarded"
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !sender.try_host_event(
-        gui::host_input::HostInputEvent::ReleaseMouse { port: 0 },
-        generation,
-    ) {
+    while !sender.try_host_event(HostInputEvent::ReleaseMouse { port: 0 }, generation) {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
@@ -1418,11 +1393,8 @@ fn a_consumed_quick_save_press_cannot_type_when_an_editor_gains_focus() {
     let reply = common::command(
         &mut app,
         HostCommand::QuickLoad {
-            media: gui::host_commands::RestoreMedia::default(),
-            ports: [
-                save_state::launch::DeviceKind::Mouse,
-                save_state::launch::DeviceKind::Joystick,
-            ],
+            media: RestoreMedia::default(),
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         },
     );
     assert!(reply.value.is_ok());
@@ -1534,9 +1506,11 @@ fn save_description_harness(
     )
     .unwrap();
     let game = GameLibrary::discover(library).unwrap().games.remove(0);
-    let session = debugger::DebuggerSession::new();
-    let mut saved = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
-    saved.header.association.game_id = Some(game.manifest.id.clone());
+    let association = SaveAssociation {
+        game_id: Some(game.manifest.id.clone()),
+        ..Default::default()
+    };
+    let mut saved = TestSave::synthetic(association, 0).unwrap();
     saved.header.screenshot_png.clear();
     gui::game_library::persist_save(&game, &saved.to_json().unwrap()).unwrap();
     app.player.native.saves = gui::game_library::saves(&game).unwrap().entries;
@@ -1550,7 +1524,6 @@ fn save_description_harness(
 #[test]
 fn save_description_editor_blocks_session_input_until_fresh_input_after_close() {
     use egui_kittest::kittest::Queryable;
-    use gui::host_input::HostInputEvent;
     use gui::player_config::{InputSource, NamedConfiguration};
 
     let mut configuration = NamedConfiguration::default();
@@ -1562,7 +1535,7 @@ fn save_description_editor_blocks_session_input_until_fresh_input_after_close() 
     let mut h = save_description_harness(configuration, library.path());
     let ctx = h.ctx.clone();
     let generation = h.state().host.status.generation;
-    let sender = h.state().host.runtime.as_ref().unwrap().input_sender();
+    let sender = h.state().host.frontend.as_ref().unwrap().input.clone();
     common::settle_harness(&mut h);
     assert!(h.state().player.captured, "{:?}", h.state().file_error);
     delivered(h.state_mut(), &ctx);
@@ -1584,8 +1557,8 @@ fn save_description_editor_blocks_session_input_until_fresh_input_after_close() 
     queue_window_keys(&ctx, &[("KeyA", true, generation)]);
     delivered(h.state_mut(), &ctx);
     let before = owner_snapshot(h.state_mut());
-    assert!(saved_key_held(&before, 0x20));
-    assert_eq!(before.game_ports.sample_ciaa_port_a_inputs() & 0xc0, 0);
+    assert!(before.key_held(0x20));
+    assert_eq!(before.port_inputs().ciaa_port_a & 0xc0, 0);
     assert!(h.state().player.captured);
 
     common::settle_harness(&mut h);
@@ -1625,12 +1598,9 @@ fn save_description_editor_blocks_session_input_until_fresh_input_after_close() 
     h.get_by_label("Edit save description");
     delivered(h.state_mut(), &ctx);
     let suspended = owner_snapshot(h.state_mut());
-    assert!(!saved_key_held(&suspended, 0x20));
-    assert!(!saved_key_held(&suspended, 0x35));
-    assert_eq!(
-        suspended.game_ports.sample_ciaa_port_a_inputs() & 0xc0,
-        0xc0
-    );
+    assert!(!suspended.key_held(0x20));
+    assert!(!suspended.key_held(0x35));
+    assert_eq!(suspended.port_inputs().ciaa_port_a & 0xc0, 0xc0);
     assert_eq!(h.state().view_mode, ViewMode::ScreenOnly);
     assert!(h.state().host.status.running);
     h.get_by_label("Edit save description");
@@ -1645,9 +1615,9 @@ fn save_description_editor_blocks_session_input_until_fresh_input_after_close() 
     pad(&sender, generation, true);
     delivered(h.state_mut(), &ctx);
     let closed = owner_snapshot(h.state_mut());
-    assert!(!saved_key_held(&closed, 0x20));
-    assert!(!saved_key_held(&closed, 0x35));
-    assert_eq!(closed.game_ports.sample_ciaa_port_a_inputs() & 0xc0, 0xc0);
+    assert!(!closed.key_held(0x20));
+    assert!(!closed.key_held(0x35));
+    assert_eq!(closed.port_inputs().ciaa_port_a & 0xc0, 0xc0);
     assert!(!h.state().player.captured);
 
     queue_window_keys(
@@ -1658,8 +1628,8 @@ fn save_description_editor_blocks_session_input_until_fresh_input_after_close() 
     pad(&sender, generation, true);
     delivered(h.state_mut(), &ctx);
     let resumed = owner_snapshot(h.state_mut());
-    assert!(saved_key_held(&resumed, 0x35));
-    assert_eq!(resumed.game_ports.sample_ciaa_port_a_inputs() & 0xc0, 0x40);
+    assert!(resumed.key_held(0x35));
+    assert_eq!(resumed.port_inputs().ciaa_port_a & 0xc0, 0x40);
     assert_eq!(h.state().host.status.generation, generation);
     assert!(h.state().host.status.running);
 }
@@ -1696,7 +1666,7 @@ fn gamepad_quick_actions_use_press_edges_and_discard_same_sample_pause_on_load()
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut h);
     let generation = h.state().host.status.generation;
-    let sender = h.state().host.runtime.as_ref().unwrap().input_sender();
+    let sender = h.state().host.frontend.as_ref().unwrap().input.clone();
 
     pad_buttons(&sender, generation, &[]);
     pad_buttons(&sender, generation, &[QUICK_SAVE]);
@@ -1729,7 +1699,7 @@ fn pending_keyboard_retry_overflow_across_frames_discards_backlog_and_releases_k
     window_keys(&mut app, &ctx, &[("KeyB", true, generation)]);
     wait_guest_key(&mut app, &ctx, 0x35, true);
     // Hold the existing owner aside so GUI frames retain their pending submissions.
-    let runtime = app.host.runtime.take().unwrap();
+    let frontend = app.host.frontend.take().unwrap();
     let mut first = vec![
         ("CapsLock", true, generation),
         ("CapsLock", false, generation),
@@ -1748,7 +1718,7 @@ fn pending_keyboard_retry_overflow_across_frames_discards_backlog_and_releases_k
         &ctx,
         &[("KeyA", true, generation), ("KeyA", false, generation)],
     );
-    app.host.runtime = Some(runtime);
+    app.host.frontend = Some(frontend);
     draw(&mut app, &ctx, None);
     wait_guest_key(&mut app, &ctx, 0x35, false);
     assert!(!guest_key_held(&mut app, 0x20));

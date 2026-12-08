@@ -1,6 +1,7 @@
 //! Bounded host-side loading of plain ADFs and regular ADF members of archives.
 
-use save_state::disk_image::{validate_adf, MAX_ADF_BYTES};
+pub use exchange::library_media::{is_adf, validate_disk_filename};
+use exchange::media::{validate_adf, MAX_ADF_BYTES};
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 
@@ -53,42 +54,6 @@ impl DiskSelection {
 fn extension(filename: &str) -> Option<&str> {
     let (stem, extension) = filename.rsplit_once('.')?;
     (!stem.is_empty()).then_some(extension)
-}
-
-pub fn is_adf(filename: &str) -> bool {
-    extension(filename).is_some_and(|suffix| suffix.eq_ignore_ascii_case("adf"))
-}
-
-pub fn validate_disk_filename(filename: &str) -> Result<(), String> {
-    // Use portable basenames across supported filesystems.
-    let stem = filename
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(' ')
-        .to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|prefix| {
-            stem.strip_prefix(prefix).is_some_and(|suffix| {
-                matches!(
-                    suffix,
-                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                )
-            })
-        });
-    if !is_adf(filename)
-        || filename.ends_with(['.', ' '])
-        || filename
-            .chars()
-            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
-        || filename.len() > 255
-        || reserved
-    {
-        return Err(format!(
-            "Invalid ADF filename: {filename:?}. Use a single portable ADF basename."
-        ));
-    }
-    Ok(())
 }
 
 fn check_adf_size(size: u64) -> Result<(), String> {

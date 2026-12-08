@@ -19,19 +19,7 @@ pub mod file_actions;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod game_library;
 mod host_clock;
-pub mod host_commands;
-mod host_failure;
-#[cfg(not(target_arch = "wasm32"))]
-mod host_gamepads;
-pub mod host_input;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod host_inspection;
 pub mod host_keys;
-mod host_media;
-pub mod host_owner;
-pub mod host_runtime;
-pub mod host_video;
-pub mod input_mapping;
 #[cfg(not(target_arch = "wasm32"))]
 mod inspection;
 pub mod keyboard_input;
@@ -44,7 +32,6 @@ mod library_catalog;
 pub mod library_edit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod library_refresh;
-pub mod playback;
 pub mod player;
 pub mod player_config;
 #[cfg(feature = "fps-benchmark")]
@@ -63,7 +50,8 @@ pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
 #[cfg(not(target_arch = "wasm32"))]
 pub use browser_package::write_browser_package;
 #[cfg(not(target_arch = "wasm32"))]
-pub use host_commands::{EditRegister, ViewMode};
+pub use exchange::host_commands::{EditRegister, ViewMode};
+use exchange::{host_commands, host_input, host_runtime, host_video, input_mapping};
 #[cfg(not(target_arch = "wasm32"))]
 pub use layout::studio::{workspace::disassembly::DisasmEditState, StudioView};
 pub use theme::AppTheme;

@@ -17,6 +17,7 @@ members = [
     "crates/cpu",
     "crates/disassembler",
     "crates/debugger",
+    "crates/exchange",
     "crates/gui",
     "crates/game_ports",
     "crates/cpu_tests",

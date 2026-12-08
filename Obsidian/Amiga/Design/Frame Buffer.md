@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "frame_builder"
 status: "active"
 created: 2026-09-19
-updated: 2026-12-04
+updated: 2026-12-08
 related: ["[Denise.md](Denise.md)", "[Agnus.md](Agnus.md)", "[GUI.md](Application/GUI.md)"]
 tracked_paths:
   - "crates/frame_builder"
@@ -62,7 +62,8 @@ non-interlaced line occupies two rows. Interlaced fields
 occupy alternate rows. Storage reserves the PAL capacity once, with a fixed
 row stride of 720 samples. The exposed slice contains exactly `width * height`
 samples, without row padding. NTSC reuses the allocation's first 480 rows.
-There is no raw raster buffer or separate cropped/expanded presentation image.
+The builder draws directly into this grid without a separate intermediate
+raster or a cropped or expanded presentation image.
 
 Denise's [frame cursor](../../../crates/denise/src/frame_cursor.rs) translates
 receiver timing into visible `frame_x` and `frame_y` coordinates. After the
@@ -100,15 +101,34 @@ parity replaces the first half of the pair. Changing layout clears
 incompatible rows. A reset, machine replacement, restore or jump in history
 discards incomplete field pairs and image updates still waiting to reach the GUI.
 
-The machine owner and GUI share three fixed raw pixel allocations. Once a
-picture is complete, the owner can give its allocation to the GUI and continue
-drawing in a spare. The preceding pixels stay available until the writer has
-replaced them. A complete progressive raster or woven pair covers all visible
-rows, including black row tails and missing lines. The writer can start drawing
-the next complete picture in the spare buffer without copying the old picture.
-Partial inspection and exceptional gaps can read or copy
-the untouched portions of the preceding image. The reader keeps immutable
-access to its picture throughout conversion.
+The machine owner rotates exactly three fixed raw allocations on both hosts.
+It always keeps one writable for raster assembly. To publish a picture, it
+queues a read-only handle and switches to an available allocation. A published
+allocation stays reserved while a queued message or the GUI holds its handle.
+Reference counts protect the pixels from reuse during conversion without
+holding a lock on the pixel bytes. The message carries the visible width and
+height, row stride, field number and parity, completion flag, publication
+sequence, machine generation and CCK for those pixels. The handoff adds no
+full-raster transport copy or per-publication pixel allocation.
+
+For example, the owner queues picture A. If A is unread when B finishes and C
+is free, it queues B after A and draws into C. While A and B are both occupied,
+the owner skips publication and draws the next raster in C. The missing
+publications do not accumulate. The GUI can drain A and B, release A and
+convert B if both are eligible. The owner can publish a later picture when an
+allocation is free. Drawing and field assembly keep their normal cadence.
+[GUI picture selection](Application/GUI.md#presenting-a-picture)
+
+A complete progressive raster or woven pair covers all visible rows,
+including black row tails and missing lines. The writer can start drawing
+the next complete picture in the spare without copying the old picture.
+Partial observation and exceptional gaps can read or copy untouched portions
+of the preceding image. A request made after a confirmed stop observes the
+logical raster at its exact CCK, including unchanged pixels and rows outside
+the step's rendering. If both other allocations remain occupied, the owner
+keeps that raster in its writable allocation until it can publish it.
+Observation leaves the beam position, CCK, field and pair assembly unchanged.
+[GUI stopped-picture request](Application/GUI.md#requesting-the-stopped-picture)
 
 A snapshot captures the logical pixel values, including both field parities
 and unused NTSC capacity, together with geometry and unfinished line and field

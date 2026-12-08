@@ -9,7 +9,7 @@ pub fn focused(ctx: &egui::Context) -> bool {
     // Eframe reads the Winit window here. The input flag holds the last event delivered to egui.
     return !lost && ctx.input(|input| input.viewport().focused == Some(true));
     #[cfg(target_arch = "wasm32")]
-    return !lost && crate::host_runtime::host_window_active();
+    return !lost && exchange::host_runtime::host_window_active();
 }
 
 pub fn watch_focus(ctx: &egui::Context) {

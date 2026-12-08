@@ -1,17 +1,20 @@
-//! GUI-owned command bookkeeping; the machine is moved once at first update.
+//! GUI-owned command bookkeeping and accepted machine state.
 
-use crate::host_commands::{HostCommand, HostReply, HostStatus, StorageFailure, StorageFailures};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::host_commands::{StudioCommand, ViewMode};
 use crate::host_input::KeyboardEvent;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::host_inspection::HostInspection;
-use crate::host_owner::MachineOwner;
-use crate::host_runtime::{HostInputSender, HostRuntime, HostRuntimeError, HOST_RETRY_DELAY};
+use crate::host_runtime::{HostInputSender, HostRuntimeError, HOST_RETRY_DELAY};
 use crate::input_mapping::GamepadRecording;
 use crate::player::{PlayerEffect, PlayerState};
+use exchange::host_commands::{
+    FrontendEvent, HostCommand, HostReply, HostStatus, StorageFailure, StorageFailures,
+};
+#[cfg(not(target_arch = "wasm32"))]
+use exchange::host_commands::{StudioCommand, ViewMode};
+#[cfg(not(target_arch = "wasm32"))]
+use exchange::host_inspection::HostInspection;
+use exchange::{Frontend, Lifecycle, Startup, Wake};
 use std::collections::{HashMap, VecDeque};
 
+mod picture;
 #[cfg_attr(target_arch = "wasm32", path = "app_host/browser/platform.rs")]
 #[cfg_attr(not(target_arch = "wasm32"), path = "app_host/native/platform.rs")]
 mod platform;
@@ -30,20 +33,13 @@ pub(crate) enum HostEffect {
     Run,
     Pause,
     Command,
+    Picture,
     #[cfg(not(target_arch = "wasm32"))]
     Inspection,
     Player(PlayerEffect),
     Configuration,
     #[cfg(feature = "fps-benchmark")]
     GameFpsReply,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Default)]
-enum FloppyLog {
-    #[default]
-    Disabled,
-    PerUser(Option<std::path::PathBuf>),
 }
 
 #[derive(Debug)]
@@ -56,12 +52,20 @@ pub struct AppHost {
     #[cfg(not(target_arch = "wasm32"))]
     pub data: Option<Box<HostInspection>>,
     pub presented: Option<crate::host_video::FrameInfo>,
-    pub runtime: Option<HostRuntime>,
+    pub runtime: Option<Lifecycle>,
+    pub frontend: Option<Frontend>,
+    startup: Option<Startup>,
+    utc_now: fn() -> i64,
+    accepted_initial_status: bool,
     #[cfg(not(target_arch = "wasm32"))]
-    floppy_log: FloppyLog,
-    startup: Option<MachineOwner>,
+    shutdown_received: bool,
+    next_request: u64,
+    generation_barrier: Option<u64>,
+    #[cfg(not(target_arch = "wasm32"))]
+    view_barrier: Option<(u64, u64)>,
     queued: VecDeque<(HostCommand, HostEffect)>,
-    pending: HashMap<u64, HostEffect>,
+    pending: HashMap<u64, PendingCommand>,
+    picture: picture::Pictures,
     #[cfg(not(target_arch = "wasm32"))]
     inspection: studio::InspectionRequests,
     activation_pending: bool,
@@ -74,15 +78,34 @@ pub struct AppHost {
     storage_modal_seen: bool,
 }
 
+#[derive(Debug)]
+struct PendingCommand {
+    effect: HostEffect,
+    restores_picture: bool,
+    refreshes_stopped_picture: bool,
+    retries_interrupted_picture: bool,
+}
+
 impl AppHost {
+    pub(crate) fn load_startup_battery(&mut self, battery: exchange::rtc_battery::RtcBattery) {
+        if let Some(startup) = &mut self.startup {
+            startup.battery = battery;
+            self.status = startup.initial_status();
+        }
+    }
+
     fn fail(&mut self, error: HostRuntimeError) {
         self.error.get_or_insert(error);
         self.queued.clear();
         self.pending.clear();
         self.commands.clear();
         self.activation_pending = false;
+        self.generation_barrier = None;
+        self.picture = Default::default();
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.view_barrier = None;
+            self.status.switch_pending = false;
             self.inspection.requested = false;
             self.native_input.release_generation = None;
         }
@@ -91,7 +114,23 @@ impl AppHost {
         self.status.pause_pending = false;
     }
 
-    pub(crate) fn accept_status(&mut self, status: HostStatus) {
+    fn accept_status(&mut self, status: HostStatus) {
+        if self.accepted_initial_status
+            && ((status.revision, status.publication)
+                < (self.status.revision, self.status.publication)
+                || status.generation < self.status.generation
+                || (self.generation_barrier.is_some()
+                    && status.generation != self.status.generation))
+        {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.accepted_initial_status && status.view_epoch < self.status.view_epoch {
+            return;
+        }
+        self.picture
+            .accept_status(self.status, status, !self.accepted_initial_status);
+        self.accepted_initial_status = true;
         if status.generation != self.status.generation {
             self.presented = None;
             self.keyboard_pending.clear();
@@ -101,22 +140,30 @@ impl AppHost {
         self.status = status;
     }
 
-    pub(crate) fn new(owner: MachineOwner) -> Self {
+    pub(crate) fn new(startup: Startup, utc_now: fn() -> i64) -> Self {
         Self {
             keyboard_pending: VecDeque::new(),
             capture_requested: false,
             #[cfg(not(target_arch = "wasm32"))]
             native_input: Default::default(),
-            status: owner.status(),
+            status: startup.initial_status(),
             #[cfg(not(target_arch = "wasm32"))]
             data: None,
             presented: None,
             runtime: None,
+            frontend: None,
+            startup: Some(startup),
+            utc_now,
+            accepted_initial_status: false,
             #[cfg(not(target_arch = "wasm32"))]
-            floppy_log: FloppyLog::default(),
-            startup: Some(owner),
+            shutdown_received: false,
+            next_request: 1,
+            generation_barrier: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            view_barrier: None,
             queued: VecDeque::new(),
             pending: HashMap::new(),
+            picture: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             inspection: Default::default(),
             activation_pending: false,
@@ -139,6 +186,8 @@ impl AppHost {
         } else {
             self.storage_panel_open = true;
         }
+        #[cfg(target_arch = "wasm32")]
+        platform::report_floppy_failure(&failure);
         self.storage_reports.push(failure);
     }
 
@@ -161,7 +210,9 @@ impl AppHost {
         if !self.native_input.pending.is_empty() || self.native_input.release_generation.is_some() {
             return false;
         }
-        self.queued.is_empty()
+        (self.accepted_initial_status || self.error.is_some())
+            && self.picture.is_idle()
+            && self.queued.is_empty()
             && self.pending.is_empty()
             && self.commands.is_empty()
             && self.keyboard_pending.is_empty()
@@ -178,11 +229,11 @@ impl AppHost {
             && self
                 .queued
                 .iter()
-                .all(|(_, effect)| matches!(effect, HostEffect::Clock))
+                .all(|(_, effect)| matches!(effect, HostEffect::Clock | HostEffect::Picture))
             && self
                 .pending
                 .values()
-                .all(|effect| matches!(effect, HostEffect::Clock))
+                .all(|pending| matches!(pending.effect, HostEffect::Clock | HostEffect::Picture))
             && self.commands.is_empty()
     }
 
@@ -192,7 +243,7 @@ impl AppHost {
             .queued
             .iter()
             .map(|(_, effect)| effect)
-            .chain(self.pending.values())
+            .chain(self.pending.values().map(|pending| &pending.effect))
             .filter_map(|effect| match effect {
                 HostEffect::Player(operation) => Some(operation),
                 _ => None,
@@ -215,18 +266,19 @@ impl AppHost {
             || self
                 .pending
                 .values()
-                .any(|effect| matches!(effect, HostEffect::Pause))
+                .any(|pending| matches!(pending.effect, HostEffect::Pause))
     }
 
     pub(crate) fn refresh_utc(&mut self, utc: i64) {
-        let clock_pending = self
-            .queued
-            .iter()
-            .any(|(_, effect)| matches!(effect, HostEffect::Clock))
+        let clock_pending = !self.accepted_initial_status
+            || self
+                .queued
+                .iter()
+                .any(|(_, effect)| matches!(effect, HostEffect::Clock))
             || self
                 .pending
                 .values()
-                .any(|effect| matches!(effect, HostEffect::Clock));
+                .any(|pending| matches!(pending.effect, HostEffect::Clock));
         if !clock_pending
             && self.status.rtc_time != utc.wrapping_add(self.status.battery.offset_seconds)
             && !self.status.shutdown
@@ -246,19 +298,29 @@ impl AppHost {
         for command in std::mem::take(&mut self.commands) {
             self.queue(command);
         }
-        if self.error.is_some() || self.status.shutdown {
+        if self.error.is_some() || self.status.shutdown || !self.accepted_initial_status {
             return;
         }
-        let Some(runtime) = &mut self.runtime else {
+        let Some(frontend) = &mut self.frontend else {
             return;
         };
-        while let Some((command, effect)) = self.queued.pop_front() {
+        while self.generation_barrier.is_none() {
+            let Some((command, effect)) = self.queued.pop_front() else {
+                break;
+            };
+            if let HostCommand::CurrentPicture { cck } = &command {
+                if matches!(effect, HostEffect::Picture) && !self.picture.is_queued(*cck) {
+                    continue;
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             let (command, effect) = {
                 let run = matches!(&command, HostCommand::Run);
                 let launch = matches!(&effect, HostEffect::Player(PlayerEffect::Launch { .. }));
-                // Let an earlier handoff finish before starting or replacing its machine.
-                if (run || launch) && (runtime.view_pending() || self.status.switch_pending) {
+                let switch = matches!(&command, HostCommand::SwitchView(_));
+                if (run || launch || switch)
+                    && (self.view_barrier.is_some() || self.status.switch_pending)
+                {
                     self.queued.push_front((command, effect));
                     break;
                 }
@@ -273,9 +335,41 @@ impl AppHost {
                     (command, effect)
                 }
             };
-            match runtime.submit(command) {
-                Ok(id) => {
-                    self.pending.insert(id, effect);
+            let id = self.next_request;
+            let changes_generation = command.changes_generation();
+            #[cfg(not(target_arch = "wasm32"))]
+            let changes_view = command.changes_view(self.status);
+            #[cfg(target_arch = "wasm32")]
+            let changes_view = false;
+            let restores_picture = command.restores_picture();
+            let refreshes_stopped_picture = command.refreshes_stopped_picture();
+            let starts_run = matches!(command, HostCommand::Run);
+            match frontend.commands.try_send(self.status.request(id, command)) {
+                Ok(()) => {
+                    self.next_request = id.wrapping_add(1);
+                    if changes_generation {
+                        self.generation_barrier = Some(id);
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if changes_view {
+                        self.view_barrier = Some((id, self.status.view_epoch));
+                    }
+                    let interrupts_picture = changes_generation || changes_view || starts_run;
+                    let retries_interrupted_picture = interrupts_picture && !self.picture.is_idle();
+                    if matches!(effect, HostEffect::Picture) {
+                        self.picture.request_submitted(id, self.status.cck);
+                    } else if interrupts_picture {
+                        self.picture.invalidate_stop();
+                    }
+                    self.pending.insert(
+                        id,
+                        PendingCommand {
+                            effect,
+                            restores_picture,
+                            refreshes_stopped_picture,
+                            retries_interrupted_picture,
+                        },
+                    );
                 }
                 Err(busy) => {
                     self.queued.push_front((busy.0, effect));
@@ -286,34 +380,43 @@ impl AppHost {
     }
 
     pub(crate) fn request_submission_retry(&self, context: &egui::Context) {
-        if !self.queued.is_empty() && self.error.is_none() {
+        if !self.queued.is_empty()
+            && self.error.is_none()
+            && self.accepted_initial_status
+            && self.generation_barrier.is_none()
+        {
             context.request_repaint_after(HOST_RETRY_DELAY);
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn enable_floppy_log(&mut self, directory: Option<std::path::PathBuf>) {
-        self.floppy_log = FloppyLog::PerUser(directory);
+        if let Some(startup) = &mut self.startup {
+            startup.floppy_log_directory = Some(directory);
+        }
     }
 
     fn start_runtime(&mut self, context: &egui::Context) -> Result<bool, ()> {
         if self.error.is_some() {
             return Err(());
         }
-        let Some(owner) = self.startup.take() else {
+        let Some(startup) = self.startup.take() else {
             return Ok(false);
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let runtime = match std::mem::take(&mut self.floppy_log) {
-            FloppyLog::Disabled => HostRuntime::start(owner, context.clone()),
-            FloppyLog::PerUser(directory) => {
-                HostRuntime::start_with_floppy_log(owner, context.clone(), directory)
+        let ctx = context.clone();
+        let wake = Wake::new(move |delay| {
+            if delay.is_zero() {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(delay);
             }
-        };
+        });
         #[cfg(target_arch = "wasm32")]
-        let runtime = HostRuntime::start(owner, context.clone());
-        match runtime {
+        let wake = platform::connect_keyboard(wake, context);
+        let (frontend, worker) = exchange::queues(wake);
+        match exchange::start(worker, startup) {
             Ok(runtime) => {
+                self.frontend = Some(frontend);
                 self.runtime = Some(runtime);
                 Ok(true)
             }
@@ -324,25 +427,115 @@ impl AppHost {
         }
     }
 
-    fn collect_replies(&mut self, mut complete: impl FnMut(&mut Self, HostEffect, HostReply)) {
-        if let Some(runtime) = &mut self.runtime {
-            match runtime.poll() {
-                Ok(replies) => {
-                    let status = runtime.status();
-                    let failures = runtime.take_storage_failures();
-                    self.accept_status(status);
-                    for failure in failures.reports.into_iter().chain(failures.exhausted) {
-                        self.accept_storage_failure(failure);
-                    }
-                    for reply in replies {
-                        if let Some(effect) = self.pending.remove(&reply.id) {
-                            complete(self, effect, reply);
+    fn collect_replies(
+        &mut self,
+        ctx: &egui::Context,
+        mut complete: impl FnMut(&mut Self, HostEffect, HostReply),
+    ) {
+        if self.picture.restored_frame.is_some() {
+            return;
+        }
+        loop {
+            let event = if let Some(reply) = self.picture.restore_reply.take() {
+                Ok(Some(FrontendEvent::Reply(reply)))
+            } else if let Some(frontend) = &mut self.frontend {
+                frontend.events.try_recv()
+            } else {
+                break;
+            };
+            match event {
+                Ok(Some(FrontendEvent::Reply(reply))) => {
+                    let restored = reply.value.is_ok()
+                        && self
+                            .pending
+                            .get(&reply.id)
+                            .is_some_and(|pending| pending.restores_picture);
+                    if restored {
+                        match self.take_restored_picture(&reply) {
+                            Ok(Some(frame)) => self.picture.restored_frame = Some(frame),
+                            Ok(None) => {
+                                // Keep the accepted timeline unchanged until the exact image is ready to draw.
+                                self.picture.restore_reply = Some(reply);
+                                break;
+                            }
+                            Err(error) => {
+                                self.fail(HostRuntimeError::Fatal(format!(
+                                    "Could not read restored machine image: {error}"
+                                )));
+                                break;
+                            }
                         }
                     }
+                    if self.generation_barrier == Some(reply.id) {
+                        self.generation_barrier = None;
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if self.view_barrier.is_some_and(|(id, _)| id == reply.id)
+                        && !reply.status.switch_pending
+                    {
+                        self.view_barrier = None;
+                    }
+                    self.accept_status(reply.status);
+                    let Some(pending) = self.pending.remove(&reply.id) else {
+                        continue;
+                    };
+                    if restored {
+                        self.picture.invalidate_stop();
+                    } else if pending.refreshes_stopped_picture
+                        && reply.value.is_ok()
+                        && !self.status.running
+                    {
+                        self.picture.refresh_stop();
+                    } else if matches!(pending.effect, HostEffect::Picture) && reply.value.is_err()
+                    {
+                        self.picture.reject_request(reply.id);
+                    } else if pending.retries_interrupted_picture
+                        && reply.value.is_err()
+                        && !self.status.running
+                    {
+                        self.picture.refresh_stop();
+                    }
+                    complete(self, pending.effect, reply);
+                    if restored {
+                        // Present the restored raster before accepting later execution events.
+                        ctx.request_repaint();
+                        break;
+                    }
                 }
-                Err(error) => self.fail(error),
+                Ok(Some(FrontendEvent::StatusChanged(status))) => {
+                    self.accept_status(status);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if self.view_barrier.is_some_and(|(_, epoch)| {
+                        self.status.view_epoch != epoch && !self.status.switch_pending
+                    }) {
+                        self.view_barrier = None;
+                    }
+                }
+                Ok(Some(FrontendEvent::Shutdown(status))) => {
+                    self.accept_status(status);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        self.shutdown_received = true;
+                    }
+                }
+                Ok(Some(FrontendEvent::StorageFailure(failure))) => {
+                    self.accept_storage_failure(failure)
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    self.fail(error);
+                    break;
+                }
             }
         }
+        if let Some(error) = self.runtime.as_ref().and_then(Lifecycle::error) {
+            self.fail(error);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn view_pending(&self) -> bool {
+        self.view_barrier.is_some()
     }
 }
 
@@ -355,7 +548,8 @@ impl crate::EmulatorApp {
         self.host.accept_storage_failure(failure);
     }
 
-    pub(crate) fn poll_host(&mut self, ctx: &egui::Context, first_pass: bool) {
+    /// Services the machine's events and queues follow-up commands without laying out a frame.
+    pub fn poll_host(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_close_request(ctx);
         let previous = self.host.status;
@@ -381,7 +575,7 @@ impl crate::EmulatorApp {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 HostEffect::Inspection => {}
-                HostEffect::Clock => {}
+                HostEffect::Clock | HostEffect::Picture => {}
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -402,9 +596,8 @@ impl crate::EmulatorApp {
                 error => format!("Machine worker failed: {error:?}"),
             });
         }
-        if first_pass {
-            self.host.refresh_utc(crate::host_clock::utc_now());
-        }
+        self.host.refresh_utc((self.host.utc_now)());
+        self.host.request_stopped_picture();
     }
 }
 
@@ -446,15 +639,15 @@ impl crate::EmulatorApp {
 
     fn handle_gamepad_actions(&mut self, ctx: &egui::Context) {
         if self.keyboard_policy(ctx).frontend_active() {
-            if let Some(runtime) = &self.host.runtime {
-                for action in runtime.input_sender().take_frontend_actions() {
+            if let Some(frontend) = &self.host.frontend {
+                for action in frontend.input.take_frontend_actions() {
                     use crate::player_config::FrontendAction;
                     #[cfg(not(target_arch = "wasm32"))]
                     if action == FrontendAction::Debug {
                         self.set_view_mode(crate::ViewMode::Developer);
                         continue;
                     }
-                    if let Some(command) = action.key_command() {
+                    if let Some(command) = crate::keyboard_input::frontend_key_command(action) {
                         self.apply_key_command(command, ctx);
                     }
                     if action == FrontendAction::Load {

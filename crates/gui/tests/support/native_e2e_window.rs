@@ -4,8 +4,13 @@ use egui::{
     accesskit::{Node, NodeId, Role},
     Event, Key, Modifiers, PointerButton, Pos2,
 };
+use exchange::host_commands::{
+    FrontendEvent, HostCommand, HostObservation, HostValue, StudioCommand,
+};
+use exchange::host_video::FrameInfo;
+use exchange::machine_config::{DeviceKind, MachineConfig};
+use exchange::media::{DiskFile, MachineSetup};
 use gui::game_library::GameLibrary;
-use gui::host_commands::{DiskFile, HostCommand, HostObservation, HostValue, StudioCommand};
 use gui::keyboard_input::{receive_key, receive_pointer_press, PhysicalKey};
 use gui::player::PlayerScreen;
 use gui::{EditRegister, EmulatorApp, ViewMode};
@@ -97,7 +102,7 @@ struct NativeWindow {
     directory: PathBuf,
     register: EditRegister,
     diagnostic_started: bool,
-    guest_frame: Option<(gui::host_video::FrameInfo, egui::ImageData)>,
+    guest_frame: Option<(FrameInfo, egui::ImageData)>,
 }
 
 impl NativeWindow {
@@ -122,7 +127,7 @@ impl NativeWindow {
         }
         if mode == "workbench" {
             profile.controls.ports[1] = gui::player_config::PortBinding {
-                device: save_state::launch::DeviceKind::Disconnected,
+                device: DeviceKind::Disconnected,
                 source: gui::player_config::InputSource::None,
             };
         }
@@ -164,8 +169,11 @@ impl NativeWindow {
             .selected()
             .cloned()
             .ok_or("Missing diagnostic configuration")?;
-        let setup = save_state::launch::MachineSetup {
-            config: config::A500Config::from_preset(profile.launch.preset, profile.launch.video),
+        let setup = MachineSetup {
+            config: MachineConfig {
+                preset: profile.launch.preset,
+                video: profile.launch.video,
+            },
             ports: profile.controls.ports.each_ref().map(|port| port.device),
             drives: profile.launch.drives,
             rom: std::fs::read(self.directory.join("library/kick.rom"))
@@ -190,31 +198,38 @@ impl NativeWindow {
         if !self.app.host.is_idle() {
             return Err("The GUI still has pending owner commands".into());
         }
-        let runtime = self
+        let status = self.app.host.status;
+        let endpoints = self
             .app
             .host
-            .runtime
+            .frontend
             .as_mut()
             .ok_or("The machine owner is unavailable")?;
         let deadline = Instant::now() + Duration::from_secs(2);
+        let id = u64::MAX;
         let mut command = command;
-        let id = loop {
-            match runtime.submit(command) {
-                Ok(id) => break id,
+        loop {
+            match endpoints.commands.try_send(status.request(id, command)) {
+                Ok(()) => break,
                 Err(busy) => command = busy.0,
             }
             if Instant::now() >= deadline {
                 return Err("The machine owner did not accept the request".into());
             }
             std::thread::sleep(Duration::from_millis(1));
-        };
+        }
         loop {
-            let replies = runtime
-                .poll()
-                .map_err(|error| format!("Owner reply: {error:?}"))?;
-            if let Some(reply) = replies.into_iter().find(|reply| reply.id == id) {
-                self.app.host.status = reply.status;
-                return reply.value;
+            while let Some(event) = endpoints
+                .events
+                .try_recv()
+                .map_err(|error| format!("Owner reply: {error:?}"))?
+            {
+                if let FrontendEvent::Reply(reply) = event {
+                    if reply.id == id {
+                        self.app.host.status = reply.status;
+                        return reply.value;
+                    }
+                }
             }
             if Instant::now() >= deadline {
                 return Err("The machine owner did not answer the request".into());
@@ -381,13 +396,11 @@ impl NativeWindow {
                     return Err("The owner did not return machine state".into());
                 };
                 let register = match self.register {
-                    EditRegister::A(index) => state.cpu.a_long(index),
-                    EditRegister::D(index) => state.cpu.d_long(index),
+                    EditRegister::A(index) => state.cpu().a_long(index),
+                    EditRegister::D(index) => state.cpu().d_long(index),
                     _ => return Err("Unexpected fixture register".into()),
                 };
-                return Ok(
-                    json!({"register": register, "byte": state.physical_memory.read_byte_debug(RAM)}),
-                );
+                return Ok(json!({"register": register, "byte": state.memory_byte(RAM)}));
             }
             Request::Frame => {
                 let Some((info, egui::ImageData::Color(image))) = self.guest_frame.as_ref() else {

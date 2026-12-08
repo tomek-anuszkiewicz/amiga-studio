@@ -1,9 +1,9 @@
 //! Disk selection for connected drives in Game.
 
 use crate::player::SessionDisk;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
 
-pub(super) const DRIVE_LABELS: [&str; config::FLOPPY_DRIVE_COUNT] =
-    ["DF0:", "DF1:", "DF2:", "DF3:"];
+pub(super) const DRIVE_LABELS: [&str; FLOPPY_DRIVE_COUNT] = ["DF0:", "DF1:", "DF2:", "DF3:"];
 pub(super) const READ_ONLY_LABEL: &str = "Read only";
 
 pub(super) fn disk_dropdown(

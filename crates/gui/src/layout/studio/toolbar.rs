@@ -178,7 +178,7 @@ fn render_speed(app: &mut EmulatorApp, ui: &mut egui::Ui) {
         egui::vec2(width, ui.spacing().interact_size.y),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            if ui.add_enabled(speed > crate::playback::MIN_SPEED, egui::Button::new("−"))
+            if ui.add_enabled(speed > exchange::MIN_SPEED, egui::Button::new("−"))
                 .on_hover_text("Halve the requested emulation speed, down to 0.25x.")
                 .on_disabled_hover_text("The minimum speed is 0.25x.")
                 .clicked()
@@ -186,7 +186,7 @@ fn render_speed(app: &mut EmulatorApp, ui: &mut egui::Ui) {
                 app.host.queue(HostCommand::Slower);
             }
             ui.label(label).on_hover_text("Requested speed relative to the configured PAL or NTSC color clock.");
-            if ui.add_enabled(speed < crate::playback::MAX_SPEED, egui::Button::new("+"))
+            if ui.add_enabled(speed < exchange::MAX_SPEED, egui::Button::new("+"))
                 .on_hover_text("Double the requested emulation speed, up to 4x. Actual speed depends on host capacity.")
                 .on_disabled_hover_text("The maximum speed is 4x.")
                 .clicked()
