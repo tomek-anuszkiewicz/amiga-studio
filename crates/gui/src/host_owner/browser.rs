@@ -43,6 +43,11 @@ impl MachineOwner {
         self.advance_game(now, elapsed)
     }
 
+    #[cfg(feature = "browser-test-observation")]
+    pub(crate) fn arm_emulation_failure(&mut self) {
+        self.playback.arm_emulation_failure();
+    }
+
     pub(super) fn track_explicit_step(&self, _command: &HostCommand) -> ExplicitStep {
         ExplicitStep
     }

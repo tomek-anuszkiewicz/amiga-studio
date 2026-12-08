@@ -113,7 +113,7 @@
     "crates/gui/src/file_actions/browser_files.js": [],
     "crates/gui/tests/browser_storage_owner.py": ["cdp", "imul"],
     "crates/gui/tests/browser_player_workflow.py": ["aaaa", "bb", "btoa", "cdp", "hhi", "hhih", "hhii", "readwrite", "xaa"],
-    "tests/e2e/browser_worker_runtime/test_worker_runtime.py": ["bb", "cdp", "getdata", "hhbb"],
+    "tests/e2e/browser_worker_runtime/test_worker_runtime.py": ["bb", "cdp", "getbbox", "getdata", "hhbb"],
     "crates/gui/tests/desktop_floppy_apps/workbench.rs": [],
     "tests/e2e/workbench/test_workbench_file_copy.py": ["tem"],
     "crates/gui/tests/test_disk_import.rs": ["xa"],

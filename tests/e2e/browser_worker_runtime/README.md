@@ -13,8 +13,12 @@ python tools/verify/verify.py test e2e run case worker-runtime
 ```
 
 After the standard Web build, run the script directly with `--rust-failure`
-for the separate Rust panic case. The script reports when that case was not
-selected.
+to include a fault inside Rust emulation. The test starts a game in the
+observation package and triggers the fault during machine execution. It checks
+that the original diagnostic reaches the page, the worker reports one failure
+and terminates once, and the application starts no replacement worker. The
+ordinary suite exercises a JavaScript fault and reports the Rust case as
+unverified when the option is omitted.
 
 ```powershell
 python tests/e2e/browser_worker_runtime/test_worker_runtime.py --visible --rust-failure

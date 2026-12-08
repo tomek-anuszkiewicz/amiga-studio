@@ -116,7 +116,10 @@ previous captured cover.
 
 ## Boot a disk in the native app
 
-Use [the Library](game-library.md) to add a game and start its managed disk.
+Choose **Library**, then **Add game**. Select a configuration and use
+**Add disks...** to choose your disk. Assign it to **DF0** under **Startup
+disks**, then choose **Save game**.
+For setup instructions, open **Help** in the Library.
 If the configuration has no Kickstart, open **Configurations**, choose
 **Add Kickstart** and select your ROM file. Choose that ROM for the game's
 configuration and save. Return to the Library and choose **Start game**.

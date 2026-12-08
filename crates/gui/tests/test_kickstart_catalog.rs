@@ -884,11 +884,37 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     let second_disk = write(&temp.path().join("Second.adf"), vec![0x22; 901_120]);
     let a = write(&temp.path().join("A.rom"), rom(0x31));
     let mut settings = MemoryStorage::default();
-    let mut h = harness(reopen(&settings));
+    let mut selections = [None, Some(vec![root.clone()]), None, None].into_iter();
+    let (requested, requests) = async_channel::bounded(4);
+    let picker = FilePicker::new(move |_, mode| {
+        assert_eq!(mode, FileDialogMode::Folder);
+        requested.try_send(()).unwrap();
+        selections
+            .next()
+            .expect("Unexpected folder chooser request")
+    });
+    let mut context = eframe::CreationContext::_new_kittest(egui::Context::default());
+    context.storage = Some(&settings);
+    let mut h = harness(EmulatorApp::with_file_picker(&context, picker));
     assert_eq!(h.state().player.screen, PlayerScreen::Library);
     assert!(h.state().player.native.library_root.is_none());
     h.get_by_label("Choose the library directory in Configurations.");
-    common::select_library(&mut h, &root);
+    click(&mut h, "Configurations");
+    click(&mut h, "Choose library directory...");
+    h.get_by_label("No library directory selected");
+    assert!(h.state().player.native.library_root.is_none());
+    click(&mut h, "Choose library directory...");
+    let root_label = root.display().to_string();
+    h.get_by_label(&root_label);
+    assert!(h.state().player.native.library_root.is_none());
+    click(&mut h, "Choose library directory...");
+    h.get_by_label(&root_label);
+    assert!(h.state().player.native.library_root.is_none());
+    click(&mut h, "Save");
+    assert_eq!(
+        h.state().player.native.library_root.as_deref(),
+        Some(root.as_path())
+    );
     assert_eq!(
         h.state().player.catalog.selected().unwrap().name,
         "Standard A500"
@@ -933,6 +959,13 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
     click(&mut h, "Library");
     click(&mut h, "Needs firmware");
     click(&mut h, "Configurations");
+    click(&mut h, "Choose library directory...");
+    h.get_by_label(&root_label);
+    assert_eq!(
+        h.state().player.native.library_root.as_deref(),
+        Some(root.as_path())
+    );
+    assert_eq!(requests.len(), 4);
     choose_profile(&mut h, "Standard A500", "New configuration");
     click(&mut h, "Save");
     assert_eq!(

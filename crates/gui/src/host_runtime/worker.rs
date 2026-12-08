@@ -52,6 +52,11 @@ impl WorkerLoop {
         super::browser_owner_observation::capture(&self.owner)
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+    pub(super) fn arm_emulation_failure(&mut self) {
+        self.owner.arm_emulation_failure();
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub(super) fn set_game_overlap(&mut self, overlapping: bool) {
         self.owner.set_game_overlap(overlapping);

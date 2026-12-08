@@ -6,31 +6,18 @@ use gui::host_commands::{
 use gui::{EditRegister, EmulatorApp};
 use std::time::{Duration, Instant};
 
-/// Start a fresh guest DMA read on the installed drive, then decode one sector of track zero.
-pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512] {
-    read_sector_with_timeout(app, drive, sector, Duration::from_secs(10))
-}
+const PROGRAM_ADDRESS: u32 = 0xc0_1000;
+pub const BUFFER_ADDRESS: u16 = 0x4000;
+// A revolution plus another sector includes every sector at any starting angle.
+const SECTOR_SEARCH_WORDS: u16 = 6800;
+// Paula can drop the last requested word when its read FIFO is empty.
+const WORD_COUNT: u16 = SECTOR_SEARCH_WORDS + 1;
+const GUARDED_WORD_COUNT: u16 = WORD_COUNT + 2;
+// A word of sixteen consecutive one bits cannot come from the formatted MFM track.
+const BUFFER_MARKER: u16 = 0xffff;
+const BUFFER_START: u32 = BUFFER_ADDRESS as u32 - 2;
 
-pub fn read_sector_with_timeout(
-    app: &mut EmulatorApp,
-    drive: usize,
-    sector: u8,
-    timeout: Duration,
-) -> [u8; 512] {
-    const PROGRAM_ADDRESS: u32 = 0xc0_1000;
-    const BUFFER_ADDRESS: u16 = 0x4000;
-    const COMPLETION_REGISTER: u8 = 7;
-    const DMA_COMPLETE: u8 = 1;
-    // A revolution plus another sector includes every sector at any starting angle.
-    const SECTOR_SEARCH_WORDS: u16 = 6800;
-    // Paula can drop the last requested word when its read FIFO is empty.
-    const WORD_COUNT: u16 = SECTOR_SEARCH_WORDS + 1;
-    const GUARDED_WORD_COUNT: u16 = WORD_COUNT + 2;
-    // A word of sixteen consecutive one bits cannot come from the formatted MFM track.
-    const BUFFER_MARKER: u16 = 0xffff;
-    let buffer_start = u32::from(BUFFER_ADDRESS) - 2;
-    let buffer_length = usize::from(GUARDED_WORD_COUNT) * 2;
-
+fn prepare_sector_read(app: &mut EmulatorApp, drive: usize, tail: &[u8]) -> u32 {
     fn immediate(program: &mut Vec<u8>, opcode: u16, value: u16, address: u32) {
         program.extend(opcode.to_be_bytes());
         program.extend(value.to_be_bytes());
@@ -50,7 +37,7 @@ pub fn read_sector_with_timeout(
     ] {
         immediate(&mut program, 0x13fc, value, address);
     }
-    // BTST #5,CIA-A PRA; BNE.S back to BTST until READY is active low.
+    // BTST #5,CIA-A PRA and BNE.S back to BTST until READY is active low.
     program.extend([0x08, 0x39, 0, 5, 0, 0xbf, 0xe0, 1, 0x66, 0xf6]);
     immediate(
         &mut program,
@@ -59,8 +46,8 @@ pub fn read_sector_with_timeout(
         0xdff000 + u32::from(paula::REGISTER_DSKLEN),
     );
     // The overlay is off and DMA is stopped. Fill the destination and its guards.
-    program.extend([0x20, 0x7c]); // MOVEA.L #buffer_start,A0
-    program.extend(buffer_start.to_be_bytes());
+    program.extend([0x20, 0x7c]); // MOVEA.L #BUFFER_START,A0
+    program.extend(BUFFER_START.to_be_bytes());
     program.extend([0x30, 0x3c]); // MOVE.W #count-1,D0
     program.extend((GUARDED_WORD_COUNT - 1).to_be_bytes());
     program.extend([0x30, 0xfc]); // MOVE.W #marker,(A0)+
@@ -78,12 +65,8 @@ pub fn read_sector_with_timeout(
     ] {
         immediate(&mut program, 0x33fc, value, 0xdff000 + u32::from(address));
     }
-    // MOVE.W INTREQR,D2; BTST #1,D2; BEQ.S back to MOVE until DSKBLK is set.
-    program.extend([
-        0x34, 0x39, 0, 0xdf, 0xf0, 0x1e, 0x08, 0x02, 0, 1, 0x67, 0xf4,
-    ]);
-    // MOVEQ #1,D7 after DSKBLK, then BRA.S to itself.
-    program.extend([0x70 | (COMPLETION_REGISTER << 1), DMA_COMPLETE, 0x60, 0xfe]);
+    let tail_address = PROGRAM_ADDRESS + program.len() as u32;
+    program.extend(tail);
     common::edit_fixture(
         app,
         HostCommand::Studio(StudioCommand::WriteMemory {
@@ -91,18 +74,37 @@ pub fn read_sector_with_timeout(
             bytes: program,
             restart_instruction: false,
         }),
-    )
-    .value
-    .unwrap();
+    );
     common::edit_fixture(
         app,
         HostCommand::Studio(StudioCommand::SetRegister {
             register: EditRegister::PC,
             value: PROGRAM_ADDRESS,
         }),
-    )
-    .value
-    .unwrap();
+    );
+    tail_address
+}
+
+/// Start a fresh guest DMA read on the installed drive, then decode one sector of track zero.
+pub fn read_sector(app: &mut EmulatorApp, drive: usize, sector: u8) -> [u8; 512] {
+    read_sector_with_timeout(app, drive, sector, Duration::from_secs(10))
+}
+
+pub fn read_sector_with_timeout(
+    app: &mut EmulatorApp,
+    drive: usize,
+    sector: u8,
+    timeout: Duration,
+) -> [u8; 512] {
+    const COMPLETION_REGISTER: u8 = 7;
+    const DMA_COMPLETE: u8 = 1;
+    // MOVE.W INTREQR,D2; BTST #1,D2; BEQ.S back to MOVE until DSKBLK is set.
+    let mut wait_for_completion = vec![
+        0x34, 0x39, 0, 0xdf, 0xf0, 0x1e, 0x08, 0x02, 0, 1, 0x67, 0xf4,
+    ];
+    // MOVEQ #1,D7 after DSKBLK, then BRA.S to itself.
+    wait_for_completion.extend([0x70 | (COMPLETION_REGISTER << 1), DMA_COMPLETE, 0x60, 0xfe]);
+    prepare_sector_read(app, drive, &wait_for_completion);
     let completion_register = usize::from(COMPLETION_REGISTER);
     common::edit_fixture(
         app,
@@ -143,11 +145,12 @@ pub fn read_sector_with_timeout(
         !app.host.status.running
     });
     let observed = common::snapshot(app);
+    let buffer_length = usize::from(GUARDED_WORD_COUNT) * 2;
     let mut bytes = Vec::with_capacity(buffer_length);
     for offset in (0..buffer_length).step_by(MAX_INSPECTION_BYTES) {
         bytes.extend(common::read_memory(
             app,
-            buffer_start + offset as u32,
+            BUFFER_START + offset as u32,
             (buffer_length - offset).min(MAX_INSPECTION_BYTES),
         ));
     }
@@ -188,4 +191,40 @@ pub fn read_sector_with_timeout(
             .copy_from_slice(&combine(long(&frame[odd..]), long(&frame[even..])).to_be_bytes());
     }
     payload
+}
+
+/// Stop in Studio once the first word reaches Chip RAM and the read is still active.
+pub fn pause_during_sector_read(app: &mut EmulatorApp, drive: usize) {
+    // CMPI.W #marker,buffer.W; BEQ.S back to CMPI; BRA.S to itself.
+    let [marker_hi, marker_lo] = BUFFER_MARKER.to_be_bytes();
+    let [buffer_hi, buffer_lo] = BUFFER_ADDRESS.to_be_bytes();
+    let wait_for_data = [
+        0x0c, 0x78, marker_hi, marker_lo, buffer_hi, buffer_lo, 0x67, 0xf8,
+    ];
+    let mut tail = wait_for_data.to_vec();
+    tail.extend([0x60, 0xfe]);
+    let breakpoint = prepare_sector_read(app, drive, &tail) + wait_for_data.len() as u32;
+    let mut breakpoints = debugger::BreakpointManager::new();
+    breakpoints.add_pc_breakpoint(breakpoint);
+    common::command(
+        app,
+        HostCommand::Studio(StudioCommand::SetBreakpoints(breakpoints)),
+    )
+    .value
+    .unwrap();
+    let run = common::command(app, HostCommand::Run);
+    run.value.unwrap();
+    common::wait(app, &egui::Context::default(), |app| {
+        !app.host.status.running && app.host.status.cck > run.status.cck
+    });
+    assert_eq!(common::read_cpu(app).instruction_pc(), breakpoint);
+    common::command(app, HostCommand::Pause).value.unwrap();
+    common::command(
+        app,
+        HostCommand::Studio(StudioCommand::SetBreakpoints(
+            debugger::BreakpointManager::default(),
+        )),
+    )
+    .value
+    .unwrap();
 }

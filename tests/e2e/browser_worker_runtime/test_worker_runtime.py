@@ -16,6 +16,7 @@ from contextlib import nullcontext
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 from struct import pack
 import sys
 from time import monotonic
@@ -477,7 +478,7 @@ def check_game_controls_at_both_widths(context, page, directory, paused):
     assert after_navigation["cck"] == paused["state"]["cck"]
 
 
-def wait_quick_save(page, *, game_id=None, previous=None):
+def wait_quick_save(page, *, game_id=None):
     deadline = monotonic() + 30
     while monotonic() < deadline:
         if game_id is None:
@@ -489,10 +490,19 @@ def wait_quick_save(page, *, game_id=None, previous=None):
             key = [game_id, "quick"]
         if key is not None:
             record = browser_record(page, "progress", key)
-            if record is not None and record != previous:
+            if record is not None:
                 return record
         page.wait_for_timeout(100)
     raise AssertionError("Quick Save did not publish a new capture")
+
+
+def quick_save_label(screenshot, bounds):
+    with Image.open(screenshot) as image:
+        # Isolate the enabled label's dark glyphs from the light button and panel.
+        ink = image.crop(bounds).convert("L").point(lambda value: value < 120, mode="1")
+    label = ink.getbbox()
+    assert label, f"No enabled Quick save label in {screenshot.name}"
+    return ink.crop(label)
 
 
 def check_production_progress(browser, url, directory):
@@ -517,15 +527,17 @@ def check_production_progress(browser, url, directory):
         assert worker.ok and glue.ok
         assert "browser_owner_observation.js" not in worker.text()
         assert "host_worker_observe" not in glue.text()
-        assert "host_worker_test_panic" not in glue.text()
+        assert "host_worker_arm_emulation_failure" not in glue.text()
 
         generation = page.evaluate("observedGeneration")
         layouts = (
-            ("wide", "Quick save", "Quick load", True),
-            ("compact", (50, 754), (126, 754), False),
+            ("wide", "Quick load", (1069, 322, 1140, 343), True),
+            ("compact", (126, 754), (20, 755, 98, 775), False),
         )
-        quick_save_record = None
-        for width, quick_save, quick_load, running in layouts:
+        click(page, "Quick save")
+        quick_save_record = wait_quick_save(page)
+        wide_label = None
+        for width, quick_load, quick_save_bounds, running in layouts:
             if width == "compact":
                 page.set_viewport_size({"width": 640, "height": 800})
                 wait_for_gui_draw(page)
@@ -533,9 +545,20 @@ def check_production_progress(browser, url, directory):
                 page.mouse.move(400, 745)
                 page.mouse.wheel(0, 600)
                 wait_for_gui_draw(page)
-            page.screenshot(path=str(directory / f"{width}-progress.png"))
-            click(page, quick_save)
-            quick_save_record = wait_quick_save(page, previous=quick_save_record)
+            page.mouse.move(0, 0)
+            wait_for_gui_draw(page)
+            screenshot = directory / f"{width}-progress.png"
+            page.screenshot(path=str(screenshot))
+            label = quick_save_label(screenshot, quick_save_bounds)
+            if width == "wide":
+                wide_label = label
+            else:
+                # The only save is made in the wide toolbar. Both layouts show
+                # its enabled control, and the compact toolbar loads that slot
+                # while paused to cover the other execution state.
+                assert label.size == wide_label.size and label.tobytes() == wide_label.tobytes(), (
+                    "Compact toolbar did not display the enabled Quick save control"
+                )
             if running:
                 page.keyboard.press("F5")
                 wait_gameplay_input(page, True)
@@ -562,12 +585,14 @@ def check_production_progress(browser, url, directory):
                 wait_for_gui_draw(page)
             assert page.evaluate("observedGeneration") == generation
             assert not page.evaluate("observedInput.mouse || observedInput.gamepads")
+            assert wait_quick_save(page) == quick_save_record, f"Production {width} player replaced the quicksave"
             assert not downloads, f"Production {width} player requested downloads: {downloads}"
             assert not unexpected_pickers, f"Production {width} player opened a picker: {unexpected_pickers}"
 
         assert not errors and not page.evaluate("workerReport.failures"), errors
-        return {"widths": ["wide", "compact"], "downloads": downloads, "pickers": unexpected_pickers,
-                "generation": generation}
+        return {"widths": ["wide", "compact"], "quick_save_width": "wide",
+                "quick_load_while": {"wide": "running", "compact": "paused"},
+                "downloads": downloads, "pickers": unexpected_pickers, "generation": generation}
 
 
 def open_configuration(page):
@@ -1179,12 +1204,18 @@ def check_latest_video_after_window_resumes(browser, url, directory):
 def observe_worker_failures(context):
     context.add_init_script("""(() => {
         const ObservedWorker = Worker;
-        window.failureReport = {created: 0, messages: [], terminations: 0};
+        window.failureReport = {created: 0, outputs: 0, messages: [], terminations: 0};
         window.Worker = class extends ObservedWorker {
             constructor(url, options) {
                 super(url, options);
                 failureReport.created++;
-                this.addEventListener('message', event => failureReport.messages.push(event.data));
+                if (new URL(url, location.href).pathname.endsWith('/machine_worker.js')) {
+                    window.armEmulationFailure = () => this.postMessage({type: 'arm-emulation-failure'});
+                }
+                this.addEventListener('message', ({data}) => {
+                    if (data.type === 'output') failureReport.outputs++;
+                    else if (data.type !== 'owner-observation') failureReport.messages.push(data);
+                });
             }
             terminate() {
                 failureReport.terminations++;
@@ -1236,6 +1267,7 @@ def check_failure_delivery(browser, url, output, screenshot):
         page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
         page.goto(url)
         report = failed_worker_report(page)
+        assert report["outputs"] == 0, report
         assert report["messages"] == [{"type": "failed", "message": diagnostic}], report
         assert console.count(diagnostic) == 1, console
         assert not errors, errors
@@ -1246,35 +1278,51 @@ def check_failure_delivery(browser, url, output, screenshot):
 
 
 def check_rust_failure(browser, url, output, screenshot):
-    """Trigger the Rust panic hook inside the observation worker's tick."""
-    diagnostic = "Browser worker verification panic"
-    with observed_context(browser.new_context(viewport={"width": 1280, "height": 800}), output) as context:
-        def fail_first_tick(route):
+    """Arm a Rust fault after the guest is running and interrupt its next advancing slice."""
+    with observed_context(player_context(browser), output) as context:
+        def inject_fault_control(route):
             response = route.fetch()
             source = response.text()
-            marker = "const delay = host_worker_tick();"
-            assert source.count(marker) == 1, "Worker execution boundary changed"
-            source = source.replace(marker, "const delay = host_worker_test_panic();")
-            source = 'import {host_worker_test_panic} from "./index.js";\n' + source
+            marker = "            if (replyToOwnerObservation(event.data)) return;"
+            assert source.count(marker) == 1, "Worker observation message handler changed"
+            injection = """
+            if (event.data?.type === 'arm-emulation-failure') {
+                host_worker_arm_emulation_failure();
+                return;
+            }"""
+            source = ('import {host_worker_arm_emulation_failure} from "./index.js";\n'
+                      + source.replace(marker, marker + injection))
             route.fulfill(response=response, body=observe_worker_cleanup(source))
 
-        context.route("**/machine_worker.js", fail_first_tick)
+        context.route("**/machine_worker.js", inject_fault_control)
         observe_worker_failures(context)
-        page = context.new_page()
         errors, console = [], []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
-        page.goto(url)
+        context.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
+        page = start_page(context, url, errors)
+        wait_gameplay_input(page, True)
+        first = observe_owner(page)
+        wait_for_playback(page)
+        running = observe_owner(page)
+        assert running["running"] and running["cck"] > first["cck"], "Guest did not advance before arming the fault"
+        assert running["snapshot"]["header"]["association"]["game_id"] == CONTROL_GAME
+        assert running["snapshot"]["state"]["cpu"]["d"][0] == 0x2A, "Guest did not set its D0 marker"
+        assert page.evaluate("failureReport.created === 1 && failureReport.terminations === 0")
+        page.evaluate("armEmulationFailure()")
         report = failed_worker_report(page)
         assert len(report["messages"]) == 1, report
         [failure] = report["messages"]
-        assert failure["type"] == "failed" and diagnostic in failure["message"], report
+        assert failure["type"] == "failed" and report["outputs"] >= 3, report
         message = failure["message"]
+        trap = re.search(r"Browser verification fault in emulation advance \(CCK (\d+) to (\d+)\)", message)
+        assert trap, report
+        before, after = map(int, trap.groups())
+        assert running["cck"] <= before < after, report
         assert console.count(message) == 1, console
         assert not errors, errors
         if screenshot:
             page.screenshot(path=str(screenshot))
-        return {"boundary": "Rust panic hook and Wasm trap", "report": report, "page_errors": errors}
+        return {"boundary": "Rust emulation advance", "running_cck": running["cck"],
+                "fault_slice_ccks": [before, after], "report": report, "page_errors": errors}
 
 
 
@@ -1299,10 +1347,18 @@ def main():
         application = nullcontext(url)
     else:
         dist = args.dist or DIST
-        require_distribution(dist)
+        require_distribution(
+            dist,
+            recovery=("Supply an existing release package to --dist, or run python tools/web.py build "
+                      "and use --dist .agent/tmp/web-dist."),
+        )
         application = serve_distribution(dist)
     if args.observation_dist is not None:
-        require_distribution(args.observation_dist)
+        require_distribution(
+            args.observation_dist,
+            recovery=("Supply an existing observation package of the worker input fixture to --observation-dist, "
+                      "or omit --observation-dist to let this test build the fixture."),
+        )
     with browser_test_output("browser-worker-runtime") as output:
         build_worker_games(output, observation=args.observation_dist)
         observation = (serve_distribution(args.observation_dist) if args.observation_dist is not None

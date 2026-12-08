@@ -270,16 +270,10 @@ impl EmulatorApp {
         }
         ui.horizontal_wrapped(|ui| {
             if ui.button("Choose library directory...").clicked() {
-                let mut picker = rfd::FileDialog::new();
-                if let Some(directory) = editor
-                    .transaction
-                    .library_root
-                    .as_ref()
-                    .filter(|path| path.is_dir())
+                if let Some(directory) = self
+                    .file_picker
+                    .pick_library_directory(editor.transaction.library_root.as_deref())
                 {
-                    picker = picker.set_directory(directory);
-                }
-                if let Some(directory) = picker.pick_folder() {
                     editor.transaction.library_root = Some(directory);
                     editor.error = None;
                 }

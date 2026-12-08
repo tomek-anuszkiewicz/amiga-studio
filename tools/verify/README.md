@@ -691,18 +691,20 @@ can read state from the worker that owns the machine. Each build has its own
 output directory. After both builds succeed, Verify runs two required
 visible Chromium integration suites.
 
-- The disk write-back suite holds open a real Chromium file stream and checks
-  that Pause stops advancing the machine while the stream closes. It checks
-  that Quick load restores drive assignments and uses current disk bytes, and
-  that the guest can read selected ZIP and 7z disks. It also runs the native
-  test that requests Studio while the owner awaits acknowledgement for a real
-  ADF write.
-- The worker runtime suite checks startup, presentation, input and failure
-  handling. At both toolbar widths it exercises the production Player's
-  Quick save and Quick load controls and checks that the former state-file
-  shortcuts open no application dialog or download. To also exercise a Rust
-  worker trap, run `python tests/e2e/browser_worker_runtime/test_worker_runtime.py --visible --rust-failure`
-  after building both distributions. The trap uses the verification build.
+- The disk write-back suite builds Player packages with test ROM and disk
+  inputs and enables observation to read machine state. Guest recordings use
+  the normal disk and IndexedDB persistence paths. The suite holds and aborts
+  real transactions, checks the complete committed ADF, and verifies that a
+  restored quicksave can use the current disk contents after a browser restart.
+  It also checks the production demo in Chromium.
+  [Disk write-back suite](../../tests/e2e/browser_disk_write_back/README.md)
+- The worker runtime suite checks startup, presentation, input and JavaScript
+  worker failure. It completes one Quick save and Quick load sequence in the
+  production Player. At both toolbar widths it checks that both controls are
+  available and that the former state-file shortcuts open no application dialog
+  or download. Use `--rust-failure` to add a fault raised inside Rust emulation
+  after a game has started in the observation package.
+  [Worker runtime commands](../../tests/e2e/browser_worker_runtime/README.md)
 
 A build failure skips the suites even when an older distribution exists.
 A failed suite fails the milestone.

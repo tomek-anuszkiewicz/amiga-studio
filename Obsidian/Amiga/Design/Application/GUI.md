@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-07
+updated: 2026-12-08
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -109,8 +109,8 @@ take effect only when the player launches a machine.
 When port devices change, the machine installs neutral devices only at the
 changed endpoints. Unchanged mice keep their quadrature phase. Before execution
 resumes, old input is released and invalidated while chip-side JOY/POT and CIA
-state are preserved. Every user load uses the same policy for releasing controls
-and attaching devices, including Developer Studio file loads and quick loads.
+state are preserved. Every user load, including a Library load or **Quick load**,
+uses the same policy for releasing controls and attaching devices.
 Capturing a save reads machine state and leaves the current controls and queued
 input in place.
 
@@ -627,14 +627,19 @@ the host's regional date and time settings. Browsing the list or preview
 leaves the live machine intact. An incompatible or corrupt save shows the
 reason it cannot load. Other entries remain available.
 
-**Save** captures ordinary progress in one action. **Quick Save** replaces the
-quick slot after success. **Quick Load** opens that slot using the same
-validation and restore path as the Library. The independent autosave slot
-updates after each ten seconds spent running in Game, across suspensions and
-regardless of emulation speed. Pause, Library, Configuration and Studio time
-are excluded. The Library can load both slots. Only ordinary saves can be
-deleted. The native Library provides ordinary save descriptions and its Undo
-window for scheduled deletion. [Progress format and restore](SaveState.md#player-progress)
+**Save** captures ordinary progress in one action. **Quick save** replaces the
+quick slot after success. **Quick load** opens that slot using the same
+validation and restore path as the Library. In Developer Studio, the same
+shortcuts (`F6` and `F9` by default) save and load the active Library game's
+quick slot. A successful quick load from Studio opens Game and resumes play
+unless the player had paused the machine manually.
+
+The independent autosave slot updates after each ten seconds spent running in
+Game, across suspensions and regardless of emulation speed. Pause, Library,
+Configuration and Studio time are excluded. The Library can load both slots.
+Only ordinary saves can be deleted. The native Library provides ordinary save
+descriptions and its Undo window for scheduled deletion.
+[Progress format and restore](SaveState.md#player-progress)
 
 Ordered, bounded queues publish input immediately. The owner admits it at
 three evenly spaced times per emulated field, determined by the current

@@ -1,7 +1,8 @@
 # Developer Studio guide
 
-Start a game from the native [Library](game-library.md). From Game View,
-press `F12` to open Developer Studio. To switch views with a controller,
+In the native **Library**, select a game and choose **Start game**. To add
+a game first, open **Help** in the Library. In Game View, press `F12` to open
+Developer Studio. To switch views with a controller,
 choose **Open developer view** for a button under **Controller shortcuts**
 in **Configurations** and save the profile.
 The application pauses the same machine as it switches views. Once Studio
@@ -46,6 +47,14 @@ program counter and the next instruction the CPU will execute.
 Clear the checkbox next to a breakpoint to disable it, or use **×** to
 remove it. Memory watchpoints highlight configured address ranges.
 The debugger continues running when the Amiga accesses a watched address.
+
+## Save and load progress
+
+During a Library game, press `F6` to **Quick save**. This updates the game's
+quick slot after the save succeeds. Press `F9` to **Quick load** that slot.
+A successful load opens Game View. Play resumes unless you paused the machine
+manually, in which case choose **Resume**. Change either key in
+**Configurations** under **Emulator shortcuts**.
 
 ## Switch views
 

@@ -18,6 +18,13 @@ pub fn host_worker_observe(quick_restore: bool) -> Result<String, JsValue> {
 }
 
 #[wasm_bindgen]
-pub fn host_worker_test_panic() {
-    config::fatal_emulation_error(format_args!("Browser worker verification panic"));
+pub fn host_worker_arm_emulation_failure() -> Result<(), JsValue> {
+    let mut slot = WEB_OWNER
+        .try_lock()
+        .map_err(|_| JsValue::from_str("Machine owner is busy"))?;
+    let owner = slot
+        .as_mut()
+        .ok_or_else(|| JsValue::from_str("Machine owner is missing"))?;
+    owner.worker.arm_emulation_failure();
+    Ok(())
 }

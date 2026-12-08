@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-12-07
+updated: 2026-12-08
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -108,11 +108,17 @@ conversion contracts, PDF conversion contracts, Book review contracts and RAG
 MCP contracts once each in that order. On Windows, Workbench, X-Copy DOSCOPY with
 Verify, and Vigilante follow in that order. The [Windows floppy test guide](../../../../tests/apps/README.md)
 lists the required media and the approved Vigilante reference.
-The profile then builds the production browser application and uses it for
-the disk write-back and worker runtime tests in visible Chromium.
-The [browser worker test](../../../../tests/e2e/browser_worker_runtime/test_worker_runtime.py)
-serves that application and checks ordinary and delayed startup, shared memory
-and idle notifications.
+The profile then builds the production browser application and a separate build
+with test-only access to the machine state. Both builds must succeed before the
+visible Chromium disk write-back and worker runtime suites run. The disk suite
+uses Player packages built with test ROM and disk inputs. The packages enable
+machine state observation for assertions about emulation. Guest recordings use
+the normal disk and IndexedDB persistence paths. The suite also checks the production
+demo separately. [Disk write-back suite](../../../../tests/e2e/browser_disk_write_back/README.md)
+
+The browser worker suite serves the production application and checks ordinary
+and delayed startup, shared memory and idle notifications. It uses test packages
+for additional observations. [Worker runtime suite](../../../../tests/e2e/browser_worker_runtime/README.md)
 
 The engineer can also run the complete CPU vector suite or focused benchmarks independently.
 The engineer must authorize committing,

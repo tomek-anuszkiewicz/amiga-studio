@@ -44,14 +44,12 @@ def chromium_options(chromium, executable=None, *, visible=False):
     return {**options, "channel": "chrome"}
 
 
-def require_distribution(directory):
+def require_distribution(directory, *, recovery):
     required = ("index.html", "index.js", "index.wasm", "machine_worker.js")
     missing = [name for name in required if not (directory / name).is_file()]
     if missing:
-        build = ("python tests/e2e/browser_support.py build" if directory == OBSERVATION_DIST else
-                 "python tools/web.py build")
         raise FileNotFoundError(
-            f"Browser distribution at {directory} is missing {', '.join(missing)}. Build it with {build}"
+            f"Browser distribution at {directory} is missing {', '.join(missing)}. {recovery}"
         )
 
 
@@ -105,7 +103,7 @@ def build_browser_distribution(directory, *, game=None, observation=False):
     if observation:
         command += ["--features", "browser-test-observation"]
     subprocess.run(command, cwd=REPO_ROOT, check=True)
-    require_distribution(directory)
+    require_distribution(directory, recovery="Rerun the browser build that prepares this package.")
     if observation:
         add_owner_observation(directory)
 

@@ -20,6 +20,8 @@ pub struct Playback {
     speed_index: usize,
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
     pub(crate) uncapped_test_run: bool,
+    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+    fail_next_slice: bool,
     next_field_time: Option<f64>,
     presentation_start: Option<f64>,
     last_presentation_slot: u64,
@@ -44,6 +46,8 @@ impl Default for Playback {
             uncapped_test_run: std::env::args_os()
                 .nth(1)
                 .is_some_and(|argument| argument == "--test-native-e2e"),
+            #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+            fail_next_slice: false,
             next_field_time: None,
             presentation_start: None,
             last_presentation_slot: 0,
@@ -63,6 +67,11 @@ impl Default for Playback {
 }
 
 impl Playback {
+    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+    pub(crate) fn arm_emulation_failure(&mut self) {
+        self.fail_next_slice = true;
+    }
+
     pub fn speed(&self) -> f64 {
         SPEEDS[self.speed_index]
     }
@@ -96,6 +105,20 @@ impl Playback {
         elapsed: impl Fn() -> f64,
         mut advance: impl FnMut(&mut A500Machine, usize) -> usize,
     ) -> bool {
+        #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+        let fail_next_slice = self.fail_next_slice;
+        #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+        let mut advance = |machine: &mut A500Machine, budget| {
+            let before = machine.cck;
+            let retired = advance(machine, budget);
+            if fail_next_slice && machine.cck != before {
+                config::fatal_emulation_error(format_args!(
+                    "Browser verification fault in emulation advance (CCK {before} to {})",
+                    machine.cck,
+                ));
+            }
+            retired
+        };
         self.reset_seen = false;
         let reset_generation = machine.disk_activity_generation;
         if !machine.running {

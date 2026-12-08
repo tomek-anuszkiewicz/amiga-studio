@@ -2398,6 +2398,7 @@ fn quicksave_restores_studio_edits(
     const RAM: u32 = 0xc00000;
     const SAVED_BYTE: u8 = 0xbe;
     const LATER_BYTE: u8 = 0x42;
+    const LATER_PROGRAM: u32 = 0xc02000;
     let root = tempfile::tempdir().unwrap();
     let mut firmware = rom();
     // Set COLOR00, then loop without touching the register and RAM restored by Quick load.
@@ -2436,6 +2437,9 @@ fn quicksave_restores_studio_edits(
     };
     tap_f12(&mut h);
     assert_eq!(h.state().host.status.view, ViewMode::Developer);
+    if library {
+        disk_dma::pause_during_sector_read(h.state_mut(), 0);
+    }
 
     common::edit_fixture(
         h.state_mut(),
@@ -2494,7 +2498,9 @@ fn quicksave_restores_studio_edits(
                     .iter()
                     .any(|entry| entry.quicksave()))
     });
-    let saved = if let (Some(game), Some(captured)) = (&game, captured) {
+    let saved = if let (Some(game), Some(captured)) = (&game, &captured) {
+        assert!(captured.paula.dma_active);
+        assert!(captured.agnus.dskpt > u32::from(disk_dma::BUFFER_ADDRESS));
         let catalog = gui::game_library::saves(game).unwrap();
         let quicksave = catalog
             .entries
@@ -2553,7 +2559,7 @@ fn quicksave_restores_studio_edits(
             ],
         };
         assert!(
-            *save.restore(&sources).unwrap() == captured,
+            save.restore(&sources).unwrap().as_ref() == captured,
             "The saved document must restore the capture-time machine with unchanged sources"
         );
         open_player_drive(&mut h, "DF0:");
@@ -2570,6 +2576,38 @@ fn quicksave_restores_studio_edits(
             vec![0x44; ADF_BYTES],
         )
         .unwrap();
+        tap_f12(&mut h);
+        common::edit_fixture(
+            h.state_mut(),
+            HostCommand::Studio(StudioCommand::WriteMemory {
+                address: LATER_PROGRAM,
+                bytes: vec![
+                    0x33, 0xfc, 0x0e, 0x42, 0x00, 0xdf, 0xf1, 0x80, // MOVE.W #$E42,COLOR00
+                    0x33, 0xfc, 0x00, 0x00, 0x00, 0xdf, 0xf0, 0x24, // MOVE.W #0,DSKLEN
+                    0x60, 0xfe, // BRA.S to itself
+                ],
+                restart_instruction: false,
+            }),
+        );
+        common::edit_fixture(
+            h.state_mut(),
+            HostCommand::Studio(StudioCommand::SetRegister {
+                register: gui::EditRegister::PC,
+                value: LATER_PROGRAM,
+            }),
+        );
+        // Run through a complete field even if the first step starts late in a field.
+        for _ in 0..2 {
+            let cck = h.state().host.status.cck;
+            h.state_mut()
+                .host
+                .queue(HostCommand::Studio(StudioCommand::StepField));
+            common::wait_harness(&mut h, |app| {
+                !app.host.status.running && app.host.status.cck > cck
+            });
+        }
+        tap_f12(&mut h);
+        assert_eq!(h.state().host.status.view, ViewMode::ScreenOnly);
         Some((quicksave.path.clone(), bytes))
     } else {
         None
@@ -2595,16 +2633,50 @@ fn quicksave_restores_studio_edits(
         LATER_REGISTER
     );
     assert_eq!(common::read_memory(h.state_mut(), RAM, 1), [LATER_BYTE]);
+    if let Some(captured) = &captured {
+        let later = common::snapshot(h.state_mut());
+        assert!(later.cck > captured.cck);
+        assert!(!later.paula.dma_active);
+        assert!(
+            later.denise.frame_builder.frame_buffer()
+                != captured.denise.frame_builder.frame_buffer(),
+            "The live display must differ from the saved frame before Quick Load"
+        );
+        assert!(h.state().host.status.manually_paused);
+    }
 
     let generation = h.state().host.status.generation;
     h.get_by_label("Quick load").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
-    if game.is_none() {
+    if let Some(captured) = &captured {
+        use gui::host_commands::{HostObservation, HostValue};
+
+        let reply = common::idle_command(
+            h.state_mut(),
+            HostCommand::Observe(HostObservation::MachineState),
+        );
+        assert!(!reply.status.running && reply.status.manually_paused);
+        let HostValue::MachineState(restored) = reply.value.unwrap() else {
+            panic!("Missing machine state immediately after Library Quick Load");
+        };
+        assert_eq!(reply.status.cck, captured.cck);
+        assert_eq!(restored.cck, captured.cck);
+        assert!(
+            restored.denise == captured.denise,
+            "Quick Load must restore the saved video state and frame"
+        );
+        assert!(restored.paula.dma_active);
+        assert_eq!(restored.paula.dsklen, captured.paula.dsklen);
+        assert_eq!(restored.paula.disk, captured.paula.disk);
+        assert_eq!(restored.agnus.dskpt, captured.agnus.dskpt);
+        assert_eq!(
+            restored.physical_memory.kickstart_rom(),
+            captured.physical_memory.kickstart_rom()
+        );
+    } else {
         assert!(h.state().host.status.running);
         h.get_by_label("Pause").click_accesskit();
         common::wait_harness(&mut h, |app| !app.host.status.running);
-    } else {
-        assert!(!h.state().host.status.running);
     }
     assert_eq!(
         read_register(&common::read_cpu(h.state_mut())),

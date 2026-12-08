@@ -1,4 +1,4 @@
-//! Native disk and Kickstart selection.
+//! Native library directory, disk and Kickstart selection.
 
 use super::{FileAction, FileResult, FileSelection};
 use crate::disk_import::DISK_EXTENSIONS;
@@ -19,6 +19,7 @@ pub(super) struct HostFileSelection {
 pub enum FileDialogMode {
     Single,
     Multiple,
+    Folder,
 }
 
 type PickPaths = dyn FnMut(rfd::FileDialog, FileDialogMode) -> Option<Vec<PathBuf>> + Send + Sync;
@@ -34,6 +35,7 @@ impl Default for FilePicker {
         Self::new(|dialog, mode| match mode {
             FileDialogMode::Single => dialog.pick_file().map(|path| vec![path]),
             FileDialogMode::Multiple => dialog.pick_files(),
+            FileDialogMode::Folder => dialog.pick_folder().map(|path| vec![path]),
         })
     }
 }
@@ -110,6 +112,14 @@ impl FilePicker {
             dialog = dialog.set_directory(directory);
         }
         (self.pick_paths)(dialog, FileDialogMode::Multiple)
+    }
+
+    pub(crate) fn pick_library_directory(&mut self, current: Option<&Path>) -> Option<PathBuf> {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(directory) = current.filter(|path| path.is_dir()) {
+            dialog = dialog.set_directory(directory);
+        }
+        (self.pick_paths)(dialog, FileDialogMode::Folder).and_then(|paths| paths.into_iter().next())
     }
 }
 
