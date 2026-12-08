@@ -186,6 +186,26 @@ impl AppHost {
             && self.commands.is_empty()
     }
 
+    #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
+    pub(crate) fn library_autosave_is_only_player_operation(&self) -> bool {
+        let mut operations = self
+            .queued
+            .iter()
+            .map(|(_, effect)| effect)
+            .chain(self.pending.values())
+            .filter_map(|effect| match effect {
+                HostEffect::Player(operation) => Some(operation),
+                _ => None,
+            });
+        matches!(
+            operations.next(),
+            Some(PlayerEffect::LibraryProgress {
+                kind: crate::game_library::SaveKind::Autosave,
+                ..
+            })
+        ) && operations.next().is_none()
+    }
+
     pub(crate) fn pause_requested(&self) -> bool {
         self.status.pause_pending
             || self

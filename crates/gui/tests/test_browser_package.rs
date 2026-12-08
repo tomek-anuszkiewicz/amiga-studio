@@ -4,6 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use config::A500Config;
+use gui::game_library::GameLibrary;
+use gui::library_edit::GameDraft;
 use gui::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
 use machine_loop::A500Machine;
 use save_state::launch::{DeviceKind, MachineSetup};
@@ -164,6 +166,47 @@ fn segment<'a>(input: &mut &'a [u8]) -> &'a [u8] {
 }
 
 #[test]
+fn first_entries_in_independent_libraries_keep_distinct_package_identities_after_editing() {
+    let temporary = tempfile::tempdir().unwrap();
+    let (rom, _) = demo_media();
+    let mut catalog = ConfigurationCatalog::default();
+    catalog.configurations[0].launch.rom = "kickstarts/demo.rom".into();
+    let config = json!({"configurations": catalog.configurations, "mappings": catalog.mappings});
+    let create_first_game = |name| {
+        let root = temporary.path().join(name);
+        fs::create_dir_all(root.join("kickstarts")).unwrap();
+        fs::write(root.join("kickstarts/demo.rom"), &rom).unwrap();
+        write_json(&root.join("configurations.json"), &config);
+        let mut draft = GameDraft::new("standard".into());
+        draft.name = "Same title".into();
+        let game = draft.save(&root, [true; 4]).unwrap().game;
+        (root, game)
+    };
+    let (first_root, first) = create_first_game("First library");
+    let (_, second) = create_first_game("Second library");
+    assert_ne!(first.manifest.id, second.manifest.id);
+
+    let package_id = |directory: &Path| {
+        let output = temporary.path().join("game.frame");
+        gui::write_browser_package(directory, &output, None).unwrap();
+        let package = fs::read(output).unwrap();
+        let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
+        let manifest: Value = serde_json::from_slice(segment(&mut contents)).unwrap();
+        manifest["id"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(package_id(&first.directory), first.manifest.id);
+    assert_eq!(package_id(&second.directory), second.manifest.id);
+
+    let reopened = GameLibrary::discover(&first_root).unwrap().games.remove(0);
+    assert_eq!(reopened.manifest.id, first.manifest.id);
+    let mut edit = GameDraft::edit(reopened);
+    edit.name = "New title".into();
+    let edited = edit.save(&first_root, [true; 4]).unwrap().game;
+    assert_eq!(edited.manifest.id, first.manifest.id);
+    assert_eq!(package_id(&edited.directory), first.manifest.id);
+}
+
+#[test]
 fn example_library_packages_disk_patrol_with_its_original_controls_and_media() {
     let temporary = tempfile::tempdir().unwrap();
     let output = temporary.path().join("game.frame");
@@ -268,6 +311,52 @@ fn package_includes_ordered_library_assets_and_keeps_browser_warning_bindings() 
 }
 
 #[test]
+fn packaging_accepts_f12_for_the_player_and_checks_conflicting_bindings() {
+    let fixture = Fixture::new();
+    let catalog = ConfigurationCatalog::default();
+    let mut profile = catalog.selected().unwrap().clone();
+    profile.launch.rom = "kickstarts/demo.rom".into();
+    profile.controls.host.frontend.pause = "F12".into();
+    assert!(catalog.validate(&profile).unwrap_err().contains("reserved"));
+
+    let write_profile = |profile: &NamedConfiguration| {
+        write_json(
+            &fixture.library.join("configurations.json"),
+            &json!({"configurations": [profile], "mappings": catalog.mappings}),
+        );
+    };
+    let assert_package_binding = |key| {
+        let output = fixture.build();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let package = fs::read(&fixture.output).unwrap();
+        let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
+        let manifest: Value = serde_json::from_slice(segment(&mut contents)).unwrap();
+        let packaged: NamedConfiguration =
+            serde_json::from_value(manifest["configuration"].clone()).unwrap();
+        assert_eq!(packaged.controls.host.frontend.pause, key);
+    };
+    write_profile(&profile);
+    assert_package_binding("F12");
+    fs::remove_file(&fixture.output).unwrap();
+    fs::remove_file(&fixture.receipt).unwrap();
+
+    profile
+        .controls
+        .host
+        .keyboard
+        .push((gui::host_keys::HostKey::Position("F12".into()), 0x20));
+    write_profile(&profile);
+    fixture.assert_rejected("keyboard override");
+    profile.controls.host.frontend.pause = "F5".into();
+    write_profile(&profile);
+    assert_package_binding("F5");
+}
+
+#[test]
 fn missing_and_invalid_declared_assets_fail_with_their_identity() {
     let fixture = Fixture::new();
     fs::remove_file(fixture.library.join("kickstarts/demo.rom")).unwrap();
@@ -283,6 +372,63 @@ fn missing_and_invalid_declared_assets_fail_with_their_identity() {
     fs::remove_file(fixture.game.join("cover.png")).unwrap();
     fs::remove_file(fixture.game.join("description.txt")).unwrap();
     fixture.assert_rejected("Description description.txt");
+}
+
+#[test]
+fn the_package_rejects_duplicate_startup_disks_and_accepts_distinct_disks() {
+    let fixture = Fixture::new();
+    let mut manifest = fixture.manifest_value();
+    manifest["mounted"] = json!(["board", "board", null, null]);
+    for allow_writing in [false, true] {
+        manifest["disks"][0]["allow_writing"] = allow_writing.into();
+        fixture.manifest(manifest.clone());
+        fixture.assert_rejected("Disk board.adf is assigned to both DF0 and DF1");
+    }
+
+    let mut other_disk = fixture.disk.clone();
+    other_disk[0] ^= 0x80;
+    fs::write(fixture.game.join("disks/other.adf"), &other_disk).unwrap();
+    manifest["disks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"other", "filename":"other.adf"}));
+    manifest["mounted"][1] = "other".into();
+    fixture.manifest(manifest);
+    let output = fixture.build();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let package = fs::read(&fixture.output).unwrap();
+    let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
+    let packaged: Value = serde_json::from_slice(segment(&mut contents)).unwrap();
+    assert_eq!(packaged["mounted"], json!(["board", "other", null, null]));
+    assert_eq!(segment(&mut contents), fixture.rom);
+    assert_eq!(segment(&mut contents), fixture.disk);
+    assert_eq!(segment(&mut contents), other_disk);
+}
+
+#[test]
+fn a_named_start_with_a_duplicate_disk_fails_before_publishing() {
+    let fixture = Fixture::new();
+    let mut manifest = fixture.manifest_value();
+    manifest["start_states"] = json!([{"id": START_ID, "name": "At the board"}]);
+    fixture.manifest(manifest);
+    let mut setup = setup(fixture.rom.clone(), fixture.disk.clone());
+    setup.disks[1] = Some(fixture.disk.clone());
+    let prepared = setup.prepare().unwrap();
+    let mut state = SaveState::capture(&prepared.machine, &prepared.sources).unwrap();
+    state.header.association.game_id = Some("test-game".into());
+    state.header.association.mounted = [Some("board".into()), Some("board".into()), None, None];
+    fs::write(
+        fixture.game.join(format!("initial_states/{START_ID}.json")),
+        state.to_json().unwrap(),
+    )
+    .unwrap();
+    fixture.assert_rejected(&format!(
+        "Start state At the board ({START_ID}): Disk board.adf is assigned to both DF0 and DF1"
+    ));
 }
 
 #[test]

@@ -60,8 +60,11 @@ only one open.
 2. Select an available disk to insert it, or choose **Eject / Empty**. The drive shows the new disk name or **Empty**.
 3. If the game prompts you to continue after the swap, click the Amiga display and follow its prompt.
 
-During play you can choose from disks made available for this game. To
-add disks or change the startup assignments for a native library game,
+The Player rejects a disk that is already mounted in another drive, even in
+read-only mode. If you select it as a replacement, the target drive ends up
+empty and the disk stays in its original drive. To move the disk, choose
+**Eject / Empty** in its current drive before selecting it in the target drive.
+To add disks or change the startup assignments for a native library game,
 see Help in **Library**.
 
 Leave **Read only** checked to protect the mounted disk. Clear the box when

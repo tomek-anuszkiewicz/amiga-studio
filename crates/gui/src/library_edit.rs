@@ -289,13 +289,14 @@ impl GameDraft {
             game.manifest.clone()
         } else {
             let library = crate::game_library::GameLibrary::discover(&root)?;
-            let mut serial = 1u64;
             let id = loop {
-                let id = format!("game-{serial}");
+                let mut random = [0; 16];
+                getrandom::fill(&mut random)
+                    .map_err(|error| format!("Could not create a game identity: {error}"))?;
+                let id = format!("game-{:032x}", u128::from_be_bytes(random));
                 if !library.games.iter().any(|game| game.manifest.id == id) {
                     break id;
                 }
-                serial += 1;
             };
             GameManifest {
                 id,
@@ -410,6 +411,7 @@ impl GameDraft {
                 }
             }
         }
+        manifest.validate()?;
         let changed_description = self
             .original
             .as_ref()
@@ -429,7 +431,6 @@ impl GameDraft {
             std::fs::write(target, &self.description).map_err(|e| e.to_string())?;
             manifest.description = Some(path);
         }
-        manifest.validate()?;
         let new_artwork = self
             .artwork
             .as_ref()

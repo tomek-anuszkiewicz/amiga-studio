@@ -1669,6 +1669,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "getrandom",
  "gilrs",
  "image",
  "js-sys",

@@ -58,12 +58,13 @@ blocking = "1.7"
 notify = "9.0"
 winit = "0.30"
 gilrs = "0.11.2"
+getrandom = "0.4"
 rfd = "0.18"
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 tempfile = "3.27"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101", features = ["Foundation", "Globalization_DateTimeFormatting", "Win32_Devices_HumanInterfaceDevice", "Win32_System_LibraryLoader"] }
+windows = { version = "0.101", features = ["Foundation", "Globalization_DateTimeFormatting", "Win32_Devices_HumanInterfaceDevice", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_SystemServices", "Win32_System_Threading"] }
 winapi-util = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-07
+updated: 2026-12-08
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -175,7 +175,9 @@ a readable, valid disk installs that drive protected and retains the saved
 unchecked request. A read or validation failure rejects the entire load.
 
 Before replacing the drives, the frontend settles outstanding recordings.
-It prepares every source before installing any of them. Installation advances
+It prepares every source before installing any of them. The restored drives
+may include a given native physical file or packaged browser disk only once,
+including read-only drives. A duplicate rejects the load. Installation advances
 no CCK and creates no disk insertion edge. A rejected load leaves the machine,
 run state and bindings intact. A successful explicit load runs unless the
 player manually paused the current machine. [Disk outcomes](../Floppy.md#durable-disk-images)

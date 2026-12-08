@@ -341,7 +341,8 @@ export function register_packaged_disk(id, name, bytes) {
 function image(disk, base, record) {
     if (record === undefined) return {base, revision: 0, bytes: disk.data};
     if (record.base !== base) throw new Error('The saved disk belongs to different base bytes: ' + disk.id);
-    if (!(record.bytes instanceof Uint8Array) || record.bytes.length !== disk.data.length ||
+    // The disk codec validates the current ADF. A recording may grow an Extended ADF track.
+    if (!(record.bytes instanceof Uint8Array) ||
         !Number.isSafeInteger(record.revision) || record.revision < 1 || typeof record.request !== 'string')
         throw new Error('The saved disk record is invalid: ' + disk.id);
     return record;

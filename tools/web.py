@@ -239,6 +239,8 @@ class IsolatedFiles(SimpleHTTPRequestHandler):
 def serve_site(directory, port, *, docker=False):
     if docker:
         environment = {**os.environ, "AMIGA_WEB_DIR": str(directory), "AMIGA_WEB_PORT": str(port)}
+        if port:
+            print(f"http://127.0.0.1:{port}/", flush=True)
         run_child(["docker", "compose", "-f", "tools/docker/compose.yaml", "up", "web"], env=environment)
         return
     handler = partial(IsolatedFiles, directory=directory)

@@ -463,10 +463,6 @@ impl ConfigurationCatalog {
     pub fn mapping(&self, id: &str) -> Option<&JoystickMapping> {
         self.mappings.iter().find(|m| m.id == id)
     }
-    pub fn validate_for_package(&self, configuration: &NamedConfiguration) -> Result<(), String> {
-        configuration.validate_for(&self.mappings, true)
-    }
-
     pub fn validate(&self, configuration: &NamedConfiguration) -> Result<(), String> {
         configuration.validate(&self.mappings)
     }

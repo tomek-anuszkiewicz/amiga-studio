@@ -48,9 +48,10 @@ default build packages Disk Patrol from the
 python tools/app.py browser run
 ```
 
-Open the address printed by the server after the build completes. The local
-server supplies the isolation headers for the machine worker. Press Ctrl+C
-to stop it. Run the command again after changing the game assets or source.
+The run command builds the Player once, then serves that build. Open the
+printed address after the build completes. The local server supplies the
+isolation headers for the machine worker. Press Ctrl+C to stop it. Run the
+command again after changing the game assets or source.
 Use `--port` to choose a loopback port and `--output` to choose the completed
 site directory. The default destination is `.agent/tmp/web-dist`.
 
@@ -63,6 +64,13 @@ input is broken.
 ```powershell
 python tools/web.py build "../Amiga Library/My Game" --output ./dist/my-game
 ```
+
+Rebuilding the same Library entry preserves its game ID. A player opening
+the rebuild on the same origin in the same browser profile can find their
+existing progress. Changes to the Kickstart, hardware configuration or
+packaged disks can affect whether that progress restores. Use **Add game**
+to create a new Library entry and build from its directory when you want
+separate progress, including when you publish at the same URL.
 
 Add `--docker` to use the container toolchain, including for a Library outside
 the checkout. The build image contains the example Library. For an explicit
@@ -82,12 +90,16 @@ after a fresh boot with the same ROM.
 When modifying the guest, use the project's pinned assembler to regenerate
 `tests/browser_demo/disk_patrol.bin` from
 [`tests/browser_demo/disk_patrol.as`](../tests/browser_demo/disk_patrol.as).
-Then run the media script to rebuild the 256 KiB ROM, its Library checksum
-and the 880 KiB ADF.
+After the assembler succeeds, run the media script to rebuild the 256 KiB
+ROM, its Library checksum and the 880 KiB ADF. The PowerShell commands below
+use the repository-installed Windows executable. On Linux and macOS, use the
+executable printed by the assembler setup for your platform.
 [Assembler setup](../tests/fps/README.md#rebuild-the-guest-fixtures)
 
-```text
-m68k-asm tests/browser_demo/disk_patrol.as --origin 0xfc0100 -o tests/browser_demo/disk_patrol.bin
+```powershell
+$assembler = 'tools/m68k-asm/x86_64-pc-windows-msvc/m68k-asm.exe'
+& $assembler tests/browser_demo/disk_patrol.as --origin 0xfc0100 -o tests/browser_demo/disk_patrol.bin
+if ($LASTEXITCODE -ne 0) { throw 'Disk Patrol assembly failed.' }
 python tests/browser_demo/regenerate_media.py
 ```
 

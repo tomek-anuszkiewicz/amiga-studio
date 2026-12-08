@@ -137,7 +137,7 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
 
                 first.evaluate("""() => {
                     window.hold = true;
-                    window.completed = command({command:'write',revision:0,offset:1,value:20})
+                    window.completed = command({command:'write',revision:0,offset:1,value:20,append:14})
                         .then(result => { window.writeReturned = true; return result; });
                 }""")
                 first.wait_for_function("window.putPending === true")
@@ -153,7 +153,9 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
                     return !window.writeReturned;
                 }""")
                 first.evaluate("window.hold = false")
-                committed = [10, 20, 12, 13]
+                # The adapter stores a complete revision. A valid Extended ADF
+                # can grow when the disk codec expands a track allocation.
+                committed = [10, 20, 12, 13, 14]
                 assert first.evaluate("window.completed") == [committed, True, 1]
                 assert second.evaluate("window.waiting") == [committed, False, 1, "fixture.adf"]
                 assert call(second, "read", writable=True)[1:3] == [False, 1]
@@ -163,7 +165,7 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
                 assert failure["unknown"] and "outcome" in failure["cause"], failure
                 # Revision 2 actually committed; only its acknowledgment and
                 # confirming read failed. A new recording must start from it.
-                expected = [10, 20, 21, 22]
+                expected = [10, 20, 21, 22, 14]
                 assert call(first, "write", revision=-1, offset=3, value=22) == [expected, True, 3]
                 # Once the database transaction has ended, suppress all result
                 # messages. A stopped worker must still settle the attempt once.
@@ -171,7 +173,7 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
                 failure = call(first, "write", revision=3, offset=0, value=9)
                 assert failure["unknown"] and "after confirmation" in failure["cause"], failure
                 first.evaluate("window.loseAll = false")
-                expected = [9, 20, 21, 22]
+                expected = [9, 20, 21, 22, 14]
                 assert call(first, "release")
                 second.wait_for_function("""async () => !(await navigator.locks.query()).held
                     .some(lock => lock.name.includes('amiga-player-writer'))""")

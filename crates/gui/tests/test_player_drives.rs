@@ -9,6 +9,9 @@ mod extended_copy;
 #[path = "player_drives/native_write_access.rs"]
 mod native_write_access;
 
+#[path = "player_drives/unique_mounts.rs"]
+mod unique_mounts;
+
 use debugger::DebuggerSession;
 use gui::host_commands::{
     DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
@@ -782,25 +785,25 @@ fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assig
 }
 
 #[test]
-fn writable_mount_excludes_other_disk_ids_for_the_same_file() {
+fn mounts_exclude_the_same_file_with_either_protection_setting() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("shared.adf");
+    let alias = directory.path().join("shared-alias.adf");
     let other_path = directory.path().join("other.adf");
     fs::write(&path, vec![0; ADF_BYTES]).unwrap();
+    fs::hard_link(&path, &alias).unwrap();
     fs::write(&other_path, vec![0; ADF_BYTES]).unwrap();
     let mut owner = owner_with_latched_motors();
     execute(&mut owner, file_mount(0, "first", &path));
-    execute(&mut owner, file_mount(1, "second", &path));
     execute(&mut owner, file_mount(2, "same-bytes", &other_path));
-    // Pulse STEP on all three mounted drives, then select only DF0.
+    // Pulse STEP on both mounted drives, then select only DF0.
     assert_eq!(guest_disk_status(&mut owner, &[0x46, 0x47, 0x77]), 0x04);
     let original = owner.status().drives;
-    let rejected = request(&mut owner, read_only(0, false));
-    assert!(rejected.value.unwrap_err().contains("DF1"));
+    let rejected = request(&mut owner, file_mount(1, "alias", &alias));
+    assert!(rejected.value.unwrap_err().contains("DF0"));
     assert_eq!(rejected.status.drives, original);
     assert_eq!(guest_disk_status(&mut owner, &[]), 0x04);
 
-    mount(&mut owner, 1, None, None);
     let mut expected = captured_state(&mut owner).floppy.drives;
     expected[0].write_protected = false;
     expected[0].disk_change_flip_flop = true;
@@ -814,10 +817,10 @@ fn writable_mount_excludes_other_disk_ids_for_the_same_file() {
     execute(&mut owner, read_only(0, false));
     assert_eq!(guest_disk_status(&mut owner, &[]), 0x0c);
     execute(&mut owner, read_only(2, false));
-    let rejected = request(&mut owner, file_mount(1, "second", &path));
+    let rejected = request(&mut owner, file_mount(2, "second", &path));
     assert!(rejected.value.unwrap_err().contains("DF0"));
-    assert!(!rejected.status.drives[1].inserted);
-    assert!(!rejected.status.drives[0].read_only && !rejected.status.drives[2].read_only);
+    assert!(!rejected.status.drives[2].inserted && rejected.status.drives[2].read_only);
+    assert!(!rejected.status.drives[0].read_only && rejected.status.drives[0].write_access);
     mount(&mut owner, 0, None, None);
     execute(&mut owner, file_mount(1, "second", &path));
     assert!(owner.status().drives[1].read_only);
@@ -915,20 +918,17 @@ fn failed_atomic_publication_reports_once_and_does_not_replay() {
 }
 
 #[test]
-fn native_writer_follows_the_published_file_and_releases_on_mount_end() {
+fn native_reservation_follows_publication_and_survives_write_protection() {
     let directory = tempfile::tempdir().unwrap();
     let disk = directory.path().join("managed.adf");
     let original = vec![0x11; ADF_BYTES];
     fs::write(&disk, &original).unwrap();
     let mut owner = owner_with_latched_motors();
-    let mut other = owner_with_latched_motors();
     execute(&mut owner, file_mount(0, "disk", &disk));
-    execute(&mut other, file_mount(0, "disk", &disk));
+    assert!(competing_writer(&disk).is_err());
+    assert!(owner.status().drives[0].read_only);
+    assert_eq!(guest_disk_status(&mut owner, &[0x76, 0x77]), 0x04);
     execute(&mut owner, read_only(0, false));
-    let refusal = request(&mut other, read_only(0, false));
-    assert!(refusal.value.is_err());
-    assert!(refusal.status.drives[0].inserted && refusal.status.drives[0].read_only);
-    assert_eq!(guest_disk_status(&mut other, &[0x76, 0x77]), 0x04);
 
     let data = [0x72; 512];
     write_at_index(&mut owner, &data);
@@ -936,23 +936,34 @@ fn native_writer_follows_the_published_file_and_releases_on_mount_end() {
     expected[..512].copy_from_slice(&data);
     assert_eq!(fs::read(&disk).unwrap(), expected);
     assert!(owner.status().drives[0].write_access);
-    assert!(request(&mut other, read_only(0, false)).value.is_err());
+    assert!(competing_writer(&disk).is_err());
 
     execute(&mut owner, read_only(0, true));
     assert!(!owner.status().drives[0].write_access);
-    // Reinsert the new file into the other owner's protected mount to validate its identity.
-    mount(&mut other, 0, None, None);
-    execute(&mut other, file_mount(0, "disk", &disk));
-    execute(&mut other, read_only(0, false));
-    execute(&mut other, HostCommand::Shutdown);
-    mount(&mut owner, 0, None, None);
-    execute(&mut owner, file_mount(0, "disk", &disk));
+    assert!(competing_writer(&disk).is_err());
     execute(&mut owner, read_only(0, false));
     assert!(owner.status().drives[0].write_access);
+    let data = [0x93; 512];
+    write_at_index(&mut owner, &data);
+    expected[..512].copy_from_slice(&data);
+    assert_eq!(fs::read(&disk).unwrap(), expected);
+    mount(&mut owner, 0, None, None);
+    assert!(competing_writer(&disk).is_ok());
+    execute(&mut owner, file_mount(0, "disk", &disk));
+    assert!(competing_writer(&disk).is_err());
+    execute(&mut owner, HostCommand::Shutdown);
+    assert!(competing_writer(&disk).is_ok());
+}
+
+fn competing_writer(path: &Path) -> std::io::Result<fs::File> {
+    let file = fs::OpenOptions::new().write(true).open(path)?;
+    #[cfg(unix)]
+    file.try_lock().map_err(std::io::Error::other)?;
+    Ok(file)
 }
 
 #[test]
-fn refused_writable_replacement_ejects_the_drive_and_refused_startup_releases_only_candidates() {
+fn refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candidates() {
     let directory = tempfile::tempdir().unwrap();
     let paths =
         ["mounted.adf", "early.adf", "contended.adf"].map(|name| directory.path().join(name));
@@ -981,8 +992,7 @@ fn refused_writable_replacement_ejects_the_drive_and_refused_startup_releases_on
         bytes: None,
         read_only: false,
     };
-    let mut competitor = owner_with_latched_motors();
-    execute(&mut competitor, writable_mount(0, "external", &paths[2]));
+    let contended = competing_writer(&paths[2]).unwrap();
     execute(&mut owner, writable_mount(0, "mounted", &paths[0]));
     let refused = request(&mut owner, writable_mount(0, "contended", &paths[2]));
     assert!(refused.value.unwrap_err().contains("DF0"));
@@ -990,8 +1000,7 @@ fn refused_writable_replacement_ejects_the_drive_and_refused_startup_releases_on
     assert!(refused.status.drives[0].read_only);
     assert!(!refused.status.drives[0].write_access);
     assert!(saved_machine(&mut owner).header.association.mounted[0].is_none());
-    execute(&mut competitor, writable_mount(1, "released", &paths[0]));
-    execute(&mut competitor, read_only(1, true));
+    assert!(competing_writer(&paths[0]).is_ok());
 
     execute(&mut owner, writable_mount(0, "mounted", &paths[0]));
     let make_startup = || {
@@ -1018,11 +1027,10 @@ fn refused_writable_replacement_ejects_the_drive_and_refused_startup_releases_on
     assert_eq!(refused.status.drives, previous.drives);
     assert_eq!(refused.status.running, previous.running);
     assert_eq!(captured_state(&mut owner), snapshot);
-    assert!(request(&mut competitor, read_only(1, false)).value.is_err());
+    assert!(competing_writer(&paths[0]).is_err());
+    assert!(competing_writer(&paths[1]).is_ok());
 
-    execute(&mut competitor, writable_mount(2, "early", &paths[1]));
-    execute(&mut competitor, read_only(2, true));
-    execute(&mut competitor, read_only(0, true));
+    drop(contended);
     let reset = request(&mut owner, make_startup());
     let HostValue::PlayerReset(mounted) = reset.value.unwrap() else {
         panic!("Missing reset drive IDs")

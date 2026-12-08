@@ -87,7 +87,7 @@ pub fn validate_writable_df0(status: HostStatus) -> Result<(), String> {
     if df0.write_failed {
         return Err("Game could not save a completed write to DF0".into());
     }
-    if !df0.connected || !df0.inserted || df0.read_only || !df0.write_access || df0.write_conflict {
+    if !df0.connected || !df0.inserted || df0.read_only || !df0.write_access {
         return Err("The floppy Game benchmark requires its writable disk in DF0".into());
     }
     Ok(())
@@ -193,7 +193,8 @@ impl Run {
     ) -> Result<Option<HostCommand>, String> {
         let status = app.host.status;
         #[cfg(not(target_arch = "wasm32"))]
-        let unrelated_player_operation = app.player.busy;
+        let unrelated_player_operation =
+            app.player.busy && !app.host.library_autosave_is_only_player_operation();
         #[cfg(target_arch = "wasm32")]
         let unrelated_player_operation = app.player.busy && !app.player.package_autosave_pending();
         if app.player.mounted[0] != self.disk || unrelated_player_operation {

@@ -172,14 +172,18 @@ impl MachineOwner {
                 .map(|image| image.bytes.clone());
             let (source, binding) = self
                 .disks
-                .resolve(disk.file, bytes, name, read_only[drive], true)
+                .resolve(disk.file, bytes, name, read_only[drive])
                 .map_err(|error| {
                     let label = platform::file_label(&disk)
                         .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
                     format!("Disk source {label} for DF{drive} is unavailable: {error}")
                 })?;
             disks[drive] = source;
-            super::check_prepared_writer(drive, binding.as_ref(), &bindings)?;
+            super::check_unique_mount(
+                drive,
+                binding.as_ref(),
+                bindings.each_ref().map(Option::as_ref),
+            )?;
             bindings[drive] = binding;
         }
         if let Some(mounted) = remapped {

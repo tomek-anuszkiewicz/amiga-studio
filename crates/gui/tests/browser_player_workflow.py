@@ -50,9 +50,11 @@ CONTROL_POINTS = {
     "DF0 Eject / Empty": (1154, 105),
     "DF0 first disk": (1154, 128),
     "DF0 second disk": (1154, 151),
+    "DF0 third disk": (1154, 174),
     "DF0 Read only": (1154, 102),
     "DF1 dropdown": (1154, 130),
     "DF1 Eject / Empty": (1154, 156),
+    "DF1 first disk": (1154, 182),
     "DF1 second disk": (1154, 204),
     "Reset": (1093, 307),
     "Quick save": (1107, 331),
@@ -826,6 +828,15 @@ def check_packaged_quick_restore(page, rom, first, second, output):
     assert drive_label(page) == label
     assert not observe_owner(page)["running"]
 
+    click(page, "DF1 dropdown")
+    click(page, "DF1 first disk")
+    read_file_error(page, "DF1 cannot mount first.adf because DF0 already uses the same disk",
+                    output / "duplicate-disk-error.png")
+    after_duplicate = observe_owner(page)
+    assert after_duplicate["generation"] == generation + 1 and not after_duplicate["running"]
+    check_restored_state(after_duplicate["snapshot"], restored)
+    check_source(after_duplicate["snapshot"], rom, first, first_id, df1_connected=True)
+
     check_rejected_later_drive_restore(page, second, output, generation + 1)
 
     empty_label = select_disk(page, "DF0 Eject / Empty", "ejection before saving")
@@ -1378,29 +1389,45 @@ def create_ordinary_save(page, snapshot):
     raise AssertionError("Save did not create an ordinary progress entry")
 
 
-def check_ordinary_and_autosave(page):
-    first_state = pause_game(page)["snapshot"]
-    first_id, first = create_ordinary_save(page, first_state)
-    initial_auto = browser_record(page, "progress", [GAME_ID, "auto"])
+def check_ordinary_and_autosave(page, sectors, output):
+    select_disk(page, "DF0 first disk", "first ordinary save disk")
     page.keyboard.press("F5")
-    wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=first_state["state"]["cck"])
-    for _ in range(100):
-        auto = browser_record(page, "progress", [GAME_ID, "auto"])
-        if auto is not None and auto != initial_auto:
-            break
-        page.wait_for_timeout(200)
-    else:
-        raise AssertionError("Running in Game did not replace the autosave slot")
-    after = pause_game(page)["snapshot"]
-    auto_document = json.loads(auto["document"])
-    assert first_state["state"]["cck"] < auto_document["state"]["cck"] <= after["state"]["cck"]
-    check_standard_encoding(page, auto_document)
-    second_id, second = create_ordinary_save(page, after)
+    first_state = checked_guest_read(page, output / "ordinary-first.json", sectors[0])
+    first_id, first = create_ordinary_save(page, first_state)
+
+    select_disk(page, "DF0 third disk", "second ordinary save disk")
+    page.keyboard.press("F5")
+    second_state = checked_guest_read(page, output / "ordinary-second.json", sectors[2],
+                                      after_reads=guest_completed_reads(first_state))
+    second_id, second = create_ordinary_save(page, second_state)
     assert first_id != second_id and first != second
     assert first["timestamp"] == second["timestamp"], "Same-second saves lost the controlled UTC sample"
     assert {first_id, second_id} <= ordinary_slots(page)
+
+    initial_auto = browser_record(page, "progress", [GAME_ID, "auto"])
+    second_cck = second_state["state"]["cck"]
+    select_disk(page, "DF0 second disk", "autosave disk")
+    page.keyboard.press("F5")
+    wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=second_cck)
+    for _ in range(120):
+        auto = browser_record(page, "progress", [GAME_ID, "auto"])
+        if auto is not None and auto != initial_auto:
+            auto_document = json.loads(auto["document"])
+            if guest_dma_sector(auto_document) == sectors[1]:
+                break
+            initial_auto = auto
+        page.wait_for_timeout(200)
+    else:
+        raise AssertionError("Running in Game did not autosave the second disk's marker")
+    after = pause_game(page)["snapshot"]
+    assert first_state["state"]["cck"] < second_cck
+    assert second_cck < auto_document["state"]["cck"] <= after["state"]["cck"]
+    check_standard_encoding(page, auto_document)
+    assert auto_document["header"]["association"]["mounted"] == ["second", None, None, None]
+    assert guest_completed_reads(auto_document) > guest_completed_reads(second_state)
+    assert guest_dma_sector(auto_document) == sectors[1]
     assert browser_record(page, "progress", [GAME_ID, "auto"]) == auto
-    return auto
+    return (first_id, first), auto, (second_id, second)
 
 
 def check_failed_quick_overwrite(page, expected, snapshot):
@@ -1457,11 +1484,25 @@ def check_prepared_start(chromium, executable, output, game, saved, *, visible):
     return True
 
 
+def load_restarted_disk_progress(page, control, record, disk, sector, output):
+    generation = observe_owner(page)["generation"] + 1
+    click(page, control)
+    wait_generation(page, generation)
+    saved = json.loads(record["document"])
+    restored = check_quick_restore_boundary(page, saved, generation, output)
+    assert restored["header"]["association"]["mounted"] == [disk, None, None, None]
+    assert guest_dma_sector(restored) == sector
+    continued = wait_for_owner(page, "(owner, reads) => owner.running && owner.snapshot.state.cpu.d[3] > reads",
+                               arg=guest_completed_reads(restored))
+    assert guest_dma_sector(continued["snapshot"]) == sector
+
+
 def check_progress_restart(chromium, executable, output, *, visible=True):
     output.mkdir(parents=True, exist_ok=True)
-    contents = [bytes([byte]) * (880 * 1024) for byte in (0x31, 0xA6)]
+    contents = [bytes([byte]) * (880 * 1024) for byte in (0x31, 0xA6, 0x73)]
+    sectors = [image[:512] for image in contents]
     disks = [({"id": label, "filename": f"{label}.adf"}, image)
-             for label, image in zip(("first", "second"), contents, strict=True)]
+             for label, image in zip(("first", "second", "third"), contents, strict=True)]
     game = write_library_fixture(
         output / "library", GAME_ID, GAME_TITLE, bytes(disk_recording_rom()), disks=disks,
         mounted=("first", None, None, None), configuration={"drives": [True, True, False, False]},
@@ -1490,7 +1531,7 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
             row, saved = wait_for_progress(page, "quick", quick["saved_cck"])
             assert row["bases"] == {}, row["bases"]
             check_empty_drive(saved)
-            auto = check_ordinary_and_autosave(page)
+            (first_slot, first_save), auto, (second_slot, second_save) = check_ordinary_and_autosave(page, sectors, output)
             check_failed_quick_overwrite(page, row, observe_owner(page)["snapshot"])
             assert_single_worker(page, errors)
             close_cck = saved["state"]["cck"]
@@ -1511,9 +1552,55 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
             restored = check_quick_restore_boundary(page, saved, unopened["generation"] + 1,
                                                     output / "quick-restored-after-restart.json")
             check_empty_drive(restored)
+            click(page, "Game Library")
+            wait_gameplay_input(page, False)
+            # The catalog is in IndexedDB key order: auto, quick, then the two
+            # ordinary entries. Their generated IDs decide only their row order.
+            row_y = dict(zip(sorted((first_slot, second_slot)), (138, 161), strict=True))
+            load_restarted_disk_progress(page, (120, row_y[first_slot]), first_save,
+                                         "first", sectors[0], output / "ordinary-first-restored.json")
+            click(page, "Game Library")
+            wait_gameplay_input(page, False)
+            before_delete = observe_owner(page)
+            click(page, (167, row_y[first_slot]))
+            for _ in range(60):
+                if ordinary_slots(page) == {second_slot}:
+                    break
+                page.wait_for_timeout(200)
+            else:
+                raise AssertionError("Deleting an ordinary save did not leave exactly the other entry")
+            after_delete = observe_owner(page)
+            assert after_delete["generation"] == before_delete["generation"]
+            assert not before_delete["running"] and not after_delete["running"]
+            check_restored_state(after_delete["snapshot"], before_delete["snapshot"])
+            assert_single_worker(page, errors)
+
+        context = persistent_player_context(chromium, executable, profile, visible=visible)
+        with observed_context(context, output, "progress-delete-restart-failure.png"):
+            page = start_page(context, url, errors)
+            assert ordinary_slots(page) == {second_slot}
+            assert browser_record(page, "progress", [GAME_ID, second_slot]) == second_save
+            assert browser_record(page, "progress", [GAME_ID, "quick"]) == row
+            assert browser_record(page, "progress", [GAME_ID, "auto"]) == auto
+            assert not observe_owner(page)["running"]
+            load_restarted_disk_progress(page, (120, 138), second_save,
+                                         "third", sectors[2], output / "ordinary-second-restored.json")
+            click(page, "Game Library")
+            wait_gameplay_input(page, False)
+            load_restarted_disk_progress(page, (148, 92), auto,
+                                         "second", sectors[1], output / "auto-restored.json")
+            click(page, "Game Library")
+            wait_gameplay_input(page, False)
+            quick_generation = observe_owner(page)["generation"] + 1
+            load_library_quick(page)
+            wait_generation(page, quick_generation)
+            check_empty_drive(check_quick_restore_boundary(
+                page, saved, quick_generation, output / "quick-restored-after-delete.json",
+            ))
             assert_single_worker(page, errors)
     prepared = check_prepared_start(chromium, executable, output, game, saved, visible=visible)
-    return {"restored_quick_cck": close_cck, "game": GAME_TITLE, "prepared_start_loaded": prepared}
+    return {"restored_quick_cck": close_cck, "game": GAME_TITLE, "prepared_start_loaded": prepared,
+            "ordinary_saves_restored": 2, "autosave_restored": True, "ordinary_deletion_persisted": True}
 
 
 def run(browser_executable, output, *, visible=True, write_back_only=False):

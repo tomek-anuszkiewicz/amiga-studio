@@ -252,7 +252,6 @@ pub struct DriveStatus {
     pub read_only: bool,
     pub write_source: bool,
     pub write_access: bool,
-    pub write_conflict: bool,
     pub write_failed: bool,
     pub activity_sequence: u64,
 }

@@ -3,7 +3,6 @@
 use super::{mount_rejection, MachineOwner};
 use crate::game_library::LibraryGame;
 use crate::host_commands::DiskFile;
-use save_state::disk_image::validate_adf;
 
 impl MachineOwner {
     pub(in crate::host_owner) fn mount_library_disk(
@@ -66,38 +65,18 @@ impl MachineOwner {
             .map(|(id, disk)| (id.as_str(), disk));
         for (id, binding) in mounted.chain(authorized) {
             let Some((_, file)) = disk_files.iter().find(|(key, _)| key == id) else {
-                binding.release_write();
+                binding.disable_write();
                 continue;
             };
             if *file == binding.file {
                 continue;
             }
-            match self.disks.reads.open(file, false) {
-                Ok(opened) if opened.binding.same_file(binding) => {
-                    if let Err(error) = validate_adf(&opened.bytes) {
-                        errors.push(format!(
-                            "Could not open the moved ADF {}: {error}",
-                            binding.name()
-                        ));
-                        binding.release_write();
-                    } else {
-                        binding.relocate(opened.binding);
-                    }
-                }
-                Ok(_) => {
-                    errors.push(format!(
-                        "The moved ADF {} has a different identity",
-                        binding.name()
-                    ));
-                    binding.release_write();
-                }
-                Err(error) => {
-                    errors.push(format!(
-                        "Could not open the moved ADF {}: {error}",
-                        binding.name()
-                    ));
-                    binding.release_write();
-                }
+            if let Err(error) = binding.relocate(file) {
+                errors.push(format!(
+                    "Could not open the moved ADF {}: {error}",
+                    binding.name()
+                ));
+                binding.disable_write();
             }
         }
         self.refresh_disk_protection();

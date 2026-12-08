@@ -81,19 +81,6 @@ fn load_game(directory: &Path) -> Result<PackagedGame, String> {
             if !filenames.insert(disk.filename.to_lowercase()) {
                 return Err(format!("Disk filename collision: {}", disk.filename));
             }
-            let count = manifest
-                .mounted
-                .iter()
-                .flatten()
-                .filter(|id| *id == &disk.id)
-                .count();
-            if count > 1 && disk.allow_writing {
-                // Game launch would otherwise request two exclusive mounts for one image.
-                return Err(format!(
-                    "Disk {} is configured writable in several startup drives",
-                    disk.id
-                ));
-            }
             let path = disk.asset_path(directory)?;
             let mut input = read_disk_path(&path);
             if let Some(cause) = input.issues.pop() {
@@ -183,6 +170,7 @@ fn validate_start_state(
 ) -> Result<(), String> {
     let state = SaveState::from_bytes(bytes).map_err(|error| error.to_string())?;
     manifest.validate_association(&state.header.association)?;
+    manifest.validate_distinct_mounts(&state.header.association.mounted)?;
     if !state.rom_matches(&rom.bytes) {
         return Err("The start state's Kickstart differs from the game configuration".into());
     }

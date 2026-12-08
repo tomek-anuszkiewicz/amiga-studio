@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-04
+updated: 2026-12-08
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -284,17 +284,39 @@ with no representable change requires no publication.
 
 ## Durable disk images
 
-The native mount retains writable access to the managed ADF for the life of
-the writable mount. It publishes a complete image atomically and retains
-access to the current file after replacement. Write protection, ejection,
-replacement and normal close settle outstanding work before releasing access.
-A protected mount needs readable bytes. A new writable mount also needs an
-available writer reservation.
+Within a machine, at most one drive may mount a physical native disk file
+or a given packaged browser disk at a time, including read-only mounts.
+Native paths that resolve to the same physical file identify one disk.
+The host checks the resulting assignments on startup, insertion or
+replacement, Reset and load. Eject the disk from its current drive before
+selecting it in another drive. Changing write protection leaves the current
+drive's assignment in place.
+
+The native owner reserves the disk file against a second writer for the
+life of the mount, including when the player selects **Read only**. Windows uses
+file sharing permissions that deny other writers and allow deletion or
+rename. On Unix, another writer using the same advisory lock cannot acquire
+it while the mount holds the reservation. The file must be readable to mount it.
+Clearing **Read only** uses the reservation already held by the mount. It
+still requires the current path to identify that file and the write
+permission check to succeed. Write protection settles outstanding work and
+keeps the reservation. Ejection, replacement and normal close settle work
+before releasing it.
+
+The native owner stages a complete updated image and atomically replaces
+the bound file. It retains the reservation across publication, including
+on the replacement file. If the bound path is missing or names a different
+file, the owner rejects the operation and protects the mount. An external
+rename can cause this on Windows because the mount shares delete access.
 
 A packaged browser disk is identified by game, disk and base image SHA-256.
 IndexedDB holds its complete current image, committed revision and the
-identity of the publishing attempt. Only a successful lookup without a record
-falls back to the embedded base. An unreadable, malformed or incompatible
+identity of the publishing attempt. A committed image may differ in length
+from the packaged base when the disk format permits it. For example, a valid
+Extended ADF revision may grow to hold a larger track. Its packaged base
+identity stays the same and normal disk format limits still apply.
+Only a successful lookup without a record falls back to the embedded base.
+An unreadable, malformed or incompatible
 record preserves the stored bytes and rejects the requested read. The storage
 owner reserves writable access across drives and tabs until outstanding
 operations settle. A publication checks disk identity and the expected

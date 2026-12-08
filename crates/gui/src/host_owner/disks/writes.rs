@@ -23,10 +23,7 @@ impl MachineOwner {
         }
         let recordings = batch.map(|recording| {
             let drive = recording.drive();
-            if self.disks.read_only[drive]
-                || !self.disks.write_access(drive)
-                || self.disks.write_conflict(drive)
-            {
+            if self.disks.read_only[drive] || !self.disks.write_access(drive) {
                 return None;
             }
             let change = self.disks.mounted_formats[drive]

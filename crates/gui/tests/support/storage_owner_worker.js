@@ -18,7 +18,7 @@ addEventListener('amiga-storage-settled', poll);
 
 function poll() {
     if (!pending) return;
-    const {command, writable, revision, offset, value} = pending;
+    const {command, writable, revision, offset, value, append} = pending;
     let result;
     if (command === 'read') {
         result = poll_adf_read(1, writable);
@@ -28,7 +28,7 @@ function poll() {
     } else {
         result = poll_adf_write(1, revision, bytes => {
             bytes[offset] = value;
-            return bytes;
+            return append === undefined ? bytes : new Uint8Array([...bytes, append]);
         });
     }
     if (result !== undefined) {

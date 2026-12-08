@@ -256,7 +256,7 @@ impl NativeWindow {
                             .map(|DiskFile::Native(path)| path);
                         json!({"connected": drive.connected, "inserted": drive.inserted,
                             "read_only": drive.read_only, "write_access": drive.write_access,
-                            "write_failed": drive.write_failed, "write_conflict": drive.write_conflict,
+                            "write_failed": drive.write_failed,
                             "mounted": mounted})
                     }).collect::<Vec<_>>(),
                     "quicksave": status.has_quicksave || self.app.player.native.saves.iter().any(|entry| entry.quicksave()),

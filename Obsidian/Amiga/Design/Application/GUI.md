@@ -130,18 +130,23 @@ If a disk already in the draft or saved with the game contains identical image
 bytes, the host treats that image as already added. If different images would
 use the same destination filename, the player chooses which file to keep.
 Save copies each accepted ADF to `<game>/disks/<filename>`. Each entry in the
-ordered `disks` array contains exactly `id` and `filename`. The filename
-is a single ADF basename and supplies the displayed name. Startup and save
-associations use stable IDs.
+ordered `disks` array has an `id`, a `filename` and an optional boolean
+`allow_writing`. The filename is a single ADF basename and supplies the
+displayed name. Startup and save associations use stable disk IDs.
+`allow_writing` records the editor's **Allow writing on insertion** setting.
+When omitted, it defaults to `false` and the disk starts read-only.
 
 **Startup disks** lets the user choose a saved game disk, a disk in the draft
 or Empty for each drive from DF0 through DF3. All four choices start empty
 for a new game.
 Importing disks leaves those choices as set by the user. Save records the new
 disk IDs for any drives assigned to disks in the draft.
-Assignments require drives connected in the chosen configuration. The game's
-name is also its folder name. Renaming preserves game and disk IDs, saves,
-initial states and other files. The library rejects invalid names and existing
+Assign each disk to at most one drive connected in the chosen configuration.
+[Disk mount requirements](../Floppy.md#durable-disk-images)
+
+The game's name is also its folder name. Saving a new **Add game** entry
+assigns it a persistent random game ID. Renaming preserves game and disk IDs,
+saves, initial states and other files. The library rejects invalid names and existing
 destination folders without overwriting another game. Cancel leaves the files
 as they were. Editing a running game's startup assignments leaves its current
 media in place.
@@ -174,9 +179,16 @@ successful installation. [Floppy media](../Floppy.md#durable-disk-images)
 
 ### Packaged browser game
 
-The author passes the native game directory to the browser build. The builder
-resolves the selected configuration and validates its Kickstart, assets,
-connected drives and named start states. It compiles the ordered disk list,
+The author passes the native game directory to the browser build. The package
+keeps that entry's game ID so a rebuild can find its previous local progress
+in the same browser profile and origin. Changes to Kickstart, hardware
+configuration or packaged disks can affect whether a saved session can be
+restored. To give a release separate progress, create a new **Add game** entry
+and build its package. This also separates progress when the new package is
+served at the same URL.
+
+The builder resolves the selected configuration and validates its Kickstart,
+assets, connected drives and named start states. It compiles the ordered disk list,
 startup assignments, controls, title, description, cover and designated start
 states into the Player's Wasm module. Omit the directory to package the
 interactive demo from the project's example Library. Its synthetic startup ROM
@@ -270,18 +282,26 @@ saved progress records the requested protection for each drive. The guest
 stays protected until the storage owner grants access. Clearing **Read only**
 on a readable mount keeps its data and drive position. A successful change
 that enables writes signals a disk change so the guest can read the new state.
-If the request fails, the disk stays mounted and protected.
+If the request fails, the disk stays mounted and protected. A native mount
+holds its file reservation throughout, including while read-only. File access,
+permissions and a valid path to the mounted disk still govern whether
+guest writes can reach storage.
 
-On Windows a writable mount can prevent the native app from renaming the
-game directory. In that case the app identifies the disk and asks the player
-to enable **Read only** or eject it before renaming. The live game and the
-directory stay as they were. A protected mount can follow the renamed disk.
+On Windows, the native app requires the player to eject every mounted disk
+from the game before renaming its directory, including read-only disks. The
+app identifies the disks to eject and leaves the live game and directory
+as they were. On Unix, the player sets writable drives to **Read only** or
+ejects their disks before renaming the directory. Protected disks can stay
+mounted. The owner checks that the new paths identify the same files before
+using them. [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
 When the player replaces a disk, the owner settles writes, ejects the old
 image and releases access before looking up and reading the replacement
 source. A failed replacement leaves that drive empty and protected. A canceled
-or unchanged selection leaves the drive as it was. Reset and load prepare the
-complete set of drives before changing the live machine. Reset keeps protection
+or unchanged selection leaves the drive as it was. Startup, insertion,
+replacement, Reset and load allow one mount per disk, including read-only
+mounts. Reset and load prepare the complete set of drives before changing
+the live machine. Reset keeps protection
 and access for an unchanged mount. A failed Reset or load leaves the running
 session intact.
 [Disk publication and mount access](../Floppy.md#durable-disk-images)

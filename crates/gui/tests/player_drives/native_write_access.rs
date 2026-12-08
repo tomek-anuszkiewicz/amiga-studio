@@ -1,7 +1,7 @@
 use super::{
-    captured_state, execute, file_mount, guest_disk_status, guest_read_sector_zero, mount,
-    owner_with_latched_motors, quick_load, read_only, request, saved_machine, snapshot_json,
-    write_at_index, ADF_BYTES,
+    captured_state, competing_writer, execute, file_mount, guest_disk_status,
+    guest_read_sector_zero, mount, owner_with_latched_motors, quick_load, read_only, request,
+    saved_machine, snapshot_json, write_at_index, ADF_BYTES,
 };
 use gui::host_commands::{
     DiskFile, HostCommand, HostValue, RestoreMedia, StorageOutcome, StudioCommand,
@@ -115,13 +115,14 @@ fn replacement_at_the_mounted_path_protects_the_guest_and_preserves_both_files()
     assert!(!saved_machine(&mut owner).header.read_only[0]);
     assert!(owner.take_storage_reports().is_empty());
 
-    let mut other = owner_with_latched_motors();
-    execute(&mut other, writable_mount(0, "former", &former));
-    execute(&mut other, writable_mount(1, "substitute", &path));
+    assert!(competing_writer(&former).is_err());
+    assert!(competing_writer(&path).is_ok());
+    mount(&mut owner, 0, None, None);
+    assert!(competing_writer(&former).is_ok());
 }
 
 #[test]
-fn a_host_read_only_file_protects_the_guest_and_releases_the_writer() {
+fn a_host_read_only_file_protects_the_guest_and_keeps_its_reservation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mounted.adf");
     let original = vec![0x11; ADF_BYTES];
@@ -133,9 +134,9 @@ fn a_host_read_only_file_protects_the_guest_and_releases_the_writer() {
     let original_permissions = fs::metadata(&path).unwrap().permissions();
     let mut protected_permissions = original_permissions.clone();
     protected_permissions.set_readonly(true);
-    fs::set_permissions(&path, protected_permissions).unwrap();
+    fs::set_permissions(&path, protected_permissions.clone()).unwrap();
     write_at_index(&mut owner, &[0x93; 512]);
-    fs::set_permissions(&path, original_permissions).unwrap();
+    fs::set_permissions(&path, original_permissions.clone()).unwrap();
 
     let disk = owner.status().drives[0];
     assert!(disk.write_failed && disk.inserted && !disk.read_only && !disk.write_access);
@@ -150,9 +151,95 @@ fn a_host_read_only_file_protects_the_guest_and_releases_the_writer() {
     assert!(reports[0].cause.contains("read-only"));
     assert!(!saved_machine(&mut owner).header.read_only[0]);
 
-    let mut other = owner_with_latched_motors();
-    execute(&mut other, writable_mount(0, "other", &path));
+    assert!(competing_writer(&path).is_err());
     assert!(owner.take_storage_reports().is_empty());
+    mount(&mut owner, 0, None, None);
+    assert!(competing_writer(&path).is_ok());
+
+    fs::set_permissions(&path, protected_permissions).unwrap();
+    execute(&mut owner, file_mount(0, "mounted", &path));
+    let refused = request(&mut owner, read_only(0, false));
+    assert!(refused.value.unwrap_err().contains("read-only"));
+    let disk = refused.status.drives[0];
+    assert!(disk.inserted && disk.read_only && !disk.write_access);
+    assert_eq!(guest_disk_status(&mut owner, &[0x76, 0x77]) & 0x08, 0);
+    assert_eq!(guest_read_sector_zero(&mut owner, 0), [0x1111_1111; 128]);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    fs::set_permissions(&path, original_permissions).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn denied_file_access_prevents_writes_at_mount_toggle_and_publication() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("mounted.adf");
+    let original = vec![0x11; ADF_BYTES];
+    fs::write(&path, &original).unwrap();
+    let mut owner = owner_with_latched_motors();
+    execute(&mut owner, writable_mount(0, "mounted", &path));
+
+    // Deny data writes to Everyone while retaining read and delete rights.
+    change_windows_file_access(&path, ["/deny", "*S-1-1-0:(WD,AD)"]);
+    assert!(!fs::metadata(&path).unwrap().permissions().readonly());
+    write_at_index(&mut owner, &[0x93; 512]);
+    let drive = owner.status().drives[0];
+    assert!(drive.inserted && !drive.write_access && drive.write_failed);
+    let reports = owner.take_storage_reports();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].outcome, StorageOutcome::NotPublished);
+    assert_eq!(fs::read(&path).unwrap(), original);
+
+    execute(&mut owner, read_only(0, true));
+    let denied = request(&mut owner, read_only(0, false));
+    assert!(denied.value.is_err());
+    let drive = denied.status.drives[0];
+    assert!(drive.inserted && drive.read_only && !drive.write_access);
+    let rejected = request(&mut owner, writable_mount(0, "new", &path));
+    assert!(rejected.value.is_err());
+    assert!(!rejected.status.drives[0].inserted);
+    execute(&mut owner, file_mount(0, "mounted", &path));
+    assert_eq!(guest_disk_status(&mut owner, &[0x76, 0x77]) & 0x08, 0);
+    assert_eq!(guest_read_sector_zero(&mut owner, 0), [0x1111_1111; 128]);
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[cfg(windows)]
+#[test]
+fn denied_destination_open_protects_the_guest_and_keeps_its_reservation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("mounted.adf");
+    let original = vec![0x11; ADF_BYTES];
+    fs::write(&path, &original).unwrap();
+    let mut owner = owner_with_latched_motors();
+    execute(&mut owner, writable_mount(0, "mounted", &path));
+
+    change_windows_file_access(&path, ["/deny", "*S-1-1-0:(RD)"]);
+    assert_eq!(
+        fs::File::open(&path).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    write_at_index(&mut owner, &[0x93; 512]);
+    let drive = owner.status().drives[0];
+    assert!(drive.inserted && !drive.write_access && drive.write_failed);
+    let reports = owner.take_storage_reports();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].outcome, StorageOutcome::NotPublished);
+
+    change_windows_file_access(&path, ["/remove:d", "*S-1-1-0"]);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert!(competing_writer(&path).is_err());
+    mount(&mut owner, 0, None, None);
+    assert!(competing_writer(&path).is_ok());
+}
+
+#[cfg(windows)]
+fn change_windows_file_access(path: &Path, args: [&str; 2]) {
+    let result = std::process::Command::new("icacls")
+        .arg(path)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(result.status.success());
 }
 
 #[derive(Clone, Copy)]
@@ -208,9 +295,10 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
             value: 0x9876_5432,
         }),
     );
-    let mut other = owner_with_latched_motors();
-    execute(&mut other, writable_mount(0, names[1], &paths[1]));
-    execute(&mut other, writable_mount(1, names[2], &paths[2]));
+    let blocking = [
+        competing_writer(&paths[1]).unwrap(),
+        competing_writer(&paths[2]).unwrap(),
+    ];
 
     let disks = [
         (names[0], paths[0].as_path()),
@@ -246,7 +334,9 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
 
     let live = saved_machine(&mut owner);
     let before = owner.status();
-    for (drive, name) in [(1, names[1]), (2, names[2])] {
+    for (index, blocked) in blocking.into_iter().enumerate() {
+        let drive = index + 1;
+        let name = names[drive];
         let command = make_command(&owner);
         let denied = request(&mut owner, command);
         let message = denied.value.unwrap_err();
@@ -262,15 +352,11 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
         assert_eq!(current.state, live.state);
         assert_eq!(current.header.association, live.header.association);
         assert_eq!(current.header.read_only, live.header.read_only);
-        assert!(request(&mut other, writable_mount(2, names[0], &paths[0]))
-            .value
-            .is_err());
-        execute(&mut other, read_only(0, true));
+        assert!(competing_writer(&paths[0]).is_err());
+        drop(blocked);
     }
 
-    execute(&mut other, writable_mount(0, names[1], &paths[1]));
-    mount(&mut other, 0, None, None);
-    mount(&mut other, 1, None, None);
+    assert!(competing_writer(&paths[1]).is_ok());
 
     let command = make_command(&owner);
     let HostValue::PlayerRestored(association) = execute(&mut owner, command) else {
@@ -296,17 +382,21 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
     for (path, image) in paths.iter().zip(originals) {
         assert_eq!(fs::read(path).unwrap(), image);
     }
-    execute(&mut other, writable_mount(0, names[3], &paths[3]));
+    assert!(competing_writer(&paths[3]).is_ok());
     assert!(owner.take_storage_reports().is_empty());
 }
 
 #[test]
-fn protected_library_mount_acquires_a_writer_and_publishes_to_the_renamed_game() {
+fn protected_library_mount_keeps_its_reservation_and_writes_after_rename() {
     let root = tempfile::tempdir().unwrap();
     let game = root.path().join("Game");
     let renamed = root.path().join("Renamed Game");
     let path = game.join("disks").join("Disk.adf");
-    let new_path = renamed.join("disks").join("Disk.adf");
+    let new_path = if cfg!(windows) {
+        path.with_file_name("Renamed Disk.adf")
+    } else {
+        renamed.join("disks").join("Disk.adf")
+    };
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut expected = vec![0x11; ADF_BYTES];
     fs::write(&path, &expected).unwrap();
@@ -314,7 +404,18 @@ fn protected_library_mount_acquires_a_writer_and_publishes_to_the_renamed_game()
     let mut owner = library_owner();
     execute(&mut owner, writable_mount(0, "disk", &path));
     execute(&mut owner, read_only(0, true));
-    fs::rename(&game, &renamed).unwrap();
+    if cfg!(windows) {
+        let before = owner.status();
+        assert!(fs::rename(&game, &renamed).is_err());
+        assert!(!renamed.try_exists().unwrap());
+        assert_eq!(fs::read(&path).unwrap(), expected);
+        assert_eq!(owner.status().drives, before.drives);
+        assert_eq!(owner.status().generation, before.generation);
+        fs::rename(&path, &new_path).unwrap();
+    } else {
+        fs::rename(&game, &renamed).unwrap();
+    }
+    assert!(competing_writer(&new_path).is_err());
     let generation = owner.status().generation;
     execute(
         &mut owner,
@@ -333,12 +434,22 @@ fn protected_library_mount_acquires_a_writer_and_publishes_to_the_renamed_game()
     write_at_index(&mut owner, &[0x93; 512]);
     expected[..512].fill(0x93);
     assert_eq!(fs::read(&new_path).unwrap(), expected);
-    assert!(!game.try_exists().unwrap());
+    assert!(!path.try_exists().unwrap());
     assert_eq!(
         saved_machine(&mut owner).header.association.mounted[0].as_deref(),
         Some("disk")
     );
     assert!(owner.take_storage_reports().is_empty());
+
+    if cfg!(windows) {
+        mount(&mut owner, 0, None, None);
+        fs::rename(&game, &renamed).unwrap();
+        assert!(!game.try_exists().unwrap());
+        assert_eq!(
+            fs::read(renamed.join("disks/Renamed Disk.adf")).unwrap(),
+            expected
+        );
+    }
 }
 
 #[cfg(windows)]
@@ -353,7 +464,7 @@ enum WriteBarrier {
 
 #[cfg(windows)]
 #[test]
-fn protection_settles_the_recording_before_releasing_its_writer() {
+fn protection_settles_the_recording_and_keeps_its_reservation() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Protect);
 }
 
@@ -504,7 +615,7 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
     drop(blocking);
 
     let (inserted, requested_protection, retains_old) = match barrier {
-        WriteBarrier::Protect => (true, true, false),
+        WriteBarrier::Protect => (true, true, true),
         WriteBarrier::Eject => (false, true, false),
         WriteBarrier::Replace | WriteBarrier::QuickLoad => (true, false, false),
         WriteBarrier::Reset => (true, false, true),
@@ -522,13 +633,7 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
         saved_machine(&mut owner).header.association.mounted[0].as_deref(),
         expected
     );
-    let mut other = owner_with_latched_motors();
-    assert_eq!(
-        request(&mut other, writable_mount(0, "old", &original))
-            .value
-            .is_err(),
-        retains_old
-    );
+    assert_eq!(competing_writer(&original).is_err(), retains_old);
     owner
 }
 

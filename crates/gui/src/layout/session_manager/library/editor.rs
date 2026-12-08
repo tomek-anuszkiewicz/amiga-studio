@@ -204,13 +204,18 @@ impl EmulatorApp {
                 .as_ref()
                 .zip(draft.original.as_ref())
                 .is_some_and(|(active, original)| active.same_entry(original));
-            let rename_blocker = if edits_active && draft.directory_would_move() {
-                self.writable_game_disks_for_rename()
+            let rename_blocker = if edits_active && rename_allowed && draft.directory_would_move() {
+                self.game_disks_blocking_rename()
             } else {
                 None
             };
             let result = if let Some(disks) = rename_blocker {
-                Err(format!("Set writable drives to Read only or eject their disks before renaming this game. Writable disks: {disks}"))
+                let instruction = if cfg!(windows) {
+                    "Eject these mounted disks before renaming this game."
+                } else {
+                    "Set writable drives to Read only or eject their disks before renaming this game."
+                };
+                Err(format!("{instruction} {disks}"))
             } else if rename_allowed {
                 draft.save(&sync.root, connected)
             } else {
@@ -232,14 +237,16 @@ impl EmulatorApp {
         self.player.native.library_editor = Some(draft);
     }
 
-    fn writable_game_disks_for_rename(&self) -> Option<String> {
-        let writers: Vec<_> = self
+    fn game_disks_blocking_rename(&self) -> Option<String> {
+        let disks: Vec<_> = self
             .host
             .status
             .drives
             .iter()
             .enumerate()
-            .filter(|(_, drive)| drive.write_access)
+            .filter(|(_, drive)| {
+                drive.write_access || (cfg!(windows) && drive.inserted && drive.write_source)
+            })
             .map(|(index, _)| {
                 let name = self.player.mounted[index]
                     .as_ref()
@@ -251,7 +258,7 @@ impl EmulatorApp {
                 }
             })
             .collect();
-        (!writers.is_empty()).then(|| writers.join(", "))
+        (!disks.is_empty()).then(|| disks.join(", "))
     }
 }
 

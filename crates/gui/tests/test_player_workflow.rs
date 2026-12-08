@@ -121,6 +121,8 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         .unwrap()
         .entries
         .is_empty());
+    let catalog = app.player.catalog.clone();
+    drop(app);
     // Relocate the library and media and keep the stable game/disk locators.
     let moved_root = root.join("relocated");
     std::fs::create_dir(&moved_root).unwrap();
@@ -262,7 +264,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     let mut reopened = EmulatorApp::default();
     reopened.set_view_mode(ViewMode::Developer);
     reopened.player.native.library_root = Some(moved_root.clone());
-    reopened.player.catalog = app.player.catalog.clone();
+    reopened.player.catalog = catalog;
     reopened.player.catalog.configurations[0].name = "Renamed configuration".into();
     reopened.player.catalog.configurations[0].launch.rom = "Renamed Kickstart.rom".into();
     reopened.player.catalog.configurations[0].launch.preset = config::A500Preset::ExpandedPowerUser;
@@ -717,6 +719,14 @@ fn open_player_drive(h: &mut egui_kittest::Harness<'_, EmulatorApp>, drive_label
     }
 }
 
+fn eject_first_game_disk(h: &mut egui_kittest::Harness<'_, EmulatorApp>) {
+    use egui_kittest::kittest::Queryable;
+
+    open_player_drive(h, "DF0:");
+    h.get_by_label("Eject / Empty").click();
+    common::wait_harness(h, |app| app.player.mounted[0].is_none());
+}
+
 const ADF_BYTES: usize = 901_120;
 type DiskLayout<'a> = [Option<(&'a str, &'a str, u8)>; 4];
 
@@ -1009,6 +1019,9 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
     let root = original.directory.parent().unwrap();
     let saved_bytes = std::fs::read(&save).unwrap();
     let moved = root.join("Moved game");
+    if cfg!(windows) {
+        eject_first_game_disk(&mut h);
+    }
     std::fs::rename(&original.directory, &moved).unwrap();
     let mut current = original.clone();
     current.directory.clone_from(&moved);
@@ -1018,11 +1031,11 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
     std::fs::write(&disk, &current_bytes).unwrap();
     write_game_manifest(&current);
 
-    // Eject and reselect the disk while Game still holds the old entry and
-    // the same game ID in the browsed library points to another directory.
-    open_player_drive(&mut h, "DF0:");
-    h.get_by_label("Eject / Empty").click();
-    common::wait_harness(&mut h, |app| app.player.mounted[0].is_none());
+    // Reselect the disk while Game still holds the old entry and the same game
+    // ID in the browsed library points to another directory.
+    if !cfg!(windows) {
+        eject_first_game_disk(&mut h);
+    }
     open_player_drive(&mut h, "DF0:");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while h.query_by_label("1 - Disk 1.adf").is_none() {
@@ -1149,6 +1162,9 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
     assert!(before.drives[0].read_only);
 
     let moved = root.join("Moved game");
+    if cfg!(windows) {
+        eject_first_game_disk(&mut h);
+    }
     std::fs::rename(&original.directory, &moved).unwrap();
     let mut current = original.clone();
     current.directory.clone_from(&moved);
@@ -1170,11 +1186,17 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
     assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);
     assert_eq!(h.state().host.status.generation, before.generation);
     assert_eq!(h.state().host.status.cck, before.cck);
+    if cfg!(windows) {
+        assert!(h.state().player.mounted[0].is_none());
+        open_player_drive(&mut h, "DF0:");
+        h.get_by_label("1 - Disk 1.adf").click();
+        common::wait_harness(&mut h, |app| app.player.mounted[0].is_some());
+    }
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
     let disk = moved.join("disks/Disk 1.adf");
     assert_eq!(h.state().player.disks[0].file, Some(DiskFile::Native(disk)));
 
-    // Enabling writes reopens the existing mounted binding, so a stale path fails.
+    // Enabling writes validates the mounted path and would fail at the old location.
     common::command(
         h.state_mut(),
         HostCommand::SetDiskReadOnly {
@@ -1193,15 +1215,23 @@ fn game_catalog_load_rejects_an_ambiguous_move_and_a_different_id_at_the_old_pat
     use egui_kittest::kittest::Queryable;
 
     let (mut h, original, save) = game_with_save_browsing_another_library();
-    let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     let root = original.directory.parent().unwrap();
     let moved = root.join("Moved game");
+    if cfg!(windows) {
+        eject_first_game_disk(&mut h);
+    }
     std::fs::rename(&original.directory, &moved).unwrap();
     let moved_save = moved.join("saves/slots").join(save.file_name().unwrap());
     let saved_bytes = std::fs::read(&moved_save).unwrap();
     let disk = moved.join("disks/Disk 1.adf");
     let disk_bytes = std::fs::read(&disk).unwrap();
+    if cfg!(windows) {
+        open_player_drive(&mut h, "DF0:");
+        h.get_by_label("1 - Disk 1.adf").click();
+        common::wait_harness(&mut h, |app| app.player.mounted[0].is_some());
+    }
+    let before = common::snapshot(h.state_mut());
     let mut replacement = original.clone();
     replacement.directory = root.join("Duplicate");
     std::fs::create_dir(&replacement.directory).unwrap();
@@ -1578,6 +1608,13 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert_eq!(h.state().host.status.generation, first_generation);
     assert_eq!(common::snapshot(h.state_mut()), first_snapshot);
 
+    let first_snapshot = if cfg!(windows) {
+        eject_first_game_disk(&mut h);
+        assert_eq!(h.state().host.status.generation, first_generation);
+        common::snapshot(h.state_mut())
+    } else {
+        first_snapshot
+    };
     h.get_by_label("Library").click_accesskit();
     settle_caption(&mut h, &[]);
     rename(&mut h, SECOND_EDIT.into(), &[]);
@@ -3979,7 +4016,7 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
 }
 
 #[test]
-fn active_game_rename_requires_releasing_writable_mounts() {
+fn active_game_rename_requires_releasing_the_mount_on_windows() {
     use egui_kittest::kittest::{by, Queryable};
 
     let (root, mut library) = library();
@@ -4023,7 +4060,12 @@ fn active_game_rename_requires_releasing_writable_mounts() {
     };
     choose_rename(&mut h);
     let error = h.state().file_error.as_deref().unwrap();
-    assert!(error.contains("Set writable drives to Read only or eject"));
+    let instruction = if cfg!(windows) {
+        "Eject these mounted disks before renaming this game."
+    } else {
+        "Set writable drives to Read only or eject"
+    };
+    assert!(error.contains(instruction));
     assert!(error.contains("DF0 (Disk 1.adf)"));
     assert_eq!(
         std::fs::read(original.join("game.json")).unwrap(),
@@ -4050,6 +4092,26 @@ fn active_game_rename_requires_releasing_writable_mounts() {
     common::settle_harness(&mut h);
     assert!(!h.state().host.status.drives[0].write_access);
     choose_rename(&mut h);
+    if cfg!(windows) {
+        let error = h.state().file_error.as_deref().unwrap();
+        assert!(error.contains(instruction) && error.contains("DF0 (Disk 1.adf)"));
+        assert_eq!(
+            std::fs::read(original.join("game.json")).unwrap(),
+            before_manifest
+        );
+        assert_eq!(std::fs::read(&disk).unwrap(), bytes);
+        assert!(!renamed.exists());
+        assert_eq!(h.state().host.status.generation, generation);
+        let drive = h.state().host.status.drives[0];
+        assert!(drive.inserted && drive.read_only && !drive.write_access);
+        assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
+
+        click(&mut h, "OK");
+        click(&mut h, "Cancel");
+        click(&mut h, "Return to session");
+        eject_first_game_disk(&mut h);
+        choose_rename(&mut h);
+    }
     assert!(h.state().file_error.is_none());
     assert!(!original.exists());
     assert_eq!(
@@ -4058,7 +4120,10 @@ fn active_game_rename_requires_releasing_writable_mounts() {
     );
     assert_eq!(h.state().host.status.generation, generation);
     assert!(h.state().host.status.drives[0].read_only);
-    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
+    assert_eq!(
+        h.state().player.mounted[0].as_deref(),
+        (!cfg!(windows)).then_some("disk-one")
+    );
 }
 
 #[test]
@@ -4322,6 +4387,21 @@ fn game_rename_waits_for_all_pending_save_deletions() {
             .iter()
             .any(|game| game.manifest == updated)
     });
+    if cfg!(windows) {
+        common::command(
+            h.state_mut(),
+            HostCommand::MountDisk {
+                drive: 0,
+                read_only: true,
+                file: None,
+                bytes: None,
+                name: None,
+                disk_id: None,
+            },
+        )
+        .value
+        .unwrap();
+    }
     h.state_mut()
         .player
         .native

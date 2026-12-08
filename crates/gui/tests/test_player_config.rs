@@ -175,23 +175,3 @@ fn configuration_rejects_ambiguous_devices_keys_and_frontend_actions() {
     });
     assert!(catalog.validate(&valid).is_ok());
 }
-
-#[test]
-fn packaging_accepts_f12_for_the_player_and_checks_conflicting_bindings() {
-    let catalog = ConfigurationCatalog::default();
-    let mut profile = catalog.selected().unwrap().clone();
-    profile.controls.host.frontend.pause = "F12".into();
-    assert!(catalog.validate(&profile).unwrap_err().contains("reserved"));
-    assert!(catalog.validate_for_package(&profile).is_ok());
-    profile
-        .controls
-        .host
-        .keyboard
-        .push((gui::host_keys::HostKey::Position("F12".into()), 0x20));
-    assert!(catalog
-        .validate_for_package(&profile)
-        .unwrap_err()
-        .contains("keyboard override"));
-    profile.controls.host.frontend.pause = "F5".into();
-    assert!(catalog.validate_for_package(&profile).is_ok());
-}

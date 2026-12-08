@@ -64,8 +64,32 @@ impl GameManifest {
                 return Err(format!("Unknown mounted disk ID: {id}"));
             }
         }
+        self.validate_distinct_mounts(&self.mounted)?;
         for asset in [&self.artwork, &self.description].into_iter().flatten() {
             relative_asset(Path::new("."), asset)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_distinct_mounts(
+        &self,
+        mounted: &[Option<String>; config::FLOPPY_DRIVE_COUNT],
+    ) -> Result<(), String> {
+        for (drive, id) in mounted.iter().enumerate() {
+            let Some(id) = id else { continue };
+            if let Some(first) = mounted[..drive]
+                .iter()
+                .position(|other| other.as_ref() == Some(id))
+            {
+                let name = self
+                    .disks
+                    .iter()
+                    .find(|disk| &disk.id == id)
+                    .map_or(id.as_str(), |disk| disk.filename.as_str());
+                return Err(format!(
+                    "Disk {name} is assigned to both DF{first} and DF{drive}"
+                ));
+            }
         }
         Ok(())
     }

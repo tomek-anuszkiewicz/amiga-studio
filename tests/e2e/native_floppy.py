@@ -100,7 +100,7 @@ class FloppySession:
         if (not state["connected"] or not state["inserted"] or not state["mounted"]
                 or Path(state["mounted"]).resolve() != expected.resolve()
                 or state["read_only"] != protected or (not protected and not state["write_access"])
-                or state["write_failed"] or state["write_conflict"]):
+                or state["write_failed"]):
             raise ValueError(f"DF{drive} has unexpected {name} state {state}")
         return state
 

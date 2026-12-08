@@ -37,6 +37,47 @@ fn add_disk(draft: &mut GameDraft, directory: &Path, value: u8) -> PathBuf {
 }
 
 #[test]
+fn duplicate_startup_disk_cannot_be_saved_when_adding_or_editing_a_game() {
+    let root = tempfile::tempdir().unwrap();
+    let mut draft = GameDraft::new("standard".into());
+    draft.name = "Startup choices".into();
+    draft.description = "Original description".into();
+    add_disk(&mut draft, root.path(), 0x11);
+    let first = StartupDisk::Pending(draft.imports()[0].key());
+    draft.select_startup_disk(0, Some(first.clone()));
+    draft.select_startup_disk(1, Some(first));
+    let expected_error = "Disk source-17.adf is assigned to both DF0 and DF1";
+    assert!(draft
+        .save(root.path(), [true; 4])
+        .unwrap_err()
+        .contains(expected_error));
+    assert!(!root.path().join(&draft.name).exists());
+
+    add_disk(&mut draft, root.path(), 0x22);
+    draft.select_startup_disk(1, Some(StartupDisk::Pending(draft.imports()[1].key())));
+    let saved = draft.save(root.path(), [true; 4]).unwrap().game;
+    assert_eq!(
+        saved.manifest.mounted,
+        [Some("disk-1".into()), Some("disk-2".into()), None, None]
+    );
+    let manifest = saved.directory.join("game.json");
+    let original_manifest = std::fs::read(&manifest).unwrap();
+    let description = saved.directory.join("description.md");
+    let mut edit = GameDraft::edit(saved);
+    edit.select_startup_disk(1, Some(StartupDisk::Existing("disk-1".into())));
+    edit.description = "Proposed description".into();
+    assert!(edit
+        .save(root.path(), [true; 4])
+        .unwrap_err()
+        .contains(expected_error));
+    assert_eq!(
+        std::fs::read_to_string(description).unwrap(),
+        "Original description"
+    );
+    assert_eq!(std::fs::read(manifest).unwrap(), original_manifest);
+}
+
+#[test]
 fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot() {
     let root = root();
     let mut draft = GameDraft::new("standard".into());
@@ -1059,6 +1100,22 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     assert_eq!(std::fs::read(manifest_path).unwrap(), before_cancel);
     assert_eq!(common::snapshot(harness.state_mut()), before_media);
 
+    if cfg!(windows) {
+        harness
+            .state_mut()
+            .navigate_player(gui::player::PlayerScreen::Session);
+        common::settle_harness(&mut harness);
+        startup_dropdown(&harness, "DF0:").click();
+        common::settle_harness(&mut harness);
+        harness.get_by_label("Eject / Empty").click();
+        common::wait_harness(&mut harness, |app| app.player.mounted[0].is_none());
+        assert!(!harness.state().host.status.drives[0].inserted);
+        harness
+            .state_mut()
+            .navigate_player(gui::player::PlayerScreen::Library);
+        common::settle_harness(&mut harness);
+    }
+
     harness.get_by_label("Edit game").click_accesskit();
     common::settle_harness(&mut harness);
     harness
@@ -1102,7 +1159,14 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     let startup = [None, Some("disk-2".into()), None, None];
     assert_eq!(active.manifest.mounted, startup);
     assert_eq!(harness.state().player.disks.len(), 2);
-    assert_eq!(harness.state().player.mounted[0].as_deref(), Some("disk-1"));
+    assert_eq!(
+        harness.state().player.mounted[0].as_deref(),
+        (!cfg!(windows)).then_some("disk-1")
+    );
+    assert_eq!(
+        harness.state().host.status.drives[0].inserted,
+        !cfg!(windows)
+    );
     let added_disk = &harness.state().player.disks[1];
     assert_eq!(added_disk.id, "disk-2");
     let added_path = root
@@ -1119,8 +1183,16 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     other.name = "Another game".into();
     add_disk(&mut other, other_root.path(), 0x66);
     other.select_startup_disk(0, Some(StartupDisk::Pending(other.imports()[0].key())));
-    let other = other.save(other_root.path(), [true; 4]).unwrap().game;
-    assert_eq!(other.manifest.id, game.manifest.id);
+    let mut other = other.save(other_root.path(), [true; 4]).unwrap().game;
+    assert_ne!(other.manifest.id, game.manifest.id);
+    // Reset must still resolve the active game in its own Library when two
+    // existing manifests deliberately share an ID.
+    other.manifest.id.clone_from(&game.manifest.id);
+    gui::game_library::write_manifest(
+        &other.directory,
+        &serde_json::to_vec(&other.manifest).unwrap(),
+    )
+    .unwrap();
     common::select_library(&mut harness, other_root.path());
     common::wait_harness(&mut harness, |app| {
         app.player
@@ -1128,7 +1200,9 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
             .library
             .games
             .first()
-            .is_some_and(|game| game.manifest.title == "Another game")
+            .is_some_and(|entry| {
+                entry.manifest.title == "Another game" && entry.manifest.id == game.manifest.id
+            })
     });
     harness
         .state_mut()

@@ -202,16 +202,10 @@ impl EmulatorApp {
             if !status.connected || !status.inserted {
                 continue;
             }
-            let reason = if status.write_conflict {
-                Some("This ADF is also mounted in another drive.")
-            } else {
-                (!status.read_only && !status.write_access)
-                    .then_some(platform::DISK_WRITE_ACCESS_REASON)
-            };
-            if let Some(reason) = reason {
+            if !status.read_only && !status.write_access {
                 ui.horizontal_top(|ui| {
                     ui.label(label);
-                    ui.add(egui::Label::new(reason).wrap());
+                    ui.add(egui::Label::new(platform::DISK_WRITE_ACCESS_REASON).wrap());
                 });
             }
         }

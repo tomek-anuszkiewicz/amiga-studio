@@ -14,7 +14,7 @@ instructions on creating another profile.
 
 1. Choose **Add game**, or select an existing game and choose **Edit game**. Enter a **Game name** and select a saved **Configuration**.
 2. Choose **Add disks...** and select one or more ADF, ZIP or 7z files. The editor lists the disk images it can use. Open the picker again to add more.
-3. Check **Allow writing on insertion** beside each disk the game may change. The app starts other disks protected. Under **Startup disks**, choose a disk for a connected drive. For a bootable first disk, choose **DF0**. Leave the other drives **Empty** unless the game needs them.
+3. Check **Allow writing on insertion** beside each disk the game may change. The app starts other disks protected. Under **Startup disks**, assign each disk to at most one connected drive. For a bootable first disk, choose **DF0**. Leave the other drives **Empty** unless the game needs them.
 4. Choose **Save game**. The Library shows the game with its new settings. The app copies the ADFs into the game's folder, so you can move the original files afterward.
 
 The editor accepts standard 880 KiB ADFs, single-revolution Extended ADFs
@@ -29,9 +29,11 @@ You can enter a description and use **Choose image...** under **Cover
 image (optional)** for a JPEG or PNG. You can also paste an image with
 `Ctrl+V` (`Command+V` on macOS) outside a text field. Saving keeps a copy
 of the image with the game. Renaming moves the whole game folder and
-preserves the saves, start states and disk assignments. Before renaming the
-active game, return to Game and check **Read only** for any writable disk or
-eject it. **Cancel** discards your unsaved changes.
+preserves the saves, start states and disk assignments. Before renaming a
+game on Windows, return to Game View and choose **Eject / Empty** for every
+mounted disk from that game, including read-only disks. On Unix, check
+**Read only** for any writable disk or eject it. Then return to the Library
+to rename the game. **Cancel** discards your unsaved changes.
 
 ## Start the game
 

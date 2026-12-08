@@ -1,6 +1,8 @@
 """Exercise the browser launcher and its child process contracts."""
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -381,6 +383,28 @@ class WebLauncherContracts(unittest.TestCase):
                     self.assertNotIn("target=/library", " ".join(container))
                 self.assertEqual(build, [*expected, "--output", "/out/site"])
                 self.assertTrue((self.distribution / "index.html").is_file())
+
+    def test_docker_serve_prints_the_url_for_the_port_passed_to_compose(self):
+        for port_args, environment, port in (([], {}, 8080),
+                                             ([], {"TRUNK_SERVE_PORT": "8142"}, 8142),
+                                             (["--port", "8123"], {"TRUNK_SERVE_PORT": "8142"}, 8123)):
+            output = StringIO()
+            with self.subTest(port=port), patch.dict(os.environ, environment, clear=True), \
+                 patch.object(web, "build_site") as build, patch.object(web, "run_child") as run, \
+                 redirect_stdout(output):
+                def check_launch(command, *, env):
+                    build.assert_called_once()
+                    self.assertEqual(command, ["docker", "compose", "-f", "tools/docker/compose.yaml",
+                                               "up", "web"])
+                    self.assertEqual(env["AMIGA_WEB_PORT"], str(port))
+                    self.assertEqual(env["AMIGA_WEB_DIR"], str(self.distribution))
+                    self.assertEqual(output.getvalue(), f"http://127.0.0.1:{port}/\n")
+                    raise web.ChildFailed(38)
+
+                run.side_effect = check_launch
+                status = web.main(["serve", "--docker", "--output", str(self.distribution), *port_args])
+                self.assertEqual(status, 38)
+                run.assert_called_once()
 
     def test_usage_missing_child_and_interrupt(self):
         result = self.invoke([])

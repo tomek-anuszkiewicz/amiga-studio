@@ -229,6 +229,7 @@ fn assert_image(actual: &[u8], expected: &[u8]) {
 }
 
 #[test]
+#[cfg(unix)]
 fn permission_refresh_keeps_the_mounted_image_format_for_writes() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("target.adf");
@@ -265,6 +266,7 @@ fn permission_refresh_keeps_the_mounted_image_format_for_writes() {
 }
 
 #[test]
+#[cfg(unix)]
 fn raw_track_length_change_rejects_the_recording_without_replay() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("target.adf");
@@ -305,6 +307,37 @@ fn raw_track_length_change_rejects_the_recording_without_replay() {
     execute(&mut owner, read_only(0, false));
     assert_image(&fs::read(&path).unwrap(), &original);
     assert!(owner.take_storage_reports().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn protected_mount_blocks_external_adf_format_and_track_length_changes() {
+    let ordinary = vec![0x11; ADF_BYTES];
+    let extended = extended_adf(&[(0, vec![0x5a; BYTES])]);
+    let mut changed_grid = extended.clone();
+    changed_grid[20..24].copy_from_slice(&((BITS - 8) as u32).to_be_bytes());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("target.adf");
+    let mut owner = owner_with_latched_motors();
+    for (original, attempted) in [(&ordinary, &extended), (&extended, &changed_grid)] {
+        fs::write(&path, original).unwrap();
+        execute(&mut owner, file_mount(0, "target", &path));
+        assert!(fs::write(&path, attempted).is_err());
+        assert_image(&fs::read(&path).unwrap(), original);
+
+        execute(&mut owner, read_only(0, false));
+        assert!(owner.status().drives[0].write_access);
+        execute(&mut owner, read_only(0, true));
+        assert!(fs::write(&path, attempted).is_err());
+        assert_image(&fs::read(&path).unwrap(), original);
+        assert_eq!(
+            tracks_match_adf(&captured_state(&mut owner).floppy.drives[0], original),
+            Some(true)
+        );
+        mount(&mut owner, 0, None, None);
+        fs::write(&path, attempted).unwrap();
+        assert_image(&fs::read(&path).unwrap(), attempted);
+    }
 }
 
 #[test]
@@ -436,7 +469,9 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
         set_bit(&mut current[TABLE_END..], outside, !value);
     }
     execute(&mut owner, read_only(0, true));
-    fs::write(&path, &current).unwrap();
+    let updated = directory.path().join("updated.adf");
+    fs::write(&updated, &current).unwrap();
+    fs::rename(updated, &path).unwrap();
     let expected_track = expected_recording(&current[TABLE_END..], &payload, origin);
     let mut expected = current.clone();
     expected[TABLE_END..].copy_from_slice(&expected_track);
