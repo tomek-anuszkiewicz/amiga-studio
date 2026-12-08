@@ -439,7 +439,8 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     use egui_kittest::kittest::Queryable;
 
     const TITLE: &str = "Developer Studio guide";
-    const PASSAGE: &str = "Inspect registers and memory";
+    const OPENING: &str = "In the Library, use Add game if needed";
+    const INSPECTION: &str = "Inspect registers and memory";
     let mut app = common::app_with_program(&[0x60, 0xfe]);
     app.set_view_mode(ViewMode::Developer);
     let mut h = Harness::builder()
@@ -470,15 +471,19 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     assert!(h.query_by_label(TITLE).is_none());
     h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
-    common::help::assert_start(&h, TITLE, PASSAGE);
+    common::help::assert_start(&h, TITLE, OPENING);
+    assert!(common::help::visible_text_rows(&h, INSPECTION).is_some());
     assert_visible(&h, &controls);
     assert_visible(&h, &["Memory Hex Editor"]);
     h.set_size(egui::vec2(600.0, 720.0));
     common::settle_harness(&mut h);
-    let title = common::help::assert_start(&h, TITLE, PASSAGE);
+    let title = common::help::assert_start(&h, TITLE, OPENING);
+    assert!(common::help::visible_text_rows(&h, OPENING).is_some_and(|rows| rows > 1));
+    assert!(common::help::visible_text_rows(&h, INSPECTION).is_none());
     assert_visible(&h, &controls);
     // The compact Studio layout already clips the right dock horizontally.
     let open_memory_heading = h.get_by_label("Memory Hex Editor").rect().x_range();
+    common::help::scroll_to_section(&mut h, title, INSPECTION);
     common::help::scroll_to_section(&mut h, title, "Review earlier execution");
     assert_eq!(h.state().studio.memory_selected_addr, Some(0x1000));
     assert!(!h.state().host.status.running);
@@ -502,7 +507,7 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     let field = h.state().host.status.field_number;
     h.get_by_label("Help").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.field_number > field);
-    common::help::assert_start(&h, TITLE, PASSAGE);
+    common::help::assert_start(&h, TITLE, OPENING);
     let field = h.state().host.status.field_number;
     h.get_by_label("Close").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.field_number > field);

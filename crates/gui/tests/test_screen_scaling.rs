@@ -207,10 +207,8 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     });
     let initial_info = app.host.presented.unwrap();
     let size = [initial_info.width, initial_info.height];
-    let mut game = common::ScreenCapture::new(size);
-    game.apply(&output);
-    let game_id = game.id.unwrap();
-    assert!(game.pixels.iter().all(|pixel| *pixel == initial));
+    let (game_id, game_pixels) = drawn_screen_upload(&output, size);
+    assert!(game_pixels.iter().all(|pixel| *pixel == initial));
 
     // The new Studio texture receives the same paused picture at the same CCK.
     app.set_view_mode(ViewMode::Developer);
@@ -220,11 +218,9 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     assert!(!app.host.status.running);
     assert_eq!(app.host.status.cck, initial_info.cck);
     assert!(no_texture_updates(&output, game_id));
-    let mut studio = common::ScreenCapture::new(size);
-    studio.apply(&output);
-    let studio_id = studio.id.unwrap();
+    let (studio_id, studio_pixels) = drawn_screen_upload(&output, size);
     assert_ne!(studio_id, game_id);
-    assert_eq!(studio.pixels, game.pixels);
+    assert_eq!(studio_pixels, game_pixels);
 
     // Step a complete field in Studio, then return to the paused machine in Game.
     app.host
@@ -238,9 +234,9 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     });
     let studio_info = app.host.presented.unwrap();
     assert!(no_texture_updates(&output, game_id));
-    studio.apply(&output);
-    assert_eq!(studio.id, Some(studio_id));
-    assert_ne!(studio.pixels, game.pixels);
+    let (stepped_id, stepped_pixels) = drawn_screen_upload(&output, size);
+    assert_eq!(stepped_id, studio_id);
+    assert_ne!(stepped_pixels, game_pixels);
 
     app.set_view_mode(ViewMode::ScreenOnly);
     let output = common::wait(&mut app, &ctx, |app| {
@@ -249,9 +245,9 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     assert!(!app.host.status.running);
     assert_eq!(app.host.presented, Some(studio_info));
     assert!(no_texture_updates(&output, studio_id));
-    game.apply(&output);
-    assert_eq!(game.id, Some(game_id));
-    assert_eq!(game.pixels, studio.pixels);
+    let (replayed_id, replayed_pixels) = drawn_screen_upload(&output, size);
+    assert_eq!(replayed_id, game_id);
+    assert_eq!(replayed_pixels, stepped_pixels);
 
     // Running Game finishes its current field when it enters Studio. The new
     // stopped publication only updates Studio, including on an already allocated texture.
@@ -264,18 +260,17 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
                 .is_some_and(|info| info.publication > studio_info.publication)
     });
     assert!(no_texture_updates(&running, studio_id));
-    game.apply(&running);
+    assert_eq!(drawn_screen_upload(&running, size).0, game_id);
     let running_game = app.host.presented.unwrap();
-    app.set_view_mode(ViewMode::Developer);
-    let stopped = common::wait(&mut app, &ctx, |app| {
-        app.host.status.view == ViewMode::Developer
-            && !app.host.status.running
-            && app.host.presented.is_some_and(|info| {
-                info.publication > running_game.publication && info.cck == app.host.status.cck
-            })
-    });
-    studio.apply(&stopped);
-    assert_eq!(studio.id, Some(studio_id));
+    let stopped = switch_running_view(
+        &mut app,
+        &ctx,
+        ViewMode::Developer,
+        game_id,
+        studio_id,
+        running_game.publication,
+    );
+    assert_eq!(drawn_screen_upload(&stopped, size).0, studio_id);
     let stopped_studio = app.host.presented.unwrap();
     assert_eq!(stopped_studio.generation, initial_info.generation);
 
@@ -290,20 +285,108 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
                 .is_some_and(|info| info.publication > stopped_studio.publication)
     });
     assert!(no_texture_updates(&running, game_id));
+    assert_eq!(drawn_screen_upload(&running, size).0, studio_id);
     let running_studio = app.host.presented.unwrap();
-    app.set_view_mode(ViewMode::ScreenOnly);
-    let output = common::wait(&mut app, &ctx, |app| {
-        app.host.status.view == ViewMode::ScreenOnly
-            && !app.host.status.running
-            && app.host.presented.is_some_and(|info| {
-                info.publication > running_studio.publication && info.cck == app.host.status.cck
-            })
-    });
+    let output = switch_running_view(
+        &mut app,
+        &ctx,
+        ViewMode::ScreenOnly,
+        studio_id,
+        game_id,
+        running_studio.publication,
+    );
     assert!(!app.host.status.running);
     assert_eq!(app.host.status.generation, initial_info.generation);
-    assert!(no_texture_updates(&output, studio_id));
-    game.apply(&output);
-    assert_eq!(game.id, Some(game_id));
+    assert_eq!(drawn_screen_upload(&output, size).0, game_id);
+}
+
+fn drawn_screen_upload(
+    output: &egui::FullOutput,
+    size: [usize; 2],
+) -> (egui::TextureId, Vec<Color32>) {
+    // Both views can upload the same image during startup. The final draw
+    // identifies the texture used by the acknowledged view.
+    let mut drawn_uploads = output
+        .textures_delta
+        .set
+        .iter()
+        .filter_map(|(id, updates)| {
+            let is_drawn = output.shapes.iter().any(
+                |shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == *id),
+            );
+            if !is_drawn {
+                return None;
+            }
+            let full_image = updates
+                .iter()
+                .rposition(|delta| delta.pos.is_none() && delta.image.resolution() == size)?;
+            Some((*id, &updates[full_image..]))
+        });
+    let (id, updates) = drawn_uploads
+        .next()
+        .expect("No screen image uploaded to the texture drawn by the active view");
+    assert!(
+        drawn_uploads.next().is_none(),
+        "Multiple screen textures drawn"
+    );
+    let egui::ImageData::Color(image) = &updates[0].image;
+    let mut pixels = image.pixels().to_vec();
+    for update in &updates[1..] {
+        let [x, y] = update
+            .pos
+            .expect("Expected a partial update after the full image");
+        let egui::ImageData::Color(image) = &update.image;
+        let [width, _] = image.resolution();
+        for (row, texels) in image.pixels().chunks_exact(width).enumerate() {
+            let start = (y + row) * size[0] + x;
+            pixels[start..start + width].copy_from_slice(texels);
+        }
+    }
+    (id, pixels)
+}
+
+fn switch_running_view(
+    app: &mut EmulatorApp,
+    ctx: &Context,
+    incoming: ViewMode,
+    outgoing_id: egui::TextureId,
+    incoming_id: egui::TextureId,
+    previous_publication: u64,
+) -> common::FrameOutput {
+    app.set_view_mode(incoming);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut acknowledged = common::FrameOutput::default();
+    loop {
+        let output = ctx.run_test_ui(
+            RawInput {
+                time: Some(ctx.input(|input| input.time)),
+                ..RawInput::default()
+            },
+            |ui| app.update_ui(ui),
+        );
+        // While the owner finishes the current field, the outgoing view may
+        // still update. Check the inactive texture on each side of the switch.
+        if app.host.status.view == incoming {
+            assert!(no_texture_updates(&output, outgoing_id));
+            acknowledged.append(output);
+            if app.host.is_idle()
+                && (incoming != ViewMode::Developer || app.host.data.is_some())
+                && !app.host.status.running
+                && app.host.presented.is_some_and(|info| {
+                    info.publication > previous_publication && info.cck == app.host.status.cck
+                })
+            {
+                return acknowledged;
+            }
+        } else {
+            assert!(no_texture_updates(&output, incoming_id));
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Screen was not ready after switching to {incoming:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 fn no_texture_updates(output: &egui::FullOutput, id: egui::TextureId) -> bool {
