@@ -1,4 +1,4 @@
-# Game View player guide
+# Playing on desktop
 
 Game View shows the running Amiga. Use the controls beside the display to
 pause play, change disks and save progress. In a narrow window, expand
@@ -10,23 +10,10 @@ Click the Amiga display to capture the mouse. Press the middle mouse button
 to release it so you can use the emulator's controls. The keyboard and
 controller keep working while the running game has focus.
 
-<!-- browser-only-start -->
-
-In a browser, `Escape` can release the pointer. If the browser handles a key
-before the emulator receives it, open **Configuration** to assign a different
-binding.
-
-<!-- browser-only-end -->
-
-<!-- native-only-start -->
-
 In the native app, `Escape` goes to the Amiga while the mouse is captured.
 On Windows, the app requests use of the Windows keys as Amiga modifiers while
 the game is focused and the mouse is captured. If a key never reaches the
 game, choose **Open Configurations** from Game View Help to set up a spare key.
-
-<!-- native-only-end -->
-
 
 Choose **Pause** to stop at the end of the current video field, or
 **Resume** to continue. **Reset** restores the game's startup drives and
@@ -36,17 +23,6 @@ why and keeps the current game.
 Choose **Library** to pause the current session and view available progress.
 You can also open the configuration editor from there. Choose **Return to
 session**, then **Resume**, to continue on the same machine.
-
-<!-- browser-only-start -->
-
-A packaged browser game opens in Game View when there is no saved progress or
-prepared starting point. When choices are available, it opens the game's
-Library. Load a starting point or save, or choose **Reset** to start from the
-beginning. Open **Configuration** to change the controls for this game.
-Close any extra tabs running the same game if the Player asks you to leave
-only one open.
-
-<!-- browser-only-end -->
 
 ## Adjust the display
 
@@ -69,24 +45,13 @@ see Help in **Library**.
 
 Leave **Read only** checked to protect the mounted disk. Clear the box when
 the game needs to write. Each insertion uses the preference set by the author.
-<!-- browser-only-start -->
-
-Browser play keeps the latest committed disk contents alongside the game's
-browser progress.
-
-<!-- browser-only-end -->
-
-<!-- native-only-start -->
 
 Native play writes to the managed ADF in the Library.
 
-<!-- native-only-end -->
-
-
-If the app rejects a media change, it shows the cause in a dialog. A storage
-panel below the picture describes failed writes. If the disk or browser
-storage runs out of space, the app pauses and asks you to acknowledge the
-error before it closes or requests that the browser close the tab.
+If the app rejects a media change, it shows the cause in a dialog. The
+**Storage errors** panel below the picture describes failed writes. If the
+disk runs out of space, the app pauses and asks you to acknowledge the error
+before it closes.
 
 ## Save and load progress
 
@@ -99,13 +64,6 @@ Open **Library** to choose a named start state or any save, including the
 quick and autosave slots. Use the date and preview to identify the save you
 want. Loads restore the saved drives and **Read only** settings with the
 latest committed disk contents. If the load fails, the current game stays open.
-<!-- browser-only-start -->
-
-The browser keeps progress in the same profile at the game's page.
-
-<!-- browser-only-end -->
-
-<!-- native-only-start -->
 
 If a native Library save needs a missing Kickstart, use **Supply Kickstart for
 restore** in **Configurations** to select the matching ROM.
@@ -116,15 +74,3 @@ During a native library game, choose **Screenshot** to save the complete
 Amiga image as a new PNG in the game's `Screenshots` folder. Choose **Cover**
 to use the image on the game's Library tile. The new image replaces the
 previous captured cover.
-
-## Boot a disk in the native app
-
-Choose **Library**, then **Add game**. Select a configuration and use
-**Add disks...** to choose your disk. Assign it to **DF0** under **Startup
-disks**, then choose **Save game**.
-For setup instructions, open **Help** in the Library.
-If the configuration has no Kickstart, open **Configurations**, choose
-**Add Kickstart** and select your ROM file. Choose that ROM for the game's
-configuration and save. Return to the Library and choose **Start game**.
-
-<!-- native-only-end -->

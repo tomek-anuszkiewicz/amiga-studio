@@ -13,15 +13,19 @@ the test harness evolved.
 
 ## Find the guide for your task
 
-- Play, change disks or save progress in [Game View](docs/player.md).
-- Add a native Library game or pick a start state in the [Game Library](docs/game-library.md).
-- Set up Kickstart, hardware or controls in [Configurations](docs/configurations.md).
+| Task | Browser Player | Desktop app |
+| --- | --- | --- |
+| Play and change disks | [Playing in your browser](docs/player-browser.md) | [Playing on desktop](docs/player.md) |
+| Edit controls | [Controls](docs/configurations-browser.md) | [Configurations](docs/configurations.md#set-up-input-bindings) |
+| Find starts and saves | [Game & saves](docs/game-library-browser.md) | [Game Library](docs/game-library.md#manage-saved-progress) |
+
+- Add a desktop game in the [Game Library](docs/game-library.md#add-or-edit-a-game) and set up Kickstart and hardware in [Configurations](docs/configurations.md).
 - Inspect registers or set breakpoints in the native app's [Developer Studio](docs/debugger.md).
 - Follow the [developer orientation](docs/developers.md) to build or change the
   emulator and the [verification overview](docs/testing.md) to check the result.
 
-Open **Help** in Game View or **Configurations** on either platform. The native app
-Game Library and Developer Studio also offer Help.
+Open **Help** in Game View, in the controls editor or on the screen with
+saved progress. Developer Studio also offers Help.
 See the [documentation index](docs/README.md) for architecture and project
 references.
 
@@ -78,6 +82,8 @@ the supplied DF0 disk. Click the picture to play, move with the direction keys
 and press Space to fire. Press Ctrl+C in the terminal to stop the server.
 The [example Library](examples/disk-patrol) contains the game, configuration
 and synthetic media used by the default browser build.
+
+[Playing in your browser](docs/player-browser.md) · [Controls](docs/configurations-browser.md) · [Game & saves](docs/game-library-browser.md)
 
 ### Play the browser demo with Docker
 
@@ -144,11 +150,11 @@ use `browser build` without `--docker`. When omitted, `--output` defaults to
 The complete site contains `index.html`, `index.js`, `index.wasm` and
 the files needed by the loader and worker. The compiled game supplies its
 Kickstart, disks, controls and named start states. If any starting point or
-browser save is available, the single-game Library opens so you can choose
+browser save is available, **Game & saves** opens so you can choose
 where to start. Otherwise the game boots from its configured drives. During
 play you can swap supplied disks in connected drives and edit your input
-mappings in **Configuration**. The browser keeps progress in its local
-database. [Browser controls and progress](docs/player.md)
+mappings in **Controls**. The browser keeps progress in its local
+database. [Game & saves](docs/game-library-browser.md)
 
 ### Export the native applications and demo together
 

@@ -653,6 +653,8 @@ fn library_toolbar_returns_to_the_same_paused_session() {
 
 #[test]
 fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
+    use gui::player::PlayerScreen;
+
     let mut session = Box::new(debugger::DebuggerSession::new());
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
     let mut app = EmulatorApp::with_session(session);
@@ -663,8 +665,9 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     common::settle_harness(&mut h);
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
-    const TITLE: &str = "Game View player guide";
-    const PASSAGE: &str = "Click the Amiga display to capture the mouse";
+    const TITLE: &str = "Playing on desktop";
+    const OPENING: &str = "Game View shows the running Amiga";
+    const ESCAPE_PASSAGE: &str = "In the native app, Escape goes to the Amiga";
     let screen = |h: &Harness<'_, EmulatorApp>| {
         h.ctx
             .read_response(egui::Id::unique("game-screen-input"))
@@ -676,7 +679,8 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     assert!(h.query_by_label(TITLE).is_none());
     h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
-    let title = common::help::assert_start(&h, TITLE, PASSAGE);
+    let title = common::help::assert_start(&h, TITLE, OPENING);
+    assert!(common::help::visible_text_rows(&h, ESCAPE_PASSAGE).is_some());
     h.get_by_label("Open Configurations");
     assert!(h
         .ctx
@@ -704,11 +708,11 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     assert_eq!(common::snapshot(h.state_mut()), before);
     h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
-    common::help::assert_start(&h, TITLE, PASSAGE);
+    common::help::assert_start(&h, TITLE, OPENING);
 
     h.set_size(egui::vec2(600.0, 720.0));
     common::settle_harness(&mut h);
-    common::help::assert_start(&h, TITLE, PASSAGE);
+    common::help::assert_start(&h, TITLE, OPENING);
     h.get_by_label("Game controls").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("Quick save");
@@ -728,7 +732,7 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     h.get_by_label("Help").click_accesskit();
     let field = h.state().host.status.field_number;
     common::wait_harness(&mut h, |app| app.host.status.field_number > field);
-    common::help::assert_start(&h, TITLE, PASSAGE);
+    common::help::assert_start(&h, TITLE, OPENING);
     assert!(h
         .ctx
         .content_rect()
@@ -739,11 +743,21 @@ fn bundled_help_opens_and_closes_without_replacing_or_pausing_the_session() {
     h.get_by_label("Pause");
     assert!(h.state().host.status.running);
     assert_eq!(h.state().host.status.generation, generation);
+
+    h.get_by_label("Help").click_accesskit();
+    common::settle_harness(&mut h);
+    h.get_by_label("Open Configurations").click_accesskit();
+    common::wait_harness(&mut h, |app| {
+        app.player.screen == PlayerScreen::Configuration && !app.host.status.running
+    });
+    h.get_by_label("Cancel");
+    assert!(h.query_by_label(TITLE).is_none());
+    assert_eq!(h.state().host.status.generation, generation);
 }
 
 #[test]
 fn open_game_help_uses_the_selected_theme_and_interface_zoom() {
-    const TITLE: &str = "Game View player guide";
+    const TITLE: &str = "Playing on desktop";
     const PASSAGE: &str = "In the native app, Escape goes to the Amiga";
     let mut app = common::app_with_program(&[0x60, 0xfe]);
     app.set_view_mode(ViewMode::ScreenOnly);

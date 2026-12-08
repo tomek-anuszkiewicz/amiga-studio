@@ -26,4 +26,7 @@
 !docs/game-library.md
 !docs/configurations.md
 !docs/debugger.md
+!docs/player-browser.md
+!docs/game-library-browser.md
+!docs/configurations-browser.md
 !tests/fps/mixed_load_fps/fixtures/program.bin

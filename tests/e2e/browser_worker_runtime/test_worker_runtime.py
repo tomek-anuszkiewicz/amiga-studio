@@ -17,6 +17,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+from shutil import copyfile
 from struct import pack
 import sys
 from time import monotonic
@@ -35,7 +36,7 @@ from browser_support import (
     chromium_options, observed_context, require_distribution, write_library_fixture,
 )
 from browser_player_workflow import (
-    APPLICATION_TITLE, VIEWPORT, browser_record, check_offline_help, check_player_controls, check_restored_state,
+    APPLICATION_TITLE, CONTROL_POINTS, VIEWPORT, browser_record, check_offline_help, check_player_controls, check_restored_state,
     click, capture_state, observe_owner, observe_player_context, player_context, start_page,
     wait_for_gui_draw, wait_gameplay_input, wait_generation,
 )
@@ -45,8 +46,10 @@ FIRST_FIELD_COLOR = 0xF00
 DRIVE_SELECTION_FIELD = 20
 DRIVE_SEEK_FIELD = 23
 # Canvas controls in the worker fixture at the one-to-one viewport scale.
-WORKER_HELP = {"Game Help": (260, 17), "Game Close Help": (793, 47)}
-CONFIGURATION_HELP = {"Configurations Help": (335, 12), "Configurations Close Help": (1013, 37)}
+WORKER_GAME_HELP = (295, 17)
+DEMO_GAME_HELP = (284, 17)
+GAME_OPEN_CONTROLS = (874, 47)
+WIDE_HELP_VIEWPORT = {"width": 1280, "height": 480}
 INPUT_POINTS = {
     "mouse sensitivity": (137, 68),
     "joystick source": (127, 150),
@@ -421,7 +424,7 @@ def check_focus_loss(context, page, directory):
 def check_fullscreen_release(page):
     page.mouse.click(640, 425, button="middle")
     page.wait_for_function("!document.pointerLockElement", timeout=30000)
-    click(page, (109, 17))
+    click(page, "Game Fullscreen")
     page.wait_for_function("document.fullscreenElement !== null", timeout=30000)
     capture_game(page)
     fullscreen = observe_owner(page)
@@ -434,19 +437,48 @@ def check_fullscreen_release(page):
     return {"fullscreen_cck": fullscreen["cck"], "windowed_cck": windowed["cck"]}
 
 
+def check_help_routes(context, page, directory, game_help, *, compact):
+    directory.mkdir()
+    generation = page.evaluate("observedGeneration")
+    if compact:
+        game_panel = {"x": 8, "y": 635, "width": 600, "height": 150}
+        saves_panel = {"x": 8, "y": 620, "width": 600, "height": 165}
+        controls_panel = {"x": 8, "y": 611, "width": 600, "height": 145}
+        game_close = (31, 601)
+        saves_close = (31, 591)
+        controls_close = (31, 573)
+    else:
+        game_panel = {"x": 768, "y": 70, "width": 280, "height": 385}
+        saves_panel = controls_panel = {"x": 988, "y": 59, "width": 275, "height": 395}
+        game_close = CONTROL_POINTS["Game Close Help"]
+        saves_close = controls_close = CONTROL_POINTS["Session Close Help"]
+
+    check_offline_help(context, page, "game-view", generation, directory, game_panel,
+                       help_at=game_help, close_at=game_close)
+    click(page, "Game & saves")
+    check_offline_help(context, page, "game-and-saves", generation, directory, saves_panel,
+                       help_at=CONTROL_POINTS["Session Help"], close_at=saves_close)
+    click(page, "Controls")
+    check_offline_help(context, page, "controls", generation, directory, controls_panel,
+                       help_at=CONTROL_POINTS["Session Help"], close_at=controls_close)
+    click(page, "Return to session")
+    wait_gameplay_input(page, False)
+    assert page.evaluate("observedGeneration") == generation
+
+
 def check_game_controls_at_both_widths(context, page, directory, paused):
     generation = page.evaluate("observedGeneration")
-    check_offline_help(context, page, "Game", generation, directory,
-                       {"x": 768, "y": 70, "width": 280, "height": 475}, points=WORKER_HELP)
+    # Keep side placement in a short viewport so all three guides can scroll.
+    page.set_viewport_size(WIDE_HELP_VIEWPORT)
+    wait_for_gui_draw(page)
+    check_help_routes(context, page, directory / "wide-help", WORKER_GAME_HELP, compact=False)
     outputs = page.evaluate("workerReport.outputs")
     page.set_viewport_size({"width": 800, "height": 800})
     wait_for_gui_draw(page)
     assert page.evaluate("workerReport.outputs") == outputs, "Game resize requested owner work"
     compact = directory / "compact"
     compact.mkdir()
-    compact_help = {**WORKER_HELP, "Game Close Help": (31, 601)}
-    check_offline_help(context, page, "Game", generation, compact,
-                       {"x": 8, "y": 635, "width": 600, "height": 150}, points=compact_help, below=True)
+    check_help_routes(context, page, directory / "compact-help", WORKER_GAME_HELP, compact=True)
 
     # Open the supported collapsed control panel and scroll to its progress actions.
     click(page, (65, 788))
@@ -457,22 +489,8 @@ def check_game_controls_at_both_widths(context, page, directory, paused):
     compact_state = capture_state(page, compact / "paused-controls.json")
     check_restored_state(compact_state, paused)
 
-    click(page, "Game Library")
-    click(page, "Configurations")
-    compact_configuration_help = {**CONFIGURATION_HELP, "Configurations Close Help": (31, 573)}
-    check_offline_help(context, page, "Configurations", generation, compact,
-                       {"x": 8, "y": 611, "width": 600, "height": 145},
-                       points=compact_configuration_help, below=True)
-    # Keep side placement and give the browser-specific guide a short pane so
-    # the wide check exercises scrolling even with its concise instructions.
-    page.set_viewport_size({"width": 1280, "height": 300})
-    wait_for_gui_draw(page)
-    check_offline_help(context, page, "Configurations", generation, directory,
-                       {"x": 988, "y": 59, "width": 275, "height": 210}, points=CONFIGURATION_HELP)
     page.set_viewport_size(VIEWPORT)
     wait_for_gui_draw(page)
-    click(page, "Configuration Cancel")
-    click(page, "Return to session")
     after_navigation = observe_owner(page)
     assert not after_navigation["running"] and after_navigation["generation"] == generation
     assert after_navigation["cck"] == paused["state"]["cck"]
@@ -589,6 +607,9 @@ def check_production_progress(browser, url, directory):
             assert not downloads, f"Production {width} player requested downloads: {downloads}"
             assert not unexpected_pickers, f"Production {width} player opened a picker: {unexpected_pickers}"
 
+        page.set_viewport_size(WIDE_HELP_VIEWPORT)
+        wait_for_gui_draw(page)
+        check_help_routes(context, page, directory / "wide-help", DEMO_GAME_HELP, compact=False)
         assert not errors and not page.evaluate("workerReport.failures"), errors
         return {"widths": ["wide", "compact"], "quick_save_width": "wide",
                 "quick_load_while": {"wide": "running", "compact": "paused"},
@@ -596,8 +617,8 @@ def check_production_progress(browser, url, directory):
 
 
 def open_configuration(page):
-    click(page, "Game Library")
-    click(page, "Configurations")
+    click(page, "Game & saves")
+    click(page, "Controls")
 
 
 def record_pause_binding(page, key, *, keyboard_joystick=False):
@@ -743,7 +764,7 @@ def check_configuration_round_trip(page, directory, generation):
     # Apply a live speed change and capture progress under the configured input
     # mapping before editing it. Loading that progress must keep later edits.
     assert owner_is_paused(page, generation, speed=1.0)
-    click(page, (465, 17))
+    click(page, (505, 17))
     initial = owner_is_paused(page, generation, speed=2.0)
     page.keyboard.press("F6")
     quick = wait_quick_save(page, game_id=CONTROL_GAME)
@@ -757,10 +778,18 @@ def check_configuration_round_trip(page, directory, generation):
     check_mouse_movement(page, counts=8)
     page.mouse.click(640, 425, button="middle")
     page.wait_for_function("!document.pointerLockElement", timeout=30000)
-    open_configuration(page)
+    before_help = observe_owner(page)
+    click(page, WORKER_GAME_HELP)
+    still_running = observe_owner(page)
+    assert still_running["running"] and still_running["generation"] == generation
+    assert still_running["cck"] > before_help["cck"]
+    click(page, GAME_OPEN_CONTROLS)
+    page.wait_for_function("!document.pointerLockElement", timeout=30000)
     wait_gameplay_input(page, False)
     editing = owner_is_paused(page, generation, speed=2.0)
     assert editing["cck"] > initial["cck"]
+    editor_top = {"x": 8, "y": 30, "width": 280, "height": 100}
+    shortcut_editor = page.screenshot(clip=editor_top)
     record_pause_binding(page, "F7")
     click(page, "Configuration Cancel")
     click(page, "Return to session")
@@ -770,7 +799,7 @@ def check_configuration_round_trip(page, directory, generation):
     page.keyboard.press("F7")
     wait_for_gui_draw(page)
     assert owner_is_paused(page, generation, speed=2.0)["cck"] == editing["cck"]
-    page.keyboard.press("F5")
+    click(page, "Game Resume")
     wait_gameplay_input(page, True)
     wait_for_playback(page)
     page.keyboard.press("F5")
@@ -778,6 +807,7 @@ def check_configuration_round_trip(page, directory, generation):
 
     before_edit = owner_is_paused(page, generation, speed=2.0)
     open_configuration(page)
+    assert page.screenshot(clip=editor_top) == shortcut_editor, "Open controls did not open the editor"
     record_pause_binding(page, "F7")
     edit_game_inputs(page)
     page.screenshot(path=str(directory / "edited-configuration.png"))
@@ -1405,6 +1435,14 @@ def run_cases(browser, url, video_url, observation_url, output, report, rust_fai
         )
     else:
         results["rust_failure"] = {"status": "unverified", "option": "--rust-failure"}
+    if report:
+        captures = report.with_name(report.stem + "-help")
+        for case, layout in (("game-controls", "wide-help"), ("game-controls", "compact-help"),
+                             ("production-progress", "wide-help")):
+            target = captures / case / layout
+            target.mkdir(parents=True, exist_ok=True)
+            for screenshot in (output / case / layout).glob("*.png"):
+                copyfile(screenshot, target / screenshot.name)
     return results
 
 

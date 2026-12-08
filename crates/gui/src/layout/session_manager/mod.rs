@@ -10,6 +10,7 @@ mod library;
 mod packaged_library;
 
 use crate::layout::help::{Guide, Placement};
+use crate::layout::{CONFIGURATION_LABEL, LIBRARY_LABEL};
 use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
@@ -40,8 +41,12 @@ impl EmulatorApp {
         egui::Panel::top("player_navigation").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .selectable_label(self.player.screen == PlayerScreen::Library, "Library")
-                    .on_hover_text("Browse the game library.")
+                    .selectable_label(self.player.screen == PlayerScreen::Library, LIBRARY_LABEL)
+                    .on_hover_text(if cfg!(target_arch = "wasm32") {
+                        "Browse this game's prepared starts and saves."
+                    } else {
+                        "Browse the game library."
+                    })
                     .clicked()
                 {
                     self.navigate_player(PlayerScreen::Library);
@@ -49,11 +54,7 @@ impl EmulatorApp {
                 if ui
                     .selectable_label(
                         self.player.screen == PlayerScreen::Configuration,
-                        if cfg!(target_arch = "wasm32") {
-                            "Configuration"
-                        } else {
-                            "Configurations"
-                        },
+                        CONFIGURATION_LABEL,
                     )
                     .on_hover_text("Edit input settings.")
                     .clicked()

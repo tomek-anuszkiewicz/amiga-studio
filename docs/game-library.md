@@ -16,6 +16,7 @@ instructions on creating another profile.
 2. Choose **Add disks...** and select one or more ADF, ZIP or 7z files. The editor lists the disk images it can use. Open the picker again to add more.
 3. Check **Allow writing on insertion** beside each disk the game may change. The app starts other disks protected. Under **Startup disks**, assign each disk to at most one connected drive. For a bootable first disk, choose **DF0**. Leave the other drives **Empty** unless the game needs them.
 4. Choose **Save game**. The Library shows the game with its new settings. The app copies the ADFs into the game's folder, so you can move the original files afterward.
+5. To boot the disk, select the saved game and choose **Start game**. If the app asks for Kickstart, open **Configurations**, choose **Add Kickstart** and select your ROM file. Select that ROM in the named configuration and choose **Save**. Return to the Library and choose **Start game** again.
 
 The editor accepts standard 880 KiB ADFs, single-revolution Extended ADFs
 and unencrypted archives containing supported images. **Disk already added**
@@ -43,9 +44,8 @@ under **Saved progress** or **Start states**.
 
 If you see **Configuration missing**, choose an existing profile and
 select **Save reference and continue** to save that choice and retry.
-Create a profile in **Configurations** if there are none. If a launch asks
-for Kickstart, open **Configurations**, use **Add Kickstart** and select
-the image in the named profile. Choose **Save**, then retry **Start game**.
+Create a profile in **Configurations** if there are none. For Kickstart
+setup, follow the boot steps under **Add or edit a game**.
 
 Changing startup disks affects the next normal boot or **Reset**. For a
 disk swap during play, see Help in **Game View**.

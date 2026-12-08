@@ -37,6 +37,8 @@ impl EmulatorApp {
                 }
                 ui.label(if saving {
                     "Saving controls..."
+                } else if cfg!(target_arch = "wasm32") {
+                    "Controls apply to this game."
                 } else {
                     "Launch changes apply next time. Controls apply to this session."
                 });
