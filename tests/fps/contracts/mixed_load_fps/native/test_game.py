@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from kickstarts.synthetic_rom import ALTERED_ROM, MATCHING_ROM
+from kickstarts.rom_checksum_fixture import ALTERED_ROM, MATCHING_ROM
 from fps import execution, field_trace, peak
 from fps.mixed_load_fps import suite
 

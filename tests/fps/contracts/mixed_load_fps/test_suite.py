@@ -8,7 +8,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from kickstarts.synthetic_rom import ALTERED_ROM, MATCHING_ROM, write_manifest
+from kickstarts.rom_checksum_fixture import ALTERED_ROM, MATCHING_ROM, write_manifest
 
 from contracts.fixtures import case, mixed_game, prepared_with, SOURCE
 from fps import execution, field_trace, observations, peak, reference, selection

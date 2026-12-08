@@ -1785,7 +1785,7 @@ def run(browser_executable, output, *, visible=True, write_back_only=False):
             chromium, browser_executable, output / "write-back", visible=visible,
         )}
         if not write_back_only:
-            from browser_demo import check_production_demo
+            from test_disk_patrol_in_browser import check_production_demo
 
             result["demo"] = check_production_demo(
                 chromium, browser_executable, output / "demo", visible=visible,

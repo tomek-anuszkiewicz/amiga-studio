@@ -37,7 +37,7 @@ __pycache__/
 !/tests/kickstarts/manifest.json
 !/tests/kickstarts/kickstart_copy.py
 !/tests/kickstarts/tests/
-!/tests/kickstarts/synthetic_rom.py
+!/tests/kickstarts/rom_checksum_fixture.py
 # Legacy generated SingleStep reports; current runs use .agent/tmp/singlestep.
 /tests/singlestep/
 # Legacy generated benchmark reports; tracked baselines and traces remain visible.

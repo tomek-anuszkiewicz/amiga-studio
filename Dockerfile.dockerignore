@@ -8,12 +8,12 @@
 !crates/agnus/benches/bench_agnus.rs
 !crates/gui/index.html
 !crates/gui/build.rs
-!examples/disk-patrol/configurations.json
-!examples/disk-patrol/kickstarts.json
-!examples/disk-patrol/kickstarts/Disk Patrol
-!examples/disk-patrol/Disk Patrol/game.json
-!examples/disk-patrol/Disk Patrol/description.txt
-!examples/disk-patrol/Disk Patrol/disks/Disk Patrol.adf
+!tests/browser_demo/library/configurations.json
+!tests/browser_demo/library/kickstarts.json
+!tests/browser_demo/library/kickstarts/Disk Patrol.rom
+!tests/browser_demo/library/Disk Patrol/game.json
+!tests/browser_demo/library/Disk Patrol/description.txt
+!tests/browser_demo/library/Disk Patrol/disks/Disk Patrol Board.adf
 !crates/gui/main.js
 !crates/gui/machine_worker.js
 !crates/gui/host_bridge.js

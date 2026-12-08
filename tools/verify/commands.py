@@ -259,10 +259,10 @@ PYTHON_INPUTS = {
     ),
     "Application and repository contracts": (
         "tools/tests/", "tools/repository.py", "tools/app.py", "tools/web.py", "Trunk.toml", ".gitignore",
-        "examples/disk-patrol/", "tools/verify/tests/git_fixtures.py",
+        "tests/browser_demo/library/", "tools/verify/tests/git_fixtures.py",
         "tools/verify/tests/fixtures/repositories.zip",
     ),
-    "Worktree contracts": ("tools/worktree/", "tests/kickstarts/synthetic_rom.py"),
+    "Worktree contracts": ("tools/worktree/", "tests/kickstarts/rom_checksum_fixture.py"),
     "Test launcher contracts": ("tools/test_launchers/", "tools/artifacts/verification_case_report.py"),
     "Kickstart copy contracts": ("tests/kickstarts/",),
     "Vigilante checkpoint contracts": ("tests/e2e/", "tests/apps/", "tests/kickstarts/"),

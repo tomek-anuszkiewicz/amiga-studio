@@ -5,7 +5,7 @@
       "name": "Standard A500",
       "preset": "Standard1Mb",
       "video": "Pal",
-      "rom": "kickstarts/Disk Patrol",
+      "rom": "kickstarts/Disk Patrol.rom",
       "drives": [true, false, false, false],
       "ports": [
         {"device": "Mouse", "source": "SystemMouse"},

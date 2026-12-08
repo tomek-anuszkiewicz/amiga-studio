@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools/verify/tests"))
 from git_fixtures import restore_repository
-from tests.kickstarts.synthetic_rom import MATCHING_ROM, write_manifest
+from tests.kickstarts.rom_checksum_fixture import MATCHING_ROM, write_manifest
 
 
 class WorktreeToolTests(unittest.TestCase):

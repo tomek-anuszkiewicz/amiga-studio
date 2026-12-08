@@ -122,7 +122,7 @@ serving it, use `browser build` in place of `browser run`. If you omit
 `--output`, the site goes to `.agent/tmp/web-dist`.
 
 If you omit the game directory, the build packages **Disk Patrol**.
-[Example Library](examples/disk-patrol)
+[Demo Library](tests/browser_demo/library)
 
 The completed site contains `index.html`, `index.js`, `index.wasm` and the files
 needed by the loader and worker. The game package supplies its Kickstart,

@@ -46,7 +46,7 @@ RUN apt-get update \
     && trunk --version \
     && install -d -m 1777 /workspace/.agent/tmp /workspace/target
 COPY tools/web.py tools/web.py
-COPY examples/disk-patrol/ examples/disk-patrol/
+COPY tests/browser_demo/library/ tests/browser_demo/library/
 
 FROM web-tools AS web-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

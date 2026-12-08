@@ -110,6 +110,8 @@ class SelectionTests(unittest.TestCase):
                                           'Floppy media contracts')),
             ('tests/kickstarts/kickstart_copy.py', ('Kickstart copy contracts', 'Vigilante checkpoint contracts',
                                                     'Floppy media contracts')),
+            ('tests/kickstarts/rom_checksum_fixture.py', ('Worktree contracts', 'Kickstart copy contracts',
+                                                        'Vigilante checkpoint contracts', 'Floppy media contracts')),
             ('tests/fps/mixed_load_fps/native/engine.py', ('FPS contracts',)),
             ('tests/fps/mixed_load_fps/suite.py', ('FPS contracts',)),
             ('tools/skills/check_roadmap.py', ('Verification CLI contracts', 'Roadmap checker contracts')),
@@ -119,7 +121,7 @@ class SelectionTests(unittest.TestCase):
             ('tools/tests/test_repository.py', ('Application and repository contracts',)),
             ('tools/tests/test_app.py', ('Application and repository contracts',)),
             ('tools/tests/test_web.py', ('Application and repository contracts',)),
-            ('examples/disk-patrol/Disk Patrol/game.json', ('Application and repository contracts',)),
+            ('tests/browser_demo/library/Disk Patrol/game.json', ('Application and repository contracts',)),
         ):
             with self.subTest(path=path):
                 self.assertEqual(tuple(name for name, _, _ in selected('test python changed', [path])), suites)

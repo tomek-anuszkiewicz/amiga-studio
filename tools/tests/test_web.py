@@ -23,8 +23,8 @@ sys.path.insert(0, str(TOOLS))
 import web
 
 LAUNCHER = TOOLS / "web.py"
-EXAMPLE_LIBRARY = Path("examples/disk-patrol")
-DEMO_DISK = Path("Disk Patrol/disks/Disk Patrol.adf")
+DEMO_LIBRARY = Path("tests/browser_demo/library")
+DEMO_DISK = Path("Disk Patrol/disks/Disk Patrol Board.adf")
 EXPECTED_SETTINGS = {
     "RUSTUP_TOOLCHAIN": "nightly",
     "CARGO_UNSTABLE_BUILD_STD": "std,panic_abort",
@@ -224,12 +224,12 @@ class WebLauncherContracts(unittest.TestCase):
         self.distribution = root / "site output"
         self.game = root / "Library outside checkout/Distinct game"
         self.disk = self.game / "disks/board.adf"
-        self.demo = self.repo / EXAMPLE_LIBRARY / "Disk Patrol"
+        self.demo = self.repo / DEMO_LIBRARY / "Disk Patrol"
         for path in (self.launcher.parent, self.caller, self.bin_dir, self.disk.parent):
             path.mkdir(parents=True)
         shutil.copyfile(LAUNCHER, self.launcher)
-        shutil.copytree(TOOLS.parent / EXAMPLE_LIBRARY, self.repo / EXAMPLE_LIBRARY)
-        self.demo_disk = (TOOLS.parent / EXAMPLE_LIBRARY / DEMO_DISK).read_bytes()
+        shutil.copytree(TOOLS.parent / DEMO_LIBRARY, self.repo / DEMO_LIBRARY)
+        self.demo_disk = (TOOLS.parent / DEMO_LIBRARY / DEMO_DISK).read_bytes()
 
     def install_recording_children(self):
         # Python executes the fixture script named by the first argument.

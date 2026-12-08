@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from kickstarts.synthetic_rom import MATCHING_ROM
+from kickstarts.rom_checksum_fixture import MATCHING_ROM
 from fps import execution
 from fps.mixed_load_fps.browser import game
 

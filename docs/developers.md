@@ -42,7 +42,7 @@ rustup toolchain install nightly --component rust-src --target wasm32-unknown-un
 
 From the repository root, build and serve the optimized browser Player. The
 default build packages Disk Patrol from the
-[example Library](../examples/disk-patrol).
+[demo Library](../tests/browser_demo/library).
 
 ```powershell
 python tools/app.py browser run
@@ -94,22 +94,24 @@ ROM. The first 160 bytes of sector zero in the ADF hold the colors for the
 after a fresh boot with the same ROM.
 
 When modifying the guest, use the project's pinned assembler to regenerate
-`tests/browser_demo/disk_patrol.bin` from
-[`tests/browser_demo/disk_patrol.as`](../tests/browser_demo/disk_patrol.as).
-After the assembler succeeds, run the media script to rebuild the 256 KiB
-ROM, its Library checksum and the 880 KiB ADF. The PowerShell commands below
-use the repository-installed Windows executable. On Linux and macOS, use the
-executable printed by the assembler setup for your platform.
+`tests/browser_demo/source/rom/disk_patrol.bin` from
+[`tests/browser_demo/source/rom/disk_patrol.as`](../tests/browser_demo/source/rom/disk_patrol.as).
+From the repository root, assemble the program and run the ROM builder to
+regenerate the 256 KiB ROM and update its Library checksum. The ADF builder
+runs independently and regenerates the 880 KiB board disk. The PowerShell
+commands below use the repository-installed Windows executable. On Linux
+and macOS, use the executable printed by the assembler setup for your platform.
 [Assembler setup](../tests/fps/README.md#rebuild-the-guest-fixtures)
 
 ```powershell
 $assembler = 'tools/m68k-asm/x86_64-pc-windows-msvc/m68k-asm.exe'
-& $assembler tests/browser_demo/disk_patrol.as --origin 0xfc0100 -o tests/browser_demo/disk_patrol.bin
+& $assembler tests/browser_demo/source/rom/disk_patrol.as --origin 0xfc0100 -o tests/browser_demo/source/rom/disk_patrol.bin
 if ($LASTEXITCODE -ne 0) { throw 'Disk Patrol assembly failed.' }
-python tests/browser_demo/regenerate_media.py
+python tests/browser_demo/source/rom/build_rom.py
+python tests/browser_demo/source/disk/build_adf.py
 ```
 
-An ordinary browser build reads the finished media from the example Library.
+Ordinary browser builds use the checked-in ROM and ADF from the demo Library.
 
 ### Reuse Windows compiler results
 

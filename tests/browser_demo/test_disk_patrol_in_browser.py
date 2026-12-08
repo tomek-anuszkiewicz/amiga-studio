@@ -7,8 +7,7 @@ from shutil import copytree
 from browser_support import build_browser_distribution, chromium_options
 from browser_test_server import serve_distribution
 
-ROOT = Path(__file__).resolve().parents[2]
-DEMO_LIBRARY = ROOT / "examples/disk-patrol"
+DEMO_LIBRARY = Path(__file__).resolve().with_name("library")
 DEMO_TILE_COLORS = [0x224488, 0x3366AA, 0x4477CC]
 
 
@@ -108,7 +107,7 @@ def check_production_demo(chromium, executable, output, *, visible=True, distrib
     library = output / "library"
     copytree(DEMO_LIBRARY, library)
     game = library / "Disk Patrol"
-    disk = game / "disks/Disk Patrol.adf"
+    disk = game / "disks/Disk Patrol Board.adf"
     modified = bytearray(disk.read_bytes())
     assert modified[:4] == bytes([1, 2, 3, 0])
     modified[0] = 3

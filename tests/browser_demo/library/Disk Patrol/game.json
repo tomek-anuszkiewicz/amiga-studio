@@ -3,7 +3,7 @@
   "title": "Disk Patrol",
   "configuration": "standard",
   "disks": [
-    {"id": "board", "filename": "Disk Patrol.adf", "allow_writing": false}
+    {"id": "board", "filename": "Disk Patrol Board.adf", "allow_writing": false}
   ],
   "mounted": ["board", null, null, null],
   "description": "description.txt"

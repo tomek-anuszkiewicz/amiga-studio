@@ -18,7 +18,7 @@ import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = REPO_ROOT / ".agent/tmp/web-dist"
-DEFAULT_GAME = REPO_ROOT / "examples/disk-patrol/Disk Patrol"
+DEFAULT_GAME = REPO_ROOT / "tests/browser_demo/library/Disk Patrol"
 PACKAGE_INTERMEDIATES = REPO_ROOT / ".agent/tmp/web-package-intermediates"
 PRODUCTION_HTML = REPO_ROOT / "crates/gui/index.html"
 PRODUCTION_CONFIG = REPO_ROOT / "Trunk.toml"

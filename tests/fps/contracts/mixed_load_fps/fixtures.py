@@ -1,6 +1,6 @@
 """Synthetic launch inputs for Mixed Load FPS contracts."""
 
-from kickstarts.synthetic_rom import MATCHING_ROM, ROM_PATH, write_manifest
+from kickstarts.rom_checksum_fixture import MATCHING_ROM, ROM_PATH, write_manifest
 
 from contracts.fixtures import mixed_game
 

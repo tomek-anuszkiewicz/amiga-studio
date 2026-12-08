@@ -1,4 +1,4 @@
-"""Rebuild the example Library's synthetic ROM and board disk."""
+"""Build the Disk Patrol ROM and write its Library checksum."""
 
 from hashlib import sha256
 import json
@@ -6,8 +6,8 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parent
-LIBRARY = SOURCE.parents[1] / "examples/disk-patrol"
-ROM_REFERENCE = "kickstarts/Disk Patrol"
+LIBRARY = SOURCE.parents[1] / "library"
+ROM_REFERENCE = "kickstarts/Disk Patrol.rom"
 
 
 def main():
@@ -25,12 +25,9 @@ def main():
         "support": "unverified",
         "sha256": sha256(rom).hexdigest(),
     }]}
-    (LIBRARY / "kickstarts.json").write_text(json.dumps(inventory, indent=2) + "\n",
-                                             encoding="utf-8", newline="\n")
-
-    board = bytes((x + 2 * y + x // 4 + y // 3 + 1) % 4 for y in range(10) for x in range(16))
-    disk = board.ljust(880 * 1024, b"\0")
-    (LIBRARY / "Disk Patrol/disks/Disk Patrol.adf").write_bytes(disk)
+    (LIBRARY / "kickstarts.json").write_text(
+        json.dumps(inventory, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 if __name__ == "__main__":

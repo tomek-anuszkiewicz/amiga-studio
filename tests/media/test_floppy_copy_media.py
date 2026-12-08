@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / "tests/kickstarts"))
-from synthetic_rom import ALTERED_ROM, EXPECTED_DIGEST, MATCHING_ROM, ROM_PATH, write_manifest
+from rom_checksum_fixture import ALTERED_ROM, EXPECTED_DIGEST, MATCHING_ROM, ROM_PATH, write_manifest
 
 
 KICKSTART_COPY = "tests/kickstarts/kickstart_copy.py"

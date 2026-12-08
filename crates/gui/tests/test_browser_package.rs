@@ -18,13 +18,16 @@ use tempfile::TempDir;
 
 const START_ID: &str = "start-0123456789abcdef";
 const FRAME_MAGIC: &[u8] = b"AMIGAGAME\x01";
-const DEMO_LIBRARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/disk-patrol");
+const DEMO_LIBRARY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/browser_demo/library"
+);
 
 fn demo_media() -> (Vec<u8>, Vec<u8>) {
     let library = Path::new(DEMO_LIBRARY);
     (
-        fs::read(library.join("kickstarts/Disk Patrol")).unwrap(),
-        fs::read(library.join("Disk Patrol/disks/Disk Patrol.adf")).unwrap(),
+        fs::read(library.join("kickstarts/Disk Patrol.rom")).unwrap(),
+        fs::read(library.join("Disk Patrol/disks/Disk Patrol Board.adf")).unwrap(),
     )
 }
 
@@ -207,7 +210,7 @@ fn first_entries_in_independent_libraries_keep_distinct_package_identities_after
 }
 
 #[test]
-fn example_library_packages_disk_patrol_with_its_original_controls_and_media() {
+fn demo_library_packages_disk_patrol_with_its_original_controls_and_media() {
     let temporary = tempfile::tempdir().unwrap();
     let output = temporary.path().join("game.frame");
     let game = Path::new(DEMO_LIBRARY).join("Disk Patrol");
@@ -225,7 +228,7 @@ fn example_library_packages_disk_patrol_with_its_original_controls_and_media() {
     let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
     let manifest: Value = serde_json::from_slice(segment(&mut contents)).unwrap();
     let mut configuration = NamedConfiguration::default();
-    configuration.launch.rom = "Disk Patrol".into();
+    configuration.launch.rom = "Disk Patrol.rom".into();
     let mut arrows = JoystickMapping::default();
     arrows.keys[4] = 0x40; // Amiga Space key.
     assert_eq!(
@@ -235,7 +238,7 @@ fn example_library_packages_disk_patrol_with_its_original_controls_and_media() {
             "title": "Disk Patrol",
             "configuration": configuration,
             "mappings": [arrows],
-            "disks": [{"id": "board", "filename": "Disk Patrol.adf", "allow_writing": false}],
+            "disks": [{"id": "board", "filename": "Disk Patrol Board.adf", "allow_writing": false}],
             "mounted": ["board", null, null, null],
             "start_states": [],
             "has_artwork": false,
