@@ -1,12 +1,11 @@
 use super::diagnostic::{format_ccr_diff, StateDiff, TestFailure};
-use super::reporting::{
-    current_run_id, record_suite_result, resolve_results_dir, SuiteResult, TestFailureSummary,
-};
+use super::reporting::{current_run_id, record_suite_result, SuiteResult, TestFailureSummary};
 use super::schema::SingleStepTest;
 use super::singlestep_vectors::load_test_vectors;
 use super::test_memory_bus::TestMemoryBus;
 use super::vector_report::VectorReport;
 use cpu::Cpu;
+use std::path::Path;
 use std::time::Instant;
 
 /// Identifies whether an opcode word is a `CMPM (Ay)+, (Ax)+` instruction.
@@ -265,26 +264,21 @@ fn resolve_test_path(path: &str) -> std::path::PathBuf {
 /// Loads reference vectors and compares state, clocks and timed bus transactions.
 pub fn run_test_file(
     path: &str,
-    limit: Option<usize>,
+    directory: &Path,
 ) -> Result<(usize, usize), Box<dyn std::error::Error>> {
     let resolved = resolve_test_path(path);
     let loaded = load_test_vectors(&resolved)?;
     let tests = loaded.tests;
 
-    let count = match limit {
-        Some(max) => tests.len().min(max),
-        None => tests.len(),
-    };
+    let count = tests.len();
 
     let overridden_test_names = tests
         .iter()
-        .take(count)
         .filter(|test| loaded.overridden_test_names.contains(&test.name))
         .map(|test| test.name.clone())
         .collect();
 
-    let chosen = tests.iter().take(count);
-    let (passed_names, failure_summaries) = run_chosen_vectors(path, "all", limit, chosen);
+    let (passed_names, failure_summaries) = run_chosen_vectors(path, "all", tests.iter());
     let passed = passed_names.len();
     let failed = failure_summaries.len();
 
@@ -307,11 +301,11 @@ pub fn run_test_file(
         failures: failure_summaries,
         overridden_test_names,
         selection: "all".to_string(),
-        sample_limit: limit,
+        sample_limit: None,
         run_id: Some(current_run_id().to_string()),
     };
 
-    record_suite_result(&suite_result, &resolve_results_dir())?;
+    record_suite_result(&suite_result, directory)?;
 
     Ok((passed, failed))
 }
@@ -319,7 +313,7 @@ pub fn run_test_file(
 /// Loads and executes filtered tests from a plain JSON or gzip (.json.gz) test suite file with complete verification
 pub fn run_test_file_filtered<F>(
     path: &str,
-    limit: Option<usize>,
+    directory: &Path,
     selection: &str,
     filter: F,
 ) -> Result<(usize, usize), Box<dyn std::error::Error>>
@@ -339,20 +333,16 @@ where
 
     let filtered_tests: Vec<&SingleStepTest> = tests.iter().filter(|t| filter(t)).collect();
 
-    let count = match limit {
-        Some(max) => filtered_tests.len().min(max),
-        None => filtered_tests.len(),
-    };
+    let count = filtered_tests.len();
 
     let overridden_test_names = filtered_tests
         .iter()
-        .take(count)
         .filter(|test| loaded.overridden_test_names.contains(&test.name))
         .map(|test| test.name.clone())
         .collect();
 
-    let chosen = filtered_tests.iter().take(count).copied();
-    let (passed_names, failure_summaries) = run_chosen_vectors(path, selection, limit, chosen);
+    let chosen = filtered_tests.into_iter();
+    let (passed_names, failure_summaries) = run_chosen_vectors(path, selection, chosen);
     let passed = passed_names.len();
     let failed = failure_summaries.len();
 
@@ -374,11 +364,11 @@ where
         failures: failure_summaries,
         overridden_test_names,
         selection: selection.to_string(),
-        sample_limit: limit,
+        sample_limit: None,
         run_id: Some(current_run_id().to_string()),
     };
 
-    record_suite_result(&suite_result, &resolve_results_dir())?;
+    record_suite_result(&suite_result, directory)?;
 
     Ok((passed, failed))
 }
@@ -386,13 +376,12 @@ where
 fn run_chosen_vectors<'a>(
     path: &str,
     selection: &str,
-    limit: Option<usize>,
     chosen: impl ExactSizeIterator<Item = &'a SingleStepTest> + Clone,
 ) -> (Vec<String>, Vec<TestFailureSummary>) {
     let mut passed_names = Vec::with_capacity(chosen.len());
     let mut failure_summaries = Vec::new();
     let mut bus = TestMemoryBus::new_flat();
-    let mut evidence = VectorReport::reserve(path, selection, limit, chosen.clone());
+    let mut evidence = VectorReport::reserve(path, selection, chosen.clone());
     for (index, test) in chosen.enumerate() {
         VectorReport::start(&mut evidence, test, index);
         let started = evidence.is_some().then(Instant::now);

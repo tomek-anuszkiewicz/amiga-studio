@@ -335,6 +335,7 @@ def run(command, report):
     env = report.child_environment()
     if nextest:
         env[NEXTEST_ENV] = "1"
+    live_output = nextest and bool({"--nocapture", "--no-capture"}.intersection(native))
     log = report.attachment("native-output.log")
     reader = NextestCases(report, log) if nextest else CargoCases(report, log)
     report.phase("build and test selection", command=native, artifact=report.link(log))
@@ -349,6 +350,7 @@ def run(command, report):
     try:
         with subprocess.Popen(native, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               env=env, text=True, encoding="utf-8", errors="replace") as process:
+            failure_prefix = ""
             for line in process.stdout:
                 if stream:
                     try:
@@ -358,10 +360,19 @@ def run(command, report):
                         report.record_error(error)
                         stream.close()
                         stream = None
+                if failure_prefix:
+                    line = failure_prefix + line
+                    failure_prefix = ""
+                elif (live_output and line.startswith('{"type":"test","event":"failed",')
+                      and line.endswith(r',"stdout":"(stdout not captured)\n(stderr not captured)' + "\n")):
+                    # Some Nextest versions insert an unescaped newline in this JSON placeholder.
+                    failure_prefix = line.removesuffix("\n") + r"\n"
+                    reader.native_line += 1
+                    continue
                 reader.consume(line)
                 if not nextest or not line.startswith("{"):
                     print(line, end="", flush=True)
-                elif '"event":"failed"' in line or '"event":"timeout"' in line:
+                elif not live_output and ('"event":"failed"' in line or '"event":"timeout"' in line):
                     event = json.loads(line)
                     print(f"[FAIL] {event.get('name', 'nextest case')}", flush=True)
                     if event.get("stdout"):

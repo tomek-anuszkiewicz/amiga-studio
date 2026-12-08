@@ -22,7 +22,7 @@ class ParserTests(unittest.TestCase):
                     _, args = parse_args(argv)
                     self.assertIsNone(args)
             help_text = output.getvalue()
-            for command in ('commit [--no-coverage]', 'milestone\n', 'verify.py bench fps measure suite mixed-load', 'crate NAME [suite NAME] [case FILTER]', 'python directory PATH [file PATTERN] [case FILTER]', 'singlestep [case FILTER] [profile PROFILE] [full | sample N]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze|update-current RUN_DIRECTORY',
+            for command in ('commit [--no-coverage]', 'milestone\n', 'verify.py bench fps measure suite mixed-load', 'crate NAME [suite NAME] [case FILTER]', 'python directory PATH [file PATTERN] [case FILTER]', 'singlestep [case FILTER] [profile PROFILE] [full]', 'architecture [case FILTER]', 'english [files PATH... | removals PATH]', 'analyze|update-current RUN_DIRECTORY',
                             'check unused dependencies\n', 'check unused dependencies crate cpu\n',
                             'check unused public crate cpu\n'):
                 self.assertIn(command, help_text)

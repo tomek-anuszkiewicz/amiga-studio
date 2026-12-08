@@ -13,7 +13,7 @@ import commands as selection
 from cli import parse_args
 from commands import select_phases
 from verification_profile_fixtures import (
-    FPS_COMMAND, FULL_SINGLESTEP_ENV, NATIVE_CASES, PYTHON_GROUPS,
+    FPS_COMMAND, NATIVE_CASES, PYTHON_GROUPS,
     coverage_inventory, milestone_inventory, selected,
 )
 
@@ -35,19 +35,21 @@ class SelectionTests(unittest.TestCase):
     def test_exact_selection_targets_one_named_rust_test_or_singlestep_group(self):
         rust = selected('test rust crate cpu suite test_add case test_add_b --exact')
         self.assertEqual(rust[0][1][-2:], ['test_add_b', '--exact'])
-        silicon = selected('test runner singlestep case test_add_b sample 5 --exact')
+        silicon = selected('test runner singlestep case test_add_b full --exact')
         self.assertEqual(silicon[0][1][-3:], ['--case', 'test_add_b', '--exact'])
-        self.assertEqual(silicon[0][2], {'SINGLESTEP_FULL': '0', 'SINGLESTEP_LIMIT': '5'})
+        self.assertEqual(silicon[0][2], {})
 
     def test_exact_without_supported_case_is_rejected(self):
         for sentence in ('test rust unit --exact', 'test rust crate cpu --exact', 'test rust crate cpu case test_add_b --exact', 'test python directory tools/verify/tests case test_cli --exact', 'test runner standard --exact', 'test runner singlestep --exact', 'commit --exact'):
             with self.subTest(sentence=sentence), self.assertRaises(ValueError):
                 selected(sentence)
 
-    def cpu_tests_build_compiles_test_and_benchmark_targets_without_execution(self):
+    def test_cpu_tests_build_compiles_test_and_benchmark_targets_without_execution(self):
         commands = selected('runner build')
         self.assertEqual(len(commands), 1)
-        self.assertEqual(commands[0][1], ['cargo', 'test', '--release', '--no-run', '-p', 'cpu_tests', '--tests', '--benches'])
+        self.assertEqual(commands[0][1], ['cargo', 'nextest', 'list', '--list-type', 'binaries-only',
+                                          '--config-file', '.config/nextest.toml',
+                                          '--release', '-p', 'cpu_tests', '--tests', '--benches'])
 
     def test_python_selection_preserves_directory_file_and_case(self):
         suites = PYTHON_GROUPS
@@ -132,18 +134,19 @@ class SelectionTests(unittest.TestCase):
                      'Application and repository contracts'}
         self.assertEqual({name for name, _, _ in selected('test python changed', changes)}, consumers)
 
-    def test_full_and_sampled_silicon_runs_override_inherited_selection(self):
-        commands = selected('test runner singlestep case test_add_b sample 500')
-        self.assertEqual(commands[0][2], {'SINGLESTEP_FULL': '0', 'SINGLESTEP_LIMIT': '500'})
-        self.assertEqual(commands[0][1][-1], 'test_add_b')
-        self.assertEqual(selected('test runner singlestep')[0][2], {'SINGLESTEP_FULL': '1', 'SINGLESTEP_LIMIT': 'all'})
+    def test_full_group_selection_has_no_vector_count_override(self):
+        default, = selected('test cpu singlestep case test_add_b')
+        explicit, = selected('test cpu singlestep case test_add_b full')
+        self.assertEqual(default, explicit)
+        self.assertEqual(default[2], {})
+        self.assertEqual(default[1][-1], 'test_add_b')
 
     def test_commit_selects_one_full_singlestep_even_for_cpu_changes(self):
         for changes in ([], ['crates/cpu/src/cpu.rs'], ['Cargo.toml'], ['crates/cpu/tests/test_cpu_bus_cycles.rs'], ['docs/testing.md']):
             commands = selected('commit', changes)
             full, = (job for job in commands if 'tools/verify/run_singlestep.py' in job[1])
             self.assertEqual(full[0], 'Full SingleStepTests')
-            self.assertEqual(full[2], FULL_SINGLESTEP_ENV)
+            self.assertEqual(full[2], {})
 
     def test_commit_checks_obsidian_frontmatter_without_git_change_selection(self):
         for changes in ([], ['tools/verify/commands.py']):
@@ -170,20 +173,40 @@ class SelectionTests(unittest.TestCase):
                 (tests / f'{target}.rs').touch()
             with patch.object(selection, 'REPO_ROOT', root):
                 commands = selection.harness_commands(['standard'])
-            self.assertEqual(commands[0][1], ['cargo', 'test', '--no-fail-fast', '-p', 'cpu_tests',
-                                              '--test', 'test_reports', '--', '--quiet'])
+            self.assertEqual(commands[0][1], ['cargo', 'nextest', 'run', '--profile', 'default', '--retries', '0',
+                                              '--no-tests', 'fail', '--config-file', '.config/nextest.toml',
+                                              '--no-fail-fast', '-p', 'cpu_tests', '--test', 'test_reports'])
 
     def test_explicit_full_vector_selectors_are_equivalent(self):
         explicit, = selected('test runner singlestep full')
-        self.assertEqual(explicit[2], FULL_SINGLESTEP_ENV)
+        self.assertEqual(explicit[2], {})
         self.assertEqual(selected('test runner silicon')[0][1:], explicit[1:])
 
-    def test_ordinary_cpu_wait_tests_remain_in_normal_selection(self):
-        changes = ['crates/cpu/tests/test_cpu_bus_cycles.rs']
-        unit, = selected('test rust unit', changes)
-        self.assertEqual(unit[0], 'Tier 1 ordinary crate tests')
-        self.assertEqual(unit[1][:2], ['cargo', 'test'])
-        self.assertEqual(unit[1][unit[1].index('cpu') - 1], '-p')
+    def test_diagnostic_tiers_preserve_stock_cargo_package_order(self):
+        scopes = (
+            ('unit', 'Tier 1 ordinary crate tests', (
+                'agnus', 'cia', 'config', 'denise', 'disassembler', 'floppy', 'frame_builder',
+                'game_ports', 'keyboard', 'cpu', 'paula', 'physical_memory', 'rtc')),
+            ('integration', 'Tier 2 integration tests', ('memory_bus', 'machine_loop', 'debugger', 'gui')),
+        )
+        expected = []
+        for tier, label, packages in scopes:
+            selectors = [arg for package in packages for arg in ('-p', package)]
+            pair = [
+                (label, ['cargo', 'nextest', 'run', '--profile', 'default', '--retries', '0',
+                         '--no-tests', 'pass', '--config-file', '.config/nextest.toml', *selectors], {}),
+                (f'{label} doctests', ['cargo', 'test', '--doc', *selectors], {}),
+            ]
+            self.assertEqual(selected(f'test rust {tier}'), pair)
+            expected.extend(pair)
+        for sentence in ('test rust', 'test rust all'):
+            self.assertEqual(selected(sentence), expected)
+
+    def test_focused_native_only_flags_keep_cargo_semantics(self):
+        for options in ('-- --benches', '-- --bench custom', '-- --all-targets', '-- -- --format pretty'):
+            with self.subTest(options=options):
+                command, = selected(f'test rust crate cpu {options}')
+                self.assertEqual(command[1], ['cargo', 'test', '-p', 'cpu', *options.split()[1:]])
 
     def test_legacy_mixed_load_fps_uses_the_shared_check_route(self):
         for group in ('all', 'engine', 'game'):

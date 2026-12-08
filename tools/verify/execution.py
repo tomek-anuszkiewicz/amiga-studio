@@ -15,6 +15,7 @@ from coverage_run import SCRIPT as COVERAGE_LAUNCHER
 from tools.repository import REPO_ROOT
 from tools.test_launchers.run_rust_tests import is_rust_test
 from unused_dependencies import UnusedDependencies
+from rust_test_commands import exact_inventory_command, nextest_build_args
 
 
 COMMAND_LOG = "AMIGA_TEST_COMMAND_LOG"
@@ -163,6 +164,68 @@ def validate_english_report(cwd, args, code, locators):
         raise ValueError(f"English scan report findings do not match scanner exit code {code}: {locator}")
 
 
+def check_exact_inventory(command, cwd, environment, log, mirror):
+    print(f"[CMD] {subprocess.list2cmdline(command)}", flush=True)
+    result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True,
+                            encoding="utf-8", errors="replace")
+    for line in (f"Command: {subprocess.list2cmdline(command)}\n", result.stderr):
+        log.write(line)
+        mirror = mirror_output(mirror, line)
+    if result.stderr:
+        print(result.stderr, end="", flush=True)
+    if result.returncode:
+        return result.returncode, f"Nextest test listing exited with code {result.returncode}"
+    try:
+        suites = json.loads(result.stdout)["rust-suites"]
+        count = sum(case["filter-match"]["status"] == "matches" for suite in suites.values()
+                    for case in suite["testcases"].values())
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return 1, "Nextest did not return a usable test list."
+    if count != 1:
+        return 1, f"--exact selected {count} tests; expected one."
+    log.write("--exact selected one eligible test.\n")
+    mirror_output(mirror, "--exact selected one eligible test.\n")
+    return 0, None
+
+
+def doctests_selected(command, cwd, environment):
+    """Cargo --doc alone fails for bin-only packages that cargo test can run."""
+    separator = command.index("--") if "--" in command else len(command)
+    args, _ = nextest_build_args(command[3:separator])
+    metadata_command = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
+    selected, excluded = set(), set()
+    workspace = False
+    options = iter(args)
+    for option in options:
+        if option in {"--manifest-path", "--config", "-Z"}:
+            metadata_command += [option, next(options)]
+        elif option in {"--locked", "--offline", "--frozen"}:
+            metadata_command.append(option)
+        elif option in {"-p", "--package"}:
+            selected.add(next(options))
+        elif option == "--exclude":
+            excluded.add(next(options))
+        elif option in {"--workspace", "--all"}:
+            workspace = True
+        elif option in {"--cargo-profile", "--features", "-F", "--target", "--target-dir",
+                        "--build-jobs", "--color"}:
+            next(options)
+    result = subprocess.run(metadata_command, cwd=cwd, env=environment, capture_output=True,
+                            encoding="utf-8", errors="replace")
+    if result.returncode:
+        # Keep Cargo's native status and diagnostics from the selected command.
+        return True
+    metadata = json.loads(result.stdout)
+    members = set(metadata["workspace_members"])
+    packages = [pkg for pkg in metadata["packages"] if pkg["id"] in members]
+    if selected - {pkg[key] for pkg in packages for key in ("name", "id")}:
+        return True  # Leave other Cargo package ID specifications to Cargo.
+    return any(target["doctest"] for pkg in packages
+               if (workspace or pkg["name"] in selected or pkg["id"] in selected)
+               and pkg["name"] not in excluded and pkg["id"] not in excluded
+               for target in pkg["targets"])
+
+
 def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None, check_unused=False):
     cwd = REPO_ROOT if cwd is None else cwd
     print(f"[CMD] {subprocess.list2cmdline(cmd)}", flush=True)
@@ -184,12 +247,27 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
         tail = deque(maxlen=12)
         context_left = 0
         error_seen = False
-        exact_test_count = None
+        exact_cargo = cmd[:2] == ["cargo", "test"] and "--" in cmd and "--exact" in cmd[cmd.index("--") + 1:]
+        exact_cargo_count = 0
         english = cmd[1:2] == [ENGLISH_SCANNER]
         english_locators = []
         nextest = cmd[:3] == ["cargo", "nextest", "run"] or cmd[1:3] == [COVERAGE_LAUNCHER, "test"]
         unused = UnusedDependencies(build_only=nextest) if check_unused or nextest else None
         child_env = {**(os.environ if env is None else env), VERIFIER_LOG_PATH: str(log_path)}
+        if cmd[:3] == ["cargo", "test", "--doc"] and not doctests_selected(cmd, cwd, child_env):
+            detail = "No doctest targets in the selected Cargo packages."
+            log.write(detail + "\n")
+            mirror_output(mirror, detail + "\n")
+            return 0, detail, time.time() - start
+        if inventory := exact_inventory_command(cmd):
+            code, detail = check_exact_inventory(inventory, cwd, child_env, log, mirror)
+            if code:
+                diagnostic = f"[FAIL] {detail}"
+                print(diagnostic, flush=True)
+                log.write(diagnostic + "\n")
+                mirror_output(mirror, diagnostic + "\n")
+                print(f"[LOG] {log_path}", flush=True)
+                return code, detail, time.time() - start
         with subprocess.Popen(native or cmd, cwd=cwd, env=child_env, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                               errors="replace") as process:
@@ -202,10 +280,10 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
                     english_locators.append(line.rstrip())
                     context_left = 0
                     continue
-                if cmd[:2] == ["cargo", "test"] and "--exact" in cmd:
-                    count = re.fullmatch(r"running (\d+) tests?", line.strip())
+                if exact_cargo:
+                    count = re.match(r"test result: ok\. (\d+) passed;", line.strip())
                     if count:
-                        exact_test_count = int(count.group(1))
+                        exact_cargo_count += int(count.group(1))
                 tail.append(line)
                 level = diagnostic_level(line)
                 show = level == "error" or (level == "warn" and log_level == "warn")
@@ -256,8 +334,9 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
                 code = 2
             else:
                 print_info(english_locators[0].removeprefix("[INFO] "))
-    if cmd[:2] == ["cargo", "test"] and "--exact" in cmd and code == 0 and exact_test_count != 1:
-        print(f"[FAIL] --exact selected {exact_test_count or 0} tests; expected one.", flush=True)
+    if exact_cargo and code == 0 and exact_cargo_count != 1:
+        detail = f"--exact ran {exact_cargo_count} tests; expected one."
+        print(f"[FAIL] {detail}", flush=True)
         error_seen = True
         code = 1
     elapsed = time.time() - start
@@ -275,6 +354,10 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
     return code, detail or f"command exited with code {code}", elapsed
 
 def execute_command(command, overrides, log_level="warn", log_dir=None, check_unused=False):
+    if is_rust_test(command) and "--" in command:
+        test_args = command[command.index("--") + 1:]
+        if {"--nocapture", "--no-capture"}.intersection(test_args):
+            log_level = "full"
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"

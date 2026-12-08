@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 from coverage_run import NEXTEST_RUN, SCRIPT as COVERAGE_LAUNCHER
+from rust_test_commands import BUILD_INVENTORY, doctest_command, nextest_build_args, nextest_run, nextest_test_args
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.repository import REPO_ROOT, workspace_packages
 
@@ -26,8 +27,7 @@ def singlestep_command(profile="verification", case=None, exact=False, tool_args
 
 
 def full_singlestep():
-    return ("Full SingleStepTests", singlestep_command(),
-            {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"})
+    return ("Full SingleStepTests", singlestep_command(), {})
 
 
 NATIVE_E2E = {
@@ -179,18 +179,16 @@ TIER2_INTEGRATION_CRATES = ['memory_bus', 'machine_loop', 'debugger', 'gui']
 
 
 def select_diagnostic_commands(unit=False, integration=False):
-    """Select the former tier runner's Cargo targets without completion gates."""
+    """Run each requested tier with Cargo's default target selection."""
     commands = []
-    if unit:
-        command = ["cargo", "test"]
-        for crate in TIER1_UNIT_CRATES:
-            command.extend(["-p", crate])
-        commands.append(("Tier 1 ordinary crate tests", command + ["--", "--quiet"], {}))
-    if integration:
-        command = ["cargo", "test"]
-        for crate in TIER2_INTEGRATION_CRATES:
-            command.extend(["-p", crate])
-        commands.append(("Tier 2 integration tests", command + ["--", "--quiet"], {}))
+    for enabled, label, packages in (
+        (unit, "Tier 1 ordinary crate tests", TIER1_UNIT_CRATES),
+        (integration, "Tier 2 integration tests", TIER2_INTEGRATION_CRATES),
+    ):
+        if enabled:
+            selectors = [arg for package in packages for arg in ("-p", package)]
+            commands.extend(((label, nextest_run(selectors), {}),
+                             (f"{label} doctests", doctest_command(selectors), {})))
     return commands
 
 
@@ -334,47 +332,53 @@ def standard_harness(root):
     suites = {p.stem for p in (root / "crates/cpu_tests/tests").glob("test_*.rs") if p.is_file()}
     standard = suites - {"test_singlestep"}
     if not standard:
-        return []
-    command = ["cargo", "test", "--no-fail-fast", "-p", "cpu_tests"]
-    for suite in sorted(standard):
-        command += ["--test", suite]
-    return [("All standard harness tests", command + ["--", "--quiet"], {})]
+        raise ValueError("No standard harness test targets in crates/cpu_tests/tests")
+    targets = [arg for suite in sorted(standard) for arg in ("--test", suite)]
+    command = nextest_run(["--no-fail-fast", "-p", "cpu_tests", *targets], require_tests=True)
+    return [("All standard harness tests", command, {})]
 
 
-def rust_commands(words, exact=False, tool_args=()):
+def rust_commands(words, exact=False, tool_args=(), *, results_dir=None):
     from cli import keyword_values
     if not words or words in (["unit"], ["integration"], ["all"]):
         tier = words[0] if words else "all"
         return select_diagnostic_commands(unit=tier in ("unit", "all"),
                                           integration=tier in ("integration", "all"))
     if words == ["workspace"]:
-        return [("Workspace Rust tests", ["cargo", "test", "--workspace"], {})]
+        results = {"SINGLESTEP_RESULTS_DIR": str(results_dir / "singlestep")} if results_dir else {}
+        return [("Workspace Rust tests", nextest_run(["--workspace"]), results),
+                ("Workspace doctests", doctest_command(["--workspace"]), {})]
     values = keyword_values(words, ("crate", "suite", "case"))
     if "crate" not in values:
         raise ValueError("Rust tests require crate NAME")
     if values["crate"] == "cpu_tests" and values.get("suite") == "test_singlestep":
         command = singlestep_command("test", values.get("case"), exact, tool_args)
         return [("Focused SingleStepTests", command, {})]
-    command = ["cargo", "test", "-p", values["crate"]]
+    build_args = ["-p", values["crate"]]
     if "suite" in values:
-        command += ["--test", values["suite"]]
+        build_args += ["--test", values["suite"]]
     arguments = list(tool_args)
-    if "--" in arguments:
-        index = arguments.index("--")
-        command.extend(arguments[:index])
-        test_args = arguments[index + 1:]
-    else:
-        command.extend(arguments)
-        test_args = []
+    index = arguments.index("--") if "--" in arguments else len(arguments)
+    build_args.extend(arguments[:index])
+    test_args = arguments[index + 1:]
     if "case" in values:
         test_args.insert(0, values["case"])
-    if exact:
+    if exact and "--exact" not in test_args:
         test_args.append("--exact")
-    if not tool_args:
-        test_args.insert(0, "--quiet")
-    if test_args:
-        command.extend(("--", *test_args))
-    return [("Focused Rust tests", command, {})]
+    translated, doctests = nextest_build_args(build_args)
+    custom_benchmarks = {"--bench", "--benches", "--all-targets"}
+    if translated is None or custom_benchmarks.intersection(translated) or not nextest_test_args(test_args):
+        # Nextest can run custom benchmark executables while discovering their tests.
+        # Cargo also owns build and libtest options without a Nextest equivalent.
+        command = ["cargo", "test", *build_args]
+        if test_args:
+            command.extend(("--", *test_args))
+        return [("Focused Rust tests", command, {})]
+    command = nextest_run(translated, test_args, require_tests="--exact" in test_args)
+    commands = [("Focused Rust tests", command, {})]
+    if doctests:
+        commands.append(("Focused Rust doctests", doctest_command(build_args, test_args), {}))
+    return commands
 
 
 def harness_commands(words, exact=False):
@@ -387,22 +391,13 @@ def harness_commands(words, exact=False):
     if scope != "singlestep":
         raise ValueError("Runner tests select standard, silicon or singlestep")
     selectors = list(words[1:])
-    full = bool(selectors) and selectors[-1] == "full"
-    if full:
+    if selectors[-1:] == ["full"]:
         selectors.pop()
-    values = keyword_values(selectors, ("case", "profile", "sample"))
+    values = keyword_values(selectors, ("case", "profile"))
     profile = values.get("profile", "verification")
     if profile not in ("test", "verification", "release"):
         raise ValueError("SingleStep profile must be test, verification or release")
-    if full and "sample" in values:
-        raise ValueError("Choose full or sample N, not both")
-    env = {"SINGLESTEP_FULL": "1", "SINGLESTEP_LIMIT": "all"}
-    if "sample" in values:
-        count = int(values["sample"])
-        if count <= 0:
-            raise ValueError("Sample count must be positive")
-        env = {"SINGLESTEP_FULL": "0", "SINGLESTEP_LIMIT": str(count)}
-    return [("SingleStepTests", singlestep_command(profile, values.get("case"), exact), env)]
+    return [("SingleStepTests", singlestep_command(profile, values.get("case"), exact), {})]
 
 
 def unused_commands(words, results_dir):
@@ -501,7 +496,8 @@ def runner_commands(action, words, *, results_dir=None):
     if action == "build":
         if args:
             raise ValueError("Runner build accepts no additional arguments")
-        return [("Build test harness targets", ["cargo", "test", "--release", "--no-run", "-p", "cpu_tests", "--tests", "--benches"], {})]
+        command = [*BUILD_INVENTORY, "--release", "-p", "cpu_tests", "--tests", "--benches"]
+        return [("Build test harness targets", command, {})]
     if action == "analyze":
         if len(args) != 1:
             raise ValueError("Use runner analyze RUN_DIRECTORY")
@@ -626,8 +622,6 @@ def select_phases(args, changes=(), *, results_dir=None):
                 ("Browser integration", e2e_commands(BROWSER_E2E, BROWSER_E2E)),
             ]
         harness = standard_harness(REPO_ROOT)
-        if not harness:
-            raise ValueError("No standard harness test targets in crates/cpu_tests/tests")
         quality = select_quality_commands()
         build_checks = {"Clippy Invariants", "WebAssembly build"}
         if args.no_coverage:
@@ -685,7 +679,7 @@ def select_phases(args, changes=(), *, results_dir=None):
             if args.exact:
                 raise ValueError("Coverage does not accept a case filter")
             return [coverage_selection(args.words[:-1])]
-        selected = rust_commands(args.words, exact=args.exact, tool_args=args.tool_args)
+        selected = rust_commands(args.words, exact=args.exact, tool_args=args.tool_args, results_dir=results_dir)
     elif args.kind in ("runner", "cpu"):
         if args.kind == "cpu" and args.words[0] != "singlestep":
             raise ValueError("CPU tests select singlestep")

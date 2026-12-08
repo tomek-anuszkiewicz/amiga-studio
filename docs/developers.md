@@ -5,6 +5,11 @@ or ask an agent to make a change. Find project utilities in the
 [tools guide](../tools/README.md) and the player guides and architecture in the
 [documentation index](README.md).
 
+Install Nextest before running ordinary Rust tests. The
+[development setup](../.agents/references/developer-setup.md#1-build--run)
+lists the minimum version and installation commands.
+[Testing overview](testing.md)
+
 ## Build and Run
 
 To export the players, run the Docker Buildx command in the project README

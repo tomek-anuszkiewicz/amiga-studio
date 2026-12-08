@@ -74,7 +74,6 @@ impl VectorReport {
     pub(super) fn reserve<'a>(
         vector_file: &str,
         selection: &str,
-        limit: Option<usize>,
         tests: impl Iterator<Item = &'a SingleStepTest>,
     ) -> Option<Self> {
         let directory = directory()?;
@@ -91,7 +90,7 @@ impl VectorReport {
             write_event(
                 &mut file,
                 &json!({"event": "selection", "group": group, "vector_file": vector_file,
-                        "selection": selection, "sample_limit": limit, "vectors": cases,
+                        "selection": selection, "sample_limit": null, "vectors": cases,
                         "elapsed_unit": "seconds"}),
             )?;
             Ok(Self { file, markdown })

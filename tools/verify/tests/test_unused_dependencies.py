@@ -150,7 +150,7 @@ class OfflineCargoTests(unittest.TestCase):
                         CARGO_TARGET_DIR=str(self.root / "target"), PYTHONIOENCODING="utf-8")
         copy_verifier_cli(self.root / "tools/verify", modules=(
             "cli", "commands", "coverage_attribution", "coverage_merge",
-            "coverage_report", "coverage_run", "execution",
+            "coverage_report", "coverage_run", "execution", "rust_test_commands",
             "timing_report", "unused_dependencies", "verify",
         ))
         self.write(".config/nextest.toml", '[profile.default]\nsuccess-output = "immediate"\n')
@@ -181,7 +181,7 @@ class OfflineCargoTests(unittest.TestCase):
                              "--log-level", "error", "--results-dir", str(directory), env=child_env)
         self.assertEqual(process.returncode, expected_code, process.stdout + process.stderr)
         logs = [path.read_text(encoding="utf-8") for path in (directory / "verify").glob("*.log")]
-        build, = (log for log in logs if log.startswith("Command: cargo check ")
+        build, = (log for log in logs if log.startswith(("Command: cargo check ", "Command: cargo nextest run "))
                   or f" {COVERAGE_LAUNCHER} test " in log.partition("\n")[0])
         return process.stdout, build
 
@@ -301,6 +301,32 @@ warning: `cpu` (manifest) generated 1 warning"#);
                 self.assertEqual(findings(output), [])
                 self.assertIn("error: fixture build failed", log)
                 self.assertIn("command exited with code 101", output)
+
+    def test_nextest_build_gate_checks_native_diagnostics_on_cold_and_warm_builds(self):
+        self.workspace("cpu", "spare")
+        self.package("spare", "pub fn unused() {}\n")
+        source = """
+pub fn value() -> u8 { 17 }
+#[test]
+fn prints_decoy() {
+    println!("warning: unused dependency `decoy`\\n  --> crates/cpu/Cargo.toml:7:1");
+    assert_eq!(value(), 17);
+}
+""".lstrip()
+        dependency = '\n[dependencies]\nspare = { path = "../spare" }\n'
+        self.package("cpu", source, dependency)
+        command = ["test", "rust", "crate", "cpu"]
+        for label, archived in (("cold", False), ("warm", True)):
+            with self.subTest(label=label):
+                output, log = self.verify(command, f"nextest-{label}", 1, archived=archived)
+                self.assertEqual(findings(output), ["`spare` at crates/cpu/Cargo.toml:7"])
+                self.assertIn("warning: unused dependency `decoy`", log)
+                self.assertIn("prints_decoy", log)
+                self.assertEqual("Compiling " in log, label == "cold")
+        self.package("cpu", source)
+        output, log = self.verify(command, "nextest-test-output", 0)
+        self.assertIn("warning: unused dependency `decoy`", log)
+        self.assertEqual(findings(output), [])
 
     def test_focused_manual_check_counts_only_selected_workspace_manifest(self):
         self.workspace("cpu", "local")

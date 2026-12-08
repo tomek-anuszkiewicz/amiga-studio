@@ -37,8 +37,8 @@ One step starts with the instruction address, registers, two prefetched words
 and selected RAM bytes. The CPU executes the instruction, including its bus
 activity and any exception it raises. The same reference case supplies the
 expected final state and bus timeline. Each file groups cases by instruction
-or instruction family. A sampled run executes fewer cases, using the same
-comparisons for each case.
+or instruction family. A focused run selects instruction groups and checks
+every eligible case in those groups.
 
 ### 1.1 JSON records
 
@@ -114,16 +114,16 @@ describes the command options, execution profiles, parallelism and how to
 isolate result directories.
 
 ```powershell
-# Focused diagnostic sample for one instruction group
-python tools/verify/verify.py test cpu singlestep case test_add_b sample 50
+# Run every eligible vector in one instruction group
+python tools/verify/verify.py test cpu singlestep case test_add_b --exact
 
 # All vectors in the selected SingleStep suites
 python tools/verify/verify.py test cpu singlestep full
 ```
 
 Select `test cpu singlestep full` to run the complete suite independently.
-Sampled and full runs use the same state, clock and bus comparisons. The
-ordinary phase of `commit` runs the standard harness, including the JSON
+Both workspace commands execute SingleStep once with the Cargo test profile.
+The ordinary phase of `commit` runs the standard harness, including the JSON
 mutation and override tests, and then runs the full reference dataset once.
 The milestone profile leaves exhaustive vectors to the commit profile.
 [Completion profiles](Testing%20Strategy%20and%20Quality%20Assurance.md#completion-entry-point)
