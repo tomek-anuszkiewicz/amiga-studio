@@ -132,12 +132,13 @@ Load engine uses one native observation to confirm equivalent guest work
 at the same field count. When the native case is outside the selection, its
 trace appears with the browser result as supporting evidence.
 
-The approved peak references for the native and browser Game cases describe
-Manual boot. Valid Library and packaged measurements are `unverified`
-against those references. An unavailable prerequisite also leaves the
-affected case unverified. A failed workload check or out-of-band rate fails
-the case. Later independent cases still run. An explicit interruption stops
-the run and its completed results remain in the report.
+The approved native Game references record Library boot and the browser
+Game references record package boot. The boot route and other comparison
+inputs must match the reference. An incompatible reference or unavailable
+prerequisite leaves the case `unverified`. A failed workload check or
+out-of-band rate fails the case. Later independent cases still run.
+An explicit interruption stops the run and its completed results remain
+in the report.
 
 The two reference files hold the approved peak values and their settings.
 [Mixed Load FPS reference](../../benchmarks/mixed_load_fps_reference.json) ·

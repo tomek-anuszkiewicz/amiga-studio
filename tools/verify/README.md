@@ -645,11 +645,20 @@ python tools/verify/verify.py commit --no-coverage --ordinary-only --results-dir
 python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR
 ```
 
-For a later candidate with a formatting-only document edit, a workflow can
-supply `--reuse-performance REPORT` on the performance-only invocation. Keep
-the original report, record the candidate differences and confirm the measured
-inputs and comparisons still apply. The verifier checks the original evidence
-before reuse. A standalone full commit invocation collects fresh measurements.
+To recover eligible observations, supply `--reuse-performance REPORT` on the
+performance-only invocation. Supply a finished acceptance report for the
+exact selection with every case outcome, including unverified results. The
+verifier rejects malformed or incomplete reports, reports for a different
+selection and interrupted batches. Keep the original report and record the
+candidate differences.
+
+The verifier compares eligible observations with the current reference. A
+valid reading outside the accepted range fails its case. If the measured
+inputs changed or a case's observations are unavailable or insufficient for
+the current comparison, the verifier measures that case again. A detected
+integrity mismatch in recorded evidence fails verification. The new report
+retains every outcome, and acceptance requires a pass from every required
+case. A standalone full commit invocation collects fresh measurements.
 
 The milestone profile first scans for candidate unused public functions in every
 Cargo workspace package. A passing scan requires fresh, valid reports with an

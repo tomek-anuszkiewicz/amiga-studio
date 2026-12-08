@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-04
+updated: 2026-12-08
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)"]
 tracked_paths:
   - "crates/cpu_tests/tests"
@@ -121,11 +121,12 @@ python tools/verify/verify.py test cpu singlestep case test_add_b sample 50
 python tools/verify/verify.py test cpu singlestep full
 ```
 
-Select `test cpu singlestep full` explicitly to run the complete suite.
+Select `test cpu singlestep full` to run the complete suite independently.
 Sampled and full runs use the same state, clock and bus comparisons. The
-[completion profiles](Testing%20Strategy%20and%20Quality%20Assurance.md#completion-entry-point)
-exclude the full reference dataset. The commit profile still runs the
-ordinary standard harness, including the JSON mutation and override tests.
+ordinary phase of `commit` runs the standard harness, including the JSON
+mutation and override tests, and then runs the full reference dataset once.
+The milestone profile leaves exhaustive vectors to the commit profile.
+[Completion profiles](Testing%20Strategy%20and%20Quality%20Assurance.md#completion-entry-point)
 
 ## 4. Checks around the comparator
 

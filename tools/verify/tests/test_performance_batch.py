@@ -347,6 +347,80 @@ class PerformanceBatchTests(unittest.TestCase):
         self.assertEqual([row["origin"] for row in report["cases"]], ["reused"] * 71)
         self.assertEqual(sha256(original.read_bytes()).hexdigest(), checksum)
 
+    def test_developer_guide_changes_keep_measurements_and_embedded_help_changes_reopen_them(self):
+        self.write("docs/developers.md", "The developer guide.\n")
+        self.write("docs/game-library.md", "The in-app Library help.\n")
+        self.invoke(ORDINARY, 0)
+        original, _ = self.invoke(FINAL, 0)
+
+        self.write("docs/developers.md", "Updated developer workflow.\n")
+        self.events.clear()
+        _, stale = self.invoke([*FINAL, "--reuse-performance", str(original)], 1)
+        self.assertIn("changed after ordinary verification", stale["reason"])
+        self.assert_no_benchmarks()
+
+        self.invoke(ORDINARY, 0)
+        self.events.clear()
+        _, report = self.invoke([*FINAL, "--reuse-performance", str(original)], 0)
+        self.assertEqual([case for action, case in self.events if action == "compare"], list(ALL_IDS))
+        self.assertFalse(any(action == "timing begin" for action, _ in self.events))
+        self.assertEqual(list(report["reuse"]["changes"]), ["docs/developers.md"])
+
+        self.write("docs/game-library.md", "The revised in-app Library help.\n")
+        self.invoke(ORDINARY, 0)
+        self.events.clear()
+        self.invoke([*FINAL, "--reuse-performance", str(original)], 0)
+        self.assertEqual([case for action, case in self.events if action == "timing begin"], list(ALL_IDS))
+
+    def test_batch_remeasures_a_short_fps_trace_and_rejects_corrupted_boundaries(self):
+        item = FPS_CASES[0]
+        cases = performance_batch.select_batch(("case", item.id))
+
+        def prepare(directory, cases, *, calibration=False, run_directory=None):
+            sample = prepared_with(cases, directory, references={})
+            sample.references[item.id] = {
+                "approved": True, "approval": "fixture approval", "fps": 100,
+                "unit": "fields/s", "tolerance": 0.05, "runtime": {},
+                "inputs": reference.compatibility(sample.evidence_inputs(item)),
+            }
+            return sample
+
+        raw = mixed_engine()
+        with (patch.dict(sys.modules, {"fps.peak": peak}),
+              patch.object(peak, "prepare", side_effect=prepare),
+              patch.object(peak.Prepared, "verify_inputs"),
+              patch.object(peak.Prepared, "native_measurement", return_value=raw) as measure,
+              contextlib.redirect_stdout(io.StringIO())):
+            code, original, _ = performance_batch.run(self.root, self.results, cases)
+            self.assertEqual(code, 0)
+            measure.assert_called_once()
+            report = json.loads(original.read_bytes())
+            retained = report["cases"][0]["result"]["raw"]
+            points = retained["field_boundaries_ns"]
+            del points[-1]
+            short = self.write(".agent/tmp/short-fps.json", json.dumps(report))
+            code, _, retry = performance_batch.run(self.root, self.results, cases, reuse=short)
+            self.assertEqual(code, 0)
+            self.assertEqual(measure.call_count, 2)
+            row, = retry["cases"]
+            self.assertEqual((row["origin"], row["status"]), ("measured", "passed"))
+            self.assertIn("ended before 24 seconds", row["reuse_failure"]["reason"])
+            self.assertEqual(row["result"]["raw"], raw)
+
+            points[1][0] += 1
+            for boundaries, reason in ((points, "skips a completed field"),
+                                       ([None], "Unreadable completed-field boundary"),
+                                       ([[0, 1]], "The initial completed-field boundary is missing")):
+                with self.subTest(reason=reason):
+                    retained["field_boundaries_ns"] = boundaries
+                    corrupt = self.write(".agent/tmp/corrupt-fps.json", json.dumps(report))
+                    code, _, rejected = performance_batch.run(self.root, self.results, cases, reuse=corrupt)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(measure.call_count, 2)
+                    row, = rejected["cases"]
+                    self.assertEqual((row["origin"], row["status"]), ("reused", "failed"))
+                    self.assertIn(reason, row["result"]["reason"])
+
     def test_reference_changes_compare_again_and_artifact_changes_measure_again(self):
         self.invoke(ORDINARY, 0)
         original, _ = self.invoke(FINAL, 0)
@@ -360,6 +434,77 @@ class PerformanceBatchTests(unittest.TestCase):
         self.assertEqual(report["cases"][0]["result"]["reference"], "updated comparison")
         self.assertTrue(all(row["origin"] == "reused" for row in report["cases"] if row["id"] != COMPONENT_IDS[0]))
 
+    def test_partial_batch_keeps_incompatible_reference_evidence_through_formatting_and_reference_change(self):
+        case_id = FPS_IDS[0]
+        reason = "The approved reference inputs are incompatible"
+        self.benchmarks.failure = (case_id, {
+            "verdict": "unverified", "reason": reason, "raw": [0, 1000000000], "peak": {"fps": 100},
+            "reference": "incompatible reference",
+        })
+        self.invoke(ORDINARY, 0)
+        original, report = self.invoke(FINAL, 1)
+        original_checksum = sha256(original.read_bytes()).hexdigest()
+        self.assertEqual(report["pending"], [])
+        self.assertEqual(report["cases"][0]["status"], "unverified")
+
+        self.write("Obsidian/Amiga/Design/example.md", "# Example\n\nBody.\n\n")
+        self.invoke(ORDINARY, 0)
+        self.events.clear()
+        formatted, pending = self.invoke([*FINAL, "--reuse-performance", str(original)], 1)
+        self.assertEqual([case for action, case in self.events if action == "compare"], list(ALL_IDS))
+        self.assertFalse(any(action == "timing begin" for action, _ in self.events))
+        self.assertEqual(pending["reuse"]["report"]["sha256"], original_checksum)
+        self.assertEqual(pending["cases"][0]["origin"], "reused")
+        self.assertEqual(pending["cases"][0]["result"], report["cases"][0]["result"])
+        self.assertEqual(pending["reason"], f"{case_id} did not pass: {reason}")
+
+        self.write("benchmarks/mixed_load_fps_reference.json", "{}")
+        self.invoke(ORDINARY, 0)
+        self.events.clear()
+        self.benchmarks.compare_result = "approved compatible reference"
+        _, refreshed = self.invoke([*FINAL, "--reuse-performance", str(formatted)], 0)
+        self.assertEqual([case for action, case in self.events if action == "compare"], list(ALL_IDS))
+        self.assertFalse(any(action == "timing begin" for action, _ in self.events))
+        self.assertEqual(refreshed["reuse"]["report"]["sha256"], sha256(formatted.read_bytes()).hexdigest())
+        self.assertEqual(refreshed["cases"][0]["result"]["reference"], "approved compatible reference")
+        self.assertEqual(refreshed["cases"][0]["result"]["raw"], report["cases"][0]["result"]["raw"])
+        self.assertEqual(sha256(original.read_bytes()).hexdigest(), original_checksum)
+
+    def test_partial_batch_times_only_the_case_without_a_valid_observation(self):
+        interrupted_trace = FPS_IDS[2]
+        self.benchmarks.failure = (interrupted_trace, {
+            "verdict": "failed", "reason": "Incomplete trace", "raw": [0], "peak": None,
+        })
+        self.invoke(ORDINARY, 0)
+        original, report = self.invoke(FINAL, 1)
+        self.assertEqual(report["pending"], [])
+        self.assertEqual(report["cases"][2]["status"], "failed")
+
+        self.benchmarks.failure = None
+        self.events.clear()
+        _, retry = self.invoke([*FINAL, "--reuse-performance", str(original)], 0)
+        self.assertEqual([case for action, case in self.events if action == "timing begin"], [interrupted_trace])
+        self.assertEqual([case for action, case in self.events if action == "compare"],
+                         [case for case in ALL_IDS if case != interrupted_trace])
+        self.assertEqual(retry["cases"][2]["origin"], "measured")
+        self.assertEqual(retry["cases"][2]["result"]["raw"], [0, 1000000000])
+
+    def test_partial_batch_resumes_cases_from_a_previously_unavailable_backend(self):
+        self.benchmarks.preparation_error = "Component target unavailable"
+        self.invoke(ORDINARY, 0)
+        original, report = self.invoke(FINAL, 1)
+        self.assertEqual(report["pending"], [])
+        self.assertTrue(all(row["status"] == "unverified" and "result" not in row
+                            for row in report["cases"][len(FPS_IDS):]))
+
+        self.benchmarks.preparation_error = None
+        self.events.clear()
+        _, retry = self.invoke([*FINAL, "--reuse-performance", str(original)], 0)
+        self.assertEqual([case for action, case in self.events if action == "compare"], list(FPS_IDS))
+        self.assertEqual([case for action, case in self.events if action == "timing begin"], list(COMPONENT_IDS))
+        self.assertEqual([row["origin"] for row in retry["cases"]],
+                         ["reused"] * len(FPS_IDS) + ["measured"] * len(COMPONENT_IDS))
+
     def test_comparison_failure_can_be_retested_with_complete_raw_evidence(self):
         self.invoke(ORDINARY, 0)
         # A comparison failure at the final case still leaves a complete observation set.
@@ -368,6 +513,12 @@ class PerformanceBatchTests(unittest.TestCase):
         original, report = self.invoke(FINAL, 1)
         self.assertEqual(report["pending"], [])
         self.assertEqual(report["cases"][-1]["status"], "failed")
+        self.events.clear()
+        _, unchanged = self.invoke([*FINAL, "--reuse-performance", str(original)], 1)
+        self.assertEqual([case for action, case in self.events if action == "compare"], list(ALL_IDS))
+        self.assertFalse(any(action == "timing begin" for action, _ in self.events))
+        self.assertEqual(unchanged["cases"][-1]["result"], report["cases"][-1]["result"])
+
         self.write("benchmarks/component_performance_reference.json", "{}")
         self.invoke(ORDINARY, 0)
         self.events.clear()
@@ -396,6 +547,10 @@ class PerformanceBatchTests(unittest.TestCase):
         variants = [
             ({**passed, "selection": []}, "exact performance selection"),
             ({**passed, "status": "interrupted"}, "acceptance report that finished"),
+            ({**passed, "status": "invalid"}, "acceptance report that finished"),
+            ({**passed, "pending": [FPS_IDS[-1]]}, "complete case inventory"),
+            ({**passed, "cases": [{**passed["cases"][0], "origin": "reused"}, *passed["cases"][1:]]},
+             "completed result"),
         ]
         passed["cases"][0]["result"].pop("raw")
         variants.append((passed, "did not pass"))

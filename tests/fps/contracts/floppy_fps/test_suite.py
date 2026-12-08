@@ -165,27 +165,38 @@ class FloppyFpsTests(unittest.TestCase):
                 else:
                     self.assertEqual(setup.artifact, native_game if group == "game" else native_engine)
 
-    def test_native_floppy_game_keeps_peak_and_manual_predecessor_value(self):
+    def test_native_floppy_game_compares_library_peak_and_rejects_manual_reference(self):
         temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        cases = [case("FL-FPS-02"), case("FL-FPS-06")]
+        cases = {
+            case("FL-FPS-02"): (137.98825441174432, 138),
+            case("FL-FPS-06"): (131.34504228728986, 131),
+        }
         records, digest = reference.load(peak.REFERENCE_PATHS[selection.FLOPPY_FPS])
         prepared = prepared_with(cases, temporary, references=records)
         prepared.reference_digests[selection.FLOPPY_FPS] = digest
-        for item in cases:
+        for item, (approved_fps, fixture_fps) in cases.items():
             record = records[item.id]
             inputs = deepcopy(record["inputs"])
-            self.assertEqual(inputs["workload"]["boot_mode"], "manual-setup-df0")
-            inputs["workload"]["boot_mode"] = execution.NATIVE_LIBRARY_BOOT_MODE
+            self.assertEqual(inputs["workload"]["boot_mode"], execution.NATIVE_LIBRARY_BOOT_MODE)
+            self.assertEqual(record["fps"], approved_fps)
+            self.assertEqual(record["tolerance"], 0.05)
             adf = temporary / f"{item.id}.adf"
             adf.write_bytes(PRISTINE)
             prepared.setups[item] = peak.CaseSetup(temporary / "fixture.exe", adf, None, inputs)
-            raw = case_observations(item.id, 100)
-            with (self.subTest(case=item.id), patch.object(prepared, "verify_inputs"),
-                  patch.object(prepared, "native_measurement", return_value=raw) as measure):
-                row = prepared.run_case(item)
-                measure.assert_called_once()
-                self.assertEqual(row["verdict"], "unverified")
-                self.assertIn("inputs are incompatible", row["reason"])
-                self.assertEqual(row["peak"]["fps"], 100)
-                self.assertEqual(row["reference"]["fps"], record["fps"])
-                self.assertEqual(row["reference"]["file_sha256"], digest)
+            raw = case_observations(item.id, fixture_fps) | deepcopy(record["runtime"])
+
+            manual = deepcopy(record)
+            manual["inputs"]["workload"]["boot_mode"] = "manual-setup-df0"
+            for approved, verdict in ((record, "passed"), (manual, "unverified")):
+                boot_mode = approved["inputs"]["workload"]["boot_mode"]
+                with (self.subTest(case=item.id, boot_mode=boot_mode), patch.object(prepared, "verify_inputs"),
+                      patch.object(prepared, "native_measurement", return_value=raw) as measure,
+                      patch.dict(prepared.references, {item.id: approved})):
+                    row = prepared.run_case(item)
+                    measure.assert_called_once()
+                    self.assertEqual(row["verdict"], verdict, row["reason"])
+                    if verdict == "unverified":
+                        self.assertIn("inputs are incompatible", row["reason"])
+                    self.assertAlmostEqual(row["peak"]["fps"], fixture_fps, places=5)
+                    self.assertEqual(row["runtime"], record["runtime"])
+                    self.assertEqual(row["reference"], approved | {"file_sha256": digest})

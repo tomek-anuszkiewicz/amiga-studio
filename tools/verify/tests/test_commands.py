@@ -25,6 +25,13 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(commands[0][1], [sys.executable, 'tools/verify/run_singlestep.py', '--profile', 'test', '--case', 'test_sub'])
         self.assertEqual(commands[0][2], {})
 
+    def test_focused_singlestep_keeps_the_group_selector_when_forwarding_tool_options(self):
+        command, = selected('test rust crate cpu_tests suite test_singlestep case test_add_b '
+                            '--exact -- --release -- --nocapture')
+        self.assertEqual(command, ('Focused SingleStepTests',
+                                  [sys.executable, 'tools/verify/run_singlestep.py', '--profile', 'test',
+                                   '--case', 'test_add_b', '--exact', '--', '--release', '--', '--nocapture'], {}))
+
     def test_exact_selection_targets_one_named_rust_test_or_singlestep_group(self):
         rust = selected('test rust crate cpu suite test_add case test_add_b --exact')
         self.assertEqual(rust[0][1][-2:], ['test_add_b', '--exact'])

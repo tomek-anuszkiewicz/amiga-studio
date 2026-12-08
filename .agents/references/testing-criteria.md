@@ -36,6 +36,15 @@ that need exclusive access.
 
 ## Scenario design
 
+For Player changes, use scenarios that run within one native application
+instance unless the engineer explicitly selects a multi-instance scenario.
+Keep the approved browser duplicate-tab scenarios.
+
+Use saves and build artifacts from the version under test. Exercise
+compatibility with earlier saves or builds only when the engineer explicitly
+selects it. Keep same-version close-and-reopen checks where persistence is
+required.
+
 Before proposing tests, match the approved requirements and affected chip or
 module interactions to existing test inputs, assertions and other check results.
 Where protection is missing, name the supported action or requirement and the

@@ -10,9 +10,15 @@ PROTOCOL = {
 }
 
 
+class InsufficientFieldTrace(ValueError):
+    """A completed-field trace cannot supply the required timing window."""
+
+
 def peak(boundaries):
-    if not isinstance(boundaries, list) or len(boundaries) < 2:
+    if not isinstance(boundaries, list):
         raise ValueError("Incomplete completed-field trace.")
+    if not boundaries:
+        raise InsufficientFieldTrace("Incomplete completed-field trace.")
     previous_field, previous_ns = None, None
     for boundary in boundaries:
         if (not isinstance(boundary, (tuple, list)) or len(boundary) != 2
@@ -29,7 +35,7 @@ def peak(boundaries):
         previous_field, previous_ns = field, elapsed_ns
 
     if previous_ns < HORIZON_NS:
-        raise ValueError("The completed-field trace ended before 24 seconds.")
+        raise InsufficientFieldTrace("The completed-field trace ended before 24 seconds.")
     eligible = len(boundaries) - (previous_ns > HORIZON_NS)
     best = None
     end = 1
@@ -47,7 +53,7 @@ def peak(boundaries):
                 "end_ns": end_ns, "fields": fields, "duration_ns": duration,
             }
     if best is None:
-        raise ValueError("The trace contains no full one-second window within 24 seconds.")
+        raise InsufficientFieldTrace("The trace contains no full one-second window within 24 seconds.")
     return {
         **best,
         "fps": best["fields"] * SECOND_NS / best["duration_ns"],

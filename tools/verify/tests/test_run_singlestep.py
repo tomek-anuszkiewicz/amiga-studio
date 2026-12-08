@@ -15,7 +15,8 @@ import run_singlestep
 
 class LauncherTests(unittest.TestCase):
     def options(self):
-        return argparse.Namespace(full=True, sample=None, case=None, exact=False, profile="verification")
+        return argparse.Namespace(full=True, sample=None, case=None, exact=False, profile="verification",
+                                  test_args=[])
 
     def run_fixture(self, directory, test_code, report_code, status, completed=2):
         events = []
@@ -68,6 +69,34 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(run_singlestep.main([]), 9)
             execute.assert_not_called()
             self.assertFalse((Path(temporary) / "run.lock").exists())
+
+    def test_forwarded_build_and_test_options_preserve_internal_selection_and_require_a_report(self):
+        artifact = dict(reason="compiler-artifact", target=dict(name="test_singlestep", kind=["test"]),
+                        executable="silicon")
+        process = unittest.mock.MagicMock()
+        process.__enter__.return_value = process
+        process.stdout = [json.dumps(artifact) + "\n"]
+        process.wait.return_value = 0
+        for profile_args in (["--release"], ["--profile", "release"], ["--profile=release"]):
+            with self.subTest(profile_args=profile_args), tempfile.TemporaryDirectory() as temporary, \
+                 patch.dict(run_singlestep.os.environ, {"SINGLESTEP_RESULTS_DIR": temporary}), \
+                 patch.object(run_singlestep.subprocess, "Popen", return_value=process) as build, \
+                 patch.object(run_singlestep.subprocess, "call", return_value=0) as execute, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                code = run_singlestep.main(["--profile", "test", "--case", "test_add_b", "--exact",
+                                            "--", *profile_args, "--locked", "--", "--nocapture",
+                                            "--test-threads", "1"])
+                self.assertEqual(code, 1)
+                self.assertEqual(build.call_args.args[0],
+                                 ["cargo", "test", "--profile", "release", "-p", "cpu_tests", "--test",
+                                  "test_singlestep", "--locked", "--no-run",
+                                  "--message-format=json-render-diagnostics"])
+                self.assertEqual(execute.call_args.args[0], ["silicon", "--nocapture", "--test-threads", "1"])
+                self.assertEqual(execute.call_args.kwargs["env"]["SINGLESTEP_CASE"], "test_add_b")
+                self.assertEqual(execute.call_args.kwargs["env"]["SINGLESTEP_EXACT"], "1")
+                metadata = json.loads((Path(temporary) / "run.json").read_text())
+                self.assertEqual(metadata["profile"], "release")
+                self.assertEqual(metadata["status"], "incomplete")
 
     def test_concurrent_owner_is_rejected_without_releasing_its_lock(self):
         with tempfile.TemporaryDirectory() as temporary, \

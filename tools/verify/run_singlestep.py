@@ -13,9 +13,10 @@ from tools.artifacts.verification_case_report import ReportArgumentParser, run_r
 from tools.repository import REPO_ROOT
 
 
-def build_artifact(profile, log=None, archive=None):
+def build_artifact(profile, log=None, archive=None, *, cargo_args=()):
     command = ["cargo", "test", "--profile", profile, "-p", "cpu_tests",
-               "--test", "test_singlestep", "--no-run", "--message-format=json-render-diagnostics"]
+               "--test", "test_singlestep", *cargo_args,
+               "--no-run", "--message-format=json-render-diagnostics"]
     executable = None
     with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True,
                           encoding="utf-8", errors="replace") as process:
@@ -86,7 +87,7 @@ def execute_tests(executable, options, directory, archive=None):
     (directory / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     log_path = directory / "execution.log"
     output = log_path
-    command = [executable, "--quiet", "--nocapture"]
+    command = [executable, *(options.test_args or ("--quiet", "--nocapture"))]
     if archive is not None:
         native_log = archive.attachment("singlestep-execution.log")
         if native_log:
@@ -165,7 +166,18 @@ def run(argv, archive):
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--full", action="store_true")
     scope.add_argument("--sample", type=int)
-    options = parser.parse_args(argv)
+    launcher_args, separator, tool_args = split_at_separator(argv)
+    options = parser.parse_args(launcher_args)
+    cargo_args, _, options.test_args = split_at_separator(tool_args)
+    if separator:
+        # Cargo receives one profile switch. Use the same profile in the run report.
+        cargo_parser = ReportArgumentParser(archive, add_help=False, allow_abbrev=False)
+        profile = cargo_parser.add_mutually_exclusive_group()
+        profile.add_argument("--release", dest="profile", action="store_const", const="release")
+        profile.add_argument("--profile")
+        cargo_options, cargo_args = cargo_parser.parse_known_args(cargo_args)
+        if cargo_options.profile is not None:
+            options.profile = cargo_options.profile
     if options.sample is not None and options.sample <= 0:
         parser.error("Sample count must be positive")
     if options.exact and not options.case:
@@ -198,9 +210,9 @@ def run(argv, archive):
                     archive.event("build_log", artifact=archive.link(build_log))
             if log is not None:
                 with log:
-                    code, executable = build_artifact(options.profile, log, archive)
+                    code, executable = build_artifact(options.profile, log, archive, cargo_args=cargo_args)
             else:
-                code, executable = build_artifact(options.profile)
+                code, executable = build_artifact(options.profile, cargo_args=cargo_args)
             if code:
                 return code
             print(f"[INFO] Build/reuse {time.perf_counter() - started:.3f}s "
@@ -208,6 +220,11 @@ def run(argv, archive):
             return execute_tests(executable, options, directory, archive)
     finally:
         lock_path.unlink()
+
+
+def split_at_separator(arguments):
+    index = arguments.index("--") if "--" in arguments else len(arguments)
+    return arguments[:index], index < len(arguments), arguments[index + 1:]
 
 
 def main(argv=None):

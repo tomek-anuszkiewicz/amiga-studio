@@ -1484,7 +1484,7 @@
         },
         "fixture": {
           "id": "paula-ipl-interleaved-v1",
-          "source_sha256": "1d190e22f2aaa81dc1e2d648e0da4e3f8e2a039fa55b5e6c7ae044e8d5000283"
+          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
         },
         "unit": "ipl_evaluation"
       },
@@ -1503,19 +1503,14 @@
           "test": true
         }
       },
-      "reference_ns": 0.43991712485638257,
+      "reference_ns": 0.41747424238182573,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-04-changing",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "PAU-04-changing",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/targeted-components/performance/run-2eutd452/performance.json",
+          "sha256": "d395add498580b87d1fde03c3dbe95926cea7a512a4936b20fdf9a1149325d0c"
         }
       ]
     },
@@ -2566,7 +2561,7 @@
         "case_id": "FRM-01-interlaced-exchange",
         "fixture": {
           "id": "pal-patterned-field-v1",
-          "source_sha256": "7680db96740af9360d8ec5631fa14a43b2543d04a997513396d41d41620e3cb3"
+          "source_sha256": "9f24c88b14d420799424e5f2b47a0ab5665b7ac62bf751466ce7e3d3dd0ca3ca"
         },
         "unit": "field",
         "expected_per_batch": {
@@ -2597,19 +2592,14 @@
           "test": true
         }
       },
-      "reference_ns": 70817.4782878412,
+      "reference_ns": 73835.5,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "FRM-01-interlaced-exchange",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "FRM-01-interlaced-exchange",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/targeted-components/performance/run-28j24lig/performance.json",
+          "sha256": "86afc4b81fc652c7ce71277221c96b211dc0dd7b6ddad4fb23585eef2f32e146"
         }
       ]
     }

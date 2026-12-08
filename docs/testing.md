@@ -96,20 +96,22 @@ report.
 
 [Verify Master](../.agents/skills/TA-WF-Main-verify-master/SKILL.md) combines a
 full English scan, ordinary tests, required gates and independent review for
-the delivered changes on local `master`. It uses `commit --no-coverage` by
-default. The `commit` profile runs workspace Rust tests, the standard test
-harness, selected tool contracts and the required quality checks. It also builds
-the production browser application and compares engine frame rates with their
-references without opening a visible window.
+the delivered changes on local `master`. Its default ordinary phase runs
+`commit --no-coverage --ordinary-only`. That phase includes workspace Rust
+tests, the standard processor harness and the exhaustive CPU vector suite,
+selected tool contracts, the required quality gates and the production browser
+build. After the required checks and reviews pass, the full commit profile
+finishes with a separate timed phase. It runs component benchmarks and
+compares engine and Game frame rates with approved references. Game
+measurements require foreground access to a compatible graphical desktop,
+the verified local Kickstart 1.3 ROM and the reference's graphics backend and
+display scale.
 
 The separate `milestone` profile scans for potentially unused public Rust
-functions, runs full CPU vectors and a wider set of tool contract tests, and
-builds the production browser application. It runs browser disk write-back
-and worker tests, and compares native and browser Game View
-frame rates with their references. The Game View measurements require the
-verified local Kickstart 1.3 ROM and foreground access to a compatible
-graphical desktop throughout the measurement. The graphics backend and display
-scale must match the reference.
+functions, runs an additional set of tool contract tests, builds the browser
+application and runs visible browser disk write-back and worker tests.
+Exhaustive CPU vectors and timed performance comparisons belong to the commit
+profile.
 On Windows, the profile also runs selected floppy cases that require the ROM
 and local disk images.
 [Verification profiles and inputs](../tools/verify/README.md#completion-verification), [Windows floppy test guide](../tests/apps/README.md)
@@ -121,9 +123,11 @@ for that run.
 
 To assess the result, check which suites ran, whether they used full or sampled
 inputs, and whether a failure or missing asset limited the run. A pass covers
-the cases and assertions that ran. Each verification run executes its selected
-checks afresh, even if they passed in an earlier run. The timing report records
-the wall times of the commands that ran.
+the cases and assertions that ran. Standalone full verification runs execute
+their selections afresh. A workflow can explicitly reuse eligible performance
+observations after comparing their measured inputs with the current candidate.
+The timing report records the wall times of the commands that ran.
+[Performance evidence reuse](../tools/verify/README.md#completion-verification)
 
 Before reporting readiness, Verify Master identifies the exact `master` commit
 and records which changes it covers. The coordinator compares the files at

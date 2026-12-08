@@ -14,12 +14,14 @@ NATIVE_APPLICATIONS = "Windows native applications"
 ORDINARY_WORKSPACE_ARGS = ("--workspace", "--exclude", "cpu_tests")
 
 
-def singlestep_command(profile="verification", case=None, exact=False):
+def singlestep_command(profile="verification", case=None, exact=False, tool_args=()):
     command = [sys.executable, "tools/verify/run_singlestep.py", "--profile", profile]
     if case:
         command += ["--case", case]
     if exact:
         command.append("--exact")
+    if tool_args:
+        command.extend(("--", *tool_args))
     return command
 
 
@@ -350,8 +352,9 @@ def rust_commands(words, exact=False, tool_args=()):
     values = keyword_values(words, ("crate", "suite", "case"))
     if "crate" not in values:
         raise ValueError("Rust tests require crate NAME")
-    if not tool_args and values["crate"] == "cpu_tests" and values.get("suite") == "test_singlestep":
-        return [("Focused SingleStepTests", singlestep_command("test", values.get("case"), exact), {})]
+    if values["crate"] == "cpu_tests" and values.get("suite") == "test_singlestep":
+        command = singlestep_command("test", values.get("case"), exact, tool_args)
+        return [("Focused SingleStepTests", command, {})]
     command = ["cargo", "test", "-p", values["crate"]]
     if "suite" in values:
         command += ["--test", values["suite"]]

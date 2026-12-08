@@ -5,6 +5,9 @@ changes and affected interactions against approved requirements. The user
 chooses the scope and which reviews to run. There is no mandatory set of review
 areas or rounds.
 
+Apply the [scenario scope](testing-criteria.md#scenario-design) when deciding
+which failures or missing checks belong in the review.
+
 For each finding, identify the delivered change that introduced, made reachable
 or worsened the issue, or the approved requirement assigned to that change that
 remains unmet. Keep unrelated pre-existing defects in separate optional

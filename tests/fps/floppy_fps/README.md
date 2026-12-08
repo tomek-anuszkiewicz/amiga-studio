@@ -33,8 +33,9 @@ Each platform runs the same five engine workloads and two Game workloads.
 - A case passes if it meets its workload checks and its measured FPS is within
   ±5% of its compatible reference. The verifier reports `unverified` when no
   compatible reference is available. The command succeeds when every selected
-  case passes. The current Game references describe Manual boot. Both the
-  native Library and browser package launch differ from those references.
+  case passes. The references for `FL-FPS-02` and `FL-FPS-06` record native
+  Library boot. The browser Game references record package boot.
+  [Approved peak references](../../../benchmarks/floppy_fps_reference.json)
 
 For case selection, browser and ROM requirements, and fixture builds,
 see the [common FPS guide](../README.md).

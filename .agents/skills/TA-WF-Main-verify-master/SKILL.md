@@ -61,9 +61,9 @@ prescribed scope even when the review covers only part of the history.
    required gates from `commit --no-coverage --ordinary-only` directly on master
    through [TA-WF-Step-verify-commit](../TA-WF-Step-verify-commit/SKILL.md).
    Use this default even for a prose-only delivery. Narrow the checks only
-   when the engineer selected narrower scope. Run full CPU vectors here only
-   when expressly selected. The verifier's Python regression tests may exercise
-   their isolated coverage fixtures. Master readiness uses ordinary test
+   when the engineer selected narrower scope. The default ordinary profile
+   includes the exhaustive CPU vector suite. The verifier's Python regression
+   tests may exercise their isolated coverage fixtures. Master readiness uses ordinary test
    outcomes, gates and source assessment. Keep implementation coverage reports
    with the implementation results. Use the
    [verifier profiles](../../../tools/verify/README.md#completion-verification)
@@ -146,15 +146,17 @@ candidate. If the engineer also selected the milestone scope, finish its
 ordinary checks before timing. Prepare the required release artifacts, media,
 tools and approved references. Run one serial batch on the ready candidate.
 
-When an unrelated document formatting correction permits reuse, keep the
-original report and identify the new candidate and the actual differences.
+To reuse performance observations, keep the original report with every case
+outcome and identify the new candidate and the actual differences.
 Record the original selection, covered checks, artifacts, source and build
 dependencies, fixtures, protocol, environment, comparison policy and
-references. Repeat the affected checks and reviews. Evaluate compatible raw
-observations again after comparison-only changes. Measure affected cases again
-when their inputs or required raw evidence change. Record the final performance
-verdict and any missing, incompatible or interrupted result before deciding
-readiness.
+references. Repeat the affected checks and reviews. Assess reuse per case,
+including when some cases in the original batch were unverified. Evaluate
+compatible raw observations again after comparison-only changes. Measure a
+case again when its measured inputs changed or its observations are invalid,
+missing or insufficient for the current comparison. Retain every outcome
+and require a passing verdict for each required case before confirming
+performance readiness.
 
 <a id="record-the-verified-cutoff"></a>
 

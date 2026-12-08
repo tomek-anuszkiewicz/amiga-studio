@@ -325,6 +325,8 @@ class Prepared:
             self.validate(case, result)
         except Exception as error:
             self.record_error(result, error)
+            if isinstance(error, field_trace.InsufficientFieldTrace):
+                result["observations_unavailable"] = True
         return result
 
     def unavailable(self, case, result):

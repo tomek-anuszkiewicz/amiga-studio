@@ -17,13 +17,19 @@ from fps.mixed_load_fps import suite
 from .fixtures import supply_rom
 
 
+def manual_boot_reference(record, inputs):
+    manual_inputs = deepcopy(inputs)
+    manual_inputs["workload"]["boot_mode"] = "manual-setup-df0"
+    return {**record, "inputs": manual_inputs}
+
+
 class MixedLoadFpsTests(unittest.TestCase):
-    def test_native_game_uses_tracked_adf_and_preserves_manual_reference(self):
+    def test_native_game_uses_tracked_adf_and_rejects_a_manual_reference(self):
         item = case("MX-FPS-02")
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         rom = supply_rom(directory)
         setup = execution.Settings(rom, None, MATCHING_ROM)
-        records, digest = reference.load(peak.REFERENCE_PATHS[selection.MIXED_LOAD_FPS])
+        records, _ = reference.load(peak.REFERENCE_PATHS[selection.MIXED_LOAD_FPS])
         record = records[item.id]
         adf, workload, sampling = peak.case_workload(item, setup)
         self.assertEqual(adf, suite.ADF)
@@ -33,12 +39,11 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(workload["rom_sha256"], execution.sha256(rom))
         self.assertEqual(workload["boot_mode"], execution.NATIVE_LIBRARY_BOOT_MODE)
         self.assertEqual(sampling, {"warmup_fields": 32, "speed": 4.0})
-        self.assertEqual(record["inputs"]["workload"]["boot_mode"], "manual-setup-df0")
+        self.assertEqual(record["inputs"]["workload"]["boot_mode"], "library-start-df0")
 
-        prepared = prepared_with((item,), directory, references=records)
-        prepared.reference_digests[item.suite] = digest
-        inputs = deepcopy(record["inputs"])
-        inputs["workload"]["boot_mode"] = workload["boot_mode"]
+        inputs = {**record["inputs"], "workload": workload}
+        manual_record = manual_boot_reference(record, inputs)
+        prepared = prepared_with((item,), directory, references={item.id: manual_record})
         prepared.setups[item] = peak.CaseSetup(directory / "candidate.exe", adf, None, inputs)
         raw = {**mixed_game(100), "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE}
         with (patch.object(prepared, "verify_inputs"),
@@ -48,7 +53,9 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(row["verdict"], "unverified", row["reason"])
         self.assertIn("inputs are incompatible", row["reason"])
         self.assertEqual(row["peak"], field_trace.peak(raw["field_boundaries_ns"]))
-        self.assertEqual(row["reference"], {**record, "file_sha256": digest})
+        self.assertEqual(row["reference"], {
+            **manual_record, "file_sha256": prepared.reference_digests[item.suite],
+        })
 
     def test_invalid_or_missing_firmware_blocks_game_before_build_or_measurement(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -79,18 +86,19 @@ class MixedLoadFpsTests(unittest.TestCase):
             engine_build.assert_called_once_with()
             game_build.assert_not_called()
 
-    def test_browser_package_reports_a_peak_and_rejects_the_manual_reference(self):
+    def test_browser_package_reports_a_peak_and_rejects_a_manual_reference(self):
         item = case("MX-FPS-04")
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         rom = supply_rom(directory)
         settings = execution.Settings(rom, None, MATCHING_ROM)
-        records, digest = reference.load(peak.REFERENCE_PATHS[item.suite])
+        records, _ = reference.load(peak.REFERENCE_PATHS[item.suite])
         record = records[item.id]
-        self.assertEqual(record["inputs"]["workload"]["boot_mode"], "manual-setup-df0")
+        self.assertEqual(record["inputs"]["workload"]["boot_mode"], "package-start-df0")
         adf, workload, _ = peak.case_workload(item, settings)
+        self.assertEqual(workload["boot_mode"], execution.BROWSER_PACKAGE_BOOT_MODE)
         inputs = {**record["inputs"], "workload": workload}
-        prepared = prepared_with((item,), directory, references=records)
-        prepared.reference_digests[item.suite] = digest
+        manual_record = manual_boot_reference(record, inputs)
+        prepared = prepared_with((item,), directory, references={item.id: manual_record})
         prepared.setups[item] = peak.CaseSetup(directory / "dist", adf, None, inputs)
         raw = {
             **mixed_game(100), "boot_mode": "package-start-df0",
@@ -108,7 +116,9 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(row["verdict"], "unverified", row["reason"])
         self.assertIn("inputs are incompatible", row["reason"])
         self.assertEqual(row["peak"], field_trace.peak(raw["field_boundaries_ns"]))
-        self.assertEqual(row["reference"], {**record, "file_sha256": digest})
+        self.assertEqual(row["reference"], {
+            **manual_record, "file_sha256": prepared.reference_digests[item.suite],
+        })
 
     def test_boot_and_final_game_counters_must_advance(self):
         raw = mixed_game(100)

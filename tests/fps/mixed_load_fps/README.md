@@ -99,9 +99,11 @@ ADF digest, renderer and scale. The browser report identifies the launched
 game and DF0 disk, the storage route and the SHA-256 digest of each
 distribution file.
 
-The approved MX-FPS-02 and MX-FPS-04 references describe Manual boot. The
-verifier retains the measured peak and reports `unverified` when the launch
-route differs. [Approved peak references](../../../benchmarks/mixed_load_fps_reference.json)
+The approved `MX-FPS-02` reference records native Library boot and
+`MX-FPS-04` records browser package boot. The verifier retains the measured
+peak and reports `unverified` when the launch route or another required
+comparison input differs from its reference.
+[Approved peak references](../../../benchmarks/mixed_load_fps_reference.json)
 
 ## Workload
 

@@ -26,8 +26,9 @@ directory if requested.
    `commit --performance-only --results-dir PATH` with the same coverage
    selection. Confirm the performance verdict before reporting full success.
    Keep the required preparations and timing isolated from competing work.
-   For an eligible correction, use `--reuse-performance REPORT` on the final
-   invocation and retain the evidence that supports reuse.
+   To recover eligible observations per case, use `--reuse-performance REPORT`
+   on the final invocation and retain the original report with every outcome.
+   Follow the [evidence requirements](../../../tools/verify/README.md#completion-verification).
 3. Give the main session the actual commands, exit status, test selection,
    output paths, failures and unrun checks. Identify working files the commands
    read that could affect the results so the main session can tell which

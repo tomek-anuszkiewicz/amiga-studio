@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import time
 
-from commit_handoff import differences, formatting_only, locator, ordinary_outputs, read_document, snapshot
+from commit_handoff import (
+    DOCUMENTS_OUTSIDE_BUILD, differences, formatting_only, locator, ordinary_outputs, read_document, snapshot,
+)
 from performance_evidence import publish_report
 
 
@@ -20,6 +22,8 @@ COMPARISON_INPUTS = {
     "tools/verify/component_performance_peak_compare.py",
 }
 CASE_ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
+ACCEPTANCE_STATUSES = {"passed", "failed", "unverified", "incorrect"}
+ORIGINS = {"measured", "reused"}
 
 
 @dataclass(frozen=True)
@@ -100,14 +104,23 @@ def read_reuse(root, path, selection, candidate):
             or previous.get("status") not in {"passed", "failed"} or previous.get("selection") != selection):
         raise ValueError("Reuse requires an acceptance report that finished this exact performance selection")
     rows = previous.get("cases")
-    if not isinstance(rows, list) or len(rows) != len(selection) or previous.get("pending"):
+    if (not isinstance(rows, list) or len(rows) != len(selection)
+            or previous.get("pending") != [] or "source_after" in previous):
         raise ValueError("The earlier performance report lacks a complete case inventory")
     for expected, row in zip(selection, rows):
         if (not isinstance(row, dict) or any(row.get(key) != value for key, value in expected.items())
-                or not isinstance(row.get("result"), dict) or row["result"].get("case_id") != expected["id"]
-                or row.get("status") not in {"passed", "failed"}
-                or row["result"].get("verdict") != row["status"]):
+                or row.get("status") not in ACCEPTANCE_STATUSES):
+            raise ValueError("The earlier performance report lacks a completed case record for " + expected["id"])
+        result = row.get("result")
+        origin = row.get("origin")
+        if result is None and row["status"] in {"failed", "unverified"} and isinstance(row.get("reason"), str):
+            continue
+        if (not isinstance(result, dict) or result.get("case_id") != expected["id"]
+                or result.get("verdict") != row["status"] or origin not in ORIGINS
+                or (origin == "reused" and not isinstance(previous.get("reuse"), dict))):
             raise ValueError("The earlier performance report lacks a completed result for " + expected["id"])
+    if (previous["status"] == "passed") != all(row["status"] == "passed" for row in rows):
+        raise ValueError("The earlier performance verdict differs from its case records")
     prior = previous["source"]
     changes = differences(prior, candidate)
     return rows, {"report": {"path": locator(root, path), "sha256": checksum},
@@ -116,7 +129,7 @@ def read_reuse(root, path, selection, candidate):
 
 def acquisition_changed(case, changes):
     for path, difference in changes.items():
-        if path in COMPARISON_INPUTS or formatting_only(path, difference):
+        if path in COMPARISON_INPUTS or path in DOCUMENTS_OUTSIDE_BUILD or formatting_only(path, difference):
             continue
         if path.startswith("tests/fps/") and case.backend == "component":
             continue
@@ -126,24 +139,50 @@ def acquisition_changed(case, changes):
     return False
 
 
+def recorded_observations(case, prior):
+    if prior is None or prior["status"] == "incorrect" or not (result := prior.get("result")):
+        return None
+    # A prior pass must still prove its evidence. For an unsuccessful verdict,
+    # these fields show that workload and timing checks preceded comparison.
+    if (prior["status"] == "passed"
+            or case.backend == "fps" and result.get("peak") is not None
+            or case.backend == "component" and result.get("functional_checks") == "passed"):
+        return result
+    return None
+
+
+def compare_retained(case, runner, earlier):
+    try:
+        result = runner.compare_case(case.argument, earlier)
+    except FileNotFoundError as error:
+        if case.backend != "component":
+            raise
+        filename = Path(error.filename).name if error.filename else "observation"
+        return None, f"The retained component file {filename} is missing."
+    if case.backend == "fps" and isinstance(result, dict) and result.get("observations_unavailable") is True:
+        return None, result["reason"]
+    return result, None
+
+
 def run_case(row, case, runner, prior, changes, calibration):
     row["started_ns"] = time.monotonic_ns()
     print(f"[RUN] {case.id}", flush=True)
     try:
         inputs = runner.evidence_inputs(case.argument)
-        earlier = prior["result"] if prior is not None else {}
-        failed_work = case.backend == "component" and earlier.get("functional_checks") == "failed"
-        reusable = (earlier and not failed_work and inputs is not None and earlier.get("inputs") == inputs
+        earlier = recorded_observations(case, prior)
+        reusable = (earlier is not None and inputs is not None and earlier.get("inputs") == inputs
                     and not acquisition_changed(case, changes))
         row["origin"] = "reused" if reusable else "measured"
+        reuse_failure = None
         if reusable:
-            result = runner.compare_case(case.argument, prior["result"])
-        else:
+            result, reuse_failure = compare_retained(case, runner, earlier)
+        if not reusable or reuse_failure is not None:
+            if reuse_failure is not None:
+                row.update(origin="measured", reuse_failure={"reason": reuse_failure})
             result = runner.run_case(case.argument)
         if (not isinstance(result, dict) or result.get("case_id") != case.id
                 or result.get("inputs") != inputs
-                or result.get("verdict") not in {"passed", "measured", "failed", "unverified",
-                                                "incorrect", "interrupted"}):
+                or result.get("verdict") not in ACCEPTANCE_STATUSES | {"measured", "interrupted"}):
             raise ValueError("The case produced a missing or invalid evidence record")
         status = result["verdict"]
         if status == ("passed" if calibration else "measured"):

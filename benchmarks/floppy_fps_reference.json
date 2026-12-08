@@ -53,9 +53,9 @@
     },
     "FL-FPS-02": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "final-performance-verification/approval-2026-12-08-library-floppy",
       "unit": "fields/s",
-      "fps": 134.07923509680325,
+      "fps": 137.98825441174432,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -71,7 +71,7 @@
         "workload": {
           "program_sha256": "4e4c1bb3554489a715c616af21c07963c2d82bd038c49aa1ba9bc3b8227b79e1",
           "adf_sha256": "e0cbcb2fe2953ceb8c80b7f11c480aeeba8ed9f6112adef8138338427e92f717",
-          "boot_mode": "manual-setup-df0",
+          "boot_mode": "library-start-df0",
           "model": "A500",
           "memory_mib": 1,
           "standard": "PAL",
@@ -99,13 +99,13 @@
       "evidence": [
         {
           "case_id": "FL-FPS-02",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-d4x7hpeo/performance.json",
+          "sha256": "56607f45737799d8365e2b2852322306d31959ba0530d99c4d5b2b5411ab06b7"
         },
         {
           "case_id": "FL-FPS-02",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-cgwgvwqi/performance.json",
+          "sha256": "5a8dbc9b2285b18cb3ee492e8b11ab08dd9efdc9eba7bcec57922debda3fbf24"
         }
       ]
     },
@@ -306,9 +306,9 @@
     },
     "FL-FPS-06": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "final-performance-verification/approval-2026-12-08-library-floppy",
       "unit": "fields/s",
-      "fps": 130.91647453159635,
+      "fps": 131.34504228728986,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -324,7 +324,7 @@
         "workload": {
           "program_sha256": "65fb037e956f31b3b75d589cd46b6667ab395edf12f579f343e23fdc00e372a7",
           "adf_sha256": "87ecb2d00f8e955a9ff0977196d847e2f82704fe0b170e274fd7295f503ed113",
-          "boot_mode": "manual-setup-df0",
+          "boot_mode": "library-start-df0",
           "model": "A500",
           "memory_mib": 1,
           "standard": "PAL",
@@ -352,13 +352,13 @@
       "evidence": [
         {
           "case_id": "FL-FPS-06",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
+          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-mzcb8k8p/performance.json",
+          "sha256": "02bc0a619105f4751cb64ac413453813db9e870b2e3b54029d45fd04d7d0a80b"
         },
         {
           "case_id": "FL-FPS-06",
-          "report": ".agent/tmp/final-performance-calibration/recovery-FL-FPS-06/final-performance/run-hyha8itg/performance.json",
-          "sha256": "dd5e264e5e4580064bbdaaca9d5e7f6626a8c7de8010cd46abbd4030bf042bd7"
+          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-wxaoqw7y/performance.json",
+          "sha256": "3f0acdcfa7f611a35b7e38cd253fd27c441c552d25d9b36f175df652e9706738"
         }
       ]
     },

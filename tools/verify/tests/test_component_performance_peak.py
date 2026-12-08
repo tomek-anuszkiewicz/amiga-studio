@@ -1,8 +1,10 @@
 """Protect component peak traces, preparation and exact reference admission."""
 
 from copy import deepcopy
+from contextlib import redirect_stdout
 from fractions import Fraction
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -14,6 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import component_performance_peak as peak
+import performance_batch
 from performance_evidence import publish_report
 from component_peak_fixtures import CHIP, CPU, reference_document, reference_record
 
@@ -343,3 +346,46 @@ class AcquisitionContractTests(unittest.TestCase):
         comparison_report = peak.compare_run(captured.directory)
         self.assertEqual(comparison_report["status"], "failed")
         self.assertIn("preparation manifest changed", comparison_report["cases"][0]["reason"])
+
+    def test_batch_remeasures_only_when_retained_component_files_are_missing(self):
+        cases = tuple(performance_batch.SelectedCase(case, "component", "native", "fixture", case)
+                      for case in (CPU, CHIP))
+        capture = peak.prepare(self.root / "calibration", (CPU, CHIP), calibration=True)
+        write_report(self.reference, self.reference_from(capture, (CPU, CHIP)))
+        candidate = {"revision": "fixture revision", "paths": {}}
+        with (patch.object(performance_batch, "snapshot", return_value=candidate),
+              redirect_stdout(io.StringIO())):
+            code, original, report = performance_batch.run(self.root, self.root, cases)
+            self.assertEqual(code, 0)
+            evidence = report["cases"][0]["result"]
+            original_bytes = original.read_bytes()
+            trace = Path(evidence["trace"])
+            manifest = Path(evidence["manifest"])
+            for path, affected in ((manifest, (CPU, CHIP)), (trace.with_name("result.json"), (CPU,)),
+                                   (trace, (CPU,))):
+                with self.subTest(missing=path.name):
+                    saved = path.read_bytes()
+                    path.unlink()
+                    self.events.clear()
+                    try:
+                        code, _, retry = performance_batch.run(self.root, self.root, cases, reuse=original)
+                    finally:
+                        path.write_bytes(saved)
+                    self.assertEqual(code, 0)
+                    self.assertEqual([event for event in self.events if event[0] == "--measure-peak"],
+                                     [("--measure-peak", case) for case in affected])
+                    first, second = retry["cases"]
+                    self.assertEqual((first["origin"], first["status"]), ("measured", "passed"))
+                    self.assertIn(path.name, first["reuse_failure"]["reason"])
+                    self.assertNotEqual(first["result"]["trace"], evidence["trace"])
+                    self.assertEqual(second["origin"], "measured" if CHIP in affected else "reused")
+                    self.assertEqual(second["status"], "passed")
+                    self.assertEqual(original.read_bytes(), original_bytes)
+
+            trace.write_bytes(b"changed trace")
+            self.events.clear()
+            code, _, rejected = performance_batch.run(self.root, self.root, cases, reuse=original)
+            self.assertEqual(code, 1)
+            self.assertFalse(any(event[0] == "--measure-peak" for event in self.events))
+            self.assertEqual(rejected["cases"][0]["origin"], "reused")
+            self.assertIn("retained trace changed", rejected["cases"][0]["reason"])

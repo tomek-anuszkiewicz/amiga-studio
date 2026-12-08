@@ -160,15 +160,17 @@ paths of a rename.
 - Failed, missing, interrupted or invalidated groups cannot count as passed.
   The caller keeps the tested source and execution conditions stable and reports
   interference. The final verdict applies to the complete selected candidate.
-  For a workflow that reuses performance evidence, preserve the original report,
-  raw observations and source identity. Identify the later candidate, actual
-  differences, original selection, and affected build and source dependencies,
-  verification policy, fixtures, protocol, environment and references. A document
-  formatting change outside those inputs preserves the measurements and verdict
-  after the applicable checks and reviews. Changes to a measured artifact,
-  workload, protocol or environment require new affected observations. A
-  comparison change requires a fresh verdict and requires timing again when the
-  existing observations cannot support it.
+  A workflow can recover performance evidence one case at a time, including
+  from a finished batch with unverified cases. Keep the original acceptance
+  report with every outcome, raw observation and source identity. Identify
+  the later candidate, actual differences, original selection, and affected
+  build and source dependencies, verification policy, fixtures, protocol,
+  environment and references. Confirm the integrity and validity of each
+  case's observations against its measured inputs. Compare those observations
+  again for comparison-only changes. Measure again only when a case's observations are
+  invalid, unavailable, insufficient for the current comparison or were
+  collected with changed measured inputs. Keep each resulting outcome in the
+  new report. The batch passes only when every required case passes.
 - For integrated work, the main session identifies the delivered commit range and
   any selected working changes, including merge resolutions. Checks and reviews
   run in the selected checkout. Ordinary Git integration follows the
