@@ -636,7 +636,7 @@ fn released_mouse_reads_help_and_returns_to_gameplay_without_guest_input() {
     common::settle_harness(&mut h);
     let title = common::help::assert_start(
         &h,
-        "Game View player guide",
+        "Playing on desktop",
         "Click the Amiga display to capture the mouse",
     );
     common::help::scroll_to_section(&mut h, title, "Capture a screenshot or cover");

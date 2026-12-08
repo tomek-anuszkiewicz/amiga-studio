@@ -3854,7 +3854,7 @@ fn mixed_catalog_keeps_healthy_progress_and_legacy_files_while_creating_a_quick_
         h.state().player.screen,
         gui::player::PlayerScreen::Configuration
     );
-    assert!(h.query_by_label("Game View player guide").is_none());
+    assert!(h.query_by_label("Playing on desktop").is_none());
     assert!(h.query_by_label("Configurations guide").is_none());
     h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
@@ -3866,7 +3866,7 @@ fn mixed_catalog_keeps_healthy_progress_and_legacy_files_while_creating_a_quick_
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(common::snapshot(h.state_mut()), before);
     assert!(h.state().file_error.is_none());
-    assert!(h.query_by_label("Game View player guide").is_none());
+    assert!(h.query_by_label("Playing on desktop").is_none());
     assert!(h.query_by_label("Configurations guide").is_none());
     h.get_by_label("Quick save");
 

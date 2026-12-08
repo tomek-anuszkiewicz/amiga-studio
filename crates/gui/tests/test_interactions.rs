@@ -520,10 +520,10 @@ fn studio_help_keeps_inspection_and_running_execution_available() {
     common::wait_harness(&mut h, |app| app.host.status.view == ViewMode::ScreenOnly);
     common::settle_harness(&mut h);
     assert!(h.query_by_label(TITLE).is_none());
-    assert!(h.query_by_label("Game View player guide").is_none());
+    assert!(h.query_by_label("Playing on desktop").is_none());
     h.get_by_label("Help").click_accesskit();
     common::settle_harness(&mut h);
-    h.get_by_label("Game View player guide");
+    h.get_by_label("Playing on desktop");
 }
 
 #[test]

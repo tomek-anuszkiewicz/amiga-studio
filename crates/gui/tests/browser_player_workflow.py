@@ -34,18 +34,18 @@ VIEWPORT = {"width": 1280, "height": 800}
 APPLICATION_TITLE = "Amiga 500 Player"
 FIRST_GAME_GENERATION = 2
 GAME_ID = "browser-player-fixture"
-GAME_TITLE = "Packaged Player fixture"
+# Keep disk fixture titles short so Progress saved fits on the same toolbar row.
+GAME_TITLE = "Disk saves"
 CONTROL_POINTS = {
-    "Game Library": (30, 17),
-    "Game Help": (86, 17),
+    "Game & saves": (54, 17),
     "Game Close Help": (793, 47),
-    "Configurations Help": (610, 12),
-    "Configurations Close Help": (1012, 37),
-    "Configurations": (120, 12),
+    "Controls": (144, 12),
+    "Session Help": (344, 12),
+    "Session Close Help": (1013, 37),
     "Configuration Cancel": (86, 788),
     "Pause / Resume binding": (122, 610),
     "Configuration Save": (29, 788),
-    "Return to session": (245, 12),
+    "Return to session": (256, 12),
     "DF0 dropdown": (1154, 79),
     "DF0 Eject / Empty": (1154, 105),
     "DF0 first disk": (1154, 128),
@@ -61,9 +61,7 @@ CONTROL_POINTS = {
     "Quick load": (1177, 331),
     "Save progress": (1095, 358),
     "Game Resume": (1090, 285),
-    "Game faster": (362, 17),
-    "Game Fullscreen": (109, 17),
-    "Library Reset": (32, 68),
+    "Game Fullscreen": (148, 17),
     "Storage Show": (120, 782),
     "Storage Hide": (120, 721),
 }
@@ -342,22 +340,20 @@ def select_disk(page, option, description, *, previous_label=None):
     raise AssertionError(f"DF0 did not confirm {description}")
 
 
-def check_offline_help(context, page, view, generation, output, panel, *, points=CONTROL_POINTS, below=False):
-    """Check the Close control and scrollable body on the offline canvas."""
-    label = f"{view} Help"
-    close_label = f"{view} Close Help"
-    help_x, help_y = points[label]
+def check_offline_help(context, page, view, generation, output, panel, *, help_at, close_at):
+    """Check the offline guide and leave it open to exercise screen navigation."""
+    help_x, help_y = help_at
     toggle = {"x": help_x - 8, "y": help_y - 8, "width": 16, "height": 16}
-    close_x, close_y = points[close_label]
+    close_x, close_y = close_at
     close = {"x": close_x - 20, "y": close_y - 8, "width": 40, "height": 16}
-    stem = f"{view.lower()}-help"
+    stem = f"{view}-help"
     context.set_offline(True)
     try:
         page.mouse.move(0, 0)
         closed = page.screenshot(clip=panel)
         closed_header = page.screenshot(clip=close)
         inactive_toggle = page.screenshot(clip=toggle)
-        click(page, points[label])
+        click(page, help_at)
         page.mouse.move(0, 0)
         page.wait_for_timeout(400)
         # Retain the heading and instructions for review against the Markdown.
@@ -377,30 +373,23 @@ def check_offline_help(context, page, view, generation, output, panel, *, points
         page.screenshot(path=str(output / f"{stem}-scrolled.png"))
 
         def close_guide():
-            click(page, points[close_label])
+            click(page, close_at)
             page.mouse.move(0, 0)
             page.wait_for_timeout(300)
             assert page.screenshot(clip=toggle) == inactive_toggle, f"{view} Help is still marked open"
             header_after_close = page.screenshot(clip=close)
             assert header_after_close != open_header, f"{view} Close is still visible"
-            after_close = page.screenshot(clip=panel)
-            if below:
-                # The bottom guide takes space from the display and controls.
-                # The reopened guide must still start at the same content below.
-                assert after_close != initial, f"{view} guide content remained visible"
-            else:
-                assert after_close == closed, f"{view} Help did not close"
-                assert header_after_close == closed_header, f"{view} content did not fill the Help header"
+            assert page.screenshot(clip=panel) == closed, f"{view} Help did not restore the layout"
+            assert header_after_close == closed_header, f"{view} content did not fill the Help header"
 
         close_guide()
         page.screenshot(path=str(output / f"{stem}-closed.png"))
-        click(page, points[label])
+        click(page, help_at)
         page.mouse.move(0, 0)
         page.wait_for_timeout(300)
         assert page.screenshot(clip=panel) == initial, f"{view} Help did not reopen at the beginning"
         assert page.screenshot(clip=close) == open_header, f"{view} Help reopened without Close"
         assert page.screenshot(clip=toggle) == active_toggle, f"{view} Help reopened without being marked open"
-        close_guide()
         assert page.evaluate("observedGeneration") == generation
     finally:
         context.set_offline(False)
@@ -410,8 +399,10 @@ def check_player_controls(application):
     # Canvas controls have no individual DOM nodes. Check the actual served Wasm
     # for the labels, guides and identifiers associated with each supported host.
     for label in (
-        "Quick save", "Quick load", "Library",
-        "Game View player guide", "Configurations guide",
+        "Quick save", "Quick load", "Game & saves", "Controls", "Open controls",
+        "# Playing in your browser", "Click the Amiga display to capture the mouse.",
+        "# Controls", "Choose and edit a joystick mapping",
+        "# Game & saves", "Choose a prepared start or saved progress",
     ):
         assert label.encode() in application, f"Player label missing from browser Wasm: {label}"
     for label in (
@@ -422,6 +413,10 @@ def check_player_controls(application):
         "Replace session", "Keep current session",
         "Import state…", "Export state…", "Export the current machine to a snapshot file.",
         "State download requested.", "amiga-state.json",
+        "# Playing on desktop", "In the native app, `Escape` goes to the Amiga",
+        "# Configurations guide", "A profile stores hardware and control settings",
+        "# Game Library guide", "The native app opens to the Game Library.",
+        "Open Configurations",
     ):
         assert label.encode() not in application, f"Unsupported label found in browser Wasm: {label}"
 
@@ -1112,7 +1107,7 @@ def make_recording_fixture(output, *, extended=False, writable=False):
     if not extended and not writable:
         disks.append(({"id": "second", "filename": "second.adf"}, b"\x62" * (880 * 1024)))
     game = write_library_fixture(
-        output / "library", GAME_ID, "Packaged disk recording", rom, disks=disks,
+        output / "library", GAME_ID, "Disk recording", rom, disks=disks,
         mounted=("recording", None, None, None),
     )
     dist = output / "dist"
@@ -1644,10 +1639,13 @@ def check_prepared_start(chromium, executable, output, game, saved, *, visible):
             before = observe_owner(page)
             assert before["generation"] + 1 == FIRST_GAME_GENERATION and not before["running"]
             assert browser_record(page, "progress", None) == []
+            preview_area = {"x": 20, "y": 120, "width": 350, "height": 260}
+            before_preview = page.screenshot(clip=preview_area)
             click(page, (86, 92))  # Preview next to the Opening start state.
             after_preview = observe_owner(page)
             assert after_preview["generation"] == before["generation"] and not after_preview["running"]
-            assert after_preview["cck"] == before["cck"]
+            check_restored_state(after_preview["snapshot"], before["snapshot"])
+            assert page.screenshot(clip=preview_area) != before_preview, "Preview did not display the saved image"
             page.screenshot(path=str(output / "prepared-start-preview.png"))
             click(page, (143, 92))  # Load the same named start state.
             wait_generation(page, FIRST_GAME_GENERATION)
@@ -1722,20 +1720,20 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
             check_restored_state(document, saved)
             unopened = observe_owner(page)
             assert not unopened["running"]
-            page.screenshot(path=str(output / "library-after-restart.png"))
+            page.screenshot(path=str(output / "game-and-saves-after-restart.png"))
             load_library_quick(page)
             wait_generation(page, unopened["generation"] + 1)
             restored = check_quick_restore_boundary(page, saved, unopened["generation"] + 1,
                                                     output / "quick-restored-after-restart.json")
             check_empty_drive(restored)
-            click(page, "Game Library")
+            click(page, "Game & saves")
             wait_gameplay_input(page, False)
             # The catalog is in IndexedDB key order: auto, quick, then the two
             # ordinary entries. Their generated IDs decide only their row order.
             row_y = dict(zip(sorted((first_slot, second_slot)), (138, 161), strict=True))
             load_restarted_disk_progress(page, (120, row_y[first_slot]), first_save,
                                          "first", sectors[0], output / "ordinary-first-restored.json")
-            click(page, "Game Library")
+            click(page, "Game & saves")
             wait_gameplay_input(page, False)
             before_delete = observe_owner(page)
             click(page, (167, row_y[first_slot]))
@@ -1759,13 +1757,14 @@ def check_progress_restart(chromium, executable, output, *, visible=True):
             assert browser_record(page, "progress", [GAME_ID, "quick"]) == row
             assert browser_record(page, "progress", [GAME_ID, "auto"]) == auto
             assert not observe_owner(page)["running"]
+            page.screenshot(path=str(output / "game-and-saves-after-delete.png"))
             load_restarted_disk_progress(page, (120, 138), second_save,
                                          "third", sectors[2], output / "ordinary-second-restored.json")
-            click(page, "Game Library")
+            click(page, "Game & saves")
             wait_gameplay_input(page, False)
             load_restarted_disk_progress(page, (148, 92), auto,
                                          "second", sectors[1], output / "auto-restored.json")
-            click(page, "Game Library")
+            click(page, "Game & saves")
             wait_gameplay_input(page, False)
             quick_generation = observe_owner(page)["generation"] + 1
             load_library_quick(page)

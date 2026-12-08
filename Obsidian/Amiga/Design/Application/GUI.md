@@ -196,21 +196,26 @@ reads DF0 and draws the board from the sector bytes. The direction keys move a
 sprite and Space fires.
 
 Opening the game reads its local progress. If there are named start states or
-saved progress, the Player shows the game's Library and waits for a choice.
+saved progress, the Player shows **Game & saves** with the game's title and
+waits for a choice.
 Otherwise it boots the configured startup drives, including empty drives.
 A gesture to enable input or audio continues the same boot. A successful
 explicit load or reset opens Game. The browser offers no native authoring or
 file transfer. The disk selectors contain only the supplied disks.
 
-Opening **Library** or the configuration editor from Game pauses the machine
-and releases capture on both hosts. **Return to session** opens the same
+In the browser, **Game & saves** in Game View opens the packaged game's
+prepared starts and saved progress. The session navigation offers
+**Game & saves** and **Controls**, and the input editor is headed **Controls**.
+The native app uses **Library** and **Configurations** for setup navigation.
+On either host, opening the game list or input editor from Game pauses the
+machine and releases capture. **Return to session** opens the same
 paused machine. To continue, choose **Resume**. Explicit load restores the
 machine and starts execution unless the player had paused it manually.
 **Reset** prepares the startup assignments and starts execution even after a
 manual pause. Browsing a choice or preview leaves the current machine intact.
 
 A browser tab starts at normal speed. The player can change it during play.
-Reset, media changes, saving, loading and Configuration keep that tab's speed.
+Reset, media changes, saving, loading and opening Controls keep that tab's speed.
 Leaving fullscreen releases mouse capture. Moving the Player to the background
 releases held keyboard keys and mouse buttons and preserves its run or pause
 state.
@@ -527,8 +532,8 @@ describes recorded ROM choices and the packaged input settings.
 
 ## Edit input bindings
 
-Open **Configurations** to choose the keyboard, gamepad and emulator
-shortcuts for a configuration. Each binding button shows its current host
+Open **Controls** in the browser or **Configurations** on desktop to choose
+keyboard, gamepad and emulator shortcuts. Each binding button shows its current host
 input. Click it and press a supported key or move the selected controller
 input. The editor records one binding at a time. Use **Cancel recording** to
 keep the current binding. Focus loss or a selected controller disconnect also
@@ -834,11 +839,12 @@ same key. Machine snapshots exclude the offset.
 
 ## Contextual help
 
-Game, Library and the configuration editor offer contextual guides on both
-hosts. The browser guides explain playing with the supplied disks and editing
-input. Native Developer Studio also has a guide and appearance settings.
-Each view opens a bundled guide from the same Markdown used in the repository.
-The guides are available offline.
+Each view opens its own bundled Markdown guide offline. Browser Game View
+opens **Playing in your browser**, **Controls** opens **Controls**, and
+**Game & saves** opens **Game & saves**. Desktop Game View opens **Playing on
+desktop**. The desktop Library, configuration editor and Developer Studio
+open **Game Library guide**, **Configurations guide** and **Developer Studio
+guide**, respectively. Native Developer Studio also offers appearance settings.
 
 If there is room for the view and its essential controls, Help opens a
 scrollable side panel beside the content. In a tighter layout it opens a
@@ -850,9 +856,9 @@ the user opens it again.
 Reading Help preserves execution, drafts, selections and normal keyboard and
 mouse behavior. Release a captured pointer as usual to use Help, then click
 the display to capture it again. The display keeps its existing scaling rules.
-Game Help offers **Open Configurations** where the setup route is available.
-That separate action opens Configurations and pauses the current machine
-under the normal navigation rules.
+Game View Help offers **Open controls** in the browser and **Open
+Configurations** on desktop. The shortcut opens the input editor under the
+normal navigation rules, pausing the machine and releasing capture.
 
 Every inspectable or interactive element in a dock, panel or modal dialog
 provides hover help. The help explains the field or action where it appears.

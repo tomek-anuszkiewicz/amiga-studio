@@ -20,12 +20,18 @@ pub(super) enum Guide {
 impl Guide {
     fn markdown(self) -> &'static str {
         match self {
-            Self::Game => include_str!(concat!(env!("OUT_DIR"), "/player.md")),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Game => include_str!("../../../../docs/player.md"),
+            #[cfg(target_arch = "wasm32")]
+            Self::Game => include_str!("../../../../docs/player-browser.md"),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Library => include_str!("../../../../docs/game-library.md"),
             #[cfg(target_arch = "wasm32")]
-            Self::Library => include_str!(concat!(env!("OUT_DIR"), "/player.md")),
-            Self::Configurations => include_str!(concat!(env!("OUT_DIR"), "/configurations.md")),
+            Self::Library => include_str!("../../../../docs/game-library-browser.md"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Configurations => include_str!("../../../../docs/configurations.md"),
+            #[cfg(target_arch = "wasm32")]
+            Self::Configurations => include_str!("../../../../docs/configurations-browser.md"),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Studio => include_str!("../../../../docs/debugger.md"),
         }
@@ -148,15 +154,7 @@ struct GuideDocument {
 impl GuideDocument {
     fn parse(markdown: &'static str) -> Self {
         let mut blocks = Vec::new();
-        let mut lines = markdown
-            .lines()
-            .filter(|line| {
-                !matches!(
-                    line.trim(),
-                    "<!-- native-only-start -->" | "<!-- native-only-end -->"
-                )
-            })
-            .peekable();
+        let mut lines = markdown.lines().peekable();
         while let Some(line) = lines.next().map(str::trim) {
             let block = if line.is_empty() {
                 Block::Space

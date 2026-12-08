@@ -12,3 +12,14 @@ mod start_state_undo;
 pub mod studio;
 
 mod storage;
+
+const LIBRARY_LABEL: &str = if cfg!(target_arch = "wasm32") {
+    "Game & saves"
+} else {
+    "Library"
+};
+const CONFIGURATION_LABEL: &str = if cfg!(target_arch = "wasm32") {
+    "Controls"
+} else {
+    "Configurations"
+};

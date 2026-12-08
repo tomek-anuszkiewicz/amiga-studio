@@ -4,6 +4,7 @@ use crate::app::EmulatorApp;
 use crate::host_commands::HostCommand;
 use crate::keyboard_input::KeyCommand;
 use crate::layout::help::Guide;
+use crate::layout::LIBRARY_LABEL;
 use crate::player::PlayerScreen;
 use crate::{AppTheme, ScreenScale};
 
@@ -12,13 +13,16 @@ fn render_setup_navigation(app: &mut EmulatorApp, ui: &mut egui::Ui) {
         ui.label("Switching view…");
         return;
     }
-    let (screen, label) = (PlayerScreen::Library, "Library");
     if ui
-        .button(label)
-        .on_hover_text("Pause this machine. Use Return to session to come back.")
+        .button(LIBRARY_LABEL)
+        .on_hover_text(if cfg!(target_arch = "wasm32") {
+            "Pause this machine and open the game's prepared starts and saves."
+        } else {
+            "Pause this machine. Use Return to session to come back."
+        })
         .clicked()
     {
-        app.navigate_player(screen);
+        app.navigate_player(PlayerScreen::Library);
     }
 }
 

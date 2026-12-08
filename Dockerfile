@@ -7,6 +7,7 @@ COPY .cargo/config.toml .cargo/config.toml
 COPY crates/ crates/
 COPY tools/blep_generator/ tools/blep_generator/
 COPY docs/player.md docs/game-library.md docs/configurations.md docs/debugger.md docs/
+COPY docs/player-browser.md docs/game-library-browser.md docs/configurations-browser.md docs/
 COPY tests/fps/mixed_load_fps/fixtures/program.bin tests/fps/mixed_load_fps/fixtures/program.bin
 
 FROM source AS windows-build

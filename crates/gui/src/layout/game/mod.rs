@@ -78,10 +78,21 @@ impl EmulatorApp {
     fn render_game_help(&mut self, ui: &mut egui::Ui, placement: Placement) {
         let mut configure = false;
         let configure_enabled = !self.host.switch_pending();
+        let (label, hover) = if cfg!(target_arch = "wasm32") {
+            (
+                "Open controls",
+                "Pause the current machine and open Controls.",
+            )
+        } else {
+            (
+                "Open Configurations",
+                "Pause the current machine and open Configurations.",
+            )
+        };
         self.help.show(ui, placement, |ui| {
             configure = ui
-                .add_enabled(configure_enabled, egui::Button::new("Open Configurations"))
-                .on_hover_text("Pause the current machine and open Configurations.")
+                .add_enabled(configure_enabled, egui::Button::new(label))
+                .on_hover_text(hover)
                 .clicked();
         });
         if configure {

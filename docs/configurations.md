@@ -1,25 +1,5 @@
 # Configurations guide
 
-<!-- browser-only-start -->
-
-## Edit controls in the browser
-
-Open the game's **Library**, then **Configuration**. Adjust mouse sensitivity,
-record emulator or controller shortcuts, or change which host keys reach the
-Amiga keyboard. For a joystick port, choose a keyboard mapping or a connected
-controller and edit its mapping. If the controller disconnects, choose another
-source there. **Save** applies the controls and remembers them for this game
-when you reopen it in the same browser profile. **Cancel** discards your edits.
-Choose **Return to session**, then **Resume**, to continue play.
-
-The game's package supplies the hardware, startup disks and each port's device
-type. To change those choices for the package, edit the game in the native app
-and rebuild it.
-
-<!-- browser-only-end -->
-
-<!-- native-only-start -->
-
 ## Choose hardware in the native app
 
 In **Configurations**, choose a saved profile or select **Create configuration**
@@ -108,5 +88,3 @@ another port source to free the arrows for the Amiga keyboard. Choose
 **Keypad (** or **Keypad )** as a destination for either Amiga keypad
 parenthesis. You can use the host **Menu** key if your system delivers it.
 Choose **Save** to apply the bindings.
-
-<!-- native-only-end -->

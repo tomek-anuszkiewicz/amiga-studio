@@ -12,6 +12,17 @@ registers and controls from the worker.
 python tools/verify/verify.py test e2e run case worker-runtime
 ```
 
+The Help checks open all three guides offline in wide and compact layouts.
+After a local production build, use the existing report option to keep the
+canvas captures beside the JSON report. Check the guide title and visible
+instructions in the files ending in `-offline.png`.
+
+```powershell
+python tests/e2e/browser_worker_runtime/test_worker_runtime.py --visible --dist .agent/tmp/web-dist --output .agent/tmp/worker-report.json
+```
+
+The captures are in `.agent/tmp/worker-report-help`.
+
 After the standard Web build, run the script directly with `--rust-failure`
 to include a fault inside Rust emulation. The test starts a game in the
 observation package and triggers the fault during machine execution. It checks

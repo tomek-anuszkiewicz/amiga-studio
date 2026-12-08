@@ -13,6 +13,7 @@ use crate::host_keys::{
     amiga_destinations, amiga_key_name, frontend_binding_name, host_name_for_code,
 };
 use crate::input_mapping::{GamepadInfo, GamepadInput};
+use crate::layout::CONFIGURATION_LABEL;
 use crate::player_config::{
     controller_axis_name, controller_button_name, FrontendAction, InputSource, JoystickMapping,
     NamedConfiguration, JOYSTICK_CONTACTS, MAX_CONTROLLER_THRESHOLD, MIN_CONTROLLER_THRESHOLD,
@@ -22,7 +23,7 @@ use save_state::launch::DeviceKind;
 
 impl EmulatorApp {
     pub(super) fn render_configuration_editor(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Configurations");
+        ui.heading(CONFIGURATION_LABEL);
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.render_library_setting(ui);
