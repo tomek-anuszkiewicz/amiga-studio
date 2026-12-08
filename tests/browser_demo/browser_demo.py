@@ -31,7 +31,10 @@ def observe_canvas(page):
         };
         // Sample inside tiles to exclude the antialiased edges at Fit scale.
         const firstCells = [235, 275, 320].map(x => pixel(x, 200));
-        const background = pixel(362, 200);
+        // The left margin stays clear of the board and sprites at Fit scale.
+        // The lower point is inside the visible raster below line 300.
+        const background = pixel(190, 200);
+        const lowerBackground = pixel(190, 775);
         const ship = [];
         const bright = [];
         for (let y = 176; y < 607; y++) {
@@ -41,12 +44,12 @@ def observe_canvas(page):
                 if (color === 0xffffdd) bright.push([x, y]);
             }
         }
-        if (!ship.length) return {firstCells, background};
+        if (!ship.length) return {firstCells, background, lowerBackground};
         const shipX = Math.min(...ship.map(point => point[0]));
         const shipY = Math.min(...ship.map(point => point[1]));
         const shipBottom = Math.max(...ship.map(point => point[1]));
         const shot = bright.filter(([, y]) => y + 8 < shipY);
-        return {firstCells, background, shipX, shipY,
+        return {firstCells, background, lowerBackground, shipX, shipY,
                 exhaust:bright.filter(([, y]) => y >= shipBottom).length,
                 shotY:shot.length ? Math.min(...shot.map(point => point[1])) : null};
     }""", encoded)
@@ -61,13 +64,16 @@ def observe_until(page, predicate, failure):
 
 
 def check_demo_controls(page, first):
-    background, exhaust = {first["background"]}, {first["exhaust"]}
-    for _ in range(50):
-        frame = observe_canvas(page)
-        background.add(frame["background"])
-        exhaust.add(frame["exhaust"])
-        if len(background) > 1 and len(exhaust) > 1:
-            break
+    frames = [first]
+    frames.extend(observe_canvas(page) for _ in range(50))
+    splits = [(frame["background"], frame["lowerBackground"]) for frame in frames
+              if frame["background"] != frame["lowerBackground"]]
+    if splits:
+        upper, lower = splits[0]
+        raise AssertionError(f"The demo background split in {len(splits)} of {len(frames)} screenshots "
+                             f"(first split: #{upper:06x} above, #{lower:06x} below)")
+    background = {frame["background"] for frame in frames}
+    exhaust = {frame["exhaust"] for frame in frames}
     assert len(background) > 1, "The demo background did not animate"
     assert len(exhaust) > 1, "The demo sprite's exhaust did not animate"
 
@@ -90,7 +96,8 @@ def check_demo_controls(page, first):
                       "The visible shot did not travel away from the sprite")
     finally:
         page.keyboard.up("Space")
-    return {"background_colors_observed": len(background), "sprite_frames_observed": len(exhaust)}
+    return {"background_samples": len(frames), "background_colors_observed": len(background),
+            "sprite_frames_observed": len(exhaust)}
 
 
 def check_production_demo(chromium, executable, output, *, visible=True, distribution=None):

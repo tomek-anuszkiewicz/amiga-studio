@@ -170,10 +170,9 @@ copy_ship:
     moveq #0,d7               ; Animation phase.
     move.w #$83a0,$096(a6)
 
-frame:
-    ; Modify sprite control words in vertical blank, before Copper reloads
-    ; the streams on the following field. VPOSR bit 0 is the high line bit.
 wait_frame:
+    ; Start input and sprite updates on line 300, before Copper reloads
+    ; the streams in the next field. VPOSR bit 0 is the high line bit.
     move.l $004(a6),d0
     andi.l #$0001ff00,d0
     cmpi.l #$00012c00,d0
@@ -240,22 +239,23 @@ hide_shot:
 animate:
     addq.w #1,d7
     move.w d7,d0
-    lsr.w #2,d0
-    andi.w #$000e,d0
-    lea background(pc),a0
-    move.w (a0,d0.w),$180(a6)
-    move.w d7,d0
     lsr.w #1,d0
     andi.w #$0006,d0
     lea exhaust(pc),a0
     move.w (a0,d0.w),SHIP+44
     move.w (a0,d0.w),SHIP+48
-wait_next:
+wait_field_start:
+    ; COLOR00 also colors the border. Update it on line zero, before
+    ; the first visible line of the new field.
     move.l $004(a6),d0
     andi.l #$0001ff00,d0
-    cmpi.l #$00012c00,d0
-    beq.s wait_next
-    bra frame
+    bne.s wait_field_start
+    move.w d7,d0
+    lsr.w #2,d0
+    andi.w #$000e,d0
+    lea background(pc),a0
+    move.w (a0,d0.w),$180(a6)
+    bra wait_frame
 
 ; A0 is a sprite header, D0 horizontal position, D1 start line and D2
 ; height. The ship and projectile stay below line 256.
