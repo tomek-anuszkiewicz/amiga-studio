@@ -114,3 +114,15 @@ Apply the approved Design requirements to the behavior itself, including stops
 reachable in ordinary use or exercised with programmatic control. See
 [Controlling execution](../../Obsidian/Amiga/Design/Application/Debugger.md#controlling-execution)
 for the requirements on pause, view switching and step interruption.
+
+## RD-012 Native command queue acceptance after the Shutdown reply
+
+Omit a finding based solely on the native command queue accepting a command
+after the worker replies to `Shutdown` and before it terminates. Apply this
+decision only when the worker exits without executing that command and the
+application closes normally.
+
+The native regression test still requires immediate rejection of a `Run`
+submission after the `Shutdown` reply. Report failures from required checks
+even when this decision applies. See the [regression assertion](../../crates/exchange/tests/support/test_host_runtime_regressions.rs#L469)
+and [protected verification](protected-verification.md#protected-verification).
