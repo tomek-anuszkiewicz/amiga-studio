@@ -135,8 +135,13 @@ fn wait_reply(host: &mut RuntimeFixture, mut command: HostCommand) -> HostReply 
 #[test]
 fn shutdown_completion_publishes_final_status_without_a_final_poll() {
     let mut host = start_host();
-    host.submit(HostCommand::Shutdown).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
+    let mut command = HostCommand::Shutdown;
+    while let Err(HostBusy(returned)) = host.submit(command) {
+        assert!(Instant::now() < deadline, "Shutdown could not be submitted");
+        command = returned;
+        std::thread::yield_now();
+    }
     loop {
         if host.worker.finish_shutdown().unwrap() {
             break;
