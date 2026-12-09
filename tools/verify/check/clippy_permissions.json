@@ -64,5 +64,53 @@
     "lint": "clippy::disallowed_types",
     "symbol": "std::sync::Arc",
     "reason": "Construct exchange buffers to verify rejection of invalid sizes and rotation of the three backing allocations."
+  },
+  {
+    "file": "crates/exchange/src/host_media/native.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Keep the native file reservation alive across the machine worker and host storage, and retain the file during I/O."
+  },
+  {
+    "file": "crates/exchange/src/host_media/native.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Mutex",
+    "reason": "Synchronize registration, lookup and release of native file reservations across host threads."
+  },
+  {
+    "file": "crates/exchange/src/media/source.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Keep opaque disk source identifiers live while Exchange commands and host adapters hold them."
+  },
+  {
+    "file": "crates/exchange/src/media/source.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Mutex",
+    "reason": "Synchronize host source registration and lookup for identifiers passed through Exchange."
+  },
+  {
+    "file": "crates/exchange/tests/support/test_support/adf_trace.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Share the native test trace between the fixture, machine worker and host reader."
+  },
+  {
+    "file": "crates/exchange/tests/support/test_support/adf_trace.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Mutex",
+    "reason": "Synchronize observations and the test-controlled hold at the native host read boundary."
+  },
+  {
+    "file": "crates/exchange/src/host_media/browser.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Keep the opaque lease live across the machine worker and host page so the page can release the reservation when the final owner drops it."
+  },
+  {
+    "file": "crates/exchange/src/host_media/browser.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::cell::RefCell",
+    "reason": "Update the browser page's local reservation list during registration and release without sharing the list with the worker."
   }
 ]

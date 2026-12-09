@@ -67,7 +67,7 @@ impl EmulatorApp {
                 let path = disk.asset_path(&game.directory)?;
                 media.disk_files.push((
                     disk.id.clone(),
-                    crate::host_commands::DiskFile::Native(path),
+                    crate::host_commands::DiskFile::native(path),
                 ));
             }
         }

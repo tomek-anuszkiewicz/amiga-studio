@@ -997,7 +997,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
         .iter()
         .find(|disk| disk.id == first_disk_id)
         .unwrap();
-    assert_eq!(disk.file, Some(DiskFile::Native(managed_disk.clone())));
+    assert_eq!(disk.file, Some(DiskFile::native(managed_disk.clone())));
     assert_eq!(fs::read(&managed_disk).unwrap(), vec![0x11; 901_120]);
     assert_eq!(fs::read(&first_disk).unwrap(), vec![0x11; 901_120]);
     assert_eq!(fs::read(&second_disk).unwrap(), vec![0x22; 901_120]);

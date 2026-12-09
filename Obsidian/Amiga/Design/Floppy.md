@@ -303,7 +303,7 @@ replacement, Reset and load. Eject the disk from its current drive before
 selecting it in another drive. Changing write protection leaves the current
 drive's assignment in place.
 
-The native owner reserves the disk file against a second writer for the
+The native host reserves the disk file against a second writer for the
 life of the mount, including when the player selects **Read only**. Windows uses
 file sharing permissions that deny other writers and allow deletion or
 rename. On Unix, another writer using the same advisory lock cannot acquire
@@ -313,21 +313,25 @@ still requires the current path to identify that file and the write
 permission check to succeed.
 
 On either host, changing write protection settles outstanding recordings and
-keeps any reservation that the new protection setting still requires. Plain
-**Eject** and normal shutdown settle outstanding recordings before releasing
-the affected reservations. A settlement requirement delays
-the dependent operation while normal CCK cadence and an independent **Pause**
-follow their usual rules.
+keeps any reservation that the new protection setting still requires. Normal
+shutdown settles outstanding recordings before releasing the affected
+reservations. A settlement requirement delays the dependent operation while
+normal CCK cadence and an independent **Pause** follow their usual rules.
+Plain **Eject** follows the normal ejection sequence at the worker's usual
+command cadence. It invalidates the mount as the disk leaves the drive, so
+the host can release its reservation while recordings are outstanding.
 
 A replacement may complete while an attempt for the old disk is pending.
-The owner ejects the old disk from the drive before looking up or reading
-the replacement. If lookup, access or format validation fails, the drive
-stays empty and protected. An already committed write remains on the original
+The worker confirms ejection before the host looks up or reads the replacement.
+The host supplies the complete ADF and its disk identity through Exchange. The
+worker validates the bytes and prepares magnetic tracks. If lookup, access or
+format validation fails, the drive stays empty and protected. An already
+committed write remains on the original
 target. Pending work may publish there only while the original authorization
 and binding are valid. A stale event or completion retains the old drive and
 disk identity and can never write to or change the replacement binding.
 
-The native owner stages a complete updated image and atomically replaces
+The native host stages a complete updated image and atomically replaces
 the bound file. It retains the reservation across publication, including
 on the replacement file. If the bound path is missing or names a different
 file, the owner rejects the operation and protects that mount if it is still
@@ -349,8 +353,10 @@ operations settle. A publication checks disk identity and the expected
 revision in the same transaction that stores the new image.
 
 On native and browser, the host receives the snapshots independently of
-picture delivery and GUI draws. It matches the original mount and disk to
-their authorized storage binding and checks write access. For each valid
+picture delivery and GUI draws. At receipt it checks that the original drive
+still holds the original disk under the same mount, and that the storage
+binding still authorizes the target. An invalid target or mount is refused
+and reported against the original drive and disk. For each valid
 snapshot, it starts one asynchronous attempt as soon as the storage for that
 binding is ready. Attempts for the same source run in closure order. The
 host applies all accepted changes from one snapshot together. It checks the
@@ -371,8 +377,9 @@ access protects the affected mount if it is still active.
 
 A full internal machine snapshot holds raw tracks and their pulse phases and
 gaps. Durable player progress instead uses the latest committed image at load.
-The owner prepares each saved drive before installation. It restores mechanics,
-clock domain, sampled connector levels and queued deliveries without stepping
+The host reads the complete current images. The worker prepares each saved
+drive before installation. It restores mechanics, clock domain, sampled
+connector levels and queued deliveries without stepping
 the machine or signaling an insertion. The native in-memory quicksave outside
 a Library game also overlays samples already written during an open gate.
 The next scheduled signal reaches the drive under current write protection.

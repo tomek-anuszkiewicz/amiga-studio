@@ -304,7 +304,37 @@ impl MachineOwner {
         }
     }
 
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn execute(&mut self, request: HostRequest) -> HostReply {
+        let mut errors = Vec::new();
+        let prepared = if request.generation == self.generation
+            && !self.storage_exhausted
+            && self.check_view_request(&request).is_ok()
+        {
+            self.plan_adf_reads(&request.command)
+                .and_then(|reads| reads.read_on_host(&mut errors))
+        } else {
+            Ok(Default::default())
+        };
+        let mut reply = self.execute_prepared(request, prepared);
+        crate::host_media::append_preparation_failures(&mut reply, errors);
+        reply
+    }
+
+    pub(crate) fn cancel_media_request(&mut self, request: HostRequest) -> HostReply {
+        self.release_disk_settlement(&request.command);
+        HostReply {
+            id: request.id,
+            status: self.status(),
+            value: Ok(HostValue::MediaPreparationCanceled),
+        }
+    }
+
+    pub(crate) fn execute_prepared(
+        &mut self,
+        request: HostRequest,
+        prepared: Result<crate::host_media::PreparedAdfs, String>,
+    ) -> HostReply {
         let id = request.id;
         let was_running = self.machine.running;
         let step = self.track_explicit_step(&request.command);
@@ -322,7 +352,7 @@ impl MachineOwner {
             self.release_disk_settlement(&request.command);
             Err("Command belongs to an obsolete runtime generation".into())
         } else {
-            self.execute_current(request)
+            self.execute_current(request, prepared)
         };
         let after = self.status();
         let invalidated = after.running
@@ -363,7 +393,11 @@ impl MachineOwner {
         }
     }
 
-    fn execute_current(&mut self, request: HostRequest) -> Result<HostValue, String> {
+    fn execute_current(
+        &mut self,
+        request: HostRequest,
+        prepared: Result<crate::host_media::PreparedAdfs, String>,
+    ) -> Result<HostValue, String> {
         self.check_view_request(&request)?;
         if let HostCommand::CurrentPicture { cck } = &request.command {
             let stale =
@@ -403,7 +437,7 @@ impl MachineOwner {
         if self.storage_exhausted && !may_settle_storage {
             return Err("Storage space is exhausted".into());
         }
-        self.apply(request.command)
+        self.apply(request.command, prepared?)
     }
 
     fn observe(&self, observation: HostObservation) -> Result<HostValue, String> {
@@ -506,7 +540,11 @@ impl MachineOwner {
         self.picture_requests.front() == Some(&id)
     }
 
-    fn apply(&mut self, command: HostCommand) -> Result<HostValue, String> {
+    fn apply(
+        &mut self,
+        command: HostCommand,
+        mut opened: crate::host_media::PreparedAdfs,
+    ) -> Result<HostValue, String> {
         match command {
             HostCommand::CurrentPicture { .. } => return Ok(HostValue::Done),
             HostCommand::Run => self.run(),
@@ -532,7 +570,7 @@ impl MachineOwner {
             }
             HostCommand::ResetPlayer(startup) => {
                 if let Some(startup) = startup {
-                    self.restore_startup_disks(startup)?;
+                    self.restore_startup_disks(startup, &mut opened)?;
                 }
                 self.reset(true);
                 self.new_generation();
@@ -570,6 +608,7 @@ impl MachineOwner {
                     ports,
                     resume,
                     FileLoad::SavedProgress,
+                    &mut opened,
                 );
             }
             HostCommand::LoadPlayerQuick {
@@ -585,6 +624,7 @@ impl MachineOwner {
                     ports,
                     true,
                     FileLoad::Quick,
+                    &mut opened,
                 );
             }
             HostCommand::QuickSave => {
@@ -596,7 +636,7 @@ impl MachineOwner {
                 });
             }
             HostCommand::QuickLoad { media, ports } => {
-                return self.restore_manual_quicksave(media, ports);
+                return self.restore_manual_quicksave(media, ports, &mut opened);
             }
             HostCommand::Launch {
                 mut setup,
@@ -612,7 +652,7 @@ impl MachineOwner {
                     &association,
                     &mut disk_names,
                     &disk_files,
-                    read_only,
+                    &mut opened,
                 )?;
                 for (drive, id) in association.mounted.iter().enumerate() {
                     if let Some(id) = id {
@@ -654,23 +694,31 @@ impl MachineOwner {
                 name,
                 file,
                 read_only,
-            } => self.mount_player_disk(drive, bytes, disk_id, name, file, read_only)?,
+            } => {
+                let opened = opened.drives.get_mut(drive).and_then(Option::take);
+                self.mount_player_disk(drive, bytes, disk_id, name, file, read_only, opened)?;
+            }
             #[cfg(not(target_arch = "wasm32"))]
             HostCommand::MountLibraryDisk {
                 drive,
-                game,
                 disk_id,
                 name,
-            } => self.mount_library_disk(drive, &game, disk_id, name.as_deref())?,
-            HostCommand::SetDiskReadOnly { drive, read_only } => {
-                self.set_disk_read_only(drive, read_only)?
+                ..
+            } => {
+                let opened = opened.drives.get_mut(drive).and_then(Option::take);
+                self.mount_library_disk(drive, disk_id, name.as_deref(), opened)?;
             }
+            HostCommand::SetDiskReadOnly { drive, read_only } => self.set_disk_read_only(
+                drive,
+                read_only,
+                opened.drives.get_mut(drive).and_then(Option::take),
+            )?,
             #[cfg(not(target_arch = "wasm32"))]
             HostCommand::RelocateLibraryDisks {
                 game_id,
                 disk_files,
             } => {
-                self.relocate_library_disks(&game_id, &disk_files)?;
+                self.relocate_library_disks(&game_id, &disk_files, opened.relocations)?;
             }
             HostCommand::ReconfigurePorts(ports) => {
                 if self.machine.running {

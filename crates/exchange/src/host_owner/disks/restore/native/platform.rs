@@ -1,8 +1,8 @@
 //! Match saved paths and previously authorized sources on native hosts.
 
 use super::super::PlayerDisks;
-use super::{BoundAdf, DiskChoice, DiskFile};
-use std::path::{self, Path};
+use super::{BoundAdf, DiskChoice};
+use std::path::Path;
 
 pub(super) enum Locator<'a> {
     ExactPath(&'a Path),
@@ -16,9 +16,10 @@ impl Locator<'_> {
 
     pub(super) fn matches(&self, disk: &DiskChoice<'_>) -> bool {
         match self {
-            Self::ExactPath(saved) => disk.file.is_some_and(|DiskFile::Native(selected)| {
-                path::absolute(selected).is_ok_and(|absolute| absolute == *saved)
-            }),
+            Self::ExactPath(saved) => disk
+                .file
+                .and_then(|file| file.locator())
+                .is_some_and(|selected| Path::new(selected) == *saved),
             Self::Filename(saved) => filename(disk) == Some(*saved),
         }
     }
@@ -46,13 +47,12 @@ pub(super) fn additional_authorized_files(disks: &PlayerDisks) -> &[(String, Bou
 }
 
 pub(super) fn filename<'a>(disk: &DiskChoice<'a>) -> Option<&'a str> {
-    if let Some(DiskFile::Native(path)) = disk.file {
-        return path.file_name()?.to_str();
+    if let Some(file) = disk.file {
+        return file.filename();
     }
     disk.image?.name
 }
 
 pub(super) fn file_label(disk: &DiskChoice<'_>) -> Option<String> {
-    let DiskFile::Native(path) = disk.file?;
-    Some(path.display().to_string())
+    disk.file?.locator().map(str::to_owned)
 }

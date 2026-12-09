@@ -41,6 +41,7 @@ cmdlet
 codebase
 codec
 colgroup
+condvar
 const
 contextlib
 contextmanager
@@ -255,6 +256,7 @@ readonly
 rects
 regex
 reindex
+relocations
 removeprefix
 removesuffix
 replacen
@@ -540,4 +542,3 @@ onupgradeneeded
 pseudorandom
 dequeued
 dequeuing
-unmount

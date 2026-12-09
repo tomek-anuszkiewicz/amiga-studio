@@ -13,6 +13,18 @@ use binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 use machine_loop::A500State;
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "native-test-observation")
+))]
+#[path = "test_support/disk_write.rs"]
+mod disk_write;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "native-test-observation")
+))]
+pub use disk_write::indexed_sector_write;
+
 #[path = "test_support/input.rs"]
 mod input;
 pub use input::{MouseObservation, PortInputs};

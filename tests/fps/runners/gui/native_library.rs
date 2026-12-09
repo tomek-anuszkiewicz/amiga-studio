@@ -91,7 +91,7 @@ impl Media {
         Ok(Self {
             game,
             profile: launch,
-            disk: DiskFile::Native(disk),
+            disk: DiskFile::native(disk),
             relative_disk,
         })
     }

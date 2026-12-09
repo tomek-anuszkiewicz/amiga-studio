@@ -6,10 +6,82 @@ use super::{
 use crate::host_commands::HostReply;
 
 impl Mailboxes {
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn queue_game_overlap(&mut self, active: bool) {
+        if let Some(CommandWork::GameOverlap(pending)) = self
+            .commands
+            .iter_mut()
+            .find(|work| matches!(work, CommandWork::GameOverlap(_)))
+        {
+            *pending = active;
+        } else {
+            self.commands.push_back(CommandWork::GameOverlap(active));
+            self.queued_commands += 1;
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn take_game_overlap(&mut self) -> Option<bool> {
+        let slot = self
+            .commands
+            .iter()
+            .position(|work| matches!(work, CommandWork::GameOverlap(_)))?;
+        let CommandWork::GameOverlap(active) = self.commands.remove(slot)? else {
+            return None;
+        };
+        self.queued_commands -= 1;
+        Some(active)
+    }
+
     pub(super) fn push_disk_write(&mut self, outcome: crate::host_media::DiskWriteFinished) {
         self.pending_completions = true;
         self.commands
             .push_back(CommandWork::DiskWriteFinished(outcome));
+    }
+
+    pub(super) fn finish_adf_read(
+        &mut self,
+        request: u64,
+        generation: u64,
+        prepared: Result<crate::host_media::PreparedAdfs, String>,
+        mut errors: Vec<String>,
+    ) {
+        if self.adf_pending != Some((request, generation)) || self.input_generation != generation {
+            return;
+        }
+        let prepared = match prepared {
+            Ok(prepared) => Some(prepared),
+            Err(cause) => {
+                errors.push(cause);
+                None
+            }
+        };
+        if !errors.is_empty() {
+            self.adf_errors.insert(request, errors);
+        }
+        self.pending_completions = true;
+        self.commands
+            .push_back(CommandWork::AdfsPrepared(crate::host_media::AdfResult {
+                request,
+                generation,
+                prepared,
+            }));
+    }
+
+    pub(super) fn supersedes_media(&self, request: &HostRequest) -> bool {
+        self.commands.iter().any(|work| {
+            let CommandWork::Request(next) = work else {
+                return false;
+            };
+            if next.generation != request.generation {
+                return false;
+            }
+            matches!(next.command, HostCommand::Shutdown)
+                || request.command.selection_drive().is_some_and(|drive| {
+                    next.command.selection_drive() == Some(drive)
+                        || next.command.changes_generation()
+                })
+        })
     }
 
     pub(super) fn take_request(&mut self) -> Option<HostRequest> {

@@ -121,7 +121,7 @@ pub fn relative_asset(directory: &Path, relative: &str) -> Result<PathBuf, Strin
     Ok(directory.join(path))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryGameLocation {
     pub directory: PathBuf,
     pub game_id: String,

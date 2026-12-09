@@ -1,10 +1,10 @@
 //! Owned commands and coherent results crossing the host machine-owner boundary.
 
 pub use crate::host_media::ClosedTrack;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::library_media::LibraryGameLocation;
 use crate::machine_config::{DeviceKind, FLOPPY_DRIVE_COUNT};
 pub use crate::media::DiskFile;
+#[cfg(not(target_arch = "wasm32"))]
+pub use crate::media::LibraryDiskLocation;
 use crate::media::{MachineSetup, SourceImage, StartupDisk};
 use crate::rtc_battery::RtcBattery;
 use crate::save_metadata::SaveAssociation;
@@ -75,7 +75,7 @@ pub enum HostCommand {
     #[cfg(not(target_arch = "wasm32"))]
     MountLibraryDisk {
         drive: usize,
-        game: LibraryGameLocation,
+        game: LibraryDiskLocation,
         disk_id: String,
         name: Option<String>,
     },
@@ -114,6 +114,15 @@ pub enum HostCommand {
 }
 
 impl HostCommand {
+    pub(crate) fn selection_drive(&self) -> Option<usize> {
+        match self {
+            Self::MountDisk { drive, .. } => Some(*drive),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::MountLibraryDisk { drive, .. } => Some(*drive),
+            _ => None,
+        }
+    }
+
     pub fn refreshes_stopped_picture(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if let HostCommand::Studio(command) = self {
@@ -281,6 +290,7 @@ pub enum HostValue {
     ))]
     MachineState(crate::test_support::MachineObservation),
     Done,
+    MediaPreparationCanceled,
     Input(InputObservation),
     Execution {
         data_register: u32,
@@ -308,7 +318,8 @@ pub struct HostReply {
 
 /// Ordered output from the owner, separate from immutable picture payloads.
 #[derive(Debug)]
-pub enum HostEvent {
+pub(crate) enum HostEvent {
+    ReadAdfs(crate::host_media::AdfJob),
     RunningSample(HostStatus),
     Frontend(FrontendEvent),
     ClosedTrack(ClosedTrack),

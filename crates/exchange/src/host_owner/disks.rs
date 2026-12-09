@@ -2,19 +2,18 @@
 
 use super::MachineOwner;
 use crate::host_commands::{DiskFile, GameStartup};
-use crate::host_media::{BoundAdf, DiskReads};
+use crate::host_media::{BoundAdf, OpenedAdf, PreparedAdfs};
 use crate::media::MachineSetup;
 use crate::save_metadata::SaveAssociation;
 use config::FLOPPY_DRIVE_COUNT;
 use machine_loop::A500Machine;
-#[cfg(target_arch = "wasm32")]
 use save_state::disk_image::validate_adf;
 use save_state::disk_image::DiskImageFormats;
 use save_state::launch;
 use save_state::SourceImage;
 
-#[cfg(target_arch = "wasm32")]
-mod browser;
+mod read_plan;
+pub(super) use read_plan::read_adf;
 #[cfg(not(target_arch = "wasm32"))]
 mod library;
 mod restore;
@@ -38,7 +37,6 @@ pub(super) struct PlayerDisks {
     // Keep the grid used to prepare the mounted tracks when a file is reopened.
     mounted_formats: DiskImageFormats,
     authorized: Vec<(String, BoundAdf)>,
-    reads: DiskReads,
     mounts: DriveArray<Option<WriteMount>>,
     next_mount: u64,
     outstanding: BTreeMap<u64, OutstandingWrites>,
@@ -58,10 +56,9 @@ fn source_locator(
         return Ok(disk_id.map(str::to_owned));
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(DiskFile::Native(path)) = file {
-        let path = std::path::absolute(path).map_err(|error| error.to_string())?;
-        return path
-            .to_str()
+    if let Some(file) = file {
+        return file
+            .locator()
             .map(|path| Some(path.to_owned()))
             .ok_or_else(|| "The ADF path cannot be represented in a save file".into());
     }
@@ -83,7 +80,6 @@ impl PlayerDisks {
             mounted: Default::default(),
             mounted_formats: Default::default(),
             authorized: Vec::new(),
-            reads: DiskReads::default(),
             mounts: Default::default(),
             next_mount: 0,
             outstanding: BTreeMap::new(),
@@ -125,20 +121,13 @@ impl PlayerDisks {
     }
 
     fn resolve(
-        &self,
         file: Option<&DiskFile>,
         bytes: Option<Vec<u8>>,
         name: Option<String>,
-        read_only: bool,
+        opened: Option<OpenedAdf>,
     ) -> Result<OpenDisk, String> {
-        if let Some(file) = file {
-            #[cfg(not(target_arch = "wasm32"))]
-            let opened =
-                self.reads
-                    .open_retaining(file, !read_only, self.mounted.iter().flatten())?;
-            #[cfg(target_arch = "wasm32")]
-            let opened = self.reads.open(file, !read_only)?;
-
+        if file.is_some() {
+            let opened = opened.ok_or("The host did not prepare this disk")?;
             return Ok((
                 Some(SourceImage {
                     name,
@@ -203,23 +192,22 @@ impl MachineOwner {
         association: &SaveAssociation,
         disk_names: &mut DriveArray<Option<String>>,
         disk_files: &DriveArray<Option<DiskFile>>,
-        read_only: DriveArray<bool>,
+        opened: &mut PreparedAdfs,
     ) -> Result<DriveArray<Option<BoundAdf>>, String> {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
         for (index, file) in disk_files.iter().enumerate() {
             let name = disk_names[index].clone();
             if let Some(file) = file {
-                let (source, binding) = self
-                    .disks
-                    .resolve(Some(file), None, None, read_only[index])
-                    .map_err(|error| {
-                        if association.game_id.is_some() {
-                            let name = name.as_deref().unwrap_or("ADF");
-                            format!("Startup disk {name} for DF{index} is unavailable: {error}")
-                        } else {
-                            format!("Could not open DF{index}: {error}")
-                        }
-                    })?;
+                let (source, binding) =
+                    PlayerDisks::resolve(Some(file), None, None, opened.drives[index].take())
+                        .map_err(|error| {
+                            if association.game_id.is_some() {
+                                let name = name.as_deref().unwrap_or("ADF");
+                                format!("Startup disk {name} for DF{index} is unavailable: {error}")
+                            } else {
+                                format!("Could not open DF{index}: {error}")
+                            }
+                        })?;
                 setup.disks[index] = source.map(|source| source.bytes);
                 check_unique_mount(
                     index,
@@ -257,6 +245,7 @@ impl MachineOwner {
         name: Option<String>,
         file: Option<DiskFile>,
         read_only: bool,
+        opened: Option<OpenedAdf>,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
         if self.same_mounted_disk(drive, disk_id.as_deref(), file.as_ref()) {
@@ -277,7 +266,7 @@ impl MachineOwner {
             return Ok(());
         }
         let label = label.map(str::to_owned);
-        self.mount_disk_source(drive, bytes, disk_id, name, file, read_only)
+        self.mount_disk_source(drive, bytes, disk_id, name, file, read_only, opened)
             .map_err(|error| mount_rejection(drive, label.as_deref(), error))
     }
 
@@ -289,6 +278,7 @@ impl MachineOwner {
         name: Option<String>,
         file: Option<DiskFile>,
         read_only: bool,
+        opened: Option<OpenedAdf>,
     ) -> Result<(), String> {
         let file = file.as_ref();
         let locator = source_locator(
@@ -297,7 +287,7 @@ impl MachineOwner {
             name,
             file,
         )?;
-        let (source, binding) = self.disks.resolve(file, bytes, locator, read_only)?;
+        let (source, binding) = PlayerDisks::resolve(file, bytes, locator, opened)?;
         if disk_id.is_some() && source.is_none() {
             return Err("The disk source is unavailable. Return to setup.".into());
         }
@@ -345,6 +335,7 @@ impl MachineOwner {
         &mut self,
         drive: usize,
         read_only: bool,
+        opened: Option<OpenedAdf>,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
         let physical = self.machine.floppy.drive(drive);
@@ -356,7 +347,7 @@ impl MachineOwner {
             return Ok(());
         }
         if read_only || was_write_protected {
-            self.change_disk_write_access(drive, !read_only)?;
+            self.change_disk_write_access(drive, !read_only, opened)?;
         }
         self.disks.invalidate_mount(drive);
         self.disks.read_only[drive] = read_only;
@@ -369,16 +360,25 @@ impl MachineOwner {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn change_disk_write_access(&mut self, drive: usize, writable: bool) -> Result<(), String> {
+    fn change_disk_write_access(
+        &mut self,
+        drive: usize,
+        writable: bool,
+        opened: Option<OpenedAdf>,
+    ) -> Result<(), String> {
         let binding = self.disks.mounted[drive].as_mut();
         if writable {
             let binding = binding.ok_or_else(|| format!("DF{drive} has no writable ADF file"))?;
-            binding.enable_write().map_err(|error| {
+            let error = |cause| {
                 format!(
-                    "Could not enable writes on DF{drive} ({}): {error}",
+                    "Could not enable writes on DF{drive} ({}): {cause}",
                     binding.name()
                 )
-            })?;
+            };
+            let reopened =
+                opened.ok_or_else(|| error("The host did not prepare this disk".to_owned()))?;
+            validate_adf(&reopened.bytes).map_err(error)?;
+            *binding = reopened.binding;
         } else if let Some(binding) = binding {
             binding.disable_write();
         }
@@ -386,7 +386,12 @@ impl MachineOwner {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn change_disk_write_access(&mut self, drive: usize, writable: bool) -> Result<(), String> {
+    fn change_disk_write_access(
+        &mut self,
+        drive: usize,
+        writable: bool,
+        opened: Option<OpenedAdf>,
+    ) -> Result<(), String> {
         if !writable {
             if let Some(binding) = &mut self.disks.mounted[drive] {
                 binding.release_write();
@@ -397,7 +402,8 @@ impl MachineOwner {
             .as_ref()
             .ok_or_else(|| format!("DF{drive} has no writable ADF file"))?;
         let error = |error| format!("Could not open DF{drive} ({}): {error}", binding.name());
-        let reopened = self.disks.reads.open(&binding.file, true).map_err(error)?;
+        let reopened =
+            opened.ok_or_else(|| error("The browser did not prepare this disk".into()))?;
         validate_adf(&reopened.bytes).map_err(error)?;
         if !binding.same_file(&reopened.binding) {
             return Err(format!(
@@ -424,7 +430,11 @@ impl MachineOwner {
         self.refresh_disk_protection();
     }
 
-    pub(super) fn restore_startup_disks(&mut self, startup: GameStartup) -> Result<(), String> {
+    pub(super) fn restore_startup_disks(
+        &mut self,
+        startup: GameStartup,
+        opened: &mut PreparedAdfs,
+    ) -> Result<(), String> {
         if self.association.game_id.as_ref() != Some(&startup.game_id) {
             return Err("Startup disks belong to a different game".into());
         }
@@ -452,17 +462,15 @@ impl MachineOwner {
             let file = file
                 .as_ref()
                 .or_else(|| self.disks.authorized_file(Some(&disk.id)));
-            let (source, binding) = self
-                .disks
-                .resolve(
-                    file,
-                    disk.bytes.clone(),
-                    Some(disk.id.clone()),
-                    startup.read_only[drive],
-                )
-                .map_err(|error| {
-                    format!("Startup disk {label} for DF{drive} is unavailable: {error}")
-                })?;
+            let (source, binding) = PlayerDisks::resolve(
+                file,
+                disk.bytes.clone(),
+                Some(disk.id.clone()),
+                opened.drives[drive].take(),
+            )
+            .map_err(|error| {
+                format!("Startup disk {label} for DF{drive} is unavailable: {error}")
+            })?;
             let source = source
                 .ok_or_else(|| format!("Startup disk {label} for DF{drive} is unavailable"))?;
             let disk = launch::prepare_disk(source)

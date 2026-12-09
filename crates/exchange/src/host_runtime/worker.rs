@@ -4,6 +4,7 @@ use super::{CommandWork, SharedHost, WorkerPorts, HOST_RETRY_DELAY};
 use crate::host_commands::{
     FrontendEvent, HostCommand, HostEvent, HostReply, HostRequest, HostStatus, HOST_QUEUE_CAPACITY,
 };
+use crate::host_media::{AdfJob, AdfResult, PreparedAdfs};
 use crate::host_owner::MachineOwner;
 use std::sync::atomic::Ordering;
 use std::sync::TryLockError;
@@ -26,8 +27,16 @@ pub(super) struct WorkerLoop {
     mandatory_picture: bool,
     deferred_reply: Option<HostReply>,
     pending_request: Option<HostRequest>,
+    adf_request: Option<(u64, u64)>,
+    adf_job: Option<AdfJob>,
+    prepared_adfs: Option<AdfResult>,
     #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
     last_quick_restore: Option<Result<String, String>>,
+}
+
+enum MediaPreparation {
+    Ready(Result<PreparedAdfs, String>),
+    Canceled,
 }
 
 pub(super) enum WorkerWait {
@@ -48,6 +57,9 @@ impl WorkerLoop {
             mandatory_picture: false,
             deferred_reply: None,
             pending_request: None,
+            adf_request: None,
+            adf_job: None,
+            prepared_adfs: None,
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
             last_quick_restore: None,
         }
@@ -90,9 +102,9 @@ impl WorkerLoop {
         self.owner.arm_emulation_failure();
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn set_game_overlap(&mut self, overlapping: bool) {
-        self.owner.set_game_overlap(overlapping);
+    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+    pub(super) fn overlap_state(&self) -> (HostStatus, bool) {
+        (self.owner.status(), self.owner.game_overlapping())
     }
 
     pub(super) fn tick(
@@ -114,17 +126,11 @@ impl WorkerLoop {
                     Vec::new()
                 } else {
                     super::take_matching(&mut boxes.commands, |work| {
-                        matches!(work, CommandWork::DiskWriteFinished(_))
+                        matches!(
+                            work,
+                            CommandWork::DiskWriteFinished(_) | CommandWork::AdfsPrepared(_)
+                        )
                     })
-                    .into_iter()
-                    .filter_map(|work| {
-                        if let CommandWork::DiskWriteFinished(result) = work {
-                            Some(result)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
                 }
             }
             Err(TryLockError::WouldBlock) => {
@@ -133,12 +139,21 @@ impl WorkerLoop {
             }
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
         };
-        for result in completions {
-            self.owner.complete_disk_write(result);
+        for completion in completions {
+            match completion {
+                CommandWork::DiskWriteFinished(result) => self.owner.complete_disk_write(result),
+                CommandWork::AdfsPrepared(result) => {
+                    if self.adf_request == Some((result.request, result.generation)) {
+                        self.prepared_adfs = Some(result);
+                    }
+                    notify = true;
+                }
+                _ => {}
+            }
         }
 
         for _ in 0..=HOST_QUEUE_CAPACITY {
-            let request = {
+            let (request, superseded) = {
                 let mut boxes = match shared.mailboxes.try_lock() {
                     Ok(boxes) => boxes,
                     Err(TryLockError::WouldBlock) => {
@@ -147,6 +162,12 @@ impl WorkerLoop {
                     }
                     Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
                 };
+                // This page-wide control also applies when an ordinary request
+                // is waiting for storage, a stopped picture, or reply space.
+                #[cfg(target_arch = "wasm32")]
+                if let Some(overlapping) = boxes.take_game_overlap() {
+                    self.owner.set_game_overlap(overlapping);
+                }
                 if self.last_sent.is_none() {
                     let status = self.owner.status();
                     boxes.synchronize_input(status, self.processed_control);
@@ -167,6 +188,8 @@ impl WorkerLoop {
                     }
                     boxes.synchronize_input(self.owner.status(), self.processed_control);
                     self.last_sent = Some(reply.status);
+                    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+                    super::browser::record_overlap_test_reply(&reply);
                     boxes
                         .events
                         .push_back(HostEvent::Frontend(FrontendEvent::Reply(reply)));
@@ -192,7 +215,20 @@ impl WorkerLoop {
                 {
                     break;
                 }
-                self.pending_request.take().or_else(|| boxes.take_request())
+                let request = self.pending_request.take().or_else(|| boxes.take_request());
+                let superseded = request.as_ref().is_some_and(|request| {
+                    let pending = self.adf_request == Some((request.id, request.generation));
+                    if pending
+                        && (self.owner.status().generation != request.generation
+                            || boxes.supersedes_media(request))
+                    {
+                        boxes.adf_errors.remove(&request.id);
+                        boxes.adf_pending = None;
+                        return true;
+                    }
+                    false
+                });
+                (request, superseded)
             };
             let Some(mut request) = request else {
                 break;
@@ -212,8 +248,19 @@ impl WorkerLoop {
                     Err(_) => return Self::fail(shared),
                 }
             }
-            let waiting = waiting_for_picture
-                || (current_generation && !self.owner.prepare_disk_command(&request.command));
+            let waiting_for_writes =
+                current_generation && !self.owner.prepare_disk_command(&request.command);
+            let prepared = if superseded {
+                self.adf_request = None;
+                self.adf_job = None;
+                self.prepared_adfs = None;
+                Some(MediaPreparation::Canceled)
+            } else if waiting_for_picture || waiting_for_writes {
+                None
+            } else {
+                self.prepare_adfs(&request, current, shared)
+            };
+            let waiting = prepared.is_none();
             if waiting {
                 let allow_clock = matches!(
                     request.command,
@@ -256,13 +303,40 @@ impl WorkerLoop {
             if let HostCommand::CurrentPicture { cck } = &request.command {
                 self.diagnostic.current_picture(*cck);
             }
-            let reply = self.owner.execute(request);
+            let reply = match prepared
+                .unwrap_or_else(|| MediaPreparation::Ready(Ok(Default::default())))
+            {
+                MediaPreparation::Ready(prepared) => {
+                    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+                    let adf_trace = super::browser::observe_adf_ingress(&request, &prepared);
+                    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+                    let traced = shared
+                        .adf_trace
+                        .get()
+                        .is_some_and(|trace| trace.ingress(&request, &prepared));
+                    let reply = self.owner.execute_prepared(request, prepared);
+                    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+                    if let Some(trace) = shared.adf_trace.get().filter(|_| traced) {
+                        trace.record(super::AdfObservation::Reply {
+                            request: reply.id,
+                            accepted: reply.value.is_ok(),
+                        });
+                    }
+                    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+                    super::browser::observe_adf_reply(adf_trace, &reply);
+                    reply
+                }
+                MediaPreparation::Canceled => {
+                    self.mandatory_picture = false;
+                    self.owner.cancel_media_request(request)
+                }
+            };
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
             if is_pause && reply.value.is_ok() {
                 self.diagnostic.pause_reply(reply.status);
             }
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-            if quick_restore && reply.value.is_ok() {
+            if quick_restore && self.mandatory_picture && reply.value.is_ok() {
                 self.last_quick_restore =
                     Some(super::browser_owner_observation::capture(&self.owner));
             }
@@ -270,8 +344,6 @@ impl WorkerLoop {
                 self.deferred_reply = Some(reply);
                 continue;
             }
-            #[cfg(target_arch = "wasm32")]
-            self.owner.clear_disk_reads();
             self.pending_reply = Some(reply);
             if self.mandatory_picture {
                 match self.owner.publish(&ports.pictures.0.video) {
@@ -335,6 +407,12 @@ impl WorkerLoop {
                         notify = true;
                     }
                 }
+                if let Some(job) = self.adf_job.take() {
+                    shared.adf_events_ready.store(true, Ordering::Release);
+                    boxes.adf_pending = Some((job.request, job.generation));
+                    boxes.events.push_back(HostEvent::ReadAdfs(job));
+                    notify = true;
+                }
                 for track in self.owner.take_closed_tracks() {
                     shared.disk_events_ready.store(true, Ordering::Release);
                     boxes.events.push_back(HostEvent::ClosedTrack(track));
@@ -358,7 +436,11 @@ impl WorkerLoop {
         }
         let wait = if next_picture_request {
             WorkerWait::Delay(std::time::Duration::ZERO)
-        } else if self.pending_reply.is_some() || self.deferred_reply.is_some() || contended {
+        } else if self.pending_reply.is_some()
+            || self.deferred_reply.is_some()
+            || self.adf_job.is_some()
+            || contended
+        {
             WorkerWait::Delay(HOST_RETRY_DELAY)
         } else if let Some(delay) = self.owner.next_delay(now + elapsed()) {
             WorkerWait::Delay(delay)
@@ -366,6 +448,59 @@ impl WorkerLoop {
             WorkerWait::Event
         };
         (notify, wait)
+    }
+
+    fn prepare_adfs(
+        &mut self,
+        request: &HostRequest,
+        status: HostStatus,
+        _shared: &SharedHost,
+    ) -> Option<MediaPreparation> {
+        let key = (request.id, request.generation);
+        if request.generation != status.generation || status.storage_exhausted {
+            self.adf_request = None;
+            self.adf_job = None;
+            self.prepared_adfs = None;
+            return Some(MediaPreparation::Ready(Ok(Default::default())));
+        }
+        if self.adf_request == Some(key) {
+            let result = self.prepared_adfs.take()?;
+            self.adf_request = None;
+            return Some(
+                result
+                    .prepared
+                    .map_or(MediaPreparation::Canceled, |prepared| {
+                        MediaPreparation::Ready(Ok(prepared))
+                    }),
+            );
+        }
+        let reads = match self.owner.plan_adf_reads(&request.command) {
+            Ok(reads) if !reads.is_empty() => reads,
+            Ok(_) => return Some(MediaPreparation::Ready(Ok(Default::default()))),
+            Err(cause) => return Some(MediaPreparation::Ready(Err(cause))),
+        };
+        #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+        if let HostCommand::MountDisk { drive, disk_id, .. } = &request.command {
+            super::browser::observe_adf_replacement(request, *drive, disk_id.as_deref());
+        }
+        #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+        if let Some(trace) = _shared.adf_trace.get() {
+            if let Some(drive) = request.command.selection_drive() {
+                trace.record(super::AdfObservation::ReplacementReady {
+                    request: request.id,
+                    generation: request.generation,
+                    drive,
+                    status: self.owner.status().drives[drive],
+                });
+            }
+        }
+        self.adf_request = Some(key);
+        self.adf_job = Some(AdfJob {
+            request: request.id,
+            generation: request.generation,
+            reads,
+        });
+        None
     }
 
     fn fail(shared: &SharedHost) -> (bool, WorkerWait) {

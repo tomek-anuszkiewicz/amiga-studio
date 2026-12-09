@@ -206,6 +206,7 @@ impl EmulatorApp {
     ) {
         self.player.busy = false;
         let value = match value {
+            Ok(HostValue::MediaPreparationCanceled) => return,
             Ok(value) => value,
             Err(error) => {
                 if self.host.storage_exhausted() {
@@ -363,7 +364,7 @@ impl EmulatorApp {
             .zip(id.as_ref())
             .map(|(game, disk_id)| HostCommand::MountLibraryDisk {
                 drive,
-                game: game.location(),
+                game: crate::host_commands::LibraryDiskLocation::new(game.location()),
                 disk_id: disk_id.clone(),
                 name: name.clone(),
             });

@@ -148,7 +148,8 @@ Starting a new non-Library session clears that slot.
 
 Player loads restore the saved drive connections, disk assignments, disk-change
 latches and mechanics at the saved CCK. A saved empty drive returns empty. The
-frontend opens each saved source and uses its current bytes to prepare the
+host opens each saved source and sends its complete current bytes and disk
+identity through Exchange. The worker validates the images and prepares the
 tracks. An ordinary ADF supplies sector payloads. An Extended ADF can also
 supply raw tracks, including sync patterns, gaps and their declared lengths.
 A full internal snapshot preserves the complete emulated surfaces, including
@@ -182,10 +183,11 @@ to the dependent command. While storage is pending, CCKs continue at the
 normal cadence when running, and an independent **Pause** reaches its usual
 stop.
 
-The frontend prepares every source before installing any of them. The restored
+The host opens every source before the worker installs any of them. The restored
 drives may include a given native physical file or packaged browser disk only
-once, including read-only drives. A duplicate rejects the load. The frontend
-installs the validated machine, prepared drives and bindings together.
+once, including read-only drives. A duplicate rejects the load. The worker
+installs the validated machine and prepared drives together. The host keeps
+the reservations for the accepted storage bindings.
 Installation advances no CCK and creates no disk insertion edge. A rejected
 load leaves the machine, run state and bindings intact. A successful explicit
 load runs unless the player manually paused the current machine.
@@ -224,10 +226,11 @@ manifest. Ordinary native progress and the two native slots stay local.
 
 Named start states load only when selected explicitly. They use the same
 restore and play behavior as an ordinary save file. The frontend reports a
-missing matching Kickstart when the player requests a load. It prepares the
-disks in their saved drives from the current sources. It validates the saved
-state, game and media association, and committed input settings before
-replacing a live session. A successful restore uses the captured hardware.
+missing matching Kickstart when the player requests a load. The host opens
+the current disk sources. The worker validates the saved state, game and
+media association, and committed input settings and prepares the saved
+drives before replacing a live session. A successful restore uses the captured
+hardware.
 **Start game** and Game Reset boot with the configured startup assignments.
 
 After restoration, the frontend releases held controls, queues key releases

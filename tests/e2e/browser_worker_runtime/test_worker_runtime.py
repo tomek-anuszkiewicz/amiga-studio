@@ -40,6 +40,7 @@ from browser_player_workflow import (
     click, capture_state, observe_owner, observe_player_context, player_context, start_page,
     wait_for_gui_draw, wait_gameplay_input, wait_generation,
 )
+from overlap import check_overlap_after_queue_space_returns, check_overlap_during_initialization
 
 
 FIRST_FIELD_COLOR = 0xF00
@@ -132,7 +133,7 @@ def check_startup(browser, url, delayed, output):
         exported_probe_hooks = page.evaluate("""async () => {
             const module = await WebAssembly.compileStreaming(fetch('index.wasm'));
             return WebAssembly.Module.exports(module).filter(
-                item => /runtimeprobe|worker_observe|worker_test_panic|arm_emulation_failure/i.test(item.name));
+                item => /runtimeprobe|worker_observe|worker_test_panic|arm_emulation_failure|overlap_test_queue/i.test(item.name));
         }""")
         assert not exported_probe_hooks, "Production artifact contains diagnostic exports"
         assert not errors, errors
@@ -1598,6 +1599,12 @@ def run_cases(browser, url, fixture_url, observation_url, output, report, rust_f
             check_startup(browser, url, False, output / "startup"),
             check_startup(browser, url, True, output / "delayed-startup"),
         ],
+        "overlap_during_initialization": check_overlap_during_initialization(
+            browser, observation_url, output / "overlap-during-initialization",
+        ),
+        "overlap_after_queue_space_returns": check_overlap_after_queue_space_returns(
+            browser, observation_url, output / "overlap-after-queue-space",
+        ),
         "game_controls": check_game_controls(browser, observation_url, output / "game-controls", video_url),
         "production_progress": check_production_progress(browser, url, output / "production-progress"),
         "nested_preferences": check_nested_preferences(browser, video_url, output / "nested-preferences"),

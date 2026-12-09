@@ -202,25 +202,31 @@ def observe_player_context(context):
     globalThis.observedGeneration = Number(generation);
     globalThis.observedInput = {mouse, gamepads};"""
         source = source.replace(marker, marker + observation)
-        marker = "    const action = operation === 'read' ? 'read' : 'write';"
+        marker = "export async function read_host_adf(file, writable) {"
         assert source.count(marker) == 1
         # Capture the owner before the bridge looks up the requested package
         # disk. The ordinary adapter still resolves and reads that disk.
         observation = """
-    if (operation === 'read' && globalThis.adfTransactions?.observeLookup === file) {
+    if (globalThis.adfTransactions?.observeLookup === file) {
         adfTransactions.observeLookup = null;
+        if (adfTransactions.observeIngress) {
+            adfTransactions.lookupIngress = await takeAdfIngress();
+        }
         adfTransactions.lookup = JSON.parse(await observeMachineOwner(false));
     }
 """
-        source = source.replace(marker, observation + marker)
+        source = source.replace(marker, marker + observation)
         marker = "export function write_host_track(file, revision, apply, valid) {"
         assert source.count(marker) == 1
         source = source.replace(marker, marker + """
     if (globalThis.adfTransactions && adfTransactions.firstWriteDrawsHeld === undefined)
         adfTransactions.firstWriteDrawsHeld = window.holdDiskDraws;""")
-        marker = "function deliverDiskResult(receiver, message) {"
+        marker = "    const send = data => receiver.postMessage(data);"
         assert source.count(marker) == 1
-        source = source.replace(marker, marker + "\n    if (globalThis.holdDiskResult?.(receiver, message)) return;")
+        source = source.replace(marker, """
+    const send = data => {
+        if (!globalThis.holdDiskResult?.(receiver, data)) receiver.postMessage(data);
+    };""")
         marker = "            resolve(result);"
         assert source.count(marker) == 1
         source = source.replace(marker, """
@@ -234,7 +240,7 @@ def observe_player_context(context):
         const OriginalWorker = Worker;
         let machineWorker;
         let observationId = 0;
-        window.observeMachineOwner = quickRestore => new Promise((resolve, reject) => {
+        const observeMachineWorker = (type, quickRestore) => new Promise((resolve, reject) => {
             const id = ++observationId;
             const receive = ({data}) => {
                 if (data.type !== 'owner-observation' || data.id !== id) return;
@@ -248,9 +254,19 @@ def observe_player_context(context):
                 reject(new Error('Missing reply from the Chromium verification owner'));
             }, 10000);
             machineWorker.addEventListener('message', receive);
-            machineWorker.postMessage({type: 'observe-owner', id, quickRestore});
+            machineWorker.postMessage({type, id, quickRestore});
         });
-        window.workerReport = {outputs: 0, wakes: 0, failures: [], startups: 0};
+        window.observeMachineOwner = quickRestore => observeMachineWorker('observe-owner', quickRestore);
+        window.takeAdfIngress = () => observeMachineWorker('observe-adf-ingress');
+        window.startRecordingGateObservation = () => observeMachineWorker('start-recording-gates');
+        window.takeRecordingGates = () => observeMachineWorker('observe-recording-gates').then(JSON.parse);
+        window.workerReport = {outputs: 0, wakes: 0, failures: [], startups: 0, adfMessages: []};
+        function recordAdfMessage(direction, message) {
+            if ((message?.type === 'adf' && message.operation === 'read') ||
+                message?.type === 'adf-result') {
+                workerReport.adfMessages.push({direction, type: message.type, operation: message.operation});
+            }
+        }
         window.Worker = class extends OriginalWorker {
             constructor(url, options) {
                 super(url, options);
@@ -259,11 +275,13 @@ def observe_player_context(context):
                     workerReport.startups++;
                 }
                 this.addEventListener('message', event => {
+                    if (this === machineWorker) recordAdfMessage('from worker', event.data);
                     if (event.data.type === 'output') workerReport.outputs++;
                     if (event.data.type === 'failed') workerReport.failures.push(event.data.message);
                 });
             }
             postMessage(message, ...args) {
+                if (this === machineWorker) recordAdfMessage('to worker', message);
                 if (message === null) workerReport.wakes++;
                 super.postMessage(message, ...args);
             }
@@ -1056,48 +1074,33 @@ def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expect
     return actual
 
 
-def assert_extended_recordings(original, commits):
-    # The ROM waits for INDEX, then writes a literal MFM sector with blank
-    # edge guards. Find its unique sync and preamble to locate the first
-    # written transition on the file grid. That bit allows several CCK
-    # phases. Require the entire file to fit at least one such physical write.
+def assert_extended_recordings(original, commits, gates):
+    # Project both guarded MFM writes onto the raw file grid using the start
+    # of each gate observed before storage. A pulse from just outside a gate
+    # can share a file bit with the guard inside it.
     bits, turn, fast = 101340, 3546895 // 5, 7
     start = 12 + 160 * 12
     size = ((bits + 15) // 16) * 2
     raw = original[start:start+size]
     pulses = {(turn * (i + 1) + bits - 1) // bits % turn for i in range(bits)
               if raw[i // 8] & (0x80 >> (i % 8))}
-    histories = [pulses]
-    for sector, observed in commits:
-        assert observed[:start] == original[:start] and observed[start+size:] == original[start+size:]
-        track = observed[start:start+size]
+    assert len(gates) == len(commits) == 2, gates
+    for (sector, observed), gate in zip(commits, gates, strict=True):
         written = bytes(2) + encode_sector_zero(sector) + bytes(2)
-        marker = "".join(f"{byte:08b}" for byte in written[:10])
-        projected = "".join(f"{byte:08b}" for byte in track)[:bits]
-        circular = projected + projected[:len(marker)]
-        phases = set()
-        offset = circular.find(marker)
-        while 0 <= offset < bits:
-            first_pulse = (offset + 16) % bits
-            nominal = (first_pulse + 1) * turn // bits
-            phases.update((nominal - 16 * fast + delta) % turn for delta in range(-4, 5))
-            offset = circular.find(marker, offset + 1)
-        assert phases, "The raw track is missing the guest's guarded MFM preamble and sync"
-        matches = []
-        written_bits = [i for i in range(len(written)*8) if written[i//8] & (0x80 >> (i%8))]
-        for phase in phases:
-            for previous in histories:
-                magnetic = {tick for tick in previous if (tick - phase) % turn >= len(written)*8*fast}
-                magnetic.update((phase + i*fast) % turn for i in written_bits)
-                expected = bytearray(size)
-                expected[-1] = raw[-1] & ((1 << (8 - bits % 8)) - 1)
-                for tick in magnetic:
-                    index = ((tick * bits + turn//2) // turn - 1) % bits
-                    expected[index//8] |= 0x80 >> (index%8)
-                if expected == track:
-                    matches.append(magnetic)
-        assert matches, "The raw track differs from the complete expected guest recording"
-        histories = matches
+        phase = gate["first_tick"]
+        duration = len(written) * 8 * fast
+        assert gate["drive"] == 0 and gate["surface"] == 0, gate
+        assert 0 <= phase < turn and gate["ticks"] == duration, gate
+        pulses = {tick for tick in pulses if (tick - phase) % turn >= duration}
+        pulses.update((phase + i * fast) % turn for i in range(len(written) * 8)
+                      if written[i // 8] & (0x80 >> (i % 8)))
+        track = bytearray(size)
+        track[-1] = raw[-1] & ((1 << (8 - bits % 8)) - 1)
+        for tick in pulses:
+            index = ((tick * bits + turn // 2) // turn - 1) % bits
+            track[index // 8] |= 0x80 >> (index % 8)
+        expected = original[:start] + track + original[start + size:]
+        assert observed == expected, f"The ADF differs from the complete expected recording at gate {gate}"
 
 
 def check_ordered_disk_commits(page, original, first_sector, disk_id, extended, reject_first):
@@ -1135,7 +1138,8 @@ def check_ordered_disk_commits(page, original, first_sector, disk_id, extended, 
     assert page.evaluate("adfTransactions.started === 2 && adfTransactions.puts === 2")
     second_sector = second_recording_sector(first_sector)
     if extended:
-        assert_extended_recordings(original, [(first_sector, first["bytes"]), (second_sector, final["bytes"])])
+        gates = page.evaluate("takeRecordingGates()")
+        assert_extended_recordings(original, [(first_sector, first["bytes"]), (second_sector, final["bytes"])], gates)
     else:
         if first is not None:
             assert first["bytes"] == first_sector + original[512:]
@@ -1186,7 +1190,6 @@ ADF_TRANSACTIONS = """(() => {
         keepActive();
     }
     window.holdDiskResult = (receiver, message) => {
-        if (message.operation !== 'write') return false;
         if (message.current) {
             state.started = (state.started || 0) + 1;
             if (state.holdSecond && state.started === 2) {
@@ -1286,13 +1289,8 @@ def make_recording_fixture(output, *, extended=False, writable=False, ordered=Fa
     return dist, game.parent / "kickstarts" / "fixture.rom", game / "disks" / "recording.adf", original, changed_sector
 
 
-def committed_disk_before_replacement(page, original):
-    row = {
-        "base": sha256(original).hexdigest(),
-        "revision": 3,
-        "request": "fixture-published-revision",
-        "bytes": original[:-1] + b"\x5c",
-    }
+def set_disk_fixture_record(page, disk_id, row):
+    encoded = None if row is None else {**row, "bytes": b64encode(row["bytes"]).decode("ascii")}
     page.evaluate("""async ({key, row}) => {
         const request = indexedDB.open('amiga-player', 1);
         const database = await new Promise((resolve, reject) => {
@@ -1304,14 +1302,28 @@ def committed_disk_before_replacement(page, original):
                 const tx = database.transaction('disks', 'readwrite');
                 tx.oncomplete = resolve;
                 tx.onabort = () => reject(tx.error);
-                const bytes = Uint8Array.from(atob(row.bytes), char => char.charCodeAt(0));
-                tx.objectStore('disks').put({...row, bytes}, key);
+                const store = tx.objectStore('disks');
+                if (row === null) store.delete(key);
+                else {
+                    const bytes = Uint8Array.from(atob(row.bytes), char => char.charCodeAt(0));
+                    store.put({...row, bytes}, key);
+                }
             });
         } finally {
             database.close();
         }
-    }""", {"key": [GAME_ID, "recording"], "row": {**row, "bytes": b64encode(row["bytes"]).decode("ascii")}})
-    assert disk_record(page, GAME_ID, "recording") == row
+    }""", {"key": [GAME_ID, disk_id], "row": encoded})
+    assert disk_record(page, GAME_ID, disk_id) == row
+
+
+def committed_disk_before_replacement(page, original):
+    row = {
+        "base": sha256(original).hexdigest(),
+        "revision": 3,
+        "request": "fixture-published-revision",
+        "bytes": original[:-1] + b"\x5c",
+    }
+    set_disk_fixture_record(page, "recording", row)
     page.evaluate("Object.assign(adfTransactions, {puts: 0, commits: 0})")
     return row
 
@@ -1430,8 +1442,194 @@ def start_quota_page(context, url, errors, kind):
     return page, client
 
 
+def add_adf_ingress_observation(dist):
+    worker = dist / "machine_worker.js"
+    source = worker.read_text(encoding="utf-8")
+    marker = "            if (replyToOwnerObservation(event.data)) return;\n"
+    assert source.count(marker) == 1, "The test worker observation handler changed"
+    handler = """            if (event.data?.type === 'observe-adf-ingress') {
+                const {id} = event.data;
+                try {
+                    const value = host_worker_take_adf_observations().map(({bytes, ...entry}) => {
+                        if (!bytes) return entry;
+                        if (!(bytes instanceof Uint8Array)) throw new Error('Expected typed image bytes');
+                        let binary = '';
+                        for (let offset = 0; offset < bytes.length; offset += 32768) {
+                            binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+                        }
+                        return {...entry, bytes: btoa(binary)};
+                    });
+                    postMessage({type: 'owner-observation', id, value});
+                } catch (error) {
+                    postMessage({type: 'owner-observation', id, error: String(error)});
+                }
+                return;
+            }
+"""
+    worker.write_text(
+        'import {host_worker_take_adf_observations} from "./index.js";\n'
+        + source.replace(marker, marker + handler), encoding="utf-8",
+    )
+
+
+def assert_adf_exchange(observations, generation, disk_id, expected, *, replacement=False, error=None):
+    phases = ["image", "reply"]
+    if replacement:
+        phases.insert(0, "replacement-ready")
+    assert [entry["phase"] for entry in observations] == phases, [
+        {key: value for key, value in entry.items() if key != "bytes"} for entry in observations
+    ]
+    image, reply = observations[-2:]
+    assert image["request"] and all(entry["request"] == image["request"] for entry in observations)
+    assert all(entry["generation"] == str(generation) for entry in observations)
+    assert image["drive"] == 0 and image["disk"] == disk_id, (image["drive"], image["disk"])
+    if replacement:
+        ready = observations[0]
+        assert ready["drive"] == 0 and ready["disk"] == disk_id, ready
+    received = decode_base64(image["bytes"])
+    assert len(received) == len(expected), (disk_id, len(received), len(expected))
+    assert received == expected, f"The queued image for {disk_id} differs from the fixture"
+    assert reply["accepted"] is (error is None), reply
+    if error is not None:
+        assert error in reply["error"], reply
+    return image["request"]
+
+
+def hold_adf_replacement_read(page, generation, option, disk_id, file):
+    page.evaluate("""({disk, file}) => Object.assign(adfTransactions, {
+        holdRead: disk, observeLookup: file, observeIngress: true, reads: [],
+    })""", {"disk": disk_id, "file": file})
+    click(page, "DF0 dropdown")
+    click(page, option)
+    page.wait_for_function("adfTransactions.readHeld", timeout=30000)
+    assert page.evaluate("adfTransactions.reads") == [disk_id]
+    ready = page.evaluate("adfTransactions.lookupIngress")
+    assert len(ready) == 1 and ready[0]["phase"] == "replacement-ready", ready
+    assert ready[0]["generation"] == str(generation), ready
+    assert ready[0]["drive"] == 0 and ready[0]["disk"] == disk_id, ready
+    for boundary in (page.evaluate("adfTransactions.lookup"), observe_owner(page)):
+        assert_rejected_adf_boundary(boundary, generation)
+    assert page.evaluate("takeAdfIngress()") == [], "Image reached the worker while its read was held"
+    return ready[0]
+
+
+def assert_rejected_adf_boundary(owner, generation):
+    assert owner["generation"] == generation and not owner["running"]
+    snapshot = owner["snapshot"]
+    check_empty_drive(snapshot)
+    assert snapshot["header"]["read_only"][0]
+    assert snapshot["state"]["floppy"]["drives"][0]["write_protected"]
+
+
+def check_browser_adf_ingress(chromium, executable, output, *, visible):
+    ordinary_sector = bytes(range(256)) * 2
+    extended_sector = bytes(reversed(range(256))) * 2
+    ordinary = ordinary_sector + bytes(880 * 1024 - 512 - 4) + b"\xd2\x63\xf0\x19"
+    extended = raw_recording_image(extended_sector)
+    invalid = b"unsupported ADF"
+    decode_error = f"Unsupported ADF length: {len(invalid)} bytes"
+    game = write_library_fixture(
+        output / "library", GAME_ID, GAME_TITLE, bytes(disk_recording_rom()),
+        disks=[({"id": "ordinary", "filename": "ordinary.adf"}, ordinary),
+               ({"id": "extended", "filename": "extended.adf"}, extended)],
+        mounted=("ordinary", None, None, None),
+    )
+    dist = output / "dist"
+    build_browser_distribution(dist, game=game, observation=True)
+    add_adf_ingress_observation(dist)
+    rom = game.parent / "kickstarts" / "fixture.rom"
+    ordinary_disk = game / "disks" / "ordinary.adf"
+    extended_disk = game / "disks" / "extended.adf"
+    errors = []
+    with serve_distribution(dist) as url, TemporaryDirectory(prefix="chrome-", dir=output) as profile:
+        context = persistent_player_context(chromium, executable, profile, visible=visible)
+        context.add_init_script(ADF_TRANSACTIONS)
+        with observed_context(context, output, "adf-ingress-failure.png"):
+            page = start_page(context, url, errors, generation=FIRST_GAME_GENERATION)
+            wait_gameplay_input(page, True)
+            generation = FIRST_GAME_GENERATION
+            requests = [assert_adf_exchange(
+                page.evaluate("takeAdfIngress()"), generation - 1, "ordinary", ordinary,
+            )]
+            initial = checked_guest_read(page, output / "ordinary-launch-dma.json", ordinary_sector)
+            check_source(initial, rom, ordinary_disk, "ordinary")
+            no_report = storage_panel_region(page)
+
+            select_disk(page, "DF0 second disk", "Extended ADF insertion")
+            mounted = wait_for_owner(page, "owner => owner.snapshot.header.association.mounted[0] === 'extended'")
+            assert mounted["generation"] == generation and not mounted["running"]
+            requests.append(assert_adf_exchange(
+                page.evaluate("takeAdfIngress()"), generation, "extended", extended, replacement=True,
+            ))
+            page.keyboard.press("F5")
+            read = checked_guest_read(page, output / "extended-mount-dma.json", extended_sector,
+                                      after_reads=guest_completed_reads(initial))
+            check_source(read, rom, extended_disk, "extended")
+
+            ready = hold_adf_replacement_read(page, generation, "DF0 first disk", "ordinary", 1)
+            requests.append(ready["request"])
+            page.evaluate("adfTransactions.abortRead()")
+            page.wait_for_function("adfTransactions.readAborts === 1", timeout=30000)
+            read_error = "Could not open DF0 (ordinary.adf): Error: IndexedDB transaction aborted"
+            read_file_error(page, read_error, output / "adf-read-error.png")
+            assert_rejected_adf_boundary(observe_owner(page), generation)
+            assert storage_panel_region(page) == no_report, "Read failure produced a runtime storage report"
+            assert page.evaluate("workerReport.adfMessages") == []
+            remaining = page.evaluate("takeAdfIngress()")
+            assert all(entry["phase"] != "image" for entry in remaining), "Aborted read queued an image"
+            assert len(remaining) <= 1 and all(
+                entry["phase"] == "reply" and entry["accepted"] is False
+                and entry["request"] == ready["request"] and entry["generation"] == str(generation)
+                for entry in remaining
+            ), remaining
+            assert disk_record(page, GAME_ID, "ordinary") is None
+
+            select_disk(page, "DF0 second disk", "reinsertion before malformed image")
+            reinserted = wait_for_owner(page, "owner => owner.snapshot.header.association.mounted[0] === 'extended'")
+            assert reinserted["generation"] == generation and not reinserted["running"]
+            check_source(reinserted["snapshot"], rom, extended_disk, "extended")
+            requests.append(assert_adf_exchange(
+                page.evaluate("takeAdfIngress()"), generation, "extended", extended, replacement=True,
+            ))
+            bad_row = {"base": sha256(ordinary).hexdigest(), "revision": 1,
+                       "request": "fixture-malformed-image", "bytes": invalid}
+            set_disk_fixture_record(page, "ordinary", bad_row)
+            ready = hold_adf_replacement_read(page, generation, "DF0 first disk", "ordinary", 1)
+            page.evaluate("adfTransactions.releaseRead()")
+            read_file_error(page, f"Could not open DF0 (ordinary.adf): {decode_error}",
+                            output / "adf-decode-error.png")
+            assert_rejected_adf_boundary(observe_owner(page), generation)
+            entries = [ready, *page.evaluate("takeAdfIngress()")]
+            requests.append(assert_adf_exchange(
+                entries, generation, "ordinary", invalid, replacement=True, error=decode_error,
+            ))
+            assert storage_panel_region(page) == no_report, "Decode failure produced a runtime storage report"
+            assert page.evaluate("workerReport.adfMessages") == []
+            assert disk_record(page, GAME_ID, "ordinary") == bad_row
+
+            set_disk_fixture_record(page, "ordinary", None)
+            select_disk(page, "DF0 first disk", "retry with the valid ordinary ADF")
+            retried = wait_for_owner(page, "owner => owner.snapshot.header.association.mounted[0] === 'ordinary'")
+            assert retried["generation"] == generation and not retried["running"]
+            requests.append(assert_adf_exchange(
+                page.evaluate("takeAdfIngress()"), generation, "ordinary", ordinary, replacement=True,
+            ))
+            page.keyboard.press("F5")
+            final = checked_guest_read(page, output / "ordinary-retry-dma.json", ordinary_sector,
+                                       after_reads=guest_completed_reads(read))
+            check_source(final, rom, ordinary_disk, "ordinary")
+            assert len(set(requests)) == len(requests), requests
+            assert page.evaluate("workerReport.adfMessages") == []
+            assert page.evaluate("adfTransactions.puts") == 1, "Only the injected fixture record should be written"
+            assert disk_record(page, GAME_ID, "extended") is None
+            assert storage_panel_region(page) == no_report
+            assert_single_worker(page, errors)
+    return {"ordinary_bytes": len(ordinary), "extended_bytes": len(extended),
+            "read_aborts": 1, "decode_rejections": 1}
+
+
 DISK_WRITE_VARIANTS = ("ordinary", "extended", "aborted", "replacement", "ordered-ordinary",
-                       "ordered-extended", "ordered-aborted", "quota-tab", "quota-popup")
+                       "ordered-extended", "ordered-aborted", "quota-tab", "quota-popup", "image-ingress")
 
 
 def check_browser_disk_write_back(chromium, executable, output, *, visible=True, variants=DISK_WRITE_VARIANTS):
@@ -1441,6 +1639,9 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True,
     for variant in variants:
         case = output / variant
         case.mkdir()
+        if variant == "image-ingress":
+            results[variant] = check_browser_adf_ingress(chromium, executable, case, visible=visible)
+            continue
         ordered = variant.startswith("ordered-")
         extended = variant in ("extended", "ordered-extended")
         quota_case = variant.startswith("quota-")
@@ -1492,6 +1693,8 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True,
                 page.evaluate("delay => Object.assign(adfTransactions, {hold: true, delayAck: delay})",
                               variant == "ordinary")
                 page.evaluate("hold => adfTransactions.holdSecond = hold", ordered)
+                if ordered and extended:
+                    page.evaluate("startRecordingGateObservation()")
                 resume_guest_for_recording(page, hold_draws=ordered or variant in ("ordinary", "extended"))
                 if variant == "replacement":
                     results[variant] = check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)

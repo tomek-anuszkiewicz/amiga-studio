@@ -109,7 +109,7 @@ pub fn read_disk_path(path: &std::path::Path) -> DiskSelection {
         if is_adf(filename) {
             if let Some(image) = selection.images.first_mut() {
                 let path = std::path::absolute(path).map_err(|error| error.to_string())?;
-                image.file = Some(crate::host_commands::DiskFile::Native(path));
+                image.file = Some(crate::host_commands::DiskFile::native(path));
             }
         }
         Ok(selection)

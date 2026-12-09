@@ -27,6 +27,11 @@ impl MachineOwner {
         }
     }
 
+    #[cfg(feature = "browser-test-observation")]
+    pub(crate) fn game_overlapping(&self) -> bool {
+        self.resume_after_overlap.is_some()
+    }
+
     pub(super) fn continuous_run(&self) -> bool {
         self.machine.running
     }

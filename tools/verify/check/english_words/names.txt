@@ -4,7 +4,6 @@ amd
 amigatestkit
 arboard
 arial
-astra
 attackwave
 baai
 bge

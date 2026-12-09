@@ -9,19 +9,43 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
 
 #[derive(Debug)]
-struct Reservation(u32);
+struct Reservation(std::sync::Arc<()>);
+
+struct PageReservation {
+    lease: std::sync::Weak<()>,
+    file: u32,
+    revision: f64,
+}
+
+thread_local! {
+    static PAGE_RESERVATIONS: std::cell::RefCell<Vec<PageReservation>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
 
 impl Reservation {
-    fn retain(&self) -> Self {
-        retain_adf_write(self.0);
-        Self(self.0)
+    fn register_on_page(file: u32, revision: f64) -> Self {
+        let live = std::sync::Arc::new(());
+        PAGE_RESERVATIONS.with_borrow_mut(|pending| {
+            pending.push(PageReservation {
+                lease: std::sync::Arc::downgrade(&live),
+                file,
+                revision,
+            })
+        });
+        Self(live)
     }
 }
 
-impl Drop for Reservation {
-    fn drop(&mut self) {
-        release_adf_write(self.0);
-    }
+pub fn release_inactive_reservations() {
+    PAGE_RESERVATIONS.with_borrow_mut(|pending| {
+        pending.retain(|reservation| {
+            if reservation.lease.strong_count() > 0 {
+                return true;
+            }
+            release_adf_write(reservation.file);
+            false
+        })
+    });
 }
 
 #[derive(Debug)]
@@ -29,7 +53,7 @@ pub struct BoundAdf {
     pub file: DiskFile,
     pub writable: bool,
     reservation: Option<Reservation>,
-    revision: f64,
+    write_lease: std::sync::Weak<()>,
     name: String,
 }
 
@@ -49,94 +73,15 @@ impl BoundAdf {
             file: self.file.clone(),
             writable: false,
             reservation: None,
-            revision: self.revision,
+            write_lease: std::sync::Weak::new(),
             name: self.name.clone(),
         }
     }
 }
 
-#[derive(Debug, Default)]
-pub struct DiskReads {
-    completed: Vec<(DiskFile, bool, Result<OpenedAdf, String>)>,
-    requested: Option<(Vec<(DiskFile, bool)>, bool)>,
-}
-
-impl DiskReads {
-    pub fn prepare(&mut self, files: Vec<(DiskFile, bool)>, allow_contention: bool) -> bool {
-        self.requested = Some((files, allow_contention));
-        self.poll().unwrap_or(true)
-    }
-
-    pub fn poll(&mut self) -> Option<bool> {
-        let (files, allow_contention) = self.requested.as_ref()?;
-        for (file, writable) in files {
-            let writable = *writable;
-            if self
-                .completed
-                .iter()
-                .any(|(known, mode, _)| known == file && *mode == writable)
-            {
-                continue;
-            }
-            let DiskFile::Browser(id) = file;
-            match response(poll_adf_read(*id, writable)) {
-                Poll::Pending => return Some(false),
-                Poll::Ready(result) => {
-                    let result = result.map_err(|error| error.cause).and_then(|result| {
-                        let acquired = result.get(1).as_bool() == Some(true);
-                        if writable && !acquired && !*allow_contention {
-                            return Err("Another mount has reserved this disk for writing".into());
-                        }
-                        Ok(OpenedAdf {
-                            binding: BoundAdf {
-                                file: file.clone(),
-                                writable: acquired,
-                                reservation: acquired.then(|| Reservation(*id)),
-                                revision: result.get(2).as_f64().unwrap_or_default(),
-                                name: result
-                                    .get(3)
-                                    .as_string()
-                                    .unwrap_or_else(|| "packaged disk".into()),
-                            },
-                            bytes: Uint8Array::new(&result.get(0)).to_vec(),
-                        })
-                    });
-                    self.completed.push((file.clone(), writable, result));
-                }
-            }
-        }
-        Some(true)
-    }
-
-    pub fn clear(&mut self) {
-        self.requested = None;
-        self.completed.clear();
-    }
-
-    pub fn open(&self, file: &DiskFile, writable: bool) -> Result<OpenedAdf, String> {
-        self.completed
-            .iter()
-            .find(|(source, mode, _)| source == file && *mode == writable)
-            .map(|(_, _, result)| {
-                let opened = result.as_ref().map_err(Clone::clone)?;
-                let mut binding = opened.binding.authorization_copy();
-                // The window owns the lock count. Keep the prepared reservation
-                // alive until the candidate mount has retained its own access.
-                binding.reservation = opened.binding.reservation.as_ref().map(Reservation::retain);
-                binding.writable = binding.reservation.is_some();
-                Ok(OpenedAdf {
-                    binding,
-                    bytes: opened.bytes.clone(),
-                })
-            })
-            .unwrap_or_else(|| Err("The browser did not prepare this disk".into()))
-    }
-}
-
 #[wasm_bindgen(module = "/host_bridge.js")]
 extern "C" {
-    fn poll_adf_read(file: u32, writable: bool) -> JsValue;
-    fn retain_adf_write(file: u32);
+    fn read_host_adf(file: u32, writable: bool) -> js_sys::Promise;
     fn release_adf_write(file: u32);
     fn write_host_track(
         file: u32,
@@ -144,6 +89,50 @@ extern "C" {
         apply: &js_sys::Function,
         valid: &js_sys::Function,
     ) -> js_sys::Promise;
+}
+
+pub(super) async fn open_on_host(
+    file: &DiskFile,
+    writable: bool,
+    allow_contention: bool,
+) -> Result<OpenedAdf, String> {
+    let id = file
+        .browser_handle()
+        .ok_or("The package disk is unavailable")?;
+    let value = wasm_bindgen_futures::JsFuture::from(read_host_adf(id, writable))
+        .await
+        .map_err(|error| {
+            error
+                .as_string()
+                .unwrap_or_else(|| "Could not read the packaged disk".into())
+        })?;
+    let Poll::Ready(value) = response(value) else {
+        return Err("The browser did not return the disk image".into());
+    };
+    let value = value.map_err(|error| error.cause)?;
+    let acquired = value.get(1).as_bool() == Some(true);
+    if writable && !acquired && !allow_contention {
+        return Err("Another mount has reserved this disk for writing".into());
+    }
+    let reservation = acquired
+        .then(|| Reservation::register_on_page(id, value.get(2).as_f64().unwrap_or_default()));
+    Ok(OpenedAdf {
+        disk_id: None,
+        binding: BoundAdf {
+            file: file.clone(),
+            writable: acquired,
+            write_lease: reservation
+                .as_ref()
+                .map(|lease| std::sync::Arc::downgrade(&lease.0))
+                .unwrap_or_default(),
+            reservation,
+            name: value
+                .get(3)
+                .as_string()
+                .unwrap_or_else(|| "packaged disk".into()),
+        },
+        bytes: Uint8Array::new(&value.get(0)).to_vec(),
+    })
 }
 
 fn response(value: JsValue) -> Poll<Result<Array, StorageFailure>> {
@@ -179,29 +168,43 @@ fn response(value: JsValue) -> Poll<Result<Array, StorageFailure>> {
 #[derive(Debug, Clone)]
 pub struct BindingUpdate {
     writable: bool,
-    revision: f64,
 }
 
 #[derive(Debug)]
 pub(super) struct WriteBinding {
     file: u32,
+    lease: std::sync::Weak<()>,
     update: BindingUpdate,
+    revision: f64,
 }
 
 impl BoundAdf {
-    pub(super) fn write_binding(&self) -> WriteBinding {
-        let DiskFile::Browser(file) = self.file;
-        WriteBinding {
-            file,
-            update: BindingUpdate {
-                writable: self.writable,
-                revision: self.revision,
-            },
+    pub(super) fn write_binding(&self) -> Self {
+        Self {
+            writable: self.writable,
+            write_lease: self.write_lease.clone(),
+            ..self.authorization_copy()
         }
     }
 
+    fn into_write_target(self) -> Result<WriteBinding, String> {
+        PAGE_RESERVATIONS.with_borrow(|reservations| {
+            let reserved = reservations
+                .iter()
+                .find(|reservation| reservation.lease.ptr_eq(&self.write_lease))
+                .ok_or("The disk writer reservation was lost")?;
+            Ok(WriteBinding {
+                file: reserved.file,
+                lease: self.write_lease,
+                revision: reserved.revision,
+                update: BindingUpdate {
+                    writable: self.writable,
+                },
+            })
+        })
+    }
+
     pub(crate) fn apply_update(&mut self, update: BindingUpdate) {
-        self.revision = update.revision;
         if !update.writable {
             self.release_write();
         }
@@ -212,8 +215,14 @@ impl BoundAdf {
 /// awaiting browser storage the one active task owns the binding.
 #[derive(Debug)]
 pub(super) struct PageWriter {
-    idle: async_channel::Receiver<WriteStartup>,
-    park: async_channel::Sender<WriteStartup>,
+    idle: async_channel::Receiver<PageWriteTarget>,
+    park: async_channel::Sender<PageWriteTarget>,
+}
+
+#[derive(Debug)]
+struct PageWriteTarget {
+    jobs: async_channel::Receiver<super::WriteJob>,
+    binding: Result<(WriteBinding, DiskImageFormat), String>,
 }
 
 impl PageWriter {
@@ -224,7 +233,15 @@ impl PageWriter {
                 park: park.clone(),
                 idle,
             });
-            Self::run(first, park);
+            Self::run(
+                PageWriteTarget {
+                    jobs: first.jobs,
+                    binding: first.binding.and_then(|(binding, format)| {
+                        binding.into_write_target().map(|binding| (binding, format))
+                    }),
+                },
+                park,
+            );
         } else if let Some(writer) = slot {
             if let Ok(idle) = writer.idle.try_recv() {
                 Self::run(idle, writer.park.clone());
@@ -232,7 +249,7 @@ impl PageWriter {
         }
     }
 
-    fn run(mut startup: WriteStartup, park: async_channel::Sender<WriteStartup>) {
+    fn run(mut startup: PageWriteTarget, park: async_channel::Sender<PageWriteTarget>) {
         wasm_bindgen_futures::spawn_local(async move {
             // The emulation worker can close this queue at the same time. An
             // async receive installs a shared listener whose mutex may park the page.
@@ -281,7 +298,7 @@ async fn commit(
     });
     let promise = write_host_track(
         binding.file,
-        binding.update.revision,
+        binding.revision,
         apply.as_ref().unchecked_ref(),
         valid.as_ref().unchecked_ref(),
     );
@@ -301,7 +318,7 @@ async fn commit(
             .and_then(|v| v.as_bool())
             == Some(true)
         {
-            binding.update.revision = -1.0;
+            binding.revision = -1.0;
         }
     }
     let Poll::Ready(result) = response(value) else {
@@ -310,8 +327,17 @@ async fn commit(
             "Missing browser storage response",
         ));
     };
-    result.map(|response| {
-        binding.update.revision = response.get(2).as_f64().unwrap_or(binding.update.revision);
+    let result = result.map(|response| {
+        binding.revision = response.get(2).as_f64().unwrap_or(binding.revision);
         Uint8Array::new(&response.get(0)).to_vec()
-    })
+    });
+    PAGE_RESERVATIONS.with_borrow_mut(|reservations| {
+        if let Some(reserved) = reservations
+            .iter_mut()
+            .find(|reservation| reservation.lease.ptr_eq(&binding.lease))
+        {
+            reserved.revision = binding.revision;
+        }
+    });
+    result
 }

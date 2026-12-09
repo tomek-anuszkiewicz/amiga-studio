@@ -1,13 +1,25 @@
 //! Browser worker bootstrap and DOM input callbacks.
 
 use super::worker::{WorkerLoop, WorkerWait};
-use super::{HostInputEvent, HostRuntimeError, Ordering, SharedHost, Startup, Wake, WorkerPorts};
+use super::{
+    CommandSender, HostInputEvent, HostRuntimeError, Ordering, SharedHost, Startup, Wake,
+    WorkerPorts,
+};
 use std::cell::Cell;
 use std::sync::OnceLock;
 
 #[cfg(feature = "browser-test-observation")]
 #[path = "../../tests/support/browser_worker_exports.rs"]
 mod browser_worker_exports;
+#[cfg(feature = "browser-test-observation")]
+pub(crate) use browser_worker_exports::observe_disk_recording_gates;
+#[cfg(feature = "browser-test-observation")]
+pub(super) use browser_worker_exports::record_overlap_test_reply;
+
+#[cfg(feature = "browser-test-observation")]
+pub(super) use browser_worker_exports::{
+    observe_adf_ingress, observe_adf_replacement, observe_adf_reply,
+};
 
 #[derive(Debug)]
 pub(super) struct Worker;
@@ -79,6 +91,7 @@ extern "C" {
         notify: wasm_bindgen::JsValue,
         finished: wasm_bindgen::JsValue,
         input: wasm_bindgen::JsValue,
+        overlap: wasm_bindgen::JsValue,
     ) -> Result<web_sys::Worker, wasm_bindgen::JsValue>;
     pub fn take_pointer_capture_loss() -> bool;
     pub fn host_window_active() -> bool;
@@ -137,6 +150,13 @@ fn start_web(
         StartupSlot { sender, receiver }
     });
     let (sender, lifecycle) = ports.browser_handles(context);
+    let commands = CommandSender {
+        shared: ports.commands.0.clone(),
+    };
+    #[cfg(feature = "browser-test-observation")]
+    browser_worker_exports::register_page_commands(&commands);
+    let overlap =
+        Closure::<dyn FnMut(bool) -> bool>::new(move |active| commands.try_game_overlap(active));
     let notifier = lifecycle.clone();
     let mut storage = crate::host_media::DiskWriteService::default();
     let notify = Closure::<dyn FnMut()>::new(move || {
@@ -183,6 +203,7 @@ fn start_web(
         notify.into_js_value(),
         finished.into_js_value(),
         input.into_js_value(),
+        overlap.into_js_value(),
     ) {
         Ok(worker) => Ok(worker),
         Err(_) => {
@@ -190,12 +211,6 @@ fn start_web(
             Err(HostRuntimeError::StartupFailed)
         }
     }
-}
-
-/// Suspend the owner between slices even when the browser stops painting a hidden tab.
-#[wasm_bindgen::prelude::wasm_bindgen]
-pub fn host_worker_overlap(overlapping: bool) {
-    let _ = with_web_owner(|owner| owner.worker.set_game_overlap(overlapping));
 }
 
 /// Called only by the worker. Negative delays mean event wait or final teardown.

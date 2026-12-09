@@ -3,7 +3,7 @@ use super::*;
 fn launch_with_disks(disks: [Option<(&str, &Path)>; 4]) -> HostCommand {
     HostCommand::Launch {
         read_only: [true; 4],
-        disk_files: disks.map(|disk| disk.map(|(_, path)| DiskFile::Native(path.to_owned()))),
+        disk_files: disks.map(|disk| disk.map(|(_, path)| DiskFile::native(path.to_owned()))),
         rom_name: Some("pal.rom".into()),
         disk_names: disks.map(|disk| disk.map(|(id, _)| id.into())),
         setup: MachineSetup {

@@ -222,10 +222,15 @@ releases held keyboard keys and mouse buttons and preserves its run or pause
 state.
 
 When multiple tabs in the same browser profile and origin open the same game,
-each shows a warning and suspends the machine. Once one tab remains, it
-returns to its own prior view and run state. A tab stopped by storage quota
-exhaustion stays stopped. The same browser profile and origin recover the
-last committed progress, disk revisions and input preferences after close.
+each shows a warning and suspends the machine. The page queues its overlap
+state through Exchange independently of drawing. The worker applies known
+overlap before the first guest execution and can suspend during a pending
+storage operation or picture request. If the command queue is full, the page
+retries its latest state when space becomes available. Once one tab remains,
+it returns to its own prior view and run state. A manually paused tab stays
+paused. A tab stopped by storage quota exhaustion stays stopped. The same
+browser profile and origin recover the last committed progress, disk revisions
+and input preferences after close.
 Closing the page or app requests no additional progress save.
 
 The player panel aligns the DF0 through DF3 labels, drive status and disk
@@ -301,10 +306,12 @@ ejects their disks before renaming the directory. Protected disks can stay
 mounted. The owner checks that the new paths identify the same files before
 using them. [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
-When the player replaces a disk, the owner ejects the old image before looking
-up and reading the replacement source. The replacement can proceed while an
-earlier write attempt is pending. The host checks that an attempt still has
-access to its original target. It reports an invalidated attempt against that
+When the player replaces a disk, the worker confirms ejection before the host
+looks up and reads the replacement. The host queues the complete image with
+its disk identity and requested protection. The worker validates the image
+and accepts it only for the current selection and machine generation. The
+replacement can proceed while an earlier write attempt is pending. The host
+checks that an attempt still has access to its original target. It reports an invalidated attempt against that
 disk and keeps the replacement independent of the old write. A failed
 replacement leaves that drive empty and protected. A canceled or unchanged
 selection leaves the drive as it was. Startup, insertion,
@@ -315,10 +322,21 @@ and access for an unchanged mount. A failed Reset or load leaves the running
 session intact.
 [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
-A rejected mount or unmount shows an **OK** dialog with the cause and identifies
-the drive and selected disk when known. A disk that fails the initial access or
-format checks stays unmounted. Runtime write failures open the log console
-below the picture in Game on either host and in native Studio. The console retains
+When the host cannot look up or read an image, it opens an **OK** dialog
+with the cause, drive and disk when known. The same dialog displays an image
+validation or drive error from the corresponding worker reply. A disk that
+fails these checks stays unmounted. A delayed result for a superseded
+selection or machine cannot open a dialog or install a disk.
+
+Choosing **Eject / Empty** queues the ejection. The worker processes it at its
+usual cadence, independently of outstanding recordings. When the host receives
+a recording for storage, it checks that the original drive still holds the
+original disk under the same mount and that its bound target is valid.
+A refusal preserves the image and identifies the original drive, disk and
+cause in the log and lower console.
+
+Runtime write failures open the log console below the picture in Game on
+either host and in native Studio. The console retains
 the latest 100 reports in memory and shows
 the operation, cause, drive and disk when applicable, and what storage outcome
 is known. Each failed attempt appears once across polls and view changes.
@@ -786,7 +804,14 @@ even when egui repeats layout. The worker and emulation core leave repaint
 requests and browser wake messages to host integration. Host wakes prompt the
 recipient to service its queues and carry no status or pixels. The native GUI
 uses `request_repaint` when it needs a draw. Browser host integration uses
-worker messages to prompt the corresponding GUI repaint.
+worker messages to prompt the corresponding GUI repaint. The browser
+bootstrap supplies the WebAssembly module and shared memory. Worker wakes
+carry no payload.
+
+The host owns ADF paths, file handles and browser storage keys. The command
+queue carries complete images and disk identities for worker validation
+and preparation. The host retains the associated storage access under the
+identity used by the accepted mount.
 
 Reset and successful loads advance the machine generation, which identifies
 one machine timeline. The GUI accepts the matching reset or load reply before

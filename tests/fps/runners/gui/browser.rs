@@ -3,7 +3,6 @@
 use super::{focus, GameFps, Stage};
 use crate::EmulatorApp;
 use exchange::fps::FloppyWorkload;
-use exchange::host_commands::DiskFile;
 use exchange::machine_config::{A500Preset, VideoStandard};
 use js_sys::{Reflect, Uint8Array};
 use sha2::{Digest, Sha256};
@@ -60,9 +59,11 @@ impl PackageBoot {
             || drive.read_only == writable
             || drive.write_access != writable
             || disk.allow_writing != writable
-            || !app.player.disks.iter().any(|entry| {
-                entry.id == disk.id && matches!(entry.file, Some(DiskFile::Browser(_)))
-            })
+            || !app
+                .player
+                .disks
+                .iter()
+                .any(|entry| entry.id == disk.id && entry.file.is_some())
         {
             return Err(
                 "The package did not start a new standard PAL Game with its ADF in DF0".into(),

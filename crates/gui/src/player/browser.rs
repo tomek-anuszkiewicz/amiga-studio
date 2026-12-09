@@ -252,7 +252,7 @@ impl EmulatorApp {
                 id: disk.id.clone(),
                 label: disk.filename.clone(),
                 bytes: None,
-                file: Some(DiskFile::Browser(index as u32 + 1)),
+                file: Some(DiskFile::browser(index as u32 + 1)),
                 read_only: !disk.allow_writing,
             })
             .collect();

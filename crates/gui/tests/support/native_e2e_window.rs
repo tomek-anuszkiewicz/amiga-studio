@@ -268,7 +268,7 @@ impl NativeWindow {
                         let mounted = self.app.player.mounted[index].as_ref()
                             .and_then(|id| self.app.player.disks.iter().find(|disk| &disk.id == id))
                             .and_then(|disk| disk.file.as_ref())
-                            .map(|DiskFile::Native(path)| path);
+                            .and_then(DiskFile::native_path);
                         json!({"connected": drive.connected, "inserted": drive.inserted,
                             "read_only": drive.read_only, "write_access": drive.write_access,
                             "write_failed": drive.write_failed,

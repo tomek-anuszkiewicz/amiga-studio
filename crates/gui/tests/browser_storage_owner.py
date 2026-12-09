@@ -2,7 +2,6 @@
 
 import argparse
 from pathlib import Path
-from shutil import copyfile
 import sys
 from tempfile import TemporaryDirectory
 
@@ -15,7 +14,7 @@ from browser_support import chromium_options
 
 
 PAGE = """<canvas id="amiga_canvas"></canvas><script type="module">
-import {package_task, poll_package_task, register_package, register_packaged_disk, start_machine_worker, write_host_track} from './host_bridge.js';
+import {package_task, poll_package_task, read_host_adf, register_package, register_packaged_disk, release_adf_write, write_host_track} from './host_bridge.js';
 const quota = location.search === '?quota';
 register_package(quota ? 'storage-quota-owner' : 'two-storage-owners');
 const image = quota ? new Uint8Array(901120) : new Uint8Array([10, 11, 12, 13]);
@@ -29,12 +28,6 @@ if (quota) {
     }
 }
 register_packaged_disk('disk', 'fixture.adf', image);
-const memory = new WebAssembly.Memory({initial:1, maximum:1, shared:true});
-const worker = start_machine_worker(null, memory, () => {}, () => {}, () => true);
-let complete;
-worker.addEventListener('message', ({data}) => {
-    if (data.type === 'observed') complete(data.result);
-});
 window.command = async args => {
     if (args.command === 'write') {
         const result = await write_host_track(1, args.revision, current => {
@@ -46,7 +39,16 @@ window.command = async args => {
         if (Array.isArray(result)) result[0] = Array.from(result[0]);
         return result;
     }
-    return new Promise(resolve => { complete = resolve; worker.postMessage(args); });
+    if (args.command === 'read') {
+        const result = await read_host_adf(1, args.writable);
+        if (Array.isArray(result)) result[0] = Array.from(result[0]);
+        return result;
+    }
+    if (args.command === 'release') {
+        release_adf_write(1);
+        return true;
+    }
+    throw new Error('Unknown storage fixture command: ' + args.command);
 };
 window.runPackageTask = (action, argument = '') => new Promise(resolve => {
     const id = package_task(action, '', argument);
@@ -58,10 +60,8 @@ window.runPackageTask = (action, argument = '') => new Promise(resolve => {
     collect();
 });
 window.holdDiskResult = message => {
-    if (window.loseAll && message?.type === 'adf-result' && message.operation === 'write'
-        && message.result !== undefined) return true;
-    if (window.loseAck && message?.type === 'adf-result' && message.operation === 'write'
-        && Array.isArray(message.result) && !message.confirmation) {
+    if (window.loseAll && message.result !== undefined) return true;
+    if (window.loseAck && Array.isArray(message.result) && !message.confirmation) {
         window.loseAck = false;
         window.failConfirmation = true;
         return true;
@@ -127,12 +127,11 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
         source = bridges[0].read_text(encoding="utf-8")
-        marker = "function deliverDiskResult(receiver, message) {"
+        marker = "    const send = data => receiver.postMessage(data);"
         assert source.count(marker) == 1
         (root / "host_bridge.js").write_text(source.replace(
-            marker, marker + "\n    if (globalThis.holdDiskResult?.(message)) return;",
+            marker, "    const send = data => { if (!globalThis.holdDiskResult?.(data)) receiver.postMessage(data); };",
         ), encoding="utf-8")
-        copyfile(Path(__file__).parent / "support/storage_owner_worker.js", root / "machine_worker.js")
         (root / "index.html").write_text(PAGE, encoding="utf-8")
         with serve_distribution(root) as origin:
             browser = chromium.launch(**chromium_options(chromium, executable, visible=visible))
@@ -160,7 +159,7 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
                 assert second.evaluate("""async () => (await navigator.locks.query()).held
                     .filter(lock => lock.name.includes('amiga-player-writer')).length""") == 1
                 second.evaluate("""() => {window.waiting = command({command:'read',writable:true});}""")
-                # Keep the transaction active longer than the worker's entire
+                # Keep the transaction active longer than the adapter's entire
                 # confirmation window. Unresolved live work must stay pending.
                 assert first.evaluate("""async () => {
                     await new Promise(resolve => setTimeout(resolve, 3300));
@@ -182,7 +181,7 @@ def check_storage_reservations(chromium, executable, distribution, *, visible=Tr
                 expected = [10, 20, 21, 22, 14]
                 assert call(first, "write", revision=-1, offset=3, value=22) == [expected, True, 3]
                 # Once the database transaction has ended, suppress all result
-                # messages. A stopped worker must still settle the attempt once.
+                # deliveries. The page must still settle the attempt once.
                 first.evaluate("window.loseAll = true")
                 failure = call(first, "write", revision=3, offset=0, value=9)
                 assert failure["unknown"] and "after confirmation" in failure["cause"], failure

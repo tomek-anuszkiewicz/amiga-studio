@@ -709,6 +709,293 @@ fn eject_first_game_disk(h: &mut egui_kittest::Harness<'_, EmulatorApp>) {
     common::wait_harness(h, |app| app.player.mounted[0].is_none());
 }
 
+#[test]
+fn plain_eject_leaves_the_drive_empty_before_a_recording_reaches_storage() {
+    use egui_kittest::kittest::Queryable;
+    use exchange::host_runtime::RecordingDelivery;
+    use exchange::test_support::indexed_sector_write;
+
+    let (root, mut library) = library();
+    let profile = tempfile::tempdir().unwrap();
+    let game = &mut library.games[0];
+    game.manifest.disks[0].allow_writing = true;
+    write_game_manifest(game);
+    let disk = game.directory.join("disks/Disk 1.adf");
+    let original = std::fs::read(&disk).unwrap();
+    let payload = [0x93; 512];
+    assert_ne!(&original[..512], &payload);
+
+    let (sector, write) = indexed_sector_write(0, &payload, 0);
+    let mut guest = vec![0x46, 0xfc, 0x27, 0x00]; // Mask interrupts while polling.
+    for (address, value) in [
+        (0xbfe001_u32, 0x00fe_u16),
+        (0xbfe201, 1), // Map Chip RAM to the low addresses used by DMA.
+        (0xbfd100, 0xff),
+        (0xbfd300, 0xff),
+        (0xbfd100, 0x7f),
+    ] {
+        guest.extend([0x13, 0xfc]);
+        guest.extend(value.to_be_bytes());
+        guest.extend(address.to_be_bytes());
+    }
+    for (index, word) in sector.chunks_exact(2).enumerate() {
+        guest.extend([0x33, 0xfc, word[0], word[1]]);
+        guest.extend((0x2000_u32 + index as u32 * 2).to_be_bytes());
+    }
+    guest.extend(write);
+    let mut kickstart = rom();
+    kickstart[0x100..0x100 + guest.len()].copy_from_slice(&guest);
+    std::fs::write(root.join("kick.rom"), kickstart).unwrap();
+
+    let delivery = RecordingDelivery::default();
+    let mut app = EmulatorApp::with_startup(exchange::Startup {
+        view: ViewMode::ScreenOnly,
+        floppy_log_directory: Some(Some(profile.path().to_owned())),
+        recording_delivery: Some(delivery.clone()),
+        ..Default::default()
+    });
+    app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
+    app.player.native.library_root = Some(root);
+    app.start_library_game(game.clone(), None);
+    let mut h = session_harness(app);
+    common::wait_harness(&mut h, |app| {
+        app.host.status.running && delivery.held() == 1
+    });
+    let before = h.state().host.status;
+    assert!(before.drives[0].inserted && before.drives[0].write_access);
+    assert_eq!(std::fs::read(&disk).unwrap(), original);
+    assert!(!profile.path().join("floppy-errors.log").exists());
+
+    eject_first_game_disk(&mut h);
+    let ejected = h.state().host.status;
+    assert!(!ejected.drives[0].inserted && ejected.drives[0].read_only);
+    assert!(!ejected.drives[0].write_access && ejected.running);
+    assert_eq!(ejected.generation, before.generation);
+    assert_player_drive_text(&h, "DF0:", "Empty");
+    common::wait_harness(&mut h, |app| app.host.status.cck > ejected.cck);
+    assert_eq!(delivery.held(), 1);
+    assert!(h.state().file_error.is_none());
+    assert!(h.query_by_label("Storage errors").is_none());
+
+    delivery.release();
+    let cause = "The original disk mount is no longer authorized";
+    let log_path = profile.path().join("floppy-errors.log");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        h.step();
+        let advanced = h.state().host.status.cck > ejected.cck;
+        let logged = std::fs::read_to_string(&log_path).is_ok_and(|log| log.contains(cause));
+        let displayed =
+            h.query_by_label("Storage errors").is_some() && h.query_by_label(cause).is_some();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Recording refusal did not settle with guest progress, a log entry and a GUI report (progress {advanced}, log {logged}, GUI {displayed})"
+        );
+        if advanced && logged && displayed {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(delivery.held(), 0);
+    assert_eq!(std::fs::read(&disk).unwrap(), original);
+    assert!(h.state().file_error.is_none());
+    assert!(h.query_by_label("OK").is_none());
+    assert_eq!(
+        std::fs::read_to_string(&log_path)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["Write disk recording | DF0 | Disk 1.adf | The original disk mount is no longer authorized | The update did not reach storage."]
+    );
+}
+
+#[test]
+fn native_player_queues_complete_adfs_and_reports_read_and_format_failures() {
+    use egui_kittest::kittest::Queryable;
+    use exchange::host_runtime::{AdfObservation, AdfTrace};
+    use exchange::test_support::indexed_sector_write;
+
+    let (root, mut library) = library();
+    let game = &mut library.games[0];
+    let ordinary_path = game.directory.join("disks/Disk 1.adf");
+    let extended_path = game.directory.join("disks/Extended.adf");
+    let mut ordinary = vec![0x11; ADF_BYTES];
+    let ordinary_sector = [0x73; 512];
+    ordinary[..512].copy_from_slice(&ordinary_sector);
+    ordinary[ADF_BYTES - 512..].fill(0xa6);
+    std::fs::write(&ordinary_path, &ordinary).unwrap();
+
+    let extended_sector = [0x4a; 512];
+    let (mut track, _) = indexed_sector_write(0, &extended_sector, 0);
+    const RAW_BYTES: u32 = 12_500;
+    track.resize(RAW_BYTES as usize, 0xaa);
+    let mut extended = b"UAE-1ADF".to_vec();
+    extended.extend([0, 0, 0, 160]);
+    for surface in 0..160 {
+        let allocation = if surface == 0 { RAW_BYTES } else { 0 };
+        extended.extend([0, 0, 0, 1]);
+        extended.extend(allocation.to_be_bytes());
+        extended.extend((allocation * 8).to_be_bytes());
+    }
+    extended.extend(track);
+    std::fs::write(&extended_path, &extended).unwrap();
+    game.manifest.disks.push(GameDisk {
+        allow_writing: false,
+        id: "extended".into(),
+        filename: "Extended.adf".into(),
+    });
+    write_game_manifest(game);
+
+    let trace = AdfTrace::default();
+    let mut app = EmulatorApp::with_startup(exchange::Startup {
+        view: ViewMode::ScreenOnly,
+        adf_trace: Some(trace.clone()),
+        ..Default::default()
+    });
+    app.player.native.library_root = Some(root);
+    app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
+    app.start_library_game(game.clone(), None);
+    let mut h = session_harness(app);
+    common::wait_harness(&mut h, |app| {
+        app.player.mounted[0].as_deref() == Some("disk-one")
+    });
+    let generation = h.state().host.status.generation;
+    let expect_image = |observations: &[AdfObservation],
+                        expected: &[u8],
+                        expected_disk: &str,
+                        success| {
+        let images = observations
+            .iter()
+            .filter_map(|observation| match observation {
+                AdfObservation::Image {
+                    request,
+                    generation,
+                    drive,
+                    disk,
+                    bytes,
+                } => Some((request, generation, drive, disk, bytes)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let [(request, generation, drive, disk, bytes)] = images.as_slice() else {
+            panic!(
+                "Expected one complete ADF at worker ingress, got {}",
+                images.len()
+            );
+        };
+        assert_eq!(**drive, 0);
+        assert_eq!(disk.as_deref(), Some(expected_disk));
+        assert_eq!(bytes.len(), expected.len());
+        assert!(
+            bytes.as_slice() == expected,
+            "DF0 received different ADF bytes"
+        );
+        assert!(observations.iter().any(|entry| matches!(entry, AdfObservation::BeforeRead { request: read_id, generation: read_generation } if read_id == *request && read_generation == *generation)));
+        assert!(observations.iter().any(|entry| matches!(entry, AdfObservation::Reply { request: reply_id, accepted } if reply_id == *request && *accepted == success)));
+    };
+    expect_image(&trace.take(), &ordinary, "disk-one", true);
+    common::command(h.state_mut(), HostCommand::Pause)
+        .value
+        .unwrap();
+    common::wait_harness(&mut h, |app| !app.host.status.running);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), ordinary_sector);
+    common::settle_harness(&mut h);
+
+    let select = |h: &mut egui_kittest::Harness<'_, EmulatorApp>, label: &str| {
+        open_player_drive(h, "DF0:");
+        h.get_by_label(label).click();
+        h.step();
+    };
+    let assert_failed_mount = |h: &egui_kittest::Harness<'_, EmulatorApp>| {
+        assert_eq!(h.state().host.status.generation, generation);
+        let drive = h.state().host.status.drives[0];
+        assert!(!drive.inserted && drive.read_only && !drive.write_access);
+        assert_player_drive_text(h, "DF0:", "Empty");
+        assert!(h.query_by_label("Storage errors").is_none());
+    };
+    let dismiss = |h: &mut egui_kittest::Harness<'_, EmulatorApp>| {
+        h.get_by_label("OK").click_accesskit();
+        common::wait_harness(h, |app| app.file_error.is_none());
+    };
+
+    trace.hold_next_read();
+    select(&mut h, "2 - Extended.adf");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !trace.read_is_held() || h.state().host.status.drives[0].inserted {
+        h.step();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Host read did not wait after ejection"
+        );
+        std::thread::sleep(exchange::host_runtime::HOST_RETRY_DELAY);
+    }
+    assert_failed_mount(&h);
+    assert!(h.state().file_error.is_none());
+    let observations = trace.take();
+    let [AdfObservation::ReplacementReady {
+        request,
+        generation: ejected_generation,
+        drive,
+        status,
+    }, AdfObservation::BeforeRead {
+        request: read_id,
+        generation: read_generation,
+    }] = observations.as_slice()
+    else {
+        panic!("The replacement was not acknowledged before the host read");
+    };
+    assert_eq!(
+        (*drive, *ejected_generation, *read_generation),
+        (0, generation, generation)
+    );
+    assert_eq!(request, read_id);
+    assert!(!status.inserted && status.read_only);
+    std::fs::remove_file(&extended_path).unwrap();
+    trace.release_read();
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    let error = h.state().file_error.as_deref().unwrap();
+    let missing = std::fs::File::open(&extended_path).unwrap_err().to_string();
+    assert!(
+        error.starts_with("Could not open DF0 (Extended.adf): ") && error.contains(&missing),
+        "{error}"
+    );
+    assert!(
+        trace.take().is_empty(),
+        "A failed read reached the worker as an image command"
+    );
+    assert_failed_mount(&h);
+    dismiss(&mut h);
+
+    select(&mut h, "1 - Disk 1.adf");
+    common::wait_harness(&mut h, |app| {
+        app.player.mounted[0].as_deref() == Some("disk-one")
+    });
+    expect_image(&trace.take(), &ordinary, "disk-one", true);
+    let invalid = b"Unsupported ADF length";
+    std::fs::write(&extended_path, invalid).unwrap();
+    select(&mut h, "2 - Extended.adf");
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    assert_eq!(
+        h.state().file_error.as_deref(),
+        Some("Could not open DF0 (Extended.adf): Unsupported ADF length: 22 bytes")
+    );
+    assert_failed_mount(&h);
+    expect_image(&trace.take(), invalid, "extended", false);
+    assert_eq!(std::fs::read(&extended_path).unwrap(), invalid);
+    dismiss(&mut h);
+
+    std::fs::write(&extended_path, &extended).unwrap();
+    select(&mut h, "2 - Extended.adf");
+    common::wait_harness(&mut h, |app| {
+        app.player.mounted[0].as_deref() == Some("extended")
+    });
+    expect_image(&trace.take(), &extended, "extended", true);
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(disk_dma::read_sector(h.state_mut(), 0, 0), extended_sector);
+    assert_eq!(std::fs::read(&ordinary_path).unwrap(), ordinary);
+    assert_eq!(std::fs::read(&extended_path).unwrap(), extended);
+}
+
 const ADF_BYTES: usize = 901_120;
 type DiskLayout<'a> = [Option<(&'a str, &'a str, u8)>; 4];
 
@@ -902,7 +1189,7 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
     let offline_disk = &h.state().player.disks[1];
     assert_eq!(offline_disk.id, "disk-two");
-    assert_eq!(offline_disk.file, Some(DiskFile::Native(source.clone())));
+    assert_eq!(offline_disk.file, Some(DiskFile::native(source.clone())));
     assert!(!source.try_exists().unwrap());
     open_player_drive(&mut h, "DF0:");
     h.get_by_label("2 - Disk 2.adf").click();
@@ -1177,7 +1464,7 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
     }
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
     let disk = moved.join("disks/Disk 1.adf");
-    assert_eq!(h.state().player.disks[0].file, Some(DiskFile::Native(disk)));
+    assert_eq!(h.state().player.disks[0].file, Some(DiskFile::native(disk)));
 
     // Enabling writes validates the mounted path and would fail at the old location.
     common::command(
@@ -1374,7 +1661,7 @@ fn start_diagnostic_fixture(app: &mut EmulatorApp, disks: DiskLayout<'_>) {
                 .unwrap()
                 .join(format!("{id}.adf"));
             std::fs::write(&path, vec![fill; ADF_BYTES]).unwrap();
-            DiskFile::Native(path)
+            DiskFile::native(path)
         })
     });
     let mounted = disks.map(|disk| disk.map(|(id, _, _)| id.into()));
@@ -2106,7 +2393,7 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
         common::wait_harness(&mut h, |app| app.host.status.running);
         let startup_disk = &h.state().player.disks[1];
         assert_eq!(startup_disk.id, "disk-two");
-        assert_eq!(startup_disk.file, Some(DiskFile::Native(source.clone())));
+        assert_eq!(startup_disk.file, Some(DiskFile::native(source.clone())));
         if invalid {
             assert_eq!(std::fs::read(&source).unwrap(), invalid_adf);
         } else {

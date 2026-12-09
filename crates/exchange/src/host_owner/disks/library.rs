@@ -2,51 +2,89 @@
 
 use super::{mount_rejection, MachineOwner};
 use crate::host_commands::DiskFile;
-use crate::library_media::LibraryGameLocation;
+use crate::host_media::{AdfRelocation, OpenedAdf, PreparedRelocation};
+use save_state::disk_image::validate_adf;
 
 impl MachineOwner {
     pub(in crate::host_owner) fn mount_library_disk(
         &mut self,
         drive: usize,
-        game: &LibraryGameLocation,
         disk_id: String,
         name: Option<&str>,
+        opened: Option<OpenedAdf>,
     ) -> Result<(), String> {
         let selected = name.unwrap_or(&disk_id).to_owned();
         let reject = |error| mount_rejection(drive, Some(&selected), error);
         self.check_disk_drive(drive).map_err(reject)?;
-        if self.association.game_id.as_ref() != Some(&game.game_id) {
-            return Err(reject(
-                "The selected disk belongs to a different game".into(),
-            ));
-        }
         if self.same_mounted_disk(drive, Some(&disk_id), None) {
             return Ok(());
         }
-        self.eject_for_replacement(drive).map_err(reject)?;
-        let game = game.resolve_current().map_err(reject)?;
-        let disk = game
-            .manifest
-            .disks
-            .iter()
-            .find(|disk| disk.id == disk_id)
-            .ok_or_else(|| reject("This disk is missing from the game's manifest".into()))?;
-        let file = disk.asset_path(&game.directory).map_err(reject)?;
+        let opened = opened.ok_or_else(|| reject("The host did not prepare this disk".into()))?;
+        let filename = opened.binding.name();
+        let file = opened.binding.file.clone();
+        let read_only = !opened.binding.writable;
         self.mount_disk_source(
             drive,
             None,
             Some(disk_id),
-            Some(disk.filename.clone()),
-            Some(DiskFile::Native(file)),
-            !disk.allow_writing,
+            Some(filename.clone()),
+            Some(file),
+            read_only,
+            Some(opened),
         )
-        .map_err(|error| mount_rejection(drive, Some(&disk.filename), error))
+        .map_err(|error| mount_rejection(drive, Some(&filename), error))
+    }
+
+    pub(super) fn plan_relocations(
+        &self,
+        game_id: &str,
+        disk_files: &[(String, DiskFile)],
+    ) -> Result<Vec<AdfRelocation>, String> {
+        if self.association.game_id.as_deref() != Some(game_id) {
+            return Err("The moved disks belong to a different game".into());
+        }
+        Ok(self
+            .library_bindings()
+            .filter_map(|(mounted_drive, id, binding)| {
+                let (_, destination) = disk_files.iter().find(|(key, _)| key == id)?;
+                if *destination == binding.file {
+                    return None;
+                }
+                Some(AdfRelocation {
+                    mounted_drive,
+                    disk_id: id.to_owned(),
+                    binding: binding.clone(),
+                    destination: destination.clone(),
+                })
+            })
+            .collect())
+    }
+
+    fn library_bindings(
+        &self,
+    ) -> impl Iterator<Item = (Option<usize>, &str, &crate::host_media::BoundAdf)> {
+        let mounted = self
+            .association
+            .mounted
+            .iter()
+            .zip(&self.disks.mounted)
+            .enumerate()
+            .filter_map(|(drive, (id, binding))| {
+                Some((Some(drive), id.as_deref()?, binding.as_ref()?))
+            });
+        mounted.chain(
+            self.disks
+                .authorized
+                .iter()
+                .map(|(id, binding)| (None, id.as_str(), binding)),
+        )
     }
 
     pub(in crate::host_owner) fn relocate_library_disks(
         &mut self,
         game_id: &str,
         disk_files: &[(String, DiskFile)],
+        mut prepared: Vec<PreparedRelocation>,
     ) -> Result<(), String> {
         if self.association.game_id.as_deref() != Some(game_id) {
             return Err("The moved disks belong to a different game".into());
@@ -57,13 +95,14 @@ impl MachineOwner {
             .mounted
             .iter()
             .zip(&mut self.disks.mounted)
-            .filter_map(|(id, disk)| Some((id.as_deref()?, disk.as_mut()?)));
+            .enumerate()
+            .filter_map(|(drive, (id, disk))| Some((Some(drive), id.as_deref()?, disk.as_mut()?)));
         let authorized = self
             .disks
             .authorized
             .iter_mut()
-            .map(|(id, disk)| (id.as_str(), disk));
-        for (id, binding) in mounted.chain(authorized) {
+            .map(|(id, disk)| (None, id.as_str(), disk));
+        for (drive, id, binding) in mounted.chain(authorized) {
             let Some((_, file)) = disk_files.iter().find(|(key, _)| key == id) else {
                 binding.disable_write();
                 continue;
@@ -71,12 +110,27 @@ impl MachineOwner {
             if *file == binding.file {
                 continue;
             }
-            if let Err(error) = binding.relocate(file) {
-                errors.push(format!(
-                    "Could not open the moved ADF {}: {error}",
-                    binding.name()
-                ));
-                binding.disable_write();
+            let relocated = prepared
+                .iter()
+                .position(|entry| entry.mounted_drive == drive && entry.disk_id == id)
+                .ok_or_else(|| "The host did not prepare the moved disk".to_owned())
+                .and_then(|index| {
+                    let Some(opened) = prepared.swap_remove(index).opened else {
+                        return Ok(None);
+                    };
+                    validate_adf(&opened.bytes)?;
+                    Ok(Some(opened.binding))
+                });
+            match relocated {
+                Ok(Some(relocated)) => *binding = relocated,
+                Ok(None) => binding.disable_write(),
+                Err(error) => {
+                    errors.push(format!(
+                        "Could not open the moved ADF {}: {error}",
+                        binding.name()
+                    ));
+                    binding.disable_write();
+                }
             }
         }
         for drive in 0..self.disks.mounted.len() {

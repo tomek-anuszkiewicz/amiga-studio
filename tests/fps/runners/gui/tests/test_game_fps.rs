@@ -241,7 +241,7 @@ fn floppy_write_owner(idle: u16, gate_open: bool) -> (FpsWorker, tempfile::TempD
             bytes: None,
             disk_id: Some("private".into()),
             name: Some("private.adf".into()),
-            file: Some(DiskFile::Native(disk)),
+            file: Some(DiskFile::native(disk)),
         },
         HostCommand::SetDiskReadOnly {
             drive: 0,

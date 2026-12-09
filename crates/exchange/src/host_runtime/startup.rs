@@ -10,6 +10,10 @@ pub struct Startup {
     pub native_fixture: Option<crate::test_support::NativeFixture>,
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
     pub execution_gate: Option<ExecutionGate>,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+    pub recording_delivery: Option<super::RecordingDelivery>,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+    pub adf_trace: Option<super::AdfTrace>,
     pub utc: i64,
     pub battery: crate::rtc_battery::RtcBattery,
     pub boot: Option<crate::media::MachineSetup>,

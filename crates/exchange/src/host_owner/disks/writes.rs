@@ -51,6 +51,8 @@ impl MachineOwner {
         if batch.is_empty() {
             return;
         }
+        #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+        crate::host_runtime::observe_disk_recording_gates(&batch);
         for snapshot in batch.into_snapshots() {
             let drive = snapshot.drive();
             let name = self.sources.disks[drive]
@@ -142,18 +144,11 @@ impl MachineOwner {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    /// An explicit replacement invalidates the outgoing mount. Plain eject,
-    /// protection changes and commands that consume current sources settle first.
+    /// Eject and replacement invalidate the outgoing mount. Protection changes
+    /// and commands that consume current sources settle first.
     fn disk_barrier(command: &HostCommand) -> Option<Option<usize>> {
         match command {
-            HostCommand::MountDisk {
-                drive,
-                disk_id: None,
-                bytes: None,
-                file: None,
-                ..
-            }
-            | HostCommand::SetDiskReadOnly { drive, .. } => Some(Some(*drive)),
+            HostCommand::SetDiskReadOnly { drive, .. } => Some(Some(*drive)),
             HostCommand::Reset
             | HostCommand::ResetWarm
             | HostCommand::ResetPlayer(_)
@@ -177,15 +172,7 @@ impl MachineOwner {
     }
 
     pub(crate) fn prepare_disk_command(&mut self, command: &HostCommand) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.check_disk_barrier(command).is_ok()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.check_disk_barrier(command).is_ok()
-                && (self.storage_exhausted || self.prepare_disk_reads(command))
-        }
+        self.check_disk_barrier(command).is_ok()
     }
 
     pub(in crate::host_owner) fn check_disk_barrier(
@@ -237,12 +224,7 @@ impl MachineOwner {
     fn protects_disk_for_settlement(command: &HostCommand) -> bool {
         matches!(
             command,
-            HostCommand::MountDisk {
-                disk_id: None,
-                bytes: None,
-                file: None,
-                ..
-            } | HostCommand::SetDiskReadOnly {
+            HostCommand::SetDiskReadOnly {
                 read_only: true,
                 ..
             } | HostCommand::Reset

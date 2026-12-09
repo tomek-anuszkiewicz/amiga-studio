@@ -3,22 +3,53 @@ mod publication;
 
 use super::{ClosedTrack, DiskFile, OpenedAdf, WriteStartup, MAX_ADF_BYTES};
 use crate::host_commands::StorageFailure;
-use save_state::disk_image::validate_adf;
 use save_state::disk_image::DiskImageFormat;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
 mod windows_permissions;
 
 #[derive(Debug)]
+struct FileLease(u64);
+
+static RESERVATIONS: Mutex<std::collections::BTreeMap<u64, Arc<File>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+static NEXT_RESERVATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl FileLease {
+    fn register(file: File) -> Arc<Self> {
+        let id = NEXT_RESERVATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        RESERVATIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, Arc::new(file));
+        Arc::new(Self(id))
+    }
+
+    fn file(&self) -> Option<Arc<File>> {
+        RESERVATIONS.lock().ok()?.get(&self.0).cloned()
+    }
+}
+
+impl Drop for FileLease {
+    fn drop(&mut self) {
+        if let Ok(mut reservations) = RESERVATIONS.lock() {
+            reservations.remove(&self.0);
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct BoundAdf {
     pub file: DiskFile,
     pub writable: bool,
-    path: std::path::PathBuf,
+    destination: DiskFile,
+    label: String,
     identity: FileIdentity,
-    reservation: Option<File>,
+    reservation: Option<Arc<FileLease>>,
 }
 
 impl BoundAdf {
@@ -27,31 +58,94 @@ impl BoundAdf {
     }
 
     pub fn name(&self) -> String {
-        self.path
-            .file_name()
-            .unwrap_or(self.path.as_os_str())
-            .to_string_lossy()
-            .into_owned()
+        self.label.clone()
     }
 
     pub(crate) fn disable_write(&mut self) {
         self.writable = false;
     }
 
-    pub(crate) fn enable_write(&mut self) -> Result<(), String> {
-        if self.reservation.is_none() {
-            return Err("The ADF mount has no write reservation".into());
+    pub fn authorization_copy(&self) -> Self {
+        Self {
+            writable: false,
+            reservation: None,
+            ..self.clone()
         }
-        let file = self.open_destination().map_err(|error| error.to_string())?;
+    }
+
+    pub(super) fn reopen_on_host(mut self) -> Result<OpenedAdf, String> {
+        let reservation = self
+            .reservation
+            .as_ref()
+            .and_then(|lease| lease.file())
+            .ok_or("The ADF mount has no write reservation")?;
+        let path = self
+            .destination
+            .native_path()
+            .ok_or("The original file path is unavailable")?;
+        let file = File::open(&path).map_err(|error| error.to_string())?;
         if FileIdentity::read(&file).map_err(|error| error.to_string())? != self.identity {
             return Err("The original file was replaced. Eject and reinsert the disk.".into());
         }
-        writable_permissions(&self.path, &file).map_err(|error| error.to_string())?;
-        validate_adf(&adf_bytes(file).map_err(|error| error.to_string())?)?;
+        writable_permissions(&path, &reservation).map_err(|error| error.to_string())?;
         self.writable = true;
-        Ok(())
+        let bytes = adf_bytes(file).map_err(|error| error.to_string())?;
+        Ok(OpenedAdf {
+            binding: self,
+            bytes,
+            disk_id: None,
+        })
     }
 
+    pub(super) fn relocate_on_host(mut self, moved: DiskFile) -> Result<OpenedAdf, String> {
+        let path = moved
+            .native_path()
+            .ok_or("The moved ADF path is unavailable")?
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
+        let file = File::open(&path).map_err(|error| error.to_string())?;
+        if FileIdentity::read(&file).map_err(|error| error.to_string())? != self.identity {
+            return Err("The moved ADF has a different identity".into());
+        }
+        self.label = disk_label(&path);
+        self.file = moved;
+        self.destination = DiskFile::native(path);
+        let bytes = adf_bytes(file).map_err(|error| error.to_string())?;
+        Ok(OpenedAdf {
+            binding: self,
+            bytes,
+            disk_id: None,
+        })
+    }
+}
+
+fn disk_label(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub(super) fn open_on_host<'a>(
+    file: &DiskFile,
+    writable: bool,
+    mounted: impl Iterator<Item = &'a BoundAdf>,
+) -> Result<OpenedAdf, String> {
+    read(file, writable, mounted).map_err(|error| error.to_string())
+}
+
+pub fn read_native_adf(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    adf_bytes(std::fs::File::open(path)?)
+}
+
+#[derive(Debug)]
+struct WriteBinding {
+    writable: bool,
+    path: std::path::PathBuf,
+    identity: FileIdentity,
+}
+
+impl WriteBinding {
     fn open_destination(&mut self) -> io::Result<File> {
         File::open(&self.path).inspect_err(|error| self.observe_access_loss(error))
     }
@@ -63,67 +157,34 @@ impl BoundAdf {
                 | io::ErrorKind::PermissionDenied
                 | io::ErrorKind::ReadOnlyFilesystem
         ) {
-            self.disable_write();
+            self.writable = false;
         }
     }
-
-    pub fn authorization_copy(&self) -> Self {
-        Self {
-            file: self.file.clone(),
-            writable: false,
-            path: self.path.clone(),
-            identity: self.identity,
-            reservation: None,
-        }
-    }
-
-    pub(crate) fn relocate(&mut self, moved: &DiskFile) -> Result<(), String> {
-        let DiskFile::Native(path) = moved;
-        let path = path.canonicalize().map_err(|error| error.to_string())?;
-        let file = File::open(&path).map_err(|error| error.to_string())?;
-        if FileIdentity::read(&file).map_err(|error| error.to_string())? != self.identity {
-            return Err("The moved ADF has a different identity".into());
-        }
-        validate_adf(&adf_bytes(file).map_err(|error| error.to_string())?)?;
-        self.file = moved.clone();
-        self.path = path;
-        Ok(())
-    }
 }
-
-#[derive(Debug, Default)]
-pub struct DiskReads {}
-
-impl DiskReads {
-    pub fn open_retaining<'a>(
-        &self,
-        file: &DiskFile,
-        writable: bool,
-        mounted: impl Iterator<Item = &'a BoundAdf>,
-    ) -> Result<OpenedAdf, String> {
-        read(file, writable, mounted).map_err(|error| error.to_string())
-    }
-}
-
-pub fn read_native_adf(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    adf_bytes(std::fs::File::open(path)?)
-}
-
-pub(super) type WriteBinding = BoundAdf;
 
 #[derive(Debug)]
 pub struct BindingUpdate {
     writable: bool,
-    replacement: Option<(FileIdentity, File)>,
+    replacement: Option<(FileIdentity, Arc<FileLease>)>,
 }
 
 impl BoundAdf {
-    pub(super) fn write_binding(&self) -> WriteBinding {
-        let mut copy = self.authorization_copy();
-        // The mounted owner holds the reservation until it accepts the next
-        // published handle or invalidates this binding.
-        copy.writable = self.writable && self.reservation.is_some();
-        copy
+    pub(super) fn write_binding(&self) -> Self {
+        Self {
+            writable: self.writable && self.reservation.is_some(),
+            ..self.authorization_copy()
+        }
+    }
+
+    fn write_target(self) -> Result<WriteBinding, String> {
+        Ok(WriteBinding {
+            path: self
+                .destination
+                .native_path()
+                .ok_or("The original file path is unavailable")?,
+            identity: self.identity,
+            writable: self.writable,
+        })
     }
 
     pub(crate) fn apply_update(&mut self, update: BindingUpdate) {
@@ -135,24 +196,24 @@ impl BoundAdf {
     }
 }
 
-pub(super) fn start(mut startup: WriteStartup) {
+pub(super) fn start(startup: WriteStartup) {
     blocking::unblock(move || {
+        let mut target = startup
+            .binding
+            .and_then(|(binding, format)| binding.write_target().map(|binding| (binding, format)));
         while let Ok(job) = startup.jobs.recv_blocking() {
             let mut replacement = None;
             let result = job.track.authorize().and_then(|()| {
-                let (binding, format) = startup.binding.as_mut().map_err(|error| {
+                let (binding, format) = target.as_mut().map_err(|error| {
                     StorageFailure::unpublished("Write disk recording", error.clone())
                 })?;
                 commit_file(binding, &job.track, format, &mut replacement)
             });
-            let update = startup
-                .binding
-                .as_ref()
-                .ok()
-                .map(|(binding, _)| BindingUpdate {
-                    writable: binding.writable,
-                    replacement,
-                });
+            let update = target.as_ref().ok().map(|(binding, _)| BindingUpdate {
+                writable: binding.writable,
+                replacement: replacement
+                    .map(|(identity, file)| (identity, FileLease::register(file))),
+            });
             job.finish(update, result);
         }
     })
@@ -192,7 +253,9 @@ fn read<'a>(
     writable: bool,
     mounted: impl Iterator<Item = &'a BoundAdf>,
 ) -> io::Result<OpenedAdf> {
-    let DiskFile::Native(chosen_path) = source;
+    let chosen_path = source
+        .native_path()
+        .ok_or_else(|| io::Error::other("The ADF path is unavailable"))?;
     let path = chosen_path.canonicalize()?;
     let file = File::open(&path)?;
     let metadata = file.metadata()?;
@@ -207,21 +270,26 @@ fn read<'a>(
         .filter(|binding| binding.identity == identity)
         .find_map(|binding| binding.reservation.as_ref());
     let reservation = match held {
-        Some(held) => held.try_clone()?,
-        None => open_reserved(&path, false)?,
+        Some(held) => held.clone(),
+        None => FileLease::register(open_reserved(&path, false)?),
     };
-    if FileIdentity::read(&reservation)? != identity {
+    let handle = reservation
+        .file()
+        .ok_or_else(|| io::Error::other("The disk reservation is unavailable"))?;
+    if FileIdentity::read(&handle)? != identity {
         return Err(io::Error::other(
             "The ADF path changed while reserving the file",
         ));
     }
     if writable {
-        writable_permissions(&path, &reservation)?;
+        writable_permissions(&path, &handle)?;
     }
     Ok(OpenedAdf {
+        disk_id: None,
         binding: BoundAdf {
             file: source.clone(),
-            path,
+            label: disk_label(&path),
+            destination: DiskFile::native(path),
             identity,
             writable,
             reservation: Some(reservation),
@@ -303,7 +371,7 @@ fn adf_bytes(file: File) -> io::Result<Vec<u8>> {
 }
 
 fn commit_file(
-    binding: &mut BoundAdf,
+    binding: &mut WriteBinding,
     track: &ClosedTrack,
     format: &DiskImageFormat,
     replacement_handle: &mut Option<(FileIdentity, File)>,
@@ -318,7 +386,7 @@ fn commit_file(
     let file = binding.open_destination().map_err(check_destination)?;
     let current = FileIdentity::read(&file).map_err(check_destination)?;
     if current != binding.identity {
-        binding.disable_write();
+        binding.writable = false;
         return Err(StorageFailure::unpublished(
             OPERATION,
             "The mounted file was replaced at its original location",
@@ -358,7 +426,7 @@ fn commit_file(
     let file = binding.open_destination().map_err(check_destination)?;
     let still_current = FileIdentity::read(&file).map_err(check_destination)?;
     if still_current != current {
-        binding.disable_write();
+        binding.writable = false;
         return Err(StorageFailure::unpublished(
             OPERATION,
             "The mounted file was replaced before publishing the update",

@@ -1,4 +1,4 @@
-import init, {host_worker_start, host_worker_tick, host_worker_overlap} from './gui.js';
+import init, {host_worker_start, host_worker_tick} from './gui.js';
 
 let wasm;
 let timer;
@@ -37,16 +37,12 @@ function tick() {
 onmessage = async event => {
     // Early wakes remain represented in the shared queues and stop flag.
     // The first tick reads them after this one initialization has completed.
-    let overlap = event.data.overlap;
-    onmessage = event => { if (event.data?.type === "game-overlap") overlap = event.data.active; };
+    onmessage = null;
     try {
         wasm = await init({module_or_path: event.data.module, memory: event.data.memory});
         host_worker_start();
-        if (overlap) host_worker_overlap(true);
         addEventListener('amiga-storage-settled', tick);
         onmessage = event => {
-            if (event.data?.type === 'game-overlap') host_worker_overlap(event.data.active);
-            if (event.data?.type === 'adf-result') globalThis.receiveAmigaAdfResult(event.data);
             tick();
         };
         tick();

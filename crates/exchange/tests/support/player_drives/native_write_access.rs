@@ -308,7 +308,7 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
         let media = || RestoreMedia {
             disk_files: disks
                 .iter()
-                .map(|(id, path)| ((*id).into(), DiskFile::Native(path.to_path_buf())))
+                .map(|(id, path)| ((*id).into(), DiskFile::native(path.to_path_buf())))
                 .collect(),
             ..RestoreMedia::default()
         };
@@ -419,7 +419,7 @@ fn protected_library_mount_keeps_its_reservation_and_writes_after_rename() {
         &mut owner,
         HostCommand::RelocateLibraryDisks {
             game_id: "game".into(),
-            disk_files: vec![("disk".into(), DiskFile::Native(new_path.clone()))],
+            disk_files: vec![("disk".into(), DiskFile::native(new_path.clone()))],
         },
     );
     assert_eq!(owner.status().generation, generation);
@@ -467,7 +467,7 @@ fn protection_settles_the_recording_and_keeps_its_reservation() {
 
 #[cfg(windows)]
 #[test]
-fn eject_settles_the_recording_before_releasing_its_writer() {
+fn eject_invalidates_the_recording_and_releases_its_writer() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Eject);
 }
 
@@ -527,7 +527,7 @@ fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].drive, Some(0));
     assert_eq!(reports[0].medium.as_deref(), Some("recording.adf"));
-    if matches!(barrier, WriteBarrier::Replace) {
+    if matches!(barrier, WriteBarrier::Eject | WriteBarrier::Replace) {
         assert_eq!(reports[0].operation, "Write disk recording");
         assert!(reports[0].cause.contains("original disk mount"));
     } else {

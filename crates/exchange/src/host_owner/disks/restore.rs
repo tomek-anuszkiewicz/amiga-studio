@@ -153,12 +153,46 @@ impl MachineOwner {
         )
     }
 
+    pub(in crate::host_owner) fn restore_adf_reads(
+        &self,
+        drives: DriveArray<SavedDrive<'_>>,
+        association: &SaveAssociation,
+        media: &RestoreMedia,
+        read_only: DriveArray<bool>,
+        from_ram: bool,
+    ) -> Result<Vec<crate::host_media::AdfRead>, String> {
+        let choices = self.player_disk_choices(drives, association, media, from_ram)?;
+        Ok(choices
+            .into_iter()
+            .enumerate()
+            .filter_map(|(drive, choice)| {
+                let disk = choice?;
+                let file = disk.file?;
+                let label = platform::file_label(&disk)
+                    .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
+                let source = super::read_adf(
+                    drive,
+                    disk.id.map(str::to_owned),
+                    file,
+                    read_only[drive],
+                    format!("Disk source {label} for DF{drive} is unavailable"),
+                );
+                #[cfg(target_arch = "wasm32")]
+                let source = crate::host_media::AdfRead {
+                    allow_contention: !from_ram,
+                    ..source
+                };
+                Some(source)
+            })
+            .collect())
+    }
+
     pub(in crate::host_owner) fn resolve_player_disks(
         &self,
         drives: DriveArray<SavedDrive<'_>>,
         association: &mut SaveAssociation,
         candidates: &RestoreMedia,
-        read_only: DriveArray<bool>,
+        opened: &mut crate::host_media::PreparedAdfs,
         from_ram: bool,
     ) -> Result<ResolvedDisks, String> {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
@@ -178,14 +212,13 @@ impl MachineOwner {
                 .image
                 .filter(|_| disk.file.is_none())
                 .map(|image| image.bytes.to_vec());
-            let (source, binding) = self
-                .disks
-                .resolve(disk.file, bytes, name, read_only[drive])
-                .map_err(|error| {
-                    let label = platform::file_label(&disk)
-                        .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
-                    format!("Disk source {label} for DF{drive} is unavailable: {error}")
-                })?;
+            let (source, binding) =
+                super::PlayerDisks::resolve(disk.file, bytes, name, opened.drives[drive].take())
+                    .map_err(|error| {
+                        let label = platform::file_label(&disk)
+                            .unwrap_or_else(|| drives[drive].locator.unwrap_or("ADF").to_owned());
+                        format!("Disk source {label} for DF{drive} is unavailable: {error}")
+                    })?;
             disks[drive] = source;
             super::check_unique_mount(
                 drive,

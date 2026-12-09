@@ -23,15 +23,11 @@ impl SourceImage {
     }
 }
 
-/// An authorized source supplied by the frontend. Browser IDs name handles
-/// owned by JavaScript on the page.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DiskFile {
-    #[cfg(not(target_arch = "wasm32"))]
-    Native(std::path::PathBuf),
-    #[cfg(target_arch = "wasm32")]
-    Browser(u32),
-}
+#[path = "media/source.rs"]
+mod source;
+pub use source::DiskFile;
+#[cfg(not(target_arch = "wasm32"))]
+pub use source::LibraryDiskLocation;
 
 #[derive(Debug)]
 pub struct StartupDisk {

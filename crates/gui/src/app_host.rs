@@ -352,7 +352,13 @@ impl AppHost {
             };
             match event {
                 Ok(Some(FrontendEvent::Reply(reply))) => {
-                    let restored = reply.value.is_ok()
+                    let success = reply.value.as_ref().is_ok_and(|value| {
+                        !matches!(
+                            value,
+                            crate::host_commands::HostValue::MediaPreparationCanceled
+                        )
+                    });
+                    let restored = success
                         && self
                             .pending
                             .get(&reply.id)
@@ -388,10 +394,7 @@ impl AppHost {
                     };
                     if restored {
                         self.picture.invalidate_stop();
-                    } else if pending.refreshes_stopped_picture
-                        && reply.value.is_ok()
-                        && !self.status.running
-                    {
+                    } else if pending.refreshes_stopped_picture && success && !self.status.running {
                         self.picture.refresh_stop();
                     } else if matches!(pending.effect, HostEffect::Picture) && reply.value.is_err()
                     {

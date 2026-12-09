@@ -1173,7 +1173,7 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
         .join("After")
         .join("disks")
         .join("source-85.adf");
-    assert_eq!(added_disk.file, Some(DiskFile::Native(added_path.clone())));
+    assert_eq!(added_disk.file, Some(DiskFile::native(added_path.clone())));
     assert_eq!(std::fs::read(added_path).unwrap(), vec![0x55; 901120]);
 
     let other_root = tempfile::tempdir().unwrap();

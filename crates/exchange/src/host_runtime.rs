@@ -21,9 +21,12 @@ pub const HOST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_mill
 #[derive(Debug)]
 enum CommandWork {
     Request(HostRequest),
+    #[cfg(target_arch = "wasm32")]
+    GameOverlap(bool),
     AwaitingReply,
     DeferredReply(crate::host_commands::HostReply),
     DiskWriteFinished(crate::host_media::DiskWriteFinished),
+    AdfsPrepared(crate::host_media::AdfResult),
 }
 
 #[derive(Debug)]
@@ -31,6 +34,8 @@ struct Mailboxes {
     commands: VecDeque<CommandWork>,
     queued_commands: usize,
     pending_completions: bool,
+    adf_errors: std::collections::BTreeMap<u64, Vec<String>>,
+    adf_pending: Option<(u64, u64)>,
     events: VecDeque<HostEvent>,
     gameplay_enabled: bool,
     #[cfg(not(target_arch = "wasm32"))]
@@ -76,6 +81,11 @@ struct SharedHost {
     video: VideoExchange,
     waiting_for_buffer: AtomicBool,
     disk_events_ready: AtomicBool,
+    adf_events_ready: AtomicBool,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+    recording_delivery: std::sync::OnceLock<RecordingDelivery>,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+    adf_trace: std::sync::OnceLock<AdfTrace>,
     #[cfg(not(target_arch = "wasm32"))]
     thread: std::sync::OnceLock<std::thread::Thread>,
     stop: AtomicBool,
@@ -103,6 +113,8 @@ impl SharedHost {
             mailboxes: Mutex::new(Mailboxes {
                 queued_commands: 0,
                 pending_completions: false,
+                adf_errors: Default::default(),
+                adf_pending: None,
                 commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 events: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 gameplay_enabled: false,
@@ -127,6 +139,11 @@ impl SharedHost {
             }),
             waiting_for_buffer: AtomicBool::new(false),
             disk_events_ready: AtomicBool::new(false),
+            adf_events_ready: AtomicBool::new(false),
+            #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+            recording_delivery: Default::default(),
+            #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+            adf_trace: Default::default(),
             video: VideoExchange::new(
                 vec![0; machine_loop::denise::frame_builder::FRAME_BUFFER_CAPACITY],
             ),
@@ -135,6 +152,65 @@ impl SharedHost {
             stop: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
             failure: HostFailure::default(),
+        }
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+#[path = "../tests/support/test_support/adf_trace.rs"]
+mod adf_trace;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+pub use adf_trace::{AdfObservation, AdfTrace};
+
+/// Holds closed tracks after they leave Exchange and before storage receives them.
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+#[derive(Debug, Clone, Default)]
+pub struct RecordingDelivery(Arc<Mutex<RecordingDeliveryState>>);
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+#[derive(Debug, Default)]
+struct RecordingDeliveryState {
+    released: bool,
+    held: Vec<crate::host_media::ClosedTrack>,
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+impl RecordingDelivery {
+    pub fn held(&self) -> usize {
+        self.0.lock().map_or(0, |state| state.held.len())
+    }
+
+    pub fn release(&self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.released = true;
+        }
+    }
+
+    fn take_released(&self) -> Vec<crate::host_media::ClosedTrack> {
+        let Ok(mut state) = self.0.lock() else {
+            return Vec::new();
+        };
+        if state.released {
+            std::mem::take(&mut state.held)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn hold(
+        &self,
+        tracks: Vec<crate::host_media::ClosedTrack>,
+    ) -> Vec<crate::host_media::ClosedTrack> {
+        let Ok(mut state) = self.0.lock() else {
+            return tracks;
+        };
+        if state.released {
+            let mut ready = std::mem::take(&mut state.held);
+            ready.extend(tracks);
+            ready
+        } else {
+            state.held.extend(tracks);
+            Vec::new()
         }
     }
 }
@@ -265,11 +341,14 @@ struct BrowserLifecycle {
 #[cfg(target_arch = "wasm32")]
 impl BrowserLifecycle {
     fn notify(&self, storage: &mut crate::host_media::DiskWriteService) {
+        crate::host_media::release_inactive_reservations();
+        self.shared.dispatch_adf_reads();
         self.shared.dispatch_tracks(storage);
         self.wake.request_repaint();
     }
 
     fn finish(&self, success: bool, message: String) {
+        crate::host_media::release_inactive_reservations();
         if !success {
             self.shared.failure.record(message);
         }
@@ -341,13 +420,101 @@ pub fn queues(wake: Wake) -> (Frontend, WorkerEnds) {
 pub fn start(ends: WorkerEnds, startup: Startup) -> Result<Lifecycle, HostRuntimeError> {
     let WorkerEnds { ports, wake } = ends;
     let shared = ports.commands.0.clone();
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+    if let Some(delivery) = startup.recording_delivery.clone() {
+        let _ = shared.recording_delivery.set(delivery);
+    }
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+    if let Some(trace) = startup.adf_trace.clone() {
+        let _ = shared.adf_trace.set(trace);
+    }
     let worker = Worker::start(startup, ports, wake)?;
     Ok(Lifecycle { shared, worker })
 }
 
 impl SharedHost {
+    fn dispatch_adf_reads(self: &Arc<Self>) {
+        if !self.adf_events_ready.load(Ordering::Acquire) {
+            return;
+        }
+        let jobs = {
+            #[cfg(not(target_arch = "wasm32"))]
+            let Ok(mut boxes) = self.mailboxes.lock() else {
+                return;
+            };
+            #[cfg(target_arch = "wasm32")]
+            let mut boxes = match self.mailboxes.try_lock() {
+                Ok(boxes) => boxes,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    browser::retry_disk_dispatch();
+                    return;
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => return,
+            };
+            self.adf_events_ready.store(false, Ordering::Release);
+            let jobs = take_matching(&mut boxes.events, |event| {
+                matches!(event, HostEvent::ReadAdfs(_))
+            });
+            jobs.into_iter()
+                .filter_map(|event| match event {
+                    // A reset may obsolete the request before the host receives it.
+                    HostEvent::ReadAdfs(job) if job.generation == boxes.input_generation => {
+                        Some(job)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for job in jobs {
+            let shared = self.clone();
+            #[cfg(not(target_arch = "wasm32"))]
+            blocking::unblock(move || {
+                #[cfg(feature = "native-test-observation")]
+                if let Some(trace) = shared.adf_trace.get() {
+                    trace.before_read(job.request, job.generation);
+                }
+                let mut errors = Vec::new();
+                let prepared = job.reads.read_on_host(&mut errors);
+                if let Ok(mut boxes) = shared.mailboxes.lock() {
+                    boxes.finish_adf_read(job.request, job.generation, prepared, errors);
+                }
+                shared.wake_worker();
+            })
+            .detach();
+            #[cfg(target_arch = "wasm32")]
+            wasm_bindgen_futures::spawn_local(async move {
+                let prepared = job.reads.read_on_host().await;
+                loop {
+                    match shared.mailboxes.try_lock() {
+                        Ok(mut boxes) => {
+                            boxes.finish_adf_read(
+                                job.request,
+                                job.generation,
+                                prepared,
+                                Vec::new(),
+                            );
+                            break;
+                        }
+                        Err(std::sync::TryLockError::Poisoned(_)) => return,
+                        Err(std::sync::TryLockError::WouldBlock) => {}
+                    }
+                    let _ = wasm_bindgen_futures::JsFuture::from(browser::host_task_delay()).await;
+                }
+                crate::host_media::release_inactive_reservations();
+                shared.wake_worker();
+            });
+        }
+    }
+
     fn dispatch_tracks(self: &Arc<Self>, storage: &mut crate::host_media::DiskWriteService) {
         if !self.disk_events_ready.load(Ordering::Acquire) {
+            #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+            if let Some(delivery) = self.recording_delivery.get() {
+                for track in delivery.take_released() {
+                    let shared = self.clone();
+                    storage.submit(track, move |outcome| shared.return_disk_write(outcome));
+                }
+            }
             return;
         }
         let tracks: Vec<_> = {
@@ -374,6 +541,11 @@ impl SharedHost {
                 _ => None,
             })
             .collect()
+        };
+        #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+        let tracks = match self.recording_delivery.get() {
+            Some(gate) => gate.hold(tracks),
+            None => tracks,
         };
         for track in tracks {
             let shared = self.clone();
@@ -418,18 +590,34 @@ impl SharedHost {
 }
 
 impl CommandSender {
-    pub fn try_send(&mut self, request: HostRequest) -> Result<(), HostBusy> {
+    fn try_command_mailboxes(&self) -> Option<std::sync::MutexGuard<'_, Mailboxes>> {
         if self.shared.failure.is_failed() || self.shared.stopped.load(Ordering::Acquire) {
-            return Err(HostBusy(request.command));
+            return None;
         }
-        let Ok(mut mailboxes) = self.shared.mailboxes.try_lock() else {
-            return Err(HostBusy(request.command));
-        };
+        let mailboxes = self.shared.mailboxes.try_lock().ok()?;
         if mailboxes.queued_commands == HOST_QUEUE_CAPACITY
             || self.shared.stop.load(Ordering::Acquire)
         {
-            return Err(HostBusy(request.command));
+            return None;
         }
+        Some(mailboxes)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn try_game_overlap(&self, active: bool) -> bool {
+        let Some(mut mailboxes) = self.try_command_mailboxes() else {
+            return false;
+        };
+        mailboxes.queue_game_overlap(active);
+        drop(mailboxes);
+        self.shared.wake_worker();
+        true
+    }
+
+    pub fn try_send(&mut self, request: HostRequest) -> Result<(), HostBusy> {
+        let Some(mut mailboxes) = self.try_command_mailboxes() else {
+            return Err(HostBusy(request.command));
+        };
         let pausing = matches!(
             request.command,
             HostCommand::Pause | HostCommand::PauseForNavigation | HostCommand::SuspendForStorage
@@ -470,17 +658,26 @@ impl EventReceiver {
                 return Ok(None);
             }
         };
-        if matches!(boxes.events.front(), Some(HostEvent::ClosedTrack(_))) {
+        if matches!(
+            boxes.events.front(),
+            Some(HostEvent::ClosedTrack(_) | HostEvent::ReadAdfs(_))
+        ) {
             // The platform adapter drains these in closure order even when draws stop.
             return Ok(None);
         }
         let event = boxes.events.pop_front().and_then(|event| match event {
+            HostEvent::Frontend(FrontendEvent::Reply(mut reply)) => {
+                if let Some(errors) = boxes.adf_errors.remove(&reply.id) {
+                    crate::host_media::append_preparation_failures(&mut reply, errors);
+                }
+                Some(FrontendEvent::Reply(reply))
+            }
             HostEvent::Frontend(event) => Some(event),
             HostEvent::RunningSample(status) => {
                 boxes.periodic_pending = false;
                 Some(FrontendEvent::StatusChanged(status))
             }
-            HostEvent::ClosedTrack(_) => None,
+            HostEvent::ClosedTrack(_) | HostEvent::ReadAdfs(_) => None,
         });
         if matches!(event, Some(FrontendEvent::Reply(_))) {
             boxes.outstanding_replies -= 1;
@@ -711,6 +908,7 @@ mod native_worker {
             let (notify, wait) = worker.tick(&ports, clock.elapsed().as_secs_f64(), || {
                 started.elapsed().as_secs_f64()
             });
+            shared.dispatch_adf_reads();
             shared.dispatch_tracks(&mut storage);
             if let Some(log_task) = &mut log_task {
                 log_task.start_if_queued();
@@ -749,6 +947,8 @@ mod native_worker {
 mod browser;
 #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
 pub use browser::host_now;
+#[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+pub(crate) use browser::observe_disk_recording_gates;
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
     host_release_pending, host_window_active, package_overlapping, package_task, poll_package_task,

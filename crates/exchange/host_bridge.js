@@ -15,13 +15,12 @@ export function host_task_delay() {
     return new Promise(resolve => setTimeout(resolve, 1));
 }
 
-export function start_machine_worker(module, memory, notify, finished, input) {
+export function start_machine_worker(module, memory, notify, finished, input, overlap) {
     if (!crossOriginIsolated || !(memory.buffer instanceof SharedArrayBuffer)) {
         throw new Error('The machine worker requires cross-origin isolation and shared Wasm memory');
     }
     const worker = new Worker(new URL('machine_worker.js', document.baseURI), {type: 'module'});
     const stopInput = startInput(input);
-    packageWorker = worker;
     repaint = notify;
 
     const complete = (success, message = '') => {
@@ -29,6 +28,7 @@ export function start_machine_worker(module, memory, notify, finished, input) {
         worker.onerror = null;
         worker.terminate();
         packageWorker = undefined;
+        stopOverlapDelivery();
         repaint = undefined;
         for (const lock of reservations.values()) lock.release();
         reservations.clear();
@@ -36,8 +36,10 @@ export function start_machine_worker(module, memory, notify, finished, input) {
         finished(success, message);
     };
     worker.onmessage = event => {
-        if (event.data.type === 'output') notify();
-        else if (event.data.type === 'adf') void updateAdf(worker, event.data);
+        if (event.data.type === 'output') {
+            deliverOverlap();
+            notify();
+        }
         else if (event.data.type === 'stopped') complete(true);
         else if (event.data.type === 'failed') {
             console.error(event.data.message);
@@ -49,8 +51,15 @@ export function start_machine_worker(module, memory, notify, finished, input) {
         complete(false, event.message);
     };
     try {
-        worker.postMessage({module, memory, overlap:overlapping});
+        submitOverlap = overlap;
+        if (overlapping) pendingOverlap = true;
+        // The worker has not been started, so an accepted control is already
+        // in Exchange when it receives the bootstrap and enters its first tick.
+        deliverOverlap();
+        worker.postMessage({module, memory});
+        packageWorker = worker;
     } catch (error) {
+        stopOverlapDelivery();
         worker.terminate();
         throw error;
     }
@@ -267,7 +276,6 @@ let packagedGame;
 const suppliedDisks = [];
 const reservations = new Map();
 const attempts = new Map();
-const workerOperations = new Map();
 
 function openDatabase() {
     if (!database) {
@@ -322,7 +330,8 @@ export function register_package(id) {
         const active = held.filter(lock => lock.name === name).length > 1;
         if (active !== overlapping) {
             overlapping = active;
-            packageWorker?.postMessage({type:'game-overlap',active});
+            pendingOverlap = active;
+            deliverOverlap();
             repaint?.();
         }
     };
@@ -343,10 +352,34 @@ export function register_package(id) {
     setInterval(count, 400);
 }
 let overlapping = false;
+let pendingOverlap;
+let submitOverlap;
+let overlapRetry;
 let packageWorker;
 let repaint;
 let instanceReady;
 export function package_overlapping() { return overlapping; }
+
+function deliverOverlap() {
+    if (pendingOverlap === undefined || !submitOverlap) return;
+    if (submitOverlap(pendingOverlap)) {
+        pendingOverlap = undefined;
+        clearTimeout(overlapRetry);
+        overlapRetry = undefined;
+    } else if (overlapRetry === undefined) {
+        overlapRetry = setTimeout(() => {
+            overlapRetry = undefined;
+            deliverOverlap();
+        }, 1);
+    }
+}
+
+function stopOverlapDelivery() {
+    submitOverlap = undefined;
+    pendingOverlap = undefined;
+    clearTimeout(overlapRetry);
+    overlapRetry = undefined;
+}
 
 export function register_packaged_disk(id, name, bytes) {
     const data = bytes.slice();
@@ -392,26 +425,24 @@ function release(file) {
     }
 }
 
-export function poll_adf_read(file, writable) {
-    let pending = workerOperations.get(file);
-    if (!pending) {
-        const request = crypto.randomUUID();
-        pending = {request};
-        workerOperations.set(file, pending);
-        globalThis.receiveAmigaAdfResult = message => {
-            const active = workerOperations.get(message.file);
-            if (active && active.request === message.request) active.result = message.result;
-        };
-        postMessage({type:'adf', operation:'read', file, writable, request});
-        return undefined;
+// Opening a mount candidate takes place on the page. A successful read
+// transfers its reservation to the prepared candidate.
+export async function read_host_adf(file, writable) {
+    let acquired = false;
+    try {
+        const disk = suppliedDisks[file - 1];
+        if (!disk) throw new Error('Unknown package disk');
+        const base = await disk.digest;
+        acquired = writable && await reserve(file);
+        const current = image(disk, base, await readRecord('disks', [packagedGame, disk.id]));
+        return [current.bytes, acquired, current.revision, disk.name];
+    } catch (error) {
+        if (acquired) release(file);
+        return describe(error);
     }
-    if (pending.result === undefined) return undefined;
-    workerOperations.delete(file);
-    return pending.result;
 }
 
-export function retain_adf_write(file) { postMessage({type:'adf', operation:'retain', file}); }
-export function release_adf_write(file) { postMessage({type:'adf', operation:'release', file}); }
+export function release_adf_write(file) { release(file); }
 
 // Storage receives a closed track on the page even when animation frames are held.
 // Each request retains the original package record and checks its committed revision.
@@ -448,20 +479,8 @@ export function write_host_track(file, revision, apply, valid) {
     });
 }
 
-function deliverDiskResult(receiver, message) {
-    receiver.postMessage(message);
-}
-
-async function updateAdf(worker, {operation, file, request, writable, revision, output, settled, valid}) {
-    if (operation === 'retain') {
-        const lock = reservations.get(file);
-        if (lock) lock.count++;
-        return;
-    }
-    if (operation === 'release') { release(file); return; }
-    if (operation === 'settled') { attempts.delete(request); return; }
-    const action = operation === 'read' ? 'read' : 'write';
-    const send = data => deliverDiskResult(worker, {type:'adf-result', operation:action, file, request, ...data});
+async function updateAdf(receiver, {operation, file, request, revision, output, settled, valid}) {
+    const send = data => receiver.postMessage(data);
     let attempt = attempts.get(request);
     if (operation === 'confirm') {
         if (attempt && !attempt.result) return; // A live transaction still owns its outcome.
@@ -508,26 +527,15 @@ async function updateAdf(worker, {operation, file, request, writable, revision, 
             send({result:attempt.result});
             return;
         }
-        if (operation === 'read') {
-            const acquired = writable && await reserve(file);
-            try {
-                const current = image(disk, base, await readRecord('disks', key));
-                send({result:[current.bytes, acquired, current.revision, disk.name]});
-            } catch (error) {
-                if (acquired) release(file);
-                throw error;
-            }
-        } else {
-            const current = image(disk, base, await readRecord('disks', key));
-            if (!reservations.has(file)) {
-                const lost = new Error('The disk writer reservation was lost');
-                lost.accessLost = true;
-                throw lost;
-            }
-            if (revision !== -1 && current.revision !== revision) throw new Error('The committed disk revision changed');
-            attempt.revision = current.revision;
-            send({current:current.bytes, revision:current.revision});
+        const current = image(disk, base, await readRecord('disks', key));
+        if (!reservations.has(file)) {
+            const lost = new Error('The disk writer reservation was lost');
+            lost.accessLost = true;
+            throw lost;
         }
+        if (revision !== -1 && current.revision !== revision) throw new Error('The committed disk revision changed');
+        attempt.revision = current.revision;
+        send({current:current.bytes, revision:current.revision});
     } catch (error) {
         const result = {...describe(error), accessLost: !!error.accessLost};
         if (attempt?.invalidated) result.cause = 'The original disk mount is no longer authorized';
