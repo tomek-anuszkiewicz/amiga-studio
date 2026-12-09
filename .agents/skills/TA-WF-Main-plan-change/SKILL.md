@@ -42,6 +42,13 @@ changes together when they can be delivered and checked together. Use phases
 when the order reflects an actual dependency or a checkpoint agreed with the
 engineer.
 
+Plan each change so implementation can begin as soon as the engineer authorizes
+it and continue through all planned steps and acceptance checks. If a missing
+prerequisite, an unresolved decision, or an agreed checkpoint prevents continuous
+execution, propose smaller plans. Identify which plan can start immediately,
+what each plan delivers and how to verify it, and what must happen before each
+later plan can start.
+
 Immediately below the plan title, answer these questions in a short list.
 
 1. **What are we doing?** Name the change or deliverable in one sentence.
