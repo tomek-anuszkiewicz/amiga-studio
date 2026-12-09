@@ -483,7 +483,7 @@ fn replacement_logs_the_old_disks_failed_recording_once() {
     let directory = tempfile::tempdir().unwrap();
     let data_directory = directory.path().join("app-data");
     let (owner, blocking) = begin_blocked_recording(directory.path());
-    assert!(!owner.status().running && !owner.status().storage_exhausted);
+    assert!(!owner.status().running);
     let mut runtime = start_floppy_log(owner, &data_directory);
     let reply = runtime_reply(
         &mut runtime,
@@ -491,7 +491,7 @@ fn replacement_logs_the_old_disks_failed_recording_once() {
     );
     reply.value.unwrap();
     drop(blocking);
-    assert!(!reply.status.running && !reply.status.storage_exhausted);
+    assert!(!reply.status.running);
     let drive = reply.status.drives[0];
     assert!(drive.inserted && drive.write_access && !drive.read_only && !drive.write_failed);
     let HostValue::Snapshot(json) = runtime_reply(&mut runtime, HostCommand::SaveSnapshot)

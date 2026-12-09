@@ -67,7 +67,6 @@ impl Startup {
             shutdown: false,
             halted: false,
             stopped: false,
-            storage_exhausted: false,
             drive_reset_sequence: 0,
             drives: [crate::host_commands::DriveStatus {
                 connected: false,

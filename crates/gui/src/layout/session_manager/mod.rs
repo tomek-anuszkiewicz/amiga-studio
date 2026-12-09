@@ -86,6 +86,11 @@ impl EmulatorApp {
         if self.player.screen == PlayerScreen::Configuration {
             self.render_configuration_actions(ui);
         }
+        if !self.host.storage_reports.reports.is_empty() {
+            egui::Panel::bottom("manager-storage-reports").show(ui, |ui| {
+                self.render_storage_reports(ui, ui.viewport_rect().height() * 0.2);
+            });
+        }
         let placement = if ui.available_width() >= SIDE_HELP_MIN_WINDOW_WIDTH {
             Placement::Side
         } else {

@@ -32,7 +32,7 @@ impl Pictures {
                 false
             }
         };
-        if next.running || next.pause_pending || next.shutdown || next.storage_exhausted {
+        if next.running || next.pause_pending || next.shutdown {
             self.invalidate_stop();
         } else if first
             || previous.running
@@ -122,7 +122,6 @@ impl AppHost {
             && !self.status.running
             && !self.status.pause_pending
             && !self.status.shutdown
-            && !self.status.storage_exhausted
             && self.error.is_none()
             && self.generation_barrier.is_none()
             && !self.switch_pending()

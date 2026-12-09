@@ -1,5 +1,6 @@
 //! Append desktop floppy error reports on a dedicated host I/O thread.
 
+use super::{EventSender, Wake};
 use crate::host_commands::StorageFailure;
 use async_channel::{Receiver, Sender};
 use std::io::{self, Write};
@@ -8,23 +9,20 @@ use std::thread::{self, JoinHandle};
 
 pub(super) struct Writer {
     pub(super) queue: Sender<StorageFailure>,
-    pub(super) errors: Receiver<StorageFailure>,
     pub(super) task: LogTask,
 }
 
 impl Writer {
-    pub(super) fn new(directory: Option<PathBuf>, context: super::Wake) -> Self {
+    pub(super) fn new(directory: Option<PathBuf>, events: EventSender, wake: Wake) -> Self {
         let (queue, pending) = async_channel::unbounded();
-        let (error, errors) = async_channel::bounded(1);
         Self {
             queue,
-            errors,
             task: LogTask {
                 waiting: Some(PendingWriter {
                     directory,
-                    context,
+                    events,
+                    wake,
                     pending,
-                    error,
                 }),
                 thread: None,
             },
@@ -58,15 +56,15 @@ impl LogTask {
 
 struct PendingWriter {
     directory: Option<PathBuf>,
-    context: super::Wake,
+    events: EventSender,
+    wake: Wake,
     pending: Receiver<StorageFailure>,
-    error: Sender<StorageFailure>,
 }
 
 impl PendingWriter {
     fn start(self) -> Option<JoinHandle<()>> {
-        let context = self.context.clone();
-        let error = self.error.clone();
+        let events = self.events.clone();
+        let wake = self.wake.clone();
         match thread::Builder::new()
             .name("floppy-error-log".into())
             .spawn(move || self.run())
@@ -77,9 +75,7 @@ impl PendingWriter {
                     "Write floppy error log",
                     format!("Could not start the log writer: {cause}"),
                 );
-                if error.try_send(problem).is_ok() {
-                    context.request_repaint();
-                }
+                events.send_storage_failure(problem, &wake);
                 None
             }
         }
@@ -93,9 +89,7 @@ impl PendingWriter {
                     medium: failure.medium,
                     ..StorageFailure::unpublished("Write floppy error log", cause)
                 };
-                if self.error.try_send(problem).is_ok() {
-                    self.context.request_repaint();
-                }
+                self.events.send_storage_failure(problem, &self.wake);
             }
         }
     }

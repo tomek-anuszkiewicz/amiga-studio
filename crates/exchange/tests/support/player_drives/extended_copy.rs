@@ -390,7 +390,7 @@ fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
     let second = first + FAST_CCK;
     assert!(first > 0 && second < TURN_CCK / 32);
     let status = owner.status();
-    assert!(!status.running && !status.storage_exhausted);
+    assert!(!status.running);
     let drive = status.drives[0];
     assert!(drive.inserted && drive.write_access && !drive.read_only && drive.write_failed);
     let state = captured_state(&mut owner);

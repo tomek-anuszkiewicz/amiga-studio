@@ -49,7 +49,8 @@ If opening or loading progress fails, the Player shows the cause in a
 dialog. For a failed write, choose **Show** in **Storage errors** below the
 Game View display to see the operation and its result.
 
-If the browser confirms its storage limit has been reached, play stops and
-the Player shows **Storage space exhausted**. Choose **OK** to acknowledge
-the error. The Player tries to close the tab. If it stays open, close it
-yourself.
+If the browser confirms that the site has reached its storage limit, the
+Player opens **Storage errors** on the current screen. Read the failed
+operation and its result there. You can continue playing or use the
+available controls, and you can try a new save after space becomes
+available.

@@ -1385,9 +1385,13 @@ def check_failed_replacement(page, case, rom, disk, disk_id, old_row, no_report)
 
 
 def check_progress_quota(page, client, url, output, disk_id, *, opened_by_script):
-    resume = observe_owner(page)
-    assert resume["snapshot"]["header"]["read_only"][0] is False
+    paused = observe_owner(page)
+    assert not paused["running"] and not paused["pause_pending"]
+    assert paused["snapshot"]["header"]["read_only"][0] is False
     assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
+    if not opened_by_script:
+        assert page.evaluate("history.length") > 1
+    no_report = storage_panel_region(page)
     page.evaluate("Object.assign(adfTransactions, {store: 'progress', slot: 'quick'})")
     origin = url.rstrip("/")
     try:
@@ -1395,25 +1399,44 @@ def check_progress_quota(page, client, url, output, disk_id, *, opened_by_script
         wait_gameplay_input(page, True)
         page.keyboard.press("F6")
         page.wait_for_function("adfTransactions.abortCause === 'QuotaExceededError'", timeout=30000)
-        stopped = wait_for_owner(page, "owner => !owner.running")
+        aborted = observe_owner(page)
+        assert aborted["generation"] == paused["generation"] and aborted["running"]
+        assert aborted["cck"] > paused["cck"]
         assert disk_record(page, GAME_ID, disk_id) is None
         assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
         assert page.evaluate("adfTransactions.puts") == 1
+        assert page.evaluate("adfTransactions.commits") == 0
+
+        deadline = monotonic() + 5
+        while storage_panel_region(page) == no_report:
+            assert monotonic() < deadline, "The storage error console did not open after the quota abort"
+            wait_for_gui_draw(page)
         page.screenshot(path=str(output / "quota-exhaustion.png"))
-        if opened_by_script:
-            with page.expect_event("close", timeout=5000):
-                page.mouse.click(466, 453)
-        else:
-            assert page.evaluate("history.length") > 1
-            page.mouse.click(466, 453)
-            wait_for_gui_draw(page)
-            assert not page.is_closed()
-            page.keyboard.press("F5")
-            wait_for_gui_draw(page)
-            actual = observe_owner(page)
-            assert not actual["running"] and actual["cck"] == stopped["cck"]
-            assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
-        return {"cause": "QuotaExceededError", "running": False, "closed": opened_by_script, "committed": False}
+        assert not toolbar_message_mask(page, toolbar_screenshot(page))[1], "A failed save showed success feedback"
+        assert not page.is_closed()
+        wait_gameplay_input(page, True)
+        advanced = wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=aborted["cck"])
+        assert advanced["generation"] == paused["generation"]
+
+        # While running, the Player routes Ctrl+C to the guest. Pause using
+        # the ordinary shortcut before copying the report from the canvas.
+        page.keyboard.press("F5")
+        stopped = wait_for_owner(page, "owner => !owner.running && !owner.pause_pending")
+        assert stopped["generation"] == paused["generation"]
+        wait_gameplay_input(page, False)
+        assert copy_label(page, (25, 721)) == "Storage errors"
+        assert copy_label(page, (35, 745)) == "Quick Save"
+        assert "QuotaExceededError" in copy_label(page, (45, 765))
+        assert copy_label(page, (45, 785)) == "The update did not reach storage."
+        wait_for_gui_draw(page)
+        assert observe_owner(page)["cck"] == stopped["cck"]
+        page.keyboard.press("F5")
+        wait_gameplay_input(page, True)
+        resumed = wait_for_owner(page, "(owner, cck) => owner.running && owner.cck > cck", arg=stopped["cck"])
+        assert resumed["generation"] == paused["generation"]
+        assert page.evaluate("adfTransactions.puts") == 1
+        assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
+        return {"cause": "QuotaExceededError", "running": True, "closed": False, "committed": False}
     finally:
         if not page.is_closed():
             client.send("Storage.overrideQuotaForOrigin", {"origin": origin})

@@ -282,9 +282,7 @@ impl WorkerLoop {
             }
             let releases = matches!(
                 request.command,
-                HostCommand::Pause
-                    | HostCommand::PauseForNavigation
-                    | HostCommand::SuspendForStorage
+                HostCommand::Pause | HostCommand::PauseForNavigation
             );
             #[cfg(not(target_arch = "wasm32"))]
             let releases = releases || request.command.changes_view(current);
@@ -457,7 +455,7 @@ impl WorkerLoop {
         _shared: &SharedHost,
     ) -> Option<MediaPreparation> {
         let key = (request.id, request.generation);
-        if request.generation != status.generation || status.storage_exhausted {
+        if request.generation != status.generation {
             self.adf_request = None;
             self.adf_job = None;
             self.prepared_adfs = None;

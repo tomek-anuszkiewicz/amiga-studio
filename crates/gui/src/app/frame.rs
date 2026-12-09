@@ -41,10 +41,9 @@ impl EmulatorApp {
         } else {
             self.update_session_view(ui, first_pass)
         };
-        self.render_storage_exhaustion(ctx);
         self.finish_ui_pass(ctx, first_pass, capture_requested);
         #[cfg(target_arch = "wasm32")]
-        if self.player.browser.overlap && !self.host.storage_exhausted() {
+        if self.player.browser.overlap {
             egui::Modal::new(egui::Id::unique("duplicate-game")).show(ctx, |ui| {
                 ui.heading("This game is open in another tab");
                 ui.label("Close the other copies to continue playing.");

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-08
+updated: 2026-12-09
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -228,9 +228,8 @@ overlap before the first guest execution and can suspend during a pending
 storage operation or picture request. If the command queue is full, the page
 retries its latest state when space becomes available. Once one tab remains,
 it returns to its own prior view and run state. A manually paused tab stays
-paused. A tab stopped by storage quota exhaustion stays stopped. The same
-browser profile and origin recover the last committed progress, disk revisions
-and input preferences after close.
+paused. The same browser profile and origin recover the last committed
+progress, disk revisions and input preferences after close.
 Closing the page or app requests no additional progress save.
 
 The player panel aligns the DF0 through DF3 labels, drive status and disk
@@ -347,19 +346,23 @@ On desktop, the app appends one text entry for each failed runtime floppy
 recording to `floppy-errors.log` in its per-user application data directory.
 Each entry records the operation, available drive and disk, cause and known
 publication outcome. The app writes entries in report order independently
-of emulation and game progress. The file receives every failure even when
-the console replaces older reports. Normal shutdown finishes the queued
-entries, and the next launch appends to the same file. If an append fails,
-the console shows the logging problem alongside the original failure and
-play can continue. On the web, the app sends each runtime floppy failure to
-the browser's developer console as well as showing it in the app's log console.
+of emulation and game progress. The file keeps successful entries even
+when the console replaces older reports. Normal shutdown finishes the
+queued attempts, and the next launch appends to the same file. If an
+append fails, the log writer sends a best-effort report directly to the
+GUI through the existing event queue. The report identifies the original
+drive and disk when available and counts toward the console's 100-message
+history. The writer makes one attempt per entry and play can continue.
+On the web, the app shows the runtime floppy report in **Storage errors**
+and writes it to the developer console without checking the result.
 
-Only confirmed filesystem space exhaustion or IndexedDB quota exhaustion
-stops the session and opens a single **OK** modal. After dismissal the native
-app shuts down normally and settles outstanding disk writes before releasing
-access. The browser requests tab closure and stays paused if the browser
-refuses. Neither path starts another save or repeats the modal after a later
-completion.
+Each confirmed filesystem space or IndexedDB quota exhaustion failure opens
+**Storage errors** in the active view or screen and adds one report. The app
+or tab stays open in its current view and the machine keeps its current run
+or pause state. Gameplay and commands follow their ordinary rules. A failed
+write preserves the last committed data when storage confirms that the new
+write did not commit. The app does not retry the failed attempt. Subsequent
+operations, including ordinary close, follow their usual rules.
 
 In a native library session, click **Screenshot** in the player panel to save
 the Amiga image displayed at the time of the click.
@@ -783,6 +786,10 @@ status and applies request order, machine generation and view checks so an
 older message cannot roll it back. A queued picture holds its own buffer and
 uses no reply capacity. The worker continues after enqueueing a reply, event
 or picture without waiting for the GUI to acknowledge receipt.
+
+The desktop floppy log writer can report an append failure while the
+machine is idle. It posts the report to the existing GUI event queue and
+requests a repaint independently of worker execution and picture delivery.
 
 ### Presenting a picture
 

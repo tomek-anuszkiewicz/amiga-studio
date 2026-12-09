@@ -209,9 +209,6 @@ impl EmulatorApp {
             Ok(HostValue::MediaPreparationCanceled) => return,
             Ok(value) => value,
             Err(error) => {
-                if self.host.storage_exhausted() {
-                    return;
-                }
                 #[cfg(target_arch = "wasm32")]
                 if let PlayerEffect::PackageSave(slot) = &effect {
                     self.player.browser.autosaving = false;
@@ -410,7 +407,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn quick_save(&mut self) {
-        if self.player.busy || self.host.storage_exhausted() {
+        if self.player.busy {
             return;
         }
         if self.try_library_quicksave() {

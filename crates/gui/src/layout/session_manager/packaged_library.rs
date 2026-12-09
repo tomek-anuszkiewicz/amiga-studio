@@ -25,8 +25,7 @@ impl EmulatorApp {
         let mut load = None;
         let mut delete = None;
         let mut preview = self.player.browser.preview.clone();
-        let enabled =
-            !self.player.busy && !self.player.browser.overlap && !self.host.storage_exhausted();
+        let enabled = !self.player.busy && !self.player.browser.overlap;
         ui.add_enabled_ui(enabled, |ui| {
             reset = ui
                 .button("Reset")

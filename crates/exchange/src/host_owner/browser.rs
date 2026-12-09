@@ -22,7 +22,7 @@ impl MachineOwner {
                 self.release_gameplay();
                 self.cancel_picture_request();
             }
-        } else if self.resume_after_overlap.take() == Some(true) && !self.storage_exhausted {
+        } else if self.resume_after_overlap.take() == Some(true) {
             self.run();
         }
     }

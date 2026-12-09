@@ -129,9 +129,6 @@ impl EmulatorApp {
     }
 
     pub(super) fn prepare_configuration_write(&mut self) -> bool {
-        if self.host.storage_exhausted() {
-            return false;
-        }
         let Some(editor) = &mut self.player.editor else {
             return false;
         };

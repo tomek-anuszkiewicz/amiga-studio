@@ -4,31 +4,6 @@ use crate::host_commands::StorageFailure;
 use crate::EmulatorApp;
 
 impl EmulatorApp {
-    pub(crate) fn render_storage_exhaustion(&mut self, ctx: &egui::Context) {
-        let Some(failure) = &self.host.storage_reports.exhausted else {
-            return;
-        };
-        let mut close = false;
-        egui::Modal::new(egui::Id::unique("storage-exhausted")).show(ctx, |ui| {
-            ui.heading("Storage space exhausted");
-            render_failure(ui, failure);
-            #[cfg(target_arch = "wasm32")]
-            ui.label("The game will try to close this tab. If it stays open, close it yourself.");
-            #[cfg(not(target_arch = "wasm32"))]
-            ui.label("The application will close after pending disk writes finish.");
-            close = ui.button("OK").clicked();
-        });
-        if close {
-            self.host.storage_reports.exhausted = None;
-            #[cfg(not(target_arch = "wasm32"))]
-            self.close_after_storage_failure();
-            #[cfg(target_arch = "wasm32")]
-            if let Some(window) = web_sys::window() {
-                let _ = window.close();
-            }
-        }
-    }
-
     pub(crate) fn render_storage_reports(&mut self, ui: &mut egui::Ui, max_height: f32) {
         if self.host.storage_reports.reports.is_empty() {
             return;

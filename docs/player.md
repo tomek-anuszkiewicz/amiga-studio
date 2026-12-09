@@ -49,9 +49,10 @@ the game needs to write. Each insertion uses the preference set by the author.
 Native play writes to the managed ADF in the Library.
 
 If the app rejects a media change, it shows the cause in a dialog. The
-**Storage errors** panel below the picture describes failed writes. If the
-disk runs out of space, the app pauses and asks you to acknowledge the error
-before it closes.
+**Storage errors** panel below the picture describes failed writes. If storage
+runs out of space, the app opens **Storage errors** on the current screen
+and keeps the session open. Read the failed operation and its result there.
+You can continue playing or use the available controls.
 
 ## Save and load progress
 

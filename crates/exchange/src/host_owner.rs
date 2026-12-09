@@ -85,7 +85,6 @@ pub struct MachineOwner {
     manually_paused: bool,
     #[cfg(target_arch = "wasm32")]
     resume_after_overlap: Option<bool>,
-    storage_exhausted: bool,
     storage_failures: Vec<StorageFailure>,
     #[cfg(not(target_arch = "wasm32"))]
     floppy_log: Option<async_channel::Sender<StorageFailure>>,
@@ -140,7 +139,6 @@ impl MachineOwner {
             manually_paused: false,
             #[cfg(target_arch = "wasm32")]
             resume_after_overlap: None,
-            storage_exhausted: false,
             storage_failures: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             floppy_log: None,
@@ -164,9 +162,6 @@ impl MachineOwner {
     }
 
     fn run(&mut self) {
-        if self.storage_exhausted {
-            return;
-        }
         #[cfg(target_arch = "wasm32")]
         if let Some(resume) = &mut self.resume_after_overlap {
             *resume = true;
@@ -188,19 +183,10 @@ impl MachineOwner {
         self.request_execution_pause();
     }
 
-    fn suspend_for_storage(&mut self) {
-        self.storage_exhausted = true;
-        self.machine.stop();
-        self.release_gameplay();
-    }
-
     pub(crate) fn report_storage_failure(&mut self, failure: StorageFailure) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(log) = &self.floppy_log {
             let _ = log.try_send(failure.clone());
-        }
-        if failure.space_exhausted && !self.storage_exhausted {
-            self.suspend_for_storage();
         }
         self.storage_failures.push(failure);
     }
@@ -285,7 +271,6 @@ impl MachineOwner {
             shutdown: self.shutdown,
             halted: self.machine.cpu.state.is_halted(),
             stopped: self.machine.cpu.state.is_stopped(),
-            storage_exhausted: self.storage_exhausted,
             ports: launch::port_kinds(&self.machine.game_ports).map(DeviceKind::from_core),
             drive_reset_sequence: self.drive_reset_sequence,
             drives: std::array::from_fn(|index| {
@@ -307,15 +292,13 @@ impl MachineOwner {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn execute(&mut self, request: HostRequest) -> HostReply {
         let mut errors = Vec::new();
-        let prepared = if request.generation == self.generation
-            && !self.storage_exhausted
-            && self.check_view_request(&request).is_ok()
-        {
-            self.plan_adf_reads(&request.command)
-                .and_then(|reads| reads.read_on_host(&mut errors))
-        } else {
-            Ok(Default::default())
-        };
+        let prepared =
+            if request.generation == self.generation && self.check_view_request(&request).is_ok() {
+                self.plan_adf_reads(&request.command)
+                    .and_then(|reads| reads.read_on_host(&mut errors))
+            } else {
+                Ok(Default::default())
+            };
         let mut reply = self.execute_prepared(request, prepared);
         crate::host_media::append_preparation_failures(&mut reply, errors);
         reply
@@ -346,9 +329,7 @@ impl MachineOwner {
         let restore = request.command.restores_picture();
         let visual_edit = request.command.refreshes_stopped_picture();
         let before = self.status();
-        let value = if request.generation != self.generation
-            && !matches!(&request.command, HostCommand::SuspendForStorage)
-        {
+        let value = if request.generation != self.generation {
             self.release_disk_settlement(&request.command);
             Err("Command belongs to an obsolete runtime generation".into())
         } else {
@@ -410,19 +391,6 @@ impl MachineOwner {
                 Ok(HostValue::Done)
             };
         }
-        let may_settle_storage = matches!(
-            &request.command,
-            HostCommand::Shutdown
-                | HostCommand::Observe(_)
-                | HostCommand::SupplyUtc(_)
-                | HostCommand::Pause
-                | HostCommand::PauseForNavigation
-                | HostCommand::SuspendForStorage
-        );
-        if self.storage_exhausted && !may_settle_storage {
-            self.release_disk_settlement(&request.command);
-            return Err("Storage space is exhausted".into());
-        }
         let advances_revision = !matches!(
             &request.command,
             HostCommand::Observe(_) | HostCommand::SupplyUtc(_)
@@ -434,9 +402,6 @@ impl MachineOwner {
         }
         self.check_disk_barrier(&request.command)?;
         self.release_disk_settlement(&request.command);
-        if self.storage_exhausted && !may_settle_storage {
-            return Err("Storage space is exhausted".into());
-        }
         self.apply(request.command, prepared?)
     }
 
@@ -553,7 +518,6 @@ impl MachineOwner {
                 self.pause();
             }
             HostCommand::PauseForNavigation => self.pause(),
-            HostCommand::SuspendForStorage => self.suspend_for_storage(),
             #[cfg(feature = "fps-benchmark")]
             HostCommand::Fps(command) => return self.apply_fps(command).map(HostValue::Fps),
             HostCommand::Slower => self.playback.slower(),

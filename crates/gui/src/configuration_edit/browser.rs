@@ -53,7 +53,7 @@ impl EmulatorApp {
     pub(super) fn reload_configuration_transaction(&self, _transaction: &mut Transaction) {}
 
     pub(super) fn precheck_configuration_save(&mut self) -> bool {
-        !self.player.busy && !self.host.storage_exhausted() && !self.player.browser.overlap
+        !self.player.busy && !self.player.browser.overlap
     }
 
     pub(super) fn prepare_configuration_write(&mut self) -> bool {

@@ -181,7 +181,7 @@ impl EmulatorApp {
         kind: SaveKind,
         value: HostValue,
     ) {
-        if self.closing || self.host.storage_exhausted() {
+        if self.closing {
             return;
         }
         if let HostValue::Snapshot(json) = value {
@@ -217,7 +217,6 @@ impl EmulatorApp {
             && self.view_mode == ViewMode::ScreenOnly
             && self.host.status.view == ViewMode::ScreenOnly
             && !self.closing
-            && !self.host.storage_exhausted()
             && self.host.status.gameplay_enabled()
             && !self.host.pause_requested();
         // Eframe supplies a host timestamp. A headless frame without one has
@@ -255,7 +254,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn save_library_progress(&mut self, kind: SaveKind) {
-        if self.player.busy || self.closing || self.host.storage_exhausted() {
+        if self.player.busy || self.closing {
             return;
         }
         let Some(game) = self.player.native.active_game.clone() else {

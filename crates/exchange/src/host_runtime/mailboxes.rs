@@ -197,7 +197,6 @@ impl Mailboxes {
                 || old.shutdown != status.shutdown
                 || old.halted != status.halted
                 || old.stopped != status.stopped
-                || old.storage_exhausted != status.storage_exhausted
                 || old.ports != status.ports
                 || old.drives != status.drives
                 || old.drive_reset_sequence != status.drive_reset_sequence

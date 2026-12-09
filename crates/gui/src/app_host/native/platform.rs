@@ -175,13 +175,6 @@ impl EmulatorApp {
         }
     }
 
-    pub(crate) fn close_after_storage_failure(&mut self) {
-        if !self.closing {
-            self.player.native.start_state_deletions.clear();
-            self.begin_native_shutdown();
-        }
-    }
-
     fn begin_native_shutdown(&mut self) {
         self.closing = true;
         self.host.queue(HostCommand::Shutdown);

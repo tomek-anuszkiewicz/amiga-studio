@@ -43,7 +43,6 @@ pub enum HostCommand {
     Run,
     Pause,
     PauseForNavigation,
-    SuspendForStorage,
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::fps::FpsCommand),
     #[cfg(not(target_arch = "wasm32"))]
@@ -252,7 +251,6 @@ pub struct HostStatus {
     pub shutdown: bool,
     pub halted: bool,
     pub stopped: bool,
-    pub storage_exhausted: bool,
     pub drive_reset_sequence: u64,
     pub drives: [DriveStatus; FLOPPY_DRIVE_COUNT],
     pub ports: [DeviceKind; 2],
@@ -271,11 +269,7 @@ impl HostStatus {
     }
 
     pub fn gameplay_enabled(self) -> bool {
-        let enabled = self.continuous_run
-            && !self.pause_pending
-            && !self.shutdown
-            && !self.halted
-            && !self.storage_exhausted;
+        let enabled = self.continuous_run && !self.pause_pending && !self.shutdown && !self.halted;
         #[cfg(not(target_arch = "wasm32"))]
         let enabled = enabled && !self.switch_pending;
         enabled
@@ -400,26 +394,13 @@ const STORAGE_REPORT_LIMIT: usize = 100;
 #[derive(Debug, Default)]
 pub struct StorageFailures {
     pub reports: std::collections::VecDeque<StorageFailure>,
-    pub exhausted: Option<StorageFailure>,
 }
 
 impl StorageFailures {
     pub fn push(&mut self, failure: StorageFailure) {
-        if failure.space_exhausted {
-            self.exhausted.get_or_insert(failure);
-        } else {
-            if self.reports.len() == STORAGE_REPORT_LIMIT {
-                self.reports.pop_front();
-            }
-            self.reports.push_back(failure);
+        if self.reports.len() == STORAGE_REPORT_LIMIT {
+            self.reports.pop_front();
         }
-    }
-
-    pub fn extend(&mut self, other: Self) -> bool {
-        let changed = !other.reports.is_empty() || other.exhausted.is_some();
-        for failure in other.reports.into_iter().chain(other.exhausted) {
-            self.push(failure);
-        }
-        changed
+        self.reports.push_back(failure);
     }
 }

@@ -76,7 +76,6 @@ pub struct AppHost {
     pub(crate) error: Option<HostRuntimeError>,
     pub(crate) storage_reports: StorageFailures,
     pub(crate) storage_panel_open: bool,
-    storage_modal_seen: bool,
 }
 
 #[derive(Debug)]
@@ -174,26 +173,14 @@ impl AppHost {
             error: None,
             storage_reports: Default::default(),
             storage_panel_open: false,
-            storage_modal_seen: false,
         }
     }
 
     fn accept_storage_failure(&mut self, failure: StorageFailure) {
-        if failure.space_exhausted {
-            if self.storage_modal_seen {
-                return;
-            }
-            self.storage_modal_seen = true;
-        } else {
-            self.storage_panel_open = true;
-        }
+        self.storage_panel_open = true;
         #[cfg(target_arch = "wasm32")]
         platform::report_floppy_failure(&failure);
         self.storage_reports.push(failure);
-    }
-
-    pub(crate) fn storage_exhausted(&self) -> bool {
-        self.storage_modal_seen || self.status.storage_exhausted
     }
 
     pub fn queue(&mut self, command: HostCommand) {
@@ -451,10 +438,6 @@ impl AppHost {
 
 impl crate::EmulatorApp {
     pub(crate) fn record_storage_failure(&mut self, failure: StorageFailure) {
-        if failure.space_exhausted && !self.host.storage_exhausted() {
-            self.player.captured = false;
-            self.host.queue(HostCommand::SuspendForStorage);
-        }
         self.host.accept_storage_failure(failure);
     }
 
@@ -493,7 +476,7 @@ impl crate::EmulatorApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_close_completion(ctx);
-        if previous.generation != self.host.status.generation || self.host.storage_exhausted() {
+        if previous.generation != self.host.status.generation {
             self.player.captured = false;
         }
         for (drive, status) in self.host.status.drives.iter().enumerate() {

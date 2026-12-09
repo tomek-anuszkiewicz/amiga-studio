@@ -65,10 +65,7 @@ fn render_session_saves(app: &mut EmulatorApp, ui: &mut egui::Ui, game: &Library
     ui.horizontal(|ui| {
         ui.heading("Saved progress");
         if ui
-            .add_enabled(
-                !app.player.busy && !app.host.storage_exhausted(),
-                egui::Button::new("Save"),
-            )
+            .add_enabled(!app.player.busy, egui::Button::new("Save"))
             .on_hover_text("Create a separate save of the current progress.")
             .clicked()
         {

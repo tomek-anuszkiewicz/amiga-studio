@@ -120,8 +120,7 @@ impl EmulatorApp {
         let running = self.player.screen == PlayerScreen::Session
             && self.host.status.running
             && self.player.active_configuration.is_some()
-            && !self.player.browser.overlap
-            && !self.host.storage_exhausted();
+            && !self.player.browser.overlap;
         if self.player.autosave.tick(ctx.input(|i| i.time), running) && !self.player.busy {
             self.player.autosave.started();
             self.save_package_progress("auto");
@@ -133,7 +132,7 @@ impl EmulatorApp {
             self.player.browser.autosaving = false;
         }
         if let Some(error) = reply.error {
-            if action == "load" || action == "open" {
+            if matches!(action, "load" | "open") && !error.quota {
                 self.file_error = Some(error.cause);
             } else {
                 if action == "preferences" {
@@ -147,6 +146,8 @@ impl EmulatorApp {
                         ("save", "auto") => "Autosave",
                         ("save", _) => "Save progress",
                         ("preferences", _) => "Save input settings",
+                        ("load", _) => "Load progress",
+                        ("open", _) => "Open the saved progress catalog",
                         _ => "Delete saved progress",
                     }
                     .into(),
@@ -235,7 +236,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn start_packaged_game(&mut self, document: Option<String>) {
-        if self.player.busy || self.player.browser.overlap || self.host.storage_exhausted() {
+        if self.player.busy || self.player.browser.overlap {
             return;
         }
         let Some(game) = self.player.packaged_game() else {
@@ -319,10 +320,7 @@ impl EmulatorApp {
     }
 
     pub(crate) fn save_package_progress(&mut self, slot: &'static str) {
-        if self.player.busy
-            || self.player.active_configuration.is_none()
-            || self.host.storage_exhausted()
-        {
+        if self.player.busy || self.player.active_configuration.is_none() {
             return;
         }
         self.player.busy = true;

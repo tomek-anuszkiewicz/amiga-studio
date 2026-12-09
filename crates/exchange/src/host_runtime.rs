@@ -362,7 +362,23 @@ struct CommandReceiver(Arc<SharedHost>);
 #[derive(Debug)]
 struct InputReceiver(Arc<SharedHost>);
 #[derive(Debug)]
+#[cfg_attr(not(target_arch = "wasm32"), derive(Clone))]
 struct EventSender(Arc<SharedHost>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl EventSender {
+    fn send_storage_failure(&self, failure: crate::host_commands::StorageFailure, wake: &Wake) {
+        let Ok(mut boxes) = self.0.mailboxes.lock() else {
+            return;
+        };
+        boxes
+            .events
+            .push_back(HostEvent::Frontend(FrontendEvent::StorageFailure(failure)));
+        drop(boxes);
+        wake.request_repaint();
+    }
+}
+
 #[derive(Debug)]
 struct PictureSender(Arc<SharedHost>);
 #[derive(Debug)]
@@ -620,7 +636,7 @@ impl CommandSender {
         };
         let pausing = matches!(
             request.command,
-            HostCommand::Pause | HostCommand::PauseForNavigation | HostCommand::SuspendForStorage
+            HostCommand::Pause | HostCommand::PauseForNavigation
         );
         if pausing {
             mailboxes.mapping.release();
@@ -782,8 +798,6 @@ mod native_worker {
         HostInputSender, HostRuntimeError, MachineOwner, Mutex, Ordering, SharedHost, Startup,
         Wake, WorkerPorts,
     };
-    use crate::host_commands::StorageFailure;
-
     #[cfg(panic = "abort")]
     compile_error!("The native machine owner requires panic=unwind for fatal invariant reporting");
 
@@ -828,24 +842,16 @@ mod native_worker {
                         {
                             owner.execution_gate = gate;
                         }
-                        let log = directory.map(|directory| {
-                            let host = shared.clone();
-                            let wake = context.clone();
-                            floppy_log::Writer::new(
+                        let log_task = directory.map(|directory| {
+                            let log = floppy_log::Writer::new(
                                 directory,
-                                Wake::new(move |delay| {
-                                    host.wake_worker();
-                                    wake.request_repaint_after(delay);
-                                }),
-                            )
-                        });
-                        let (log_errors, log_task) = if let Some(log) = log {
+                                ports.events.clone(),
+                                context.clone(),
+                            );
                             owner.attach_floppy_log(log.queue);
-                            (Some(log.errors), Some(log.task))
-                        } else {
-                            (None, None)
-                        };
-                        run_native(owner, ports, &context, log_errors, log_task);
+                            log.task
+                        });
+                        run_native(owner, ports, &context, log_task);
                         Ok::<_, String>(())
                     }));
                     match result {
@@ -885,7 +891,6 @@ mod native_worker {
         owner: MachineOwner,
         ports: WorkerPorts,
         context: &Wake,
-        log_errors: Option<async_channel::Receiver<StorageFailure>>,
         mut log_task: Option<floppy_log::LogTask>,
     ) {
         let shared = &ports.events.0;
@@ -893,17 +898,6 @@ mod native_worker {
         let clock = std::time::Instant::now();
         let mut worker = WorkerLoop::new(owner);
         loop {
-            if let Some(error) = log_errors
-                .as_ref()
-                .and_then(|errors| errors.try_recv().ok())
-            {
-                if let Ok(mut boxes) = shared.mailboxes.lock() {
-                    boxes.events.push_back(super::HostEvent::Frontend(
-                        super::FrontendEvent::StorageFailure(error),
-                    ));
-                    context.request_repaint();
-                }
-            }
             let started = std::time::Instant::now();
             let (notify, wait) = worker.tick(&ports, clock.elapsed().as_secs_f64(), || {
                 started.elapsed().as_secs_f64()
@@ -930,15 +924,6 @@ mod native_worker {
         drop(worker);
         if let Some(log_task) = log_task {
             log_task.finish();
-        }
-        if let Some(errors) = log_errors {
-            if let Ok(mut boxes) = shared.mailboxes.lock() {
-                while let Ok(error) = errors.try_recv() {
-                    boxes.events.push_back(super::HostEvent::Frontend(
-                        super::FrontendEvent::StorageFailure(error),
-                    ));
-                }
-            }
         }
     }
 }

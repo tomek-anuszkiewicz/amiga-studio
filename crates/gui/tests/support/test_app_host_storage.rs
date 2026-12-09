@@ -202,7 +202,6 @@ fn owner_storage_reports_keep_the_latest_hundred_across_native_views() {
         harness.get_by_label("Refusal 19");
         let host = &harness.state().host;
         assert!(host.storage_reports.reports.iter().eq(expected.iter()));
-        assert!(host.storage_reports.exhausted.is_none());
         assert_eq!(host.status.generation, before.generation);
         assert_eq!(host.status.cck, before.cck);
         assert!(!host.status.running);
@@ -299,7 +298,7 @@ fn refused_log_append_keeps_the_original_report_and_game_controls() {
                 .cause
                 .contains("application data directory is unavailable")),
         }
-        assert!(!harness.state().host.storage_exhausted());
+        assert!(!harness.state().host.status.running);
         let generation = harness.state().host.status.generation;
         harness.state_mut().host.queue(HostCommand::Run);
         wait(&mut harness, |app| app.host.status.running);
@@ -315,33 +314,51 @@ fn refused_log_append_keeps_the_original_report_and_game_controls() {
 }
 
 #[test]
-fn reported_native_storage_full_prompts_once_then_shuts_down() {
+fn reported_native_storage_full_opens_console_and_keeps_session_usable() {
     let mut harness = game_harness(paused_game([]));
-    wait(&mut harness, |app| app.host.runtime.is_some());
-    // Exercise classification and application routing with a controlled I/O result.
-    let exhausted =
-        |operation| StorageFailure::from_io(operation, io::ErrorKind::StorageFull.into());
-    harness
-        .state_mut()
-        .record_storage_failure(exhausted("Save progress"));
-    harness
-        .state_mut()
-        .record_storage_failure(exhausted("Write preferences"));
+    wait(&mut harness, |app| {
+        app.host.is_idle() && app.host.presented.is_some()
+    });
+    let paused = harness.state().host.status;
+    assert!(!paused.running);
 
-    wait(&mut harness, |app| app.host.status.storage_exhausted);
-    harness.get_by_label("Storage space exhausted");
-    harness.get_by_label("Save progress");
-    assert!(harness.query_by_label("Write preferences").is_none());
-    let app = harness.state();
-    let failure = app.host.storage_reports.exhausted.as_ref().unwrap();
-    assert_eq!(failure.outcome, StorageOutcome::NotPublished);
-    assert!(app.host.storage_reports.reports.is_empty());
-    assert!(!app.host.status.running);
-    assert!(!app.closing);
+    // Exercise classification and application routing with controlled I/O results.
+    let expected = ["Save progress", "Write preferences"]
+        .map(|operation| StorageFailure::from_io(operation, io::ErrorKind::StorageFull.into()));
+    for failure in &expected {
+        harness.state_mut().record_storage_failure(failure.clone());
+    }
+    wait(&mut harness, |app| app.host.is_idle());
 
-    harness.get_by_label("OK").click_accesskit();
-    wait(&mut harness, |app| app.close_ready);
-    assert!(harness.state().host.status.shutdown);
-    assert!(harness.state().file_error.is_none());
     assert!(harness.query_by_label("Storage space exhausted").is_none());
+    harness.get_by_label("Storage errors");
+    harness.get_by_label("Hide");
+    harness.get_by_label("Save progress");
+    harness.get_by_label("Write preferences");
+    let app = harness.state();
+    assert!(app.host.storage_panel_open);
+    assert!(app.host.storage_reports.reports.iter().eq(expected.iter()));
+    assert!(app.host.storage_reports.reports.iter().all(|failure| {
+        failure.space_exhausted && failure.outcome == StorageOutcome::NotPublished
+    }));
+    assert_eq!(app.player.screen, PlayerScreen::Session);
+    assert_eq!(app.host.status.view, ViewMode::ScreenOnly);
+    assert_eq!(app.host.status.generation, paused.generation);
+    assert_eq!(app.host.status.cck, paused.cck);
+    assert!(!app.host.status.running);
+
+    harness.get_by_label("Resume").click_accesskit();
+    wait(&mut harness, |app| app.host.status.running);
+    harness.get_by_label("Pause").click_accesskit();
+    wait(&mut harness, |app| {
+        app.host.is_idle() && !app.host.status.running
+    });
+    let app = harness.state();
+    assert_eq!(app.host.status.generation, paused.generation);
+    assert!(app.host.status.manually_paused);
+    assert!(!app.closing && !app.close_ready && !app.host.status.shutdown);
+    assert!(app.file_error.is_none());
+    assert!(!harness.output().viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::Close));
 }
