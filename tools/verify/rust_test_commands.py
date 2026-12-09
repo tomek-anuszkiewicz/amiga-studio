@@ -47,14 +47,34 @@ def nextest_build_args(arguments):
 
 
 def nextest_test_args(arguments):
+    options = []
+    args = iter(arguments)
+    for argument in args:
+        name, equal, pattern = argument.partition("=")
+        if name == "--skip":
+            if not equal:
+                pattern = next(args, None)
+            if pattern is None or pattern.startswith("-"):
+                # Nextest can interpret a flag-shaped skip pattern as an option.
+                return None
+            options.extend(("--skip", pattern))
+        elif argument.startswith("-") and argument not in TEST_FLAGS:
+            return None
+        else:
+            options.append(argument)
+    return options
+
+
+def libtest_flags(arguments):
+    """Find supported libtest flags while leaving skip patterns as values."""
+    flags = set()
     args = iter(arguments)
     for argument in args:
         if argument == "--skip":
-            if next(args, None) is None:
-                return False
-        elif argument.startswith("-") and argument not in TEST_FLAGS and not argument.startswith("--skip="):
-            return False
-    return True
+            next(args, None)
+        elif argument in TEST_FLAGS:
+            flags.add(argument)
+    return flags
 
 
 def nextest_run(build_args, test_args=(), *, require_tests=False):
@@ -68,7 +88,7 @@ def exact_inventory_command(command):
     prefix = [*RUN_PREFIX, *RUN_OPTIONS, "--no-tests", "fail", *NEXTEST_CONFIG]
     if command[:len(prefix)] != prefix or "--" not in command:
         return None
-    if "--exact" not in command[command.index("--") + 1:]:
+    if "--exact" not in libtest_flags(command[command.index("--") + 1:]):
         return None
     return [*LIST_PREFIX, "--message-format", "json", "--profile", "default",
             *NEXTEST_CONFIG, *command[len(prefix):]]

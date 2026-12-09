@@ -111,6 +111,9 @@ python tools/verify/verify.py bench instructions inventory --plan
 
 Use Nextest for ordinary Rust tests. The verifier follows Cargo's package and
 target selection and runs eligible doctests separately with Cargo and rustdoc.
+When you pass `--exact` as a test argument for a package selection that
+includes doctests, the verifier uses one Cargo command and requires exactly
+one passing test across its ordinary tests and doctests.
 An explicit integration suite runs only that target. The workspace diagnostic
 can take substantially longer than an ordinary crate run because it includes
 the full SingleStep dataset under the Cargo test profile. The commit profile

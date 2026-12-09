@@ -149,6 +149,31 @@ class LauncherTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, error):
                         run_singlestep.build_artifact("verification")
 
+    def test_build_keeps_adjacent_stderr_diagnostics_out_of_stdout_json(self):
+        native_popen = run_singlestep.subprocess.Popen
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(run_singlestep.subprocess, "Popen") as launch, \
+             contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+            executable = Path(temporary) / "silicon"
+            executable.touch()
+            self.build_response(launch, executable)
+            test_process = launch.return_value.__enter__.return_value
+            code = f"""import sys
+rows = {test_process.stdout!r}
+sys.stdout.write(''.join(rows[:2]))
+sys.stdout.flush()
+sys.stderr.write('Finished')
+sys.stderr.flush()
+sys.stdout.write(''.join(rows[2:]))
+sys.stderr.write(' synthetic build progress\\n')
+"""
+            launch.side_effect = lambda _command, **options: native_popen(
+                [sys.executable, "-u", "-c", code], **options)
+            log = io.StringIO()
+            self.assertEqual(run_singlestep.build_artifact("verification", log), (0, str(executable)))
+            self.assertIn("Finished synthetic build progress", diagnostics.getvalue())
+            self.assertEqual(log.getvalue(), diagnostics.getvalue())
+
     def test_nextest_build_accepts_cold_and_warm_artifacts_without_reusing_a_failed_build(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

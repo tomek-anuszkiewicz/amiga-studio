@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 from coverage_run import NEXTEST_RUN, SCRIPT as COVERAGE_LAUNCHER
-from rust_test_commands import BUILD_INVENTORY, doctest_command, nextest_build_args, nextest_run, nextest_test_args
+from rust_test_commands import BUILD_INVENTORY, doctest_command, libtest_flags, nextest_build_args, nextest_run, nextest_test_args
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.repository import REPO_ROOT, workspace_packages
 
@@ -363,18 +363,23 @@ def rust_commands(words, exact=False, tool_args=(), *, results_dir=None):
     test_args = arguments[index + 1:]
     if "case" in values:
         test_args.insert(0, values["case"])
-    if exact and "--exact" not in test_args:
+    passthrough_exact = "--exact" in libtest_flags(test_args)
+    if exact and not passthrough_exact:
         test_args.append("--exact")
     translated, doctests = nextest_build_args(build_args)
+    test_options = nextest_test_args(test_args)
+    require_exact = exact or passthrough_exact
     custom_benchmarks = {"--bench", "--benches", "--all-targets"}
-    if translated is None or custom_benchmarks.intersection(translated) or not nextest_test_args(test_args):
+    if (translated is None or custom_benchmarks.intersection(translated) or test_options is None
+            or doctests and require_exact):
         # Nextest can run custom benchmark executables while discovering their tests.
         # Cargo also owns build and libtest options without a Nextest equivalent.
+        # A combined exact selection counts ordinary cases and doctests in one Cargo run.
         command = ["cargo", "test", *build_args]
         if test_args:
             command.extend(("--", *test_args))
         return [("Focused Rust tests", command, {})]
-    command = nextest_run(translated, test_args, require_tests="--exact" in test_args)
+    command = nextest_run(translated, test_options, require_tests=require_exact)
     commands = [("Focused Rust tests", command, {})]
     if doctests:
         commands.append(("Focused Rust doctests", doctest_command(build_args, test_args), {}))

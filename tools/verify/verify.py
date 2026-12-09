@@ -303,7 +303,7 @@ def reserve_group(archive, phase, name, commands):
 
 
 
-def group_command(report, command, overrides, index, log_level, log_dir, check_unused=False):
+def group_command(report, command, overrides, index, log_level, log_dir, check_unused=None):
     context = overrides
     if report:
         context = report.child_environment(overrides)
@@ -311,7 +311,7 @@ def group_command(report, command, overrides, index, log_level, log_dir, check_u
         if log:
             context[COMMAND_LOG] = str(log)
         report.event("command_started", command=command, artifact=report.link(log))
-    options = {"check_unused": True} if check_unused else {}
+    options = {"check_unused": check_unused} if check_unused is not None else {}
     code, detail, seconds = execute_command(command, context, log_level=log_level, log_dir=log_dir, **options)
     if report:
         report.event("command_finished", command=command, outcome="passed" if code == 0 else "failed",
@@ -344,9 +344,14 @@ def report_incomplete_coverage(name, status, directory, log_dir):
 
 def execute_diagnostic(args, phases, results_dir, started, archive=None, *, observed=None):
     own_report = args.command == "runner" and args.action in ("bench", "analyze", "refresh")
-    check_unused = args.command == "check" and args.name == "unused" and args.words[0] == "dependencies"
     native_english_status = standalone_english(args)
     workspace_test = args.command == "test" and args.kind == "rust" and args.words == ["workspace"]
+    check_unused = None
+    if workspace_test:
+        # Stock Cargo treats warnings as advisory on the workspace diagnostic route.
+        check_unused = False
+    elif args.command == "check" and args.name == "unused" and args.words[0] == "dependencies":
+        check_unused = True
     error_code = 2 if native_english_status else 1
     directory = None if own_report else REPO_ROOT / ".agent/tmp/verification/diagnostics" / uuid4().hex
     phase_timings = [

@@ -1,10 +1,12 @@
 """Build and launch the aggregate SingleStep test; Rust finalizes its own reports."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from threading import Lock
 import time
 import uuid
 
@@ -43,35 +45,54 @@ def build_artifact(profile, log=None, archive=None, *, cargo_args=()):
     build_finished = False
     inventory = None
     invalid_profile = False
-    with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                          encoding="utf-8", errors="replace") as process:
-        for line in process.stdout:
-            try:
-                message = json.loads(line)
-            except ValueError:
-                log = build_diagnostic(line, log, archive)
-                continue
-            if message.get("reason") == "compiler-message":
-                log = build_diagnostic(message["message"].get("rendered"), log, archive)
-            elif message.get("reason") == "compiler-artifact":
-                target = message.get("target", {})
-                selected = target.get("name") == "test_singlestep" and "test" in target.get("kind", [])
-                cpu_library = target.get("name") == "cpu" and "lib" in target.get("kind", [])
-                if selected or cpu_library:
-                    settings = message.get("profile", {})
-                    if profile == "verification" and not (
-                        settings.get("opt_level") == "3"
-                        and settings.get("debug_assertions") is True
-                        and settings.get("overflow_checks") is True
-                    ):
-                        invalid_profile = True
-                    if selected:
-                        executable = message.get("executable")
-                    cpu_library_seen |= cpu_library
-            elif message.get("reason") == "build-finished":
-                build_finished = message.get("success") is True
-            elif "rust-binaries" in message:
-                inventory = message["rust-binaries"]
+    diagnostic_lock = Lock()
+
+    def diagnostic(message):
+        nonlocal log
+        with diagnostic_lock:
+            log = build_diagnostic(message, log, archive)
+
+    def drain_diagnostics(stream):
+        for line in stream:
+            diagnostic(line)
+
+    with (subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, encoding="utf-8", errors="replace") as process,
+          ThreadPoolExecutor(max_workers=1) as reader):
+        # Cargo's progress output can arrive in fragments while JSON records are written.
+        stderr = reader.submit(drain_diagnostics, process.stderr)
+        try:
+            for line in process.stdout:
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    diagnostic(line)
+                    continue
+                if message.get("reason") == "compiler-message":
+                    diagnostic(message["message"].get("rendered"))
+                elif message.get("reason") == "compiler-artifact":
+                    target = message.get("target", {})
+                    selected = target.get("name") == "test_singlestep" and "test" in target.get("kind", [])
+                    cpu_library = target.get("name") == "cpu" and "lib" in target.get("kind", [])
+                    if selected or cpu_library:
+                        settings = message.get("profile", {})
+                        if profile == "verification" and not (
+                            settings.get("opt_level") == "3"
+                            and settings.get("debug_assertions") is True
+                            and settings.get("overflow_checks") is True
+                        ):
+                            invalid_profile = True
+                        if selected:
+                            executable = message.get("executable")
+                        cpu_library_seen |= cpu_library
+                elif message.get("reason") == "build-finished":
+                    build_finished = message.get("success") is True
+                elif "rust-binaries" in message:
+                    inventory = message["rust-binaries"]
+        except BaseException:
+            process.kill()
+            raise
+        stderr.result()
         code = process.wait()
     if code:
         return code, None

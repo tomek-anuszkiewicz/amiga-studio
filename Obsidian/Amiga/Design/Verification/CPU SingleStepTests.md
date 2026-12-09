@@ -122,7 +122,9 @@ python tools/verify/verify.py test cpu singlestep full
 ```
 
 Select `test cpu singlestep full` to run the complete suite independently.
-Both workspace commands execute SingleStep once with the Cargo test profile.
+`python tools/verify/verify.py test rust workspace` and `cargo test --workspace`
+each execute SingleStep once with the Cargo test profile. The workspace
+coverage command measures the ordinary packages and excludes `cpu_tests`.
 The ordinary phase of `commit` runs the standard harness, including the JSON
 mutation and override tests, and then runs the full reference dataset once.
 The milestone profile leaves exhaustive vectors to the commit profile.

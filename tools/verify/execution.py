@@ -15,7 +15,7 @@ from coverage_run import SCRIPT as COVERAGE_LAUNCHER
 from tools.repository import REPO_ROOT
 from tools.test_launchers.run_rust_tests import is_rust_test
 from unused_dependencies import UnusedDependencies
-from rust_test_commands import exact_inventory_command, nextest_build_args
+from rust_test_commands import exact_inventory_command, libtest_flags, nextest_build_args
 
 
 COMMAND_LOG = "AMIGA_TEST_COMMAND_LOG"
@@ -226,7 +226,7 @@ def doctests_selected(command, cwd, environment):
                for target in pkg["targets"])
 
 
-def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None, check_unused=False):
+def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None, check_unused=None):
     cwd = REPO_ROOT if cwd is None else cwd
     print(f"[CMD] {subprocess.list2cmdline(cmd)}", flush=True)
     isolated_log = log_dir is not None
@@ -247,12 +247,14 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
         tail = deque(maxlen=12)
         context_left = 0
         error_seen = False
-        exact_cargo = cmd[:2] == ["cargo", "test"] and "--" in cmd and "--exact" in cmd[cmd.index("--") + 1:]
+        exact_cargo = (cmd[:2] == ["cargo", "test"] and "--" in cmd
+                       and "--exact" in libtest_flags(cmd[cmd.index("--") + 1:]))
         exact_cargo_count = 0
         english = cmd[1:2] == [ENGLISH_SCANNER]
         english_locators = []
         nextest = cmd[:3] == ["cargo", "nextest", "run"] or cmd[1:3] == [COVERAGE_LAUNCHER, "test"]
-        unused = UnusedDependencies(build_only=nextest) if check_unused or nextest else None
+        enforce_unused = nextest if check_unused is None else check_unused
+        unused = UnusedDependencies(build_only=nextest) if enforce_unused else None
         child_env = {**(os.environ if env is None else env), VERIFIER_LOG_PATH: str(log_path)}
         if cmd[:3] == ["cargo", "test", "--doc"] and not doctests_selected(cmd, cwd, child_env):
             detail = "No doctest targets in the selected Cargo packages."
@@ -353,10 +355,10 @@ def run_cmd(cmd, cwd=None, env=None, log_level="warn", log_dir=None, native=None
         print(f"[LOG] {display_path}", flush=True)
     return code, detail or f"command exited with code {code}", elapsed
 
-def execute_command(command, overrides, log_level="warn", log_dir=None, check_unused=False):
+def execute_command(command, overrides, log_level="warn", log_dir=None, check_unused=None):
     if is_rust_test(command) and "--" in command:
         test_args = command[command.index("--") + 1:]
-        if {"--nocapture", "--no-capture"}.intersection(test_args):
+        if {"--nocapture", "--no-capture"}.intersection(libtest_flags(test_args)):
             log_level = "full"
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
@@ -379,8 +381,8 @@ def execute_command(command, overrides, log_level="warn", log_dir=None, check_un
         options = {"env": env, "log_level": log_level, "log_dir": log_dir}
         if native:
             options["native"] = native
-        if check_unused:
-            options["check_unused"] = True
+        if check_unused is not None:
+            options["check_unused"] = check_unused
         return run_cmd(command, **options)
     except OSError as error:
         code = 2 if command[1:2] == [ENGLISH_SCANNER] else 1

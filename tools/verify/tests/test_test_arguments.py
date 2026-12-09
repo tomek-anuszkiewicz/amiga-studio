@@ -129,6 +129,28 @@ class TestToolArguments(unittest.TestCase):
             if rows[0].get("producer") == "Rust native test cases":
                 yield path, rows
 
+    def test_workspace_keeps_dependency_warnings_advisory_and_runs_doctests(self):
+        self.install_workspace()
+        self.package("spare")
+        self.write("spare/src/lib.rs", "pub fn value() {}\n")
+        with (self.root / "gui/Cargo.toml").open("a", encoding="utf-8") as manifest:
+            manifest.write('\n[dependencies]\nspare = { path = "../spare" }\n')
+        for use_verify in (False, True):
+            with self.subTest(use_verify=use_verify):
+                env = self.environment()
+                env["AMIGA_MARKER_DIR"] = str(self.root / f"markers-{use_verify}")
+                markers = self.markers(env)
+                if use_verify:
+                    result = self.verify("test", "rust", "workspace", env=env)
+                else:
+                    result = subprocess.run(["cargo", "test", "--workspace"], cwd=self.root, env=env,
+                                            capture_output=True, encoding="utf-8", timeout=120)
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0, output)
+                self.assertIn("warning: unused dependency `spare`", output)
+                self.assertTrue((markers / "ordinary-unit").is_file())
+                self.assertTrue((markers / "docs-only-doctest").is_file())
+
     def test_archived_workspace_keeps_native_status_and_case_identity(self):
         self.install_workspace()
         env = self.environment() | TASK_CONTEXT
@@ -223,6 +245,26 @@ class TestToolArguments(unittest.TestCase):
                 self.assertEqual({marker.name for marker in markers.iterdir()}, expected)
                 for marker in markers.iterdir():
                     marker.unlink()
+        for skip in (("--skip", "check_profile_extra"), ("--skip=check_profile_extra",)):
+            with self.subTest(skip=skip):
+                result = self.verify(*prefix, "check_profile", "--", "--", *skip, env=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual({marker.name for marker in markers.iterdir()}, {"exact"})
+                (markers / "exact").unlink()
+        for skip in (("--skip=--exact",), ("--skip", "--exact"), ("--skip=--ignored",), ("--skip", "--ignored")):
+            with self.subTest(skip=skip):
+                direct = subprocess.run(["cargo", "test", "-p", "gui", "--test", "integration", "--",
+                                         "check_profile", *skip], cwd=self.root, env=env, capture_output=True,
+                                        encoding="utf-8", timeout=120)
+                self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+                self.assertEqual({marker.name for marker in markers.iterdir()}, {"exact", "substring"})
+                for marker in markers.iterdir():
+                    marker.unlink()
+                result = self.verify(*prefix, "check_profile", "--", "--", *skip, env=env)
+                self.assertEqual(result.returncode, direct.returncode, result.stdout + result.stderr)
+                self.assertEqual({marker.name for marker in markers.iterdir()}, {"exact", "substring"})
+                for marker in markers.iterdir():
+                    marker.unlink()
         for case in ("profile", "check_profile_ignored"):
             result = self.verify(*prefix, case, "--exact", env=env)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -262,6 +304,37 @@ class TestToolArguments(unittest.TestCase):
         self.assertEqual(failure.returncode, 1, failure.stdout + failure.stderr)
         self.assertIn("exact failure marker", failure.stdout)
         self.assertEqual({marker.name for marker in markers.iterdir()}, {"exact"})
+
+    def test_focused_exact_passthrough_counts_ordinary_tests_and_doctests_together(self):
+        self.install_workspace()
+        self.write("gui/tests/duplicate.rs", self.rust_test("duplicate", "integration"))
+        env = self.environment() | TASK_CONTEXT
+        markers = self.markers(env)
+        for crate, case, flags, expected, diagnostic in (
+            ("gui", "ordinary_unit", (), {"ordinary-unit"}, None),
+            ("docs_only", None, (), {"docs-only-doctest"}, None),
+            ("gui", "missing", (), set(), "--exact ran 0 tests"),
+            ("gui", "ignored_unit", (), set(), "--exact ran 0 tests"),
+            ("gui", "ignored_unit", ("--ignored",), {"ignored"}, None),
+            ("gui", "integration", (), {"ordinary-integration", "duplicate"}, "--exact ran 2 tests"),
+        ):
+            with self.subTest(crate=crate, case=case, flags=flags):
+                selector = ("case", case) if case is not None else ()
+                result = self.verify("test", "rust", "crate", crate, *selector, "--", "--", "--exact", *flags, env=env)
+                self.assertEqual(result.returncode, int(diagnostic is not None), result.stdout + result.stderr)
+                self.assertEqual({marker.name for marker in markers.iterdir()}, expected)
+                self.assertIn(f"Doc-tests {crate}", result.stdout)
+                if diagnostic:
+                    self.assertIn(diagnostic, result.stdout)
+                for marker in markers.iterdir():
+                    marker.unlink()
+        before = {path for path, _ in self.native_reports()}
+        outcome = self.verify("test", "rust", "crate", "gui", "case", "ordinary_unit", "--", "--", "--exact",
+                              env={**env, "AMIGA_TEST_FAIL_UNIT": "1"})
+        self.assertEqual(outcome.returncode, 1, outcome.stdout + outcome.stderr)
+        self.assertIn("ordinary failure marker", outcome.stdout)
+        rows, = [rows for path, rows in self.native_reports() if path not in before]
+        self.assertEqual(rows[-1]["exit_code"], 101)
 
     def test_cargo_and_test_arguments_arrive_on_their_own_side_of_separator(self):
         prefix = ["test", "rust", "crate", "cpu", "suite", "test_add", "case", "test_add_b"]
