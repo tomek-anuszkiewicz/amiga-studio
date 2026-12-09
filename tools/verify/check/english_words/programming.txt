@@ -540,6 +540,4 @@ onupgradeneeded
 pseudorandom
 dequeued
 dequeuing
-rposition
-texels
 unmount
