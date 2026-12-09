@@ -27,9 +27,20 @@ Uncommitted changes are normal input to final verification. The full commit
 profile uses the same command selection in any Git state. To use its results
 for a specific commit, compare the inputs each result depended on with that
 commit.
-Reuse a result when the uncommitted changes leave it valid for the selected
-commit. If an edit affects a result, verify it on inputs that support the
-commit. In a full English scan, if an ordinary directory occupies the
+Reuse an earlier result when the check's scope and inputs still support the
+same conclusion for the selected commit after the latest edits. Verify any
+affected result on inputs that support that commit. Suppose two scenarios
+passed on an older browser package, and a later edit changes the
+order of operations when restoring state while both video buffers are occupied.
+Neither earlier scenario exercised that combination or the affected ordering.
+Keep their results if the executed scenarios, assertions and dependencies
+still apply. Repeating the same scenarios leaves the affected combination
+uncovered. When asking for another run, identify the affected scenario or the
+required result still missing. The selected profile still determines which
+checks must run.
+See the [criteria for reusing test results](testing-criteria.md#review-checks-and-results).
+
+In a full English scan, if an ordinary directory occupies the
 working-tree path of a regular file
 in the Git index, scan the files in the replacement directory that meet the
 scanner's selection rules. Validate vocabulary removals against that working
@@ -68,3 +79,38 @@ lists functions with existing uses. The scan gives the implementer a list to
 investigate. When assigned to remove unused functions, the implementer checks
 callers, re-exports, conditional builds and external API obligations before
 deciding which candidates are unused.
+
+## RD-008 Simultaneous native Player instances
+
+Omit review claims that require two native Player instances to run at the same
+time unless the engineer explicitly selects a multi-instance scenario. Native
+Player scenarios use a single instance by default. Keep the approved browser
+duplicate-tab scenarios under the [scenario design criteria](testing-criteria.md#scenario-design).
+
+## RD-009 Saves and test artifacts from earlier builds
+
+Omit compatibility claims that depend on loading a save or using a test
+artifact from an earlier build unless the engineer explicitly selects that
+compatibility or migration. Use saves and test artifacts from the version under
+test, keep same-version close-and-reopen coverage where persistence is
+required, and report any failure from a required check. See the [scenario
+design criteria](testing-criteria.md#scenario-design) and the [save migration
+rule](../../AGENTS.md#shared-contract).
+
+## RD-010 Command-specific tests for a full command queue
+
+A full command queue alone gives no reason to repeat the same recovery test for
+every command. Use one representative command when the expected recovery is
+the same. Propose a separate test for a command such as `SwitchView` when the
+combination has a command-specific outcome to verify. Keep any explicitly
+required combinations. See the [scenario design criteria](testing-criteria.md#scenario-design).
+
+## RD-011 Manual timing during fast view switches and step interruption
+
+Omit proposed scenarios and review claims about fast view switches or step
+interruption when they depend solely on the user timing a click or key press
+to microsecond precision, for example clicking Pause before Step Line ends.
+Apply the approved Design requirements to the behavior itself, including stops
+reachable in ordinary use or exercised with programmatic control. See
+[Controlling execution](../../Obsidian/Amiga/Design/Application/Debugger.md#controlling-execution)
+for the requirements on pause, view switching and step interruption.
