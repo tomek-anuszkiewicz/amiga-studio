@@ -627,7 +627,8 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
                    log_record(ROOT_THREAD, AT + 11000, "after"),
                    log_record(OTHER_THREAD, AT + 11000, "still-open")])
         self.assertEqual(self.archive_labels("a"), {"root", "child", "continuation", "delayed", ROOT_THREAD,
-                                                   CHILD_THREAD, str(UUID(int=50)), str(UUID(int=51))})
+                                                   CHILD_THREAD, str(UUID(int=50)), str(UUID(int=51)),
+                                                   "archived child", "archived child again"})
         self.assertEqual(self.archive_labels("b"), {"other", "still-open"})
         self.assertIsNone(read_json(self.registration("b"))["end_utc"])
 
@@ -691,8 +692,21 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
             walk.assert_not_called()
             read_header.assert_not_called()
 
+            archived_child = self.args.codex_home / "archived_sessions" / moved.name
+            archived_child.write_bytes(moved.read_bytes())
+            moved.write_bytes(newer.read_bytes())
             send(UNRELATED)
             verify_sweep()
+            verify_header_reads([archived_child])
+
+            self.otlp([log_record(CHILD_THREAD, AT + 9000, "archived child")])
+            self.assertIn("archived child", self.archive_labels("a"))
+            verify_sweep()
+            read_header.assert_not_called()
+
+            self.otlp([log_record(CHILD_THREAD, AT + 9000, "archived child again")])
+            self.assertIn("archived child again", self.archive_labels("a"))
+            walk.assert_not_called()
             read_header.assert_not_called()
 
     def test_direct_control_cannot_start_after_upgrade_closed_check(self):

@@ -371,6 +371,15 @@ class RolloutRequest:
 
     def parent(self, child: str, resolve_common) -> tuple[str, int] | None:
         candidates = self.candidates(child)
+        if len(candidates) > 1:
+            # A sweep can discover an archive copy while the cached path now holds another session.
+            for source, stamp in candidates.items():
+                if source.stamp != stamp:
+                    try:
+                        self.read(source, stamp)
+                    except RolloutChanged:
+                        pass  # The read already refreshed the cache.
+            candidates = self.candidates(child)
         if not candidates:
             previous = self.lineage.verified.get(child)
             return tuple(previous) if previous is not None else None
