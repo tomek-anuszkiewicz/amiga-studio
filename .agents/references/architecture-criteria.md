@@ -40,6 +40,22 @@ responsibilities in separate files even below the size limit. You can keep
 serializable state apart from heavy simulation when each part has a coherent
 purpose. Tests remain outside `src/`.
 
+Check the placement of affected crates, modules, files and individual
+functions against what they do. Use the approved Design specifications and
+trace the implementation and its callers to identify the owner. When a
+responsibility or data format moves, recheck the related code for functions
+or files that still sit with the former owner.
+
+When an existing crate or module already owns the work, name it in the
+finding and identify the functions or files that belong there. For an
+authorized migration, check that the move to that owner is limited to the
+relevant functions or files, that affected callers and tests are updated as
+needed, and that the destination becomes the sole owner. A new crate needs
+a current responsibility that cannot fit within the existing owners.
+Preserve documented ownership and follow the
+[protected-verification approval rules](protected-verification.md#protected-verification)
+when a move requires changing a protected dependency boundary.
+
 A cohesive file usually stays below 600 lines. At 600–800 lines, review the
 responsibilities the file contains. The checker enforces an 800-line limit
 unless a registered exception applies.
@@ -55,6 +71,29 @@ forwarders, wrappers, duplicate definitions and hypothetical compatibility paths
 Use the [internal migration contract](internal-migrations.md) to check that the
 migration is complete. Prefer simple local mechanisms. Require a concrete need
 before adding an abstraction or duplicating ownership.
+
+## Source file names and ownership
+
+For each affected file, compare its implementation with what its name and
+module path tell the reader. Together they should identify what the file does
+and, where relevant, which side it belongs to and which target it serves.
+For example, `host_owner.rs` suggests ownership on the application side and
+would mislead a reader if its main job were to run the emulated machine.
+
+- Use `host` for the main application and its supporting services. Use
+  `emulator` for code that owns or runs the emulated machine, including code
+  in a worker. Reserve `guest` for software running inside the emulated
+  machine or behavior exposed to that software.
+- Use `browser` and `native` for deployment targets. A browser build includes
+  both application-side code and emulator code that runs in a Web Worker.
+- Keep each side's implementation in separate files. A file can define a
+  shared protocol or connect components at an entry point when its name and
+  path make that boundary role clear.
+- When both targets implement the same responsibility or both sides implement
+  ends of the same interface, prefer sibling names and paths that make their
+  corresponding roles easy to find. Create a counterpart only when it has a
+  responsibility of its own. Keep behavior shared when a separate copy would
+  serve only to preserve symmetry.
 
 ## GUI layout ownership
 
