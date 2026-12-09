@@ -1,5 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "support/binary_fixture.rs"]
+mod binary_fixture;
+
+use binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 
 #[test]

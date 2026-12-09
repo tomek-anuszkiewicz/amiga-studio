@@ -1,7 +1,7 @@
-use super::{HostCommand, StorageFailure, ViewMode, HOST_RETRY_DELAY};
+use super::{HostCommand, StorageFailure, HOST_RETRY_DELAY};
 use crate::host_commands::StorageOutcome;
 use crate::player::PlayerScreen;
-use crate::EmulatorApp;
+use crate::{EmulatorApp, ViewMode};
 use egui_kittest::{kittest::Queryable, Harness};
 use exchange::test_support::NativeFixture;
 use exchange::Startup;
@@ -66,6 +66,101 @@ fn log_line(number: usize) -> String {
         "Publish disk recording | DF{} | Disk {number}.adf | Refusal {number} | The update did not reach storage.",
         number % 2
     )
+}
+
+#[test]
+fn library_navigation_pauses_the_generation_reported_by_a_rejected_restore() {
+    use exchange::host_commands::RestoreMedia;
+    use exchange::host_runtime::ExecutionGate;
+    use exchange::machine_config::DeviceKind;
+    use exchange::media::MachineSetup;
+
+    let gate = ExecutionGate::closed();
+    let mut rom = vec![0; 262_144];
+    rom[..4].copy_from_slice(&0x70000_u32.to_be_bytes());
+    rom[4..8].copy_from_slice(&0xfc0100_u32.to_be_bytes());
+    rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
+    let startup = Startup {
+        view: ViewMode::ScreenOnly,
+        execution_gate: Some(gate.clone()),
+        boot: Some(MachineSetup {
+            config: Default::default(),
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            rom,
+            drives: [true, false, false, false],
+            disks: Default::default(),
+        }),
+        ..Default::default()
+    };
+    let mut app = EmulatorApp::with_startup(startup);
+    app.player.screen = PlayerScreen::Session;
+    app.host.queue(HostCommand::Run);
+    let mut harness = game_harness(app);
+    wait(&mut harness, |app| {
+        app.host.status.running && app.host.is_idle()
+    });
+    let app = harness.state_mut();
+    let running = app.host.status;
+
+    // Queue a reset directly at the owner to advance its generation before
+    // the GUI receives any notification. No guest clocks can race the requests.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let commands = &mut app.host.frontend.as_mut().unwrap().commands;
+    while commands
+        .try_send(running.request(u64::MAX, HostCommand::ResetPlayer(None)))
+        .is_err()
+    {
+        assert!(Instant::now() < deadline, "Reset could not reach the owner");
+        std::thread::sleep(HOST_RETRY_DELAY);
+    }
+
+    let first_id = app.host.next_request;
+    app.host.queue(HostCommand::RestorePlayer {
+        json: String::new(),
+        media: RestoreMedia::default(),
+        game_id: None,
+        ports: running.ports,
+        resume: true,
+    });
+    app.host.queue(HostCommand::Faster);
+    app.navigate_player(PlayerScreen::Library);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.host.next_request < first_id + 2 {
+        app.host.flush();
+        assert!(
+            Instant::now() < deadline,
+            "Restore and Pause were not submitted"
+        );
+        std::thread::sleep(HOST_RETRY_DELAY);
+    }
+    wait(&mut harness, |app| {
+        app.host.status.generation == running.generation + 1
+            && app.file_error.as_deref()
+                == Some("Command belongs to an obsolete runtime generation")
+    });
+    assert!(harness.state().host.status.running);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !harness.state().host.status.pause_pending {
+        harness.step();
+        assert!(
+            Instant::now() < deadline,
+            "The Library Pause was lost when the rejected restore reported a newer generation"
+        );
+        std::thread::sleep(HOST_RETRY_DELAY);
+    }
+
+    gate.open();
+    wait(&mut harness, |app| {
+        !app.host.status.running && !app.host.status.pause_pending
+    });
+    let stopped = harness.state().host.status;
+    assert_eq!(harness.state().player.screen, PlayerScreen::Library);
+    assert_eq!(stopped.generation, running.generation + 1);
+    assert_eq!(stopped.speed, running.speed * 2.0);
+    assert!(!stopped.manually_paused);
+    assert!(stopped.cck > 0);
+    harness.step();
+    assert_eq!(harness.state().host.status.cck, stopped.cck);
 }
 
 #[test]

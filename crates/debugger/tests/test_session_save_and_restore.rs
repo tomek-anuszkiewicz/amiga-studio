@@ -2,6 +2,10 @@
 
 //! Unit tests for DebuggerSession save state and quicksave features
 
+#[path = "support/binary_fixture.rs"]
+mod binary_fixture;
+
+use binary_fixture::LoadBinaryFixture;
 use config::{A500Config, A500Preset, VideoStandard};
 use debugger::DebuggerSession;
 use save_state::disk_image::{prepare_adf, FORMATTED_DISK_BYTES};

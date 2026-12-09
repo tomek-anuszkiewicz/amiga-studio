@@ -1,8 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "support/binary_fixture.rs"]
+mod binary_fixture;
+
+use binary_fixture::{binary_loader::inject_binary, LoadBinaryFixture};
 use cpu::Cpu;
-use debugger::loader::{inject_binary, DEFAULT_TARGET_ADDRESS};
 use physical_memory::PhysicalMemory;
+
+const DEFAULT_TARGET_ADDRESS: u32 = 0x001000;
 
 #[test]
 fn rejected_rom_load_preserves_cpu_memory_and_overlay() {

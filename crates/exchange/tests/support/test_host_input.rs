@@ -6,7 +6,7 @@ use super::video_read::{InspectPicture, VideoRead};
 use crate::host_commands::{HostCommand, HostObservation, HostRequest, HostValue};
 use crate::host_input::{HostInputEvent, InputConsumer, InputQueue, INPUT_QUEUE_CAPACITY};
 use crate::host_owner::MachineOwner;
-use crate::host_video::VideoExchange;
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use config::VideoStandard;
 use host_session::session;
 
@@ -159,7 +159,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                     *source,
                     crate::host_commands::ViewMode::ScreenOnly,
                 );
-                let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+                let video = MachineOwner::new_video_exchange();
                 let initial = owner.status();
                 let generation = initial.generation;
                 assert!(!owner.publish(&video).unwrap());
@@ -319,7 +319,7 @@ fn guest_beam_restarts_do_not_starve_host_input_and_keyboard_reset_changes_gener
         .unwrap();
     let mut owner =
         MachineOwner::from_debugger(*source, crate::host_commands::ViewMode::ScreenOnly);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     let initial = owner.status();
     owner
         .execute(initial.request(0, HostCommand::CurrentPicture { cck: initial.cck }))

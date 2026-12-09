@@ -1,5 +1,6 @@
 //! CIA and keyboard fixtures for native drive activity tests.
 
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 use machine_loop::A500Machine;
 use physical_memory::{AddressBus, BusResult};

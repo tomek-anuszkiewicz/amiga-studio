@@ -4,7 +4,6 @@
 
 use super::MachineOwner;
 use crate::host_commands::{HostCommand, HostStatus, HostValue, StudioCommand, ViewMode};
-use crate::host_video::VideoExchange;
 use crate::test_support::drive_activity_fixture::DriveActivityFixture;
 
 fn assert_df0_activity(status: HostStatus, expected: u64) {
@@ -166,7 +165,7 @@ fn reset_and_manual_restore_clear_pending_activity_and_resume_head_travel_once()
         );
         assert_df0_activity(loaded.status, 0);
 
-        let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+        let video = MachineOwner::new_video_exchange();
         owner.publish(&video).unwrap();
         for tick in 0..100 {
             owner.advance(f64::from(tick) / 1000.0, || 0.0);

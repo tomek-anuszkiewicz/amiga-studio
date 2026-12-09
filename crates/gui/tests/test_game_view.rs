@@ -339,9 +339,26 @@ fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
 
 #[test]
 fn physical_step_waits_for_studio_and_advances_one_color_clock_after_acknowledgement() {
-    let app = EmulatorApp::with_startup(game_startup());
+    use exchange::host_commands::EditRegister;
+
+    // Enable interlace, then keep copying D0 to COLOR00. Each field draws
+    // one parity of the texture, so a single visible line updates one row.
+    let fixture = NativeFixture::default().data_register(0, 0xf00).program(
+        0x1000,
+        &[
+            0x33, 0xfc, 0, 4, 0, 0xdf, 0xf1, 0x00, // MOVE.W #4,$DFF100
+            0x33, 0xc0, 0, 0xdf, 0xf1, 0x80, // MOVE.W D0,$DFF180
+            0x60, 0xf8, // BRA.S back to the COLOR00 write
+        ],
+    );
+    let app = EmulatorApp::with_startup(Startup {
+        view: ViewMode::ScreenOnly,
+        ..Startup::default().with_native_fixture(fixture)
+    });
+    const PAL_SIZE: [usize; 2] = [720, 568];
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 720.0))
+        .renderer(common::ScreenCaptureRenderer::new(PAL_SIZE))
         .build_ui_state(common::show_full_viewport, app);
     common::settle_harness(&mut harness);
     harness.get_by_label("Resume").click_accesskit();
@@ -389,6 +406,73 @@ fn physical_step_waits_for_studio_and_advances_one_color_clock_after_acknowledge
         stepped.cck + u64::from(PAL_LINE_CCKS - mid_hpos)
     );
     assert_eq!(line.beam_position(), (0, mid_vpos + 1));
+
+    // The first step was in vertical blank. Reach the first visible PAL
+    // line, where there is no preceding visible row left to finish.
+    const PAL_FIRST_VISIBLE_LINE: u16 = 28;
+    assert!(mid_vpos + 1 < PAL_FIRST_VISIBLE_LINE);
+    for _ in mid_vpos + 1..PAL_FIRST_VISIBLE_LINE {
+        harness
+            .state_mut()
+            .host
+            .queue(HostCommand::Studio(StudioCommand::StepLine));
+        common::wait_harness(&mut harness, |app| !app.host.status.running);
+    }
+    let visible_start = common::snapshot(harness.state_mut());
+    assert_eq!(visible_start.beam_position(), (0, PAL_FIRST_VISIBLE_LINE));
+    harness
+        .state_mut()
+        .host
+        .queue(HostCommand::Studio(StudioCommand::SetRegister {
+            register: EditRegister::D(0),
+            value: 0x00f,
+        }));
+    common::settle_harness(&mut harness);
+    let before = harness.state().host.presented.unwrap();
+    assert_eq!(before.cck, visible_start.cck());
+    assert!(before.interlaced);
+    let (screen_id, before_pixels) = common::ScreenCaptureRenderer::with_capture(|screen| {
+        (screen.id.unwrap(), screen.pixels.clone())
+    });
+
+    harness.get_by_label("Step Line").click_accesskit();
+    common::wait_harness(&mut harness, |app| !app.host.status.running);
+    let line = common::snapshot(harness.state_mut());
+    assert_eq!(line.cck(), visible_start.cck() + u64::from(PAL_LINE_CCKS));
+    assert_eq!(line.beam_position(), (0, PAL_FIRST_VISIBLE_LINE + 1));
+    let after = harness.state().host.presented.unwrap();
+    assert_eq!(after.cck, line.cck());
+    assert_eq!(after.generation, running.generation);
+    assert_eq!(after.view_epoch, stopped.view_epoch);
+    assert!(after.interlaced && !after.complete);
+    assert_eq!(after.field_odd, before.field_odd);
+    assert!(
+        harness.output().shapes.iter().any(|shape| matches!(
+            &shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == screen_id
+        )),
+        "Studio did not draw the captured texture"
+    );
+
+    let [width, height] = PAL_SIZE;
+    common::ScreenCaptureRenderer::with_capture(|updated| {
+        assert_eq!(updated.id, Some(screen_id));
+        assert_eq!(before_pixels.len(), width * height);
+        assert_eq!(updated.pixels.len(), width * height);
+        let expected_row = usize::from(before.field_odd);
+        for (row, (old, new)) in before_pixels
+            .chunks_exact(width)
+            .zip(updated.pixels.chunks_exact(width))
+            .enumerate()
+        {
+            if row == expected_row {
+                assert_ne!(old[width / 2], egui::Color32::BLUE);
+                assert_eq!(new[width / 2], egui::Color32::BLUE);
+            } else {
+                assert!(new == old, "Step Line also changed texture row {row}");
+            }
+        }
+    });
+
     harness.get_by_label("🎮 Game View").click_accesskit();
     common::settle_harness(&mut harness);
     let paused = harness.state().host.status;

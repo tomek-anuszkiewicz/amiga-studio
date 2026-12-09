@@ -33,6 +33,7 @@ pub(super) struct PlayerDisks {
     pub(super) read_only: DriveArray<bool>,
     pub(super) managed: DriveArray<bool>,
     pub(super) write_failed: DriveArray<bool>,
+    settling_write_protection: DriveArray<bool>,
     mounted: DriveArray<Option<BoundAdf>>,
     // Keep the grid used to prepare the mounted tracks when a file is reopened.
     mounted_formats: DiskImageFormats,
@@ -78,6 +79,7 @@ impl PlayerDisks {
                 .map(|drive| !drive.disk_inserted || drive.write_protected),
             managed: [false; FLOPPY_DRIVE_COUNT],
             write_failed: [false; FLOPPY_DRIVE_COUNT],
+            settling_write_protection: [false; FLOPPY_DRIVE_COUNT],
             mounted: Default::default(),
             mounted_formats: Default::default(),
             authorized: Vec::new(),
@@ -152,9 +154,11 @@ impl PlayerDisks {
 impl MachineOwner {
     fn refresh_disk_protection(&mut self) {
         for index in 0..FLOPPY_DRIVE_COUNT {
-            if self.disks.managed[index] && self.machine.floppy.drive(index).disk_inserted {
+            if self.machine.floppy.drive(index).disk_inserted && self.disks.managed[index] {
                 self.machine.floppy.drive_mut(index).write_protected =
-                    self.disks.read_only[index] || !self.disks.write_access(index);
+                    self.disks.settling_write_protection[index]
+                        || self.disks.read_only[index]
+                        || !self.disks.write_access(index);
             }
         }
     }
@@ -348,6 +352,9 @@ impl MachineOwner {
             return Err(format!("DF{drive} has no mounted disk"));
         }
         let was_write_protected = physical.write_protected;
+        if !read_only && !was_write_protected && !self.disks.read_only[drive] {
+            return Ok(());
+        }
         if read_only || was_write_protected {
             self.change_disk_write_access(drive, !read_only)?;
         }

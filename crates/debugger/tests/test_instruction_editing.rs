@@ -1,7 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use cpu::Cpu;
-use debugger::{assemble_instruction, inject_binary};
+#[path = "support/binary_loader.rs"]
+mod binary_loader;
+
+use binary_loader::inject_binary;
+use debugger::assemble_instruction;
 use physical_memory::PhysicalMemory;
 
 #[test]

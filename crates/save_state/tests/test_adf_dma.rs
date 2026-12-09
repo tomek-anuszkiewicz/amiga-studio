@@ -7,6 +7,8 @@ mod common;
 mod dma_fixture;
 #[path = "../../machine_loop/tests/floppy_media_dma/fixture.rs"]
 mod fixture;
+#[path = "support/recording.rs"]
+mod recording;
 
 use config::VideoStandard;
 use dma_fixture::{labeled_sector, mounted, reading};
@@ -14,13 +16,11 @@ use fixture::{
     advance_drive_clock, align_to_index, complete, finish_sector, start_dma, write_sector,
 };
 use machine_loop::{A500Machine, A500State};
-use save_state::disk_image::{
-    mfm::decode_amiga_sector, DiskImageFormat, FloppyRecording, RecordedSector,
-    FORMATTED_DISK_BYTES,
-};
+use recording::{FloppyRecording, RecordedSector, RecordingFormat};
+use save_state::disk_image::{mfm::decode_amiga_sector, DiskImageFormat, FORMATTED_DISK_BYTES};
 
 fn take_changes(controller: &mut machine_loop::floppy::ScheduledFloppy) -> Vec<FloppyRecording> {
-    let format = DiskImageFormat::from_bytes(&vec![0; FORMATTED_DISK_BYTES]).unwrap();
+    let format = RecordingFormat::from_bytes(&vec![0; FORMATTED_DISK_BYTES]).unwrap();
     controller
         .take_floppy_recordings()
         .map(|gate| format.interpret(gate))
@@ -98,6 +98,7 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
     let mut adf = vec![0; FORMATTED_DISK_BYTES];
     adf[11 * 512..12 * 512].fill(0x71);
     let format = DiskImageFormat::from_bytes(&adf).unwrap();
+    let recording_format = RecordingFormat::from_bytes(&adf).unwrap();
     let mut start = mounted(standard, 0, &adf);
     start.floppy.enable_floppy_recording_observer();
     // Write through INDEX from the gap into sector zero.
@@ -117,7 +118,7 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
         finish_sector(&mut m);
         let closed = m.floppy.take_floppy_recordings();
         let snapshots = closed.clone().into_snapshots();
-        let records = closed.map(|gate| format.interpret(gate));
+        let records = closed.map(|gate| recording_format.interpret(gate));
         assert_eq!(records.len(), 1);
         let record = &records[0];
         if valid && payload != 0 {

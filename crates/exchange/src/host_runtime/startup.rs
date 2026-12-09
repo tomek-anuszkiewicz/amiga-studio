@@ -24,20 +24,6 @@ pub struct Startup {
 }
 
 impl Startup {
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    pub(crate) fn from_owner(owner: MachineOwner) -> Self {
-        Self {
-            prepared: Some(Box::new(owner)),
-            ..Default::default()
-        }
-    }
-
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
-    pub fn with_native_fixture(mut self, fixture: crate::test_support::NativeFixture) -> Self {
-        self.native_fixture = Some(fixture);
-        self
-    }
-
     #[cfg(all(windows, feature = "native-app-tests"))]
     pub fn for_vigilante_checkpoint(directory: std::path::PathBuf, cck: u64) -> Self {
         Self {

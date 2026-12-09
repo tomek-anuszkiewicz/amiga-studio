@@ -28,6 +28,7 @@ pub mod rtc_battery;
     not(target_arch = "wasm32"),
     any(test, feature = "native-test-observation")
 ))]
+#[path = "../tests/support/test_support.rs"]
 pub mod test_support;
 
 mod playback;

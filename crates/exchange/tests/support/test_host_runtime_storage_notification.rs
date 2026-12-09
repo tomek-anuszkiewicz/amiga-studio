@@ -3,6 +3,7 @@ use super::{MachineOwner, WorkerLoop, WorkerPorts};
 use crate::host_commands::{FrontendEvent, ViewMode};
 use crate::host_commands::{HostCommand, StorageFailure};
 use crate::host_runtime::{queues, Frontend, Wake};
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 
 fn worker(running: bool, code: &[u8]) -> (WorkerLoop, Frontend, WorkerPorts) {

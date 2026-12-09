@@ -6,8 +6,8 @@ use crate::host_commands::{
     HostCommand, HostObservation, HostRequest, HostValue, RestoreMedia, ViewMode,
 };
 use crate::host_owner::MachineOwner;
-use crate::host_video::VideoExchange;
 use crate::machine_config::DeviceKind;
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 use save_state::{MediaSources, SaveState};
 
@@ -235,7 +235,7 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
     // Quick Load admits continuous playback at the saved CCK.
     expected.paula.audio.discard_samples();
     assert_eq!(*capture(&mut owner, &sources).state, expected);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     owner.publish(&video).unwrap();
     let before = capture(&mut owner, &sources);
     assert!(owner
@@ -330,7 +330,7 @@ fn switching_both_ways_releases_controls_and_finishes_the_full_keyboard_queue() 
         assert_ne!(mouse["Mouse"]["pending_x"], 0);
 
         let mut owner = MachineOwner::from_debugger(*session, before);
-        let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+        let video = MachineOwner::new_video_exchange();
         let status = owner.status();
         owner
             .execute(status.request(0, HostCommand::CurrentPicture { cck: status.cck }))

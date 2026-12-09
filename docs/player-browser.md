@@ -4,8 +4,8 @@ Click the Amiga display to capture the mouse. Press the middle mouse button to
 release it and use the Player controls.
 
 The browser may use Escape to release the pointer or exit fullscreen. To send
-Amiga Escape from a different physical key, choose **Open controls** above
-this guide and find **Amiga keyboard remapping**.
+Amiga Escape from a different physical key, open **Help** in Game View and
+choose **Open controls**. Assign the key under **Amiga keyboard remapping**.
 
 ## Pause or resume
 

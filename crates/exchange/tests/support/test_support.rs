@@ -8,23 +8,27 @@ use crate::{
     machine_config::{DeviceKind, MachineConfig},
 };
 #[cfg(feature = "native-test-observation")]
+use binary_fixture::LoadBinaryFixture;
+#[cfg(feature = "native-test-observation")]
 use debugger::DebuggerSession;
 use machine_loop::A500State;
 
+#[path = "test_support/input.rs"]
 mod input;
 pub use input::{MouseObservation, PortInputs};
+#[path = "test_support/player_media.rs"]
 mod player_media;
 pub use player_media::{
     DiskDmaObservation, DriveObservation, PictureObservation, TestMediaSources, TestSave,
 };
 
-#[path = "../tests/support/drive_activity_fixture.rs"]
+#[path = "../../../debugger/tests/support/binary_fixture.rs"]
+pub(crate) mod binary_fixture;
 pub(crate) mod drive_activity_fixture;
 #[cfg(feature = "native-test-observation")]
 pub use drive_activity_fixture::DriveActivityFixture;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "../tests/support/player_restore_owner.rs"]
 mod player_restore_owner;
 
 #[derive(Debug, Default)]

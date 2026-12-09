@@ -15,6 +15,9 @@ use save_state::{launch, ManualProgress, MediaSources, SaveAssociation};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+#[path = "../tests/support/browser_video_marker.rs"]
+mod browser_video_marker;
 mod disks;
 #[cfg(feature = "fps-benchmark")]
 mod fps;
@@ -251,14 +254,6 @@ impl MachineOwner {
         }
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn video_marker(&self) -> (u32, bool) {
-        (
-            self.machine.cpu.state.d_long(2),
-            self.machine.denise.frame_cursor.field_finished,
-        )
-    }
-
     pub fn status(&self) -> HostStatus {
         HostStatus {
             revision: self.revision,
@@ -324,6 +319,7 @@ impl MachineOwner {
         let value = if request.generation != self.generation
             && !matches!(&request.command, HostCommand::SuspendForStorage)
         {
+            self.release_disk_settlement(&request.command);
             Err("Command belongs to an obsolete runtime generation".into())
         } else {
             self.execute_current(request)
@@ -390,6 +386,7 @@ impl MachineOwner {
                 | HostCommand::SuspendForStorage
         );
         if self.storage_exhausted && !may_settle_storage {
+            self.release_disk_settlement(&request.command);
             return Err("Storage space is exhausted".into());
         }
         let advances_revision = !matches!(
@@ -402,6 +399,7 @@ impl MachineOwner {
             self.revision = self.revision.wrapping_add(1);
         }
         self.check_disk_barrier(&request.command)?;
+        self.release_disk_settlement(&request.command);
         if self.storage_exhausted && !may_settle_storage {
             return Err("Storage space is exhausted".into());
         }

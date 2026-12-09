@@ -210,12 +210,17 @@ impl MachineOwner {
         if pending(self) {
             return Err(waiting());
         }
-        if let Some(drive) = drive {
-            if drive >= FLOPPY_DRIVE_COUNT {
-                return Ok(());
+        if Self::protects_disk_for_settlement(command) {
+            if let Some(drive) = drive {
+                self.protect_disk_for_settlement(drive);
+            } else {
+                for drive in 0..FLOPPY_DRIVE_COUNT {
+                    self.protect_disk_for_settlement(drive);
+                }
             }
-            self.machine.floppy.finish_floppy_recording(drive);
-        } else if !matches!(command, HostCommand::SaveSnapshot | HostCommand::QuickSave) {
+        } else if drive.is_none()
+            && !matches!(command, HostCommand::SaveSnapshot | HostCommand::QuickSave)
+        {
             self.machine.floppy.finish_floppy_recordings();
         }
         self.stage_disk_writes();
@@ -226,6 +231,53 @@ impl MachineOwner {
             Err(waiting())
         } else {
             Ok(())
+        }
+    }
+
+    fn protects_disk_for_settlement(command: &HostCommand) -> bool {
+        matches!(
+            command,
+            HostCommand::MountDisk {
+                disk_id: None,
+                bytes: None,
+                file: None,
+                ..
+            } | HostCommand::SetDiskReadOnly {
+                read_only: true,
+                ..
+            } | HostCommand::Reset
+                | HostCommand::ResetWarm
+                | HostCommand::ResetPlayer(None)
+                | HostCommand::Shutdown
+        )
+    }
+
+    fn protect_disk_for_settlement(&mut self, drive: usize) {
+        if drive >= FLOPPY_DRIVE_COUNT {
+            return;
+        }
+        let physical = self.machine.floppy.drive(drive);
+        if physical.disk_inserted {
+            if !physical.write_protected {
+                // End effective writing at this CCK. Keep the durable mount writable
+                // until the original track has reached its original storage target.
+                self.disks.settling_write_protection[drive] = true;
+                self.machine.floppy.drive_mut(drive).write_protected = true;
+            }
+            self.machine.floppy.finish_floppy_recording(drive);
+        }
+    }
+
+    pub(in crate::host_owner) fn release_disk_settlement(&mut self, command: &HostCommand) {
+        if !Self::protects_disk_for_settlement(command) {
+            return;
+        }
+        let inhibited = std::mem::take(&mut self.disks.settling_write_protection);
+        for (drive, inhibited) in inhibited.into_iter().enumerate() {
+            if inhibited && self.machine.floppy.drive(drive).disk_inserted {
+                self.machine.floppy.drive_mut(drive).write_protected = self.disks.managed[drive]
+                    && (self.disks.read_only[drive] || !self.disks.write_access(drive));
+            }
         }
     }
 }

@@ -24,7 +24,7 @@ pub(super) struct WorkerLoop {
     pending_reply: Option<HostReply>,
     processed_control: Option<u64>,
     mandatory_picture: bool,
-    held_replies: std::collections::VecDeque<HostReply>,
+    deferred_reply: Option<HostReply>,
     pending_request: Option<HostRequest>,
     #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
     last_quick_restore: Option<Result<String, String>>,
@@ -46,7 +46,7 @@ impl WorkerLoop {
             pending_reply: None,
             processed_control: None,
             mandatory_picture: false,
-            held_replies: Default::default(),
+            deferred_reply: None,
             pending_request: None,
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
             last_quick_restore: None,
@@ -173,9 +173,12 @@ impl WorkerLoop {
                     boxes.outstanding_replies += 1;
                     notify = true;
                 }
+                if let Some(reply) = self.deferred_reply.take() {
+                    boxes.store_deferred_reply(reply);
+                }
                 if self.pending_request.is_none() {
                     while boxes.outstanding_replies < HOST_QUEUE_CAPACITY {
-                        let Some(reply) = self.held_replies.pop_front() else {
+                        let Some(reply) = boxes.take_deferred_reply() else {
                             break;
                         };
                         boxes
@@ -189,29 +192,28 @@ impl WorkerLoop {
                 {
                     break;
                 }
-                self.pending_request
-                    .take()
-                    .or_else(|| boxes.take_request(false, false))
+                self.pending_request.take().or_else(|| boxes.take_request())
             };
             let Some(mut request) = request else {
                 break;
             };
             let current = self.owner.status();
-            if request.command.restores_picture() && request.generation == current.generation {
+            let current_generation = request.generation == current.generation;
+            let mut waiting_for_picture = false;
+            if current_generation && request.command.restores_picture() {
                 shared.wait_for_buffer_release();
                 self.owner.release_previous_pixels();
                 match ports.pictures.0.video.can_stage() {
                     Ok(true) => {}
                     Ok(false) => {
                         restore_needs_buffer = true;
-                        self.pending_request = Some(request);
-                        break;
+                        waiting_for_picture = true;
                     }
                     Err(_) => return Self::fail(shared),
                 }
             }
-            let waiting = request.generation == current.generation
-                && !self.owner.prepare_disk_command(&request.command);
+            let waiting = waiting_for_picture
+                || (current_generation && !self.owner.prepare_disk_command(&request.command));
             if waiting {
                 let allow_clock = matches!(
                     request.command,
@@ -226,12 +228,7 @@ impl WorkerLoop {
                     }
                     Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
                 };
-                // Reserve the first reply slot for the dependent command. A Pause and its
-                // read-only stopped observations can finish before that command settles.
-                if boxes.outstanding_replies + self.held_replies.len() + 1 >= HOST_QUEUE_CAPACITY {
-                    break;
-                }
-                let Some(independent) = boxes.take_request(true, allow_clock) else {
+                let Some(independent) = boxes.take_independent_request(allow_clock) else {
                     break;
                 };
                 request = independent;
@@ -270,7 +267,7 @@ impl WorkerLoop {
                     Some(super::browser_owner_observation::capture(&self.owner));
             }
             if waiting {
-                self.held_replies.push_back(reply);
+                self.deferred_reply = Some(reply);
                 continue;
             }
             #[cfg(target_arch = "wasm32")]
@@ -361,7 +358,7 @@ impl WorkerLoop {
         }
         let wait = if next_picture_request {
             WorkerWait::Delay(std::time::Duration::ZERO)
-        } else if self.pending_reply.is_some() || contended {
+        } else if self.pending_reply.is_some() || self.deferred_reply.is_some() || contended {
             WorkerWait::Delay(HOST_RETRY_DELAY)
         } else if let Some(delay) = self.owner.next_delay(now + elapsed()) {
             WorkerWait::Delay(delay)

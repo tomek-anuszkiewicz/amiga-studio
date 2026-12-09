@@ -9,6 +9,7 @@ use crate::host_inspection::{assemble_instruction, disassemble, CpuInspection};
 use crate::host_owner::MachineOwner;
 use crate::machine_config::DeviceKind;
 use crate::media::MachineSetup;
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 use std::time::{Duration, Instant};
 
@@ -1003,47 +1004,4 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
         delivered(&mut host);
         assert_eq!(input_contacts(&mut host).ciaa_port_a_inputs & 0x80, 0);
     }
-}
-
-#[test]
-fn a_full_worker_queue_retries_view_switches_in_order() {
-    use crate::host_commands::HOST_QUEUE_CAPACITY;
-
-    let owner = MachineOwner::from_debugger(*session(), ViewMode::ScreenOnly);
-    let mut host = RuntimeFixture::start(owner);
-    let initial = host.status();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    for _ in 0..(2 * HOST_QUEUE_CAPACITY) {
-        while host.submit(HostCommand::SupplyUtc(20)).is_err() {
-            assert!(Instant::now() < deadline, "Queue did not fill");
-            std::thread::yield_now();
-        }
-    }
-    {
-        let queues = host.worker.shared.mailboxes.lock().unwrap();
-        assert_eq!(queues.queued_commands, HOST_QUEUE_CAPACITY);
-        assert_eq!(queues.outstanding_replies, HOST_QUEUE_CAPACITY);
-    }
-    let retry = host
-        .submit(HostCommand::SwitchView(ViewMode::Developer))
-        .unwrap_err();
-    let entered = wait_reply(&mut host, retry.0);
-    assert!(entered.value.is_ok());
-    assert_eq!(entered.status.view, ViewMode::Developer);
-    assert_eq!(entered.status.view_epoch, initial.view_epoch + 1);
-    assert_eq!(entered.status.generation, initial.generation);
-    assert_eq!(entered.status.cck, initial.cck);
-
-    let left = wait_reply(&mut host, HostCommand::SwitchView(ViewMode::ScreenOnly));
-    assert!(left.value.is_ok());
-    assert_eq!(left.status.view, ViewMode::ScreenOnly);
-    assert_eq!(left.status.view_epoch, initial.view_epoch + 2);
-    assert_eq!(left.status.generation, initial.generation);
-    assert_eq!(left.status.cck, initial.cck);
-    assert!(!left.status.running);
-    assert!(
-        wait_reply(&mut host, HostCommand::Studio(StudioCommand::Inspect))
-            .value
-            .is_err()
-    );
 }

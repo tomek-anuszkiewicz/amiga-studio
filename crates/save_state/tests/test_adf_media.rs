@@ -1,11 +1,13 @@
 #[path = "../../floppy/tests/common/mod.rs"]
 mod common;
+#[path = "support/recording.rs"]
+mod recording;
+
 use common::{capture, spin_to_index};
 use drive::ScheduledFloppy;
 use machine_loop::floppy as drive;
-use save_state::disk_image::{
-    mfm::encode_amiga_sector, prepare_adf, DiskImageFormat, RecordedSector, FORMATTED_DISK_BYTES,
-};
+use recording::{RecordedSector, RecordingFormat};
+use save_state::disk_image::{mfm::encode_amiga_sector, prepare_adf, FORMATTED_DISK_BYTES};
 
 #[test]
 fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
@@ -45,7 +47,7 @@ fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
         capture(&mut drives, |inputs| inputs.write_enable_high = true);
         drives.step_cck();
     }
-    let format = DiskImageFormat::from_bytes(&adf).unwrap();
+    let format = RecordingFormat::from_bytes(&adf).unwrap();
     let recordings = drives
         .take_floppy_recordings()
         .map(|gate| format.interpret(gate));
@@ -262,7 +264,7 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     );
     let formats = current
         .each_ref()
-        .map(|bytes| DiskImageFormat::from_bytes(bytes).unwrap());
+        .map(|bytes| RecordingFormat::from_bytes(bytes).unwrap());
     let records = restored
         .take_floppy_recordings()
         .map(|gate| formats[gate.drive()].interpret(gate));

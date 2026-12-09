@@ -1,5 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "support/binary_fixture.rs"]
+mod binary_fixture;
+
+use binary_fixture::LoadBinaryFixture;
 use config::{custom_reg, A500Config, VideoStandard};
 use debugger::DebuggerSession;
 use machine_loop::execution::MAX_FRAME_SLICE_CCK;

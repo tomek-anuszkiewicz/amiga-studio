@@ -6,6 +6,7 @@ use super::{
 use crate::host_commands::{HostObservation, HostValue, RestoreMedia, ViewMode};
 use crate::host_runtime::{queues, start, EventReceiver, HostRuntimeError, Startup, Wake};
 use crate::machine_config::DeviceKind;
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use std::time::{Duration, Instant};
 
 fn color_owner(color: u32, ccks: u64) -> MachineOwner {
@@ -274,7 +275,17 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
         worker.pending_request.as_ref().map(|request| request.id),
         Some(save_id)
     );
-    let pause_id = 101;
+    let speed_id = 101;
+    let clock_id = 102;
+    let pause_id = 103;
+    front
+        .commands
+        .try_send(progressed.request(speed_id, HostCommand::Faster))
+        .unwrap();
+    front
+        .commands
+        .try_send(progressed.request(clock_id, HostCommand::SupplyUtc(123_456)))
+        .unwrap();
     front
         .commands
         .try_send(progressed.request(pause_id, HostCommand::Pause))
@@ -294,8 +305,9 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
             break;
         }
     }
-    let stopped = stopped_notice.unwrap();
-    let picture_id = 102;
+    let stopped = stopped_notice.expect("Pause must reach the field boundary with storage held");
+    assert_eq!(stopped.speed, progressed.speed);
+    let picture_id = 104;
     front
         .commands
         .try_send(stopped.request(picture_id, HostCommand::CurrentPicture { cck: stopped.cck }))
@@ -345,7 +357,7 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     release.send_blocking(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut replies = Vec::new();
-    while replies.len() < 3 {
+    while replies.len() < 5 {
         advance(&mut worker);
         replies.extend(drain(&mut front.events).0);
         assert!(
@@ -356,7 +368,7 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     }
     assert_eq!(
         replies.iter().map(|reply| reply.id).collect::<Vec<_>>(),
-        [save_id, pause_id, picture_id]
+        [save_id, speed_id, clock_id, pause_id, picture_id]
     );
     assert!(
         matches!(replies[0].value, Ok(HostValue::Snapshot(_))),
@@ -364,7 +376,8 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
         replies[0].value.as_ref().err()
     );
     assert_eq!(replies[0].status.cck, stopped.cck);
-    assert!(replies[1].value.is_ok() && replies[2].value.is_ok());
+    assert_eq!(replies[1].status.speed, stopped.speed * 2.0);
+    assert!(replies[1..].iter().all(|reply| reply.value.is_ok()));
     assert_eq!(worker.owner.status().cck, stopped.cck);
     assert!(std::fs::read(&path).unwrap() == second);
 }

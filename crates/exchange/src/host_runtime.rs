@@ -21,6 +21,8 @@ pub const HOST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_mill
 #[derive(Debug)]
 enum CommandWork {
     Request(HostRequest),
+    AwaitingReply,
+    DeferredReply(crate::host_commands::HostReply),
     DiskWriteFinished(crate::host_media::DiskWriteFinished),
 }
 
@@ -754,6 +756,12 @@ pub use browser::{
 };
 
 mod input;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "native-test-observation")
+))]
+#[path = "../tests/support/native_runtime_fixture.rs"]
+mod native_runtime_fixture;
 mod worker;
 
 #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]

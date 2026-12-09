@@ -547,4 +547,42 @@ impl ScreenCapture {
     }
 }
 
+pub struct ScreenCaptureRenderer;
+
+thread_local! {
+    // As with TextureUploads, the harness and assertions run on one test thread.
+    static CAPTURED_SCREEN: Cell<Option<ScreenCapture>> = const { Cell::new(None) };
+}
+
+impl ScreenCaptureRenderer {
+    pub fn new(size: [usize; 2]) -> Self {
+        CAPTURED_SCREEN.set(Some(ScreenCapture::new(size)));
+        Self
+    }
+
+    pub fn with_capture<R>(read: impl FnOnce(&ScreenCapture) -> R) -> R {
+        let screen = CAPTURED_SCREEN.take().unwrap();
+        let result = read(&screen);
+        CAPTURED_SCREEN.set(Some(screen));
+        result
+    }
+}
+
+impl TestRenderer for ScreenCaptureRenderer {
+    fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
+        let mut screen = CAPTURED_SCREEN.take().unwrap();
+        screen.apply_delta(delta);
+        CAPTURED_SCREEN.set(Some(screen));
+        delta.clear();
+    }
+
+    fn render(
+        &mut self,
+        _ctx: &Context,
+        _output: &egui::FullOutput,
+    ) -> Result<image::RgbaImage, String> {
+        Err("Screen capture observes texture uploads".into())
+    }
+}
+
 pub mod keyboard;

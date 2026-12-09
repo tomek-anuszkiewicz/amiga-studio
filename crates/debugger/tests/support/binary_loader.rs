@@ -1,15 +1,9 @@
-//! Headless Binary Program Loader & Memory Injection
-//!
-//! Handles injecting raw M68000 binary machine code into physical memory
-//! and setting the Program Counter with prefetch priming.
+//! Inject a synthetic guest program into physical memory.
 
 use cpu::Cpu;
 use physical_memory::PhysicalMemory;
 
-/// Default target RAM address for synthetic binaries ($001000)
-pub const DEFAULT_TARGET_ADDRESS: u32 = 0x001000;
-
-/// Injects a byte slice into physical memory and optionally sets PC & primes prefetch
+/// Optionally set the program counter and prime prefetch after a successful write.
 pub fn inject_binary(
     cpu: &mut Cpu,
     bus: &mut PhysicalMemory,

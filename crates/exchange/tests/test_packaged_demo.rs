@@ -9,13 +9,16 @@ use save_state::launch::{DeviceKind, MachineSetup};
 use std::fs;
 use std::path::Path;
 
-const DEMO_LIBRARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/disk-patrol");
+const DEMO_LIBRARY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/browser_demo/library"
+);
 
 fn demo_media() -> (Vec<u8>, Vec<u8>) {
     let library = Path::new(DEMO_LIBRARY);
     (
-        fs::read(library.join("kickstarts/Disk Patrol")).unwrap(),
-        fs::read(library.join("Disk Patrol/disks/Disk Patrol.adf")).unwrap(),
+        fs::read(library.join("kickstarts/Disk Patrol.rom")).unwrap(),
+        fs::read(library.join("Disk Patrol/disks/Disk Patrol Board.adf")).unwrap(),
     )
 }
 

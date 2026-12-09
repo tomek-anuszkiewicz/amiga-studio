@@ -3,6 +3,7 @@
 #[path = "../src/host_video.rs"]
 pub mod host_video;
 use host_video::{FrameInfo, PictureChoice, VideoExchange, VideoExchangeError};
+use machine_loop::denise::frame_builder::FRAME_BUFFER_CAPACITY;
 
 #[path = "support/video_read.rs"]
 mod video_read;
@@ -279,7 +280,7 @@ fn concurrent_exchange_keeps_metadata_pixels_and_publication_order_coherent() {
 fn the_machine_and_two_picture_slots_rotate_exactly_three_raster_allocations() {
     let mut machine = debugger::DebuggerSession::new();
     let frame = &mut machine.machine.denise.frame_builder;
-    let exchange = VideoExchange::new(vec![0; frame.storage_len()]);
+    let exchange = VideoExchange::new(vec![0; FRAME_BUFFER_CAPACITY]);
     let mut allocations = std::collections::BTreeSet::new();
     for sequence in 1..=12 {
         frame.write_pixel_pair(0, 0, [sequence as u32; 2]);
@@ -314,7 +315,7 @@ fn real_frame_builder_handoff_leaves_published_pixels_and_drawing_independent() 
         let mut session = debugger::DebuggerSession::new();
         let frame = &mut session.machine.denise.frame_builder;
         frame.set_video_standard(standard);
-        let exchange = VideoExchange::new(vec![0; frame.storage_len()]);
+        let exchange = VideoExchange::new(vec![0; FRAME_BUFFER_CAPACITY]);
         frame.set_field_mode(true, false);
         frame.write_pixel_pair(0, 0, [0xffff_0000; 2]);
         frame.write_pixel_pair(718, height - 2, [0xff11_2233; 2]);

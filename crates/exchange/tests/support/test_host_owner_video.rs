@@ -8,6 +8,7 @@ use crate::host_owner::MachineOwner;
 use crate::host_video::{FrameInfo, VideoExchange};
 use config::VideoStandard;
 use host_session::session;
+use machine_loop::denise::frame_builder::FRAME_BUFFER_CAPACITY;
 
 fn start_accelerated_playback(
     standard: VideoStandard,
@@ -35,7 +36,7 @@ fn start_accelerated_playback(
     let first_odd = frame.field_odd;
     let mut owner =
         MachineOwner::from_debugger(*source, crate::host_commands::ViewMode::ScreenOnly);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     let initial = owner.status();
     let generation = initial.generation;
     assert!(!owner.publish(&video).unwrap());
@@ -302,8 +303,8 @@ impl MachineOwner {
         ));
     }
 
-    pub(crate) fn video_storage_len(&self) -> usize {
-        self.machine.denise.frame_builder.storage_len()
+    pub(crate) fn new_video_exchange() -> VideoExchange {
+        VideoExchange::new(vec![0; FRAME_BUFFER_CAPACITY])
     }
 
     pub(crate) fn read_audio_samples(

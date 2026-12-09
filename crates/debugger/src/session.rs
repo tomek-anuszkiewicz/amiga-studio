@@ -3,9 +3,8 @@
 use config::A500Config;
 use machine_loop::{floppy::MagneticRecordings, A500Machine, A500State};
 use physical_memory::PhysicalMemory;
-use save_state::{MediaSources, SourceImage};
+use save_state::MediaSources;
 
-use crate::loader::inject_binary;
 use crate::studio::{Studio, StudioControl};
 
 mod state;
@@ -68,37 +67,6 @@ impl DebuggerSession {
     #[inline]
     pub fn bus(&self) -> &PhysicalMemory {
         &self.machine.physical_memory
-    }
-
-    /// Loads binary data into memory and optionally sets PC & primes prefetch
-    pub fn load_binary(
-        &mut self,
-        target_addr: u32,
-        data: &[u8],
-        auto_prime: bool,
-    ) -> Result<usize, physical_memory::KickstartSizeError> {
-        let result = inject_binary(
-            &mut self.machine.cpu,
-            &mut self.machine.physical_memory,
-            target_addr,
-            data,
-            auto_prime,
-        );
-        if result.is_ok() {
-            if auto_prime {
-                self.control().invalidate_instruction_tracking();
-            }
-            if target_addr & physical_memory::MASK_PHYSICAL_ADDRESS
-                == config::address_map::KICKSTART_BASE
-                && self.machine.physical_memory.kickstart_rom() == data
-            {
-                self.sources.rom = Some(SourceImage {
-                    name: None,
-                    bytes: data.to_vec(),
-                });
-            }
-        }
-        result
     }
 }
 

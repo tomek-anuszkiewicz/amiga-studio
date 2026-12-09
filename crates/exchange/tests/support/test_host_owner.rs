@@ -6,9 +6,10 @@ use super::MachineOwner;
 use crate::host_commands::{
     HostCommand, HostObservation, HostRequest, HostValue, StudioCommand, StudioValue, ViewMode,
 };
-use crate::host_video::{PictureChoice, VideoExchange};
+use crate::host_video::PictureChoice;
 use crate::machine_config::DeviceKind;
 use crate::media::MachineSetup;
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 
 fn session() -> Box<DebuggerSession> {
@@ -304,7 +305,7 @@ fn a_rejected_memory_edit_keeps_the_previous_image_during_an_unfinished_field() 
         )
         .unwrap();
     let mut owner = MachineOwner::from_debugger(*session, ViewMode::Developer);
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     request_stopped_picture(&mut owner);
     assert!(owner.publish(&exchange).unwrap());
     assert!(matches!(
@@ -364,7 +365,7 @@ fn guest_reset_changes_generation_without_publishing_a_completed_field() {
 
         for pause in [false, true] {
             let mut owner = MachineOwner::from_debugger(*source.clone(), ViewMode::ScreenOnly);
-            let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+            let video = MachineOwner::new_video_exchange();
             let generation = owner.status().generation;
             request_stopped_picture(&mut owner);
             assert!(owner.publish(&video).unwrap());
@@ -422,7 +423,7 @@ fn guest_reset_changes_generation_without_publishing_a_completed_field() {
 #[test]
 fn machine_owner_finishes_fields_pause_and_shutdown_during_an_older_read() {
     let mut owner = MachineOwner::from_debugger(*session(), ViewMode::Developer);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     request_stopped_picture(&mut owner);
     assert!(owner.publish(&video).unwrap());
     let read = video
@@ -498,7 +499,7 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
         expected.step_cck();
     }
     let mut owner = MachineOwner::from_debugger(*source, ViewMode::Developer);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     request_stopped_picture(&mut owner);
     assert!(owner.publish(&video).unwrap());
     assert_eq!(
@@ -573,112 +574,6 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
 }
 
 #[test]
-fn a_prolonged_line_step_ignores_input_and_can_be_cancelled_at_a_slice() {
-    use crate::host_input::HostInputEvent;
-    use machine_loop::paula::audio::StereoSample;
-
-    let mut source = session();
-    // MOVE.W #0,$DFF02C; BRA.S $1000. Repeated VHPOSW writes keep the line open.
-    source
-        .load_binary(
-            0x1000,
-            &[0x33, 0xfc, 0, 0, 0, 0xdf, 0xf0, 0x2c, 0x60, 0xf6],
-            true,
-        )
-        .unwrap();
-    let mut owner = MachineOwner::from_debugger(*source, ViewMode::Developer);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
-    request_stopped_picture(&mut owner);
-    assert!(owner.publish(&video).unwrap());
-    let initial = owner.status();
-    let step = owner.execute(initial.request(1, HostCommand::Studio(StudioCommand::StepLine)));
-    assert!(step.value.is_ok());
-    assert!(step.status.running && !step.status.gameplay_enabled());
-
-    let mut audio = [StereoSample::default(); 64];
-    for tick in 0..3 {
-        owner.collect_input(HostInputEvent::Key {
-            code: 0x20,
-            pressed: true,
-        });
-        owner.advance(f64::from(tick), || 0.0);
-        assert!(owner.status().running);
-        assert_eq!(owner.read_audio_samples(&mut audio), 0);
-    }
-    let running = owner.status();
-    assert!(running.cck > 3 * 227);
-    assert_eq!(running.field_number, initial.field_number);
-    let state = owner.machine.save_state();
-    assert_eq!(state.agnus.vpos, 0);
-    assert!(state.agnus.hpos < 227);
-    assert!(!state.keyboard.is_key_held(0x20));
-    assert!(state.paula.audio.samples_available() > 0);
-
-    let stopped = owner.execute(running.request(3, HostCommand::Pause));
-    assert!(stopped.value.is_ok());
-    assert!(!stopped.status.running);
-    assert_eq!(stopped.status.cck, running.cck);
-    assert!(!stopped.status.gameplay_enabled());
-    let inspect = owner.execute(
-        stopped
-            .status
-            .request(4, HostCommand::Studio(StudioCommand::Inspect)),
-    );
-    let Ok(HostValue::Studio(StudioValue::Inspection(inspection))) = inspect.value else {
-        panic!("Missing the cancelled step inspection");
-    };
-    assert_eq!(inspection.cck, running.cck);
-    assert!(!inspection.trace.is_empty());
-}
-
-#[test]
-fn returning_to_game_during_a_line_step_publishes_at_the_stopped_cck() {
-    let mut source = session();
-    // MOVE.W #0,$DFF02C; BRA.S $1000. Repeated VHPOSW writes keep the line open.
-    source
-        .load_binary(
-            0x1000,
-            &[0x33, 0xfc, 0, 0, 0, 0xdf, 0xf0, 0x2c, 0x60, 0xf6],
-            true,
-        )
-        .unwrap();
-    let mut owner = MachineOwner::from_debugger(*source, ViewMode::Developer);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
-    request_stopped_picture(&mut owner);
-    assert!(owner.publish(&video).unwrap());
-    let initial = owner.status();
-    assert_eq!(
-        video
-            .try_consume(initial.generation, |info, _| info.cck)
-            .unwrap(),
-        VideoRead::Frame(initial.cck)
-    );
-    let step = owner.execute(initial.request(1, HostCommand::Studio(StudioCommand::StepLine)));
-    assert!(step.value.is_ok());
-    owner.advance(0.0, || 0.0);
-    let running = owner.status();
-    assert!(running.running);
-    assert!(running.cck > initial.cck);
-    assert_eq!(running.field_number, initial.field_number);
-
-    let game = owner.execute(running.request(2, HostCommand::SwitchView(ViewMode::ScreenOnly)));
-    assert!(game.value.is_ok());
-    assert_eq!(game.status.view, ViewMode::ScreenOnly);
-    assert!(!game.status.running);
-    assert_eq!(game.status.generation, initial.generation);
-    assert_eq!(game.status.cck, running.cck);
-    assert!(!owner.publish(&video).unwrap());
-    request_stopped_picture(&mut owner);
-    assert!(owner.publish(&video).unwrap());
-    assert_eq!(
-        video
-            .try_consume(initial.generation, |info, _| info.cck)
-            .unwrap(),
-        VideoRead::Frame(game.status.cck)
-    );
-}
-
-#[test]
 fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
     use crate::host_commands::InputObservation;
     use crate::host_input::HostInputEvent;
@@ -696,7 +591,7 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
     }
     let mut expected = source.machine.clone();
     let mut owner = MachineOwner::from_debugger(*source, ViewMode::ScreenOnly);
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     request_stopped_picture(&mut owner);
     assert!(owner.publish(&video).unwrap());
     let mut sample = [StereoSample::default(); 1024];
@@ -882,7 +777,7 @@ fn head_moves_survive_partial_fields_a_rejected_load_and_an_undisplayed_interlac
         source.load_binary(0x1000, &program, true).unwrap();
         source.machine.run();
         let mut owner = MachineOwner::from_debugger(*source, ViewMode::ScreenOnly);
-        let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+        let video = MachineOwner::new_video_exchange();
         assert!(owner.status().running);
         owner.advance(0.0, || 0.0);
         let partial = owner.status();

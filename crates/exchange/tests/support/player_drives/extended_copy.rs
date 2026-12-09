@@ -1,8 +1,13 @@
 //! Raw disk transfers through the player's disk bindings and the motherboard.
 
+#[path = "../../../../save_state/tests/support/recording.rs"]
+mod recording;
+
 use super::*;
 use config::custom_reg::{agnus, paula};
-use save_state::disk_image::{prepare_adf, DiskImageFormat};
+use recording::RecordingFormat;
+use save_state::disk_image::prepare_adf;
+use std::time::{Duration, Instant};
 
 const TRACKS: usize = 160;
 const BITS: usize = 101_312;
@@ -199,7 +204,7 @@ fn start_write(owner: &mut MachineOwner, drive: usize, words: u16, index_cck: u6
 }
 
 fn finish_transfer(owner: &mut MachineOwner, count: u32, write_words: Option<u16>) {
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     let mut tick = 0;
     for _ in 0..=14 {
         let HostValue::Studio(StudioValue::Cpu(cpu)) =
@@ -539,7 +544,7 @@ fn short_write_before_replacement(view: crate::host_commands::ViewMode) {
     expected[TABLE_END..].copy_from_slice(&expected_track);
     assert_ne!(expected, original);
     execute(&mut owner, HostCommand::SwitchView(view));
-    let video = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let video = MachineOwner::new_video_exchange();
     owner.publish(&video).unwrap();
     let before = owner.status();
     execute(&mut owner, HostCommand::Run);
@@ -633,7 +638,7 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
     });
     let formats = images
         .each_ref()
-        .map(|image| DiskImageFormat::from_bytes(image).unwrap());
+        .map(|image| RecordingFormat::from_bytes(image).unwrap());
     for (drive, image) in images.iter().enumerate() {
         session
             .machine
@@ -898,48 +903,103 @@ fn ordered_track_fixture(path: &Path) -> (MachineOwner, Vec<u8>, Vec<u8>, Vec<u8
 }
 
 #[test]
-fn field_events_publish_in_order_while_running_and_pause_complete_without_draws() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("original.adf");
-    let (mut owner, original, first, second) = ordered_track_fixture(&path);
-    let (started, observed) = async_channel::unbounded();
-    let (release, proceed) = async_channel::bounded(1);
-    for event in &mut owner.disks.ready {
-        event.publication = Some((started.clone(), proceed.clone()));
+fn read_only_and_plain_eject_end_effective_writing_while_the_original_file_settles() {
+    for eject in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("original.adf");
+        let (mut owner, original) = MachineOwner::prepare_ordered_track_fixture(&path);
+        execute(&mut owner, HostCommand::Run);
+        let floppy = &mut owner.machine.floppy;
+        write_pin_tick(floppy, 0, false, false);
+        assert!((0..=TURN_CCK).any(|_| {
+            let released = floppy.pins.index_high;
+            floppy.step_cck();
+            released && !floppy.pins.index_high
+        }));
+        for tick in 1..=12 {
+            write_pin_tick(floppy, 0, true, tick == 11);
+        }
+        assert!(!floppy.pins.write_enable_high && !floppy.drive(0).write_protected);
+        owner.collect_disk_writes();
+        assert!(owner.take_closed_tracks().is_empty());
+
+        let command = if eject {
+            HostCommand::MountDisk {
+                drive: 0,
+                bytes: None,
+                disk_id: None,
+                name: None,
+                file: None,
+                read_only: true,
+            }
+        } else {
+            read_only(0, true)
+        };
+        assert!(!owner.prepare_disk_command(&command));
+        assert!(owner.status().drives[0].inserted && owner.status().running);
+        assert!(owner.status().drives[0].write_access);
+        assert_image(&fs::read(&path).unwrap(), &original);
+
+        // Continue delivery of an asserted gate before allowing storage to finish.
+        // The extra pulse would be recorded if the drive merely cut the journal.
+        let floppy = &mut owner.machine.floppy;
+        for tick in 13..=24 {
+            write_pin_tick(floppy, 0, true, tick == 23);
+        }
+        assert!(!floppy.pins.write_enable_high && floppy.drive(0).write_protected);
+        write_pin_tick(floppy, 0, false, false);
+        owner.collect_disk_writes();
+        assert_eq!(owner.disks.ready.len(), 1);
+        let closed = &owner.disks.ready[0];
+        let far = ((BITS - 7) * TURN_CCK).div_ceil(BITS) as u32;
+        assert_eq!(closed.impulse_positions(), &[0, 11, far]);
+        assert_eq!(
+            (closed.disk_id(), closed.drive(), closed.surface()),
+            ("source-id", 0, 0)
+        );
+        let closed = owner.take_closed_tracks().pop().unwrap();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        let mut storage = crate::host_media::DiskWriteService::default();
+        storage.submit(closed, move |outcome| {
+            let _ = send.try_send(outcome);
+        });
+        owner.complete_disk_write(
+            receive
+                .recv_timeout(Duration::from_secs(10))
+                .expect("The original disk write did not settle"),
+        );
+        assert!(
+            owner.prepare_disk_command(&command),
+            "The command still waits after settlement"
+        );
+        owner
+            .execute(owner.status().request(1, command))
+            .value
+            .unwrap();
+        owner.collect_disk_writes();
+        assert!(owner.take_closed_tracks().is_empty());
+        assert_eq!(owner.status().drives[0].inserted, !eject);
+        assert!(owner.status().drives[0].read_only);
+        if !eject {
+            assert!(owner.machine.floppy.drive(0).write_protected);
+        }
+        assert!(owner.take_storage_reports().is_empty());
+        let mut expected = original.clone();
+        set_bit(&mut expected[TABLE_END..], 0, false);
+        set_bit(&mut expected[TABLE_END..], raw_bit_nearest(11), true);
+        assert_image(&fs::read(&path).unwrap(), &expected);
     }
-    let mut runtime = start_floppy_log(owner, dir.path());
-    observed.recv_blocking().unwrap();
-    assert_image(&fs::read(&path).unwrap(), &original);
-    assert!(observed.try_recv().is_err());
-    let run = runtime_reply(&mut runtime, HostCommand::Run);
-    run.value.unwrap();
-    let observation =
-        || HostCommand::Observe(crate::host_commands::HostObservation::Input { key: None });
-    while runtime_reply(&mut runtime, observation())
-        .status
-        .field_number
-        < run.status.field_number + 3
-    {}
-    let pause = runtime_reply(&mut runtime, HostCommand::Pause);
-    pause.value.unwrap();
-    while runtime.status.running {
-        runtime_reply(&mut runtime, observation());
+}
+
+fn wait_for_publication(started: &async_channel::Receiver<()>, milestone: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while let Err(error) = started.try_recv() {
+        assert!(
+            error == async_channel::TryRecvError::Empty && Instant::now() < deadline,
+            "{milestone}: {error}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
     }
-    let stopped = runtime.status.cck;
-    assert!(stopped > run.status.cck);
-    assert_eq!(
-        runtime_reply(&mut runtime, observation()).status.cck,
-        stopped
-    );
-    assert_image(&fs::read(&path).unwrap(), &original);
-    release.send_blocking(()).unwrap();
-    observed.recv_blocking().unwrap();
-    assert_image(&fs::read(&path).unwrap(), &first);
-    release.send_blocking(()).unwrap();
-    runtime_reply(&mut runtime, HostCommand::Shutdown)
-        .value
-        .unwrap();
-    assert_image(&fs::read(&path).unwrap(), &second);
 }
 
 #[test]
@@ -954,7 +1014,7 @@ fn pending_publication_and_late_event_report_only_the_original_mount() {
     let (release, proceed) = async_channel::bounded(1);
     owner.disks.ready[0].publication = Some((started, proceed));
     let mut runtime = start_floppy_log(owner, dir.path());
-    observed.recv_blocking().unwrap();
+    wait_for_publication(&observed, "The original disk write attempt did not start");
     let reply = runtime_reply(&mut runtime, file_mount(0, "replacement-id", &other));
     reply.value.unwrap();
     assert!(reply.status.drives[0].inserted);

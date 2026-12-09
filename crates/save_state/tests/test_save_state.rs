@@ -2,7 +2,9 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use config::{A500Config, A500Preset, VideoStandard};
-use machine_loop::denise::frame_builder::{allocate_exchange_buffer, OPAQUE_BLACK};
+use machine_loop::denise::frame_builder::{
+    allocate_exchange_buffer, FRAME_BUFFER_CAPACITY, OPAQUE_BLACK,
+};
 use machine_loop::floppy::{DiskSignalSource, FloppyInputs};
 use machine_loop::{A500Machine, A500State};
 use save_state::{MediaSources, SaveAssociation, SaveState, SaveStateError, SourceImage};
@@ -148,7 +150,7 @@ fn snapshot_after_video_handoff_keeps_the_current_partial_image_and_continuation
     frame.write_pixel_pair(0, 0, [0xffff_0000; 2]);
     frame.write_pixel_pair(0, 2, [0xff88_0000; 2]);
     frame.finish_field(2);
-    let mut published = allocate_exchange_buffer(vec![OPAQUE_BLACK; frame.storage_len()]);
+    let mut published = allocate_exchange_buffer(vec![OPAQUE_BLACK; FRAME_BUFFER_CAPACITY]);
     assert!(frame.exchange_buffer(&mut published, false));
     frame.set_field_mode(true, true);
     frame.write_pixel_pair(0, 1, [0xff00_00ff; 2]);

@@ -5,16 +5,6 @@ use crate::host_input::KeyboardEvent;
 use crate::input_mapping::{GamepadCapture, GamepadRecorder, GamepadRecording};
 
 impl HostInputSender {
-    /// Runs a native test action while the real input mailbox is held.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
-    pub fn with_input_queue_held(&self, action: impl FnOnce()) -> bool {
-        let Ok(_mailboxes) = self.shared.mailboxes.try_lock() else {
-            return false;
-        };
-        action();
-        true
-    }
-
     pub fn configure(
         &self,
         configuration: &crate::player_config::ControlConfiguration,

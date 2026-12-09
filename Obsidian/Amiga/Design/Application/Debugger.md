@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "debugger"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-07
+updated: 2026-12-09
 related: ["[General Architecture.md](../General%20Architecture.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[GUI.md](GUI.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)"]
 tracked_paths:
   - "crates/debugger"
@@ -20,14 +20,17 @@ you switch between Game View and Developer Studio, the native app continues to
 use the same emulated machine. The browser application builds the Player and
 its worker without the debugger. [Machine loop](../Machine%20Loop.md) · [GUI](GUI.md)
 
-Studio sends execution commands to the live machine and reads its state. A
-debugger session without a window keeps a separate machine and uses the same
-execution controls. Inspection reads the machine's state without advancing
-emulation. Return to Game View to browse the current game's saved progress.
+Studio sends execution commands to the live machine. For diagnostics without
+a window, `DebuggerSession` owns a separate machine and offers the same
+execution controls. In both cases, inspection reads the machine's state
+without advancing emulation. Return to Game View to browse the current game's
+saved progress.
 
-The [Developer Studio GUI](GUI.md) presents the session's registers, memory,
-disassembly, breakpoints and history. Standalone program injection is available to headless diagnostic
-sessions and test fixtures. The application boots media with Kickstart.
+The [Developer Studio GUI](GUI.md) presents the machine's registers, memory,
+disassembly, breakpoints and history. The application boots media with
+Kickstart. Direct loading of standalone guest programs is part of test setup.
+The fixture writes the program bytes into emulated memory and can prepare the
+CPU to execute them. [Debugger binary fixture](../../../../crates/debugger/tests/support/binary_fixture.rs)
 
 ## Controlling execution
 

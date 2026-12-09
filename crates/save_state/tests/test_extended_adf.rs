@@ -1,14 +1,17 @@
 #[path = "../../floppy/tests/common/mod.rs"]
 mod common;
+#[path = "support/recording.rs"]
+mod recording;
+
 use common::capture;
 
 use config::VideoStandard;
 use drive::ScheduledFloppy;
 use machine_loop::floppy as drive;
 use machine_loop::A500Machine;
+use recording::{FloppyRecording, RecordingFormat};
 use save_state::disk_image::{
-    mfm::decode_amiga_sector, prepare_adf, validate_adf, DiskImageFormat, FloppyRecording,
-    FORMATTED_DISK_BYTES,
+    mfm::decode_amiga_sector, prepare_adf, validate_adf, DiskImageFormat, FORMATTED_DISK_BYTES,
 };
 
 use save_state::{launch::mount_with_name, MediaSources};
@@ -19,7 +22,7 @@ fn take_changes(
     controller: &mut ScheduledFloppy,
     source: &[u8],
 ) -> Result<Vec<FloppyRecording>, String> {
-    let format = DiskImageFormat::from_bytes(source)?;
+    let format = RecordingFormat::from_bytes(source)?;
     Ok(controller
         .take_floppy_recordings()
         .map(|gate| format.interpret(gate)))
@@ -302,7 +305,7 @@ fn simultaneous_head_changes_and_reset_report_both_closures_for_all_drives_in_or
             .drive_mut(1)
             .insert_disk(prepare_adf(&image(&[(1, 16, vec![0xa4, 0x55])])).unwrap());
         let closed = drives.take_floppy_recordings();
-        let format = DiskImageFormat::from_bytes(&original).expect("identify recording source");
+        let format = RecordingFormat::from_bytes(&original).expect("identify recording source");
         let snapshots = closed.clone().into_snapshots();
         let recordings = closed.map(|gate| format.interpret(gate));
         assert_eq!(snapshots.len(), 12);
@@ -465,8 +468,10 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         drive.step_cck();
         let closed = drive.take_floppy_recordings();
         let format = DiskImageFormat::from_bytes(&current).expect("identify recording source");
+        let recording_format =
+            RecordingFormat::from_bytes(&current).expect("identify recording source");
         let snapshots = closed.clone().into_snapshots();
-        let recordings = closed.map(|gate| format.interpret(gate));
+        let recordings = closed.map(|gate| recording_format.interpret(gate));
         assert_eq!(recordings.len(), 1);
         assert!(drive.take_floppy_recordings().is_empty());
         assert!(recordings[0].raw.is_some());
@@ -558,8 +563,10 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     drive.step_cck();
     let closed = drive.take_floppy_recordings();
     let format = DiskImageFormat::from_bytes(&current).expect("identify recording source");
+    let recording_format =
+        RecordingFormat::from_bytes(&current).expect("identify recording source");
     let snapshots = closed.clone().into_snapshots();
-    let recordings = closed.map(|gate| format.interpret(gate));
+    let recordings = closed.map(|gate| recording_format.interpret(gate));
     assert_eq!(recordings.len(), 1);
     assert_eq!(snapshots.len(), 1);
     let mut preserved = current.clone();
@@ -619,8 +626,10 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     drive.step_cck();
     let closed = drive.take_floppy_recordings();
     let format = DiskImageFormat::from_bytes(&original).expect("identify recording source");
+    let recording_format =
+        RecordingFormat::from_bytes(&original).expect("identify recording source");
     let snapshots = closed.clone().into_snapshots();
-    let changes = closed.map(|gate| format.interpret(gate));
+    let changes = closed.map(|gate| recording_format.interpret(gate));
     assert_eq!(changes.len(), 1);
     assert_eq!(snapshots.len(), 1);
     let snapshot = &snapshots[0];
@@ -716,7 +725,7 @@ fn four_carried_turns_and_a_full_playback_interval_fit_and_keep_their_contents_o
         four_recording_drives(standard, &files).expect("prepare four recording drives");
     let formats = files
         .each_ref()
-        .map(|file| DiskImageFormat::from_bytes(file).unwrap());
+        .map(|file| RecordingFormat::from_bytes(file).unwrap());
     let initial = drives.recording_storage().unwrap();
     assert_eq!(initial.gate_capacity, 4 * (1 + INTERVAL_CCKS as usize));
     assert_eq!(
@@ -861,7 +870,7 @@ fn recording_on_an_omitted_surface_requires_its_descriptor_before_publication() 
 
     let first = (1, 13, vec![0xa6, 0xcb, 0x17, 0x39]);
     let original = image(&[first.clone()]);
-    let format = DiskImageFormat::from_bytes(&original).unwrap();
+    let format = RecordingFormat::from_bytes(&original).unwrap();
     let standard = VideoStandard::Pal;
     let mut drive = ScheduledFloppy::new(standard);
     drive

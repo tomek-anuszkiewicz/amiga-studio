@@ -46,6 +46,7 @@ CONTROL_POINTS = {
     "Pause / Resume binding": (122, 610),
     "Configuration Save": (29, 788),
     "Return to session": (256, 12),
+    "Library Reset": (32, 68),
     "DF0 dropdown": (1154, 79),
     "DF0 Eject / Empty": (1154, 105),
     "DF0 first disk": (1154, 128),

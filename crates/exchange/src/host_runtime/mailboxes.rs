@@ -3,6 +3,8 @@ use super::{
     CommandWork, FrontendEvent, HostCommand, HostEvent, HostInputEvent, HostRequest, HostStatus,
     Mailboxes,
 };
+use crate::host_commands::HostReply;
+
 impl Mailboxes {
     pub(super) fn push_disk_write(&mut self, outcome: crate::host_media::DiskWriteFinished) {
         self.pending_completions = true;
@@ -10,20 +12,26 @@ impl Mailboxes {
             .push_back(CommandWork::DiskWriteFinished(outcome));
     }
 
-    pub(super) fn take_request(
-        &mut self,
-        independent: bool,
-        allow_clock: bool,
-    ) -> Option<HostRequest> {
-        let index = self
-            .commands
-            .iter()
-            .position(|work| matches!(work, CommandWork::Request(_)))?;
-        let CommandWork::Request(request) = &self.commands[index] else {
+    pub(super) fn take_request(&mut self) -> Option<HostRequest> {
+        if !matches!(self.commands.front(), Some(CommandWork::Request(_))) {
+            return None;
+        }
+        let CommandWork::Request(request) = self.commands.pop_front()? else {
             return None;
         };
-        if independent {
-            let allowed = (allow_clock && matches!(request.command, HostCommand::SupplyUtc(_)))
+        self.queued_commands -= 1;
+        Some(request)
+    }
+
+    pub(super) fn take_independent_request(&mut self, allow_clock: bool) -> Option<HostRequest> {
+        let mut first_request = true;
+        for slot in &mut self.commands {
+            let CommandWork::Request(request) = slot else {
+                continue;
+            };
+            let clock_in_order = allow_clock && first_request;
+            first_request = false;
+            let allowed = (clock_in_order && matches!(request.command, HostCommand::SupplyUtc(_)))
                 || matches!(
                     request.command,
                     HostCommand::Pause
@@ -36,15 +44,44 @@ impl Mailboxes {
                     request.command,
                     HostCommand::Studio(crate::host_commands::StudioCommand::Inspect)
                 );
-            if !allowed {
-                return None;
+            if allowed {
+                // Keep the command's slot so its reply follows every earlier submission.
+                let CommandWork::Request(request) =
+                    std::mem::replace(slot, CommandWork::AwaitingReply)
+                else {
+                    return None;
+                };
+                return Some(request);
+            }
+            if !matches!(
+                request.command,
+                HostCommand::Slower | HostCommand::Faster | HostCommand::SupplyUtc(_)
+            ) {
+                break;
             }
         }
-        let CommandWork::Request(request) = self.commands.remove(index)? else {
+        None
+    }
+
+    pub(super) fn store_deferred_reply(&mut self, reply: HostReply) {
+        if let Some(slot) = self
+            .commands
+            .iter_mut()
+            .find(|work| matches!(work, CommandWork::AwaitingReply))
+        {
+            *slot = CommandWork::DeferredReply(reply);
+        }
+    }
+
+    pub(super) fn take_deferred_reply(&mut self) -> Option<HostReply> {
+        if !matches!(self.commands.front(), Some(CommandWork::DeferredReply(_))) {
+            return None;
+        }
+        let CommandWork::DeferredReply(reply) = self.commands.pop_front()? else {
             return None;
         };
         self.queued_commands -= 1;
-        Some(request)
+        Some(reply)
     }
 
     pub(super) fn synchronize_input(&mut self, status: HostStatus, processed_control: Option<u64>) {

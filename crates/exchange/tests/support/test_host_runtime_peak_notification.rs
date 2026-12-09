@@ -4,6 +4,7 @@ use super::{queues, Wake};
 use crate::fps::{FpsCommand, FpsObservation, FpsValue, PeakWorkload};
 use crate::host_commands::{FrontendEvent, HostCommand, HostObservation, HostValue, ViewMode};
 use crate::host_owner::MachineOwner;
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
 
 #[test]

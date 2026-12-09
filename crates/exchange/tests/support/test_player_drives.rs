@@ -229,7 +229,7 @@ fn guest_dma(
     ];
     let ready_pc = 0x10000 + wait_for_ready.len() as u32 - 2;
     load_guest_program(owner, wait_for_ready);
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     let mut tick = 0;
     for field in 0..=26 {
         let HostValue::Studio(StudioValue::Cpu(cpu)) =
@@ -538,7 +538,7 @@ fn guest_disk_status(owner: &mut MachineOwner, control_levels: &[u8]) -> u8 {
     }
     program.extend([0x10, 0x39, 0, 0xbf, 0xe0, 1, 0x60, 0xf8]); // Read CIA-A PRA into D0 in a loop.
     load_guest_program(owner, program);
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     run_field(owner, &exchange, &mut 0);
     let HostValue::Studio(StudioValue::Cpu(cpu)) =
         execute(owner, HostCommand::Studio(StudioCommand::ReadCpu))
@@ -565,7 +565,7 @@ fn game_reset(disks: [Option<(&str, &Path)>; 4]) -> HostCommand {
 
 fn pause(owner: &mut MachineOwner) {
     execute(owner, HostCommand::Pause);
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     run_until_paused(owner, &exchange, &mut 0);
 }
 
@@ -690,7 +690,7 @@ fn write_sector_on_surface(owner: &mut MachineOwner, surface: u8, data: &[u8; 51
     );
     let done = 0x10000 + program.len() as u32 - 2;
     load_guest_program(owner, program);
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     let mut tick = 0;
     for fields in 0..=38 {
         run_field(owner, &exchange, &mut tick);

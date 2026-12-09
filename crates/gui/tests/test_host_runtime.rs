@@ -141,6 +141,103 @@ fn reset_reply_and_video_handoff_cannot_publish_an_obsolete_or_lose_a_new_image(
     }
 }
 
+#[test]
+fn library_navigation_pauses_the_outgoing_machine_while_restore_waits() {
+    use egui_kittest::{kittest::Queryable, Harness};
+    use exchange::host_commands::{HostObservation, RestoreMedia};
+    use exchange::host_runtime::ExecutionGate;
+    use exchange::test_support::NativeFixture;
+    use gui::player::PlayerScreen;
+
+    let gate = ExecutionGate::closed();
+    let startup = exchange::Startup {
+        view: gui::ViewMode::ScreenOnly,
+        execution_gate: Some(gate.clone()),
+        ..Default::default()
+    };
+    let fixture = NativeFixture::default().program(0x1000, &[0x60, 0xfe]);
+    let mut app = gui::EmulatorApp::with_startup(startup.with_native_fixture(fixture));
+    app.player.screen = PlayerScreen::Session;
+    let json = common::snapshot_json(&mut app);
+    app.host.queue(HostCommand::Run);
+    common::settle(&mut app, &egui::Context::default());
+    let running = app.host.status;
+    assert!(running.running);
+
+    gate.open();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let observed = common::idle_command(
+            &mut app,
+            HostCommand::Observe(HostObservation::Input { key: None }),
+        );
+        if observed.status.publication >= running.publication + 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing a reserved running picture"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Keep one picture borrowed and the second unread while the toolbar runs.
+    let (unused, _) = exchange::queues(exchange::Wake::new(|_| {}));
+    let mut reserved = std::mem::replace(
+        &mut app.host.frontend.as_mut().unwrap().pictures,
+        unused.pictures,
+    );
+    let held = reserved.try_recv().unwrap().unwrap();
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
+        .build_ui_state(|ui, app: &mut gui::EmulatorApp| app.update_ui(ui), app);
+    harness.state_mut().host.queue(HostCommand::RestorePlayer {
+        json,
+        media: RestoreMedia::default(),
+        game_id: None,
+        ports: running.ports,
+        resume: true,
+    });
+    harness.step();
+    harness.get_by_label("+").click_accesskit();
+    harness.step();
+    harness.get_by_label("Library").click_accesskit();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let stopped = loop {
+        harness.step();
+        let app = harness.state();
+        let status = app.host.status;
+        assert_eq!(status.generation, running.generation);
+        if app.player.screen == PlayerScreen::Library && !status.running && !status.pause_pending {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Library did not pause the outgoing generation: {status:?}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert!(stopped.cck > running.cck);
+    assert_eq!(stopped.speed, running.speed);
+    assert!(!stopped.manually_paused);
+    harness.step();
+    assert_eq!(harness.state().host.status.cck, stopped.cck);
+
+    drop(held);
+    harness.state_mut().host.frontend.as_mut().unwrap().pictures = reserved;
+    common::wait_harness(&mut harness, |app| {
+        app.host.status.generation == running.generation + 1
+            && !app.host.status.running
+            && app.host.is_idle()
+    });
+    let app = harness.state();
+    assert_eq!(app.player.screen, PlayerScreen::Library);
+    assert_eq!(app.host.status.speed, running.speed * 2.0);
+    assert!(!app.host.status.manually_paused);
+    assert!(app.file_error.is_none());
+}
+
 const INITIAL_COLOR: egui::Color32 = egui::Color32::from_rgb(0x3d, 0x6a, 0xa9);
 
 fn app_with_unread_pictures() -> (

@@ -174,12 +174,6 @@ impl FrameBuilder {
         }
     }
 
-    /// Full allocation length, including rows outside the current visible image.
-    #[inline]
-    pub fn storage_len(&self) -> usize {
-        self.buffer.len()
-    }
-
     /// Finishes any untouched portions before a host pool reclaims its spare.
     /// A full progressive field or complementary pair has no missing visible samples.
     pub fn resolve_pixels(&mut self) {

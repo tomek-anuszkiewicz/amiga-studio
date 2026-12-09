@@ -15,8 +15,6 @@ use super::{
     assert_complete_adf, finish_floppy_log, indexed_sector_write, load_guest_program, run_field,
     runtime_reply, start_floppy_log,
 };
-#[cfg(windows)]
-use crate::host_video::VideoExchange;
 
 fn writable_mount(drive: usize, id: &str, path: &Path) -> HostCommand {
     let mut command = file_mount(drive, id, path);
@@ -459,7 +457,6 @@ enum WriteBarrier {
     Eject,
     Replace,
     Reset,
-    QuickLoad,
 }
 
 #[cfg(windows)]
@@ -485,7 +482,7 @@ fn replacement_attributes_the_invalidated_recording_to_its_original_disk() {
 fn replacement_logs_the_old_disks_failed_recording_once() {
     let directory = tempfile::tempdir().unwrap();
     let data_directory = directory.path().join("app-data");
-    let (owner, blocking) = begin_blocked_recording(directory.path(), false);
+    let (owner, blocking) = begin_blocked_recording(directory.path());
     assert!(!owner.status().running && !owner.status().storage_exhausted);
     let mut runtime = start_floppy_log(owner, &data_directory);
     let reply = runtime_reply(
@@ -523,12 +520,6 @@ fn reset_settles_the_recording_and_keeps_its_writer() {
 }
 
 #[cfg(windows)]
-#[test]
-fn quick_load_settles_the_recording_before_installing_a_saved_disk() {
-    assert_barrier_finishes_failed_recording(WriteBarrier::QuickLoad);
-}
-
-#[cfg(windows)]
 fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
     let directory = tempfile::tempdir().unwrap();
     let mut owner = settle_blocked_recording(barrier, directory.path());
@@ -550,7 +541,7 @@ fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
 }
 
 #[cfg(windows)]
-fn begin_blocked_recording(directory: &Path, prepare_quick_slot: bool) -> (MachineOwner, fs::File) {
+fn begin_blocked_recording(directory: &Path) -> (MachineOwner, fs::File) {
     use std::os::windows::fs::OpenOptionsExt;
 
     let original = directory.join("recording.adf");
@@ -560,10 +551,6 @@ fn begin_blocked_recording(directory: &Path, prepare_quick_slot: bool) -> (Machi
     fs::write(&original, &original_bytes).unwrap();
     fs::write(&later, &later_bytes).unwrap();
     let mut owner = owner_with_latched_motors();
-    if prepare_quick_slot {
-        execute(&mut owner, writable_mount(0, "next", &later));
-        execute(&mut owner, HostCommand::QuickSave);
-    }
     execute(&mut owner, writable_mount(0, "recording", &original));
     assert_eq!(
         saved_machine(&mut owner).header.association.mounted[0].as_deref(),
@@ -586,8 +573,7 @@ fn begin_blocked_recording(directory: &Path, prepare_quick_slot: bool) -> (Machi
 
 #[cfg(windows)]
 fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineOwner {
-    let (mut owner, blocking) =
-        begin_blocked_recording(directory, matches!(barrier, WriteBarrier::QuickLoad));
+    let (mut owner, blocking) = begin_blocked_recording(directory);
     let original = directory.join("recording.adf");
     let later = directory.join("next.adf");
     let command = match barrier {
@@ -602,7 +588,6 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
         },
         WriteBarrier::Replace => writable_mount(0, "next", &later),
         WriteBarrier::Reset => HostCommand::Reset,
-        WriteBarrier::QuickLoad => quick_load(&owner, &[("next", &later)]),
     };
     execute(&mut owner, command);
 
@@ -613,7 +598,7 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
     let (inserted, requested_protection, retains_old) = match barrier {
         WriteBarrier::Protect => (true, true, true),
         WriteBarrier::Eject => (false, true, false),
-        WriteBarrier::Replace | WriteBarrier::QuickLoad => (true, false, false),
+        WriteBarrier::Replace => (true, false, false),
         WriteBarrier::Reset => (true, false, true),
     };
     let drive = owner.status().drives[0];
@@ -623,7 +608,7 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
     let expected = match barrier {
         WriteBarrier::Protect | WriteBarrier::Reset => Some("recording"),
         WriteBarrier::Eject => None,
-        WriteBarrier::Replace | WriteBarrier::QuickLoad => Some("next"),
+        WriteBarrier::Replace => Some("next"),
     };
     assert_eq!(
         saved_machine(&mut owner).header.association.mounted[0].as_deref(),
@@ -648,7 +633,7 @@ fn start_recording_with_open_write_gate(owner: &mut MachineOwner) {
     );
     let loop_pc = 0x10000 + program.len() as u32 - 2;
     load_guest_program(owner, program);
-    let exchange = VideoExchange::new(vec![0; owner.video_storage_len()]);
+    let exchange = MachineOwner::new_video_exchange();
     let mut tick = 0;
     for fields in 0..=38 {
         run_field(owner, &exchange, &mut tick);

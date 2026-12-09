@@ -2,14 +2,17 @@
 
 #[path = "../../runners/direct_load.rs"]
 mod direct_load;
+#[path = "../../../../crates/save_state/tests/support/recording.rs"]
+mod recording;
 #[path = "sample.rs"]
 mod sample;
 
 use machine_loop::config::{mask::dmacon::BIT_DSKEN, A500Config, VideoStandard};
 use machine_loop::floppy::MagneticRecordings;
 use machine_loop::A500Machine;
+use recording::RecordingFormat;
 use sample::{observe_guest, Observation, Sampler, READ_MARKER, WRITE_MARKER};
-use save_state::disk_image::{prepare_adf, DiskImageFormat, SECTOR_DATA_BYTES};
+use save_state::disk_image::{prepare_adf, SECTOR_DATA_BYTES};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -249,7 +252,7 @@ fn verify_write(
     }
     collect(machine, &mut writes);
     let mut adf = WRITE_ADF.to_vec();
-    let format = DiskImageFormat::from_bytes(&adf)?;
+    let format = RecordingFormat::from_bytes(&adf)?;
     let mut interpreted = 0;
     let mut completed = 0;
     let mut first_gate = None;

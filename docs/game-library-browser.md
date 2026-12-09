@@ -41,6 +41,10 @@ private browsing session may discard that data when it ends.
 
 ## Read storage errors
 
+If the Player shows **This game is open in another tab**, close the other
+tabs or windows running that game. The remaining tab returns to its previous
+view and resumes play if it was running.
+
 If opening or loading progress fails, the Player shows the cause in a
 dialog. For a failed write, choose **Show** in **Storage errors** below the
 Game View display to see the operation and its result.

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use crate::test_support::binary_fixture::LoadBinaryFixture;
 use config::{A500Config, VideoStandard};
 use debugger::DebuggerSession;
 
