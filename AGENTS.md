@@ -254,30 +254,25 @@ If the user specifies only one setting, use this order for the other setting.
 - Use `gpt-6.2-sol` with `medium` for bounded work with a clear approach,
   understood interactions, a defined result and an independent way to check it.
   Examples include implementing, repairing or optimizing specified behavior,
-  writing tests for agreed scenarios, updating a plan and test design after
-  decisions are settled, straightforward documentation edits and checking a
-  single named assertion or reported finding. A chipset change can meet these
-  criteria. Use these settings for selected command runs and coverage measurements.
-- Use `gpt-6.2-sol` with `high` to diagnose a failure whose cause is unclear,
-  plan work with unclear or conflicting requirements, or design tests that
-  distinguish competing explanations. Use it when the contracts or interactions
-  between affected components are unclear, when technical documentation or
-  hardware research requires reconciling multiple sources or resolving ambiguity,
-  and for independent full reviews that search for findings in significant changes.
-- Use `gpt-6.2-astra` with `high` for especially difficult open-ended planning,
-  diagnosis or implementation that requires sustained reasoning across several
-  components or competing explanations. Use it also when a Sol assignment at
-  `high` leaves a specific reasoning problem unresolved.
-- Use `gpt-6.2-astra` with `xhigh` only when the agent still faces a specific
-  reasoning bottleneck at `high` or relevant comparative evidence justifies
-  the higher effort for this assignment.
+  writing tests for agreed scenarios, straightforward documentation edits and
+  checking a single named assertion or reported finding. A chipset change can
+  meet these criteria. Use these settings for selected command runs and coverage
+  measurements.
+- Start planning and test design on `gpt-6.2-sol` with `high`, including bounded
+  assignments. Use the same settings for diagnosis when the cause is unclear or
+  for difficult implementation that requires reasoning across several components.
+  Also use them to reconcile sources or resolve ambiguity in technical documentation
+  or hardware research, and for independent full reviews of significant changes.
+- Use `gpt-6.2-sol` with `xhigh` when `high` leaves a specific reasoning problem
+  unresolved or relevant comparative evidence justifies the higher effort for
+  the assignment.
 
 Use the more demanding setting when its criteria also apply. Use hardware
 names and paths to find the behavior, then assess the work required.
 
 | Role | Default model | Default reasoning effort |
 | --- | --- | --- |
-| `TA-planner` | `gpt-6.2-sol` | `medium` |
+| `TA-planner` | `gpt-6.2-sol` | `high` |
 | `TA-implementer` | `gpt-6.2-sol` | `medium` |
 | `TA-code-reviewer` | `gpt-6.2-sol` | `high` |
 | `TA-doc-reviewer` | `gpt-6.2-sol` | `high` |
@@ -286,9 +281,10 @@ names and paths to find the behavior, then assess the work required.
 | `TA-test-runner` | `gpt-6.2-sol` | `medium` |
 
 For a retry, choose settings based on the problem that remains. A tool restart,
-transient failure or directly specified correction can use Sol at `medium`.
+transient failure or directly specified correction can use Sol at `medium`
+when the assignment meets the criteria for `medium`.
 If the underlying defect persists after a substantive fix or a check reveals new
-uncertainty, reassess at Sol with `high` and use Astra when its criteria apply.
+uncertainty, reassess at Sol with `high`. Use `xhigh` when its criteria apply.
 If progress depends on an unavailable tool or asset, or on an engineer decision,
 report what is missing and which work depends on it.
 
