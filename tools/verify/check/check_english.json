@@ -93,6 +93,12 @@
     "tools/bootstrap/book-to-markdown/tests/run_suite.py": ["failfast"],
     "tests/fps/contracts/test_native_reports.py": ["pythonhome"],
     "tests/e2e/native_floppy.py": ["frombytes", "oy"],
+    "tests/e2e/native_player_input/README.md": ["pywinauto"],
+    "tests/e2e/native_player_input/test_right_arrow.py": [
+      "comtypes", "extendedkey", "findwindows", "fo", "getbbox", "getpixel", "idcancel",
+      "idok", "imagename", "keyeventf", "nh", "ole", "pywinauto", "syscommand", "tasklist",
+      "uia", "wchar"
+    ],
     "benchmarks/component_performance_reference.json": ["boi", "eutd", "lig", "vay", "wd"],
     "Obsidian/Amiga/Design/Verification/Testing Strategy and Quality Assurance.md": ["mx"],
     "benchmarks/mixed_load_fps_reference.json": ["boi", "mx", "vay", "wd"],

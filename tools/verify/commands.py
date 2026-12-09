@@ -37,6 +37,8 @@ NATIVE_E2E = {
                "Run DOSCOPY with Verify and compare both mounted ADF files"),
     "EXT-06": ("Vigilante", "vigilante/test_vigilante_title_and_ram.py", (),
                "Compare the final title frame and both complete RAM banks"),
+    "NATIVE-INPUT-01": ("Player Right Arrow", "native_player_input/test_right_arrow.py", (),
+                        "Hold Right Arrow on the Windows desktop and observe Disk Patrol move right"),
     "native-library-quicksave": ("Library quicksave", "native_quicksave/test_native_quicksave.py",
                                  ("--launch", "library"), "Restore Studio edits in a Library game"),
     "native-diagnostic-quicksave": ("Diagnostic quicksave", "native_quicksave/test_native_quicksave.py",
@@ -49,6 +51,7 @@ BROWSER_E2E = {
                        ("--visible",), "Check machine-worker startup and scheduling"),
 }
 MILESTONE_NATIVE_IDS = ("APP-01", "APP-02", "EXT-06")
+WINDOWS_NATIVE_IDS = (*MILESTONE_NATIVE_IDS, "NATIVE-INPUT-01")
 
 
 def e2e_commands(cases, case_ids):
@@ -73,22 +76,22 @@ def e2e_phases(args):
     browser = tuple(case for case in BROWSER_E2E if args.group != "native" and case_id in (None, case))
     if not native and not browser:
         raise ValueError(f"No end-to-end case {case_id!r} in the selected group")
-    floppy = tuple(case for case in native if case in MILESTONE_NATIVE_IDS)
-    quicksave = tuple(case for case in native if case not in MILESTONE_NATIVE_IDS)
+    windows = tuple(case for case in native if case in WINDOWS_NATIVE_IDS)
+    quicksave = tuple(case for case in native if case not in WINDOWS_NATIVE_IDS)
     if args.action == "inventory":
         for cases, ids, group, platform in (
-            (NATIVE_E2E, floppy, "native", "Windows"),
+            (NATIVE_E2E, windows, "native", "Windows"),
             (NATIVE_E2E, quicksave, "native", "Windows, macOS, Linux"),
             (BROWSER_E2E, browser, "browser", "Chromium"),
         ):
             for identifier in ids:
                 print(f"{identifier} ({group}, {platform}) - {cases[identifier][3]}")
         return []
-    if case_id in floppy and sys.platform != "win32":
-        raise ValueError("The selected native floppy case runs only on Windows")
+    if case_id in windows and sys.platform != "win32":
+        raise ValueError("The selected native case runs only on Windows")
     phases = []
-    if floppy:
-        runnable = e2e_commands(NATIVE_E2E, floppy) if sys.platform == "win32" else []
+    if windows:
+        runnable = e2e_commands(NATIVE_E2E, windows) if sys.platform == "win32" else []
         phases.append((NATIVE_APPLICATIONS, runnable))
     if quicksave:
         phases.append(("Native quicksave", e2e_commands(NATIVE_E2E, quicksave)))

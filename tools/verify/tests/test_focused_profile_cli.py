@@ -24,6 +24,9 @@ import verify
 from cli import parse_args
 
 
+NATIVE_INPUT_COMMAND = [sys.executable, "tests/e2e/native_player_input/test_right_arrow.py"]
+
+
 class FocusedProfileTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -75,6 +78,7 @@ class FocusedProfileTests(unittest.TestCase):
 
     def test_native_default_and_each_case_use_the_profile_release_commands(self):
         cases = {label.split()[0]: native_command(target, test) for label, target, test in NATIVE_CASES}
+        cases["NATIVE-INPUT-01"] = NATIVE_INPUT_COMMAND
         for launch in ("library", "diagnostic"):
             cases[f"native-{launch}-quicksave"] = [
                 sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py", "--launch", launch,
@@ -91,14 +95,16 @@ class FocusedProfileTests(unittest.TestCase):
             with self.subTest(host=host), patch.object(sys, "platform", host):
                 actual = self.selected_commands(["test", "e2e", "run"])
             floppy = [native_command(target, test) for _, target, test in NATIVE_CASES] if host == "win32" else []
+            desktop_input = [NATIVE_INPUT_COMMAND] if host == "win32" else []
             quicksaves = [[sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py",
                            "--launch", launch] for launch in ("library", "diagnostic")]
-            self.assertEqual(actual, [*floppy, *quicksaves, WEB_BUILD_COMMAND,
+            self.assertEqual(actual, [*floppy, *desktop_input, *quicksaves, WEB_BUILD_COMMAND,
                                       BROWSER_OBSERVATION_COMMAND, *(command for _, command in BROWSER_COMMANDS)])
 
     def test_inventory_lists_exact_case_ids_by_group_without_dispatch(self):
         for group, expected in (
-            ("native", ["APP-01", "APP-02", "EXT-06", "native-library-quicksave", "native-diagnostic-quicksave"]),
+            ("native", ["APP-01", "APP-02", "EXT-06", "NATIVE-INPUT-01",
+                        "native-library-quicksave", "native-diagnostic-quicksave"]),
             ("browser", ["disk-write-back", "worker-runtime"]),
         ):
             with self.subTest(group=group), contextlib.redirect_stdout(io.StringIO()) as output, \
@@ -108,11 +114,13 @@ class FocusedProfileTests(unittest.TestCase):
             self.assertEqual([line.split()[0] for line in output.getvalue().splitlines()], expected)
 
     def test_explicit_native_selection_rejects_an_unsupported_host(self):
-        with (patch.object(sys, "platform", "linux"), contextlib.redirect_stderr(io.StringIO()) as output,
-              self.assertRaises(SystemExit) as error):
-            verify.main(["test", "e2e", "run", "case", "APP-01", "--plan"])
-        self.assertEqual(error.exception.code, 2)
-        self.assertIn("only on Windows", output.getvalue())
+        for case in ("APP-01", "NATIVE-INPUT-01"):
+            with (self.subTest(case=case), patch.object(sys, "platform", "linux"),
+                  contextlib.redirect_stderr(io.StringIO()) as output,
+                  self.assertRaises(SystemExit) as error):
+                verify.main(["test", "e2e", "run", "case", case, "--plan"])
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn("only on Windows", output.getvalue())
 
     def test_invalid_focused_selectors_fail_without_dispatch(self):
         forms = (

@@ -1,4 +1,4 @@
-"""Build the feature-gated native E2E application and retain case evidence."""
+"""Build the native application for E2E cases and retain case evidence."""
 
 from contextlib import contextmanager
 import json
@@ -12,12 +12,15 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE_BUILD = [
     "cargo", "build", "--release", "--locked", "-p", "gui", "--bin", "amiga-studio",
-    "--features", "native-app-tests", "--message-format=json-render-diagnostics",
+    "--message-format=json-render-diagnostics",
 ]
 
 
-def build_native():
-    result = subprocess.run(NATIVE_BUILD, cwd=ROOT, stdout=subprocess.PIPE,
+def build_native(*, features=("native-app-tests",)):
+    command = [*NATIVE_BUILD]
+    if features:
+        command.extend(("--features", ",".join(features)))
+    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE,
                             encoding="utf-8", errors="replace")
     binary = None
     for line in result.stdout.splitlines():
