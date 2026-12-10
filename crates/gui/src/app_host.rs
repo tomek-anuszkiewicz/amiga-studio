@@ -437,6 +437,13 @@ impl AppHost {
 }
 
 impl crate::EmulatorApp {
+    fn flush_host_commands(&mut self) {
+        self.host.flush(
+            #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
+            self.game_fps.as_deref_mut(),
+        );
+    }
+
     pub(crate) fn record_storage_failure(&mut self, failure: StorageFailure) {
         self.host.accept_storage_failure(failure);
     }
@@ -521,7 +528,7 @@ impl crate::EmulatorApp {
             let capture_requested = std::mem::take(&mut self.host.capture_requested);
             self.update_host_input(ctx, capture_requested);
         }
-        self.host.flush();
+        self.flush_host_commands();
         self.host.request_submission_retry(ctx);
     }
 

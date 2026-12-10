@@ -10,6 +10,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 
+pub(crate) const MIXED_LOAD_GAME_ID: &str = "mx-fps-04";
+
 #[derive(Debug)]
 pub(super) struct RunInput {
     pub game_id: String,
@@ -143,7 +145,8 @@ fn attach(
         .as_bool()
         .unwrap_or(false);
     run.stage = Stage::BrowserPackage {
-        previous: app.host.status.generation,
+        previous: (input.game_id != MIXED_LOAD_GAME_ID || input.floppy.is_some())
+            .then_some(app.host.status.generation),
         input,
     };
     run.attach(app);

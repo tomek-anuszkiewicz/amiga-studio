@@ -57,7 +57,7 @@ enum Stage {
     Launching(u64),
     #[cfg(target_arch = "wasm32")]
     BrowserPackage {
-        previous: u64,
+        previous: Option<u64>,
         input: browser::RunInput,
     },
     #[cfg(target_arch = "wasm32")]
@@ -208,6 +208,13 @@ impl GameFps {
         return self.interruption.is_some();
         #[cfg(target_arch = "wasm32")]
         return false;
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn record_mixed_load_package_launch(&mut self, generation: u64) {
+        if let Stage::BrowserPackage { previous, .. } = &mut self.stage {
+            previous.get_or_insert(generation);
+        }
     }
 
     pub(crate) fn observe_owner_reply(&mut self, status: HostStatus) {
@@ -442,9 +449,10 @@ impl GameFps {
                 eprintln!("Game launched from the Library with the Mixed Load FPS disk in DF0.");
             }
             #[cfg(target_arch = "wasm32")]
-            Stage::BrowserPackage { previous, input }
-                if !app.player.busy && status.generation != *previous =>
-            {
+            Stage::BrowserPackage {
+                previous: Some(previous),
+                input,
+            } if !app.player.busy && status.generation != *previous => {
                 let boot = browser::PackageBoot::observe(app, *previous, input)?;
                 if let Some(workload) = input.floppy {
                     validate_writable_df0(status)?;

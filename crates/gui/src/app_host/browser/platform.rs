@@ -101,7 +101,7 @@ impl EmulatorApp {
         let mut completed = Vec::new();
         self.host
             .collect_replies(ctx, |_, effect, reply| completed.push((effect, reply)));
-        self.host.flush();
+        self.flush_host_commands();
         completed
     }
 }

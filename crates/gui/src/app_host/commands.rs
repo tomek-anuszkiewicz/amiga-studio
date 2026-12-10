@@ -4,12 +4,19 @@ use super::{AppHost, HostEffect, PendingCommand};
 use crate::host_runtime::HOST_RETRY_DELAY;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::player::PlayerEffect;
+#[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
+use crate::session::{browser::MIXED_LOAD_GAME_ID, GameFps};
 use exchange::host_commands::HostCommand;
 #[cfg(not(target_arch = "wasm32"))]
 use exchange::host_commands::{StudioCommand, ViewMode};
 
 impl AppHost {
-    pub(crate) fn flush(&mut self) {
+    pub(crate) fn flush(
+        &mut self,
+        #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))] mut game_fps: Option<
+            &mut GameFps,
+        >,
+    ) {
         for command in std::mem::take(&mut self.commands) {
             self.queue(command);
         }
@@ -97,8 +104,24 @@ impl AppHost {
             let restores_picture = command.restores_picture();
             let refreshes_stopped_picture = command.refreshes_stopped_picture();
             let starts_run = matches!(command, HostCommand::Run);
-            match frontend.commands.try_send(self.status.request(id, command)) {
+            let request = self.status.request(id, command);
+            #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
+            let mixed_load_package_generation = match &request.command {
+                HostCommand::Launch { association, .. }
+                    if association.game_id.as_deref() == Some(MIXED_LOAD_GAME_ID) =>
+                {
+                    Some(request.generation)
+                }
+                _ => None,
+            };
+            match frontend.commands.try_send(request) {
                 Ok(()) => {
+                    #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
+                    if let (Some(run), Some(generation)) =
+                        (&mut game_fps, mixed_load_package_generation)
+                    {
+                        run.record_mixed_load_package_launch(generation);
+                    }
                     self.next_request = id.wrapping_add(1);
                     if changes_generation {
                         self.generation_barrier = Some(id);
