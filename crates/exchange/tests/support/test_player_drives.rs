@@ -15,7 +15,6 @@ use crate::host_commands::{
     DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
     StudioCommand, StudioValue,
 };
-use crate::host_owner::MachineOwner;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_runtime::{Frontend, Lifecycle, Startup, Wake};
 use crate::host_video::VideoExchange;
@@ -23,9 +22,10 @@ use crate::machine_config::DeviceKind;
 use crate::media::{MachineSetup, StartupDisk};
 use crate::save_metadata::SaveAssociation;
 use crate::test_support::indexed_sector_write;
+use crate::worker::MachineOwner;
 use debugger::DebuggerSession;
+use floppy_image::tracks_match_adf;
 use physical_memory::{AddressBus, BusResult};
-use save_state::disk_image::tracks_match_adf;
 use std::{fs, path::Path};
 
 fn rom() -> Vec<u8> {
@@ -58,7 +58,7 @@ fn settle_delivered(owner: &mut MachineOwner) -> usize {
     let count = tracks.len();
     if count > 0 {
         let (send, receive) = async_channel::unbounded();
-        let mut service = crate::host_media::DiskWriteService::default();
+        let mut service = crate::host::host_media::DiskWriteService::default();
         for track in tracks {
             let send = send.clone();
             service.submit(track, move |result| {
@@ -483,10 +483,10 @@ fn finish_floppy_log(mut runtime: DiskRuntime, data_directory: &Path) -> String 
 }
 
 fn snapshot_json(owner: &mut MachineOwner) -> String {
-    let HostValue::Snapshot(json) = execute(owner, HostCommand::SaveSnapshot) else {
+    let HostValue::Snapshot(snapshot) = execute(owner, HostCommand::SaveSnapshot) else {
         panic!("Missing machine snapshot");
     };
-    json
+    snapshot.json
 }
 
 fn saved_machine(owner: &mut MachineOwner) -> Captured {
@@ -1183,12 +1183,12 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
         .all(|drive| drive.connected && drive.inserted));
     let mounted_state = captured_state(&mut owner);
     // The owner exports the exact mounted state through its production codec.
-    let HostValue::Snapshot(json) = execute(&mut owner, HostCommand::SaveSnapshot) else {
+    let HostValue::Snapshot(snapshot) = execute(&mut owner, HostCommand::SaveSnapshot) else {
         panic!("Missing snapshot");
     };
     let mut session = DebuggerSession::new();
     session
-        .load_state_from_json_with_sources(&json, sources.clone())
+        .load_state_from_json_with_sources(&snapshot.json, sources.clone())
         .unwrap();
     assert_eq!(session.machine.save_state(), *mounted_state);
     assert!(session
@@ -1347,7 +1347,7 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
             view_epoch: 0,
             command: HostCommand::RestorePlayer {
                 media: crate::host_commands::RestoreMedia::default(),
-                json: before.clone(),
+                json: before.json.clone(),
                 game_id,
                 ports,
                 resume: true,
@@ -1358,8 +1358,8 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
         let HostValue::Snapshot(after) = execute(&mut owner, HostCommand::SaveSnapshot) else {
             panic!("snapshot");
         };
-        let before = save_state::SaveState::from_json(&before).unwrap();
-        let mut after = save_state::SaveState::from_json(&after).unwrap();
+        let before = save_state::SaveState::from_json(&before.json).unwrap();
+        let mut after = save_state::SaveState::from_json(&after.json).unwrap();
         after.header.timestamp = before.header.timestamp;
         assert_eq!(after, before);
         assert!(!owner.status().running);
@@ -1396,10 +1396,10 @@ fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
         owner.status().ports,
         [DeviceKind::Joystick, DeviceKind::Disconnected]
     );
-    let HostValue::Snapshot(json) = execute(&mut owner, HostCommand::SaveSnapshot) else {
+    let HostValue::Snapshot(snapshot) = execute(&mut owner, HostCommand::SaveSnapshot) else {
         panic!("snapshot");
     };
-    let restored = save_state::SaveState::from_json(&json).unwrap();
+    let restored = save_state::SaveState::from_json(&snapshot.json).unwrap();
     assert_eq!(restored.header.association, saved.header.association);
     let mut expected = session.machine.save_state();
     let restored = restored

@@ -189,7 +189,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         serde_json::json!({"name":"missing.adf","sha256":"bad digest"});
     let mut corrupt = snapshot;
     corrupt["header"]["screenshot_png"] = serde_json::json!("%%%");
-    let unavailable = [
+    let invalid_machine = [
         (
             "catalog-old-memory.json",
             old_memory.to_string(),
@@ -205,13 +205,13 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             old_disk_reference.to_string(),
             "unknown field `name`",
         ),
-        ("catalog-corrupt.json", corrupt.to_string(), "offset 0"),
     ];
+    let invalid_preview = ("catalog-corrupt.json", corrupt.to_string(), "offset 0");
     let original_files: Vec<_> = saves
         .iter()
         .map(|save| std::fs::read(&save.path).unwrap())
         .collect();
-    for (name, contents, _) in &unavailable {
+    for (name, contents, _) in invalid_machine.iter().chain([&invalid_preview]) {
         std::fs::write(moved.join("saves").join(name), contents).unwrap();
     }
     {
@@ -221,48 +221,43 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         common::settle_harness(&mut catalog);
         catalog.get_by_label("one").click_accesskit();
         common::wait_harness(&mut catalog, |app| {
-            app.player.native.selected_saves.len() == saves.len() + unavailable.len()
+            app.player.native.selected_saves.len() == saves.len() + invalid_machine.len() + 1
         });
-        for (actual, expected) in catalog
-            .state()
-            .player
-            .native
-            .selected_saves
-            .iter()
-            .zip(&saves)
-        {
-            assert_eq!(actual.path, expected.path);
+        let listing = &catalog.state().player.native.selected_saves;
+        for expected in &saves {
+            let actual = listing
+                .iter()
+                .find(|entry| entry.path == expected.path)
+                .unwrap();
             assert_eq!(actual.header, expected.header);
         }
-        for (name, contents, expected) in &unavailable {
+        for (name, contents, _) in &invalid_machine {
             let path = moved.join("saves").join(name);
-            let entry = catalog
-                .state()
-                .player
-                .native
-                .selected_saves
-                .iter()
-                .find(|entry| entry.path == path)
-                .unwrap();
-            assert!(entry.header.is_none());
-            assert!(entry.problem.as_deref().unwrap().contains(expected));
-            catalog.get_by_label(name);
-            catalog.get_by_label_contains(expected);
+            let entry = listing.iter().find(|entry| entry.path == path).unwrap();
+            assert_eq!(entry.header.as_ref(), Some(&state.header));
+            assert!(entry.problem.is_none());
             assert_eq!(std::fs::read(&path).unwrap(), contents.as_bytes());
         }
-        assert_eq!(catalog.get_all_by_label("Load state").count(), saves.len());
+        let (name, contents, expected) = &invalid_preview;
+        let path = moved.join("saves").join(name);
+        let entry = listing.iter().find(|entry| entry.path == path).unwrap();
+        assert!(entry.header.is_none());
+        assert!(entry.problem.as_deref().unwrap().contains(expected));
+        catalog.get_by_label(name);
+        catalog.get_by_label_contains(expected);
+        assert_eq!(std::fs::read(&path).unwrap(), contents.as_bytes());
+        let available = saves.len() + invalid_machine.len();
+        assert_eq!(catalog.get_all_by_label("Load state").count(), available);
         assert_eq!(
             catalog.get_all_by_label("Edit description").count(),
-            saves.len()
+            available
         );
         assert!(catalog.state().file_error.is_none());
     }
     for (save, bytes) in saves.iter().zip(original_files) {
         assert_eq!(std::fs::read(&save.path).unwrap(), bytes);
     }
-    for (name, _, _) in unavailable {
-        std::fs::remove_file(moved.join("saves").join(name)).unwrap();
-    }
+    std::fs::remove_file(moved.join("saves").join(invalid_preview.0)).unwrap();
     let save_path = saves[0].path.clone();
     let save_bytes = std::fs::read(&save_path).unwrap();
     let mut reopened = EmulatorApp::default();
@@ -317,6 +312,20 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     }
     let disk = vec![0x22; ADF_BYTES];
     std::fs::write(&renamed_disk, &disk).unwrap();
+    for (name, contents, expected_error) in invalid_machine {
+        let path = moved.join("saves").join(name);
+        reopened.start_library_game(game.clone(), Some(path.clone()));
+        common::settle(&mut reopened, &ctx);
+        let error = reopened.file_error.take().unwrap();
+        assert!(error.contains(expected_error), "{error}");
+        assert_eq!(reopened.host.status.generation, status.generation);
+        assert_eq!(reopened.host.status.view, status.view);
+        assert_eq!(reopened.host.status.running, status.running);
+        assert_eq!(reopened.host.status.drives, status.drives);
+        assert_eq!(common::snapshot(&mut reopened), unchanged);
+        assert_eq!(std::fs::read(&path).unwrap(), contents.as_bytes());
+        std::fs::remove_file(path).unwrap();
+    }
     reopened.start_library_game(game, Some(save_path.clone()));
     common::settle(&mut reopened, &ctx);
     assert_eq!(reopened.host.status.view, ViewMode::ScreenOnly);
@@ -4107,9 +4116,9 @@ fn mixed_catalog_keeps_healthy_progress_and_legacy_files_while_creating_a_quick_
         names,
         [
             "d-equal-time.json",
+            "c-schema-invalid.json",
             "b-equal-time.json",
             "z-corrupt.json",
-            "c-schema-invalid.json",
             "a-old.json",
         ]
     );
@@ -4120,16 +4129,13 @@ fn mixed_catalog_keeps_healthy_progress_and_legacy_files_while_creating_a_quick_
         .as_deref()
         .unwrap()
         .contains("expected a canonical Base64 string"));
-    assert!(listing[2]
-        .problem
-        .as_deref()
-        .unwrap()
-        .contains("Corrupt save"));
     assert!(listing[3]
         .problem
         .as_deref()
         .unwrap()
-        .contains("missing field `keyboard_reset_asserted`"));
+        .contains("Corrupt save"));
+    assert_eq!(listing[1].header.as_ref(), Some(&saved.header));
+    assert!(listing[1].problem.is_none());
     assert!(!directory.join("quicksave.txt").exists());
 
     let mut app = game_app(&root);
@@ -4190,7 +4196,7 @@ fn mixed_catalog_keeps_healthy_progress_and_legacy_files_while_creating_a_quick_
             .iter()
             .filter(|entry| entry.header.is_some())
             .count(),
-        3
+        4
     );
     assert_eq!(
         h.state().player.native.saves[0].path,

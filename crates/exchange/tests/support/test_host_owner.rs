@@ -160,11 +160,11 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
         .is_err());
     let saved = owner.execute(request(5, generation, HostCommand::SaveSnapshot));
     assert_eq!(saved.status, run.status);
-    let Ok(HostValue::Snapshot(json)) = saved.value else {
+    let Ok(HostValue::Snapshot(snapshot)) = saved.value else {
         panic!("Missing unchanged machine state");
     };
     assert_eq!(
-        *save_state::SaveState::from_json(&json)
+        *save_state::SaveState::from_json(&snapshot.json)
             .unwrap()
             .restore(&save_state::MediaSources::default())
             .unwrap(),
@@ -283,8 +283,8 @@ fn invalid_rom_does_not_mutate_any_running_machine_state_at_the_command_boundary
     else {
         panic!("Missing complete machine snapshots");
     };
-    let before = save_state::SaveState::from_json(&before).unwrap();
-    let mut after = save_state::SaveState::from_json(&after).unwrap();
+    let before = save_state::SaveState::from_json(&before.json).unwrap();
+    let mut after = save_state::SaveState::from_json(&after.json).unwrap();
     // Separate saves can cross a UTC second without advancing the machine.
     after.header.timestamp = before.header.timestamp;
     assert_eq!(

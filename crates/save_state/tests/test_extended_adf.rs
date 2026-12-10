@@ -7,12 +7,12 @@ use common::capture;
 
 use config::VideoStandard;
 use drive::ScheduledFloppy;
+use floppy_image::{
+    mfm::decode_amiga_sector, prepare_adf, validate_adf, DiskImageFormat, FORMATTED_DISK_BYTES,
+};
 use machine_loop::floppy as drive;
 use machine_loop::A500Machine;
 use recording::{FloppyRecording, RecordingFormat};
-use save_state::disk_image::{
-    mfm::decode_amiga_sector, prepare_adf, validate_adf, DiskImageFormat, FORMATTED_DISK_BYTES,
-};
 
 use save_state::{launch::mount_with_name, MediaSources};
 

@@ -58,6 +58,10 @@ def verify_selected(frame):
     ))
 
 
+def operation_complete(frame):
+    return title(frame) and text_at(frame, 74, 404, 8, STATUS_GREEN, OPERATION_COMPLETE)
+
+
 def check_copy(guest):
     guest.wait_frame("X-Copy release 1.2 with DOSCOPY, both sides and cylinders 00–79",
                      doscopy_settings, timeout=90)
@@ -74,12 +78,15 @@ def check_copy(guest):
     guest.wait_frame("DF1 source and DF2 target with Verify", verify_selected)
     guest.frame.save(guest.directory / "xcopy-verify-selected.png")
     print("Observed DOSCOPY Verify selected before GO", flush=True)
+    if operation_complete(guest.frame):
+        raise ValueError("X-Copy displayed completion before GO")
+    operation = guest.start_copy("DOSCOPY with Verify", protected=False)
     guest.click_guest(84, 142, hold_fields=3, tolerance=2)
-    guest.wait_frame("Operation complete !!", lambda frame:
-                     title(frame) and text_at(frame, 74, 404, 8, STATUS_GREEN, OPERATION_COMPLETE), timeout=420)
+    guest.wait_frame("Operation complete !!", operation_complete, timeout=420,
+                     after_field=operation.start["field"])
     guest.frame.save(guest.directory / "xcopy-operation-complete.png")
     print("Observed Operation complete !!", flush=True)
-    guest.verify_copy(protected=False)
+    guest.verify_copy(operation)
 
 
 def main():

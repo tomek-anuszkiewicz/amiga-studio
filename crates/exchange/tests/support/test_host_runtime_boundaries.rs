@@ -169,7 +169,7 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     let (mut front, ends) = queues(Wake::new(|_| {}));
     let ports = &ends.ports;
     let shared = &ports.events.0;
-    let mut storage = crate::host_media::DiskWriteService::default();
+    let mut storage = crate::host::host_media::DiskWriteService::default();
     let mut tick = 0_u32;
     let mut advance = |worker: &mut WorkerLoop| {
         tick += 1;
@@ -243,7 +243,7 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
             .collect();
         assert_eq!(tracks, [("source-id", 0, 1), ("source-id", 0, 2)]);
     }
-    shared.dispatch_tracks(&mut storage);
+    crate::host::disk_dispatch::dispatch_tracks(shared, &mut storage);
     wait_for_attempt(&started);
     // Change the guest background while the held and queued pictures still show
     // the outgoing color. Complete two fields to replace every visible scanline.

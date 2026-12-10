@@ -1,7 +1,7 @@
 //! Browse the single supplied game and explicitly choose a start or saved session.
 
 use crate::EmulatorApp;
-use exchange::save_metadata::read_save_preview;
+use exchange::save_catalog::read_save_preview;
 
 impl EmulatorApp {
     pub(super) fn render_library(&mut self, ui: &mut egui::Ui) {

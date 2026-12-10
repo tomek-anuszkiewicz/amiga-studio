@@ -1,7 +1,7 @@
 //! Atomic host launch preparation, outside CCK execution.
 
-use crate::disk_image::{prepare_with_format, DiskImageFormat, DiskImageFormats};
 use crate::{MediaSources, SourceImage};
+use floppy_image::{prepare_with_format, DiskImageFormat, DiskImageFormats};
 use machine_loop::config::{A500Config, FLOPPY_DRIVE_COUNT};
 use machine_loop::floppy::FloppyDisk;
 use machine_loop::game_ports::{Joystick, Mouse, PortDevice};

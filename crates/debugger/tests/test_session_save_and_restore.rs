@@ -8,7 +8,7 @@ mod binary_fixture;
 use binary_fixture::LoadBinaryFixture;
 use config::{A500Config, A500Preset, VideoStandard};
 use debugger::DebuggerSession;
-use save_state::disk_image::{prepare_adf, FORMATTED_DISK_BYTES};
+use floppy_image::{prepare_adf, FORMATTED_DISK_BYTES};
 use save_state::launch::{mount, mount_with_name};
 use save_state::{MediaSources, SaveStateError, SourceImage};
 

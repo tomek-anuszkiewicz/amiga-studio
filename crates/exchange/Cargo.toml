@@ -16,10 +16,12 @@ fps-benchmark = []
 
 [dependencies]
 async-channel = "2.5"
+base64 = { workspace = true }
 config = { path = "../config" }
 rtc = { path = "../rtc" }
 physical_memory = { path = "../physical_memory" }
 cpu = { path = "../cpu" }
+floppy_image = { workspace = true }
 machine_loop = { workspace = true }
 save_state = { workspace = true }
 keyboard = { path = "../keyboard" }

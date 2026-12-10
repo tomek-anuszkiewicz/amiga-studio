@@ -1,20 +1,18 @@
 //! Interpret the changes made during a single magnetic write gate.
 
-#[path = "../../src/disk_image/layout.rs"]
+#[path = "../../../floppy_image/src/layout.rs"]
 mod layout;
-#[path = "../../src/disk_image/magnetic.rs"]
+#[path = "../../../floppy_image/src/magnetic.rs"]
 mod magnetic;
-#[path = "../../src/disk_image/mfm.rs"]
+#[path = "../../../floppy_image/src/mfm.rs"]
 mod mfm;
 
+use floppy_image::{FORMATTED_DISK_BYTES, MAX_ADF_BYTES, SECTORS_PER_TRACK, SECTOR_DATA_BYTES};
 use layout::{raw_collision, write_raw_track, Entry, Format, Image};
 use machine_loop::floppy::{
     nominal_turn_cck, MagneticRecording, RAW_CELL_HZ, TRACKS_PER_DISK, TRACK_BITS,
 };
 use magnetic::{raw_bit_at, raw_bit_location, sector_occurrences, sectors_on_track};
-use save_state::disk_image::{
-    FORMATTED_DISK_BYTES, MAX_ADF_BYTES, SECTORS_PER_TRACK, SECTOR_DATA_BYTES,
-};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedSector {

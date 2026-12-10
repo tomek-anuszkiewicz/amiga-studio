@@ -1,6 +1,6 @@
 use config::VideoStandard;
+use floppy_image::{mfm::encode_amiga_sector, prepare_adf, FORMATTED_DISK_BYTES};
 use machine_loop::A500Machine;
-use save_state::disk_image::{mfm::encode_amiga_sector, prepare_adf, FORMATTED_DISK_BYTES};
 
 use super::fixture::start_dma;
 

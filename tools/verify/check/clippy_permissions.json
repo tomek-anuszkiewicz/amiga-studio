@@ -18,19 +18,19 @@
     "reason": "Exercise actual concurrent ownership with bounded test completion."
   },
   {
-    "file": "crates/exchange/src/host_runtime.rs",
+    "file": "crates/exchange/src/shared/queues/mod.rs",
     "lint": "clippy::disallowed_types",
     "symbol": "std::sync::Arc",
     "reason": "Share host command/reply storage and the video exchange with one machine-owning worker."
   },
   {
-    "file": "crates/exchange/src/host_runtime.rs",
+    "file": "crates/exchange/src/shared/queues/mod.rs",
     "lint": "clippy::disallowed_types",
     "symbol": "std::sync::Mutex",
     "reason": "Protect bounded host command/reply queues and Wasm startup ownership; GUI access uses try_lock."
   },
   {
-    "file": "crates/exchange/src/host_runtime.rs",
+    "file": "crates/exchange/src/host_runtime/mod.rs",
     "lint": "clippy::disallowed_methods",
     "symbol": "std::thread::spawn",
     "reason": "Start the machine-owning worker and native OS input listeners; input listeners never access the machine."
@@ -64,6 +64,12 @@
     "lint": "clippy::disallowed_types",
     "symbol": "std::sync::Arc",
     "reason": "Construct exchange buffers to verify rejection of invalid sizes and rotation of the three backing allocations."
+  },
+  {
+    "file": "crates/exchange/src/shared/bindings.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Carry opaque native and browser disk reservation tokens with mounted bytes and queued publication results."
   },
   {
     "file": "crates/exchange/src/host_media/native.rs",

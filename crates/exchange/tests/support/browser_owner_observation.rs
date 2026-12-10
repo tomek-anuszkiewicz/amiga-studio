@@ -1,8 +1,9 @@
 //! Read the owner in the opt-in Chromium verification build.
 
+use super::machine::MachineOwner;
 use crate::host_commands::HostStatus;
-use crate::host_owner::MachineOwner;
 use crate::host_video::FrameInfo;
+use machine_loop::floppy::TRACK_BITS;
 
 #[derive(Default, serde::Serialize)]
 pub(super) struct VideoObservation {
@@ -38,11 +39,15 @@ impl VideoObservation {
             #[serde(flatten)]
             counters: &'a VideoObservation,
             cck: u64,
+            generation: u64,
+            df0_disk: Option<&'a str>,
             field: u64,
             running: bool,
             pause_pending: bool,
             field_finished: bool,
+            d0: u32,
             d2: u32,
+            d3: u32,
             picture_count: u64,
             picture_depth: usize,
             picture_field: Option<u64>,
@@ -51,15 +56,19 @@ impl VideoObservation {
             drive_activity: u64,
         }
         let status = owner.status();
-        let (d2, field_finished) = owner.video_marker();
+        let (d0, d2, d3, field_finished) = owner.video_marker();
         serde_json::to_string(&Sample {
             counters: self,
             cck: status.cck,
+            generation: status.generation,
+            df0_disk: owner.df0_disk_id(),
             field: status.field_number,
             running: status.running,
             pause_pending: status.pause_pending,
             field_finished,
+            d0,
             d2,
+            d3,
             picture_count: status.publication,
             picture_depth: depth,
             picture_field: picture.map(|info| info.field_number),
@@ -69,6 +78,27 @@ impl VideoObservation {
         })
         .map_err(|error| error.to_string())
     }
+}
+
+pub(super) fn guest_disk_read(owner: &MachineOwner) -> Result<String, String> {
+    #[derive(serde::Serialize)]
+    struct Sample {
+        cck: u64,
+        running: bool,
+        d0: u32,
+        d3: u32,
+        buffer: Vec<u8>,
+    }
+    let status = owner.status();
+    let (d0, _, d3, _) = owner.video_marker();
+    serde_json::to_string(&Sample {
+        cck: status.cck,
+        running: status.running,
+        d0,
+        d3,
+        buffer: owner.guest_disk_read_buffer(),
+    })
+    .map_err(|error| error.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -94,4 +124,17 @@ pub(super) fn capture(owner: &MachineOwner) -> Result<String, String> {
         has_quicksave: status.has_quicksave,
     })
     .map_err(|error| error.to_string())
+}
+
+pub(super) fn df0_track_zero(owner: &MachineOwner) -> Result<Vec<u8>, String> {
+    let track = owner
+        .df0_track_zero()
+        .ok_or("DF0 has no surface zero to observe")?;
+    (0..TRACK_BITS as usize)
+        .map(|cell| {
+            track
+                .nominal_cell_samples(cell)
+                .ok_or("DF0 surface zero has no nominal cell samples".into())
+        })
+        .collect()
 }

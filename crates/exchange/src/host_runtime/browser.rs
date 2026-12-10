@@ -1,10 +1,14 @@
-//! Browser worker bootstrap and DOM input callbacks.
+//! Bootstrap the browser worker and hand it the shared queues.
 
-use super::worker::{WorkerLoop, WorkerWait};
-use super::{
-    CommandSender, HostInputEvent, HostRuntimeError, Ordering, SharedHost, Startup, Wake,
-    WorkerPorts,
+use super::CommandSender;
+use super::{HostRuntimeError, Ordering, SharedHost, Startup, Wake, WorkerPorts};
+use crate::host::browser::callbacks;
+pub use crate::host::browser::{
+    host_release_pending, host_window_active, package_overlapping, package_task, poll_package_task,
+    register_package, register_packaged_disk, take_pointer_capture_loss, toggle_game_fullscreen,
 };
+pub use crate::host_clock::host_now;
+use crate::worker::{WorkerLoop, WorkerWait};
 use std::cell::Cell;
 use std::sync::OnceLock;
 
@@ -14,10 +18,10 @@ mod browser_worker_exports;
 #[cfg(feature = "browser-test-observation")]
 pub(crate) use browser_worker_exports::observe_disk_recording_gates;
 #[cfg(feature = "browser-test-observation")]
-pub(super) use browser_worker_exports::record_overlap_test_reply;
+pub(crate) use browser_worker_exports::record_overlap_test_reply;
 
 #[cfg(feature = "browser-test-observation")]
-pub(super) use browser_worker_exports::{
+pub(crate) use browser_worker_exports::{
     observe_adf_ingress, observe_adf_replacement, observe_adf_reply,
 };
 
@@ -93,25 +97,6 @@ extern "C" {
         input: wasm_bindgen::JsValue,
         overlap: wasm_bindgen::JsValue,
     ) -> Result<web_sys::Worker, wasm_bindgen::JsValue>;
-    pub fn take_pointer_capture_loss() -> bool;
-    pub fn host_window_active() -> bool;
-    pub fn host_release_pending() -> bool;
-    pub(super) fn set_host_input_enabled(
-        mouse: bool,
-        gamepads: bool,
-        interval_ms: f64,
-        generation: u64,
-    );
-    pub fn host_now() -> f64;
-    pub(super) fn wake_machine_worker();
-    pub(super) fn retry_disk_dispatch();
-    pub(super) fn host_task_delay() -> js_sys::Promise;
-    pub fn register_package(id: &str);
-    pub fn register_packaged_disk(id: &str, name: &str, bytes: &[u8]);
-    pub fn package_task(action: &str, slot: &str, argument: &str) -> u32;
-    pub fn poll_package_task(id: u32) -> Option<String>;
-    pub fn package_overlapping() -> bool;
-    pub fn toggle_game_fullscreen();
     fn notify_gui();
     fn report_machine_failure(message: &str);
 }
@@ -126,13 +111,9 @@ pub fn host_worker_start() -> Result<(), wasm_bindgen::JsValue> {
         .get()
         .and_then(|slot| slot.receiver.try_recv().ok())
         .ok_or_else(|| wasm_bindgen::JsValue::from_str("Worker startup was already consumed"))?;
-    let owner = startup
-        .build()
-        .map_err(|error| wasm_bindgen::JsValue::from_str(&error))?;
-    WEB_OWNER.set(OwnerSlot::Ready(Box::new(WebOwner {
-        worker: WorkerLoop::new(owner),
-        ports,
-    })));
+    let worker =
+        WorkerLoop::initialize(startup).map_err(|error| wasm_bindgen::JsValue::from_str(&error))?;
+    WEB_OWNER.set(OwnerSlot::Ready(Box::new(WebOwner { worker, ports })));
     Ok(())
 }
 
@@ -141,58 +122,16 @@ fn start_web(
     ports: WorkerPorts,
     context: Wake,
 ) -> Result<web_sys::Worker, HostRuntimeError> {
-    use wasm_bindgen::closure::Closure;
-    const BIT_MOUSE_LEFT: u32 = 1;
-    const BIT_MOUSE_RIGHT: u32 = 1 << 1;
-
     let slot = WEB_STARTUP.get_or_init(|| {
         let (sender, receiver) = async_channel::bounded(1);
         StartupSlot { sender, receiver }
     });
-    let (sender, lifecycle) = ports.browser_handles(context);
     let commands = CommandSender {
         shared: ports.commands.0.clone(),
     };
     #[cfg(feature = "browser-test-observation")]
     browser_worker_exports::register_page_commands(&commands);
-    let overlap =
-        Closure::<dyn FnMut(bool) -> bool>::new(move |active| commands.try_game_overlap(active));
-    let notifier = lifecycle.clone();
-    let mut storage = crate::host_media::DiskWriteService::default();
-    let notify = Closure::<dyn FnMut()>::new(move || {
-        notifier.notify(&mut storage);
-    });
-    let input = Closure::<dyn FnMut(String, String, i32, i32, u32, u64) -> bool>::new(
-        move |kind: String, code: String, dx, dy, bits, generation| {
-            if kind == "pads" {
-                return sender.browser_gamepads(&code, generation);
-            }
-            if kind == "key" {
-                return sender.browser_key(&code, generation, bits != 0);
-            }
-            if kind == "focus" {
-                sender.browser_focus(generation, bits != 0);
-                return true;
-            }
-            let event = match kind.as_str() {
-                "motion" => HostInputEvent::MouseMotion { port: 0, dx, dy },
-                "mouse" => HostInputEvent::MouseButtons {
-                    port: 0,
-                    left: bits & BIT_MOUSE_LEFT != 0,
-                    right: bits & BIT_MOUSE_RIGHT != 0,
-                    middle: false,
-                },
-                "release" => HostInputEvent::ReleaseAll,
-                "mouse-release" => HostInputEvent::ReleaseMouse { port: 0 },
-                _ => return true,
-            };
-            sender.try_host_event(event, generation)
-        },
-    );
-    let finished =
-        Closure::<dyn FnMut(bool, String)>::new(move |success: bool, message: String| {
-            lifecycle.finish(success, message);
-        });
+    let page = callbacks(&ports, context, commands);
     slot.sender
         .try_send((startup, ports))
         .map_err(|_| HostRuntimeError::StartupFailed)?;
@@ -200,10 +139,10 @@ fn start_web(
     match start_machine_worker(
         wasm_bindgen::module(),
         wasm_bindgen::memory(),
-        notify.into_js_value(),
-        finished.into_js_value(),
-        input.into_js_value(),
-        overlap.into_js_value(),
+        page.notify,
+        page.finished,
+        page.input,
+        page.overlap,
     ) {
         Ok(worker) => Ok(worker),
         Err(_) => {

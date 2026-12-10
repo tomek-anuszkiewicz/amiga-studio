@@ -10,8 +10,8 @@ use config::{
     },
     A500Config, VideoStandard,
 };
+use floppy_image::tracks_match_adf;
 use machine_loop::A500Machine;
-use save_state::disk_image::tracks_match_adf;
 use save_state::launch::{DeviceKind, MachineSetup};
 use serde::Serialize;
 use sha2::{Digest, Sha256};

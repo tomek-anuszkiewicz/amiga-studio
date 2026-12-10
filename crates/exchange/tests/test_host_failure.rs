@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used)]
-mod host_runtime {
+mod queues {
     pub use exchange::host_runtime::HostRuntimeError;
 }
-#[path = "../src/host_failure.rs"]
+#[path = "../src/shared/host_failure.rs"]
 mod host_failure;
 use host_failure::HostFailure;
-use host_runtime::HostRuntimeError;
+use queues::HostRuntimeError;
 
 #[test]
 fn completion_after_the_initial_flag_read_preserves_the_first_diagnostic() {

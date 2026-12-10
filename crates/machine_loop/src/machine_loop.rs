@@ -17,7 +17,7 @@ pub use paula;
 pub use physical_memory;
 pub use physical_memory::{AddressBus, BusResult, PhysicalMemory};
 pub use rtc;
-pub mod execution;
+pub mod emulator_loop;
 pub mod state;
 pub use state::{A500State, MachineProgress};
 mod signals;

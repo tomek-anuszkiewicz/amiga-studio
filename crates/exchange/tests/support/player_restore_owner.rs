@@ -5,9 +5,9 @@
 use crate::host_commands::{
     HostCommand, HostObservation, HostRequest, HostValue, RestoreMedia, ViewMode,
 };
-use crate::host_owner::MachineOwner;
 use crate::machine_config::DeviceKind;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
+use crate::worker::MachineOwner;
 use debugger::DebuggerSession;
 use save_state::{MediaSources, SaveState};
 
@@ -28,10 +28,10 @@ struct Captured {
 }
 
 fn capture(owner: &mut MachineOwner, sources: &MediaSources) -> Captured {
-    let HostValue::Snapshot(json) = execute(owner, HostCommand::SaveSnapshot) else {
+    let HostValue::Snapshot(snapshot) = execute(owner, HostCommand::SaveSnapshot) else {
         panic!("snapshot");
     };
-    let file = SaveState::from_json(&json).unwrap();
+    let file = SaveState::from_json(&snapshot.json).unwrap();
     let state = file.clone().restore(sources).unwrap();
     Captured { file, state }
 }

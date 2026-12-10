@@ -1,9 +1,12 @@
 #[cfg_attr(test, path = "../../tests/support/disk_publication.rs")]
 mod publication;
 
-use super::{ClosedTrack, DiskFile, OpenedAdf, WriteStartup, MAX_ADF_BYTES};
+use super::{
+    BindingUpdate, BoundAdf, ClosedTrack, DiskFile, FileIdentity, OpenedAdf, WriteLease,
+    WriteStartup, MAX_ADF_BYTES,
+};
 use crate::host_commands::StorageFailure;
-use save_state::disk_image::DiskImageFormat;
+use floppy_image::DiskImageFormat;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -12,14 +15,11 @@ use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 mod windows_permissions;
 
-#[derive(Debug)]
-struct FileLease(u64);
-
 static RESERVATIONS: Mutex<std::collections::BTreeMap<u64, Arc<File>>> =
     Mutex::new(std::collections::BTreeMap::new());
 static NEXT_RESERVATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-impl FileLease {
+impl WriteLease {
     fn register(file: File) -> Arc<Self> {
         let id = NEXT_RESERVATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         RESERVATIONS
@@ -34,7 +34,7 @@ impl FileLease {
     }
 }
 
-impl Drop for FileLease {
+impl Drop for WriteLease {
     fn drop(&mut self) {
         if let Ok(mut reservations) = RESERVATIONS.lock() {
             reservations.remove(&self.0);
@@ -42,37 +42,7 @@ impl Drop for FileLease {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct BoundAdf {
-    pub file: DiskFile,
-    pub writable: bool,
-    destination: DiskFile,
-    label: String,
-    identity: FileIdentity,
-    reservation: Option<Arc<FileLease>>,
-}
-
 impl BoundAdf {
-    pub fn same_file(&self, other: &Self) -> bool {
-        self.identity == other.identity
-    }
-
-    pub fn name(&self) -> String {
-        self.label.clone()
-    }
-
-    pub(crate) fn disable_write(&mut self) {
-        self.writable = false;
-    }
-
-    pub fn authorization_copy(&self) -> Self {
-        Self {
-            writable: false,
-            reservation: None,
-            ..self.clone()
-        }
-    }
-
     pub(super) fn reopen_on_host(mut self) -> Result<OpenedAdf, String> {
         let reservation = self
             .reservation
@@ -162,20 +132,7 @@ impl WriteBinding {
     }
 }
 
-#[derive(Debug)]
-pub struct BindingUpdate {
-    writable: bool,
-    replacement: Option<(FileIdentity, Arc<FileLease>)>,
-}
-
 impl BoundAdf {
-    pub(super) fn write_binding(&self) -> Self {
-        Self {
-            writable: self.writable && self.reservation.is_some(),
-            ..self.authorization_copy()
-        }
-    }
-
     fn write_target(self) -> Result<WriteBinding, String> {
         Ok(WriteBinding {
             path: self
@@ -185,14 +142,6 @@ impl BoundAdf {
             identity: self.identity,
             writable: self.writable,
         })
-    }
-
-    pub(crate) fn apply_update(&mut self, update: BindingUpdate) {
-        self.writable = update.writable;
-        if let Some((identity, file)) = update.replacement {
-            self.identity = identity;
-            self.reservation = Some(file);
-        }
     }
 }
 
@@ -212,19 +161,12 @@ pub(super) fn start(startup: WriteStartup) {
             let update = target.as_ref().ok().map(|(binding, _)| BindingUpdate {
                 writable: binding.writable,
                 replacement: replacement
-                    .map(|(identity, file)| (identity, FileLease::register(file))),
+                    .map(|(identity, file)| (identity, WriteLease::register(file))),
             });
             job.finish(update, result);
         }
     })
     .detach();
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileIdentity {
-    volume: u64,
-    index: u64,
-    created: Option<std::time::SystemTime>,
 }
 
 impl FileIdentity {
@@ -271,7 +213,7 @@ fn read<'a>(
         .find_map(|binding| binding.reservation.as_ref());
     let reservation = match held {
         Some(held) => held.clone(),
-        None => FileLease::register(open_reserved(&path, false)?),
+        None => WriteLease::register(open_reserved(&path, false)?),
     };
     let handle = reservation
         .file()

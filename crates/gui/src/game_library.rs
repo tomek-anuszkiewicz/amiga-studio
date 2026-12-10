@@ -134,7 +134,7 @@ pub fn persist_cover(
 mod saves;
 pub use crate::start_state_storage::add_start_state;
 pub(crate) use saves::{
-    current_quicksave, delete_save, edit_save_description, ordinary_save_path, persist_progress,
+    current_quicksave, delete_save, edit_save_description, ordinary_save_path, persist_snapshot,
     read_associated_save, same_save, saves_in,
 };
 pub use saves::{

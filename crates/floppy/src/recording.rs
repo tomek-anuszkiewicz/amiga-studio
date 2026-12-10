@@ -313,6 +313,29 @@ impl Recording {
             _ => None,
         }
     }
+
+    pub(super) fn has_pending(&self, drive: usize) -> bool {
+        match self {
+            Self::Disabled => false,
+            Self::Prepared(progress) => progress.active.get(drive).is_some_and(Option::is_some),
+            Self::Live(observer) => {
+                observer
+                    .active
+                    .get(drive)
+                    .is_some_and(|open| open.count != 0)
+                    || observer
+                        .closed
+                        .iter()
+                        .any(|gate| usize::from(gate.drive) == drive)
+                    || observer.detached.0.iter().any(|batch| {
+                        batch
+                            .closed
+                            .iter()
+                            .any(|entry| usize::from(entry.gate.drive) == drive)
+                    })
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

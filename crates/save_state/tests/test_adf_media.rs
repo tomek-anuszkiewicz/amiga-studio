@@ -5,9 +5,9 @@ mod recording;
 
 use common::{capture, spin_to_index};
 use drive::ScheduledFloppy;
+use floppy_image::{mfm::encode_amiga_sector, prepare_adf, FORMATTED_DISK_BYTES};
 use machine_loop::floppy as drive;
 use recording::{RecordedSector, RecordingFormat};
-use save_state::disk_image::{mfm::encode_amiga_sector, prepare_adf, FORMATTED_DISK_BYTES};
 
 #[test]
 fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {

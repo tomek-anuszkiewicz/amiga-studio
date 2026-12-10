@@ -1,12 +1,11 @@
 //! Save file format, JSON persistence and PNG preview encoding.
 
-pub mod disk_image;
 mod encoding;
 pub mod launch;
 mod media;
 
-use disk_image::DiskImageFormats;
 use encoding::{Bytes, Optional, Pixels, Required};
+use floppy_image::DiskImageFormats;
 use machine_loop::config::{A500Config, FastRamSize, SlowRamSize, FLOPPY_DRIVE_COUNT};
 use machine_loop::denise::{
     frame_builder::{FrameBuilder, FRAME_BUFFER_CAPACITY},

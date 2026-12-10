@@ -1,10 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
 #[allow(dead_code)]
-#[path = "../src/host_input.rs"]
+#[path = "../src/shared/host_input.rs"]
 pub mod host_input;
 #[allow(dead_code)]
-#[path = "../src/playback.rs"]
+#[path = "../src/worker/input.rs"]
+mod input;
+#[allow(dead_code)]
+#[path = "../src/worker/playback.rs"]
 mod playback;
 
 use config::VideoStandard;

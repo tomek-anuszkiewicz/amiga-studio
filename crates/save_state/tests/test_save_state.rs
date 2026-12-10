@@ -24,7 +24,7 @@ fn roundtrip_synthetic(machine: &A500Machine) -> Box<A500State> {
 }
 
 const ROM_BYTES: usize = 262_144;
-use save_state::disk_image::{mfm::decode_amiga_sector, prepare_adf, tracks_match_adf};
+use floppy_image::{mfm::decode_amiga_sector, prepare_adf, tracks_match_adf};
 
 const ADF_BYTES: usize = 901_120;
 

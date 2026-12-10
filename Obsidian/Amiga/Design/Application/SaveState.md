@@ -39,8 +39,8 @@ restores state on its own. The file and header types are `SaveState` and `SaveSt
 The machine owner encodes or decodes JSON. The [frontend](GUI.md#input-and-output) reads and writes
 the resulting documents.
 
-The JSON envelope has a `header` and a `state` object. Frontends and the
-debugger use the same file codec. The loader validates the required fields
+The JSON envelope has a `header` and a `state` object. The emulator worker
+and debugger use the same file codec. The loader validates the required fields
 and checks the state against its hardware configuration before restoring it.
 A full internal machine snapshot keeps prepared tracks and the actual ROM bytes.
 An in-memory quicksave retains the actual ROM bytes and saved drive state with
@@ -83,8 +83,7 @@ instruction progress and pending SKIP decision. A restored partial instruction
 must wait for the next granted Copper DMA opportunity before consuming the
 remaining word.
 
-Files that fail validation remain on the host. A failed load leaves the running
-machine intact.
+A failed load leaves the stored document and running machine intact.
 
 ## 2. Full snapshot contents
 
@@ -126,9 +125,13 @@ Capture and restore omit its time, battery offset, calendar latches and controls
 
 Player save files carry the host creation time in UTC, a full-resolution PNG
 preview, an optional description, and game and mounted-disk IDs when available.
-The catalog checks the complete document and supports previews and description
-edits while source media are offline. Editing a description preserves the
-creation time, preview, associations and machine snapshot.
+The catalog reads the preview, timestamp and associations without decoding
+the machine state. It supports previews and description edits while source
+media are offline. Editing a description preserves the creation time, preview,
+associations and machine snapshot. When the player selects **Load**, the host
+sends the original document and current source candidates to the worker. The
+worker validates the complete document and prepares the machine before it
+replaces the live state.
 
 Each ordinary save has a distinct identity even when several share a UTC
 second. The native app stores ordinary progress in the game's directory.
@@ -272,13 +275,13 @@ An inserted drive stores a reference object in `track_data` with a single
 `locator` property. The locator is null for anonymous media supplied by drive.
 An empty or disconnected drive stores null in `track_data`. Capture checks
 source availability, the ADF layout and the mounted drive's track count.
-The frontend uses the locator to resolve the current source, then requests
-[prepared tracks](../Floppy.md) from the disk-image adapter. The adapter recognizes
-an Extended ADF signature before checking the ordinary 901,120-byte ADF size.
-It rejects malformed or unsupported images before the frontend installs the
-prepared medium.
+The host uses the locator to resolve the current source and sends its bytes to
+the worker. The worker uses the disk-image codec to prepare
+[tracks](../Floppy.md). The codec recognizes an Extended ADF signature before
+checking the ordinary 901,120-byte ADF size and rejects malformed or unsupported
+images.
 
-The frontend validates the selected state, required images and committed
+The worker validates the selected state, required images and committed
 controls before replacing the live machine and publishing the updated input
 generation. Restoration adopts the saved configuration, RAM, ROM, CPU
 micro-execution state, chip values, pending deliveries and drive mechanics.

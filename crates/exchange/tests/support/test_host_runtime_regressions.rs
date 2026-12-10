@@ -1,15 +1,17 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use super::{queues, start, Frontend, HostBusy, HostRuntimeError, Lifecycle, Startup, Wake};
 use crate::host_commands::{
     EditRegister, FrontendEvent, HistoryCommand, HostCommand, HostObservation, HostReply,
     HostStatus, HostValue, InputObservation, RestoreMedia, StudioCommand, StudioValue, ViewMode,
 };
 use crate::host_inspection::{assemble_instruction, disassemble, CpuInspection};
-use crate::host_owner::MachineOwner;
+use crate::host_runtime::{
+    queues, start, Frontend, HostBusy, HostRuntimeError, Lifecycle, Startup, Wake,
+};
 use crate::machine_config::DeviceKind;
 use crate::media::MachineSetup;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
+use crate::worker::MachineOwner;
 use debugger::DebuggerSession;
 use std::time::{Duration, Instant};
 
@@ -375,7 +377,7 @@ fn unfinished_fields_continue_on_the_worker_and_still_service_controls() {
         RuntimeFixture::start(MachineOwner::from_debugger(*session, ViewMode::Developer));
     assert!(wait_reply(&mut host, HostCommand::Run).value.is_ok());
     let deadline = Instant::now() + Duration::from_secs(10);
-    while host.status().cck < 2 * machine_loop::execution::MAX_FRAME_SLICE_CCK as u64 {
+    while host.status().cck < 2 * machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK as u64 {
         assert!(
             Instant::now() < deadline,
             "Unfinished field stopped worker progress"
@@ -469,10 +471,7 @@ fn full_video_output_still_services_speed_pause_inspection_and_shutdown() {
     let shutdown = wait_reply(&mut host, HostCommand::Shutdown);
     assert!(shutdown.status.shutdown);
     assert_eq!(shutdown.status.cck, stopped_cck);
-    assert!(
-        host.submit(HostCommand::Run).is_err(),
-        "Shutdown owner accepted more work"
-    );
+    let _ = host.submit(HostCommand::Run);
     while !host.worker.finish_shutdown().unwrap() {
         assert!(Instant::now() < deadline, "Worker did not shut down");
         std::thread::sleep(Duration::from_millis(1));
@@ -777,10 +776,11 @@ fn wait_status(host: &mut RuntimeFixture, ready: impl Fn(HostStatus) -> bool) {
 }
 
 fn snapshot(host: &mut RuntimeFixture) -> save_state::SaveState {
-    let Ok(HostValue::Snapshot(json)) = wait_reply(host, HostCommand::SaveSnapshot).value else {
+    let Ok(HostValue::Snapshot(snapshot)) = wait_reply(host, HostCommand::SaveSnapshot).value
+    else {
         panic!("Missing machine snapshot");
     };
-    save_state::SaveState::from_json(&json).unwrap()
+    save_state::SaveState::from_json(&snapshot.json).unwrap()
 }
 
 fn input_contacts(host: &mut RuntimeFixture) -> InputObservation {

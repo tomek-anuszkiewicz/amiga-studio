@@ -4,8 +4,8 @@ use super::host_session;
 use super::video_read::{InspectPicture, VideoRead};
 
 use crate::host_commands::{HostCommand, HostStatus};
-use crate::host_owner::MachineOwner;
 use crate::host_video::{FrameInfo, VideoExchange};
+use crate::worker::MachineOwner;
 use config::VideoStandard;
 use host_session::session;
 use machine_loop::denise::frame_builder::FRAME_BUFFER_CAPACITY;

@@ -772,6 +772,11 @@ The GUI creates four typed queues through `exchange` and transfers the
 worker's four directional endpoints and owned startup values when it starts
 the worker. It keeps two senders and two receivers on the host side.
 
+Inside Exchange, the host and the worker use the shared protocol and queues.
+The startup gateway hands typed values and endpoints to the native thread or
+browser Web Worker. The worker dispatches machine commands and copies stopped
+CPU inspection into values the host can retain as the machine changes.
+
 | Queue | Direction | Contents |
 | --- | --- | --- |
 | Commands | GUI → worker | Run, Pause, speed, stopped-picture requests and other machine actions. Native Studio also sends inspection, breakpoint, register and memory commands. The GUI keeps request identifiers and order and retains rejected submissions for retry. |

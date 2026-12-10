@@ -330,6 +330,11 @@ impl ScheduledFloppy {
         self.controller.floppy_recording_progress()
     }
 
+    /// Check for open or uncollected recordings without changing their state.
+    pub fn recording_pending(&self, drive: usize) -> bool {
+        self.controller.recording.has_pending(drive)
+    }
+
     /// Inspect live recording storage without decoding or collecting a gate.
     pub fn recording_storage(&self) -> Option<crate::RecordingStorage> {
         match &self.controller.recording {

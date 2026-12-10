@@ -5,8 +5,8 @@ use crate::host_inspection::CpuInspection;
 use crate::machine_config::{A500Preset, FLOPPY_DRIVE_COUNT};
 use crate::media::{MachineSetup, SourceImage};
 use crate::save_metadata::{SaveAssociation, SaveStateHeader};
+use floppy_image::{prepare_adf, tracks_match_adf};
 use machine_loop::floppy::FloppyDrive;
-use save_state::disk_image::{prepare_adf, tracks_match_adf};
 use std::borrow::Cow;
 
 #[derive(Debug)]

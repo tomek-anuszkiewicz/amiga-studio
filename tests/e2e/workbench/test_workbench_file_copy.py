@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from floppy_copy_media import SECTORS, SECTOR_BYTES
 from native_floppy import play, prepare_library
 from native_support import build_native, evidence_directory
 
@@ -14,6 +15,7 @@ from native_support import build_native, evidence_directory
 COPY = "copy source: to target: all quiet"
 TYPE = "type target:known.txt"
 PAYLOAD = "DESKTOP-FLOPPY-PAYLOAD-20261126"
+BITMAP_VALID = 0xFFFFFFFF
 
 
 class Pattern:
@@ -133,6 +135,7 @@ class Workbench:
         return len(echoes) >= attempts and self.prompt_after(frame, echoes[-1][1])
 
     def protected_copy(self):
+        operation = self.guest.start_copy("protected COPY", protected=True)
         self.guest.type_command(COPY)
 
         def rejected(frame):
@@ -145,22 +148,49 @@ class Workbench:
                             return cancel
             return None
 
-        x, y = self.guest.wait_frame("write-protection requester and Cancel", rejected, timeout=45)
+        x, y = self.guest.wait_frame("write-protection requester and Cancel", rejected,
+                                     timeout=45, after_field=operation.start["field"])
         self.guest.frame.save(self.guest.directory / "workbench-write-protected.png")
         self.guest.click_guest(x + 20, y + 7)
         self.guest.move(480, 420)
-        self.guest.wait_frame("Shell prompt after protected COPY", lambda frame: self.returned(frame, 1), timeout=45)
-        self.guest.verify_copy(protected=True)
+        self.guest.wait_frame("Shell prompt after protected COPY", lambda frame: self.returned(frame, 1),
+                              timeout=45, after_field=self.guest.frame.field)
+        self.guest.verify_copy(operation)
 
     def writable_copy(self):
-        protected_field = self.guest.frame.field
+        from amitools.fs.FileName import FileName
+        from amitools.fs.FSString import FSString
+
+        payload = self.guest.directory / "expected" / "payload.bin"
+        payload_size = payload.stat().st_size
+        root = (SECTORS // 2) * SECTOR_BYTES
+        # OFS RootBlock starts its hash table at longword 6 and puts its bitmap
+        # flag 50 longwords from the end.
+        bitmap = root + SECTOR_BYTES - 50 * 4
+        entry = root + (6 + FileName(FSString(payload.name)).hash()) * 4
+
+        def copy_published(report):
+            bitmap_flag, header_block = report["media_words"]
+            if bitmap_flag != BITMAP_VALID or not header_block or header_block >= SECTORS:
+                return None
+            # OFS FileHeaderBlock stores the byte size 47 longwords from the end.
+            size = (header_block + 1) * SECTOR_BYTES - 47 * 4
+            header = self.guest.disk_settlement((bitmap, size))
+            if (header is None or header["pending"]
+                    or header["media_words"] != [BITMAP_VALID, payload_size]
+                    or any(header[key] != report[key] for key in ("generation", "mount_id", "recordings"))):
+                return None
+            return {**header, "root_field": report["field"], "root_cck": report["cck"],
+                    "bitmap_valid": True, "payload_header_block": header_block, "payload_bytes": payload_size}
+
         self.guest.unlock_target()
         self.guest.capture_pointer()
+        operation = self.guest.start_copy("writable COPY", protected=False, media_word_offsets=(bitmap, entry))
+        if operation.start["media_words"] != [BITMAP_VALID, 0]:
+            raise ValueError(f"Expected a valid OFS bitmap and no payload on the target: {operation.start}")
         self.guest.type_command(COPY)
 
         def copied(frame):
-            if frame.field <= protected_field:
-                return False
             requester = self.find(frame, "System Request")
             if requester:
                 for x, y in self.text("Target").matches(frame, requester[1] + 21):
@@ -168,9 +198,10 @@ class Workbench:
                         raise ValueError("Workbench rejected the writable COPY: Volume Target is write protected")
             return self.returned(frame, 2)
 
-        self.guest.wait_frame("Shell prompt after writable COPY", copied, timeout=300)
+        self.guest.wait_frame("Shell prompt after writable COPY", copied,
+                              timeout=300, after_field=operation.start["field"])
         self.guest.frame.save(self.guest.directory / "workbench-copy-return.png")
-        self.guest.verify_copy(protected=False)
+        self.guest.verify_copy(operation, media_word_offsets=(bitmap, entry), confirm=copy_published)
 
     def readback(self):
         self.guest.type_command(TYPE)

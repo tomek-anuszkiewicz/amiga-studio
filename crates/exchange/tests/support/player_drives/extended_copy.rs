@@ -5,8 +5,8 @@ mod recording;
 
 use super::*;
 use config::custom_reg::{agnus, paula};
+use floppy_image::prepare_adf;
 use recording::RecordingFormat;
-use save_state::disk_image::prepare_adf;
 use std::time::{Duration, Instant};
 
 const TRACKS: usize = 160;
@@ -572,7 +572,7 @@ fn short_write_before_replacement(view: crate::host_commands::ViewMode) {
         ("source", 0, 0)
     );
     let (send, receive) = async_channel::bounded(1);
-    crate::host_media::DiskWriteService::default().submit(track, move |result| {
+    crate::host::host_media::DiskWriteService::default().submit(track, move |result| {
         send.try_send(result).unwrap();
     });
     owner.complete_disk_write(receive.recv_blocking().unwrap());
@@ -947,7 +947,7 @@ fn read_only_ends_effective_writing_while_the_original_file_settles() {
     );
     let closed = owner.take_closed_tracks().pop().unwrap();
     let (send, receive) = std::sync::mpsc::sync_channel(1);
-    let mut storage = crate::host_media::DiskWriteService::default();
+    let mut storage = crate::host::host_media::DiskWriteService::default();
     storage.submit(closed, move |outcome| {
         let _ = send.try_send(outcome);
     });
@@ -1011,7 +1011,7 @@ fn plain_eject_invalidates_a_recording_before_host_delivery() {
     assert!(owner.take_storage_reports().is_empty());
 
     let (send, receive) = std::sync::mpsc::sync_channel(2);
-    let mut storage = crate::host_media::DiskWriteService::default();
+    let mut storage = crate::host::host_media::DiskWriteService::default();
     for closed in std::iter::once(closed).chain(tracks) {
         let send = send.clone();
         storage.submit(closed, move |outcome| send.send(outcome).unwrap());
@@ -1087,7 +1087,7 @@ fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_renam
         .share_mode(3)
         .open(&path)
         .unwrap();
-    let mut storage = crate::host_media::DiskWriteService::default();
+    let mut storage = crate::host::host_media::DiskWriteService::default();
     let (send, receive) = async_channel::bounded(2);
     let first = send.clone();
     storage.submit(tracks.next().unwrap(), move |result| {
@@ -1157,7 +1157,7 @@ fn completed_original_write_and_later_stale_event_cannot_update_replacement() {
     let replacement = extended_adf(&[(0, vec![0x42; BYTES])]);
     fs::write(&other, &replacement).unwrap();
     let mut tracks = owner.take_closed_tracks().into_iter();
-    let mut storage = crate::host_media::DiskWriteService::default();
+    let mut storage = crate::host::host_media::DiskWriteService::default();
     let (sent, receive) = async_channel::bounded(2);
     let send = sent.clone();
     storage.submit(tracks.next().unwrap(), move |outcome| {

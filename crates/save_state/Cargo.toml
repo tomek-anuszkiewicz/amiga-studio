@@ -20,10 +20,11 @@ name = "test_sample"
 path = "../../tests/fps/floppy_fps/tests/test_sample.rs"
 
 [dependencies]
+floppy_image = { workspace = true }
 machine_loop = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+base64 = { workspace = true }
 sha2 = { workspace = true }
 image = { workspace = true }
 

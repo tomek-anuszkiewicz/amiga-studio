@@ -62,6 +62,7 @@ impl egui::Plugin for Controls {
 #[serde(tag = "action", rename_all = "snake_case")]
 enum Request {
     Status,
+    Focus,
     StartGame,
     Click {
         label: String,
@@ -77,6 +78,11 @@ enum Request {
     },
     ObserveFixture,
     Frame,
+    DiskSettlement {
+        drive: usize,
+        #[serde(default)]
+        media_word_offsets: [Option<usize>; 2],
+    },
     DriveControl {
         drive: usize,
         read_only: bool,
@@ -259,6 +265,7 @@ impl NativeWindow {
                     "view": format!("{:?}", status.view),
                     "running": status.running,
                     "idle": self.app.host.is_idle(),
+                    "focused": ctx.input(|input| input.focused),
                     "generation": status.generation,
                     "game": self.app.player.native.selected_game,
                     "active_game": self.app.player.native.active_game.as_ref().map(|game| &game.manifest.id),
@@ -280,6 +287,7 @@ impl NativeWindow {
                     "error": self.app.file_error,
                 }));
             }
+            Request::Focus => ctx.send_viewport_cmd(egui::ViewportCommand::Focus),
             Request::StartGame => {
                 if self.app.player.screen != PlayerScreen::Library || self.app.player.busy {
                     return Err("The visible Library is not ready to start its fixture".into());
@@ -417,6 +425,37 @@ impl NativeWindow {
                     json!({"width": info.width, "height": info.height, "field": info.field_number}),
                 );
             }
+            Request::DiskSettlement {
+                drive,
+                media_word_offsets,
+            } => {
+                if !self.app.host.is_idle() {
+                    return Ok(Value::Null);
+                }
+                let HostValue::DiskSettlement {
+                    mount_id,
+                    recordings,
+                    pending,
+                    media_words,
+                } = self.owner(HostCommand::Observe(HostObservation::DiskSettlement {
+                    drive,
+                    media_word_offsets,
+                }))?
+                else {
+                    return Err("The owner did not return disk settlement".into());
+                };
+                let status = self.app.host.status;
+                return Ok(json!({
+                    "field": status.field_number,
+                    "cck": status.cck,
+                    "generation": status.generation,
+                    "mount_id": mount_id,
+                    "recordings": recordings,
+                    "pending": pending,
+                    "media_words": media_words,
+                    "write_failed": status.drives[drive].write_failed,
+                }));
+            }
             Request::DriveControl { drive, read_only } => {
                 let controls = ctx.plugin::<Controls>();
                 let controls = controls.lock();
@@ -488,18 +527,31 @@ impl NativeWindow {
                 });
             }
             Request::GuestKey { physical, pressed } => {
-                let logical = physical.clone();
-                receive_key(
+                let status = self.app.host.status;
+                let accepted = receive_key(
                     ctx,
                     PhysicalKey {
-                        physical,
-                        logical,
+                        physical: physical.clone(),
+                        logical: physical.clone(),
                         pressed,
                         repeat: false,
                         synthetic: false,
                     },
-                    Some(self.app.host.status.generation),
+                    Some(status.generation),
                 );
+                if !accepted {
+                    let edge = if pressed { "press" } else { "release" };
+                    let focused = ctx.input(|input| input.focused);
+                    let text_editor = ctx.text_edit_focused();
+                    let modal = ctx.memory(|memory| memory.top_modal_layer().is_some());
+                    let pause_pending = status.pause_pending || status.switch_pending;
+                    return Err(format!(
+                        "Guest key {physical} {edge} was not routed at field {} \
+                         (focused={focused}, text_editor={text_editor}, modal={modal}, running={}, \
+                         continuous_run={}, pause_pending={pause_pending})",
+                        status.field_number, status.running, status.continuous_run,
+                    ));
+                }
             }
             Request::Close => {
                 input

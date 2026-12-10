@@ -264,6 +264,12 @@ the browser Web Worker adapters and keeps the machine owner, core state and
 raw transport private. Host integration owns wake and repaint decisions.
 [GUI runtime queues](Application/GUI.md#runtime-queues)
 
+Inside `exchange`, the host and the worker both use the shared protocol and
+queue endpoints. The shared code contains detached values and transport and
+depends on neither side. The startup adapter hands the worker its endpoints
+and startup values. Once started, the machine owner handles requests received
+through the command queue and sends replies through the worker endpoint.
+
 Cargo limits the GUI's direct dependencies, and Rust visibility limits its
 public access through `exchange` to directional endpoints, typed startup,
 exchange-owned values and read-only picture handles. Public re-exports,
@@ -287,9 +293,12 @@ The machine facade exposes peer subsystems side by side to its core consumers.
 not justify peer-to-peer re-exports. The shared `config` crate provides a
 foundation for the workspace.
 
-The `save_state` crate owns disk-image conversion for launch and restore. It
-prepares and reads magnetic tracks through the floppy API exposed by
-`machine_loop`. `exchange` and the debugger use the same adapter.
+The `floppy_image` crate owns ordinary and Extended ADF validation and
+conversion. It prepares tracks and converts completed recordings to image
+bytes through the `floppy` track API. `exchange` uses it for image validation
+and write-back. `save_state` uses it to prepare tracks while retaining
+ownership of the save document and its source references. Debugger tests use
+the same codec to prepare their fixtures. [Floppy subsystem](Floppy.md)
 
 Put each contained engine in a module of its owner. Agnus owns Copper,
 Blitter and DMA. Denise owns sprites. Paula owns audio and interrupts.

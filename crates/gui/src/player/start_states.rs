@@ -171,7 +171,7 @@ impl EmulatorApp {
                 if self.prompt_for_missing_configuration(&game, Some(&path)) {
                     // Verify the file before offering to write a replacement configuration reference.
                     if let Err(error) =
-                        crate::game_library::read_associated_save(&path, &game.manifest)
+                        crate::start_state_storage::read_validated_start(&path, &game.manifest)
                     {
                         self.player.native.missing_configuration = None;
                         self.file_error = Some(format!("Could not load the start state: {error}"));

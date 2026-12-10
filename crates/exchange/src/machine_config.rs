@@ -89,21 +89,3 @@ pub enum DeviceKind {
     Mouse,
     Joystick,
 }
-
-impl DeviceKind {
-    pub(crate) fn into_core(self) -> save_state::launch::DeviceKind {
-        match self {
-            Self::Disconnected => save_state::launch::DeviceKind::Disconnected,
-            Self::Mouse => save_state::launch::DeviceKind::Mouse,
-            Self::Joystick => save_state::launch::DeviceKind::Joystick,
-        }
-    }
-
-    pub(crate) fn from_core(device: save_state::launch::DeviceKind) -> Self {
-        match device {
-            save_state::launch::DeviceKind::Disconnected => Self::Disconnected,
-            save_state::launch::DeviceKind::Mouse => Self::Mouse,
-            save_state::launch::DeviceKind::Joystick => Self::Joystick,
-        }
-    }
-}

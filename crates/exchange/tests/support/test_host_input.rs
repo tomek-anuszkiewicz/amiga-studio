@@ -4,9 +4,10 @@ use super::host_session;
 use super::video_read::{InspectPicture, VideoRead};
 
 use crate::host_commands::{HostCommand, HostObservation, HostRequest, HostValue};
-use crate::host_input::{HostInputEvent, InputConsumer, InputQueue, INPUT_QUEUE_CAPACITY};
-use crate::host_owner::MachineOwner;
+use crate::host_input::{HostInputEvent, InputQueue, INPUT_QUEUE_CAPACITY};
 use crate::test_support::binary_fixture::LoadBinaryFixture;
+use crate::worker::input::InputConsumer;
+use crate::worker::MachineOwner;
 use config::VideoStandard;
 use host_session::session;
 
@@ -416,7 +417,7 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
     session.toggle_run();
     let initial_field = session.machine.denise.frame_builder.frame_number;
     let mut saw_field_start = false;
-    let before_boundary = (0..machine_loop::execution::MAX_FRAME_SLICE_CCK).any(|_| {
+    let before_boundary = (0..machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK).any(|_| {
         let mut sync = session.machine.denise.sync;
         if sync.field_started() {
             saw_field_start = true;

@@ -13,9 +13,9 @@ mod recording;
 use config::{custom_reg, VideoStandard};
 use dma_fixture::{labeled_sector, mounted, reading};
 use fixture::{align_to_index, complete, finish_sector, start_dma, write_sector};
+use floppy_image::{prepare_adf, tracks_match_adf, FORMATTED_DISK_BYTES};
 use machine_loop::A500Machine;
 use recording::{FloppyRecording, RecordedSector, RecordingFormat};
-use save_state::disk_image::{prepare_adf, tracks_match_adf, FORMATTED_DISK_BYTES};
 use save_state::{ManualProgress, MediaSources, SourceImage};
 
 fn take_changes(machine: &mut A500Machine) -> Vec<FloppyRecording> {

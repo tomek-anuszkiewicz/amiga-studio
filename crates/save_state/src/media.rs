@@ -1,8 +1,8 @@
 //! File references to external ROM and disk sources.
 
-use crate::disk_image::{prepare_with_format, validate_adf, DiskImageFormat};
 use crate::encoding::Optional;
 use crate::SaveStateError;
+use floppy_image::{prepare_with_format, validate_adf, DiskImageFormat};
 use machine_loop::config::FLOPPY_DRIVE_COUNT;
 use machine_loop::floppy::{Track, TRACKS_PER_DISK};
 use machine_loop::physical_memory::{validate_kickstart_size, KickstartBytes, KICKSTART_ROM_SIZE};

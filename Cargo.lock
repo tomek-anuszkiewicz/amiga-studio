@@ -870,6 +870,7 @@ dependencies = [
  "config",
  "cpu",
  "disassembler",
+ "floppy_image",
  "machine_loop",
  "physical_memory",
  "save_state",
@@ -1269,10 +1270,12 @@ name = "exchange"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64",
  "blocking",
  "config",
  "cpu",
  "debugger",
+ "floppy_image",
  "gilrs",
  "js-sys",
  "keyboard",
@@ -1359,6 +1362,14 @@ dependencies = [
  "config",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "floppy_image"
+version = "0.1.0"
+dependencies = [
+ "config",
+ "floppy",
 ]
 
 [[package]]
@@ -3417,6 +3428,7 @@ dependencies = [
  "base64",
  "config",
  "flate2",
+ "floppy_image",
  "image",
  "machine_loop",
  "serde",

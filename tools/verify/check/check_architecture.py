@@ -62,12 +62,16 @@ APPROVED_CRATE_DEPENDENCIES = {
     "cia": {"normal": {"config"}},
     "config": {},
     "cpu": {"normal": {"physical_memory", "config"}},
-    "debugger": {"normal": {"config", "cpu", "disassembler", "machine_loop", "physical_memory", "save_state"}},
+    "debugger": {
+        "normal": {"config", "cpu", "disassembler", "machine_loop", "physical_memory", "save_state"},
+        "dev": {"floppy_image"},
+    },
     "denise": {"normal": {"config", "frame_builder"}},
     "disassembler": {},
-    "exchange": {"normal": {"config", "cpu", "debugger", "keyboard", "machine_loop",
+    "exchange": {"normal": {"config", "cpu", "debugger", "floppy_image", "keyboard", "machine_loop",
                             "physical_memory", "rtc", "save_state"}},
     "floppy": {"normal": {"config"}},
+    "floppy_image": {"normal": {"config", "floppy"}},
     "frame_builder": {"normal": {"config"}},
     "game_ports": {"normal": {"config"}},
     "gui": {"normal": {"exchange"}, "dev": {"exchange"}},
@@ -80,7 +84,7 @@ APPROVED_CRATE_DEPENDENCIES = {
     "paula": {"normal": {"config"}},
     "physical_memory": {"normal": {"config", "rtc"}},
     "rtc": {"normal": {"config"}},
-    "save_state": {"normal": {"machine_loop"}, "dev": {"config"}},
+    "save_state": {"normal": {"floppy_image", "machine_loop"}, "dev": {"config"}},
     "cpu_tests": {"dev": {
         "agnus", "cia", "cpu", "denise", "disassembler", "memory_bus", "paula", "physical_memory", "rtc",
     }},
@@ -371,6 +375,39 @@ class ArchitectureChecks(unittest.TestCase):
             violations, "Architecture Rule Violation: Update APPROVED_CRATE_DEPENDENCIES "
             "only for an explicitly approved architecture change.",
         )
+
+    def test_exchange_runtime_module_boundaries(self):
+        exchange = self.root / "crates/exchange/src"
+        forbidden = {
+            "host": {"worker", "host_runtime", "machine_loop", "save_state"},
+            "host_media": {"worker", "host_runtime", "machine_loop", "save_state"},
+            "shared": {"host", "host_runtime", "worker", "save_state"},
+            "worker": {"host", "host_media"},
+        }
+        live_state = {"A500Machine", "A500State", "CpuState"}
+        violations = []
+        for part, peers in forbidden.items():
+            directory = exchange / part
+            self.assertTrue(directory.is_dir(), f"Missing Exchange runtime module {part}")
+            for path in source_files(directory):
+                tokens, _ = rust_tokens(path.read_text(encoding="utf-8"))
+                in_use = False
+                for index, (name, line) in enumerate(tokens):
+                    name = name.removeprefix("r#")
+                    if name == "use":
+                        in_use = True
+                    elif name == ";":
+                        in_use = False
+                    previous = [token for token, _ in tokens[max(index - 2, 0):index]]
+                    following = [token for token, _ in tokens[index + 1:index + 3]]
+                    qualified = previous == [":", ":"] or following == [":", ":"]
+                    forbidden_path = name in peers and (in_use or qualified)
+                    forbidden_type = part == "shared" and name in live_state
+                    if forbidden_path or forbidden_type:
+                        violations.append(f"{self.relative(path)}:{line}: {part} references {name}")
+        # The separately selected native Library file retains its offline
+        # validation routes. The runtime folders have no such exception.
+        self.no_violations(violations, "Exchange runtime module boundary violation")
 
     def test_file_size_limits(self):
         violations = []

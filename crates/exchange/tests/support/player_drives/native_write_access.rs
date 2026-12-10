@@ -7,7 +7,7 @@ use crate::host_commands::EditRegister;
 use crate::host_commands::{
     DiskFile, HostCommand, HostValue, RestoreMedia, StorageOutcome, StudioCommand,
 };
-use crate::host_owner::MachineOwner;
+use crate::worker::MachineOwner;
 use std::{fs, path::Path};
 
 #[cfg(windows)]
@@ -55,7 +55,7 @@ fn id_only_replacement_reopens_the_previously_authorized_file() {
         Some("first")
     );
     assert_eq!(
-        save_state::disk_image::tracks_match_adf(&saved.state.floppy.drives[0], &current),
+        floppy_image::tracks_match_adf(&saved.state.floppy.drives[0], &current),
         Some(true)
     );
     let drive = owner.status().drives[0];
@@ -494,13 +494,13 @@ fn replacement_logs_the_old_disks_failed_recording_once() {
     assert!(!reply.status.running);
     let drive = reply.status.drives[0];
     assert!(drive.inserted && drive.write_access && !drive.read_only && !drive.write_failed);
-    let HostValue::Snapshot(json) = runtime_reply(&mut runtime, HostCommand::SaveSnapshot)
+    let HostValue::Snapshot(snapshot) = runtime_reply(&mut runtime, HostCommand::SaveSnapshot)
         .value
         .unwrap()
     else {
         panic!("Missing snapshot after replacement");
     };
-    let saved = save_state::SaveState::from_json(&json).unwrap();
+    let saved = save_state::SaveState::from_json(&snapshot.json).unwrap();
     assert_eq!(saved.header.association.mounted[0].as_deref(), Some("next"));
 
     let log = finish_floppy_log(runtime, &data_directory);

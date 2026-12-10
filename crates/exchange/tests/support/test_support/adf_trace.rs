@@ -1,7 +1,7 @@
 //! Observe a native media operation on either side of Exchange.
 
 use crate::host_commands::{DriveStatus, HostRequest};
-use crate::host_media::PreparedAdfs;
+use crate::shared::storage::PreparedAdfs;
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug)]
@@ -64,13 +64,13 @@ impl AdfTrace {
         )
     }
 
-    pub(in crate::host_runtime) fn record(&self, event: AdfObservation) {
+    pub(crate) fn record(&self, event: AdfObservation) {
         if let Ok(mut state) = self.0 .0.lock() {
             state.observed.push(event);
         }
     }
 
-    pub(in crate::host_runtime) fn before_read(&self, request: u64, generation: u64) {
+    pub(crate) fn before_read(&self, request: u64, generation: u64) {
         if let Ok(mut state) = self.0 .0.lock() {
             state.observed.push(AdfObservation::BeforeRead {
                 request,
@@ -83,7 +83,7 @@ impl AdfTrace {
         }
     }
 
-    pub(in crate::host_runtime) fn ingress(
+    pub(crate) fn ingress(
         &self,
         request: &HostRequest,
         prepared: &Result<PreparedAdfs, String>,

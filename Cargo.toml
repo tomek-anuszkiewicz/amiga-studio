@@ -6,6 +6,7 @@ members = [
     "crates/frame_builder",
     "crates/denise",
     "crates/floppy",
+    "crates/floppy_image",
     "crates/paula",
     "crates/keyboard",
     "crates/cia",
@@ -32,6 +33,7 @@ authors = ["Amiga Emulator Project"]
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 serde = { version = "1.0", default-features = false, features = ["derive"] }
 serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 flate2 = "1.0"
@@ -42,6 +44,7 @@ agnus = { path = "crates/agnus" }
 frame_builder = { path = "crates/frame_builder" }
 denise = { path = "crates/denise" }
 floppy = { path = "crates/floppy" }
+floppy_image = { path = "crates/floppy_image" }
 paula = { path = "crates/paula" }
 keyboard = { path = "crates/keyboard" }
 cia = { path = "crates/cia" }

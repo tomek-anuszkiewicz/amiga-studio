@@ -1,15 +1,12 @@
 //! Read and update the browser's committed copy of a packaged disk.
 
-use super::{ClosedTrack, DiskFile, OpenedAdf, WriteStartup};
+use super::{BindingUpdate, BoundAdf, ClosedTrack, DiskFile, OpenedAdf, Reservation, WriteStartup};
 use crate::host_commands::{StorageFailure, StorageOutcome};
+use floppy_image::DiskImageFormat;
 use js_sys::{Array, Reflect, Uint8Array};
-use save_state::disk_image::DiskImageFormat;
 use std::task::Poll;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{prelude::wasm_bindgen, JsCast, JsValue};
-
-#[derive(Debug)]
-struct Reservation(std::sync::Arc<()>);
 
 struct PageReservation {
     lease: std::sync::Weak<()>,
@@ -46,37 +43,6 @@ pub fn release_inactive_reservations() {
             false
         })
     });
-}
-
-#[derive(Debug)]
-pub struct BoundAdf {
-    pub file: DiskFile,
-    pub writable: bool,
-    reservation: Option<Reservation>,
-    write_lease: std::sync::Weak<()>,
-    name: String,
-}
-
-impl BoundAdf {
-    pub fn same_file(&self, other: &Self) -> bool {
-        self.file == other.file
-    }
-    pub fn name(&self) -> String {
-        self.name.clone()
-    }
-    pub fn release_write(&mut self) {
-        self.reservation = None;
-        self.writable = false;
-    }
-    pub fn authorization_copy(&self) -> Self {
-        Self {
-            file: self.file.clone(),
-            writable: false,
-            reservation: None,
-            write_lease: std::sync::Weak::new(),
-            name: self.name.clone(),
-        }
-    }
 }
 
 #[wasm_bindgen(module = "/host_bridge.js")]
@@ -165,11 +131,6 @@ fn response(value: JsValue) -> Poll<Result<Array, StorageFailure>> {
     }))
 }
 
-#[derive(Debug, Clone)]
-pub struct BindingUpdate {
-    writable: bool,
-}
-
 #[derive(Debug)]
 pub(super) struct WriteBinding {
     file: u32,
@@ -179,14 +140,6 @@ pub(super) struct WriteBinding {
 }
 
 impl BoundAdf {
-    pub(super) fn write_binding(&self) -> Self {
-        Self {
-            writable: self.writable,
-            write_lease: self.write_lease.clone(),
-            ..self.authorization_copy()
-        }
-    }
-
     fn into_write_target(self) -> Result<WriteBinding, String> {
         PAGE_RESERVATIONS.with_borrow(|reservations| {
             let reserved = reservations
@@ -202,12 +155,6 @@ impl BoundAdf {
                 },
             })
         })
-    }
-
-    pub(crate) fn apply_update(&mut self, update: BindingUpdate) {
-        if !update.writable {
-            self.release_write();
-        }
     }
 }
 

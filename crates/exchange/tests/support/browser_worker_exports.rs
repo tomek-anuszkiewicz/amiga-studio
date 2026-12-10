@@ -12,13 +12,13 @@ thread_local! {
     static OVERLAP_TEST_REPLIES: RefCell<Vec<(u64, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(in crate::host_runtime) fn register_page_commands(commands: &CommandSender) {
+pub(crate) fn register_page_commands(commands: &CommandSender) {
     PAGE_COMMANDS.set(Some(CommandSender {
         shared: commands.shared.clone(),
     }));
 }
 
-pub(in crate::host_runtime) fn record_overlap_test_reply(reply: &HostReply) {
+pub(crate) fn record_overlap_test_reply(reply: &HostReply) {
     let end = FIRST_OVERLAP_TEST_REQUEST + HOST_QUEUE_CAPACITY as u64;
     if (FIRST_OVERLAP_TEST_REQUEST..end).contains(&reply.id) {
         let offset = reply.id - FIRST_OVERLAP_TEST_REQUEST;
@@ -80,6 +80,20 @@ pub fn host_worker_observe_video() -> Result<String, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn host_worker_observe_df0_track_zero() -> Result<Vec<u8>, JsValue> {
+    with_web_owner(|owner| owner.worker.observe_df0_track_zero())
+        .map_err(JsValue::from_str)?
+        .map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
+pub fn host_worker_observe_guest_disk_read() -> Result<String, JsValue> {
+    with_web_owner(|owner| owner.worker.observe_guest_disk_read())
+        .map_err(JsValue::from_str)?
+        .map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
 pub fn host_worker_arm_emulation_failure() -> Result<(), JsValue> {
     with_web_owner(|owner| owner.worker.arm_emulation_failure()).map_err(JsValue::from_str)
 }
@@ -111,11 +125,7 @@ fn record_adf_observation(
     });
 }
 
-pub(in crate::host_runtime) fn observe_adf_replacement(
-    request: &HostRequest,
-    drive: usize,
-    disk: Option<&str>,
-) {
+pub(crate) fn observe_adf_replacement(request: &HostRequest, drive: usize, disk: Option<&str>) {
     record_adf_observation(
         "replacement-ready",
         request.id,
@@ -127,9 +137,9 @@ pub(in crate::host_runtime) fn observe_adf_replacement(
     );
 }
 
-pub(in crate::host_runtime) fn observe_adf_ingress(
+pub(crate) fn observe_adf_ingress(
     request: &HostRequest,
-    prepared: &Result<crate::host_media::PreparedAdfs, String>,
+    prepared: &Result<crate::shared::storage::PreparedAdfs, String>,
 ) -> Option<(u64, u64)> {
     if let Ok(prepared) = prepared {
         for (drive, image) in prepared.drives.iter().enumerate() {
@@ -175,7 +185,7 @@ pub(in crate::host_runtime) fn observe_adf_ingress(
     .then_some((request.id, request.generation))
 }
 
-pub(in crate::host_runtime) fn observe_adf_reply(trace: Option<(u64, u64)>, reply: &HostReply) {
+pub(crate) fn observe_adf_reply(trace: Option<(u64, u64)>, reply: &HostReply) {
     if let Some((request, generation)) = trace {
         record_adf_observation(
             "reply",

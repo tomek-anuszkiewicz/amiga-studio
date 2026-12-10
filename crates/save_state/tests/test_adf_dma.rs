@@ -15,9 +15,9 @@ use dma_fixture::{labeled_sector, mounted, reading};
 use fixture::{
     advance_drive_clock, align_to_index, complete, finish_sector, start_dma, write_sector,
 };
+use floppy_image::{mfm::decode_amiga_sector, DiskImageFormat, FORMATTED_DISK_BYTES};
 use machine_loop::{A500Machine, A500State};
 use recording::{FloppyRecording, RecordedSector, RecordingFormat};
-use save_state::disk_image::{mfm::decode_amiga_sector, DiskImageFormat, FORMATTED_DISK_BYTES};
 
 fn take_changes(controller: &mut machine_loop::floppy::ScheduledFloppy) -> Vec<FloppyRecording> {
     let format = RecordingFormat::from_bytes(&vec![0; FORMATTED_DISK_BYTES]).unwrap();

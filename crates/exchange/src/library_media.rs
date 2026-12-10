@@ -2,7 +2,7 @@
 
 use super::machine_config::FLOPPY_DRIVE_COUNT;
 use super::media::SourceImage;
-use super::save_metadata::SaveAssociation;
+use super::save_metadata::{SaveAssociation, SaveStateHeader};
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
@@ -286,14 +286,20 @@ pub fn validate_packaged_save(
     disk_bytes: &[(&str, &[u8])],
 ) -> Result<(), String> {
     let saved = save_state::SaveState::from_bytes(bytes).map_err(|error| error.to_string())?;
-    let association = SaveAssociation::from_core(saved.header.association.clone());
+    let association = SaveAssociation {
+        game_id: saved.header.association.game_id.clone(),
+        mounted: saved.header.association.mounted.clone(),
+    };
     manifest.validate_association(&association)?;
     manifest.validate_distinct_mounts(&association.mounted)?;
     if !saved.rom_matches(&rom.bytes) {
         return Err("The start state's Kickstart differs from the game configuration".into());
     }
     let mut sources = save_state::MediaSources {
-        rom: Some(rom.clone().into_core()),
+        rom: Some(save_state::SourceImage {
+            name: rom.name.clone(),
+            bytes: rom.bytes.clone(),
+        }),
         ..Default::default()
     };
     for (drive, saved_drive) in saved.saved_drives().into_iter().enumerate() {
@@ -314,4 +320,20 @@ pub fn validate_packaged_save(
     }
     saved.restore(&sources).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+pub fn read_validated_save_header(bytes: &[u8]) -> Result<SaveStateHeader, String> {
+    let header = save_state::SaveState::from_bytes(bytes)
+        .map_err(|error| error.to_string())?
+        .header;
+    Ok(SaveStateHeader {
+        timestamp: header.timestamp,
+        screenshot_png: header.screenshot_png,
+        association: SaveAssociation {
+            game_id: header.association.game_id,
+            mounted: header.association.mounted,
+        },
+        read_only: header.read_only,
+        description: header.description,
+    })
 }

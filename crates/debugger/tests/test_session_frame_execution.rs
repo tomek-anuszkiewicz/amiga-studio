@@ -6,7 +6,7 @@ mod binary_fixture;
 use binary_fixture::LoadBinaryFixture;
 use config::{custom_reg, A500Config, VideoStandard};
 use debugger::DebuggerSession;
-use machine_loop::execution::MAX_FRAME_SLICE_CCK;
+use machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK;
 
 fn session(standard: VideoStandard) -> DebuggerSession {
     let mut session = DebuggerSession::from_config(A500Config::standard_1mb(standard));

@@ -1,5 +1,8 @@
 use super::{load_manifest, GameManifest, LibraryGame};
-use exchange::save_metadata::{read_save_header, replace_save_description, SaveStateHeader};
+use exchange::host_commands::SaveSnapshot;
+use exchange::library_media::read_validated_save_header;
+use exchange::save_catalog::{read_save_header, replace_save_description};
+use exchange::save_metadata::{SaveAssociation, SaveStateHeader};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -78,10 +81,17 @@ pub struct SaveCatalog {
 
 fn inspect_save(bytes: &[u8], manifest: &GameManifest) -> Result<SaveStateHeader, String> {
     let header = read_save_header(bytes).map_err(|error| format!("Corrupt save: {error}"))?;
-    manifest
-        .validate_association(&header.association)
-        .map_err(|error| format!("Incompatible save: {error}"))?;
+    validate_save_association(manifest, &header.association)?;
     Ok(header)
+}
+
+fn validate_save_association(
+    manifest: &GameManifest,
+    association: &SaveAssociation,
+) -> Result<(), String> {
+    manifest
+        .validate_association(association)
+        .map_err(|error| format!("Incompatible save: {error}"))
 }
 
 pub fn read_associated_save(
@@ -250,28 +260,54 @@ pub fn persist_quicksave(game: &LibraryGame, json: &str) -> Result<PathBuf, Prog
     persist_progress(game, json, SaveKind::Quick)
 }
 
-pub fn persist_progress(
+fn persist_progress(
     game: &LibraryGame,
     json: &str,
     kind: SaveKind,
 ) -> Result<PathBuf, ProgressWriteError> {
-    let header =
-        inspect_save(json.as_bytes(), &game.manifest).map_err(ProgressWriteError::Invalid)?;
-    let directory = game.directory.join("saves");
+    let header = read_validated_save_header(json.as_bytes())
+        .map_err(|error| ProgressWriteError::Invalid(format!("Corrupt save: {error}")))?;
+    validate_save_association(&game.manifest, &header.association)
+        .map_err(ProgressWriteError::Invalid)?;
+    publish_progress(&game.directory, json.as_bytes(), kind, header.timestamp)
+}
+
+pub fn persist_snapshot(
+    game: &LibraryGame,
+    snapshot: &SaveSnapshot,
+    kind: SaveKind,
+) -> Result<PathBuf, ProgressWriteError> {
+    validate_save_association(&game.manifest, &snapshot.association)
+        .map_err(ProgressWriteError::Invalid)?;
+    publish_progress(
+        &game.directory,
+        snapshot.json.as_bytes(),
+        kind,
+        snapshot.timestamp,
+    )
+}
+
+fn publish_progress(
+    game_directory: &Path,
+    bytes: &[u8],
+    kind: SaveKind,
+    timestamp: u64,
+) -> Result<PathBuf, ProgressWriteError> {
+    let directory = game_directory.join("saves");
     ensure_directory(&directory)?;
-    if let Some(path) = kind.slot_path(&game.directory) {
+    if let Some(path) = kind.slot_path(game_directory) {
         let _lock = lock_catalog(&directory)?;
         let slot_directory = path
             .parent()
             .ok_or_else(|| io::Error::other("The save slot has no directory"))?;
         ensure_directory(slot_directory)?;
-        replace_file(&path, json.as_bytes())?;
+        replace_file(&path, bytes)?;
         return Ok(path);
     }
 
-    let mut pending = stage(&directory, json.as_bytes())?;
+    let mut pending = stage(&directory, bytes)?;
     for serial in 0..u32::MAX {
-        let filename = format!("{}-{serial}.json", header.timestamp);
+        let filename = format!("{timestamp}-{serial}.json");
         let target = pending.path().with_file_name(&filename);
         match pending.persist_noclobber(target) {
             Ok(_) => return Ok(directory.join(filename)),

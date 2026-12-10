@@ -6,12 +6,11 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-08
+updated: 2026-12-10
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
-  - "crates/save_state/src/disk_image.rs"
-  - "crates/save_state/src/disk_image"
+  - "crates/floppy_image"
 ---
 
 # Amiga 500 Floppy Subsystem
@@ -138,8 +137,8 @@ Attachments persist in snapshots and through reset.
 
 ## Autonomous ADF reads and continuation
 
-A disk-image adapter outside the emulated drive checks the signature and
-validates the complete image before preparing tracks for insertion. An ordinary
+The `floppy_image` crate checks the signature and validates the complete
+image before preparing tracks for insertion. An ordinary
 DD ADF supplies 901,120 sector bytes.
 A UAE-1ADF Extended ADF can mix normal sector tracks and single-revolution raw
 tracks. The data follows the entire descriptor table. Each allocation includes
@@ -324,8 +323,9 @@ the host can release its reservation while recordings are outstanding.
 A replacement may complete while an attempt for the old disk is pending.
 The worker confirms ejection before the host looks up or reads the replacement.
 The host supplies the complete ADF and its disk identity through Exchange. The
-worker validates the bytes and prepares magnetic tracks. If lookup, access or
-format validation fails, the drive stays empty and protected. An already
+worker uses `floppy_image` to validate the bytes and prepare magnetic tracks.
+It retains the original image bytes as the source for save and restore. If
+lookup, access or format validation fails, the drive stays empty and protected. An already
 committed write remains on the original
 target. Pending work may publish there only while the original authorization
 and binding are valid. A stale event or completion retains the old drive and
@@ -405,6 +405,6 @@ results.
 - [Agnus.md](Agnus.md): Disk DMA address generation and arbitration.
 - [MemoryBus.md](MemoryBus.md) and [Machine Loop.md](Machine%20Loop.md): Register access and signal routing.
 - [Amiga Hardware Reference Manual, Chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md): Describes drive controls, raw MFM, synchronization, bidirectional disk DMA, and completion.
-- [Disk-image adapter](../../../crates/save_state/src/disk_image.rs) prepares magnetic tracks and merges completed recordings into current image bytes.
+- [Disk-image codec](../../../crates/floppy_image/src/floppy_image.rs) prepares magnetic tracks and merges completed recordings into current image bytes.
 - [Floppy implementation](../../../crates/floppy/src/floppy.rs): Drive state and integration behavior.
 - [`floppy/pins.rs`](../../../crates/floppy/src/pins.rs): Serializable motherboard-facing signal state and its input boundary.

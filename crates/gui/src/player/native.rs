@@ -184,7 +184,7 @@ impl EmulatorApp {
         if self.closing {
             return;
         }
-        if let HostValue::Snapshot(json) = value {
+        if let HostValue::Snapshot(snapshot) = value {
             let game = match game.resolve_current() {
                 Ok(game) => game,
                 Err(error) => {
@@ -195,7 +195,7 @@ impl EmulatorApp {
                     return;
                 }
             };
-            match crate::game_library::persist_progress(&game, &json, kind) {
+            match crate::game_library::persist_snapshot(&game, &snapshot, kind) {
                 Ok(_) => {
                     if kind != SaveKind::Autosave {
                         self.toast_message =

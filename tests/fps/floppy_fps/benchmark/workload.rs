@@ -7,12 +7,12 @@ mod recording;
 #[path = "sample.rs"]
 mod sample;
 
+use floppy_image::{prepare_adf, SECTOR_DATA_BYTES};
 use machine_loop::config::{mask::dmacon::BIT_DSKEN, A500Config, VideoStandard};
 use machine_loop::floppy::MagneticRecordings;
 use machine_loop::A500Machine;
 use recording::RecordingFormat;
 use sample::{observe_guest, Observation, Sampler, READ_MARKER, WRITE_MARKER};
-use save_state::disk_image::{prepare_adf, SECTOR_DATA_BYTES};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

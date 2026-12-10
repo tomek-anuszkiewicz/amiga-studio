@@ -17,5 +17,8 @@ physical_memory = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+floppy_image = { workspace = true }
+
 [lints]
 workspace = true

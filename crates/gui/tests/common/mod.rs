@@ -7,7 +7,8 @@ use exchange::host_commands::{
     StudioCommand, StudioValue, MAX_INSPECTION_BYTES,
 };
 use exchange::host_inspection::{CpuInspection, HostInspection};
-use exchange::save_metadata::{read_save_header, SaveStateHeader};
+use exchange::save_catalog::read_save_header;
+use exchange::save_metadata::SaveStateHeader;
 use exchange::test_support::{MachineObservation, NativeFixture};
 use exchange::Startup;
 use gui::{EmulatorApp, ViewMode};
@@ -439,10 +440,10 @@ pub fn inspect(app: &mut EmulatorApp) -> Box<HostInspection> {
 
 pub fn snapshot_json(app: &mut EmulatorApp) -> String {
     let reply = command(app, HostCommand::SaveSnapshot);
-    let Ok(HostValue::Snapshot(json)) = reply.value else {
+    let Ok(HostValue::Snapshot(snapshot)) = reply.value else {
         panic!("Missing machine snapshot");
     };
-    json
+    snapshot.json
 }
 
 pub fn snapshot(app: &mut EmulatorApp) -> MachineObservation {

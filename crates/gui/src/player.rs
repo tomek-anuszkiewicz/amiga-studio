@@ -269,8 +269,8 @@ impl EmulatorApp {
             }
             #[cfg(target_arch = "wasm32")]
             PlayerEffect::PackageSave(slot) => {
-                if let HostValue::Snapshot(json) = value {
-                    self.store_package_save(slot, &json);
+                if let HostValue::Snapshot(snapshot) = value {
+                    self.store_package_save(slot, &snapshot.json);
                 }
             }
             PlayerEffect::LocalQuickSave => {
