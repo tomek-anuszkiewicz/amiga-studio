@@ -11,7 +11,7 @@ use egui_kittest::{
     kittest::{By, NodeT, Queryable},
     Harness,
 };
-use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::commands::{HostCommand, StudioCommand};
 use exchange::media::{DiskFile, SourceImage};
 use exchange::test_support::{NativeFixture, TestSave};
 use gui::file_actions::{FileDialogMode, FilePicker};
@@ -491,7 +491,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     let progress = common::snapshot(h.state_mut());
     let mut saved = TestSave::from_json(&common::snapshot_json(h.state_mut())).unwrap();
     saved.header.association.game_id = Some(saved_game.manifest.id.clone());
-    let state = gui::game_library::persist_save(&saved_game, &saved.to_json().unwrap()).unwrap();
+    let state = common::persist_save(&saved_game, &saved.to_json().unwrap()).unwrap();
     let state_bytes = fs::read(&state).unwrap();
     click(&mut h, "Quick save");
     assert!(h.state().host.status.has_quicksave);
@@ -577,7 +577,7 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     fs::rename(&managed_b, &offline_b).unwrap();
     for wanted in ["source is unavailable", "content does not match"] {
         fresh.start_library_game(saved_game.clone(), Some(state.clone()));
-        common::settle(&mut fresh, &ctx);
+        common::wait(&mut fresh, &ctx, |app| !app.player.busy);
         let error = fresh.file_error.take().unwrap();
         assert!(
             error.contains("Kickstart ROM") && error.contains(wanted),
@@ -598,6 +598,13 @@ fn managed_deletion_preserves_the_session_and_local_progress_can_use_a_renamed_s
     common::wait_harness(&mut h, |app| app.player.native.restore_kickstart.is_some());
     click(&mut h, "Library");
     click(&mut h, "Saved game");
+    common::wait_harness(&mut h, |app| {
+        app.player
+            .native
+            .selected_saves
+            .iter()
+            .any(|save| save.path == state)
+    });
     click(&mut h, "Load state");
     stop_and_check(&mut h, 0x31);
     assert!(h.state().file_error.is_none(), "{:?}", h.state().file_error);

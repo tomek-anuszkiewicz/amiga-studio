@@ -4,9 +4,9 @@
 mod common;
 use common::TestContext as _;
 use egui::{Context, RawInput, ViewportCommand, ViewportEvent, ViewportId};
-use exchange::host_commands::{HostCommand, HostObservation, RestoreMedia, StudioCommand};
-use exchange::host_inspection::BreakpointManager;
+use exchange::commands::{HostCommand, HostObservation, RestoreMedia, StudioCommand};
 use exchange::host_runtime::ExecutionGate;
+use exchange::inspection::BreakpointManager;
 use exchange::rtc_battery::RtcBattery;
 use exchange::test_support::NativeFixture;
 use exchange::Startup;
@@ -306,6 +306,7 @@ fn accepting_a_running_restore_draws_its_exact_saved_raster() {
     );
 
     app.host.queue(HostCommand::RestorePlayer {
+        show_game: false,
         json: saved,
         media: RestoreMedia::default(),
         game_id: None,

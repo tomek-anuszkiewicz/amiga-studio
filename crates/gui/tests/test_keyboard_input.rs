@@ -2,7 +2,7 @@
 mod common;
 
 use common::keyboard::{key, policy, translate};
-use exchange::host_input::{HostInputEvent, KeyboardEvent};
+use exchange::input::{HostInputEvent, KeyboardEvent};
 use exchange::input_mapping::InputMapping;
 use gui::keyboard_input::{KeyCommand, KeyRoute, KeyboardRouter, StudioKeyCommand};
 use gui::player_config::ConfigurationCatalog;

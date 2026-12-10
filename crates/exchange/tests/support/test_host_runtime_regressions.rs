@@ -1,13 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use crate::host_commands::{
+use crate::commands::{
     EditRegister, FrontendEvent, HistoryCommand, HostCommand, HostObservation, HostReply,
     HostStatus, HostValue, InputObservation, RestoreMedia, StudioCommand, StudioValue, ViewMode,
 };
-use crate::host_inspection::{assemble_instruction, disassemble, CpuInspection};
 use crate::host_runtime::{
     queues, start, Frontend, HostBusy, HostRuntimeError, Lifecycle, Startup, Wake,
 };
+use crate::inspection::{assemble_instruction, disassemble, CpuInspection};
 use crate::machine_config::DeviceKind;
 use crate::media::MachineSetup;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
@@ -796,7 +796,7 @@ fn input_contacts(host: &mut RuntimeFixture) -> InputObservation {
 
 #[test]
 fn runtime_input_capture_pause_reset_and_load_release_obsolete_controls() {
-    use crate::host_input::HostInputEvent;
+    use crate::input::HostInputEvent;
     let mut host = start_host();
     let sender = host.frontend.input.clone();
     let buttons = HostInputEvent::MouseButtons {
@@ -851,6 +851,7 @@ fn runtime_input_capture_pause_reset_and_load_release_obsolete_controls() {
     for command in [
         HostCommand::ResetWarm,
         HostCommand::RestorePlayer {
+            show_game: false,
             media: RestoreMedia::default(),
             json: held.to_json().unwrap(),
             game_id: None,
@@ -896,14 +897,14 @@ fn runtime_input_capture_pause_reset_and_load_release_obsolete_controls() {
 
 #[test]
 fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
-    use crate::host_input::HostInputEvent;
+    use crate::input::HostInputEvent;
     use crate::player_config::{ControlConfiguration, InputSource, JoystickMapping};
     for keyboard_reset in [true, false] {
         let mut session = session();
         let mut rom = vec![0; 256 * 1024];
         rom[..8].copy_from_slice(&[0, 8, 0, 0, 0, 0xf8, 0, 8]);
         rom[8..10].copy_from_slice(&[0x60, 0xfe]);
-        save_state::launch::install_rom(
+        save_state::machine::install_rom(
             &mut session.machine,
             &mut session.sources,
             save_state::SourceImage {
@@ -972,10 +973,11 @@ fn running_restore_and_keyboard_reset_invalidate_cached_controller_contacts() {
         } else {
             let neutral = neutral.unwrap();
             let ports =
-                save_state::launch::port_kinds(neutral.game_ports()).map(DeviceKind::from_core);
+                save_state::machine::port_kinds(neutral.game_ports()).map(DeviceKind::from_core);
             assert!(wait_reply(
                 &mut host,
                 HostCommand::RestorePlayer {
+                    show_game: false,
                     media: RestoreMedia::default(),
                     json: neutral.to_json().unwrap(),
                     game_id: None,

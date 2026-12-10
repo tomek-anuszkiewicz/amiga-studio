@@ -3,8 +3,8 @@ use super::{
     guest_read_sector_zero, mount, owner_with_latched_motors, quick_load, read_only, request,
     saved_machine, snapshot_json, write_at_index, ADF_BYTES,
 };
-use crate::host_commands::EditRegister;
-use crate::host_commands::{
+use crate::commands::EditRegister;
+use crate::commands::{
     DiskFile, HostCommand, HostValue, RestoreMedia, StorageOutcome, StudioCommand,
 };
 use crate::worker::MachineOwner;
@@ -71,6 +71,7 @@ fn library_owner() -> MachineOwner {
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
+            show_game: false,
             json: initial.to_json().unwrap(),
             media: RestoreMedia::default(),
             game_id: Some("game".into()),
@@ -315,6 +316,7 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
         match route {
             RestoreRoute::ManualQuick => quick_load(owner, &disks),
             RestoreRoute::LibraryProgress => HostCommand::RestorePlayer {
+                show_game: false,
                 json: json.clone(),
                 media: media(),
                 game_id: Some("game".into()),
@@ -322,6 +324,7 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
                 resume: false,
             },
             RestoreRoute::LibraryQuick => HostCommand::LoadPlayerQuick {
+                show_game: false,
                 json: json.clone(),
                 media: media(),
                 game_id: "game".into(),

@@ -1,10 +1,10 @@
 #![allow(clippy::unwrap_used)]
-use crate::host_input::HostInputEvent;
+use crate::input::HostInputEvent;
 use crate::input_mapping::{GamepadInfo, InputMapping};
 use crate::machine_config::DeviceKind;
 use crate::player_config::{ControlConfiguration, InputSource, JoystickMapping, PortBinding};
 use crate::worker::input::InputConsumer;
-use save_state::launch::MachineSetup;
+use save_state::machine::MachineSetup;
 
 fn rom() -> Vec<u8> {
     let mut rom = vec![0; 262144];

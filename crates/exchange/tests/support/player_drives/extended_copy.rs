@@ -1,11 +1,12 @@
 //! Raw disk transfers through the player's disk bindings and the motherboard.
 
-#[path = "../../../../save_state/tests/support/recording.rs"]
+#[path = "../../../../floppy_image/tests/support/recording.rs"]
 mod recording;
 
 use super::*;
 use config::custom_reg::{agnus, paula};
 use floppy_image::prepare_adf;
+use machine_loop::floppy as drive;
 use recording::RecordingFormat;
 use std::time::{Duration, Instant};
 
@@ -279,8 +280,7 @@ fn raw_track_length_change_rejects_the_recording_without_replay() {
     fs::write(&path, &original).unwrap();
     let session = ready_session([true, false, false, false], 0);
     let index_cck = session.machine.cck;
-    let mut owner =
-        MachineOwner::from_debugger(*session, crate::host_commands::ViewMode::Developer);
+    let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
     execute(&mut owner, file_mount(0, "target", &path));
 
     let mut changed_grid = original.clone();
@@ -362,8 +362,7 @@ fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
 
     let session = ready_session([true, false, false, false], 0);
     let index_cck = session.machine.cck;
-    let mut owner =
-        MachineOwner::from_debugger(*session, crate::host_commands::ViewMode::Developer);
+    let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
     execute(&mut owner, file_mount(0, "collision", &path));
     execute(&mut owner, read_only(0, false));
     select(&mut owner, 0, 0);
@@ -434,8 +433,7 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
     fs::write(&path, &original).unwrap();
     let session = ready_session([true, false, false, false], 0);
     let index_cck = session.machine.cck;
-    let mut owner =
-        MachineOwner::from_debugger(*session, crate::host_commands::ViewMode::Developer);
+    let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
     execute(&mut owner, file_mount(0, "target", &path));
     execute(&mut owner, read_only(0, false));
     select(&mut owner, 0, 0);
@@ -505,14 +503,14 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
 #[test]
 fn playback_keeps_source_bytes_until_field_end_then_publishes_to_the_original_disk() {
     for view in [
-        crate::host_commands::ViewMode::Developer,
-        crate::host_commands::ViewMode::ScreenOnly,
+        crate::commands::ViewMode::Developer,
+        crate::commands::ViewMode::ScreenOnly,
     ] {
         short_write_before_replacement(view);
     }
 }
 
-fn short_write_before_replacement(view: crate::host_commands::ViewMode) {
+fn short_write_before_replacement(view: crate::commands::ViewMode) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("original.adf");
     let other = directory.path().join("replacement.adf");
@@ -524,8 +522,7 @@ fn short_write_before_replacement(view: crate::host_commands::ViewMode) {
 
     let session = ready_session([true, false, false, false], 0);
     let index_cck = session.machine.cck;
-    let mut owner =
-        MachineOwner::from_debugger(*session, crate::host_commands::ViewMode::Developer);
+    let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
     execute(&mut owner, file_mount(0, "source", &path));
     execute(&mut owner, read_only(0, false));
     select(&mut owner, 0, 0);
@@ -572,7 +569,7 @@ fn short_write_before_replacement(view: crate::host_commands::ViewMode) {
         ("source", 0, 0)
     );
     let (send, receive) = async_channel::bounded(1);
-    crate::host::host_media::DiskWriteService::default().submit(track, move |result| {
+    crate::host::media::DiskWriteService::default().submit(track, move |result| {
         send.try_send(result).unwrap();
     });
     owner.complete_disk_write(receive.recv_blocking().unwrap());
@@ -600,8 +597,7 @@ fn copies_extended_adf_surfaces_80_and_159_through_chip_ram() {
     for (index, (surface, source_track)) in source_surfaces.into_iter().enumerate() {
         let session = ready_session([true, true, false, false], (surface / 2) as u8);
         let index_cck = session.machine.cck;
-        let mut owner =
-            MachineOwner::from_debugger(*session, crate::host_commands::ViewMode::Developer);
+        let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
         execute(&mut owner, file_mount(0, "source", &source));
         execute(&mut owner, file_mount(1, "target", &target));
         execute(&mut owner, read_only(1, false));
@@ -830,7 +826,7 @@ impl MachineOwner {
         fs::write(path, &original).unwrap();
         let mut owner = MachineOwner::from_debugger(
             *ready_session([true, false, false, false], 0),
-            crate::host_commands::ViewMode::Developer,
+            crate::commands::ViewMode::Developer,
         );
         execute(&mut owner, file_mount(0, "source-id", path));
         execute(&mut owner, read_only(0, false));
@@ -947,7 +943,7 @@ fn read_only_ends_effective_writing_while_the_original_file_settles() {
     );
     let closed = owner.take_closed_tracks().pop().unwrap();
     let (send, receive) = std::sync::mpsc::sync_channel(1);
-    let mut storage = crate::host::host_media::DiskWriteService::default();
+    let mut storage = crate::host::media::DiskWriteService::default();
     storage.submit(closed, move |outcome| {
         let _ = send.try_send(outcome);
     });
@@ -1011,7 +1007,7 @@ fn plain_eject_invalidates_a_recording_before_host_delivery() {
     assert!(owner.take_storage_reports().is_empty());
 
     let (send, receive) = std::sync::mpsc::sync_channel(2);
-    let mut storage = crate::host::host_media::DiskWriteService::default();
+    let mut storage = crate::host::media::DiskWriteService::default();
     for closed in std::iter::once(closed).chain(tracks) {
         let send = send.clone();
         storage.submit(closed, move |outcome| send.send(outcome).unwrap());
@@ -1030,7 +1026,7 @@ fn plain_eject_invalidates_a_recording_before_host_delivery() {
         );
         assert_eq!(
             failure.outcome,
-            crate::host_commands::StorageOutcome::NotPublished
+            crate::commands::StorageOutcome::NotPublished
         );
     }
     assert_image(&fs::read(&path).unwrap(), &original);
@@ -1087,7 +1083,7 @@ fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_renam
         .share_mode(3)
         .open(&path)
         .unwrap();
-    let mut storage = crate::host::host_media::DiskWriteService::default();
+    let mut storage = crate::host::media::DiskWriteService::default();
     let (send, receive) = async_channel::bounded(2);
     let first = send.clone();
     storage.submit(tracks.next().unwrap(), move |result| {
@@ -1101,7 +1097,7 @@ fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_renam
     assert_eq!(failures[0].medium.as_deref(), Some("first.adf"));
     assert_eq!(
         failures[0].outcome,
-        crate::host_commands::StorageOutcome::NotPublished
+        crate::commands::StorageOutcome::NotPublished
     );
     assert_eq!(failures[0].operation, "Publish disk recording");
     drop(block_rename);
@@ -1157,7 +1153,7 @@ fn completed_original_write_and_later_stale_event_cannot_update_replacement() {
     let replacement = extended_adf(&[(0, vec![0x42; BYTES])]);
     fs::write(&other, &replacement).unwrap();
     let mut tracks = owner.take_closed_tracks().into_iter();
-    let mut storage = crate::host::host_media::DiskWriteService::default();
+    let mut storage = crate::host::media::DiskWriteService::default();
     let (sent, receive) = async_channel::bounded(2);
     let send = sent.clone();
     storage.submit(tracks.next().unwrap(), move |outcome| {
@@ -1181,7 +1177,7 @@ fn completed_original_write_and_later_stale_event_cannot_update_replacement() {
     assert_eq!(failures[0].drive, Some(0));
     assert_eq!(
         failures[0].outcome,
-        crate::host_commands::StorageOutcome::NotPublished
+        crate::commands::StorageOutcome::NotPublished
     );
     assert!(failures[0].cause.contains("original disk mount"));
     assert!(!owner.status().drives[0].write_failed);

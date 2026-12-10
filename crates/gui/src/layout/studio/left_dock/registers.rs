@@ -5,7 +5,7 @@
 use crate::host_commands::{EditRegister, HostCommand, StudioCommand};
 use crate::theme::ColorTokens;
 use egui::{Color32, RichText, Ui};
-use exchange::host_inspection::{
+use exchange::inspection::{
     CpuInspection, BIT_CCR_C, BIT_CCR_N, BIT_CCR_V, BIT_CCR_X, BIT_CCR_Z, MASK_PHYSICAL_ADDRESS,
     REGISTER_COUNT, REGISTER_STACK_POINTER,
 };

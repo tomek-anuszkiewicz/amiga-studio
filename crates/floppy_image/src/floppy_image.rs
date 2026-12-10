@@ -1,17 +1,18 @@
 //! Structure and update rules for ordinary DD ADF and single-revolution UAE-1ADF.
 
-mod layout;
+mod adf;
+mod extended_adf;
+mod image;
 mod magnetic;
 pub mod mfm;
 
+use adf::{complete_sectors, encode_sector_bytes, SECTOR_TRACK_BYTES};
 use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
+use extended_adf::{complete_raw_bits, raw_collision, write_raw_track};
 use floppy::{
     nominal_turn_cck, FloppyDisk, FloppyDrive, Track, RAW_CELL_HZ, TRACKS_PER_DISK, TRACK_BITS,
 };
-use layout::{
-    encode_sector_bytes, raw_collision, write_raw_track, Format, Image, SECTOR_TRACK_BYTES,
-};
-use magnetic::{raw_bit_at, raw_bit_location, sector_occurrences, sectors_on_track};
+use image::{Format, Image};
 use std::borrow::Borrow;
 
 pub const SECTORS_PER_TRACK: usize = 11;
@@ -142,44 +143,4 @@ pub fn tracks_match_adf<Tracks: Borrow<Option<Vec<Track>>>>(
     bytes: &[u8],
 ) -> Option<bool> {
     Some(drive.tracks().borrow().as_ref() == Some(&prepare_adf(bytes).ok()?.into_tracks()))
-}
-
-fn complete_sectors(
-    positions: &[u32],
-    surface: u8,
-    clock_hz: u32,
-) -> impl Iterator<Item = (usize, [u8; SECTOR_DATA_BYTES])> {
-    let cell_width = u64::from(clock_hz);
-    let sample_width = u64::from(RAW_CELL_HZ);
-    let pulses: Vec<_> = positions
-        .iter()
-        .map(|&tick| {
-            let angle = u64::from(tick) * sample_width;
-            // The first CCK at a nominal boundary samples the boundary itself.
-            // Use the same nominal slot angles as the drive's packed track.
-            angle - (angle % cell_width) % sample_width
-        })
-        .collect();
-    let sectors = sectors_on_track(&pulses, surface, clock_hz, |number, data, _, _| {
-        (number, data)
-    });
-    let counts = sector_occurrences(sectors.iter().map(|(number, _)| *number));
-    sectors
-        .into_iter()
-        .filter(move |(number, _)| counts[*number] == 1)
-}
-
-fn complete_raw_bits(positions: &[u32], lap: u32, bits: u32) -> Result<Vec<u8>, u32> {
-    let mut payload = vec![0; bits.div_ceil(8) as usize];
-    let mut conflict = None;
-    for &tick in positions {
-        let bit = raw_bit_at(tick, lap, bits);
-        let (byte, flag) = raw_bit_location(bit);
-        let byte = &mut payload[byte];
-        if *byte & flag != 0 {
-            conflict = Some(conflict.map_or(bit, |earlier: u32| earlier.min(bit)));
-        }
-        *byte |= flag;
-    }
-    conflict.map_or(Ok(payload), Err)
 }

@@ -6,7 +6,6 @@ use crate::game_library;
 use crate::host_keys::{amiga_key_code, amiga_key_name, frontend_key_position, HostKey};
 use crate::kickstarts::{native as kickstarts, sha256};
 use crate::player_config::{frontend_action_label, FrontendAction, InputSource, JOYSTICK_CONTACTS};
-use exchange::library_media::validate_packaged_save;
 use std::collections::HashSet;
 use std::fs;
 use std::io::BufWriter;
@@ -123,10 +122,6 @@ fn load_game(directory: &Path) -> Result<PackagedGame, String> {
         .transpose()?
         .unwrap_or_default();
 
-    let disk_bytes: Vec<_> = disks
-        .iter()
-        .map(|disk| (disk.id.as_str(), disk.bytes.as_slice()))
-        .collect();
     let start_states = manifest
         .start_states
         .iter()
@@ -136,9 +131,7 @@ fn load_game(directory: &Path) -> Result<PackagedGame, String> {
                     return Err("The start state needs a name".into());
                 }
                 let path = crate::start_state_storage::entry_path(directory, &manifest, &entry.id)?;
-                let bytes = fs::read(path).map_err(|error| error.to_string())?;
-                validate_packaged_save(&bytes, &manifest, &rom, &disk_bytes)?;
-                Ok(bytes)
+                fs::read(path).map_err(|error| error.to_string())
             };
             let bytes = read()
                 .map_err(|error| format!("Start state {} ({}): {error}", entry.name, entry.id))?;

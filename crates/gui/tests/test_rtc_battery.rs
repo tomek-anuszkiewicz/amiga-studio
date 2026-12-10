@@ -6,7 +6,7 @@ mod preferences;
 
 use common::TestContext as _;
 use eframe::Storage;
-use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::commands::{HostCommand, StudioCommand};
 use exchange::machine_config::DeviceKind;
 use exchange::rtc_battery::RtcBattery;
 use gui::EmulatorApp;
@@ -38,7 +38,8 @@ fn battery_offset_persists_separately_and_ui_refreshes_host_utc() {
     assert!(common::command(
         &mut restarted,
         HostCommand::RestorePlayer {
-            media: exchange::host_commands::RestoreMedia::default(),
+            show_game: false,
+            media: exchange::commands::RestoreMedia::default(),
             json: snapshot,
             game_id: None,
             ports: [DeviceKind::Mouse, DeviceKind::Joystick],

@@ -3,9 +3,9 @@
 #[path = "../../../tests/fps/floppy_fps/benchmark/sample.rs"]
 mod sample;
 
-use crate::host_commands::HostStatus;
+use crate::commands::HostStatus;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::host_commands::ViewMode;
+use crate::commands::ViewMode;
 pub(crate) use sample::{observe_guest, FieldTrace};
 pub use sample::{
     Guest as FloppyGuest, Observation as FloppyObservation, Sample as FloppySample,

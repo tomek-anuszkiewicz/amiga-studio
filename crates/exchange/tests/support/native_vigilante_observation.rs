@@ -1,10 +1,10 @@
 //! Read both RAM banks from the native game owner at its paused checkpoint.
 
 use super::MachineOwner;
-use crate::host_commands::ViewMode;
+use crate::commands::ViewMode;
 use config::{A500Config, VideoStandard};
 use machine_loop::A500Machine;
-use save_state::launch::{DeviceKind, MachineSetup};
+use save_state::machine::{DeviceKind, MachineSetup};
 use std::{fs, io, path::PathBuf};
 
 #[derive(Debug)]

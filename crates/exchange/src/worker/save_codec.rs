@@ -2,27 +2,35 @@
 
 use crate::machine_config::DeviceKind;
 use crate::media::{MachineSetup, SourceImage};
-use crate::save_metadata::SaveAssociation;
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(test, feature = "native-test-observation")
-))]
-use crate::save_metadata::SaveStateHeader;
+use crate::save_metadata::{SaveAssociation, SaveDocumentReply, SaveDocumentRequest, SaveMetadata};
+
+pub fn edit_save_document(request: SaveDocumentRequest) -> Result<SaveDocumentReply, String> {
+    match request {
+        SaveDocumentRequest::Inspect(document) => save_state::read_metadata(&document)
+            .map(|metadata| SaveDocumentReply::Metadata(SaveMetadata::from_core(metadata))),
+        SaveDocumentRequest::ReplaceDescription {
+            document,
+            description,
+        } => save_state::replace_description(&document, &description)
+            .map(SaveDocumentReply::Document),
+    }
+    .map_err(|error| error.to_string())
+}
 
 impl DeviceKind {
-    pub(in crate::worker) fn into_core(self) -> save_state::launch::DeviceKind {
+    pub(in crate::worker) fn into_core(self) -> save_state::machine::DeviceKind {
         match self {
-            Self::Disconnected => save_state::launch::DeviceKind::Disconnected,
-            Self::Mouse => save_state::launch::DeviceKind::Mouse,
-            Self::Joystick => save_state::launch::DeviceKind::Joystick,
+            Self::Disconnected => save_state::machine::DeviceKind::Disconnected,
+            Self::Mouse => save_state::machine::DeviceKind::Mouse,
+            Self::Joystick => save_state::machine::DeviceKind::Joystick,
         }
     }
 
-    pub(in crate::worker) fn from_core(device: save_state::launch::DeviceKind) -> Self {
+    pub(in crate::worker) fn from_core(device: save_state::machine::DeviceKind) -> Self {
         match device {
-            save_state::launch::DeviceKind::Disconnected => Self::Disconnected,
-            save_state::launch::DeviceKind::Mouse => Self::Mouse,
-            save_state::launch::DeviceKind::Joystick => Self::Joystick,
+            save_state::machine::DeviceKind::Disconnected => Self::Disconnected,
+            save_state::machine::DeviceKind::Mouse => Self::Mouse,
+            save_state::machine::DeviceKind::Joystick => Self::Joystick,
         }
     }
 }
@@ -36,8 +44,8 @@ impl SourceImage {
 }
 
 impl MachineSetup {
-    pub(in crate::worker) fn into_core(self) -> save_state::launch::MachineSetup {
-        save_state::launch::MachineSetup {
+    pub(in crate::worker) fn into_core(self) -> save_state::machine::MachineSetup {
+        save_state::machine::MachineSetup {
             config: self.config.into_core(),
             ports: self.ports.map(DeviceKind::into_core),
             drives: self.drives,
@@ -62,12 +70,7 @@ impl SaveAssociation {
     }
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(test, feature = "native-test-observation")
-))]
-impl SaveStateHeader {
-    #[cfg(not(target_arch = "wasm32"))]
+impl SaveMetadata {
     pub(in crate::worker) fn from_core(header: save_state::SaveStateHeader) -> Self {
         Self {
             timestamp: header.timestamp,
@@ -75,20 +78,6 @@ impl SaveStateHeader {
             association: SaveAssociation::from_core(header.association),
             read_only: header.read_only,
             description: header.description,
-        }
-    }
-
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        any(test, feature = "native-test-observation")
-    ))]
-    pub(in crate::worker) fn into_core(self) -> save_state::SaveStateHeader {
-        save_state::SaveStateHeader {
-            timestamp: self.timestamp,
-            screenshot_png: self.screenshot_png,
-            association: self.association.into_core(),
-            read_only: self.read_only,
-            description: self.description,
         }
     }
 }

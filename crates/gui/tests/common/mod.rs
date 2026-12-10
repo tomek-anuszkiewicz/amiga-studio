@@ -2,15 +2,16 @@
 
 use egui::{Context, RawInput, Ui};
 use egui_kittest::{Harness, TestRenderer};
-use exchange::host_commands::{
+use exchange::commands::{
     FrontendEvent, HostCommand, HostObservation, HostReply, HostValue, InputObservation,
-    StudioCommand, StudioValue, MAX_INSPECTION_BYTES,
+    SaveSnapshot, StudioCommand, StudioValue, MAX_INSPECTION_BYTES,
 };
-use exchange::host_inspection::{CpuInspection, HostInspection};
-use exchange::save_catalog::read_save_header;
-use exchange::save_metadata::SaveStateHeader;
-use exchange::test_support::{MachineObservation, NativeFixture};
+use exchange::host_runtime::edit_save_document;
+use exchange::inspection::{CpuInspection, HostInspection};
+use exchange::save_metadata::{SaveDocumentReply, SaveDocumentRequest, SaveMetadata};
+use exchange::test_support::{MachineObservation, NativeFixture, TestSave};
 use exchange::Startup;
+use gui::game_library::{persist_snapshot, LibraryGame, ProgressWriteError, SaveKind};
 use gui::{EmulatorApp, ViewMode};
 use std::cell::Cell;
 use std::ops::Deref;
@@ -313,9 +314,9 @@ pub fn with_library_configuration(startup: Startup, library: &Path) -> EmulatorA
         game.manifest.id.clone(),
     )
     .unwrap();
-    let path = gui::game_library::persist_save(&game, &save).unwrap();
+    let path = persist_save(&game, &save).unwrap();
     launch.start_library_game(game, Some(path));
-    settle(&mut launch, &Context::default());
+    wait(&mut launch, &Context::default(), |app| !app.player.busy);
     assert!(launch.file_error.is_none(), "{:?}", launch.file_error);
     assert!(launch.player.native.active_game.take().is_some());
     launch.player.native.saves.clear();
@@ -323,6 +324,30 @@ pub fn with_library_configuration(startup: Startup, library: &Path) -> EmulatorA
     let mut app = EmulatorApp::with_startup(startup);
     app.player = std::mem::take(&mut launch.player);
     app
+}
+
+pub fn persist_save(game: &LibraryGame, json: &str) -> Result<PathBuf, ProgressWriteError> {
+    persist_fixture_save(game, json, SaveKind::Ordinary)
+}
+
+pub fn persist_quicksave(game: &LibraryGame, json: &str) -> Result<PathBuf, ProgressWriteError> {
+    persist_fixture_save(game, json, SaveKind::Quick)
+}
+
+fn persist_fixture_save(
+    game: &LibraryGame,
+    json: &str,
+    kind: SaveKind,
+) -> Result<PathBuf, ProgressWriteError> {
+    let header = TestSave::from_json(json)
+        .map_err(ProgressWriteError::Invalid)?
+        .header;
+    let snapshot = SaveSnapshot {
+        json: json.to_owned(),
+        association: header.association,
+        timestamp: header.timestamp,
+    };
+    persist_snapshot(game, &snapshot, kind)
 }
 
 /// Uses the production command boundary while the GUI has no outstanding replies.
@@ -455,13 +480,20 @@ pub fn snapshot(app: &mut EmulatorApp) -> MachineObservation {
 }
 
 pub struct ObservedSave {
-    pub header: SaveStateHeader,
+    pub header: SaveMetadata,
     pub state: Box<MachineObservation>,
 }
 
 pub fn observe_save(app: &mut EmulatorApp) -> ObservedSave {
     ObservedSave {
-        header: read_save_header(snapshot_json(app).as_bytes()).unwrap(),
+        header: match edit_save_document(SaveDocumentRequest::Inspect(
+            snapshot_json(app).into_bytes(),
+        ))
+        .unwrap()
+        {
+            SaveDocumentReply::Metadata(metadata) => metadata,
+            SaveDocumentReply::Document(_) => panic!("expected save metadata"),
+        },
         state: Box::new(snapshot(app)),
     }
 }

@@ -1,6 +1,5 @@
 //! Studio session dialogs and library feedback.
 
-use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 const ERROR_DIALOG: &str = "studio-file-error-dialog";
 
@@ -56,7 +55,6 @@ pub(super) fn render_error(app: &mut EmulatorApp, ctx: &egui::Context) {
 pub(super) fn render_native_dialogs(app: &mut EmulatorApp, ctx: &egui::Context) {
     app.render_studio_save_description(ctx);
     app.render_studio_start_state_name(ctx);
-    app.render_studio_missing_configuration(ctx);
 }
 
 pub(super) fn render_undo(app: &mut EmulatorApp, ui: &mut egui::Ui) {
@@ -89,7 +87,7 @@ impl EmulatorApp {
             });
         let (save, cancel) = dialog.inner;
         if save {
-            self.commit_save_description();
+            self.commit_save_description(ctx);
         } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
             self.player.native.save_catalog.description = None;
         }
@@ -129,73 +127,7 @@ impl EmulatorApp {
             });
         });
         if !cancel && !modal.should_close() {
-            self.complete_start_state_name(edit, confirm);
-        }
-    }
-
-    fn render_studio_missing_configuration(&mut self, ctx: &egui::Context) {
-        let Some(repair) = &mut self.player.native.missing_configuration else {
-            return;
-        };
-        let mut save = false;
-        let mut cancel = false;
-        let mut configure = false;
-        let dialog = egui::Modal::new(egui::Id::unique("studio-missing-game-configuration")).show(
-            ctx,
-            |ui| {
-                ui.set_max_width((ctx.viewport_rect().width() - 40.0).min(430.0));
-                ui.heading("Configuration missing");
-                ui.label(format!(
-                    "{} needs an existing configuration from this library.",
-                    repair.game.manifest.title
-                ));
-                if self.player.catalog.configurations.is_empty() {
-                    ui.label("Create a configuration for this library before starting the game.");
-                    configure = ui.button("Open Configurations").clicked();
-                } else {
-                    let selected = self
-                        .player
-                        .catalog
-                        .configurations
-                        .iter()
-                        .find(|configuration| configuration.id == repair.replacement)
-                        .map_or("Choose a configuration", |configuration| {
-                            configuration.name.as_str()
-                        });
-                    egui::ComboBox::new("repair_configuration", "Game configuration")
-                        .selected_text(selected)
-                        .truncate()
-                        .show_ui(ui, |ui| {
-                            for configuration in &self.player.catalog.configurations {
-                                ui.selectable_value(
-                                    &mut repair.replacement,
-                                    configuration.id.clone(),
-                                    &configuration.name,
-                                );
-                            }
-                        });
-                }
-                if let Some(error) = &repair.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    save = ui
-                        .add_enabled(
-                            !repair.replacement.is_empty(),
-                            egui::Button::new("Save reference and continue"),
-                        )
-                        .clicked();
-                    cancel = ui.button("Cancel").clicked();
-                });
-            },
-        );
-        if configure {
-            self.player.native.missing_configuration = None;
-            self.navigate_player(PlayerScreen::Configuration);
-        } else if cancel || dialog.should_close() {
-            self.player.native.missing_configuration = None;
-        } else if save {
-            self.repair_game_configuration();
+            self.complete_start_state_name(ctx, edit, confirm);
         }
     }
 }

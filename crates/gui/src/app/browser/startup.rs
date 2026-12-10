@@ -1,8 +1,8 @@
 //! Browser Player startup and configuration loading.
 
 use super::EmulatorApp;
-use crate::app_host::AppHost;
 use crate::player::PlayerScreen;
+use crate::runtime::AppHost;
 use exchange::Startup;
 
 pub const APPLICATION_TITLE: &str = "Amiga 500 Player";

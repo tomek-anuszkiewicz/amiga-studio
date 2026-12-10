@@ -4,10 +4,10 @@ mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
 use egui_kittest::{kittest::NodeT, Harness};
-use exchange::host_commands::{
+use exchange::commands::{
     FrontendEvent, HistoryCommand, HostCommand, HostObservation, HostValue, StudioCommand,
 };
-use exchange::host_inspection::{disassemble, WatchAccess, DEFAULT_TEMPORAL_CAPACITY};
+use exchange::inspection::{disassemble, WatchAccess, DEFAULT_TEMPORAL_CAPACITY};
 use exchange::machine_config::{DeviceKind, MachineConfig, VideoStandard, KICKSTART_ROM_SIZE};
 use exchange::media::MachineSetup;
 use exchange::test_support::{MachineObservation, NativeFixture};

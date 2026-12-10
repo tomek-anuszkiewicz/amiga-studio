@@ -33,8 +33,15 @@ pub struct DescriptionDraft {
     pub focus_text: bool,
 }
 
+#[derive(Debug)]
+struct PendingDescriptionWrite {
+    game: LibraryGame,
+    reply: async_channel::Receiver<Result<(), String>>,
+}
+
 #[derive(Debug, Default)]
 pub struct SaveCatalogActions {
+    description_write: Option<PendingDescriptionWrite>,
     deletions: Vec<PendingDeletion>,
     pub description: Option<DescriptionDraft>,
     pub times: crate::host_clock::SaveTimes,
@@ -56,15 +63,46 @@ impl SaveCatalogActions {
 }
 
 impl EmulatorApp {
-    pub(crate) fn commit_save_description(&mut self) {
-        if let Some(draft) = self.player.native.save_catalog.description.take() {
-            let result = game_library::edit_save_description(&draft.game, &draft.path, &draft.text);
-            let directory = draft.game.directory.clone();
-            let game_id = draft.game.manifest.id.clone();
+    pub(crate) fn commit_save_description(&mut self, ctx: &egui::Context) {
+        let actions = &mut self.player.native.save_catalog;
+        if actions.description_write.is_some() {
+            return;
+        }
+        if let Some(draft) = actions.description.take() {
+            let (send, receive) = async_channel::bounded(1);
+            let game = draft.game.clone();
+            let ctx = ctx.clone();
+            blocking::unblock(move || {
+                let result =
+                    game_library::edit_save_description(&draft.game, &draft.path, draft.text);
+                let _ = send.try_send(result);
+                ctx.request_repaint();
+            })
+            .detach();
+            actions.description_write = Some(PendingDescriptionWrite {
+                game,
+                reply: receive,
+            });
+        }
+    }
+
+    pub(crate) fn poll_save_description(&mut self) {
+        let actions = &mut self.player.native.save_catalog;
+        let Some(pending) = &actions.description_write else {
+            return;
+        };
+        let result = match pending.reply.try_recv() {
+            Ok(result) => result,
+            Err(async_channel::TryRecvError::Empty) => return,
+            Err(async_channel::TryRecvError::Closed) => {
+                Err("Background save editing stopped unexpectedly".into())
+            }
+        };
+        if let Some(PendingDescriptionWrite { game, .. }) = actions.description_write.take() {
             if let Err(error) = result {
                 self.file_error = Some(format!("Could not edit save description: {error}"));
             }
-            self.refresh_game_saves(&directory, &game_id);
+            self.refresh_game_saves(&game.directory, &game.manifest.id);
         }
     }
 

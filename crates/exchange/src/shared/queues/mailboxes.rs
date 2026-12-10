@@ -3,7 +3,7 @@ use super::{
     CommandWork, FrontendEvent, HostCommand, HostEvent, HostInputEvent, HostRequest, HostStatus,
     Mailboxes,
 };
-use crate::host_commands::HostReply;
+use crate::commands::HostReply;
 use std::collections::VecDeque;
 
 impl Mailboxes {
@@ -40,16 +40,18 @@ impl Mailboxes {
             .push_back(CommandWork::DiskWriteFinished(outcome));
     }
 
-    pub(crate) fn finish_adf_read(
+    pub(crate) fn finish_media_read(
         &mut self,
         request: u64,
         generation: u64,
-        prepared: Result<crate::shared::storage::PreparedAdfs, String>,
+        prepared: Result<crate::shared::storage::PreparedMedia, String>,
         mut errors: Vec<String>,
     ) {
-        if self.adf_pending != Some((request, generation)) || self.input_generation != generation {
+        if self.media_pending != Some((request, generation)) || self.input_generation != generation
+        {
             return;
         }
+        self.media_pending = None;
         let prepared = match prepared {
             Ok(prepared) => Some(prepared),
             Err(cause) => {
@@ -61,8 +63,8 @@ impl Mailboxes {
             self.adf_errors.insert(request, errors);
         }
         self.pending_completions = true;
-        self.commands.push_back(CommandWork::AdfsPrepared(
-            crate::shared::storage::AdfResult {
+        self.commands.push_back(CommandWork::MediaPrepared(
+            crate::shared::storage::MediaReadResult {
                 request,
                 generation,
                 prepared,
@@ -111,12 +113,13 @@ impl Mailboxes {
                     HostCommand::Pause
                         | HostCommand::PauseForNavigation
                         | HostCommand::CurrentPicture { .. }
+                        | HostCommand::SaveDocument(_)
                 );
             #[cfg(not(target_arch = "wasm32"))]
             let allowed = allowed
                 || matches!(
                     request.command,
-                    HostCommand::Studio(crate::host_commands::StudioCommand::Inspect)
+                    HostCommand::Studio(crate::commands::StudioCommand::Inspect)
                 );
             if allowed {
                 // Keep the command's slot so its reply follows every earlier submission.

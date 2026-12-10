@@ -12,9 +12,8 @@ mod gamepads;
 #[cfg(not(target_arch = "wasm32"))]
 pub use gamepads::collect_native_gamepad;
 mod input;
-pub mod save_catalog;
-
 #[cfg(not(target_arch = "wasm32"))]
-pub mod host_gamepads;
-#[path = "../host_media/mod.rs"]
-pub mod host_media;
+pub mod library;
+pub mod media;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native_gamepads;

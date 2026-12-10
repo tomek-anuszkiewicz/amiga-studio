@@ -4,12 +4,10 @@ use egui::{
     accesskit::{Node, NodeId, Role},
     Event, Key, Modifiers, PointerButton, Pos2,
 };
-use exchange::host_commands::{
-    FrontendEvent, HostCommand, HostObservation, HostValue, StudioCommand,
-};
-use exchange::host_video::FrameInfo;
+use exchange::commands::{FrontendEvent, HostCommand, HostObservation, HostValue, StudioCommand};
 use exchange::machine_config::{DeviceKind, MachineConfig};
 use exchange::media::{DiskFile, MachineSetup};
+use exchange::video::FrameInfo;
 use gui::game_library::GameLibrary;
 use gui::keyboard_input::{receive_key, receive_pointer_press, PhysicalKey};
 use gui::player::PlayerScreen;

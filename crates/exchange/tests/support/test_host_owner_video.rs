@@ -3,8 +3,8 @@
 use super::host_session;
 use super::video_read::{InspectPicture, VideoRead};
 
-use crate::host_commands::{HostCommand, HostStatus};
-use crate::host_video::{FrameInfo, VideoExchange};
+use crate::commands::{HostCommand, HostStatus};
+use crate::video::{FrameInfo, VideoExchange};
 use crate::worker::MachineOwner;
 use config::VideoStandard;
 use host_session::session;
@@ -34,8 +34,7 @@ fn start_accelerated_playback(
     let frame = &source.machine.denise.frame_builder;
     assert_eq!(frame.interlaced, interlace, "{variant:?}");
     let first_odd = frame.field_odd;
-    let mut owner =
-        MachineOwner::from_debugger(*source, crate::host_commands::ViewMode::ScreenOnly);
+    let mut owner = MachineOwner::from_debugger(*source, crate::commands::ViewMode::ScreenOnly);
     let video = MachineOwner::new_video_exchange();
     let initial = owner.status();
     let generation = initial.generation;

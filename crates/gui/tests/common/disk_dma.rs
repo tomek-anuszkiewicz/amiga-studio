@@ -1,9 +1,9 @@
 use crate::common;
-use exchange::host_commands::EditRegister;
-use exchange::host_commands::{
+use exchange::commands::EditRegister;
+use exchange::commands::{
     HostCommand, HostObservation, HostValue, StudioCommand, MAX_INSPECTION_BYTES,
 };
-use exchange::host_inspection::BreakpointManager;
+use exchange::inspection::BreakpointManager;
 use gui::EmulatorApp;
 use std::time::{Duration, Instant};
 

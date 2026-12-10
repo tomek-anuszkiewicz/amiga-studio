@@ -1,6 +1,6 @@
 //! Deliver queued control edges on the machine timeline.
 
-use crate::host_input::{HostInputEvent, InputQueue};
+use crate::input::{HostInputEvent, InputQueue};
 use machine_loop::A500Machine;
 
 /// Only the machine owner applies events. Each button edge reaches a CCK sample.

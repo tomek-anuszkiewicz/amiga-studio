@@ -1,6 +1,6 @@
 //! Game framebuffer texture, monitor geometry and mouse capture.
 
-use crate::host_video::FrameInfo;
+use crate::video::FrameInfo;
 use crate::video_frame::{ScreenScale, VideoFrame};
 use egui::{load::SizedTexture, pos2, Color32, Rect, Stroke};
 

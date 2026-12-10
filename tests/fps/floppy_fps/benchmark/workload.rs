@@ -2,13 +2,14 @@
 
 #[path = "../../runners/direct_load.rs"]
 mod direct_load;
-#[path = "../../../../crates/save_state/tests/support/recording.rs"]
+#[path = "../../../../crates/floppy_image/tests/support/recording.rs"]
 mod recording;
 #[path = "sample.rs"]
 mod sample;
 
 use floppy_image::{prepare_adf, SECTOR_DATA_BYTES};
 use machine_loop::config::{mask::dmacon::BIT_DSKEN, A500Config, VideoStandard};
+use machine_loop::floppy as drive;
 use machine_loop::floppy::MagneticRecordings;
 use machine_loop::A500Machine;
 use recording::RecordingFormat;

@@ -1,7 +1,6 @@
 //! Browse the single supplied game and explicitly choose a start or saved session.
 
 use crate::EmulatorApp;
-use exchange::save_catalog::read_save_preview;
 
 impl EmulatorApp {
     pub(super) fn render_library(&mut self, ui: &mut egui::Ui) {
@@ -22,6 +21,7 @@ impl EmulatorApp {
         }
         let mut reset = false;
         let mut prepared = None;
+        let mut preview_request = None;
         let mut load = None;
         let mut delete = None;
         let mut preview = self.player.browser.preview.clone();
@@ -54,12 +54,21 @@ impl EmulatorApp {
                         }
                     });
                     if preview.as_deref() == Some(&source) {
-                        image(
-                            ui,
-                            egui::Id::unique(("starting-preview", &start.id)),
-                            || read_save_preview(&start.bytes).unwrap_or_default(),
-                            ui.available_width(),
-                        );
+                        match self.player.browser.start_previews.get(&start.id) {
+                            Some(Some(Ok(bytes))) => image(
+                                ui,
+                                egui::Id::unique(("starting-preview", &start.id)),
+                                || bytes.clone(),
+                                ui.available_width(),
+                            ),
+                            Some(Some(Err(error))) => {
+                                ui.label(error);
+                            }
+                            Some(None) => {
+                                ui.label("Reading preview…");
+                            }
+                            None => preview_request = Some((start.id.clone(), start.bytes.clone())),
+                        }
                     }
                 });
             }
@@ -119,6 +128,9 @@ impl EmulatorApp {
             .and_then(|id| game.start_states.iter().find(|state| state.id == id))
             .map(|state| String::from_utf8(state.bytes.clone()));
         self.player.browser.preview = preview;
+        if let Some((id, document)) = preview_request {
+            self.request_start_preview(id, document);
+        }
         if let Some(saved) = saved {
             match saved {
                 Ok(json) => self.start_packaged_game(Some(json)),

@@ -4,7 +4,7 @@
 use crate::media::SourceImage;
 #[cfg(feature = "native-test-observation")]
 use crate::{
-    host_commands::StorageFailure,
+    commands::StorageFailure,
     machine_config::{DeviceKind, MachineConfig},
 };
 #[cfg(feature = "native-test-observation")]
@@ -148,7 +148,7 @@ impl NativeFixture {
     ) -> Result<(DebuggerSession, Vec<StorageFailure>), String> {
         let mut session = DebuggerSession::from_config(config.into_core());
         if let Some(image) = self.kickstart {
-            save_state::launch::install_rom(
+            save_state::machine::install_rom(
                 &mut session.machine,
                 &mut session.sources,
                 image.into_core(),
@@ -169,7 +169,7 @@ impl NativeFixture {
             fixture.prepare(&mut session)?;
         }
         for (register, value) in self.d_registers {
-            if register >= crate::host_inspection::REGISTER_COUNT {
+            if register >= crate::inspection::REGISTER_COUNT {
                 return Err("Invalid fixture data register index".into());
             }
             session.machine.cpu.state.set_d_long(register, value);
@@ -178,7 +178,7 @@ impl NativeFixture {
             session.machine.instructions = count;
         }
         if let Some(ports) = self.ports {
-            save_state::launch::reconcile_ports(
+            save_state::machine::reconcile_ports(
                 &mut session.machine,
                 ports.map(DeviceKind::into_core),
             );
@@ -296,8 +296,8 @@ impl MachineObservation {
         Self(Box::new(state))
     }
 
-    pub fn cpu(&self) -> crate::host_inspection::CpuInspection {
-        crate::host_inspection::CpuInspection::capture(&self.0.cpu)
+    pub fn cpu(&self) -> crate::inspection::CpuInspection {
+        crate::inspection::CpuInspection::capture(&self.0.cpu)
     }
 
     pub fn cck(&self) -> u64 {

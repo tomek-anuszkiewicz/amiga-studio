@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::input::InputConsumer;
-use crate::host_input::{InputQueue, DELIVERIES_PER_FIELD};
+use crate::input::{InputQueue, DELIVERIES_PER_FIELD};
 use config::VideoStandard;
 use machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK;
 use machine_loop::A500Machine;

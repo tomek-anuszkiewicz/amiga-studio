@@ -413,6 +413,23 @@ impl GameDraft {
             }
         }
         manifest.validate()?;
+        if let Some(game) = &self.original {
+            let mut reference_edit = game.manifest.clone();
+            reference_edit.configuration.clone_from(&self.configuration);
+            if game.manifest.configuration != self.configuration
+                && *manifest == reference_edit
+                && self.description == game.description
+                && self.artwork.is_none()
+                && self.imports.is_empty()
+            {
+                crate::game_library::replace_configuration(
+                    directory,
+                    &game.manifest,
+                    &self.configuration,
+                )?;
+                return Ok(issues);
+            }
+        }
         let changed_description = self
             .original
             .as_ref()

@@ -1,7 +1,7 @@
 //! Identity and current paths of native library entries.
 
 use super::{GameLibrary, LibraryGame};
-use exchange::library_media::has_duplicate_id;
+use exchange::library::has_duplicate_id;
 use std::path::{Path, PathBuf};
 
 impl LibraryGame {

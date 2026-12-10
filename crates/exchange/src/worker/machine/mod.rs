@@ -1,17 +1,17 @@
 //! Complete machine ownership and host pacing, without thread or browser handles.
 
-use crate::host_commands::{
+use crate::commands::{
     HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue, InputObservation,
     SaveSnapshot, StorageFailure,
 };
-use crate::host_video::InterlacedPair;
 use crate::machine_config::DeviceKind;
 use crate::rtc_battery::RtcBattery;
+use crate::video::InterlacedPair;
 use crate::worker::playback::Playback;
 use config::FLOPPY_DRIVE_COUNT;
 use floppy_image::tracks_match_adf;
 use machine_loop::A500Machine;
-use save_state::{launch, ManualProgress, MediaSources, SaveAssociation};
+use save_state::{machine, ManualProgress, MediaSources, SaveAssociation};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
@@ -50,6 +50,7 @@ mod video_read;
 mod views;
 use disks::PlayerDisks;
 use restore::FileLoad;
+pub(super) use restore::FileRestore;
 use std::time::Duration;
 
 #[derive(Debug)]
@@ -100,7 +101,7 @@ impl MachineOwner {
     pub(crate) fn capture_save(&self) -> Result<save_state::SaveState, String> {
         let mut saved = save_state::SaveState::capture(&self.machine, &self.sources)
             .map_err(|error| error.to_string())?;
-        saved.header.timestamp = crate::host_clock::utc_now().max(0) as u64;
+        saved.header.timestamp = crate::clock::utc_now().max(0) as u64;
         saved.header.association = self.association.clone();
         saved.header.read_only = self.disks.read_only;
         Ok(saved)
@@ -257,7 +258,7 @@ impl MachineOwner {
             last_input_cck: self.playback.last_input_cck,
             input_poll_seconds: f64::from(self.machine.agnus.field_ccks())
                 / f64::from(self.machine.config.video_standard().color_clock_hz())
-                / f64::from(crate::host_input::DELIVERIES_PER_FIELD),
+                / f64::from(crate::input::DELIVERIES_PER_FIELD),
             field_number: self.machine.denise.frame_builder.frame_number,
             publication: self.publication,
             running: self.machine.running,
@@ -273,11 +274,11 @@ impl MachineOwner {
             shutdown: self.shutdown,
             halted: self.machine.cpu.state.is_halted(),
             stopped: self.machine.cpu.state.is_stopped(),
-            ports: launch::port_kinds(&self.machine.game_ports).map(DeviceKind::from_core),
+            ports: machine::port_kinds(&self.machine.game_ports).map(DeviceKind::from_core),
             drive_reset_sequence: self.drive_reset_sequence,
             drives: std::array::from_fn(|index| {
                 let drive = self.machine.floppy.drive(index);
-                crate::host_commands::DriveStatus {
+                crate::commands::DriveStatus {
                     connected: drive.connected,
                     inserted: drive.disk_inserted,
                     read_only: self.disks.read_only[index],
@@ -300,27 +301,31 @@ impl MachineOwner {
         }
     }
 
-    pub(crate) fn execute_prepared(
+    pub(in crate::worker) fn execute_prepared(
         &mut self,
         request: HostRequest,
-        prepared: Result<crate::shared::storage::PreparedAdfs, String>,
+        prepared: Result<crate::shared::storage::PreparedMedia, String>,
+        saved: Option<FileRestore>,
     ) -> HostReply {
         let id = request.id;
         let was_running = self.machine.running;
         let step = self.track_explicit_step(&request.command);
+        let catalog = matches!(&request.command, HostCommand::SaveDocument(_));
         let observing = matches!(
             &request.command,
-            HostCommand::Observe(_) | HostCommand::CurrentPicture { .. }
+            HostCommand::Observe(_)
+                | HostCommand::CurrentPicture { .. }
+                | HostCommand::SaveDocument(_)
         );
         let explicit_picture = matches!(&request.command, HostCommand::CurrentPicture { .. });
         let restore = request.command.restores_picture();
         let visual_edit = request.command.refreshes_stopped_picture();
         let before = self.status();
-        let value = if request.generation != self.generation {
+        let value = if request.generation != self.generation && !catalog {
             self.release_disk_settlement(&request.command);
             Err("Command belongs to an obsolete runtime generation".into())
         } else {
-            self.execute_current(request, prepared)
+            self.execute_current(request, prepared, saved)
         };
         let after = self.status();
         let invalidated = after.running
@@ -364,7 +369,8 @@ impl MachineOwner {
     fn execute_current(
         &mut self,
         request: HostRequest,
-        prepared: Result<crate::shared::storage::PreparedAdfs, String>,
+        prepared: Result<crate::shared::storage::PreparedMedia, String>,
+        saved: Option<FileRestore>,
     ) -> Result<HostValue, String> {
         self.check_view_request(&request)?;
         if let HostCommand::CurrentPicture { cck } = &request.command {
@@ -380,7 +386,7 @@ impl MachineOwner {
         }
         let advances_revision = !matches!(
             &request.command,
-            HostCommand::Observe(_) | HostCommand::SupplyUtc(_)
+            HostCommand::Observe(_) | HostCommand::SupplyUtc(_) | HostCommand::SaveDocument(_)
         );
         let advances_revision =
             advances_revision && !matches!(&request.command, HostCommand::SaveSnapshot);
@@ -389,7 +395,7 @@ impl MachineOwner {
         }
         self.check_disk_barrier(&request.command)?;
         self.release_disk_settlement(&request.command);
-        self.apply(request.command, prepared?)
+        self.apply(request.command, prepared?, saved)
     }
 
     fn observe(&self, observation: HostObservation) -> Result<HostValue, String> {
@@ -457,9 +463,9 @@ impl MachineOwner {
         }
     }
 
-    pub fn collect_input(&mut self, event: crate::host_input::HostInputEvent) {
+    pub fn collect_input(&mut self, event: crate::input::HostInputEvent) {
         if self.gameplay_enabled() {
-            if let crate::host_input::HostInputEvent::ReleaseMouse { port } = event {
+            if let crate::input::HostInputEvent::ReleaseMouse { port } = event {
                 self.playback.input.pending.discard_mouse(port);
             }
             self.playback.collected_input.push(event);
@@ -500,7 +506,8 @@ impl MachineOwner {
     fn apply(
         &mut self,
         command: HostCommand,
-        mut opened: crate::shared::storage::PreparedAdfs,
+        mut opened: crate::shared::storage::PreparedMedia,
+        saved: Option<FileRestore>,
     ) -> Result<HostValue, String> {
         match command {
             HostCommand::CurrentPicture { .. } => return Ok(HostValue::Done),
@@ -543,6 +550,9 @@ impl MachineOwner {
                 self.release_disk_bindings();
                 self.shutdown = true;
             }
+            HostCommand::SaveDocument(request) => {
+                return super::save_codec::edit_save_document(request).map(HostValue::SaveDocument);
+            }
             HostCommand::SaveSnapshot => {
                 let saved = self.capture_save()?;
                 let json = saved.to_json().map_err(|error| error.to_string())?;
@@ -552,35 +562,29 @@ impl MachineOwner {
                         saved.header.association,
                     ),
                     timestamp: saved.header.timestamp,
+                    #[cfg(target_arch = "wasm32")]
+                    screenshot_png: saved.header.screenshot_png,
                 }));
             }
             HostCommand::RestorePlayer {
-                json,
                 media,
-                game_id,
                 ports,
                 resume,
+                ..
             } => {
                 return self.restore_player_file(
-                    &json,
+                    saved.ok_or("The save document is unavailable")?,
                     media,
-                    game_id.as_deref(),
                     ports,
                     resume,
                     FileLoad::SavedProgress,
                     &mut opened,
                 );
             }
-            HostCommand::LoadPlayerQuick {
-                json,
-                media,
-                game_id,
-                ports,
-            } => {
+            HostCommand::LoadPlayerQuick { media, ports, .. } => {
                 return self.restore_player_file(
-                    &json,
+                    saved.ok_or("The save document is unavailable")?,
                     media,
-                    Some(&game_id),
                     ports,
                     true,
                     FileLoad::Quick,
@@ -630,7 +634,7 @@ impl MachineOwner {
                 replacement
                     .machine
                     .rtc
-                    .supply_host_utc(crate::host_clock::utc_now());
+                    .supply_host_utc(crate::clock::utc_now());
                 replacement
                     .machine
                     .rtc
@@ -685,7 +689,7 @@ impl MachineOwner {
                     return Err("Pause execution before changing the ports".into());
                 }
                 self.new_generation();
-                launch::reconcile_ports(&mut self.machine, ports.map(DeviceKind::into_core));
+                machine::reconcile_ports(&mut self.machine, ports.map(DeviceKind::into_core));
             }
             HostCommand::Observe(observation) => return self.observe(observation),
             #[cfg(not(target_arch = "wasm32"))]

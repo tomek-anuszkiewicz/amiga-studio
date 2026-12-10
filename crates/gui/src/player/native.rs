@@ -1,9 +1,9 @@
 //! Native library state, media and view transitions for the player.
 
 use super::{save_catalog, start_states, PlayerEffect, PlayerScreen, PlayerState, SessionDisk};
-use crate::app_host::HostEffect;
 use crate::game_library::{LibraryGame, ProgressWriteError, SaveKind};
 use crate::host_commands::{GameStartup, HostCommand, HostValue, RestoreMedia, StorageFailure};
+use crate::runtime::HostEffect;
 use crate::{EmulatorApp, ViewMode};
 use exchange::media::SourceImage;
 
@@ -23,9 +23,10 @@ pub struct Player {
     pub(crate) migration_error: Option<String>,
     pub(crate) migrated_legacy: bool,
     pub(crate) catalog_source: Option<Vec<u8>>,
-    pub(crate) missing_configuration: Option<MissingConfiguration>,
     pub library_editor: Option<crate::library_edit::GameDraft>,
     pub(crate) save_catalog: save_catalog::SaveCatalogActions,
+    pub(crate) save_details: crate::library_refresh::SaveDetailsReads,
+    pub(super) pending_library_load: Option<super::library_launch::PendingLibraryLoad>,
     pub selected_game: Option<String>,
     pub(crate) library_filter: String,
     normalized_library_filter: String,
@@ -33,6 +34,7 @@ pub struct Player {
     pub(crate) selected_save_error: Option<String>,
     pub(crate) unavailable_start_states: std::collections::HashMap<String, String>,
     pub(crate) start_state_name: Option<start_states::NameEdit>,
+    pub(super) start_state_promotion: Option<start_states::PendingPromotion>,
     pub(crate) start_state_deletions: Vec<start_states::PendingDeletion>,
     pub(super) start_state_deletion_clock: start_states::StartStateDeletionClock,
     pub active_game: Option<crate::game_library::LibraryGame>,
@@ -44,15 +46,6 @@ pub struct Player {
 pub struct LaunchTarget {
     pub(super) game: LibraryGame,
     pub(super) library_root: Option<std::path::PathBuf>,
-}
-
-#[derive(Debug)]
-pub struct MissingConfiguration {
-    pub game: crate::game_library::LibraryGame,
-    pub save: Option<std::path::PathBuf>,
-    pub start_state: Option<String>,
-    pub replacement: String,
-    pub error: Option<String>,
 }
 
 impl SessionDisk {
@@ -163,13 +156,18 @@ impl EmulatorApp {
         self.associate_library_game(target.game);
     }
 
-    pub(super) fn finish_player_launch(&mut self) {
+    pub(super) fn finish_player_launch(&mut self, restored: bool) {
         let game_view = ViewMode::ScreenOnly;
-        let resume_after_switch = self.view_mode != game_view || self.host.status.view != game_view;
-        self.set_view_mode(game_view);
-        if resume_after_switch && !self.host.status.manually_paused {
-            // The launch requested playback. Run after the handoff's pause.
-            self.host.queue(HostCommand::Run);
+        if restored {
+            self.view_mode = game_view;
+        } else {
+            let resume_after_switch =
+                self.view_mode != game_view || self.host.status.view != game_view;
+            self.set_view_mode(game_view);
+            if resume_after_switch && !self.host.status.manually_paused {
+                // A fresh boot uses the ordinary view switch and its pause.
+                self.host.queue(HostCommand::Run);
+            }
         }
         self.invalidate_inspection();
         self.refresh_player_saves();

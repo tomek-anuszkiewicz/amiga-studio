@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use super::{MachineOwner, WorkerLoop, WorkerPorts};
-use crate::host_commands::{FrontendEvent, ViewMode};
-use crate::host_commands::{HostCommand, StorageFailure};
+use crate::commands::{FrontendEvent, ViewMode};
+use crate::commands::{HostCommand, StorageFailure};
 use crate::host_runtime::{queues, Frontend, Wake};
 use crate::test_support::binary_fixture::LoadBinaryFixture;
 use debugger::DebuggerSession;
@@ -111,7 +111,7 @@ fn a_guest_reset_keeps_a_settled_report_until_the_gui_reads_it() {
 
 #[test]
 fn full_reply_capacity_preserves_order_status_and_field_progress_with_delayed_receipt() {
-    use crate::host_commands::{HostObservation, HOST_QUEUE_CAPACITY};
+    use crate::commands::{HostObservation, HOST_QUEUE_CAPACITY};
     let (mut worker, mut frontend, ports) = worker(true, &[0x60, 0xfe]);
     worker.tick(&ports, 0.0, || 0.0);
     let status = worker.owner.status();

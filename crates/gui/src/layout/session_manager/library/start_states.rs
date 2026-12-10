@@ -23,6 +23,7 @@ impl EmulatorApp {
             ui.label("Add a start state from saved progress.");
         }
         let mut action = None;
+        let checking_saves = self.player.native.save_details.pending(false);
         for (index, state) in game.manifest.start_states.iter().enumerate() {
             let error = self.player.native.unavailable_start_states.get(&state.id);
             let pending = self.start_state_pending(game, &state.id);
@@ -30,7 +31,11 @@ impl EmulatorApp {
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add_enabled(
-                            available && !self.player.busy && !pending && error.is_none(),
+                            available
+                                && !self.player.busy
+                                && !pending
+                                && !checking_saves
+                                && error.is_none(),
                             egui::Button::new(format!("Load {}", state.name)),
                         )
                         .on_hover_text("Restore this saved machine and resume play.")
@@ -112,7 +117,7 @@ impl EmulatorApp {
             });
         });
         if !cancel && !modal.should_close() {
-            self.complete_start_state_name(edit, confirm);
+            self.complete_start_state_name(ctx, edit, confirm);
         }
     }
 }

@@ -1,20 +1,23 @@
 //! Launch the supplied game and store this origin's progress and input controls.
 
 use super::{PlayerEffect, PlayerScreen, PlayerState, SessionDisk};
-use crate::app_host::HostEffect;
 use crate::browser_package::PackagedGame;
 use crate::host_commands::{
-    DiskFile, GameStartup, HostCommand, RestoreMedia, StorageFailure, StorageOutcome,
+    DiskFile, GameStartup, HostCommand, HostValue, RestoreMedia, SaveSnapshot, StorageFailure,
+    StorageOutcome,
 };
 use crate::player_config::{ConfigurationCatalog, ControlConfiguration, JoystickMapping};
+use crate::runtime::HostEffect;
 use crate::EmulatorApp;
 use exchange::host_runtime::{
-    package_overlapping, package_task, poll_package_task, register_package, register_packaged_disk,
+    package_overlapping, package_save, package_task, poll_package_task, register_package,
+    register_packaged_disk,
 };
 use exchange::machine_config::MachineConfig;
 use exchange::media::{MachineSetup, SourceImage, StartupDisk};
-use exchange::save_metadata::SaveAssociation;
+use exchange::save_metadata::{SaveAssociation, SaveDocumentReply, SaveDocumentRequest};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy)]
 pub struct View;
@@ -43,6 +46,7 @@ struct StorageError {
 struct DatabaseReply {
     entries: Option<Vec<ProgressRow>>,
     document: Option<String>,
+    bases: Option<BTreeMap<String, String>>,
     preferences: Option<String>,
     error: Option<StorageError>,
 }
@@ -53,6 +57,7 @@ pub struct PackagedPlayer {
     task: Option<(u32, &'static str, String)>,
     pub(crate) rows: Vec<ProgressRow>,
     pub(crate) preview: Option<String>,
+    pub(crate) start_previews: HashMap<String, Option<Result<Vec<u8>, String>>>,
     pub(crate) overlap: bool,
     waiting_to_start: bool,
     pub(crate) autosaving: bool,
@@ -179,7 +184,7 @@ impl EmulatorApp {
             }
             "load" => {
                 if let Some(document) = reply.document {
-                    self.start_packaged_game(Some(document));
+                    self.start_packaged_session(Some(document), reply.bases);
                 }
             }
             "preferences" => {
@@ -236,6 +241,14 @@ impl EmulatorApp {
     }
 
     pub(crate) fn start_packaged_game(&mut self, document: Option<String>) {
+        self.start_packaged_session(document, None);
+    }
+
+    fn start_packaged_session(
+        &mut self,
+        document: Option<String>,
+        saved_bases: Option<BTreeMap<String, String>>,
+    ) {
         if self.player.busy || self.player.browser.overlap {
             return;
         }
@@ -281,6 +294,7 @@ impl EmulatorApp {
                         name: Some(configuration.launch.rom.clone()),
                         bytes: game.rom.clone(),
                     }],
+                    saved_bases,
                     disk_files: disks
                         .iter()
                         .filter_map(|disk| Some((disk.id.clone(), disk.file.clone()?)))
@@ -331,8 +345,35 @@ impl EmulatorApp {
         );
     }
 
-    pub(super) fn store_package_save(&mut self, slot: &str, json: &str) {
-        self.start_database_task("save", slot, json);
+    pub(super) fn store_package_save(&mut self, slot: &str, snapshot: &SaveSnapshot) {
+        match package_save(slot, snapshot) {
+            Ok(id) => {
+                self.player.busy = true;
+                self.player.browser.task = Some((id, "save", slot.into()));
+            }
+            Err(cause) => {
+                self.player.browser.autosaving = false;
+                self.record_storage_failure(StorageFailure::unpublished("Save progress", cause));
+            }
+        }
+    }
+
+    pub(crate) fn request_start_preview(&mut self, id: String, document: Vec<u8>) {
+        self.player.browser.start_previews.insert(id.clone(), None);
+        self.host.queue_effect(
+            HostCommand::SaveDocument(SaveDocumentRequest::Inspect(document)),
+            HostEffect::PackagePreview(id),
+        );
+    }
+
+    pub(crate) fn complete_start_preview(&mut self, id: String, result: Result<HostValue, String>) {
+        let result = result.and_then(|value| match value {
+            HostValue::SaveDocument(SaveDocumentReply::Metadata(metadata)) => {
+                Ok(metadata.screenshot_png)
+            }
+            _ => Err("The worker did not return a save preview".into()),
+        });
+        self.player.browser.start_previews.insert(id, Some(result));
     }
 
     pub(crate) fn load_package_progress(&mut self, slot: &str) {
@@ -346,7 +387,7 @@ impl EmulatorApp {
     pub(super) fn prepare_configuration_screen(&mut self) {}
     pub(super) fn refresh_screen_kickstarts(&mut self, _screen: PlayerScreen) {}
     pub(super) fn finish_entering_player_screen(&mut self, _screen: PlayerScreen, _mode: View) {}
-    pub(super) fn finish_player_launch(&mut self) {}
+    pub(super) fn finish_player_launch(&mut self, _restored: bool) {}
     pub(crate) fn sync_session_title(&self, _ctx: &egui::Context) {
         if let Some(document) = web_sys::window().and_then(|window| window.document()) {
             document.set_title(crate::app::APPLICATION_TITLE);

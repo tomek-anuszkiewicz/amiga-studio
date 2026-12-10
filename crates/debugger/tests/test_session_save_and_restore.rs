@@ -9,7 +9,7 @@ use binary_fixture::LoadBinaryFixture;
 use config::{A500Config, A500Preset, VideoStandard};
 use debugger::DebuggerSession;
 use floppy_image::{prepare_adf, FORMATTED_DISK_BYTES};
-use save_state::launch::{mount, mount_with_name};
+use save_state::machine::{mount, mount_with_name};
 use save_state::{MediaSources, SaveStateError, SourceImage};
 
 #[test]
@@ -407,7 +407,7 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
-    save_state::launch::install_rom(
+    save_state::machine::install_rom(
         &mut session.machine,
         &mut session.sources,
         save_state::SourceImage {

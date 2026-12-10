@@ -22,6 +22,8 @@ impl EmulatorApp {
         self.poll_configuration_save(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         if first_pass {
+            self.poll_save_description();
+            self.poll_start_state_promotion();
             self.update_save_deletions(ctx);
             self.poll_library(ctx);
             self.finish_start_state_deletions(false);

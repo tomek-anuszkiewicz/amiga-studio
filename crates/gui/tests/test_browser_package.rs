@@ -3,13 +3,17 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use exchange::commands::{DiskFile, HostCommand, RestoreMedia};
 use exchange::machine_config::{DeviceKind, MachineConfig};
-use exchange::media::MachineSetup;
+use exchange::media::{MachineSetup, SourceImage};
 use exchange::save_metadata::SaveAssociation;
 use exchange::test_support::TestSave;
 use gui::game_library::GameLibrary;
 use gui::library_edit::GameDraft;
 use gui::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
+use gui::EmulatorApp;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -135,6 +139,59 @@ impl Fixture {
             .args([&self.game, &self.output, &self.receipt])
             .output()
             .unwrap()
+    }
+
+    fn assert_start_copied_and_rejected_on_load(&self, bytes: &[u8], cause: &str) {
+        let output = self.build();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let package = fs::read(&self.output).unwrap();
+        let mut contents = package.strip_prefix(FRAME_MAGIC).unwrap();
+        let _manifest = segment(&mut contents);
+        let rom = segment(&mut contents);
+        let disk = segment(&mut contents);
+        let start = segment(&mut contents);
+        assert_eq!(rom, self.rom);
+        assert_eq!(disk, self.disk);
+        assert_eq!(start, bytes);
+        assert_eq!(
+            segment(&mut contents),
+            fs::read(self.game.join("cover.png")).unwrap()
+        );
+        assert!(contents.is_empty());
+        assert!(self.receipt.is_file());
+
+        let mut app = EmulatorApp::default();
+        let live = common::snapshot(&mut app);
+        let generation = app.host.status.generation;
+        let reply = common::command(
+            &mut app,
+            HostCommand::RestorePlayer {
+                show_game: false,
+                json: String::from_utf8(start.to_vec()).unwrap(),
+                game_id: Some("test-game".into()),
+                ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+                resume: false,
+                media: RestoreMedia {
+                    roms: vec![SourceImage {
+                        name: Some("demo.rom".into()),
+                        bytes: rom.to_vec(),
+                    }],
+                    disk_files: vec![(
+                        "board".into(),
+                        DiskFile::native(self.game.join("disks/board.adf")),
+                    )],
+                    ..Default::default()
+                },
+            },
+        );
+        let error = reply.value.unwrap_err();
+        assert!(error.contains(cause), "Expected {cause:?}, got {error:?}");
+        assert_eq!(reply.status.generation, generation);
+        assert_eq!(common::snapshot(&mut app), live);
     }
 
     fn assert_rejected(&self, cause: &str) {
@@ -414,7 +471,7 @@ fn the_package_rejects_duplicate_startup_disks_and_accepts_distinct_disks() {
 }
 
 #[test]
-fn a_named_start_with_a_duplicate_disk_fails_before_publishing() {
+fn a_named_start_with_a_duplicate_disk_is_copied_but_rejected_on_load() {
     let fixture = Fixture::new();
     let mut manifest = fixture.manifest_value();
     manifest["start_states"] = json!([{"id": START_ID, "name": "At the board"}]);
@@ -426,18 +483,17 @@ fn a_named_start_with_a_duplicate_disk_fails_before_publishing() {
         mounted: [Some("board".into()), Some("board".into()), None, None],
     };
     let state = TestSave::prepare(setup, association, 0).unwrap();
+    let bytes = state.to_json().unwrap().into_bytes();
     fs::write(
         fixture.game.join(format!("initial_states/{START_ID}.json")),
-        state.to_json().unwrap(),
+        &bytes,
     )
     .unwrap();
-    fixture.assert_rejected(&format!(
-        "Start state At the board ({START_ID}): Disk board.adf is assigned to both DF0 and DF1"
-    ));
+    fixture.assert_start_copied_and_rejected_on_load(&bytes, "both DF0 and DF1");
 }
 
 #[test]
-fn invalid_manifests_and_named_state_associations_fail_before_publishing() {
+fn invalid_manifests_fail_packaging_and_invalid_start_states_fail_on_load() {
     let fixture = Fixture::new();
     let mut manifest = fixture.manifest_value();
     manifest["configuration"] = json!("missing profile");
@@ -455,18 +511,19 @@ fn invalid_manifests_and_named_state_associations_fail_before_publishing() {
     fixture.manifest(manifest);
     fixture.assert_rejected("Disk IDs must be nonempty and unique");
 
-    fixture.start_state("another game", "board", fixture.rom.clone());
-    fixture.assert_rejected("Save belongs to another game");
-    fixture.start_state("test-game", "another disk", fixture.rom.clone());
-    fixture.assert_rejected("Save refers to an unknown disk");
+    let start = fixture.game.join(format!("initial_states/{START_ID}.json"));
+    let bytes = fixture.start_state("another game", "board", fixture.rom.clone());
+    fs::remove_file(&start).unwrap();
+    fixture.assert_rejected("At the board");
+    fs::write(&start, &bytes).unwrap();
+    fixture.assert_start_copied_and_rejected_on_load(&bytes, "belongs to a different game");
+
+    let bytes = fixture.start_state("test-game", "another disk", fixture.rom.clone());
+    fixture.assert_start_copied_and_rejected_on_load(&bytes, "Library disk another disk");
     let mut wrong_rom = fixture.rom.clone();
     wrong_rom[0x1000] ^= 0x80;
-    fixture.start_state("test-game", "board", wrong_rom);
-    fixture.assert_rejected("Kickstart differs");
-    fs::write(
-        fixture.game.join(format!("initial_states/{START_ID}.json")),
-        b"{",
-    )
-    .unwrap();
-    fixture.assert_rejected("At the board");
+    let bytes = fixture.start_state("test-game", "board", wrong_rom);
+    fixture.assert_start_copied_and_rejected_on_load(&bytes, "Kickstart ROM");
+    fs::write(&start, b"{").unwrap();
+    fixture.assert_start_copied_and_rejected_on_load(b"{", "EOF");
 }

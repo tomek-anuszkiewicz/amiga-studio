@@ -427,6 +427,12 @@ function release(file) {
 
 // Opening a mount candidate takes place on the page. A successful read
 // transfers its reservation to the prepared candidate.
+export async function verify_progress_base(file, expected) {
+    const disk = suppliedDisks[file - 1];
+    if (!disk || expected !== await disk.digest)
+        throw 'This save requires different disk bytes: ' + (disk?.id ?? file);
+}
+
 export async function read_host_adf(file, writable) {
     let acquired = false;
     try {
@@ -558,7 +564,7 @@ function catalog(store, done, guard) {
 
 const pendingTasks = new Map();
 let nextTask = 0;
-export function package_task(action, slot, argument) {
+export function package_task(action, slot, argument, metadata) {
     const id = ++nextTask;
     (async () => {
         if (action === 'open') {
@@ -572,8 +578,7 @@ export function package_task(action, slot, argument) {
         if (action === 'load') {
             const record = await readRecord('progress', [packagedGame, slot]);
             if (!record) throw new Error('The selected save is unavailable');
-            await validateBases(record);
-            return {document:record.document};
+            return {document:record.document, bases:record.bases ?? {}};
         }
         if (action === 'delete') {
             if (!slot.startsWith('save-')) throw new Error('Only ordinary saves can be deleted');
@@ -583,18 +588,18 @@ export function package_task(action, slot, argument) {
             });
             return {entries};
         } else {
-            const header = JSON.parse(argument).header;
+            const {mounted, preview, timestamp} = JSON.parse(metadata);
             const key = slot === 'ordinary' ? 'save-' + crypto.randomUUID() : slot;
             const bases = Object.create(null);
-            for (const diskId of header.association.mounted.filter(Boolean)) {
+            for (const diskId of mounted.filter(Boolean)) {
                 const disk = suppliedDisks.find(disk => disk.id === diskId);
                 if (!disk) throw new Error('Unknown disk in snapshot: ' + diskId);
                 bases[diskId] = await disk.digest;
             }
             const entries = await transaction('progress', 'readwrite', (store, done, guard) => {
                 store.put({
-                    bases, document:argument, preview:header.screenshot_png,
-                    timestamp:new Date(header.timestamp * 1000).toISOString()
+                    bases, document:argument, preview,
+                    timestamp:new Date(timestamp * 1000).toISOString()
                 }, [packagedGame, key]);
                 catalog(store, done, guard);
             });
@@ -603,14 +608,6 @@ export function package_task(action, slot, argument) {
     })().then(value => pendingTasks.set(id, JSON.stringify(value)),
         error => pendingTasks.set(id, JSON.stringify({error:describe(error)}))).then(() => repaint?.());
     return id;
-}
-
-async function validateBases(record) {
-    for (const diskId of JSON.parse(record.document).header.association.mounted.filter(Boolean)) {
-        const disk = suppliedDisks.find(disk => disk.id === diskId);
-        if (!disk || record.bases?.[diskId] !== await disk.digest)
-            throw new Error('This save requires different disk bytes: ' + diskId);
-    }
 }
 
 export function poll_package_task(id) {

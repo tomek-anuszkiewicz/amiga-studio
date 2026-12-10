@@ -1,6 +1,6 @@
 //! GUI key labels and shortcut positions.
 
-pub use exchange::host_keys::*;
+pub use exchange::keys::*;
 
 /// Frontend bindings name physical key positions, excluding derived text commands.
 fn frontend_key(name: &str) -> Option<egui::Key> {

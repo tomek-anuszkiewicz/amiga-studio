@@ -2,9 +2,7 @@
 
 #[path = "../../../../../crates/gui/tests/common/mod.rs"]
 mod common;
-use exchange::host_commands::{
-    FrontendEvent, HostCommand, HostReply, HostStatus, HostValue, ViewMode,
-};
+use exchange::commands::{FrontendEvent, HostCommand, HostReply, HostStatus, HostValue, ViewMode};
 use exchange::host_runtime::ExecutionGate;
 use exchange::test_support::NativeFixture;
 use exchange::{queues, start, Frontend, Lifecycle, Startup, Wake};
@@ -178,8 +176,8 @@ fn waits_for_advancing_scene_progress_and_warms_up_after_two_faster_replies() {
 #[cfg(feature = "fps-benchmark")]
 #[test]
 fn paused_game_reads_the_three_final_mixed_load_fps_counters() {
+    use exchange::commands::{HostObservation, StudioCommand};
     use exchange::fps::{FpsObservation, FpsValue};
-    use exchange::host_commands::{HostObservation, StudioCommand};
 
     let program = include_bytes!("../../../mixed_load_fps/fixtures/program.bin");
     let mut fixture = NativeFixture::default().program(0x1000, program);
@@ -263,8 +261,8 @@ fn floppy_write_owner(idle: u16, gate_open: bool) -> (FpsWorker, tempfile::TempD
 #[test]
 #[allow(clippy::panic)]
 fn floppy_observation_reads_the_guest_and_leaves_playback_and_write_gate_alone() {
+    use exchange::commands::HostObservation;
     use exchange::fps::{FpsObservation, FpsValue};
-    use exchange::host_commands::HostObservation;
 
     let observe = || HostCommand::Observe(HostObservation::Fps(FpsObservation::Floppy));
     let (mut owner, _media) = floppy_write_owner(1, true);
@@ -315,8 +313,8 @@ fn floppy_write_pause_requires_both_guest_idle_and_a_closed_write_gate() {
 #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
 #[test]
 fn floppy_game_requires_write_access_and_waits_for_publication_after_pausing() {
+    use exchange::commands::DriveStatus;
     use exchange::fps::{validate_writable_df0, FloppyFpsObservation};
-    use exchange::host_commands::DriveStatus;
     use gui::session::stopped_floppy_flushed;
 
     let (owner, _media) = floppy_write_owner(1, false);

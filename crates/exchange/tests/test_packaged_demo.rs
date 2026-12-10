@@ -5,7 +5,7 @@
 
 use config::A500Config;
 use machine_loop::A500Machine;
-use save_state::launch::{DeviceKind, MachineSetup};
+use save_state::machine::{DeviceKind, MachineSetup};
 use std::fs;
 use std::path::Path;
 

@@ -1,6 +1,6 @@
 //! Copy stopped machine and debugger values into the Exchange protocol.
 
-use crate::host_inspection::{
+use crate::inspection::{
     BreakpointManager, CpuInspection, HistoryInspection, HistoryPoint, HostInspection,
     MemoryInspection, MicrocodeInspection, TraceEntry,
 };

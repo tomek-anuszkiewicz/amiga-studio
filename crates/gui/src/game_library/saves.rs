@@ -1,10 +1,11 @@
 use super::{load_manifest, GameManifest, LibraryGame};
-use exchange::host_commands::SaveSnapshot;
-use exchange::library_media::read_validated_save_header;
-use exchange::save_catalog::{read_save_header, replace_save_description};
-use exchange::save_metadata::{SaveAssociation, SaveStateHeader};
+use exchange::commands::SaveSnapshot;
+use exchange::host_runtime::edit_save_document;
+use exchange::save_metadata::{
+    SaveAssociation, SaveDocumentReply, SaveDocumentRequest, SaveMetadata,
+};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,7 +49,7 @@ impl From<io::Error> for ProgressWriteError {
 #[derive(Debug, Clone)]
 pub struct PlayerSave {
     pub path: PathBuf,
-    pub header: Option<SaveStateHeader>,
+    pub header: Option<SaveMetadata>,
     pub kind: SaveKind,
     pub problem: Option<String>,
     preview: Option<([u32; 2], u64)>,
@@ -79,10 +80,19 @@ pub struct SaveCatalog {
     pub(crate) warning: Option<String>,
 }
 
-fn inspect_save(bytes: &[u8], manifest: &GameManifest) -> Result<SaveStateHeader, String> {
-    let header = read_save_header(bytes).map_err(|error| format!("Corrupt save: {error}"))?;
+fn inspect_save(bytes: &[u8], manifest: &GameManifest) -> Result<SaveMetadata, String> {
+    let header = inspect_save_document(bytes.to_vec())?;
     validate_save_association(manifest, &header.association)?;
     Ok(header)
+}
+
+fn inspect_save_document(bytes: Vec<u8>) -> Result<SaveMetadata, String> {
+    match edit_save_document(SaveDocumentRequest::Inspect(bytes))
+        .map_err(|error| format!("Corrupt save: {error}"))?
+    {
+        SaveDocumentReply::Metadata(metadata) => Ok(metadata),
+        SaveDocumentReply::Document(_) => Err("The worker did not return save metadata".into()),
+    }
 }
 
 fn validate_save_association(
@@ -97,7 +107,7 @@ fn validate_save_association(
 pub fn read_associated_save(
     path: &Path,
     manifest: &GameManifest,
-) -> Result<(Vec<u8>, SaveStateHeader), String> {
+) -> Result<(Vec<u8>, SaveMetadata), String> {
     let bytes = fs::read(path).map_err(|error| format!("Unreadable save: {error}"))?;
     let header = inspect_save(&bytes, manifest)?;
     Ok((bytes, header))
@@ -159,8 +169,15 @@ pub fn saves_in(directory: &Path, manifest: &GameManifest) -> Result<SaveCatalog
 }
 
 fn catalog_entry(path: PathBuf, manifest: &GameManifest, kind: SaveKind) -> PlayerSave {
-    let (header, problem) = match read_associated_save(&path, manifest) {
-        Ok((_, header)) => (Some(header), None),
+    let inspected = fs::read(&path)
+        .map_err(|error| format!("Unreadable save: {error}"))
+        .and_then(inspect_save_document)
+        .and_then(|header| {
+            validate_save_association(manifest, &header.association)?;
+            Ok(header)
+        });
+    let (header, problem) = match inspected {
+        Ok(header) => (Some(header), None),
         Err(problem) => (None, Some(problem)),
     };
     let preview = header.as_ref().and_then(|header| {
@@ -244,6 +261,10 @@ fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .parent()
         .ok_or_else(|| io::Error::other("The file has no parent directory"))?;
     let pending = stage(directory, bytes)?;
+    publish_replacement(path, pending)
+}
+
+fn publish_replacement(path: &Path, pending: tempfile::NamedTempFile) -> io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::other("The file has no name"))?;
@@ -252,26 +273,7 @@ fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-pub fn persist_save(game: &LibraryGame, json: &str) -> Result<PathBuf, ProgressWriteError> {
-    persist_progress(game, json, SaveKind::Ordinary)
-}
-
-pub fn persist_quicksave(game: &LibraryGame, json: &str) -> Result<PathBuf, ProgressWriteError> {
-    persist_progress(game, json, SaveKind::Quick)
-}
-
-fn persist_progress(
-    game: &LibraryGame,
-    json: &str,
-    kind: SaveKind,
-) -> Result<PathBuf, ProgressWriteError> {
-    let header = read_validated_save_header(json.as_bytes())
-        .map_err(|error| ProgressWriteError::Invalid(format!("Corrupt save: {error}")))?;
-    validate_save_association(&game.manifest, &header.association)
-        .map_err(ProgressWriteError::Invalid)?;
-    publish_progress(&game.directory, json.as_bytes(), kind, header.timestamp)
-}
-
+/// Publish the bytes and metadata returned by the machine worker after capture.
 pub fn persist_snapshot(
     game: &LibraryGame,
     snapshot: &SaveSnapshot,
@@ -332,8 +334,11 @@ fn check_game(directory: &Path, game_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn edit_save_description(game: &LibraryGame, path: &Path, text: &str) -> Result<(), String> {
-    check_game(&game.directory, &game.manifest.id)?;
+fn check_description_target(game: &LibraryGame, path: &Path) -> Result<GameManifest, String> {
+    let manifest = load_manifest(&game.directory)?;
+    if manifest.id != game.manifest.id {
+        return Err("The game entry changed on disk".into());
+    }
     if !ordinary_save_path(&game.directory, path)
         && ![SaveKind::Quick, SaveKind::Autosave]
             .into_iter()
@@ -344,13 +349,43 @@ pub fn edit_save_description(game: &LibraryGame, path: &Path, text: &str) -> Res
     {
         return Err("The selected file is not progress for this game".into());
     }
+    Ok(manifest)
+}
+
+pub fn edit_save_description(game: &LibraryGame, path: &Path, text: String) -> Result<(), String> {
+    let manifest = check_description_target(game, path)?;
+    let unreadable = |error| format!("Unreadable save: {error}");
+    let mut original = fs::File::open(path).map_err(unreadable)?;
+    let mut bytes = Vec::new();
+    original.read_to_end(&mut bytes).map_err(unreadable)?;
+    let metadata = inspect_save(&bytes, &manifest)?;
+    let SaveDocumentReply::Document(updated) =
+        edit_save_document(SaveDocumentRequest::ReplaceDescription {
+            document: bytes.clone(),
+            description: text,
+        })?
+    else {
+        return Err("The worker did not return the updated save".into());
+    };
+    let directory = path.parent().ok_or("The save has no parent directory")?;
+    let pending = stage(directory, &updated).map_err(|error| error.to_string())?;
     let _lock = lock_catalog(&game.directory.join("saves")).map_err(|error| error.to_string())?;
-    let (bytes, _) = read_associated_save(path, &game.manifest)?;
-    let updated = replace_save_description(&bytes, text)?;
-    if fs::read(path).map_err(|error| error.to_string())? != bytes {
+    let manifest = check_description_target(game, path)?;
+    validate_save_association(&manifest, &metadata.association)?;
+    let unchanged = || -> io::Result<bool> {
+        let mut current = fs::File::open(path)?;
+        if !exchange::same_native_file(&original, &current)? {
+            return Ok(false);
+        }
+        let mut current_bytes = Vec::new();
+        current.read_to_end(&mut current_bytes)?;
+        Ok(current_bytes == bytes)
+    };
+    if !unchanged().unwrap_or(false) {
         return Err("The save changed on disk. Reopen the editor and try again.".into());
     }
-    replace_file(path, &updated).map_err(|error| error.to_string())
+    drop(original);
+    publish_replacement(path, pending).map_err(|error| error.to_string())
 }
 
 pub fn delete_save(directory: &Path, game_id: &str, path: &Path) -> Result<(), String> {

@@ -387,9 +387,12 @@ The next scheduled signal reaches the drive under current write protection.
 
 [Paula](Paula.md#reconstructed-disk-engine-contract) owns data separation, the FIFO, synchronization and write serialization.
 
-The [ADF integration tests](../../../crates/save_state/tests/test_adf_dma.rs) check successive DMA words, wrap
-at INDEX and the completion clock after a mid-transfer restore. The [machine DMA tests](../../../crates/machine_loop/tests/test_floppy_media_dma.rs)
-check RAM contention and reset with prepared tracks. The plan for
+The [machine DMA tests](../../../crates/machine_loop/tests/test_floppy_media_dma.rs)
+check successive DMA words, wrap at INDEX, the completion clock after a
+mid-transfer restore, RAM contention and reset with prepared tracks. The
+[ADF codec tests](../../../crates/floppy_image/tests/test_adf.rs) check the
+encoded tracks and the [ADF recording tests](../../../crates/floppy_image/tests/test_adf_drive_recording.rs)
+check which sectors a recording updates. The plan for
 [native disk verification](../../../ROADMAP.md#native-disk-verification) calls for booting original
 disk programs through Kickstart and comparing guest output with reference
 results.
@@ -405,6 +408,6 @@ results.
 - [Agnus.md](Agnus.md): Disk DMA address generation and arbitration.
 - [MemoryBus.md](MemoryBus.md) and [Machine Loop.md](Machine%20Loop.md): Register access and signal routing.
 - [Amiga Hardware Reference Manual, Chapter 8](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md): Describes drive controls, raw MFM, synchronization, bidirectional disk DMA, and completion.
-- [Disk-image codec](../../../crates/floppy_image/src/floppy_image.rs) prepares magnetic tracks and merges completed recordings into current image bytes.
+- [Disk-image codec](../../../crates/floppy_image/src/floppy_image.rs) selects the format, prepares magnetic tracks and merges recordings into image bytes. The format-specific code covers [ordinary ADF](../../../crates/floppy_image/src/adf.rs), [Extended ADF](../../../crates/floppy_image/src/extended_adf.rs) and [MFM sectors](../../../crates/floppy_image/src/mfm.rs).
 - [Floppy implementation](../../../crates/floppy/src/floppy.rs): Drive state and integration behavior.
 - [`floppy/pins.rs`](../../../crates/floppy/src/pins.rs): Serializable motherboard-facing signal state and its input boundary.

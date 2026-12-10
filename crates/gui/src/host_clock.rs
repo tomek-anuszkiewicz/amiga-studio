@@ -11,7 +11,7 @@ mod macos;
 pub mod windows;
 
 pub fn utc_now() -> i64 {
-    exchange::host_clock::utc_now()
+    exchange::clock::utc_now()
 }
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Default)]

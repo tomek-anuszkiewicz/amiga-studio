@@ -516,10 +516,16 @@ def read_file_error(page, expected_text, screenshot):
     # Locate the centered error label and read the same selectable canvas
     # text the player sees. One press of OK must clear the dialog.
     clip = {"x": 360, "y": 350, "width": 560, "height": 110}
+    previous = None
+    bounds = None
     for _ in range(40):
-        bounds = error_label_bounds(page, clip)
-        if bounds:
+        drawn = error_label_bounds(page, clip)
+        # A newly sized window can move between frames. Take the click point
+        # from a settled label so the copy gesture stays away from OK.
+        if drawn and previous and all(abs(drawn[edge] - previous[edge]) <= 1 for edge in drawn):
+            bounds = drawn
             break
+        previous = drawn
         page.wait_for_timeout(100)
     page.screenshot(path=str(screenshot))
     assert bounds, f"No visible error matching {expected_text!r}"
@@ -1502,7 +1508,15 @@ def check_progress_quota(page, client, url, output, disk_id, *, opened_by_script
         assert stopped["generation"] == paused["generation"]
         wait_gameplay_input(page, False)
         assert copy_label(page, (25, 721)) == "Storage errors"
-        assert copy_label(page, (35, 745)) == "Quick Save"
+        operation = copy_label(page, (35, 745))
+        if operation == "Autosave":
+            # The console lists failures in time order. Scroll the Quick Save
+            # report into view before reading its operation, cause and outcome.
+            page.mouse.move(110, 773)
+            page.mouse.wheel(0, 1000)
+            wait_for_gui_draw(page)
+            operation = copy_label(page, (35, 745))
+        assert operation == "Quick Save"
         assert "QuotaExceededError" in copy_label(page, (45, 765))
         assert copy_label(page, (45, 785)) == "The update did not reach storage."
         wait_for_gui_draw(page)

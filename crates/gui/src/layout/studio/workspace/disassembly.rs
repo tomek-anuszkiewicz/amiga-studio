@@ -8,7 +8,7 @@ use crate::host_commands::{HistoryCommand, HostCommand, StudioCommand};
 use crate::theme::ColorTokens;
 use crate::EditRegister;
 use egui::{RichText, Ui};
-use exchange::host_inspection::{
+use exchange::inspection::{
     assemble_instruction, disassemble, find_aligned_disassembly_start, BreakpointManager,
     HostInspection, MASK_PHYSICAL_ADDRESS, MASK_WORD_ADDRESS,
 };

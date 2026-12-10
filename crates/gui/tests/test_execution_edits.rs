@@ -3,8 +3,8 @@
 mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers, RawInput};
-use exchange::host_commands::{HostCommand, StudioCommand};
-use exchange::host_inspection::disassemble;
+use exchange::commands::{HostCommand, StudioCommand};
+use exchange::inspection::disassemble;
 use exchange::test_support::NativeFixture;
 use gui::{DisasmEditState, EditRegister, EmulatorApp, ViewMode};
 

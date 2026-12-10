@@ -8,7 +8,7 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use exchange::host_commands::HostCommand;
+use exchange::commands::HostCommand;
 use exchange::machine_config::{A500Preset, DeviceKind};
 use exchange::test_support::TestSave;
 use gui::player::PlayerScreen;
@@ -146,7 +146,7 @@ fn local_save_uses_active_identity_and_current_controls() {
     let active_game = app.player.native.active_game.clone().unwrap();
     let saved = common::snapshot_json(&mut app);
     let original = common::snapshot(&mut app);
-    let path = gui::game_library::persist_save(&active_game, &saved).unwrap();
+    let path = common::persist_save(&active_game, &saved).unwrap();
     app.navigate_player(PlayerScreen::Configuration);
     common::settle(&mut app, &egui::Context::default());
     let draft = &mut app.player.editor.as_mut().unwrap().catalog;
@@ -178,14 +178,12 @@ fn local_save_uses_active_identity_and_current_controls() {
         let rejected_path = path.with_file_name("rejected.json");
         let bytes = rejected.to_json().unwrap();
         std::fs::write(&rejected_path, &bytes).unwrap();
+        app.file_error = None;
         app.start_library_game(active_game.clone(), Some(rejected_path.clone()));
-        common::settle(&mut app, &egui::Context::default());
+        common::wait(&mut app, &egui::Context::default(), |app| !app.player.busy);
         assert_eq!(
-            app.file_error.as_deref().unwrap(),
-            format!(
-                "Could not load save: {}: Incompatible save: Save belongs to another game",
-                rejected_path.display()
-            )
+            app.file_error.as_deref(),
+            Some("This save belongs to a different game")
         );
         assert_eq!(app.host.status.generation, status.generation);
         assert_eq!(app.host.status.running, status.running);
@@ -195,7 +193,7 @@ fn local_save_uses_active_identity_and_current_controls() {
         assert_eq!(std::fs::read_to_string(rejected_path).unwrap(), bytes);
     }
     app.start_library_game(active_game, Some(path.clone()));
-    common::settle(&mut app, &egui::Context::default());
+    common::wait(&mut app, &egui::Context::default(), |app| !app.player.busy);
     assert!(app.file_error.is_none(), "{:?}", app.file_error);
     assert_eq!(app.host.status.generation, status.generation + 1);
     assert!(!app.host.status.running);
@@ -228,7 +226,7 @@ fn local_save_uses_active_identity_and_current_controls() {
 
 #[test]
 fn gamepad_save_preserves_capture_generation_and_held_contacts() {
-    use exchange::host_input::HostInputEvent;
+    use exchange::input::HostInputEvent;
     use exchange::input_mapping::GamepadSample;
     use gui::player_config::{FrontendAction, GamepadShortcut};
     let root = root();
@@ -416,11 +414,11 @@ fn reopening_a_library_game_shows_its_saves_and_designated_quicksave() {
     save.header.screenshot_png.clear();
     save.header.timestamp = 20;
     save.header.description = Some("Designated save".into());
-    gui::game_library::persist_quicksave(&game, &save.to_json().unwrap()).unwrap();
+    common::persist_quicksave(&game, &save.to_json().unwrap()).unwrap();
     for (timestamp, description) in [(10, "Older ordinary save"), (30, "Newer ordinary save")] {
         save.header.timestamp = timestamp;
         save.header.description = Some(description.into());
-        gui::game_library::persist_save(&game, &save.to_json().unwrap()).unwrap();
+        common::persist_save(&game, &save.to_json().unwrap()).unwrap();
     }
 
     let h = harness(started(root.path()));

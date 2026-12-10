@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 use super::{queues, Wake};
+use crate::commands::{FrontendEvent, HostCommand, HostObservation, HostValue, ViewMode};
 use crate::fps::{FpsCommand, FpsObservation, FpsValue, PeakWorkload};
-use crate::host_commands::{FrontendEvent, HostCommand, HostObservation, HostValue, ViewMode};
 use crate::test_support::binary_fixture::LoadBinaryFixture;
 use crate::worker::MachineOwner;
 use debugger::DebuggerSession;

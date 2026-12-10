@@ -7,7 +7,7 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use exchange::host_commands::HostCommand;
+use exchange::commands::HostCommand;
 use gui::game_library::{self, GameLibrary, GameManifest};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};

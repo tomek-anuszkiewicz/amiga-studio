@@ -1,10 +1,10 @@
 //! Detached media assertions and save documents for native GUI fixtures.
 
 use super::MachineObservation;
-use crate::host_inspection::CpuInspection;
+use crate::inspection::CpuInspection;
 use crate::machine_config::{A500Preset, FLOPPY_DRIVE_COUNT};
 use crate::media::{MachineSetup, SourceImage};
-use crate::save_metadata::{SaveAssociation, SaveStateHeader};
+use crate::save_metadata::{SaveAssociation, SaveMetadata};
 use floppy_image::{prepare_adf, tracks_match_adf};
 use machine_loop::floppy::FloppyDrive;
 use std::borrow::Cow;
@@ -104,7 +104,7 @@ impl DriveObservation<'_> {
 
 #[derive(Debug, PartialEq)]
 pub struct TestSave {
-    pub header: SaveStateHeader,
+    pub header: SaveMetadata,
     save: save_state::SaveState,
 }
 
@@ -143,9 +143,9 @@ impl TestSave {
     }
 
     fn from_core(mut save: save_state::SaveState) -> Self {
-        let header = std::mem::replace(&mut save.header, SaveStateHeader::default().into_core());
+        let header = std::mem::replace(&mut save.header, to_saved_header(SaveMetadata::default()));
         Self {
-            header: SaveStateHeader::from_core(header),
+            header: SaveMetadata::from_core(header),
             save,
         }
     }
@@ -176,7 +176,7 @@ impl TestSave {
             disks: sources.disks.map(|disk| disk.map(SourceImage::into_core)),
         };
         let mut save = self.save;
-        save.header = self.header.into_core();
+        save.header = to_saved_header(self.header);
         save.restore(&sources)
             .map(MachineObservation)
             .map_err(|error| error.to_string())
@@ -195,7 +195,7 @@ impl TestSave {
         encode: fn(&save_state::SaveState) -> Result<String, save_state::SaveStateError>,
     ) -> Result<String, String> {
         let mut save = self.save.clone();
-        save.header = self.header.clone().into_core();
+        save.header = to_saved_header(self.header.clone());
         encode(&save).map_err(|error| error.to_string())
     }
 }
@@ -204,4 +204,14 @@ impl TestSave {
 pub struct TestMediaSources {
     pub rom: Option<SourceImage>,
     pub disks: [Option<SourceImage>; FLOPPY_DRIVE_COUNT],
+}
+
+fn to_saved_header(metadata: SaveMetadata) -> save_state::SaveStateHeader {
+    save_state::SaveStateHeader {
+        timestamp: metadata.timestamp,
+        screenshot_png: metadata.screenshot_png,
+        association: metadata.association.into_core(),
+        read_only: metadata.read_only,
+        description: metadata.description,
+    }
 }

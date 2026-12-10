@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-#[path = "../src/host_video.rs"]
-pub mod host_video;
-use host_video::{FrameInfo, PictureChoice, VideoExchange, VideoExchangeError};
+#[path = "../src/shared/video.rs"]
+pub mod video;
 use machine_loop::denise::frame_builder::FRAME_BUFFER_CAPACITY;
+use video::{FrameInfo, PictureChoice, VideoExchange, VideoExchangeError};
 
 #[path = "support/video_read.rs"]
 mod video_read;
@@ -409,7 +409,7 @@ fn a_batch_ending_between_fields_selects_only_its_newest_complete_picture() {
 
 #[test]
 fn repeated_parity_restarts_a_pair_and_fields_cannot_cross_a_layout_or_gap() {
-    use host_video::InterlacedPair;
+    use video::InterlacedPair;
     for odd in [false, true] {
         let mut pair = InterlacedPair::default();
         assert!(!pair.finish(1, 7, odd));

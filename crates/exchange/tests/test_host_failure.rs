@@ -2,9 +2,9 @@
 mod queues {
     pub use exchange::host_runtime::HostRuntimeError;
 }
-#[path = "../src/shared/host_failure.rs"]
-mod host_failure;
-use host_failure::HostFailure;
+#[path = "../src/shared/failure.rs"]
+mod failure;
+use failure::HostFailure;
 use queues::HostRuntimeError;
 
 #[test]

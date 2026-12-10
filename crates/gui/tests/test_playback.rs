@@ -4,7 +4,7 @@ mod common;
 use common::TestContext as _;
 use egui::{Context, RawInput};
 use egui_kittest::{kittest::Queryable, Harness};
-use exchange::host_commands::HostCommand;
+use exchange::commands::HostCommand;
 use exchange::machine_config::{A500Preset, MachineConfig, VideoStandard};
 use exchange::test_support::NativeFixture;
 use exchange::Startup;

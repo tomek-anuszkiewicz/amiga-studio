@@ -33,7 +33,7 @@ use crate::layout::help::{Guide, Placement};
 use crate::theme::ColorTokens;
 use crate::EditRegister;
 use egui::{Align, Layout, Rect, Ui, UiBuilder};
-use exchange::host_inspection::{
+use exchange::inspection::{
     BreakpointManager, HistoryInspection, HostInspection, DEFAULT_TEMPORAL_CAPACITY,
 };
 

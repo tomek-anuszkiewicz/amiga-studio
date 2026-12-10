@@ -3,7 +3,7 @@
 use super::{
     FrontendEvent, HostCommand, HostEvent, HostReply, MachineOwner, WorkerLoop, HOST_QUEUE_CAPACITY,
 };
-use crate::host_commands::{HostObservation, HostValue, RestoreMedia, ViewMode};
+use crate::commands::{HostObservation, HostValue, RestoreMedia, ViewMode};
 use crate::host_runtime::{queues, start, EventReceiver, HostRuntimeError, Startup, Wake};
 use crate::machine_config::DeviceKind;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
@@ -22,7 +22,7 @@ fn color_owner(color: u32, ccks: u64) -> MachineOwner {
     MachineOwner::from_debugger(session, ViewMode::Developer)
 }
 
-fn drain(events: &mut EventReceiver) -> (Vec<HostReply>, Vec<crate::host_commands::HostStatus>) {
+fn drain(events: &mut EventReceiver) -> (Vec<HostReply>, Vec<crate::commands::HostStatus>) {
     let mut replies = Vec::new();
     let mut statuses = Vec::new();
     while let Some(event) = events.try_recv().unwrap() {
@@ -66,6 +66,7 @@ fn the_worker_defers_a_restore_until_a_reserved_picture_is_released() {
     let held = front.pictures.try_recv().unwrap().unwrap();
     assert_eq!(held.info.request_id, Some(1));
     let restore = HostCommand::RestorePlayer {
+        show_game: false,
         json,
         media: RestoreMedia::default(),
         game_id: None,
@@ -169,7 +170,7 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     let (mut front, ends) = queues(Wake::new(|_| {}));
     let ports = &ends.ports;
     let shared = &ports.events.0;
-    let mut storage = crate::host::host_media::DiskWriteService::default();
+    let mut storage = crate::host::media::DiskWriteService::default();
     let mut tick = 0_u32;
     let mut advance = |worker: &mut WorkerLoop| {
         tick += 1;

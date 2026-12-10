@@ -7,8 +7,7 @@ impl EmulatorApp {
     pub(super) fn host_keyboard_state(&self, ctx: &egui::Context) -> HostKeyboardState {
         HostKeyboardState {
             focused: ctx.input(|input| input.focused),
-            dialog_open: self.file_picker.is_open()
-                || self.player.native.missing_configuration.is_some(),
+            dialog_open: self.file_picker.is_open(),
             pause_pending: self.host.pause_requested()
                 || self.host.switch_pending()
                 || (self.host.status.running && !self.host.status.continuous_run),

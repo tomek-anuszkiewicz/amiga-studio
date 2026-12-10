@@ -1,7 +1,7 @@
 //! Browser page input, storage and lifecycle callbacks.
 
-use super::disk_dispatch::{dispatch_adf_reads, dispatch_tracks};
-use crate::host_input::HostInputEvent;
+use super::disk_dispatch::{dispatch_media_reads, dispatch_tracks};
+use crate::input::HostInputEvent;
 use crate::shared::queues::{CommandSender, HostInputSender, QueueHandle, Wake, WorkerPorts};
 use std::sync::atomic::Ordering;
 use wasm_bindgen::{closure::Closure, JsValue};
@@ -21,7 +21,8 @@ extern "C" {
     pub(crate) fn host_task_delay() -> js_sys::Promise;
     pub fn register_package(id: &str);
     pub fn register_packaged_disk(id: &str, name: &str, bytes: &[u8]);
-    pub fn package_task(action: &str, slot: &str, argument: &str) -> u32;
+    #[wasm_bindgen(js_name = package_task)]
+    fn start_package_task(action: &str, slot: &str, argument: &str, metadata: &str) -> u32;
     pub fn poll_package_task(id: u32) -> Option<String>;
     pub fn package_overlapping() -> bool;
     pub fn toggle_game_fullscreen();
@@ -50,15 +51,15 @@ struct BrowserLifecycle {
 
 #[cfg(target_arch = "wasm32")]
 impl BrowserLifecycle {
-    fn notify(&self, storage: &mut crate::host::host_media::DiskWriteService) {
-        crate::host::host_media::release_inactive_reservations();
-        dispatch_adf_reads(&self.shared);
+    fn notify(&self, storage: &mut crate::host::media::DiskWriteService) {
+        crate::host::media::release_inactive_reservations();
+        dispatch_media_reads(&self.shared);
         dispatch_tracks(&self.shared, storage);
         self.wake.request_repaint();
     }
 
     fn finish(&self, success: bool, message: String) {
-        crate::host::host_media::release_inactive_reservations();
+        crate::host::media::release_inactive_reservations();
         if !success {
             self.shared.failure.record(message);
         }
@@ -81,7 +82,7 @@ pub fn callbacks(ports: &WorkerPorts, context: Wake, commands: CommandSender) ->
     let overlap =
         Closure::<dyn FnMut(bool) -> bool>::new(move |active| commands.try_game_overlap(active));
     let notifier = lifecycle.clone();
-    let mut storage = crate::host::host_media::DiskWriteService::default();
+    let mut storage = crate::host::media::DiskWriteService::default();
     let notify = Closure::<dyn FnMut()>::new(move || {
         notifier.notify(&mut storage);
     });
@@ -122,4 +123,27 @@ pub fn callbacks(ports: &WorkerPorts, context: Wake, commands: CommandSender) ->
         input: input.into_js_value(),
         overlap: overlap.into_js_value(),
     }
+}
+
+pub fn package_task(action: &str, slot: &str, argument: &str) -> u32 {
+    start_package_task(action, slot, argument, "")
+}
+
+pub fn package_save(slot: &str, snapshot: &crate::commands::SaveSnapshot) -> Result<u32, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    #[derive(serde::Serialize)]
+    struct ProgressMetadata<'a> {
+        mounted: &'a [Option<String>],
+        preview: String,
+        timestamp: u64,
+    }
+
+    let metadata = serde_json::to_string(&ProgressMetadata {
+        mounted: &snapshot.association.mounted,
+        preview: STANDARD.encode(&snapshot.screenshot_png),
+        timestamp: snapshot.timestamp,
+    })
+    .map_err(|error| error.to_string())?;
+    Ok(start_package_task("save", slot, &snapshot.json, &metadata))
 }

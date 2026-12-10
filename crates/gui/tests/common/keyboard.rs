@@ -1,4 +1,4 @@
-use exchange::host_input::{HostInputEvent, KeyboardEvent};
+use exchange::input::{HostInputEvent, KeyboardEvent};
 use exchange::input_mapping::InputMapping;
 use gui::keyboard_input::{
     KeyRoute, KeyboardPolicy, KeyboardRouter, PhysicalKey, StudioKeyboardPolicy,

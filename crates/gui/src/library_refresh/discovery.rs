@@ -4,7 +4,7 @@ use crate::game_library::{self, GameLibrary, GameManifest, LibraryGame, SaveCata
 use crate::library_catalog::{self, CatalogRead};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SaveReadTarget {
     directory: PathBuf,
     manifest: GameManifest,
@@ -20,6 +20,10 @@ impl From<&LibraryGame> for SaveReadTarget {
 }
 
 impl SaveReadTarget {
+    pub(super) fn same_entry(&self, other: &Self) -> bool {
+        self.directory == other.directory && self.manifest.id == other.manifest.id
+    }
+
     pub(super) fn matches(&self, game: &LibraryGame) -> bool {
         self.directory == game.directory && self.manifest == game.manifest
     }

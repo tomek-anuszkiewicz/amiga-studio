@@ -1,7 +1,7 @@
 use crate::{common, video_frame};
 use common::TestContext as _;
 use egui::{Color32, Context, ImageData, RawInput, TextureOptions};
-use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::commands::{HostCommand, StudioCommand};
 
 pub fn check_filter_changes(
     mut present: impl FnMut(&Context, &video_frame::VideoFrame, video_frame::ScreenScale),

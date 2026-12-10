@@ -3,8 +3,8 @@
 use super::host_session;
 use super::video_read::{InspectPicture, VideoRead};
 
-use crate::host_commands::{HostCommand, HostObservation, HostRequest, HostValue};
-use crate::host_input::{HostInputEvent, InputQueue, INPUT_QUEUE_CAPACITY};
+use crate::commands::{HostCommand, HostObservation, HostRequest, HostValue};
+use crate::input::{HostInputEvent, InputQueue, INPUT_QUEUE_CAPACITY};
 use crate::test_support::binary_fixture::LoadBinaryFixture;
 use crate::worker::input::InputConsumer;
 use crate::worker::MachineOwner;
@@ -156,10 +156,8 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                         u64::from(probe.agnus.field_ccks() / 3),
                     )
                 };
-                let mut owner = MachineOwner::from_debugger(
-                    *source,
-                    crate::host_commands::ViewMode::ScreenOnly,
-                );
+                let mut owner =
+                    MachineOwner::from_debugger(*source, crate::commands::ViewMode::ScreenOnly);
                 let video = MachineOwner::new_video_exchange();
                 let initial = owner.status();
                 let generation = initial.generation;
@@ -318,8 +316,7 @@ fn guest_beam_restarts_do_not_starve_host_input_and_keyboard_reset_changes_gener
             true,
         )
         .unwrap();
-    let mut owner =
-        MachineOwner::from_debugger(*source, crate::host_commands::ViewMode::ScreenOnly);
+    let mut owner = MachineOwner::from_debugger(*source, crate::commands::ViewMode::ScreenOnly);
     let video = MachineOwner::new_video_exchange();
     let initial = owner.status();
     owner
@@ -603,9 +600,9 @@ fn mouse_release_discards_stale_motion_and_buttons_but_keeps_joystick_edges() {
 
 #[test]
 fn repeated_mouse_release_on_second_port_freezes_its_quadrature_without_releasing_joystick() {
-    use save_state::launch::DeviceKind;
+    use save_state::machine::DeviceKind;
     let mut session = session(VideoStandard::Pal);
-    save_state::launch::reconcile_ports(
+    save_state::machine::reconcile_ports(
         &mut session.machine,
         [DeviceKind::Joystick, DeviceKind::Mouse],
     );

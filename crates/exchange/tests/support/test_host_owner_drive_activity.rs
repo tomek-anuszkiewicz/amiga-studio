@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::MachineOwner;
-use crate::host_commands::{HostCommand, HostStatus, HostValue, StudioCommand, ViewMode};
+use crate::commands::{HostCommand, HostStatus, HostValue, StudioCommand, ViewMode};
 use crate::test_support::drive_activity_fixture::DriveActivityFixture;
 
 fn assert_df0_activity(status: HostStatus, expected: u64) {
@@ -100,6 +100,7 @@ fn selected_empty_drive_and_pending_deselection_leave_the_counter_idle() {
     let restored = owner.execute(status.request(
         3,
         HostCommand::RestorePlayer {
+            show_game: false,
             media: Default::default(),
             json: DriveActivityFixture::SelectedEmpty.save().unwrap(),
             game_id: None,

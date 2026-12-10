@@ -6,7 +6,7 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness, HarnessBuilder,
 };
-use exchange::host_commands::DiskFile;
+use exchange::commands::DiskFile;
 use exchange::save_metadata::SaveAssociation;
 use gui::game_library::{GameLibrary, GameManifest};
 use gui::library_edit::{validate_game_name, GameDraft, StartupDisk};

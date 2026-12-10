@@ -380,7 +380,6 @@ class ArchitectureChecks(unittest.TestCase):
         exchange = self.root / "crates/exchange/src"
         forbidden = {
             "host": {"worker", "host_runtime", "machine_loop", "save_state"},
-            "host_media": {"worker", "host_runtime", "machine_loop", "save_state"},
             "shared": {"host", "host_runtime", "worker", "save_state"},
             "worker": {"host", "host_media"},
         }
@@ -405,8 +404,6 @@ class ArchitectureChecks(unittest.TestCase):
                     forbidden_type = part == "shared" and name in live_state
                     if forbidden_path or forbidden_type:
                         violations.append(f"{self.relative(path)}:{line}: {part} references {name}")
-        # The separately selected native Library file retains its offline
-        # validation routes. The runtime folders have no such exception.
         self.no_violations(violations, "Exchange runtime module boundary violation")
 
     def test_file_size_limits(self):

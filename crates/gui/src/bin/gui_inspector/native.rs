@@ -12,7 +12,7 @@ use egui::{pos2, vec2, Event};
 use egui_kittest::kittest::by;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
-use exchange::host_commands::{HostCommand, StudioCommand, ViewMode};
+use exchange::commands::{HostCommand, StudioCommand, ViewMode};
 use exchange::machine_config::{DeviceKind, KICKSTART_BASE, KICKSTART_ROM_SIZE};
 use exchange::media::MachineSetup;
 use exchange::Startup;

@@ -1,6 +1,6 @@
 //! Append desktop floppy error reports on a dedicated host I/O thread.
 
-use crate::host_commands::{FrontendEvent, HostEvent, StorageFailure};
+use crate::commands::{FrontendEvent, HostEvent, StorageFailure};
 use crate::shared::queues::{EventSender, Wake};
 use async_channel::{Receiver, Sender};
 use std::io::{self, Write};

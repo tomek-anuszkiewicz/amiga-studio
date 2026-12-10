@@ -1,7 +1,5 @@
-//! Library dialogs for save descriptions and missing game configurations.
+//! Library save-description dialog.
 
-use crate::layout::session_manager::configuration_selector::choose_configuration;
-use crate::player::PlayerScreen;
 use crate::EmulatorApp;
 
 const SAVE_DESCRIPTION_DIALOG: &str = "save-description";
@@ -34,61 +32,9 @@ impl EmulatorApp {
         });
         let (save, cancel) = dialog.inner;
         if save {
-            self.commit_save_description();
+            self.commit_save_description(ctx);
         } else if cancel || (!dialog.backdrop_response.clicked() && dialog.should_close()) {
             self.player.native.save_catalog.description = None;
-        }
-    }
-
-    pub(in crate::layout::session_manager) fn render_missing_configuration(
-        &mut self,
-        ctx: &egui::Context,
-    ) {
-        let Some(repair) = &mut self.player.native.missing_configuration else {
-            return;
-        };
-        let mut save = false;
-        let mut cancel = false;
-        let mut configure = false;
-        let dialog =
-            egui::Modal::new(egui::Id::unique("missing-game-configuration")).show(ctx, |ui| {
-                ui.set_max_width((ctx.viewport_rect().width() - 40.0).min(430.0));
-                ui.heading("Configuration missing");
-                ui.label(format!(
-                    "{} needs an existing configuration from this library.",
-                    repair.game.manifest.title
-                ));
-                if self.player.catalog.configurations.is_empty() {
-                    ui.label("Create a configuration for this library before starting the game.");
-                    configure = ui.button("Open Configurations").clicked();
-                } else {
-                    choose_configuration(
-                        ui,
-                        "Game configuration",
-                        &mut repair.replacement,
-                        self.player.catalog.configurations.iter(),
-                    );
-                }
-                if let Some(error) = &repair.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    save = ui
-                        .add_enabled(
-                            !repair.replacement.is_empty(),
-                            egui::Button::new("Save reference and continue"),
-                        )
-                        .clicked();
-                    cancel = ui.button("Cancel").clicked();
-                });
-            });
-        if configure {
-            self.player.native.missing_configuration = None;
-            self.navigate_player(PlayerScreen::Configuration);
-        } else if cancel || dialog.should_close() {
-            self.player.native.missing_configuration = None;
-        } else if save {
-            self.repair_game_configuration();
         }
     }
 }

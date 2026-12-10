@@ -1,7 +1,7 @@
 //! Video image data retained between presentations.
 
 use crate::host_commands::HostStatus;
-use crate::host_video::FrameInfo;
+use crate::video::FrameInfo;
 use egui::Color32;
 use serde::{Deserialize, Serialize};
 

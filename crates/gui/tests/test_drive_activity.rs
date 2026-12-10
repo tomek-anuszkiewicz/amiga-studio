@@ -3,7 +3,7 @@
 mod common;
 use common::TestContext as _;
 use egui::{Color32, Context, RawInput};
-use exchange::host_commands::{HostCommand, HostStatus, HostValue, StudioCommand};
+use exchange::commands::{HostCommand, HostStatus, HostValue, StudioCommand};
 use exchange::machine_config::DeviceKind;
 use exchange::test_support::{DriveActivityFixture, NativeFixture};
 use exchange::Startup;
@@ -70,6 +70,7 @@ fn restore(app: &mut EmulatorApp, json: &str) {
     let reply = common::command(
         app,
         HostCommand::RestorePlayer {
+            show_game: false,
             media: Default::default(),
             json: json.to_owned(),
             game_id: None,

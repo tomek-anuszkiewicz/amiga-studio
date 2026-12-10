@@ -1,4 +1,4 @@
-use crate::host_video::{FrameInfo, PictureChoice, VideoExchange, VideoExchangeError};
+use crate::video::{FrameInfo, PictureChoice, VideoExchange, VideoExchangeError};
 #[derive(Debug, PartialEq, Eq)]
 pub enum VideoRead<T> {
     Pending,

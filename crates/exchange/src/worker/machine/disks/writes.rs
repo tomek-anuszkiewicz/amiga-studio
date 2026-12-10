@@ -1,7 +1,7 @@
 //! Deliver magnetic closures at field and stop boundaries and settle dependent commands.
 
 use super::{MachineOwner, PlayerDisks};
-use crate::host_commands::HostCommand;
+use crate::commands::HostCommand;
 use crate::shared::storage::{ClosedTrack, DiskWriteFinished, WriteMount};
 use config::FLOPPY_DRIVE_COUNT;
 
@@ -176,7 +176,7 @@ impl MachineOwner {
         &self,
         drive: usize,
         media_word_offsets: [Option<usize>; 2],
-    ) -> Result<crate::host_commands::HostValue, String> {
+    ) -> Result<crate::commands::HostValue, String> {
         let mount = self
             .disks
             .mounts
@@ -189,7 +189,7 @@ impl MachineOwner {
             let word = bytes.get(offset?..)?.first_chunk()?;
             Some(u32::from_be_bytes(*word))
         });
-        Ok(crate::host_commands::HostValue::DiskSettlement {
+        Ok(crate::commands::HostValue::DiskSettlement {
             mount_id: mount.map(|mount| mount.id),
             recordings: mount.map_or(0, WriteMount::recordings),
             pending: self.disk_write_pending(drive) || self.machine.floppy.recording_pending(drive),

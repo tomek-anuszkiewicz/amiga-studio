@@ -70,7 +70,7 @@ fn log_line(number: usize) -> String {
 
 #[test]
 fn library_navigation_pauses_the_generation_reported_by_a_rejected_restore() {
-    use exchange::host_commands::RestoreMedia;
+    use exchange::commands::RestoreMedia;
     use exchange::host_runtime::ExecutionGate;
     use exchange::machine_config::DeviceKind;
     use exchange::media::MachineSetup;
@@ -116,6 +116,7 @@ fn library_navigation_pauses_the_generation_reported_by_a_rejected_restore() {
 
     let first_id = app.host.next_request;
     app.host.queue(HostCommand::RestorePlayer {
+        show_game: false,
         json: String::new(),
         media: RestoreMedia::default(),
         game_id: None,
@@ -249,7 +250,7 @@ fn desktop_error_log_appends_after_app_process_restart() {
         let output = std::process::Command::new(&exe)
             .args([
                 "--exact",
-                "app_host::test_app_host_storage::desktop_error_log_appends_after_app_process_restart",
+                "runtime::test_app_host_storage::desktop_error_log_appends_after_app_process_restart",
             ])
             .current_dir(&working)
             .env(PROFILE, &directory)

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-09
+updated: 2026-12-10
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -48,12 +48,13 @@ user's native application storage. The browser loads the packaged game's
 [configuration](../Configuration.md#named-frontend-configurations) and committed input preferences.
 
 A game references one configuration in its library and owns its ordered disks,
-description, artwork, named start states and player saves. If a launch needs a
-configuration and the reference is absent or unresolved, the player can select
-an existing configuration in that library. The app saves that reference before
-continuing the normal validated launch. Cancel preserves the manifest and the
-live session. If the library has no profiles, the app directs the player to
-create one in Configurations.
+description, artwork, named start states and player saves. If a start or load
+requires a configuration and the reference is absent or unresolved, the app
+reports the error and keeps the manifest and live session intact. In **Library**,
+edit the game, select an existing configuration and save the edit. If the
+library has no configurations, first create one in **Configurations**. Saving
+the game reference is independent of launch. Choose **Start game** or **Load**
+again when ready.
 
 Before deleting a configuration, the app lists the games that use it and asks
 the player to confirm. When there are references, the player must select another
@@ -188,10 +189,12 @@ restored. To give a release separate progress, create a new **Add game** entry
 and build its package. This also separates progress when the new package is
 served at the same URL.
 
-The builder resolves the selected configuration and validates its Kickstart,
-assets, connected drives and named start states. It compiles the ordered disk list,
-startup assignments, controls, title, description, cover and designated start
-states into the Player's Wasm module. Omit the directory to package the
+The builder validates the game manifest, selected configuration, Kickstart,
+disk assets and startup assignments. It reads the designated named start-state
+files and includes their bytes unchanged. The author tests these states before
+packaging. The builder compiles the ordered disk list, startup assignments,
+controls, title, description, cover and designated states into the Player's
+Wasm module. Omit the directory to package the
 interactive demo from the project's example Library. Its synthetic startup ROM
 reads DF0 and draws the board from the sector bytes. The direction keys move a
 sprite and Space fires.
@@ -274,12 +277,12 @@ existing hardware behavior.
 The native library shows each game's named **Start states**. Choose **Add to
 start states** on an available save or current quicksave, enter a name and
 confirm. Cancel leaves the collection as it was. Choose **Load** on a named
-row to [restore the recorded machine and mounted disks](SaveState.md#player-progress)
-using the library's configuration recovery and restore controls. A missing,
-unreadable or incompatible snapshot disables **Load** and shows the reason.
-If the snapshot is valid and its matching Kickstart is missing, **Load**
-remains available and the app reports the missing Kickstart when the player
-tries to load it. The other rows remain usable. **Rename** changes the label.
+row to [restore the recorded machine and mounted disks](SaveState.md#player-progress).
+A missing or unreadable file, invalid catalog metadata or foreign game
+association disables **Load** and shows the reason. When the player chooses
+**Load**, the app reports an incompatible machine state or a missing required
+source without replacing the live machine. The other rows remain usable.
+**Rename** changes the label.
 **Delete** starts a ten-second host-time countdown with **Undo**, which remains
 available as the player navigates. The app removes the selected entry and its
 owned file once the deadline expires. Closing before the deadline cancels
@@ -554,7 +557,7 @@ independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing
 parent or its default.
 
-For a [file restore](SaveState.md#4-file-loading-and-restoration), the app verifies the recorded ROM
+For a [file restore](SaveState.md#4-file-loading-and-restoration), the worker verifies the recorded ROM
 and opens the current source for each recorded disk. The [firmware catalog specification](../Configuration.md#named-frontend-configurations)
 describes recorded ROM choices and the packaged input settings.
 
@@ -680,8 +683,19 @@ The Library shows the game's named start states, quicksave, autosave and
 ordinary saves. The latest committed progress is available as soon as the
 catalog loads. A save shows its full-frame preview and creation time, using
 the host's regional date and time settings. Browsing the list or preview
-leaves the live machine intact. An incompatible or corrupt save shows the
-reason it cannot load. Other entries remain available.
+leaves the live machine intact. The catalog uses file availability and display
+metadata returned by the worker without opening the required media. The
+native host checks the selected save before sending a description edit and
+again before publishing the replacement. It preserves any file that changed
+while the worker prepared the replacement.
+
+**Load** sends the selected document and authorized source candidates to the
+worker. The worker reports validation errors in the saved machine or the
+required sources. Other entries remain available. While the worker waits
+for a source or a disk recording to settle, the GUI stays responsive and
+**Pause** can stop the live session. A successful load installs the complete
+state and its drives together. The final reply tells the GUI which session
+was installed and whether the worker resumed or stayed paused.
 
 **Save** captures ordinary progress in one action. **Quick save** replaces the
 quick slot after success. **Quick load** opens that slot using the same

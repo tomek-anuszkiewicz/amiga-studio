@@ -6,8 +6,8 @@ mod disk_dma;
 #[path = "common/library_save.rs"]
 mod library_save;
 use egui_kittest::kittest::NodeT;
-use exchange::host_commands::{DiskFile, HostCommand, StudioCommand};
-use exchange::host_inspection::CpuInspection;
+use exchange::commands::{DiskFile, HostCommand, StudioCommand};
+use exchange::inspection::CpuInspection;
 use exchange::machine_config::{A500Preset, DeviceKind, MachineConfig, VideoStandard};
 use exchange::media::{MachineSetup, SourceImage};
 use exchange::save_metadata::SaveAssociation;
@@ -111,8 +111,8 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     assert!(state.header.timestamp > 0);
     assert!(!state.header.screenshot_png.is_empty());
     assert_eq!(state.header.association.game_id.as_deref(), Some("one"));
-    let first = gui::game_library::persist_quicksave(&library.games[0], &json).unwrap();
-    let second = gui::game_library::persist_save(&library.games[0], &json).unwrap();
+    let first = common::persist_quicksave(&library.games[0], &json).unwrap();
+    let second = common::persist_save(&library.games[0], &json).unwrap();
     assert_ne!(first, second);
     assert_eq!(
         gui::game_library::saves(&library.games[0])
@@ -300,7 +300,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
             std::fs::remove_file(&renamed_disk).unwrap();
         }
         reopened.start_library_game(game.clone(), Some(save_path.clone()));
-        common::settle(&mut reopened, &ctx);
+        common::wait(&mut reopened, &ctx, |app| !app.player.busy);
         let error = reopened.file_error.take().unwrap();
         assert!(error.contains(expected_error), "{error}");
         assert_eq!(reopened.host.status.generation, status.generation);
@@ -315,7 +315,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     for (name, contents, expected_error) in invalid_machine {
         let path = moved.join("saves").join(name);
         reopened.start_library_game(game.clone(), Some(path.clone()));
-        common::settle(&mut reopened, &ctx);
+        common::wait(&mut reopened, &ctx, |app| !app.player.busy);
         let error = reopened.file_error.take().unwrap();
         assert!(error.contains(expected_error), "{error}");
         assert_eq!(reopened.host.status.generation, status.generation);
@@ -327,7 +327,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         std::fs::remove_file(path).unwrap();
     }
     reopened.start_library_game(game, Some(save_path.clone()));
-    common::settle(&mut reopened, &ctx);
+    common::wait(&mut reopened, &ctx, |app| !app.player.busy);
     assert_eq!(reopened.host.status.view, ViewMode::ScreenOnly);
     assert!(reopened.host.status.running && reopened.host.status.continuous_run);
     assert!(reopened.file_error.is_none());
@@ -360,7 +360,7 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         .unwrap()
         .clone();
     reopened.start_library_game(other, Some(saves[0].path.clone()));
-    common::settle(&mut reopened, &ctx);
+    common::wait(&mut reopened, &ctx, |app| !app.player.busy);
     assert!(reopened.file_error.is_some());
     assert_eq!(common::snapshot(&mut reopened), restored);
 
@@ -507,12 +507,12 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
     common::edit_fixture(
         &mut app,
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: exchange::host_commands::EditRegister::D(7),
+            register: exchange::commands::EditRegister::D(7),
             value: 0x12345678,
         }),
     );
     let saved = common::snapshot_json(&mut app);
-    gui::game_library::persist_save(&library.games[0], &saved).unwrap();
+    let saved_path = common::persist_save(&library.games[0], &saved).unwrap();
     app.start_library_game(library.games[1].clone(), None);
     common::command(&mut app, HostCommand::Pause);
     let before = common::snapshot(&mut app);
@@ -524,7 +524,13 @@ fn library_load_state_restores_selected_games_save_instead_of_active_game() {
         .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
     common::settle_harness(&mut h);
     h.get_by_label("one").click_accesskit();
-    common::settle_harness(&mut h);
+    common::wait_harness(&mut h, |app| {
+        app.player
+            .native
+            .selected_saves
+            .iter()
+            .any(|save| save.path == saved_path)
+    });
     assert_eq!(h.state().player.native.selected_saves.len(), 1);
     assert_eq!(common::snapshot(h.state_mut()), before);
     let generation = h.state().host.status.generation;
@@ -589,8 +595,8 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     other_app.start_library_game(second.clone(), None);
     common::command(&mut other_app, HostCommand::Pause);
     let json = common::snapshot_json(&mut other_app);
-    let path = gui::game_library::persist_save(&second, &json).unwrap();
-    let active_save = gui::game_library::persist_save(first, &json).unwrap();
+    let path = common::persist_save(&second, &json).unwrap();
+    let active_save = common::persist_save(first, &json).unwrap();
 
     let mut app = game_app(&first_root);
     app.start_library_game(first.clone(), None);
@@ -616,7 +622,9 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     let generation = h.state().host.status.generation;
     let original_save = std::fs::read(&path).unwrap();
     h.get_by_label("Return to session").click_accesskit();
-    common::settle_harness(&mut h);
+    common::wait_harness(&mut h, |app| {
+        app.player.screen == PlayerScreen::Session && app.player.native.saves.len() == 1
+    });
     h.get_by_label("Load state").click_accesskit();
     common::wait_harness(&mut h, |app| app.file_error.is_some());
     let message = h.state().file_error.as_deref().unwrap();
@@ -635,12 +643,11 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     h.get_by_label("Library").click_accesskit();
     common::settle_harness(&mut h);
     h.get_by_label("one").click_accesskit();
-    common::settle_harness(&mut h);
+    common::wait_harness(&mut h, |app| app.player.native.selected_saves.len() == 1);
     let generation = h.state().host.status.generation;
     h.get_by_label("Load state").click_accesskit();
-    common::wait_harness(&mut h, |app| {
-        app.host.status.running && app.host.status.generation > generation
-    });
+    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    assert!(h.state().host.status.running);
     assert!(h.query_by_label("Replace session").is_none());
 
     let app = h.state();
@@ -1125,7 +1132,7 @@ fn unassigned_imports_stay_empty_on_boot_and_reset_and_remain_available() {
 #[test]
 fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     use egui_kittest::{kittest::Queryable, Harness};
-    use exchange::host_commands::HostObservation;
+    use exchange::commands::HostObservation;
 
     let (root, mut library) = library();
     let game = &mut library.games[0];
@@ -1143,7 +1150,7 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(game.clone(), None);
     common::command(&mut app, HostCommand::Pause);
-    gui::game_library::persist_quicksave(game, &common::snapshot_json(&mut app)).unwrap();
+    common::persist_quicksave(game, &common::snapshot_json(&mut app)).unwrap();
     app.navigate_player(PlayerScreen::Session);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1280.0, 900.0))
@@ -1362,6 +1369,7 @@ fn game_disk_choice_and_catalog_load_follow_the_retained_entry_within_its_origin
             .directory,
         moved
     );
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 1);
     assert_eq!(
         h.state().player.native.saves[0].path,
         moved.join("saves/slots").join(save.file_name().unwrap())
@@ -1395,7 +1403,7 @@ fn catalog_save_follows_a_retained_entry_without_an_active_game() {
     );
     let save = library_save::prepared_save(&original.manifest.id, rom(), SAVED_D7);
     let json = save.to_json().unwrap();
-    let save_path = gui::game_library::persist_save(original, &json).unwrap();
+    let save_path = common::persist_save(original, &json).unwrap();
 
     let moved = root.join("Moved game");
     std::fs::rename(&original.directory, &moved).unwrap();
@@ -1557,7 +1565,7 @@ fn observe_drive(
     drive: usize,
     expected_adf: Option<Vec<u8>>,
 ) -> (bool, Option<bool>) {
-    use exchange::host_commands::{HostObservation, HostValue};
+    use exchange::commands::{HostObservation, HostValue};
 
     let reply = common::idle_command(
         app,
@@ -1911,7 +1919,9 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     assert!(!h.state().host.status.running);
     assert_eq!(common::snapshot(h.state_mut()), first_snapshot);
     h.get_by_label("Quick save").click_accesskit();
-    settle_caption(&mut h, &[]);
+    assert!(
+        collect_caption_commands(&mut h, |h| h.state().player.native.saves.len() == 1).is_empty()
+    );
     assert_eq!(h.state().player.native.saves.len(), 1);
     let save_path = &h.state().player.native.saves[0].path;
     let saved = TestSave::from_json(&std::fs::read_to_string(save_path).unwrap()).unwrap();
@@ -1987,6 +1997,11 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     h.get_by_label("Library").click_accesskit();
     settle_caption(&mut h, &[]);
     choose_game(&mut h, RENAMED);
+    assert!(
+        collect_caption_commands(&mut h, |h| h.state().player.native.selected_saves.len()
+            == 1)
+        .is_empty()
+    );
     h.get_by_label("Load state").click_accesskit();
     settle_caption(&mut h, &[RENAMED]);
     assert!(h.query_by_label("Replace session").is_none());
@@ -2185,7 +2200,7 @@ fn start_game_cold_boot_ignores_a_corrupt_legacy_snapshot() {
 #[test]
 fn player_reset_runs_after_running_paused_and_loaded_sessions() {
     use egui_kittest::kittest::Queryable;
-    use exchange::host_commands::{HostObservation, HostValue};
+    use exchange::commands::{HostObservation, HostValue};
 
     // Slow RAM remains visible when Reset enables the Kickstart overlay.
     const SLOW_RAM_ADDRESS: u32 = 0xc0_0000;
@@ -2250,7 +2265,7 @@ fn player_reset_runs_after_running_paused_and_loaded_sessions() {
             if loaded {
                 let generation = h.state().host.status.generation;
                 if library_game {
-                    let save = gui::game_library::persist_quicksave(game, &progress).unwrap();
+                    let save = common::persist_quicksave(game, &progress).unwrap();
                     h.state_mut().start_library_game(game.clone(), Some(save));
                 } else {
                     h.get_by_label("Quick load").click_accesskit();
@@ -2378,7 +2393,7 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
     app.player.catalog.configurations[0].launch.drives = [true, true, true, false];
     app.start_library_game(game.clone(), None);
     let progress = common::snapshot_json(&mut app);
-    let save = gui::game_library::persist_save(&game, &progress).unwrap();
+    let save = common::persist_save(&game, &progress).unwrap();
     drop(app);
     std::fs::remove_file(&source).unwrap();
 
@@ -2531,10 +2546,10 @@ fn library_quick_load_restores_the_slot_and_resumes_after_navigation_pause() {
     let game = game_without_disk(root.path(), "Quick Load game");
     let mut quick = library_save::prepared_save(&game.manifest.id, rom(), SAVED_D7);
     quick.header.timestamp = 10;
-    gui::game_library::persist_quicksave(&game, &quick.to_json().unwrap()).unwrap();
+    common::persist_quicksave(&game, &quick.to_json().unwrap()).unwrap();
     let mut ordinary = library_save::prepared_save(&game.manifest.id, rom(), 0x1111_2222);
     ordinary.header.timestamp = 20;
-    gui::game_library::persist_save(&game, &ordinary.to_json().unwrap()).unwrap();
+    common::persist_save(&game, &ordinary.to_json().unwrap()).unwrap();
 
     let mut app = game_app(root.path());
     app.start_library_game(game.clone(), None);
@@ -2628,7 +2643,7 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: exchange::host_commands::EditRegister::D(7),
+            register: exchange::commands::EditRegister::D(7),
             value: NEW_D7,
         }),
     );
@@ -2671,7 +2686,7 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: exchange::host_commands::EditRegister::D(7),
+            register: exchange::commands::EditRegister::D(7),
             value: 0xfedc_ba98,
         }),
     );
@@ -2696,21 +2711,21 @@ fn library_quick_save_replaces_the_slot_and_quick_load_restores_it_after_swappin
 
 #[test]
 fn library_quicksave_keeps_the_capture_and_restores_current_media() {
-    quicksave_restores_studio_edits(true, exchange::host_commands::EditRegister::D(7), |cpu| {
+    quicksave_restores_studio_edits(true, exchange::commands::EditRegister::D(7), |cpu| {
         cpu.d_long(7)
     });
 }
 
 #[test]
 fn diagnostic_quicksave_restores_register_edit_committed_by_game_view_accesskit() {
-    quicksave_restores_studio_edits(false, exchange::host_commands::EditRegister::A(6), |cpu| {
+    quicksave_restores_studio_edits(false, exchange::commands::EditRegister::A(6), |cpu| {
         cpu.a_long(6)
     });
 }
 
 fn quicksave_restores_studio_edits(
     library: bool,
-    register: exchange::host_commands::EditRegister,
+    register: exchange::commands::EditRegister,
     read_register: impl Fn(&CpuInspection) -> u32,
 ) {
     use egui_kittest::kittest::Queryable;
@@ -2912,7 +2927,7 @@ fn quicksave_restores_studio_edits(
         common::edit_fixture(
             h.state_mut(),
             HostCommand::Studio(StudioCommand::SetRegister {
-                register: exchange::host_commands::EditRegister::PC,
+                register: exchange::commands::EditRegister::PC,
                 value: LATER_PROGRAM,
             }),
         );
@@ -2968,7 +2983,7 @@ fn quicksave_restores_studio_edits(
     h.get_by_label("Quick load").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
     if let Some(captured) = &captured {
-        use exchange::host_commands::{HostObservation, HostValue};
+        use exchange::commands::{HostObservation, HostValue};
 
         let reply = common::idle_command(
             h.state_mut(),
@@ -3103,10 +3118,10 @@ fn screenshot_clicks_keep_the_active_game_destination_and_existing_files() {
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
     let save = common::snapshot_json(h.state_mut());
-    gui::game_library::persist_quicksave(one, &save).unwrap();
+    common::persist_quicksave(one, &save).unwrap();
     let mut other_save = TestSave::from_json(&save).unwrap();
     other_save.header.association.game_id = Some(two.manifest.id.clone());
-    gui::game_library::persist_save(two, &other_save.to_json().unwrap()).unwrap();
+    common::persist_save(two, &other_save.to_json().unwrap()).unwrap();
     let before = [one, two].map(saved_progress_and_artwork);
 
     h.get_by_label("Library").click_accesskit();
@@ -3417,7 +3432,7 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
 #[test]
 fn game_capture_after_returning_from_studio_uses_the_newly_displayed_picture() {
     use egui_kittest::kittest::Queryable;
-    use exchange::host_video::FrameInfo;
+    use exchange::video::FrameInfo;
 
     let (_, library) = library();
     let game = &library.games[0];
@@ -4253,7 +4268,16 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     editor.type_text("After the introduction");
     h.step();
     h.get_by_label("Save description").click_accesskit();
-    common::settle_harness(&mut h);
+    common::wait_harness(&mut h, |app| {
+        app.player.native.saves.iter().any(|entry| {
+            entry.path == original
+                && entry
+                    .header
+                    .as_ref()
+                    .and_then(|header| header.description.as_deref())
+                    == Some("After the introduction")
+        })
+    });
     let edited_bytes = std::fs::read(&original).unwrap();
     let mut edited = TestSave::from_bytes(&edited_bytes).unwrap();
     assert_eq!(
@@ -4262,7 +4286,7 @@ fn edit_description_and_pending_deletion_preserve_save_identity_and_newer_quicks
     );
     assert_eq!(edited, before);
     let document: serde_json::Value = serde_json::from_slice(&edited_bytes).unwrap();
-    assert!(document["header"].get("version").is_none());
+    assert_eq!(document["header"]["version"], 20);
     let raw = |bytes: &[u8]| {
         let value: std::collections::BTreeMap<String, Box<serde_json::value::RawValue>> =
             serde_json::from_slice(bytes).unwrap();
@@ -4496,7 +4520,7 @@ fn native_autosave_counts_running_game_time_and_keeps_quick_and_ordinary_slots()
     common::edit_fixture(
         h.state_mut(),
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: exchange::host_commands::EditRegister::D(7),
+            register: exchange::commands::EditRegister::D(7),
             value: 0x1357_2468,
         }),
     );
@@ -4602,6 +4626,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
         .is_disabled());
     click(&mut h, "Cancel");
     click(&mut h, "one");
+    common::wait_harness(&mut h, |app| app.player.native.selected_saves.len() == 2);
     h.get_all_by_label("Undo").next().unwrap().click_accesskit();
     common::settle_harness(&mut h);
     click(&mut h, "Edit game");
@@ -4632,6 +4657,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
     );
     assert!(!root.join("one").exists());
     assert!(saves.iter().all(|path| path.is_file()));
+    common::wait_harness(&mut h, |app| app.player.native.selected_saves.len() == 2);
     h.get_by_label("Undo").click_accesskit();
     // Simulate a refreshed description adding a widget above the saves before egui handles Undo.
     let game_index = h
@@ -4762,6 +4788,7 @@ fn refused_ordinary_deletion_preserves_the_file_and_the_quicksave_slot() {
         h.get_by_label(label).click_accesskit();
         common::settle_harness(&mut h);
     }
+    common::wait_harness(&mut h, |app| app.player.native.saves.len() == 2);
     let saves = &h.state().player.native.saves;
     assert_eq!(saves.len(), 2);
     let slot = saves[0].path.clone();
@@ -4968,7 +4995,7 @@ fn saved_preview_preserves_the_frame_and_integrates_source_pixels_at_display_sca
     save.header.timestamp = 1_710_054_000;
     save.header.screenshot_png = png.into_inner();
     save.header.description = Some("Saved preview test".into());
-    let path = gui::game_library::persist_quicksave(game, &save.to_json().unwrap()).unwrap();
+    let path = common::persist_quicksave(game, &save.to_json().unwrap()).unwrap();
     let bytes = std::fs::read(&path).unwrap();
 
     let scene = || {

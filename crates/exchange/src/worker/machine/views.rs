@@ -1,12 +1,12 @@
 //! Native owner execution, view handoffs and stopped-machine commands.
 
 use super::MachineOwner;
-use crate::host_commands::{
+use crate::commands::{
     EditRegister, HistoryCommand, HostCommand, HostRequest, HostValue, StudioCommand, StudioValue,
     ViewMode, MAX_INSPECTION_BYTES,
 };
-use crate::host_inspection::{CpuInspection, HostInspection};
-use crate::host_video::InterlacedPair;
+use crate::inspection::{CpuInspection, HostInspection};
+use crate::video::InterlacedPair;
 use debugger::studio::{Studio, StudioControl};
 #[cfg(any(test, feature = "native-test-observation"))]
 use debugger::DebuggerSession;
@@ -181,6 +181,12 @@ impl MachineOwner {
             self.complete_view_switch();
         }
         Ok(())
+    }
+
+    pub(super) fn select_game_for_restore(&mut self) {
+        if self.studio.view != ViewMode::ScreenOnly {
+            self.studio.pending_view = Some(ViewMode::ScreenOnly);
+        }
     }
 
     pub(super) fn complete_view_switch(&mut self) {

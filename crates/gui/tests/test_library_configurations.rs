@@ -8,7 +8,7 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use exchange::host_commands::HostCommand;
+use exchange::commands::HostCommand;
 use gui::game_library::{GameDisk, GameLibrary, GameManifest};
 use gui::player::PlayerScreen;
 use gui::player_config::{ConfigurationCatalog, InputSource, NamedConfiguration};
@@ -161,7 +161,7 @@ fn changing_library_cancels_dirty_selection_and_keeps_original_machine_and_mappi
     common::wait_harness(&mut h, |app| app.player.native.active_game.is_some());
     common::command(h.state_mut(), HostCommand::Pause);
     let snapshot = common::snapshot(h.state_mut());
-    let save = gui::game_library::persist_quicksave(
+    let save = common::persist_quicksave(
         &GameLibrary::discover(first.path()).unwrap().games[0],
         &common::snapshot_json(h.state_mut()),
     )
@@ -317,7 +317,7 @@ fn occupied_catalog_preserves_the_draft_and_machine_before_owner_reconfiguration
 }
 
 #[test]
-fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_session() {
+fn manual_profile_repair_preserves_the_live_session_until_a_separate_start_succeeds() {
     let root = tempfile::tempdir().unwrap();
     let catalog = fixture_catalog();
     library(root.path(), &catalog, 0x19);
@@ -334,7 +334,7 @@ fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_sess
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
     click(&mut h, "Repair game");
-    open_dialog(&mut h, "Start game", "Save reference and continue");
+    open_dialog(&mut h, "Start game", "OK");
     for pressed in [true, false] {
         assert!(!gui::keyboard_input::receive_key(
             &h.ctx,
@@ -342,33 +342,52 @@ fn absent_reference_is_listed_and_cancel_or_failed_write_preserves_the_live_sess
             Some(generation),
         ));
     }
-    assert!(h
-        .query_all_by_value("Configuration missing")
-        .next()
-        .is_some());
-    assert!(h
-        .get_by_label("Save reference and continue")
-        .accesskit_node()
-        .is_disabled());
+    shown(
+        &h,
+        "In Library, edit the game, select a configuration and save",
+    );
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+    assert_eq!(fs::read(&manifest).unwrap(), before_manifest);
+    click(&mut h, "OK");
+
+    click(&mut h, "Edit game");
+    choose(&mut h, "Configuration", "Standard A500");
     click(&mut h, "Cancel");
     assert_eq!(common::snapshot(h.state_mut()), before);
     assert_eq!(fs::read(&manifest).unwrap(), before_manifest);
 
-    open_dialog(&mut h, "Start game", "Save reference and continue");
-    choose(&mut h, "Game configuration", "Standard A500");
+    click(&mut h, "Edit game");
+    choose(&mut h, "Configuration", "Standard A500");
     let block = manifest.with_extension("json.pending");
     fs::write(&block, b"occupied").unwrap();
-    click(&mut h, "Save reference and continue");
-    shown(&h, "Could not save the configuration reference");
+    click(&mut h, "Save game");
+    assert!(h.state().file_error.is_some());
     assert_eq!(fs::read(&manifest).unwrap(), before_manifest);
     assert_eq!(fs::read(&block).unwrap(), b"occupied");
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(common::snapshot(h.state_mut()), before);
+    click(&mut h, "OK");
     fs::remove_file(&block).unwrap();
-    click(&mut h, "Save reference and continue");
+    click(&mut h, "Save game");
     let mut expected: Value = serde_json::from_slice(&before_manifest).unwrap();
     expected["configuration"] = "standard".into();
     assert_eq!(read_json(&manifest), expected);
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+
+    let rom_path = root.path().join("kick.rom");
+    let rom = fs::read(&rom_path).unwrap();
+    fs::remove_file(&rom_path).unwrap();
+    open_dialog(&mut h, "Start game", "OK");
+    shown(&h, "kick.rom");
+    assert_eq!(read_json(&manifest), expected);
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+    click(&mut h, "OK");
+
+    fs::write(&rom_path, rom).unwrap();
+    click(&mut h, "Start game");
     common::wait_harness(&mut h, |app| {
         app.player
             .native
@@ -617,9 +636,13 @@ fn last_unreferenced_profile_can_be_deleted_and_repair_guides_the_player_to_crea
     );
     click(&mut h, "Cancel");
     click(&mut h, "Unavailable profile");
-    open_dialog(&mut h, "Start game", "Open Configurations");
-    shown(&h, "Create a configuration for this library");
-    click(&mut h, "Open Configurations");
+    open_dialog(&mut h, "Start game", "OK");
+    shown(
+        &h,
+        "Create a configuration for this library in Configurations first",
+    );
+    click(&mut h, "OK");
+    click(&mut h, "Configurations");
     assert_eq!(h.state().player.screen, PlayerScreen::Configuration);
     assert_eq!(fs::read(game_manifest).unwrap(), before);
 }

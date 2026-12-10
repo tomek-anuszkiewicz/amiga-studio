@@ -3,7 +3,7 @@
 //! Pattern search in memory using Hex sequences or ASCII strings.
 
 use egui::{Color32, RichText, Ui};
-use exchange::host_inspection::{MemoryInspection, MASK_PHYSICAL_ADDRESS};
+use exchange::inspection::{MemoryInspection, MASK_PHYSICAL_ADDRESS};
 
 const SEARCH_LIMIT_BYTES: usize = 512 * 1024;
 

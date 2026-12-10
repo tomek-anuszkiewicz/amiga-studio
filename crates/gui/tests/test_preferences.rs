@@ -14,7 +14,7 @@ mod reopen_preferences;
 use common::TestContext as _;
 use eframe::Storage;
 use egui_kittest::kittest::NodeT;
-use exchange::host_commands::{HistoryCommand, HostCommand, StudioCommand};
+use exchange::commands::{HistoryCommand, HostCommand, StudioCommand};
 use exchange::test_support::NativeFixture;
 use gui::{AppTheme, EmulatorApp, ScreenScale, UserPreferences, ViewMode};
 use preferences::MemoryStorage;

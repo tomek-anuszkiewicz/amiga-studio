@@ -2,14 +2,14 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use exchange::host_commands::{
+use exchange::commands::{
     FrontendEvent, HostCommand, HostObservation, HostReply, HostStatus, HostValue, RestoreMedia,
     StudioCommand, ViewMode,
 };
 use exchange::host_runtime::{CommandSender, EventReceiver, PictureReceiver};
-use exchange::host_video::PictureChoice;
 use exchange::machine_config::DeviceKind;
 use exchange::media::MachineSetup;
+use exchange::video::PictureChoice;
 use exchange::{Frontend, Lifecycle, Startup, Wake};
 use std::time::{Duration, Instant};
 

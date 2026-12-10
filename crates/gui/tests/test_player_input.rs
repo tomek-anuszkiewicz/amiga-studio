@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 mod common;
-use exchange::host_input::HostInputEvent;
+use exchange::input::HostInputEvent;
 use exchange::input_mapping::{GamepadInfo, InputMapping};
 use exchange::machine_config::DeviceKind;
 use gui::player_config::{ConfigurationCatalog, InputSource, PortBinding};

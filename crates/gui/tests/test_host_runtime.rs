@@ -4,12 +4,12 @@
 mod common;
 
 use common::TestContext as _;
-use exchange::host_commands::HostCommand;
+use exchange::commands::HostCommand;
 use std::time::{Duration, Instant};
 
 #[test]
 fn developer_image_click_admits_input_and_window_focus_loss_releases_it() {
-    use exchange::host_input::HostInputEvent;
+    use exchange::input::HostInputEvent;
 
     let mut app = common::app_with_program(&[0x4e, 0x71, 0x60, 0xfc]);
     let context = egui::Context::default();
@@ -144,7 +144,7 @@ fn reset_reply_and_video_handoff_cannot_publish_an_obsolete_or_lose_a_new_image(
 #[test]
 fn library_navigation_pauses_the_outgoing_machine_while_restore_waits() {
     use egui_kittest::{kittest::Queryable, Harness};
-    use exchange::host_commands::{HostObservation, RestoreMedia};
+    use exchange::commands::{HostObservation, RestoreMedia};
     use exchange::host_runtime::ExecutionGate;
     use exchange::test_support::NativeFixture;
     use gui::player::PlayerScreen;
@@ -192,6 +192,7 @@ fn library_navigation_pauses_the_outgoing_machine_while_restore_waits() {
         .with_size(egui::vec2(1280.0, 900.0))
         .build_ui_state(|ui, app: &mut gui::EmulatorApp| app.update_ui(ui), app);
     harness.state_mut().host.queue(HostCommand::RestorePlayer {
+        show_game: false,
         json,
         media: RestoreMedia::default(),
         game_id: None,
@@ -243,10 +244,10 @@ const INITIAL_COLOR: egui::Color32 = egui::Color32::from_rgb(0x3d, 0x6a, 0xa9);
 fn app_with_unread_pictures() -> (
     gui::EmulatorApp,
     egui::Context,
-    exchange::host_video::FrameInfo,
+    exchange::video::FrameInfo,
     common::ScreenCapture,
 ) {
-    use exchange::host_commands::HostObservation;
+    use exchange::commands::HostObservation;
     use exchange::host_runtime::ExecutionGate;
     use exchange::test_support::NativeFixture;
     use exchange::Startup;
@@ -298,7 +299,7 @@ fn app_with_unread_pictures() -> (
 #[test]
 fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply() {
     use egui::{RawInput, ViewportCommand, ViewportEvent, ViewportId};
-    use exchange::host_commands::StudioCommand;
+    use exchange::commands::StudioCommand;
     use exchange::host_runtime::HostRuntimeError;
     use exchange::test_support::NativeFixture;
 

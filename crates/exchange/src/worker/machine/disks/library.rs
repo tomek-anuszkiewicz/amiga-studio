@@ -1,7 +1,7 @@
 //! Mount current native Library sources and relink moved files.
 
 use super::{mount_rejection, MachineOwner};
-use crate::host_commands::DiskFile;
+use crate::commands::DiskFile;
 use crate::shared::storage::{AdfRelocation, OpenedAdf, PreparedRelocation};
 use floppy_image::validate_adf;
 

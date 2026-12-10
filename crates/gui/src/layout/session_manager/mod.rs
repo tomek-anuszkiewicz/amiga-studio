@@ -32,7 +32,6 @@ impl EmulatorApp {
         {
             self.render_save_description(&ctx);
             self.render_start_state_name(&ctx);
-            self.render_missing_configuration(&ctx);
         }
         dialogs::render(self, &ctx);
     }

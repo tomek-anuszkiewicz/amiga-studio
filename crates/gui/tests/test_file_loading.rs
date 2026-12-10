@@ -6,7 +6,7 @@ mod common;
 mod library_save;
 use egui::accesskit::Role;
 use egui_kittest::{kittest::Queryable, Harness};
-use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::commands::{HostCommand, StudioCommand};
 use exchange::machine_config::KICKSTART_BASE;
 use exchange::media::SourceImage;
 use gui::file_actions::{FileDialogMode, FilePicker};
@@ -122,7 +122,7 @@ fn invalid_local_snapshot_sources_display_a_dismissible_error_without_restoring(
     let rom = boot_rom();
     let save = library_save::prepared_save(&game.manifest.id, rom.clone(), 0xcafe_beef);
     let json = save.to_json().unwrap();
-    let path = gui::game_library::persist_save(&game, &json).unwrap();
+    let path = common::persist_save(&game, &json).unwrap();
     let ctx = egui::Context::default();
     let generation = app.host.status.generation;
     for size in [0, 262143, 524288, 262144] {

@@ -4,8 +4,8 @@ use super::{focus, native_library::Media, Display, GameFps, Progress, Sampler, S
 use crate::player::PlayerScreen;
 use crate::{EmulatorApp, ViewMode};
 use egui::{Context, RawInput, ViewportId};
+use exchange::commands::{HostReply, HostStatus, HostValue};
 use exchange::fps::{FpsValue, PeakResult};
-use exchange::host_commands::{HostReply, HostStatus, HostValue};
 use focus::native as native_focus;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};

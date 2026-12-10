@@ -27,15 +27,15 @@ pub use floppy_window::stopped_floppy_flushed;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use focus::native::observe_native_event;
 
-use crate::app_host::HostEffect;
 use crate::player::PlayerScreen;
+use crate::runtime::HostEffect;
 use crate::EmulatorApp;
+#[cfg(not(target_arch = "wasm32"))]
+use exchange::commands::ViewMode;
+use exchange::commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 #[cfg(target_arch = "wasm32")]
 use exchange::fps::validate_writable_df0;
 use exchange::fps::{validate_floppy_playback, FpsCommand, FpsObservation, FpsValue, PeakWorkload};
-#[cfg(not(target_arch = "wasm32"))]
-use exchange::host_commands::ViewMode;
-use exchange::host_commands::{HostCommand, HostObservation, HostReply, HostStatus, HostValue};
 #[cfg(not(target_arch = "wasm32"))]
 use focus::native as native_focus;
 use mixed_load_fps::window::{Boot, Progress, Sample, Sampler};

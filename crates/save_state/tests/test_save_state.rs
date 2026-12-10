@@ -7,7 +7,10 @@ use machine_loop::denise::frame_builder::{
 };
 use machine_loop::floppy::{DiskSignalSource, FloppyInputs};
 use machine_loop::{A500Machine, A500State};
-use save_state::{MediaSources, SaveAssociation, SaveState, SaveStateError, SourceImage};
+use save_state::{
+    read_metadata, replace_description, MediaSources, SaveAssociation, SaveState, SaveStateError,
+    SourceImage,
+};
 use serde_json::{json, Value};
 
 fn capture_synthetic(machine: &A500Machine) -> SaveState {
@@ -758,6 +761,26 @@ fn state_first_document_ignores_unknown_header_members() {
         serde_json::from_str::<SaveState>(&reordered).unwrap(),
         saved
     );
+    let mut invalid_state = document["state"].clone();
+    invalid_state["cck"] = json!("invalid clock");
+    let reordered = format!(
+        r#"{{"state":{invalid_state},"header":{}}}"#,
+        document["header"]
+    );
+    assert!(SaveState::from_json(&reordered).is_err());
+    assert_eq!(read_metadata(reordered.as_bytes()).unwrap(), saved.header);
+
+    let updated = replace_description(reordered.as_bytes(), "  At the entrance  ").unwrap();
+    let mut expected = saved.header.clone();
+    expected.description = Some("At the entrance".into());
+    assert_eq!(read_metadata(&updated).unwrap(), expected);
+    let updated = replace_description(&updated, "  ").unwrap();
+    assert_eq!(read_metadata(&updated).unwrap(), saved.header);
+    let raw: std::collections::BTreeMap<String, &serde_json::value::RawValue> =
+        serde_json::from_slice(&updated).unwrap();
+    assert_eq!(raw["state"].get(), invalid_state.to_string());
+    let header: Value = serde_json::from_str(raw["header"].get()).unwrap();
+    assert_eq!(header, document["header"]);
     assert!(*restore_synthetic(saved) == machine.save_state());
 }
 

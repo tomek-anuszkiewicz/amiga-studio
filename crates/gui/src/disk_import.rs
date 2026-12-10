@@ -1,6 +1,6 @@
 //! Bounded host-side loading of plain ADFs and regular ADF members of archives.
 
-pub use exchange::library_media::{is_adf, validate_disk_filename};
+pub use exchange::library::{is_adf, validate_disk_filename};
 use exchange::media::{validate_adf, MAX_ADF_BYTES};
 use std::borrow::Cow;
 use std::io::{Cursor, Read};

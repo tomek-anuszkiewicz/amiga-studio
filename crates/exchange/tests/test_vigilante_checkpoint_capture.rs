@@ -12,7 +12,7 @@ use config::{
 };
 use floppy_image::tracks_match_adf;
 use machine_loop::A500Machine;
-use save_state::launch::{DeviceKind, MachineSetup};
+use save_state::machine::{DeviceKind, MachineSetup};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{

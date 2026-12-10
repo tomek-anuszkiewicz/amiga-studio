@@ -1,5 +1,5 @@
 use egui::Color32;
-use exchange::{host_commands, host_video};
+use exchange::{commands as host_commands, video};
 
 #[path = "../src/video_frame.rs"]
 #[allow(dead_code)]
@@ -7,7 +7,7 @@ mod video_frame;
 
 #[test]
 fn conversion_respects_visible_rows_and_argb_alpha() {
-    let info = host_video::FrameInfo {
+    let info = video::FrameInfo {
         width: 3,
         height: 2,
         row_stride: 5,

@@ -4,11 +4,11 @@ mod common;
 use common::TestContext as _;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::{kittest::Queryable, Harness};
-use exchange::host_commands::{
+use exchange::commands::{
     EditRegister, HistoryCommand, HostCommand, HostObservation, HostValue, RestoreMedia,
     StudioCommand, StudioValue,
 };
-use exchange::host_inspection::{BreakpointCondition, ConditionRegister};
+use exchange::inspection::{BreakpointCondition, ConditionRegister};
 use exchange::machine_config::{DeviceKind, KICKSTART_ROM_SIZE};
 use exchange::media::{MachineSetup, SourceImage};
 use exchange::test_support::NativeFixture;
@@ -266,6 +266,7 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
+            show_game: false,
             media: RestoreMedia::default(),
             json: saved,
             game_id: None,
@@ -299,6 +300,7 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     drop(replacement);
     let generation = app.host.status.generation;
     app.host.queue(HostCommand::RestorePlayer {
+        show_game: false,
         json: replacement_json,
         media: RestoreMedia {
             roms: vec![rom_source],

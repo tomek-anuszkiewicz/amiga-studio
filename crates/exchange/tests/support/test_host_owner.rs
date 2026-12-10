@@ -3,13 +3,13 @@
 
 use super::video_read::{InspectPicture, VideoRead};
 use super::MachineOwner;
-use crate::host_commands::{
+use crate::commands::{
     HostCommand, HostObservation, HostRequest, HostValue, StudioCommand, StudioValue, ViewMode,
 };
-use crate::host_video::PictureChoice;
 use crate::machine_config::DeviceKind;
 use crate::media::MachineSetup;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
+use crate::video::PictureChoice;
 use debugger::DebuggerSession;
 
 fn session() -> Box<DebuggerSession> {
@@ -211,7 +211,8 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
         10,
         reset.status.generation,
         HostCommand::RestorePlayer {
-            media: crate::host_commands::RestoreMedia::default(),
+            show_game: false,
+            media: crate::commands::RestoreMedia::default(),
             json: save_state::SaveState::capture(&checkpoint.machine, &checkpoint.sources)
                 .unwrap()
                 .to_json()
@@ -575,8 +576,8 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
 
 #[test]
 fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
-    use crate::host_commands::InputObservation;
-    use crate::host_input::HostInputEvent;
+    use crate::commands::InputObservation;
+    use crate::input::HostInputEvent;
     use machine_loop::paula::audio::StereoSample;
 
     let mut source = session();
@@ -786,6 +787,7 @@ fn head_moves_survive_partial_fields_a_rejected_load_and_an_undisplayed_interlac
         let bad = owner.execute(partial.request(
             1,
             HostCommand::RestorePlayer {
+                show_game: false,
                 media: Default::default(),
                 json: "invalid".into(),
                 game_id: None,

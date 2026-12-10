@@ -5,7 +5,7 @@ pub use super::bindings::Reservation;
 pub use super::bindings::{BindingUpdate, BoundAdf};
 #[cfg(not(target_arch = "wasm32"))]
 pub use super::bindings::{FileIdentity, WriteLease};
-use crate::host_commands::{DiskFile, StorageFailure};
+use crate::commands::{DiskFile, StorageFailure};
 use async_channel::{Receiver, Sender};
 use floppy_image::DiskImageFormat;
 use machine_loop::floppy::MagneticTrackSnapshot;
@@ -25,6 +25,8 @@ pub struct AdfRead {
     pub(crate) writable: bool,
     #[cfg(target_arch = "wasm32")]
     pub(crate) allow_contention: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) expected_base: Option<String>,
     pub(crate) error_context: String,
 }
 
@@ -37,8 +39,18 @@ pub enum AdfSource {
     Reopen(BoundAdf),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
-pub struct AdfReads {
+pub struct RomRead {
+    pub(crate) sha256: String,
+    pub(crate) name: Option<String>,
+    pub(crate) candidates: Vec<crate::media::RomFile>,
+}
+
+#[derive(Debug)]
+pub struct MediaReads {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) rom: Option<RomRead>,
     pub(crate) sources: Vec<AdfRead>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) current: Vec<BoundAdf>,
@@ -47,7 +59,9 @@ pub struct AdfReads {
 }
 
 #[derive(Debug, Default)]
-pub struct PreparedAdfs {
+pub struct PreparedMedia {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) rom: Option<crate::media::SourceImage>,
     pub(crate) drives: [Option<OpenedAdf>; config::FLOPPY_DRIVE_COUNT],
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) relocations: Vec<PreparedRelocation>,
@@ -70,10 +84,10 @@ pub struct PreparedRelocation {
     pub(crate) opened: Option<OpenedAdf>,
 }
 
-impl AdfReads {
+impl MediaReads {
     pub(crate) fn is_empty(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.relocations.is_empty() {
+        if self.rom.is_some() || !self.relocations.is_empty() {
             return false;
         }
         self.sources.is_empty()
@@ -81,17 +95,17 @@ impl AdfReads {
 }
 
 #[derive(Debug)]
-pub struct AdfJob {
+pub struct MediaReadJob {
     pub(crate) request: u64,
     pub(crate) generation: u64,
-    pub(crate) reads: AdfReads,
+    pub(crate) reads: MediaReads,
 }
 
 #[derive(Debug)]
-pub struct AdfResult {
+pub struct MediaReadResult {
     pub(crate) request: u64,
     pub(crate) generation: u64,
-    pub(crate) prepared: Option<PreparedAdfs>,
+    pub(crate) prepared: Option<PreparedMedia>,
 }
 
 /// A single changed surface, retained in physical gate-closure order.

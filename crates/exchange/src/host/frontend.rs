@@ -1,13 +1,11 @@
 //! Send commands and receive events and pictures on the frontend.
 
-use crate::host_commands::{
-    FrontendEvent, HostCommand, HostEvent, HostRequest, HOST_QUEUE_CAPACITY,
-};
-use crate::host_video::{FrameInfo, PictureChoice, RawFrame, VideoExchangeError};
+use crate::commands::{FrontendEvent, HostCommand, HostEvent, HostRequest, HOST_QUEUE_CAPACITY};
 use crate::shared::queues::{
     CommandSender, CommandWork, EventReceiver, HostBusy, HostRuntimeError, Mailboxes,
     PictureReceiver, HOST_RETRY_DELAY,
 };
+use crate::video::{FrameInfo, PictureChoice, RawFrame, VideoExchangeError};
 use std::sync::atomic::Ordering;
 
 impl CommandSender {
@@ -81,7 +79,7 @@ impl EventReceiver {
         };
         if matches!(
             boxes.events.front(),
-            Some(HostEvent::ClosedTrack(_) | HostEvent::ReadAdfs(_))
+            Some(HostEvent::ClosedTrack(_) | HostEvent::ReadMedia(_))
         ) {
             // The platform adapter drains these in closure order even when draws stop.
             return Ok(None);
@@ -89,7 +87,7 @@ impl EventReceiver {
         let event = boxes.events.pop_front().and_then(|event| match event {
             HostEvent::Frontend(FrontendEvent::Reply(mut reply)) => {
                 if let Some(errors) = boxes.adf_errors.remove(&reply.id) {
-                    crate::host::host_media::append_preparation_failures(&mut reply, errors);
+                    crate::host::media::append_preparation_failures(&mut reply, errors);
                 }
                 Some(FrontendEvent::Reply(reply))
             }
@@ -98,7 +96,7 @@ impl EventReceiver {
                 boxes.periodic_pending = false;
                 Some(FrontendEvent::StatusChanged(status))
             }
-            HostEvent::ClosedTrack(_) | HostEvent::ReadAdfs(_) => None,
+            HostEvent::ClosedTrack(_) | HostEvent::ReadMedia(_) => None,
         });
         if matches!(event, Some(FrontendEvent::Reply(_))) {
             boxes.outstanding_replies -= 1;

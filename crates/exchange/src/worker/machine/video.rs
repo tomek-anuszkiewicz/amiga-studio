@@ -1,6 +1,6 @@
 //! Select eligible completed rasters and fulfill explicit stopped-picture requests.
 use super::MachineOwner;
-use crate::host_video::{FrameInfo, VideoExchange, VideoExchangeError};
+use crate::video::{FrameInfo, VideoExchange, VideoExchangeError};
 
 impl MachineOwner {
     /// Captures the finished raster before the next slice can draw over it.

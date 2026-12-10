@@ -21,6 +21,14 @@ pub use crate::shared::startup::Startup;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 use crate::worker::MachineOwner;
 
+/// Run document work from a native background task or a command-line tool.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn edit_save_document(
+    request: crate::save_metadata::SaveDocumentRequest,
+) -> Result<crate::save_metadata::SaveDocumentReply, String> {
+    crate::worker::save_codec::edit_save_document(request)
+}
+
 #[derive(Debug)]
 pub struct Lifecycle {
     shared: QueueHandle,
@@ -78,7 +86,7 @@ mod native_worker {
         HostInputSender, HostRuntimeError, Ordering, SharedHost, Startup, Wake, WorkerPorts,
         NATIVE_GAMEPADS,
     };
-    use crate::host::disk_dispatch::{dispatch_adf_reads, dispatch_tracks};
+    use crate::host::disk_dispatch::{dispatch_media_reads, dispatch_tracks};
     use crate::host::floppy_log;
     use crate::worker::{WorkerLoop, WorkerWait};
     #[cfg(panic = "abort")]
@@ -94,7 +102,7 @@ mod native_worker {
             };
             *target = Some(self.clone());
             NATIVE_GAMEPAD_LISTENER.call_once(|| {
-                std::thread::spawn(crate::host::host_gamepads::listen_gamepads);
+                std::thread::spawn(crate::host::native_gamepads::listen_gamepads);
             });
             true
         }
@@ -170,14 +178,14 @@ mod native_worker {
         mut log_task: Option<floppy_log::LogTask>,
     ) {
         let shared = &ports.events.0;
-        let mut storage = crate::host::host_media::DiskWriteService::default();
+        let mut storage = crate::host::media::DiskWriteService::default();
         let clock = std::time::Instant::now();
         loop {
             let started = std::time::Instant::now();
             let (notify, wait) = worker.tick(&ports, clock.elapsed().as_secs_f64(), || {
                 started.elapsed().as_secs_f64()
             });
-            dispatch_adf_reads(shared);
+            dispatch_media_reads(shared);
             dispatch_tracks(shared, &mut storage);
             if let Some(log_task) = &mut log_task {
                 log_task.start_if_queued();
@@ -211,8 +219,9 @@ pub use browser::host_now;
 pub(crate) use browser::observe_disk_recording_gates;
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
-    host_release_pending, host_window_active, package_overlapping, package_task, poll_package_task,
-    register_package, register_packaged_disk, take_pointer_capture_loss, toggle_game_fullscreen,
+    host_release_pending, host_window_active, package_overlapping, package_save, package_task,
+    poll_package_task, register_package, register_packaged_disk, take_pointer_capture_loss,
+    toggle_game_fullscreen,
 };
 
 #[cfg(all(

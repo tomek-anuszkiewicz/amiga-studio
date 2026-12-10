@@ -1,51 +1,22 @@
 //! File-backed Kickstart entries in a native Game Library.
 
-use exchange::machine_config::KICKSTART_ROM_SIZE;
+use exchange::media::RomFile;
 use exchange::media::SourceImage;
 mod inventory;
 
-use super::{sha256, validate_size, Entry};
+use super::{sha256, Entry};
 use crate::library_catalog::{rom_path, CatalogWrite};
 use crate::player_config::ConfigurationCatalog;
 use inventory::{Inventory, Record};
 use std::fs;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 const DIRECTORY: &str = "kickstarts";
 const LEGACY_REFERENCE: &str = "_shared/kickstart-1.3.rom";
 const ADOPTED_NAME: &str = "kickstart-1.3.rom";
 
-pub fn read_image(path: &Path) -> Result<SourceImage, String> {
-    let result = || -> io::Result<_> {
-        let file = fs::File::open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file() {
-            return Err(io::Error::other("expected a file"));
-        }
-        Ok((file, metadata.len()))
-    };
-    let location = path.display().to_string();
-    let (file, size) = result().map_err(|error| {
-        if error.kind() == ErrorKind::NotFound {
-            format!("Could not read Kickstart {location}: file is missing")
-        } else {
-            format!("Could not read Kickstart {location}: {error}")
-        }
-    })?;
-    validate_size(&location, size)?;
-    let mut bytes = Vec::with_capacity(KICKSTART_ROM_SIZE);
-    file.take(size + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("Could not read Kickstart {location}: {error}"))?;
-    validate_size(&location, bytes.len() as u64)?;
-    Ok(SourceImage {
-        name: path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned()),
-        bytes,
-    })
-}
+pub use exchange::read_native_kickstart as read_image;
 
 fn managed_paths(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let directory = root.join(DIRECTORY);
@@ -105,12 +76,25 @@ pub fn load(root: &Path, reference: &str, allow_unregistered: bool) -> Result<So
     }
 }
 
-pub fn extend_restore_roms(root: &Path, roms: &mut Vec<SourceImage>) {
+pub fn extend_restore_roms(root: &Path, configured: Option<&str>, roms: &mut Vec<RomFile>) {
+    let inventory = Inventory::read(root).ok();
+    let digest = |name: &str| {
+        inventory
+            .as_ref()
+            .and_then(|inventory| inventory.find(name))
+            .map(|record| record.sha256.clone())
+    };
+    if let Some(configured) = configured.filter(|reference| managed_path(root, reference).is_err())
+    {
+        if let Ok(path) = rom_path(root, configured) {
+            roms.push(RomFile::native(path, digest(configured)));
+        }
+    }
     if let Ok(paths) = managed_paths(root) {
         roms.extend(
             paths
                 .into_iter()
-                .filter_map(|(_, path)| read_image(&path).ok()),
+                .map(|(name, path)| RomFile::native(path, digest(&name))),
         );
     }
 }

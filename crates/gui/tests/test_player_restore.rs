@@ -3,7 +3,7 @@
 
 mod common;
 
-use exchange::host_commands::{HostCommand, RestoreMedia, StudioCommand};
+use exchange::commands::{HostCommand, RestoreMedia, StudioCommand};
 use exchange::machine_config::DeviceKind;
 use gui::EmulatorApp;
 
@@ -20,6 +20,7 @@ fn stopped_owner_snapshot_restores_exact_machine_state() {
     let restored = common::command(
         &mut new_app,
         HostCommand::RestorePlayer {
+            show_game: false,
             json,
             media: RestoreMedia::default(),
             game_id: None,

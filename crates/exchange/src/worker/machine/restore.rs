@@ -1,15 +1,15 @@
 //! Prepare and install saved Library sessions and in-memory progress.
 
 use super::{MachineOwner, ManualQuickSave};
-use crate::host_commands::{HostCommand, HostValue, RestoreMedia};
+use crate::commands::{HostCommand, HostValue, RestoreMedia};
 use crate::machine_config::DeviceKind;
 use crate::media::SourceImage;
-use crate::shared::storage::{BoundAdf, PreparedAdfs};
+use crate::shared::storage::{BoundAdf, PreparedMedia};
 use config::FLOPPY_DRIVE_COUNT;
 use floppy_image::DiskImageFormats;
 use machine_loop::A500State;
 use save_state::SaveState;
-use save_state::{launch, MediaSources, SaveAssociation, SavedDrive};
+use save_state::{machine, MediaSources, SaveAssociation, SavedDrive};
 
 enum PlayerProgress<'a> {
     File(SaveState),
@@ -34,6 +34,13 @@ struct PreparedRestore {
     read_only: [bool; FLOPPY_DRIVE_COUNT],
 }
 
+pub(in crate::worker) struct FileRestore {
+    pub(in crate::worker) state: SaveState,
+    manually_paused_at_request: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    show_game: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FileLoad {
     SavedProgress,
@@ -43,7 +50,7 @@ pub(super) enum FileLoad {
 impl MachineOwner {
     fn finish_user_load(&mut self, ports: [DeviceKind; 2]) {
         self.new_generation();
-        launch::reconcile_ports(&mut self.machine, ports.map(DeviceKind::into_core));
+        machine::reconcile_ports(&mut self.machine, ports.map(DeviceKind::into_core));
     }
 
     fn file_save_for_restore(
@@ -57,6 +64,20 @@ impl MachineOwner {
             || (kind == FileLoad::Quick && self.association.game_id.as_deref() != game_id)
         {
             return Err("This save belongs to a different game".into());
+        }
+        if game_id.is_some() {
+            let mounted = &saved.header.association.mounted;
+            for (drive, id) in mounted.iter().enumerate() {
+                let Some(id) = id.as_ref() else { continue };
+                if let Some(first) = mounted[..drive]
+                    .iter()
+                    .position(|other| other.as_ref() == Some(id))
+                {
+                    return Err(format!(
+                        "The save assigns the same Library disk to both DF{first} and DF{drive}"
+                    ));
+                }
+            }
         }
         Ok(saved)
     }
@@ -74,51 +95,113 @@ impl MachineOwner {
         Ok(saved)
     }
 
-    pub(super) fn adf_reads_for_restore(
+    pub(in crate::worker) fn decode_file_restore(
         &self,
         command: &HostCommand,
-    ) -> Result<Vec<crate::shared::storage::AdfRead>, String> {
-        let file;
-        let (saved, media) = match command {
-            HostCommand::RestorePlayer {
-                json,
-                game_id,
-                media,
-                ..
-            } => {
-                file =
-                    self.file_save_for_restore(json, game_id.as_deref(), FileLoad::SavedProgress)?;
-                (PlayerProgress::File(file), media)
+    ) -> Option<Result<FileRestore, String>> {
+        let saved = match command {
+            HostCommand::RestorePlayer { json, game_id, .. } => {
+                self.file_save_for_restore(json, game_id.as_deref(), FileLoad::SavedProgress)
             }
-            HostCommand::LoadPlayerQuick {
-                json,
-                game_id,
-                media,
-                ..
-            } => {
-                file = self.file_save_for_restore(json, Some(game_id), FileLoad::Quick)?;
-                (PlayerProgress::File(file), media)
+            HostCommand::LoadPlayerQuick { json, game_id, .. } => {
+                self.file_save_for_restore(json, Some(game_id), FileLoad::Quick)
             }
-            HostCommand::QuickLoad { media, .. } => (
-                PlayerProgress::Manual(self.manual_save_for_restore()?),
-                media,
+            _ => return None,
+        };
+        Some(saved.map(|state| FileRestore {
+            state,
+            manually_paused_at_request: self.manually_paused,
+            #[cfg(not(target_arch = "wasm32"))]
+            show_game: matches!(
+                command,
+                HostCommand::RestorePlayer {
+                    show_game: true,
+                    ..
+                } | HostCommand::LoadPlayerQuick {
+                    show_game: true,
+                    ..
+                }
             ),
-            _ => return Ok(Vec::new()),
-        };
-        let read_only = match &saved {
-            PlayerProgress::File(saved) => saved.header.read_only,
-            PlayerProgress::Manual(saved) => saved.read_only,
-        };
-        let (drives, association) = saved.disk_references();
-        let from_ram = matches!(&saved, PlayerProgress::Manual(_));
-        self.restore_adf_reads(drives, association, media, read_only, from_ram)
+        }))
+    }
+
+    pub(super) fn adf_reads_for_file_restore(
+        &self,
+        saved: &SaveState,
+        media: &RestoreMedia,
+    ) -> Result<Vec<crate::shared::storage::AdfRead>, String> {
+        #[cfg(target_arch = "wasm32")]
+        if !media.roms.iter().any(|rom| saved.rom_matches(&rom.bytes)) {
+            return Err("The save requires a different Kickstart from this game".into());
+        }
+        self.restore_adf_reads(
+            saved.saved_drives(),
+            &saved.header.association,
+            media,
+            saved.header.read_only,
+            false,
+        )
+    }
+
+    pub(super) fn adf_reads_for_manual_restore(
+        &self,
+        media: &RestoreMedia,
+    ) -> Result<Vec<crate::shared::storage::AdfRead>, String> {
+        let saved = self.manual_save_for_restore()?;
+        self.restore_adf_reads(
+            saved.progress.saved_drives(),
+            &saved.association,
+            media,
+            saved.read_only,
+            true,
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn rom_read_for_file_restore(
+        &self,
+        saved: &SaveState,
+        media: &RestoreMedia,
+    ) -> Option<crate::shared::storage::RomRead> {
+        if media.rom_files.is_empty()
+            || saved.synthetic_rom()
+            || self.available_restore_rom(saved, media).is_some()
+        {
+            return None;
+        }
+        let (sha256, name) = saved.rom_identity();
+        Some(crate::shared::storage::RomRead {
+            sha256: sha256.to_owned(),
+            name: name.map(str::to_owned),
+            candidates: media.rom_files.clone(),
+        })
+    }
+
+    fn available_restore_rom(
+        &self,
+        saved: &SaveState,
+        media: &RestoreMedia,
+    ) -> Option<save_state::SourceImage> {
+        media
+            .roms
+            .iter()
+            .find(|image| saved.rom_matches(&image.bytes))
+            .cloned()
+            .map(SourceImage::into_core)
+            .or_else(|| {
+                self.sources
+                    .rom
+                    .as_ref()
+                    .filter(|image| saved.rom_matches(&image.bytes))
+                    .cloned()
+            })
     }
 
     fn prepare_player_restore(
         &self,
         saved: PlayerProgress<'_>,
         candidates: &RestoreMedia,
-        opened: &mut PreparedAdfs,
+        opened: &mut PreparedMedia,
     ) -> Result<PreparedRestore, String> {
         let read_only = match &saved {
             PlayerProgress::File(saved) => saved.header.read_only,
@@ -137,21 +220,21 @@ impl MachineOwner {
         let (state, formats) = match saved {
             PlayerProgress::File(saved) => {
                 if !saved.synthetic_rom() {
-                    sources.rom = candidates
-                        .roms
-                        .iter()
-                        .find(|image| saved.rom_matches(&image.bytes))
-                        .cloned()
-                        .map(SourceImage::into_core)
-                        .or_else(|| {
-                            self.sources
-                                .rom
-                                .as_ref()
-                                .filter(|image| saved.rom_matches(&image.bytes))
-                                .cloned()
-                        })
-                        .or_else(|| candidates.roms.first().cloned().map(SourceImage::into_core))
-                        .or_else(|| self.sources.rom.clone());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let requested = opened.rom.take().map(SourceImage::into_core);
+                    #[cfg(target_arch = "wasm32")]
+                    let requested = None;
+                    sources.rom =
+                        requested.or_else(|| self.available_restore_rom(&saved, candidates));
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if sources.rom.is_none() {
+                        sources.rom = candidates
+                            .roms
+                            .first()
+                            .cloned()
+                            .map(SourceImage::into_core)
+                            .or_else(|| self.sources.rom.clone());
+                    }
                 }
                 saved.restore_with_disk_formats(&sources)
             }
@@ -176,12 +259,9 @@ impl MachineOwner {
         restore: PreparedRestore,
         ports: [DeviceKind; 2],
         resume: bool,
+        manually_paused: bool,
         keep_sources: bool,
     ) -> HostValue {
-        let manually_paused = !resume
-            && self.manually_paused
-            && restore.association.game_id.is_some()
-            && self.association.game_id == restore.association.game_id;
         self.machine.load_owned_state(*restore.state);
         self.sources = restore.sources;
         self.reset_tracking(false);
@@ -206,35 +286,36 @@ impl MachineOwner {
 
     pub(super) fn restore_player_file(
         &mut self,
-        json: &str,
+        saved: FileRestore,
         media: RestoreMedia,
-        game_id: Option<&str>,
         ports: [DeviceKind; 2],
         resume: bool,
         kind: FileLoad,
-        opened: &mut PreparedAdfs,
+        opened: &mut PreparedMedia,
     ) -> Result<HostValue, String> {
-        let saved = self.file_save_for_restore(json, game_id, kind)?;
-        #[cfg(target_arch = "wasm32")]
-        if !media.roms.iter().any(|rom| saved.rom_matches(&rom.bytes)) {
-            return Err("The save requires a different Kickstart from this game".into());
+        let manually_paused = self.manually_paused
+            && (!resume || kind == FileLoad::Quick || !saved.manually_paused_at_request);
+        let restore =
+            self.prepare_player_restore(PlayerProgress::File(saved.state), &media, opened)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if saved.show_game {
+            self.select_game_for_restore();
         }
-        let restore = self.prepare_player_restore(PlayerProgress::File(saved), &media, opened)?;
         let keep_sources = kind == FileLoad::Quick
             || (self.association.game_id.is_none() && restore.association.game_id.is_none());
-        let resume = resume && !(kind == FileLoad::Quick && self.manually_paused);
-        Ok(self.install_player_restore(restore, ports, resume, keep_sources))
+        let resume = resume && !manually_paused;
+        Ok(self.install_player_restore(restore, ports, resume, manually_paused, keep_sources))
     }
 
     pub(super) fn restore_manual_quicksave(
         &mut self,
         media: RestoreMedia,
         ports: [DeviceKind; 2],
-        opened: &mut PreparedAdfs,
+        opened: &mut PreparedMedia,
     ) -> Result<HostValue, String> {
         let saved = self.manual_save_for_restore()?;
         let restore = self.prepare_player_restore(PlayerProgress::Manual(saved), &media, opened)?;
         let keep_sources = restore.association.game_id == self.association.game_id;
-        Ok(self.install_player_restore(restore, ports, true, keep_sources))
+        Ok(self.install_player_restore(restore, ports, true, false, keep_sources))
     }
 }

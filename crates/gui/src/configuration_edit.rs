@@ -1,11 +1,11 @@
 //! Catalog transaction and stopped owner coordination for the configuration screen.
 
-use crate::app_host::HostEffect;
 use crate::configuration_bindings::BindingRecording;
 use crate::host_commands::{HostCommand, HostValue};
 use crate::input_mapping::GamepadRecording;
 use crate::player::{PlayerScreen, PlayerView};
 use crate::player_config::ConfigurationCatalog;
+use crate::runtime::HostEffect;
 use crate::EmulatorApp;
 #[cfg(target_arch = "wasm32")]
 mod browser;

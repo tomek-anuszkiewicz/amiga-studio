@@ -15,14 +15,8 @@ fn native_utc_seconds_floor_on_both_sides_of_the_epoch() {
         (123456, -124, 123),
     ] {
         let duration = Duration::from_millis(milliseconds);
-        assert_eq!(
-            exchange::host_clock::utc_seconds(UNIX_EPOCH - duration),
-            before
-        );
-        assert_eq!(
-            exchange::host_clock::utc_seconds(UNIX_EPOCH + duration),
-            after
-        );
+        assert_eq!(exchange::clock::utc_seconds(UNIX_EPOCH - duration), before);
+        assert_eq!(exchange::clock::utc_seconds(UNIX_EPOCH + duration), after);
     }
 }
 

@@ -5,8 +5,6 @@
 //! execution orchestration to the resident machine owner.
 
 pub mod app;
-pub mod app_host;
-mod app_lifecycle;
 mod browser_package;
 mod configuration_bindings;
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,6 +32,7 @@ pub mod library_edit;
 pub mod library_refresh;
 pub mod player;
 pub mod player_config;
+pub mod runtime;
 #[cfg(feature = "fps-benchmark")]
 #[path = "../../../tests/fps/runners/gui/session.rs"]
 pub mod session;
@@ -50,8 +49,10 @@ pub use app::{EmulatorApp, UserPreferences, ViewAppearance};
 #[cfg(not(target_arch = "wasm32"))]
 pub use browser_package::write_browser_package;
 #[cfg(not(target_arch = "wasm32"))]
-pub use exchange::host_commands::{EditRegister, ViewMode};
-use exchange::{host_commands, host_input, host_runtime, host_video, input_mapping};
+pub use exchange::commands::{EditRegister, ViewMode};
+use exchange::{
+    commands as host_commands, host_runtime, input as host_input, input_mapping, video,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use layout::studio::{workspace::disassembly::DisasmEditState, StudioView};
 pub use theme::AppTheme;

@@ -1,7 +1,7 @@
 //! Browser owner execution uses the Player's machine and playback scheduler.
 
 use super::MachineOwner;
-use crate::host_commands::{HostCommand, HostRequest};
+use crate::commands::{HostCommand, HostRequest};
 use machine_loop::A500Machine;
 
 pub(super) struct ExplicitStep;
@@ -90,7 +90,7 @@ impl MachineOwner {
 
     #[cfg(feature = "fps-benchmark")]
     pub(super) fn floppy_observed_at(&self) -> Result<std::time::Duration, String> {
-        std::time::Duration::try_from_secs_f64(crate::host_clock::host_now())
+        std::time::Duration::try_from_secs_f64(crate::clock::host_now())
             .map_err(|error| format!("Invalid browser worker clock: {error}"))
     }
 }

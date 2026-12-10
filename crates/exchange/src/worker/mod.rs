@@ -5,7 +5,7 @@ mod machine;
 #[cfg(all(not(target_arch = "wasm32"), test))]
 pub use machine::MachineOwner;
 pub mod playback;
-mod save_codec;
+pub mod save_codec;
 mod scheduler;
 mod startup;
 pub use scheduler::{WorkerLoop, WorkerWait};

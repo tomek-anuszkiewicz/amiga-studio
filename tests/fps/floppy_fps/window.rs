@@ -3,14 +3,14 @@
 use super::super::check_running_game;
 use super::super::progress::{validate_game_view, validate_speed, Display, MEASUREMENT_SPEED};
 use crate::EmulatorApp;
+#[cfg(not(target_arch = "wasm32"))]
+use exchange::commands::ViewMode;
+use exchange::commands::{HostCommand, HostObservation, HostReply, HostValue};
 use exchange::fps::{
     validate_floppy_playback, validate_writable_df0, FloppyFpsObservation, FloppyGuest,
     FloppyObservation, FloppySample, FloppySampler, FloppyWorkload, FpsCommand, FpsObservation,
     FpsValue, PeakWorkload,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use exchange::host_commands::ViewMode;
-use exchange::host_commands::{HostCommand, HostObservation, HostReply, HostValue};
 use std::time::Duration;
 
 const MEASUREMENT_TIMEOUT: Duration = Duration::from_secs(45);

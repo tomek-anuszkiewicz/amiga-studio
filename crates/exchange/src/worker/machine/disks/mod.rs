@@ -1,15 +1,15 @@
 //! Manage mounted player media, source access, and write protection.
 
 use super::MachineOwner;
-use crate::host_commands::{DiskFile, GameStartup};
+use crate::commands::{DiskFile, GameStartup};
 use crate::media::MachineSetup;
 use crate::save_metadata::SaveAssociation;
-use crate::shared::storage::{BoundAdf, OpenedAdf, PreparedAdfs};
+use crate::shared::storage::{BoundAdf, OpenedAdf, PreparedMedia};
 use config::FLOPPY_DRIVE_COUNT;
 use floppy_image::validate_adf;
 use floppy_image::DiskImageFormats;
 use machine_loop::A500Machine;
-use save_state::launch;
+use save_state::machine;
 use save_state::SourceImage;
 
 mod read_plan;
@@ -192,7 +192,7 @@ impl MachineOwner {
         association: &SaveAssociation,
         disk_names: &mut DriveArray<Option<String>>,
         disk_files: &DriveArray<Option<DiskFile>>,
-        opened: &mut PreparedAdfs,
+        opened: &mut PreparedMedia,
     ) -> Result<DriveArray<Option<BoundAdf>>, String> {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
         for (index, file) in disk_files.iter().enumerate() {
@@ -296,9 +296,9 @@ impl MachineOwner {
             binding.as_ref(),
             self.disks.mounted.each_ref().map(Option::as_ref),
         )?;
-        let disk = source.map(launch::prepare_disk).transpose()?;
+        let disk = source.map(machine::prepare_disk).transpose()?;
         self.disks.mounted_formats[drive] =
-            launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
+            machine::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
         self.disks.authorize(disk_id.as_deref(), binding.as_ref());
         self.disks.mounted[drive] = binding;
         self.disks.managed[drive] = true;
@@ -318,7 +318,7 @@ impl MachineOwner {
                 self.collect_disk_writes();
             }
             self.disks.invalidate_mount(drive);
-            launch::mount_prepared(&mut self.machine, &mut self.sources, drive, None)?;
+            machine::mount_prepared(&mut self.machine, &mut self.sources, drive, None)?;
         } else if !self.machine.floppy.drive(drive).connected {
             return Err(format!("DF{drive} is disconnected in this session"));
         }
@@ -433,7 +433,7 @@ impl MachineOwner {
     pub(super) fn restore_startup_disks(
         &mut self,
         startup: GameStartup,
-        opened: &mut PreparedAdfs,
+        opened: &mut PreparedMedia,
     ) -> Result<(), String> {
         if self.association.game_id.as_ref() != Some(&startup.game_id) {
             return Err("Startup disks belong to a different game".into());
@@ -443,7 +443,7 @@ impl MachineOwner {
             .each_ref()
             .map(|disk| disk.as_ref().map(|disk| disk.id.as_str()));
         let mut unchanged = [false; FLOPPY_DRIVE_COUNT];
-        let mut prepared: DriveArray<(Option<launch::PreparedDisk>, Option<BoundAdf>)> =
+        let mut prepared: DriveArray<(Option<machine::PreparedDisk>, Option<BoundAdf>)> =
             Default::default();
         for (drive, (disk, file)) in startup.disks.iter().zip(&startup.disk_files).enumerate() {
             let physical = self.machine.floppy.drive(drive);
@@ -473,7 +473,7 @@ impl MachineOwner {
             })?;
             let source = source
                 .ok_or_else(|| format!("Startup disk {label} for DF{drive} is unavailable"))?;
-            let disk = launch::prepare_disk(source)
+            let disk = machine::prepare_disk(source)
                 .map_err(|error| format!("Startup disk {label} for DF{drive}: {error}"))?;
             prepared[drive] = (Some(disk), binding);
         }
@@ -493,7 +493,7 @@ impl MachineOwner {
                 continue;
             }
             self.disks.mounted_formats[drive] =
-                launch::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
+                machine::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
             self.disks.invalidate_mount(drive);
             self.disks.authorize(ids[drive], binding.as_ref());
             self.disks.mounted[drive] = binding;

@@ -6,9 +6,9 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use exchange::host_commands::{HostCommand, HostObservation, StudioCommand};
-use exchange::host_input::HostInputEvent;
+use exchange::commands::{HostCommand, HostObservation, StudioCommand};
 use exchange::host_runtime::HostRuntimeError;
+use exchange::input::HostInputEvent;
 use exchange::input_mapping::{GamepadInfo, GamepadSample, InputMapping};
 use exchange::machine_config::{A500Preset, DeviceKind};
 use exchange::test_support::NativeFixture;

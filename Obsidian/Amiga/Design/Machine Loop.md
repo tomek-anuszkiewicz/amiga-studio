@@ -314,7 +314,7 @@ explain how the emulator produces video buffers.
 
 - [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs): Source of component ownership, CCK ordering, signal dispatch, resets, and stepping APIs described here.
 - [`state.rs`](../../../crates/machine_loop/src/state.rs): Defines the machine snapshot and captures and installs its component state.
-- [`save_state`](../../../crates/save_state/src/save_state.rs): Owns Manual Quick Load preparation, the file envelope, JSON and preview encoding.
+- [Save document and restore](../../../crates/save_state/src/document/) owns the file envelope, preview encoding and reconstruction of saved and in-memory progress.
 - [`signals.rs`](../../../crates/machine_loop/src/signals.rs) and [transport tests](../../../crates/machine_loop/tests/test_signal_transport.rs): Fixed capture/delivery phases, connector direction and serialized continuation checks using deterministic endpoints.
 - [General Architecture.md](General%20Architecture.md): Places the coordinator within the machine's component structure.
 - [MemoryBus.md](MemoryBus.md): Describes address routing and bus access between the CPU and connected devices.

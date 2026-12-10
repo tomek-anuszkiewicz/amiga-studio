@@ -16,7 +16,7 @@ pub(super) fn render_trace_log(
     app: &mut EmulatorApp,
     inspection: &mut crate::inspection::Inspection,
     ui: &mut Ui,
-    data: &exchange::host_inspection::HostInspection,
+    data: &exchange::inspection::HostInspection,
 ) {
     ui.scope(|ui| {
         let refresh = !inspection.frozen;

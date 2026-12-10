@@ -7,12 +7,12 @@ use egui_kittest::{
     kittest::{by, Queryable},
     Harness,
 };
-use exchange::host_commands::{
+use exchange::commands::{
     FrontendEvent, HistoryCommand, HostCommand, HostObservation, HostReply, HostStatus, HostValue,
     StudioCommand, StudioValue,
 };
-use exchange::host_inspection::BreakpointManager;
 use exchange::host_runtime::ExecutionGate;
+use exchange::inspection::BreakpointManager;
 use exchange::test_support::NativeFixture;
 use exchange::{Frontend, Lifecycle, Startup, Wake};
 use gui::{EmulatorApp, ViewMode};
@@ -339,7 +339,7 @@ fn game_resume_from_studio_history_keeps_live_progress_and_recordings() {
 
 #[test]
 fn physical_step_waits_for_studio_and_advances_one_color_clock_after_acknowledgement() {
-    use exchange::host_commands::EditRegister;
+    use exchange::commands::EditRegister;
 
     // Enable interlace, then keep copying D0 to COLOR00. Each field draws
     // one parity of the texture, so a single visible line updates one row.

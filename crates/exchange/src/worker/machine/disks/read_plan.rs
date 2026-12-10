@@ -1,11 +1,16 @@
 //! Identify the disk sources that must be opened before applying a command.
 
 use super::{mount_rejection, MachineOwner};
-use crate::host_commands::{DiskFile, HostCommand};
-use crate::shared::storage::{AdfRead, AdfReads, AdfSource};
+use crate::commands::{DiskFile, HostCommand};
+use crate::shared::storage::{AdfRead, AdfSource, MediaReads};
+use save_state::SaveState;
 
 impl MachineOwner {
-    pub(crate) fn plan_adf_reads(&mut self, command: &HostCommand) -> Result<AdfReads, String> {
+    pub(crate) fn plan_media_reads(
+        &mut self,
+        command: &HostCommand,
+        saved: Option<&SaveState>,
+    ) -> Result<MediaReads, String> {
         let mut sources = Vec::new();
         match command {
             HostCommand::Launch {
@@ -118,10 +123,19 @@ impl MachineOwner {
                     }
                 }
             }
-            HostCommand::RestorePlayer { .. }
-            | HostCommand::LoadPlayerQuick { .. }
-            | HostCommand::QuickLoad { .. } => {
-                sources = self.adf_reads_for_restore(command)?;
+            HostCommand::RestorePlayer { media, .. }
+            | HostCommand::LoadPlayerQuick { media, .. } => {
+                let saved = saved.ok_or("The save document is unavailable")?;
+                let reads = self.adf_reads(self.adf_reads_for_file_restore(saved, media)?);
+                #[cfg(not(target_arch = "wasm32"))]
+                let reads = MediaReads {
+                    rom: self.rom_read_for_file_restore(saved, media),
+                    ..reads
+                };
+                return Ok(reads);
+            }
+            HostCommand::QuickLoad { media, .. } => {
+                sources = self.adf_reads_for_manual_restore(media)?;
             }
             #[cfg(not(target_arch = "wasm32"))]
             HostCommand::SetDiskReadOnly {
@@ -176,8 +190,10 @@ impl MachineOwner {
         Ok(self.adf_reads(sources))
     }
 
-    fn adf_reads(&self, sources: Vec<AdfRead>) -> AdfReads {
-        AdfReads {
+    fn adf_reads(&self, sources: Vec<AdfRead>) -> MediaReads {
+        MediaReads {
+            #[cfg(not(target_arch = "wasm32"))]
+            rom: None,
             #[cfg(not(target_arch = "wasm32"))]
             current: if sources.is_empty() {
                 Vec::new()
@@ -205,6 +221,8 @@ pub(in crate::worker::machine) fn read_adf(
         writable: !read_only,
         #[cfg(target_arch = "wasm32")]
         allow_contention: false,
+        #[cfg(target_arch = "wasm32")]
+        expected_base: None,
         error_context,
     }
 }

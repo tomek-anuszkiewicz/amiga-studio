@@ -1,8 +1,8 @@
 //! Game-owned start-state files and manifest updates.
 
 use crate::game_library::{
-    current_quicksave, ordinary_save_path, same_save, write_manifest_if_current, GameManifest,
-    GameStartState, LibraryGame,
+    current_quicksave, ordinary_save_path, read_associated_save, same_save,
+    write_manifest_if_current, GameManifest, GameStartState, LibraryGame,
 };
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
@@ -92,7 +92,7 @@ pub fn add_start_state(
     } else if !ordinary_save_path(directory, source) {
         return Err("Choose a save from this game".into());
     }
-    let bytes = read_validated_start(source, &manifest)?;
+    let (bytes, _) = read_associated_save(source, &manifest)?;
 
     let storage = directory.join(START_STATES_DIRECTORY);
     std::fs::create_dir_all(&storage).map_err(|error| error.to_string())?;
@@ -138,21 +138,11 @@ pub fn unavailable(game: &LibraryGame) -> HashMap<String, String> {
         .iter()
         .filter_map(|entry| {
             entry_path(&game.directory, &game.manifest, &entry.id)
-                .and_then(|path| read_validated_start(&path, &game.manifest))
+                .and_then(|path| read_associated_save(&path, &game.manifest))
                 .err()
                 .map(|error| (entry.id.clone(), error))
         })
         .collect()
-}
-
-pub fn read_validated_start(path: &Path, manifest: &GameManifest) -> Result<Vec<u8>, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("Unreadable save: {error}"))?;
-    let header = exchange::library_media::read_validated_save_header(&bytes)
-        .map_err(|error| format!("Corrupt save: {error}"))?;
-    manifest
-        .validate_association(&header.association)
-        .map_err(|error| format!("Incompatible save: {error}"))?;
-    Ok(bytes)
 }
 
 fn read_manifest(directory: &Path, expected_id: &str) -> Result<(Vec<u8>, GameManifest), String> {

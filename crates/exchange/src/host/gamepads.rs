@@ -3,7 +3,7 @@
 use crate::shared::queues::NATIVE_GAMEPADS;
 
 pub fn collect_native_gamepad(
-    gamepads: &mut crate::host::host_gamepads::NativeGamepads,
+    gamepads: &mut crate::host::native_gamepads::NativeGamepads,
     observed: std::time::SystemTime,
 ) {
     let Ok(target) = NATIVE_GAMEPADS.lock() else {

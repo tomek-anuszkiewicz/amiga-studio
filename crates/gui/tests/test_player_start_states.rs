@@ -10,13 +10,10 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness,
 };
-use exchange::host_commands::{HostCommand, StudioCommand};
+use exchange::commands::{HostCommand, StudioCommand};
 use exchange::machine_config::KICKSTART_ROM_SIZE;
 use exchange::test_support::TestSave;
-use gui::game_library::{
-    add_start_state, persist_quicksave, persist_save, GameLibrary, GameManifest, GameStartState,
-    LibraryGame,
-};
+use gui::game_library::{add_start_state, GameLibrary, GameManifest, GameStartState, LibraryGame};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
 use std::fs;
@@ -134,6 +131,7 @@ fn library_game(h: &mut PlayerHarness, name: &str) {
         h.step();
         h.query_by_label("Edit game")
             .is_some_and(|button| !button.accesskit_node().is_disabled())
+            && h.query_by_label("Reading saved progress…").is_none()
     });
 }
 
@@ -147,7 +145,7 @@ fn set_d7(app: &mut EmulatorApp, value: u32) {
     common::edit_fixture(
         app,
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: exchange::host_commands::EditRegister::D(7),
+            register: exchange::commands::EditRegister::D(7),
             value,
         }),
     )
@@ -181,7 +179,20 @@ fn promote(h: &mut PlayerHarness, row: usize, name: &str) {
         .click_accesskit();
     common::settle_harness(h);
     name_entry(h, name);
+    confirm_failed_promotion(h);
+}
+
+fn confirm_failed_promotion(h: &mut PlayerHarness) {
     click(h, "Add start state");
+    wait_until(|| {
+        h.step();
+        h.query_all_by(|node| {
+            node.value()
+                .is_some_and(|text| text.contains("Could not save the start state"))
+        })
+        .next()
+        .is_some()
+    });
 }
 
 fn save_fixture() -> (tempfile::TempDir, LibraryGame) {
@@ -200,10 +211,10 @@ fn assert_promoted_source(quicksave: bool, name: &str) {
     let mut save = library_save::prepared_save(&game.manifest.id, test_rom(), 0);
     save.header.timestamp = 10;
     let quick_bytes = save.to_json_pretty().unwrap();
-    let quick = persist_quicksave(&game, &quick_bytes).unwrap();
+    let quick = common::persist_quicksave(&game, &quick_bytes).unwrap();
     save.header.timestamp = 20;
     let ordinary_bytes = save.to_json().unwrap();
-    let ordinary = persist_save(&game, &ordinary_bytes).unwrap();
+    let ordinary = common::persist_save(&game, &ordinary_bytes).unwrap();
     let (source, expected) = if quicksave {
         (&quick, &quick_bytes)
     } else {
@@ -255,7 +266,7 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
     let game = &mut games[0];
     let saved = snapshot_with_time(&mut app, 10, 0x1234);
     let json = saved.to_json().unwrap();
-    let source = persist_save(game, &json).unwrap();
+    let source = common::persist_save(game, &json).unwrap();
     fs::write(source.with_file_name("broken.json"), b"corrupt save").unwrap();
     let mut foreign = saved;
     foreign.header.association.game_id = Some("Other game".into());
@@ -278,18 +289,18 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
 
     let manifest_blocker = game.directory.join("game.json.pending");
     fs::write(&manifest_blocker, b"blocked").unwrap();
-    click(&mut h, "Add start state");
+    confirm_failed_promotion(&mut h);
     assert_eq!(fs::read(&manifest_path).unwrap(), baseline);
     assert_eq!(fs::read(&manifest_blocker).unwrap(), b"blocked");
     assert_eq!(fs::read_dir(&assets).unwrap().count(), 0);
     fs::remove_file(&manifest_blocker).unwrap();
 
     fs::write(&source, foreign.as_bytes()).unwrap();
-    click(&mut h, "Add start state");
+    confirm_failed_promotion(&mut h);
     assert_eq!(fs::read(&manifest_path).unwrap(), baseline);
     assert_eq!(fs::read(&source).unwrap(), foreign.as_bytes());
     fs::remove_file(&source).unwrap();
-    click(&mut h, "Add start state");
+    confirm_failed_promotion(&mut h);
     assert_eq!(fs::read(&manifest_path).unwrap(), baseline);
     assert_eq!(fs::read_dir(&assets).unwrap().count(), 0);
     assert_eq!(common::snapshot(h.state_mut()), before);
@@ -311,17 +322,24 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
     add_state(game, "0000000000000004", "Healthy", Some(json.as_bytes()));
     let mut incompatible: serde_json::Value = serde_json::from_str(&json).unwrap();
     incompatible["state"]["physical_memory"]["chip_ram"] = serde_json::json!([1, 2]);
-    add_state(
-        game,
-        "0000000000000005",
-        "Old",
-        Some(&serde_json::to_vec(&incompatible).unwrap()),
-    );
+    let incompatible = serde_json::to_vec(&incompatible).unwrap();
+    fs::write(&source, &incompatible).unwrap();
+    game.manifest = add_start_state(
+        &game.directory,
+        &game.manifest.id,
+        &source,
+        false,
+        "Old".into(),
+    )
+    .unwrap();
+    let promoted = game.manifest.start_states.last().unwrap();
+    assert_eq!(fs::read(state_file(game, promoted)).unwrap(), incompatible);
     wait_until(|| {
         h.step();
-        h.query_by_label("Load Healthy").is_some()
+        h.query_by_label("Load Healthy")
+            .is_some_and(|button| !button.accesskit_node().is_disabled())
     });
-    for label in ["Load Missing", "Load Foreign", "Load Corrupt", "Load Old"] {
+    for label in ["Load Missing", "Load Foreign", "Load Corrupt"] {
         assert!(
             h.get_by_label(label).accesskit_node().is_disabled(),
             "{label}"
@@ -338,6 +356,22 @@ fn promotion_failures_and_unavailable_start_states_preserve_the_live_game_and_he
             .is_some_and(|value| value.contains("another game")))
         .next()
         .is_some());
+
+    let generation = h.state().host.status.generation;
+    assert!(!h.get_by_label("Load Old").accesskit_node().is_disabled());
+    click(&mut h, "Load Old");
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    let error = h.state().file_error.as_deref().unwrap();
+    assert!(error.contains("invalid type: sequence"), "{error}");
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), before);
+    click(&mut h, "OK");
+
+    click(&mut h, "Load Healthy");
+    common::wait_harness(&mut h, |app| app.host.status.generation > generation);
+    assert_eq!(h.state().host.status.generation, generation + 1);
+    assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
+    assert_eq!(common::snapshot(h.state_mut()).cpu().d_long(7), 0x1234);
 }
 
 #[test]
@@ -357,6 +391,10 @@ fn renaming_a_named_start_state_preserves_its_saved_machine_and_live_session() {
     let before = common::snapshot(h.state_mut());
     let generation = h.state().host.status.generation;
 
+    wait_until(|| {
+        h.step();
+        h.query_by_label("Rename Intro").is_some()
+    });
     click(&mut h, "Rename Intro");
     assert_eq!(
         h.get_by_role_and_label(Role::TextInput, "Start state name")
@@ -604,7 +642,7 @@ fn named_state_with_missing_kickstart_reports_it_only_when_loaded() {
 }
 
 #[test]
-fn loading_a_named_state_can_repair_its_games_missing_configuration() {
+fn a_named_state_requires_the_profile_edit_before_the_player_loads_again() {
     let (root, mut games) = fixture();
     let mut app = paused_game(root.path(), &games[0]);
     let mut saved = snapshot_with_time(&mut app, 9, 0x3456);
@@ -628,30 +666,33 @@ fn loading_a_named_state_can_repair_its_games_missing_configuration() {
             .is_some_and(|button| !button.accesskit_node().is_disabled())
     });
 
-    let open_recovery = |h: &mut PlayerHarness| {
-        click(h, "Load Intro");
-        wait_until(|| {
-            h.step();
-            h.query_by_role_and_label(Role::Button, "Cancel")
-                .is_some_and(|button| !button.accesskit_node().is_hidden())
-        });
-        assert!(h.query_by_label("Replace current session?").is_none());
-    };
     let generation = h.state().host.status.generation;
-    open_recovery(&mut h);
-    click(&mut h, "Cancel");
+    click(&mut h, "Load Intro");
+    common::wait_harness(&mut h, |app| app.file_error.is_some());
+    assert!(h
+        .state()
+        .file_error
+        .as_ref()
+        .unwrap()
+        .contains("In Library, edit the game, select a configuration and save"));
+    assert!(h.query_by_label("Replace current session?").is_none());
     assert_eq!(h.state().host.status.generation, generation);
     assert_eq!(read_manifest(game).configuration, "missing");
     assert_eq!(common::snapshot(h.state_mut()), live);
+    click(&mut h, "OK");
 
-    open_recovery(&mut h);
-    h.get_by_role_and_label(Role::ComboBox, "Game configuration")
+    click(&mut h, "Edit game");
+    h.get_by_role_and_label(Role::ComboBox, "Configuration")
         .click();
     common::settle_harness(&mut h);
     h.get_by_role_and_label(Role::Button, "Standard A500")
         .click();
     common::settle_harness(&mut h);
-    click(&mut h, "Save reference and continue");
+    click(&mut h, "Save game");
+    assert_eq!(read_manifest(game).configuration, "standard");
+    assert_eq!(h.state().host.status.generation, generation);
+    assert_eq!(common::snapshot(h.state_mut()), live);
+    click(&mut h, "Load Intro");
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
     assert_eq!(h.state().host.status.generation, generation + 1);
     assert!(h.state().host.status.running);

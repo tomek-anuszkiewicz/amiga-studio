@@ -10,18 +10,18 @@ mod native_write_access;
 #[path = "player_drives/unique_mounts.rs"]
 mod unique_mounts;
 
-use crate::host_commands::EditRegister;
-use crate::host_commands::{
+use crate::commands::EditRegister;
+use crate::commands::{
     DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
     StudioCommand, StudioValue,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_runtime::{Frontend, Lifecycle, Startup, Wake};
-use crate::host_video::VideoExchange;
 use crate::machine_config::DeviceKind;
 use crate::media::{MachineSetup, StartupDisk};
 use crate::save_metadata::SaveAssociation;
 use crate::test_support::indexed_sector_write;
+use crate::video::VideoExchange;
 use crate::worker::MachineOwner;
 use debugger::DebuggerSession;
 use floppy_image::tracks_match_adf;
@@ -58,7 +58,7 @@ fn settle_delivered(owner: &mut MachineOwner) -> usize {
     let count = tracks.len();
     if count > 0 {
         let (send, receive) = async_channel::unbounded();
-        let mut service = crate::host::host_media::DiskWriteService::default();
+        let mut service = crate::host::media::DiskWriteService::default();
         for track in tracks {
             let send = send.clone();
             service.submit(track, move |result| {
@@ -148,13 +148,13 @@ const WRITE_WORDS: [u16; 8] = [
 fn owner_with_latched_motors() -> MachineOwner {
     MachineOwner::from_debugger(
         *session_with_latched_motors([true, true, true, false]),
-        crate::host_commands::ViewMode::Developer,
+        crate::commands::ViewMode::Developer,
     )
 }
 
 fn session_with_latched_motors(connections: [bool; 4]) -> Box<DebuggerSession> {
     let mut session = Box::new(DebuggerSession::new());
-    save_state::launch::install_rom(
+    save_state::machine::install_rom(
         &mut session.machine,
         &mut session.sources,
         save_state::SourceImage {
@@ -295,7 +295,7 @@ fn run_until_paused(owner: &mut MachineOwner, exchange: &VideoExchange, tick: &m
     loop {
         owner.publish(exchange).unwrap();
         exchange
-            .take(|_| crate::host_video::PictureChoice::Accept, true, || {})
+            .take(|_| crate::video::PictureChoice::Accept, true, || {})
             .unwrap();
         settle_delivered(owner);
         if !owner.status().running {
@@ -334,12 +334,12 @@ fn guest_read(owner: &mut MachineOwner, drive: usize, sync: u16, word_count: u16
     let fields = 11.max(usize::from(word_count).div_ceil(600) + 2);
     guest_dma(owner, drive, 0x4000, 0x8000 | word_count, sync, fields);
     let mut bytes = Vec::new();
-    for offset in (0..length + 2).step_by(crate::host_commands::MAX_INSPECTION_BYTES) {
+    for offset in (0..length + 2).step_by(crate::commands::MAX_INSPECTION_BYTES) {
         let HostValue::Studio(StudioValue::Memory { bytes: block, .. }) = execute(
             owner,
             HostCommand::Studio(StudioCommand::ReadMemory {
                 address: 0x4000 + offset as u32,
-                length: (length + 2 - offset).min(crate::host_commands::MAX_INSPECTION_BYTES),
+                length: (length + 2 - offset).min(crate::commands::MAX_INSPECTION_BYTES),
             }),
         ) else {
             panic!("Missing guest DMA buffer");
@@ -418,7 +418,7 @@ fn captured_state(owner: &mut MachineOwner) -> Box<machine_loop::A500State> {
 struct DiskRuntime {
     frontend: Frontend,
     lifecycle: Lifecycle,
-    status: crate::host_commands::HostStatus,
+    status: crate::commands::HostStatus,
     request_id: u64,
 }
 
@@ -458,7 +458,7 @@ fn runtime_reply(runtime: &mut DiskRuntime, command: HostCommand) -> HostReply {
     }
     loop {
         while let Some(event) = runtime.frontend.events.try_recv().unwrap() {
-            if let crate::host_commands::FrontendEvent::Reply(reply) = event {
+            if let crate::commands::FrontendEvent::Reply(reply) = event {
                 assert_eq!(reply.id, runtime.request_id);
                 runtime.status = reply.status;
                 return reply;
@@ -627,6 +627,7 @@ fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assig
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
+            show_game: false,
             json: initial.document.to_json().unwrap(),
             media: RestoreMedia::default(),
             game_id: Some("game".into()),
@@ -819,7 +820,7 @@ fn failed_atomic_publication_reports_once_and_does_not_replay() {
     assert_eq!(failure.medium.as_deref(), Some("source.adf"));
     assert_eq!(
         failure.outcome,
-        crate::host_commands::StorageOutcome::NotPublished
+        crate::commands::StorageOutcome::NotPublished
     );
     assert!(!failure.space_exhausted && !failure.cause.is_empty());
 
@@ -828,8 +829,8 @@ fn failed_atomic_publication_reports_once_and_does_not_replay() {
     assert_eq!(captured.header.read_only, [false, true, true, true]);
     let generation = owner.status().generation;
     for view in [
-        crate::host_commands::ViewMode::ScreenOnly,
-        crate::host_commands::ViewMode::Developer,
+        crate::commands::ViewMode::ScreenOnly,
+        crate::commands::ViewMode::Developer,
     ] {
         execute(&mut owner, HostCommand::SwitchView(view));
         let current = owner.status();
@@ -918,6 +919,7 @@ fn refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candid
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
+            show_game: false,
             json: initial.to_json().unwrap(),
             media: RestoreMedia::default(),
             game_id: Some("game".into()),
@@ -1163,7 +1165,7 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
     };
     let mut owner = MachineOwner::from_debugger(
         *Box::new(DebuggerSession::new()),
-        crate::host_commands::ViewMode::Developer,
+        crate::commands::ViewMode::Developer,
     );
     execute(
         &mut owner,
@@ -1302,7 +1304,7 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
 fn rejected_player_restore_preserves_machine_generation_and_game_association() {
     let mut owner = MachineOwner::from_debugger(
         *Box::new(DebuggerSession::new()),
-        crate::host_commands::ViewMode::Developer,
+        crate::commands::ViewMode::Developer,
     );
     execute(
         &mut owner,
@@ -1328,7 +1330,7 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
     execute(
         &mut owner,
         HostCommand::Studio(StudioCommand::SetRegister {
-            register: crate::host_commands::EditRegister::D(7),
+            register: crate::commands::EditRegister::D(7),
             value: 0x12345678,
         }),
     );
@@ -1346,7 +1348,8 @@ fn rejected_player_restore_preserves_machine_generation_and_game_association() {
             generation,
             view_epoch: 0,
             command: HostCommand::RestorePlayer {
-                media: crate::host_commands::RestoreMedia::default(),
+                show_game: false,
+                media: crate::commands::RestoreMedia::default(),
                 json: before.json.clone(),
                 game_id,
                 ports,
@@ -1380,12 +1383,13 @@ fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
     saved.header.association.game_id = Some("current".into());
     let mut owner = MachineOwner::from_debugger(
         *Box::new(DebuggerSession::new()),
-        crate::host_commands::ViewMode::Developer,
+        crate::commands::ViewMode::Developer,
     );
     execute(
         &mut owner,
         HostCommand::RestorePlayer {
-            media: crate::host_commands::RestoreMedia::default(),
+            show_game: false,
+            media: crate::commands::RestoreMedia::default(),
             json: saved.to_json().unwrap(),
             game_id: Some("current".into()),
             ports: [DeviceKind::Joystick, DeviceKind::Disconnected],
@@ -1427,7 +1431,7 @@ fn mount_eject_and_byte_reads_leave_a_selected_drive_idle() {
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    save_state::launch::mount(
+    save_state::machine::mount(
         &mut session.machine,
         &mut session.sources,
         0,
@@ -1438,7 +1442,7 @@ fn mount_eject_and_byte_reads_leave_a_selected_drive_idle() {
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    save_state::launch::mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
+    save_state::machine::mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
     session.machine.paula.dskbytr = 0x8001;
     session.machine.paula.read_dskbytr();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);

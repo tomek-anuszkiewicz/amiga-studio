@@ -1,7 +1,7 @@
 //! Select and open the disk sources referenced by saved player progress.
 
 use super::{source_locator, BoundAdf, DiskFile, DriveArray, MachineOwner};
-use crate::host_commands::RestoreMedia;
+use crate::commands::RestoreMedia;
 use config::FLOPPY_DRIVE_COUNT;
 use save_state::{SaveAssociation, SavedDrive, SourceImage};
 
@@ -162,7 +162,7 @@ impl MachineOwner {
         from_ram: bool,
     ) -> Result<Vec<crate::shared::storage::AdfRead>, String> {
         let choices = self.player_disk_choices(drives, association, media, from_ram)?;
-        Ok(choices
+        choices
             .into_iter()
             .enumerate()
             .filter_map(|(drive, choice)| {
@@ -178,13 +178,31 @@ impl MachineOwner {
                     format!("Disk source {label} for DF{drive} is unavailable"),
                 );
                 #[cfg(target_arch = "wasm32")]
-                let source = crate::shared::storage::AdfRead {
-                    allow_contention: !from_ram,
-                    ..source
+                let source = {
+                    let expected_base = media.saved_bases.as_ref().map(|bases| {
+                        disk.id
+                            .and_then(|id| bases.get(id))
+                            .cloned()
+                            .ok_or_else(|| {
+                                format!(
+                                    "This save requires different disk bytes: {}",
+                                    disk.id.unwrap_or("ADF")
+                                )
+                            })
+                    });
+                    let expected_base = match expected_base.transpose() {
+                        Ok(base) => base,
+                        Err(error) => return Some(Err(error)),
+                    };
+                    crate::shared::storage::AdfRead {
+                        allow_contention: !from_ram,
+                        expected_base,
+                        ..source
+                    }
                 };
-                Some(source)
+                Some(Ok(source))
             })
-            .collect())
+            .collect()
     }
 
     pub(in crate::worker::machine) fn resolve_player_disks(
@@ -192,7 +210,7 @@ impl MachineOwner {
         drives: DriveArray<SavedDrive<'_>>,
         association: &mut SaveAssociation,
         candidates: &RestoreMedia,
-        opened: &mut crate::shared::storage::PreparedAdfs,
+        opened: &mut crate::shared::storage::PreparedMedia,
         from_ram: bool,
     ) -> Result<ResolvedDisks, String> {
         let mut bindings = DriveArray::<Option<BoundAdf>>::default();
@@ -202,6 +220,13 @@ impl MachineOwner {
             .then(|| choices.map(|disk| disk?.id.map(str::to_owned)));
         for (drive, disk) in choices.into_iter().enumerate() {
             let Some(disk) = disk else { continue };
+            if opened.drives[drive].as_ref().is_some_and(|opened| {
+                opened.disk_id.as_deref() != disk.id || disk.file != Some(&opened.binding.file)
+            }) {
+                return Err(format!(
+                    "The disk source reply for DF{drive} does not match the request"
+                ));
+            }
             let name = source_locator(
                 association.game_id.as_deref(),
                 disk.id,

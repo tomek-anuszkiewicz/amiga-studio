@@ -4,7 +4,7 @@
 //! conditional register rules, and memory range watchpoints.
 
 use egui::{Color32, RichText, Ui};
-use exchange::host_inspection::{
+use exchange::inspection::{
     BreakpointCondition, BreakpointManager, ConditionOp, ConditionRegister, WatchAccess,
     REGISTER_COUNT,
 };

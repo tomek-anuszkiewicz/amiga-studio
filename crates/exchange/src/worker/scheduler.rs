@@ -1,13 +1,13 @@
 //! Schedule the machine owner and publish its results to the host exchange.
 
-use super::machine::MachineOwner;
-use crate::host_commands::{
+use super::machine::{FileRestore, MachineOwner};
+use crate::commands::{
     FrontendEvent, HostCommand, HostEvent, HostReply, HostRequest, HostStatus, HOST_QUEUE_CAPACITY,
 };
 use crate::shared::queues::{
     take_matching, CommandWork, SharedHost, WorkerPorts, HOST_RETRY_DELAY,
 };
-use crate::shared::storage::{AdfJob, AdfResult, PreparedAdfs};
+use crate::shared::storage::{MediaReadJob, MediaReadResult, PreparedMedia};
 use std::sync::atomic::Ordering;
 use std::sync::TryLockError;
 
@@ -29,15 +29,16 @@ pub struct WorkerLoop {
     mandatory_picture: bool,
     deferred_reply: Option<HostReply>,
     pending_request: Option<HostRequest>,
-    adf_request: Option<(u64, u64)>,
-    adf_job: Option<AdfJob>,
-    prepared_adfs: Option<AdfResult>,
+    pending_save: Option<Result<FileRestore, String>>,
+    media_request: Option<(u64, u64)>,
+    media_job: Option<MediaReadJob>,
+    prepared_media: Option<MediaReadResult>,
     #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
     last_quick_restore: Option<Result<String, String>>,
 }
 
 enum MediaPreparation {
-    Ready(Result<PreparedAdfs, String>),
+    Ready(Result<PreparedMedia, String>),
     Canceled,
 }
 
@@ -68,7 +69,7 @@ impl WorkerLoop {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn attach_floppy_log(
         &mut self,
-        log: async_channel::Sender<crate::host_commands::StorageFailure>,
+        log: async_channel::Sender<crate::commands::StorageFailure>,
     ) {
         self.owner.attach_floppy_log(log);
     }
@@ -84,9 +85,10 @@ impl WorkerLoop {
             mandatory_picture: false,
             deferred_reply: None,
             pending_request: None,
-            adf_request: None,
-            adf_job: None,
-            prepared_adfs: None,
+            pending_save: None,
+            media_request: None,
+            media_job: None,
+            prepared_media: None,
             #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
             last_quick_restore: None,
         }
@@ -165,7 +167,7 @@ impl WorkerLoop {
                     take_matching(&mut boxes.commands, |work| {
                         matches!(
                             work,
-                            CommandWork::DiskWriteFinished(_) | CommandWork::AdfsPrepared(_)
+                            CommandWork::DiskWriteFinished(_) | CommandWork::MediaPrepared(_)
                         )
                     })
                 }
@@ -179,9 +181,11 @@ impl WorkerLoop {
         for completion in completions {
             match completion {
                 CommandWork::DiskWriteFinished(result) => self.owner.complete_disk_write(result),
-                CommandWork::AdfsPrepared(result) => {
-                    if self.adf_request == Some((result.request, result.generation)) {
-                        self.prepared_adfs = Some(result);
+                CommandWork::MediaPrepared(result) => {
+                    if self.media_request == Some((result.request, result.generation))
+                        && self.prepared_media.is_none()
+                    {
+                        self.prepared_media = Some(result);
                     }
                     notify = true;
                 }
@@ -254,13 +258,13 @@ impl WorkerLoop {
                 }
                 let request = self.pending_request.take().or_else(|| boxes.take_request());
                 let superseded = request.as_ref().is_some_and(|request| {
-                    let pending = self.adf_request == Some((request.id, request.generation));
+                    let pending = self.media_request == Some((request.id, request.generation));
                     if pending
                         && (self.owner.status().generation != request.generation
                             || boxes.supersedes_media(request))
                     {
                         boxes.adf_errors.remove(&request.id);
-                        boxes.adf_pending = None;
+                        boxes.media_pending = None;
                         return true;
                     }
                     false
@@ -272,6 +276,9 @@ impl WorkerLoop {
             };
             let current = self.owner.status();
             let current_generation = request.generation == current.generation;
+            if current_generation && self.pending_save.is_none() {
+                self.pending_save = self.owner.decode_file_restore(&request.command);
+            }
             let mut waiting_for_picture = false;
             if current_generation && request.command.restores_picture() {
                 shared.wait_for_buffer_release();
@@ -288,14 +295,15 @@ impl WorkerLoop {
             let waiting_for_writes =
                 current_generation && !self.owner.prepare_disk_command(&request.command);
             let prepared = if superseded {
-                self.adf_request = None;
-                self.adf_job = None;
-                self.prepared_adfs = None;
+                self.media_request = None;
+                self.media_job = None;
+                self.prepared_media = None;
+                self.pending_save = None;
                 Some(MediaPreparation::Canceled)
             } else if waiting_for_picture || waiting_for_writes {
                 None
             } else {
-                self.prepare_adfs(&request, current, shared)
+                self.prepare_media(&request, current, shared)
             };
             let waiting = prepared.is_none();
             if waiting {
@@ -350,7 +358,12 @@ impl WorkerLoop {
                         .adf_trace
                         .get()
                         .is_some_and(|trace| trace.ingress(&request, &prepared));
-                    let reply = self.owner.execute_prepared(request, prepared);
+                    let saved = if waiting {
+                        None
+                    } else {
+                        self.pending_save.take().and_then(Result::ok)
+                    };
+                    let reply = self.owner.execute_prepared(request, prepared, saved);
                     #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
                     if let Some(trace) = shared.adf_trace.get().filter(|_| traced) {
                         trace.record(crate::shared::queues::AdfObservation::Reply {
@@ -364,6 +377,7 @@ impl WorkerLoop {
                 }
                 MediaPreparation::Canceled => {
                     self.mandatory_picture = false;
+                    self.pending_save = None;
                     self.owner.cancel_media_request(request)
                 }
             };
@@ -443,10 +457,10 @@ impl WorkerLoop {
                         notify = true;
                     }
                 }
-                if let Some(job) = self.adf_job.take() {
-                    shared.adf_events_ready.store(true, Ordering::Release);
-                    boxes.adf_pending = Some((job.request, job.generation));
-                    boxes.events.push_back(HostEvent::ReadAdfs(job));
+                if let Some(job) = self.media_job.take() {
+                    shared.media_events_ready.store(true, Ordering::Release);
+                    boxes.media_pending = Some((job.request, job.generation));
+                    boxes.events.push_back(HostEvent::ReadMedia(job));
                     notify = true;
                 }
                 for track in self.owner.take_closed_tracks() {
@@ -474,7 +488,7 @@ impl WorkerLoop {
             WorkerWait::Delay(std::time::Duration::ZERO)
         } else if self.pending_reply.is_some()
             || self.deferred_reply.is_some()
-            || self.adf_job.is_some()
+            || self.media_job.is_some()
             || contended
         {
             WorkerWait::Delay(HOST_RETRY_DELAY)
@@ -486,7 +500,7 @@ impl WorkerLoop {
         (notify, wait)
     }
 
-    fn prepare_adfs(
+    fn prepare_media(
         &mut self,
         request: &HostRequest,
         status: HostStatus,
@@ -494,14 +508,15 @@ impl WorkerLoop {
     ) -> Option<MediaPreparation> {
         let key = (request.id, request.generation);
         if request.generation != status.generation {
-            self.adf_request = None;
-            self.adf_job = None;
-            self.prepared_adfs = None;
+            self.media_request = None;
+            self.media_job = None;
+            self.prepared_media = None;
+            self.pending_save = None;
             return Some(MediaPreparation::Ready(Ok(Default::default())));
         }
-        if self.adf_request == Some(key) {
-            let result = self.prepared_adfs.take()?;
-            self.adf_request = None;
+        if self.media_request == Some(key) {
+            let result = self.prepared_media.take()?;
+            self.media_request = None;
             return Some(
                 result
                     .prepared
@@ -510,7 +525,13 @@ impl WorkerLoop {
                     }),
             );
         }
-        let reads = match self.owner.plan_adf_reads(&request.command) {
+        let saved = match &self.pending_save {
+            Some(Ok(saved)) => Some(&saved.state),
+            Some(Err(cause)) => return Some(MediaPreparation::Ready(Err(cause.clone()))),
+            None => None,
+        };
+        let reads = self.owner.plan_media_reads(&request.command, saved);
+        let reads = match reads {
             Ok(reads) if !reads.is_empty() => reads,
             Ok(_) => return Some(MediaPreparation::Ready(Ok(Default::default()))),
             Err(cause) => return Some(MediaPreparation::Ready(Err(cause))),
@@ -534,8 +555,8 @@ impl WorkerLoop {
                 });
             }
         }
-        self.adf_request = Some(key);
-        self.adf_job = Some(AdfJob {
+        self.media_request = Some(key);
+        self.media_job = Some(MediaReadJob {
             request: request.id,
             generation: request.generation,
             reads,

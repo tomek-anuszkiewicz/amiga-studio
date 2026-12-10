@@ -1,7 +1,7 @@
 //! GUI-side input activation, configuration and browser ingress.
 
-use crate::host_input::HostInputEvent;
-use crate::host_input::KeyboardEvent;
+use crate::input::HostInputEvent;
+use crate::input::KeyboardEvent;
 use crate::input_mapping::{GamepadCapture, GamepadRecorder, GamepadRecording};
 use crate::shared::queues::{HostInputSender, HOST_RETRY_DELAY};
 

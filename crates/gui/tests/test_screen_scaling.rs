@@ -188,7 +188,7 @@ fn selector_changes_image_scale_without_changing_machine_or_interface_zoom() {
 
 #[test]
 fn switches_replay_the_current_image_only_into_the_incoming_texture() {
-    use exchange::host_commands::{HostCommand, StudioCommand};
+    use exchange::commands::{HostCommand, StudioCommand};
     use exchange::test_support::NativeFixture;
 
     let ctx = Context::default();

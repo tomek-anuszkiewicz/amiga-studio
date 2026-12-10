@@ -1,10 +1,10 @@
 //! Native profile publication, rollback and navigation within the live session.
 
 use super::ConfigurationEdit;
-use crate::app_host::HostEffect;
 use crate::host_commands::{HostCommand, HostValue, StorageFailure};
 use crate::library_catalog::CatalogWriteError;
 use crate::player::{PlayerScreen, PlayerState};
+use crate::runtime::HostEffect;
 use crate::{EmulatorApp, ViewMode};
 use std::path::PathBuf;
 

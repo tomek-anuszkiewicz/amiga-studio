@@ -1,14 +1,59 @@
-//! Native library game launches and configuration reference repair.
+//! Start and restore native Library games.
 
-use super::{MissingConfiguration, PlayerEffect, PlayerState};
-use crate::app_host::HostEffect;
-use crate::game_library::{self, LibraryGame};
+use super::{PlayerEffect, PlayerState};
+use crate::game_library::LibraryGame;
 use crate::host_commands::{GameStartup, HostCommand, RestoreMedia};
+use crate::runtime::HostEffect;
 use crate::EmulatorApp;
-use exchange::machine_config::MachineConfig;
-use exchange::media::{MachineSetup, SourceImage, StartupDisk};
+use exchange::machine_config::{DeviceKind, MachineConfig};
+use exchange::media::{MachineSetup, StartupDisk};
 use exchange::save_metadata::SaveAssociation;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+enum LaunchCommand {
+    Boot(HostCommand),
+    Load(FileLoad),
+}
+
+struct FileLoad {
+    path: PathBuf,
+    media: RestoreMedia,
+    game_id: String,
+    ports: [DeviceKind; 2],
+    quick: bool,
+    resume: bool,
+}
+
+impl FileLoad {
+    fn read(self) -> Result<HostCommand, String> {
+        let json = std::fs::read_to_string(&self.path)
+            .map_err(|error| format!("Could not load save: {}: {error}", self.path.display()))?;
+        Ok(if self.quick {
+            HostCommand::LoadPlayerQuick {
+                show_game: true,
+                json,
+                media: self.media,
+                game_id: self.game_id,
+                ports: self.ports,
+            }
+        } else {
+            HostCommand::RestorePlayer {
+                show_game: true,
+                json,
+                media: self.media,
+                game_id: Some(self.game_id),
+                ports: self.ports,
+                resume: self.resume,
+            }
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct PendingLibraryLoad {
+    reply: async_channel::Receiver<Result<HostCommand, String>>,
+    effect: HostEffect,
+}
 
 impl PlayerState {
     fn library_contains(&self, game: &crate::game_library::LibraryGame) -> bool {
@@ -50,30 +95,6 @@ impl LibraryGame {
 }
 
 impl EmulatorApp {
-    fn library_restore_media(
-        &self,
-        game: &LibraryGame,
-        association: &SaveAssociation,
-    ) -> Result<RestoreMedia, String> {
-        game.manifest.validate_association(association)?;
-        let mut media = self.player.restore_media();
-        for disk in &game.manifest.disks {
-            if association
-                .mounted
-                .iter()
-                .flatten()
-                .any(|id| id == &disk.id)
-            {
-                let path = disk.asset_path(&game.directory)?;
-                media.disk_files.push((
-                    disk.id.clone(),
-                    crate::host_commands::DiskFile::native(path),
-                ));
-            }
-        }
-        Ok(media)
-    }
-
     pub fn start_library_game(
         &mut self,
         game: crate::game_library::LibraryGame,
@@ -88,6 +109,9 @@ impl EmulatorApp {
         save: Option<std::path::PathBuf>,
         quick_load: bool,
     ) {
+        if self.player.busy {
+            return;
+        }
         let explicit_save = save.is_some();
         let continuing = self.continuing_game(&game, explicit_save);
         let current = match game.resolve_current() {
@@ -100,9 +124,6 @@ impl EmulatorApp {
         let save = save.map(|path| game.rebase_save_path(&current, &path));
         let game = current;
         let continuing = continuing || self.continuing_game(&game, explicit_save);
-        if !continuing && self.prompt_for_missing_configuration(&game, save.as_deref()) {
-            return;
-        }
         let prepared = (|| {
             let (configuration, mappings, library_root) = if continuing {
                 (
@@ -125,23 +146,24 @@ impl EmulatorApp {
                         .configurations
                         .iter()
                         .find(|configuration| configuration.id == game.manifest.configuration)
-                        .ok_or("Configuration missing")?,
+                        .ok_or_else(|| {
+                            let create = if self.player.catalog.configurations.is_empty() {
+                                " Create a configuration for this library in Configurations first."
+                            } else {
+                                ""
+                            };
+                            format!(
+                                "Configuration missing for \"{}\".{create} In Library, edit the game, select a configuration and save, then try again.",
+                                game.manifest.title
+                            )
+                        })?,
                     &self.player.catalog.mappings,
                     self.player.native.library_root.clone(),
                 )
             };
             configuration.validate(mappings)?;
             self.host_sources_available(&configuration.controls)?;
-            let save_document = save
-                .map(|path| {
-                    let (bytes, header) = game_library::read_associated_save(&path, &game.manifest)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                    let json = String::from_utf8(bytes)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                    Ok::<_, String>((json, header.association))
-                })
-                .transpose()?;
-            if save_document.is_none() && configuration.launch.rom.is_empty() {
+            if !explicit_save && configuration.launch.rom.is_empty() {
                 return Err(format!(
                     "The saved configuration \"{}\" needs a Kickstart. In Configurations, use Add Kickstart if needed, select the Kickstart in this configuration, save and try again.",
                     configuration.name
@@ -153,8 +175,12 @@ impl EmulatorApp {
                 mounted: game.manifest.mounted.clone(),
             };
 
-            let command = if let Some((json, saved_association)) = save_document {
-                let mut media = self.library_restore_media(&game, &saved_association)?;
+            let command = if let Some(path) = save {
+                let mut media = self.player.restore_media();
+                media.disk_files = disks
+                    .iter()
+                    .filter_map(|disk| Some((disk.id.clone(), disk.file.clone()?)))
+                    .collect();
                 if let Some(root) = library_root.as_deref() {
                     // The active profile supplies committed controls. The current
                     // library profile can supply a relocated ROM for that session.
@@ -171,12 +197,11 @@ impl EmulatorApp {
                                 .iter()
                                 .find(|entry| entry.id == game.manifest.configuration)
                         });
-                    if let Some(source) =
-                        self.read_legacy_save_rom(root, current.unwrap_or(configuration))
-                    {
-                        media.roms.push(source);
-                    }
-                    crate::kickstarts::native::extend_restore_roms(root, &mut media.roms);
+                    crate::kickstarts::native::extend_restore_roms(
+                        root,
+                        Some(&current.unwrap_or(configuration).launch.rom),
+                        &mut media.rom_files,
+                    );
                 }
                 if let Some(opened) = self
                     .player
@@ -185,25 +210,20 @@ impl EmulatorApp {
                     .as_deref()
                     .filter(|opened| Some(*opened) != library_root.as_deref())
                 {
-                    crate::kickstarts::native::extend_restore_roms(opened, &mut media.roms);
+                    crate::kickstarts::native::extend_restore_roms(
+                        opened,
+                        None,
+                        &mut media.rom_files,
+                    );
                 }
-                let ports = configuration.controls.ports.each_ref().map(|p| p.device);
-                if quick_load {
-                    HostCommand::LoadPlayerQuick {
-                        json,
-                        media,
-                        game_id: game.manifest.id.clone(),
-                        ports,
-                    }
-                } else {
-                    HostCommand::RestorePlayer {
-                        json,
-                        media,
-                        game_id: Some(game.manifest.id.clone()),
-                        ports,
-                        resume: !continuing || !self.host.status.manually_paused,
-                    }
-                }
+                LaunchCommand::Load(FileLoad {
+                    path,
+                    media,
+                    game_id: game.manifest.id.clone(),
+                    ports: configuration.controls.ports.each_ref().map(|p| p.device),
+                    quick: quick_load,
+                    resume: !continuing || !self.host.status.manually_paused,
+                })
             } else {
                 for (drive, id) in association.mounted.iter().enumerate() {
                     if id.is_some() && !configuration.launch.drives[drive] {
@@ -222,7 +242,7 @@ impl EmulatorApp {
                 });
                 let disk_names = selected_disks.map(|disk| disk.map(|disk| disk.label.clone()));
                 let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file.clone()));
-                HostCommand::Launch {
+                LaunchCommand::Boot(HostCommand::Launch {
                     setup: MachineSetup {
                         config: MachineConfig {
                             preset: configuration.launch.preset,
@@ -238,7 +258,7 @@ impl EmulatorApp {
                     disk_names,
                     disk_files,
                     read_only: selected_disks.map(|disk| disk.is_none_or(|disk| disk.read_only)),
-                }
+                })
             };
             Ok((
                 command,
@@ -252,16 +272,25 @@ impl EmulatorApp {
         match prepared {
             Ok((command, configuration, mappings, library_root, disks, association)) => {
                 self.player.busy = true;
-                self.host.queue_effect(
-                    command,
-                    HostEffect::Player(PlayerEffect::Launch {
-                        configuration,
-                        mappings,
-                        disks,
-                        association,
-                        target: super::native::LaunchTarget { game, library_root },
-                    }),
-                );
+                let effect = HostEffect::Player(PlayerEffect::Launch {
+                    configuration,
+                    mappings,
+                    disks,
+                    association,
+                    target: super::native::LaunchTarget { game, library_root },
+                });
+                match command {
+                    LaunchCommand::Boot(command) => self.host.queue_effect(command, effect),
+                    LaunchCommand::Load(load) => {
+                        let (send, reply) = async_channel::bounded(1);
+                        blocking::unblock(move || {
+                            let _ = send.try_send(load.read());
+                        })
+                        .detach();
+                        self.player.native.pending_library_load =
+                            Some(PendingLibraryLoad { reply, effect });
+                    }
+                }
             }
             Err(error) => {
                 self.file_error = Some(if explicit_save {
@@ -273,21 +302,33 @@ impl EmulatorApp {
         }
     }
 
-    fn read_legacy_save_rom(
-        &self,
-        root: &std::path::Path,
-        configuration: &crate::player_config::NamedConfiguration,
-    ) -> Option<SourceImage> {
-        if crate::kickstarts::native::managed_path(root, &configuration.launch.rom).is_ok() {
-            return None;
+    pub(crate) fn poll_library_load(&mut self, ctx: &egui::Context) {
+        let Some(pending) = &self.player.native.pending_library_load else {
+            return;
+        };
+        let result = match pending.reply.try_recv() {
+            Ok(result) => result,
+            Err(async_channel::TryRecvError::Empty) => {
+                ctx.request_repaint_after(exchange::host_runtime::HOST_RETRY_DELAY);
+                return;
+            }
+            Err(async_channel::TryRecvError::Closed) => {
+                Err("Background save reading stopped unexpectedly".into())
+            }
+        };
+        if let Some(pending) = self.player.native.pending_library_load.take() {
+            if self.closing {
+                self.player.busy = false;
+            } else {
+                match result {
+                    Ok(command) => self.host.queue_effect(command, pending.effect),
+                    Err(error) => {
+                        self.player.busy = false;
+                        self.file_error = Some(error);
+                    }
+                }
+            }
         }
-        let path = crate::library_catalog::rom_path(root, &configuration.launch.rom).ok()?;
-        Some(SourceImage {
-            name: path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned()),
-            bytes: std::fs::read(&path).ok()?,
-        })
     }
 
     fn continuing_game(&self, game: &crate::game_library::LibraryGame, has_save: bool) -> bool {
@@ -305,90 +346,5 @@ impl EmulatorApp {
                                 .is_ok_and(|current| current.same_entry(game)))
                 })
             && self.player.active_configuration.is_some()
-    }
-
-    pub(super) fn prompt_for_missing_configuration(
-        &mut self,
-        game: &crate::game_library::LibraryGame,
-        save: Option<&std::path::Path>,
-    ) -> bool {
-        if !self.player.library_available()
-            || !self.player.library_contains(game)
-            || self.continuing_game(game, save.is_some())
-            || self
-                .player
-                .catalog
-                .configurations
-                .iter()
-                .any(|configuration| configuration.id == game.manifest.configuration)
-        {
-            return false;
-        }
-        self.player.native.missing_configuration = Some(MissingConfiguration {
-            game: game.clone(),
-            save: save.map(std::path::Path::to_path_buf),
-            start_state: None,
-            replacement: String::new(),
-            error: None,
-        });
-        true
-    }
-
-    pub(crate) fn repair_game_configuration(&mut self) {
-        let Some(mut repair) = self.player.native.missing_configuration.take() else {
-            return;
-        };
-        let result = if self.player.library_available()
-            && self.player.library_contains(&repair.game)
-            && self
-                .player
-                .catalog
-                .configurations
-                .iter()
-                .any(|configuration| configuration.id == repair.replacement)
-        {
-            crate::game_library::replace_configuration(
-                &repair.game.directory,
-                &repair.game.manifest,
-                &repair.replacement,
-            )
-        } else {
-            Err("Choose an existing configuration from this game's library".into())
-        };
-        match result {
-            Ok(manifest) => {
-                repair.game.manifest.configuration = manifest.configuration;
-                if let Some(entry) = self
-                    .player
-                    .native
-                    .library
-                    .games
-                    .iter_mut()
-                    .find(|entry| entry.same_entry(&repair.game))
-                {
-                    entry
-                        .manifest
-                        .configuration
-                        .clone_from(&repair.game.manifest.configuration);
-                }
-                if let Some(sync) = &mut self.player.native.library_sync {
-                    sync.changed_locally();
-                }
-                self.file_error = None;
-                if let Some(id) = repair.start_state {
-                    self.start_named_state(repair.game, id);
-                } else if let Some(path) = repair.save {
-                    self.load_catalog_save(repair.game, path, false);
-                } else {
-                    self.start_library_game(repair.game, None);
-                }
-            }
-            Err(error) => {
-                repair.error = Some(format!(
-                    "Could not save the configuration reference: {error}"
-                ));
-                self.player.native.missing_configuration = Some(repair);
-            }
-        }
     }
 }

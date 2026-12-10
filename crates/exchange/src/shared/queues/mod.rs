@@ -1,12 +1,12 @@
 //! Bounded transport shared by the host and the emulation worker.
 
-use super::host_failure::HostFailure;
-use crate::host_commands::{
+use super::failure::HostFailure;
+use crate::commands::{
     FrontendEvent, HostCommand, HostEvent, HostRequest, HostStatus, HOST_QUEUE_CAPACITY,
 };
-use crate::host_input::{HostInputEvent, InputQueue};
-use crate::host_video::VideoExchange;
+use crate::input::{HostInputEvent, InputQueue};
 use crate::input_mapping::{GamepadRecorder, GamepadSample};
+use crate::video::VideoExchange;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -35,9 +35,9 @@ pub enum CommandWork {
     #[cfg(target_arch = "wasm32")]
     GameOverlap(bool),
     AwaitingReply,
-    DeferredReply(crate::host_commands::HostReply),
+    DeferredReply(crate::commands::HostReply),
     DiskWriteFinished(crate::shared::storage::DiskWriteFinished),
-    AdfsPrepared(crate::shared::storage::AdfResult),
+    MediaPrepared(crate::shared::storage::MediaReadResult),
 }
 
 #[derive(Debug)]
@@ -46,11 +46,11 @@ pub struct Mailboxes {
     pub(crate) queued_commands: usize,
     pub(crate) pending_completions: bool,
     pub(crate) adf_errors: std::collections::BTreeMap<u64, Vec<String>>,
-    pub(crate) adf_pending: Option<(u64, u64)>,
+    pub(crate) media_pending: Option<(u64, u64)>,
     pub(crate) events: VecDeque<HostEvent>,
     pub(crate) gameplay_enabled: bool,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) input_view: crate::host_commands::ViewMode,
+    pub(crate) input_view: crate::commands::ViewMode,
     #[cfg(target_arch = "wasm32")]
     pub(crate) input_poll_seconds: f64,
     pub(crate) outstanding_replies: usize,
@@ -78,7 +78,7 @@ pub struct SharedHost {
     pub(crate) video: VideoExchange,
     pub(crate) waiting_for_buffer: AtomicBool,
     pub(crate) disk_events_ready: AtomicBool,
-    pub(crate) adf_events_ready: AtomicBool,
+    pub(crate) media_events_ready: AtomicBool,
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
     pub(crate) recording_delivery: std::sync::OnceLock<RecordingDelivery>,
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
@@ -110,7 +110,7 @@ impl SharedHost {
                 queued_commands: 0,
                 pending_completions: false,
                 adf_errors: Default::default(),
-                adf_pending: None,
+                media_pending: None,
                 commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 events: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 gameplay_enabled: false,
@@ -135,7 +135,7 @@ impl SharedHost {
             }),
             waiting_for_buffer: AtomicBool::new(false),
             disk_events_ready: AtomicBool::new(false),
-            adf_events_ready: AtomicBool::new(false),
+            media_events_ready: AtomicBool::new(false),
             #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
             recording_delivery: Default::default(),
             #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]

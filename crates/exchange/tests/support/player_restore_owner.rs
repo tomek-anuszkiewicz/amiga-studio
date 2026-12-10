@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use crate::host_commands::{
+use crate::commands::{
     HostCommand, HostObservation, HostRequest, HostValue, RestoreMedia, ViewMode,
 };
 use crate::machine_config::DeviceKind;
@@ -126,6 +126,7 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
         execute(
             &mut owner,
             HostCommand::RestorePlayer {
+                show_game: false,
                 media: RestoreMedia::default(),
                 json: held.file.to_json().unwrap(),
                 game_id: None,
@@ -184,7 +185,7 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
         .game_ports
         .set_mouse_buttons(0, true, true, false);
     session.machine.game_ports.set_joystick(1, [true; 6]);
-    save_state::launch::mount(
+    save_state::machine::mount(
         &mut session.machine,
         &mut session.sources,
         0,
@@ -265,6 +266,7 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
         execute(
             &mut owner,
             HostCommand::RestorePlayer {
+                show_game: false,
                 media: RestoreMedia::default(),
                 json: saved.to_json().unwrap(),
                 game_id: Some(game.into()),
@@ -305,7 +307,7 @@ fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
 
 #[test]
 fn switching_both_ways_releases_controls_and_finishes_the_full_keyboard_queue() {
-    use save_state::launch::port_kinds;
+    use save_state::machine::port_kinds;
 
     for (before, after) in [
         (ViewMode::ScreenOnly, ViewMode::Developer),

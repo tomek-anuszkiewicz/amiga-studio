@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
-use exchange::{host_commands, host_video};
+use exchange::{commands as host_commands, video};
 
 #[path = "common/screen_filter.rs"]
 mod screen_filter;

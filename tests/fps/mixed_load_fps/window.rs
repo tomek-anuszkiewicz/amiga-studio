@@ -1,6 +1,6 @@
 //! Observe Mixed Load FPS boot, warm up, and time completed fields in Game.
 
-use exchange::host_commands::HostStatus;
+use exchange::commands::HostStatus;
 use serde::Serialize;
 use std::time::Duration;
 

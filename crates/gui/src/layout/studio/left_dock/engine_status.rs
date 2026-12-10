@@ -4,7 +4,7 @@
 
 use crate::theme::ColorTokens;
 use egui::{Grid, RichText, Ui};
-use exchange::host_inspection::{HostInspection, MASK_SR_INTERRUPT_LEVEL};
+use exchange::inspection::{HostInspection, MASK_SR_INTERRUPT_LEVEL};
 
 #[derive(Debug, Default)]
 pub struct EnginePresentation {

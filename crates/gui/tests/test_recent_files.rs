@@ -202,9 +202,7 @@ fn managed_rom_boots_after_source_removal_and_keeps_picker_directories_separate(
     std::fs::remove_file(&path).unwrap();
     let step = common::edit_fixture(
         &mut app,
-        exchange::host_commands::HostCommand::Studio(
-            exchange::host_commands::StudioCommand::StepCck,
-        ),
+        exchange::commands::HostCommand::Studio(exchange::commands::StudioCommand::StepCck),
     );
     assert!(step.value.is_ok());
     assert_eq!(step.status.cck, 1);

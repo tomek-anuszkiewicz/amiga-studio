@@ -2,7 +2,7 @@
 
 use super::native::Player;
 use crate::game_library::{add_start_state, GameManifest, LibraryGame};
-use crate::start_state_storage::{self, StartStateTarget};
+use crate::start_state_storage::StartStateTarget;
 use crate::EmulatorApp;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -64,6 +64,12 @@ enum NameAction {
 }
 
 #[derive(Debug)]
+pub(super) struct PendingPromotion {
+    edit: NameEdit,
+    reply: async_channel::Receiver<Result<GameManifest, String>>,
+}
+
+#[derive(Debug)]
 pub struct PendingDeletion {
     target: StartStateTarget,
     pub(crate) label: String,
@@ -77,6 +83,9 @@ impl EmulatorApp {
         source: PathBuf,
         quicksave: bool,
     ) {
+        if self.editing_start_state_name() {
+            return;
+        }
         self.player.native.start_state_name = Some(NameEdit {
             action: NameAction::Promote {
                 directory: game.directory,
@@ -92,32 +101,84 @@ impl EmulatorApp {
 
     pub(crate) fn editing_start_state_name(&self) -> bool {
         self.player.native.start_state_name.is_some()
+            || self.player.native.start_state_promotion.is_some()
     }
 
-    pub(crate) fn complete_start_state_name(&mut self, mut edit: NameEdit, confirm: bool) {
+    pub(crate) fn complete_start_state_name(
+        &mut self,
+        ctx: &egui::Context,
+        mut edit: NameEdit,
+        confirm: bool,
+    ) {
         if confirm {
             let name = edit.name.trim().to_owned();
-            let (directory, result) = match &edit.action {
+            match &edit.action {
                 NameAction::Promote {
                     directory,
                     game_id,
                     source,
                     quicksave,
-                } => (
-                    directory,
-                    add_start_state(directory, game_id, source, *quicksave, name),
-                ),
-                NameAction::Rename(target) => (&target.directory, target.rename(name)),
-            };
-            match result {
-                Ok(manifest) => {
-                    self.start_state_collection_changed(directory, &manifest);
+                } => {
+                    let (directory, game_id, source, quicksave) = (
+                        directory.clone(),
+                        game_id.clone(),
+                        source.clone(),
+                        *quicksave,
+                    );
+                    let (send, reply) = async_channel::bounded(1);
+                    let ctx = ctx.clone();
+                    blocking::unblock(move || {
+                        let result =
+                            add_start_state(&directory, &game_id, &source, quicksave, name);
+                        let _ = send.try_send(result);
+                        ctx.request_repaint();
+                    })
+                    .detach();
+                    self.player.native.start_state_promotion =
+                        Some(PendingPromotion { edit, reply });
                     return;
                 }
-                Err(error) => edit.error = Some(format!("Could not save the start state: {error}")),
+                NameAction::Rename(target) => match target.rename(name) {
+                    Ok(manifest) => {
+                        self.start_state_collection_changed(&target.directory, &manifest);
+                        return;
+                    }
+                    Err(error) => {
+                        edit.error = Some(format!("Could not save the start state: {error}"))
+                    }
+                },
             }
         }
         self.player.native.start_state_name = Some(edit);
+    }
+
+    pub(crate) fn poll_start_state_promotion(&mut self) {
+        let Some(pending) = &self.player.native.start_state_promotion else {
+            return;
+        };
+        let result = match pending.reply.try_recv() {
+            Ok(result) => result,
+            Err(async_channel::TryRecvError::Empty) => return,
+            Err(async_channel::TryRecvError::Closed) => {
+                Err("Background start-state promotion stopped unexpectedly".into())
+            }
+        };
+        let Some(PendingPromotion { mut edit, .. }) =
+            self.player.native.start_state_promotion.take()
+        else {
+            return;
+        };
+        match result {
+            Ok(manifest) => {
+                if let NameAction::Promote { directory, .. } = edit.action {
+                    self.start_state_collection_changed(&directory, &manifest);
+                }
+            }
+            Err(error) => {
+                edit.error = Some(format!("Could not save the start state: {error}"));
+                self.player.native.start_state_name = Some(edit);
+            }
+        }
     }
 
     pub(crate) fn begin_start_state_rename(
@@ -126,6 +187,9 @@ impl EmulatorApp {
         id: String,
         name: String,
     ) {
+        if self.editing_start_state_name() {
+            return;
+        }
         self.player.native.start_state_name = Some(NameEdit {
             action: NameAction::Rename(StartStateTarget::new(game, id)),
             name,
@@ -168,19 +232,7 @@ impl EmulatorApp {
         match target.resolve() {
             Ok((path, manifest)) => {
                 game.manifest = manifest;
-                if self.prompt_for_missing_configuration(&game, Some(&path)) {
-                    // Verify the file before offering to write a replacement configuration reference.
-                    if let Err(error) =
-                        crate::start_state_storage::read_validated_start(&path, &game.manifest)
-                    {
-                        self.player.native.missing_configuration = None;
-                        self.file_error = Some(format!("Could not load the start state: {error}"));
-                    } else if let Some(repair) = &mut self.player.native.missing_configuration {
-                        repair.start_state = Some(target.id);
-                    }
-                } else {
-                    self.open_library_game(game, Some(path), false);
-                }
+                self.open_library_game(game, Some(path), false);
             }
             Err(error) => {
                 self.file_error = Some(format!("Could not load the start state: {error}"))
@@ -271,8 +323,10 @@ impl EmulatorApp {
         }
         if let Some(game) = self.player.selected_entry() {
             if game.directory == directory && game.manifest.id == manifest.id {
-                self.player.native.unavailable_start_states =
-                    start_state_storage::unavailable(game);
+                self.player
+                    .native
+                    .unavailable_start_states
+                    .retain(|id, _| new_states.iter().any(|entry| &entry.id == id));
             }
         }
         if let Some(sync) = &mut self.player.native.library_sync {

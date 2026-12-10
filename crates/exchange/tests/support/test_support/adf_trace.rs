@@ -1,7 +1,7 @@
 //! Observe a native media operation on either side of Exchange.
 
-use crate::host_commands::{DriveStatus, HostRequest};
-use crate::shared::storage::PreparedAdfs;
+use crate::commands::{DriveStatus, HostRequest};
+use crate::shared::storage::PreparedMedia;
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug)]
@@ -86,7 +86,7 @@ impl AdfTrace {
     pub(crate) fn ingress(
         &self,
         request: &HostRequest,
-        prepared: &Result<PreparedAdfs, String>,
+        prepared: &Result<PreparedMedia, String>,
     ) -> bool {
         let Ok(prepared) = prepared else {
             return false;

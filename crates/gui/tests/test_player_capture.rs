@@ -2,11 +2,9 @@
 mod common;
 use common::TestContext as _;
 use egui_kittest::kittest::NodeT;
-use exchange::host_commands::{
-    HostCommand, HostObservation, HostValue, RestoreMedia, StudioCommand,
-};
-use exchange::host_input::{HostInputEvent, INPUT_QUEUE_CAPACITY};
+use exchange::commands::{HostCommand, HostObservation, HostValue, RestoreMedia, StudioCommand};
 use exchange::host_runtime::HostInputSender;
+use exchange::input::{HostInputEvent, INPUT_QUEUE_CAPACITY};
 use exchange::input_mapping::GamepadSample;
 use exchange::machine_config::DeviceKind;
 use exchange::save_metadata::SaveAssociation;
@@ -1512,7 +1510,7 @@ fn save_description_harness(
     };
     let mut saved = TestSave::synthetic(association, 0).unwrap();
     saved.header.screenshot_png.clear();
-    gui::game_library::persist_save(&game, &saved.to_json().unwrap()).unwrap();
+    common::persist_save(&game, &saved.to_json().unwrap()).unwrap();
     app.player.native.saves = gui::game_library::saves(&game).unwrap().entries;
     app.player.native.active_game = Some(game);
     egui_kittest::Harness::builder()

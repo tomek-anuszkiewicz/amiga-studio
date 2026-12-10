@@ -1,6 +1,5 @@
 //! Kickstart identification and firmware supplied to the frontend.
 
-use exchange::machine_config::{validate_kickstart_size, KICKSTART_ROM_SIZE};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
@@ -81,13 +80,4 @@ fn lowercase_hex(bytes: &[u8]) -> String {
         hex.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
     }
     hex
-}
-
-pub fn validate_size(name: &str, actual: u64) -> Result<(), String> {
-    if usize::try_from(actual).is_ok_and(|size| validate_kickstart_size(size).is_ok()) {
-        return Ok(());
-    }
-    Err(format!(
-        "Unsupported Kickstart {name}: expected {KICKSTART_ROM_SIZE} bytes (256 KiB), got {actual} bytes."
-    ))
 }

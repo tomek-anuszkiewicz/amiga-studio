@@ -37,7 +37,9 @@ impl EmulatorApp {
                 format!("Could not list saved progress: {error}"),
             );
         }
-        if saves.is_empty() && error.is_none() {
+        if self.player.native.save_details.pending(active) {
+            ui.label("Reading saved progress…");
+        } else if saves.is_empty() && error.is_none() {
             ui.label("No saved progress");
         }
         let mut action = None;

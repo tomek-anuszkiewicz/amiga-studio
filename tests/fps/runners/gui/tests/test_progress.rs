@@ -2,7 +2,7 @@ use super::{common::TestContext as _, running_owner, GENERATION};
 use crate::progress::{
     validate_game_view, validate_running, validate_session, validate_speed, Display,
 };
-use exchange::host_commands::HostStatus;
+use exchange::commands::HostStatus;
 use gui::ScreenScale;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;

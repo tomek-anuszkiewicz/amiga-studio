@@ -1,8 +1,8 @@
 //! Read the owner in the opt-in Chromium verification build.
 
 use super::machine::MachineOwner;
-use crate::host_commands::HostStatus;
-use crate::host_video::FrameInfo;
+use crate::commands::HostStatus;
+use crate::video::FrameInfo;
 use machine_loop::floppy::TRACK_BITS;
 
 #[derive(Default, serde::Serialize)]

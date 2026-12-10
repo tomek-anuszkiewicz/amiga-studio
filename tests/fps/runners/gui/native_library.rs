@@ -6,7 +6,7 @@ use crate::library_catalog::CatalogWrite;
 use crate::library_edit::{GameDraft, StartupDisk};
 use crate::player_config::{ConfigurationCatalog, LaunchConfiguration};
 use crate::EmulatorApp;
-use exchange::host_commands::DiskFile;
+use exchange::commands::DiskFile;
 use exchange::machine_config::{A500Preset, VideoStandard, FLOPPY_DRIVE_COUNT};
 use std::fs;
 use std::path::{Path, PathBuf};

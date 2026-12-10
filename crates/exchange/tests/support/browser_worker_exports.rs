@@ -1,7 +1,7 @@
 //! Worker entry points for the opt-in browser verification build.
 
 use super::{with_web_owner, CommandSender};
-use crate::host_commands::{HostCommand, HostReply, HostRequest, HOST_QUEUE_CAPACITY};
+use crate::commands::{HostCommand, HostReply, HostRequest, HOST_QUEUE_CAPACITY};
 use std::cell::RefCell;
 use wasm_bindgen::prelude::{wasm_bindgen, JsValue};
 
@@ -139,7 +139,7 @@ pub(crate) fn observe_adf_replacement(request: &HostRequest, drive: usize, disk:
 
 pub(crate) fn observe_adf_ingress(
     request: &HostRequest,
-    prepared: &Result<crate::shared::storage::PreparedAdfs, String>,
+    prepared: &Result<crate::shared::storage::PreparedMedia, String>,
 ) -> Option<(u64, u64)> {
     if let Ok(prepared) = prepared {
         for (drive, image) in prepared.drives.iter().enumerate() {

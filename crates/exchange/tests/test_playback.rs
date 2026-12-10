@@ -1,17 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
 #[allow(dead_code)]
-#[path = "../src/shared/host_input.rs"]
-pub mod host_input;
-#[allow(dead_code)]
-#[path = "../src/worker/input.rs"]
-mod input;
-#[allow(dead_code)]
-#[path = "../src/worker/playback.rs"]
-mod playback;
+#[path = "../src/shared/input.rs"]
+pub mod input;
+#[path = "support/playback_worker.rs"]
+mod playback_worker;
 
 use config::VideoStandard;
-use playback::Playback;
+use playback_worker::playback::Playback;
 
 #[test]
 fn presentation_clock_takes_each_deadline_once_and_skips_expired_opportunities() {

@@ -6,6 +6,10 @@ mod common;
 mod connector_delivery;
 #[path = "floppy_media_dma/fixture.rs"]
 mod fixture;
+#[path = "floppy_media_dma/patterns.rs"]
+mod patterns;
+#[path = "floppy_media_dma/track_transfers.rs"]
+mod track_transfers;
 use config::VideoStandard;
 use fixture::*;
 use machine_loop::{A500Machine, A500State};

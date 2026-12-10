@@ -1,7 +1,7 @@
 //! Detached values that initialize one worker.
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
 use super::queues::ExecutionGate;
-use crate::host_commands::HostStatus;
+use crate::commands::HostStatus;
 
 #[derive(Debug, Default)]
 pub struct Startup {
@@ -20,7 +20,7 @@ pub struct Startup {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) prepared: Option<Box<dyn std::any::Any + Send>>,
     #[cfg(not(target_arch = "wasm32"))]
-    pub view: crate::host_commands::ViewMode,
+    pub view: crate::commands::ViewMode,
     #[cfg(not(target_arch = "wasm32"))]
     pub floppy_log_directory: Option<Option<std::path::PathBuf>>,
     #[cfg(all(windows, feature = "native-app-tests"))]
@@ -31,7 +31,7 @@ impl Startup {
     #[cfg(all(windows, feature = "native-app-tests"))]
     pub fn for_vigilante_checkpoint(directory: std::path::PathBuf, cck: u64) -> Self {
         Self {
-            view: crate::host_commands::ViewMode::ScreenOnly,
+            view: crate::commands::ViewMode::ScreenOnly,
             vigilante_checkpoint: Some((directory, cck)),
             ..Self::default()
         }
@@ -68,7 +68,7 @@ impl Startup {
             halted: false,
             stopped: false,
             drive_reset_sequence: 0,
-            drives: [crate::host_commands::DriveStatus {
+            drives: [crate::commands::DriveStatus {
                 connected: false,
                 inserted: false,
                 read_only: false,

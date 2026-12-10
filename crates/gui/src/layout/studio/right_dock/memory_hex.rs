@@ -7,7 +7,7 @@
 use super::super::address_scrollbar::AddressScrollbar;
 use crate::theme::ColorTokens;
 use egui::{Color32, RichText, Ui};
-use exchange::host_inspection::{
+use exchange::inspection::{
     BreakpointManager, MemoryInspection, WatchAccess, CIA_A_PORT_A, MASK_PHYSICAL_ADDRESS,
     MEMORY_DIFF_BYTES, RESET_VECTOR_BASE,
 };

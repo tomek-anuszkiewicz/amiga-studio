@@ -3,7 +3,7 @@
 //! Visualizes micro-step state machine, CCK phases, staging registers, and bus contention.
 
 use egui::{Color32, RichText, Ui};
-use exchange::host_inspection::MicrocodeInspection;
+use exchange::inspection::MicrocodeInspection;
 
 #[derive(Debug, Default)]
 pub struct MicrocodePresentation {

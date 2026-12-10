@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-08
+updated: 2026-12-10
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -36,8 +36,9 @@ its header for saving, converts them to and from JSON, and encodes preview
 images as PNG. The dependency goes from `save_state` to `machine_loop`, which captures and
 restores state on its own. The file and header types are `SaveState` and `SaveStateHeader`.
 
-The machine owner encodes or decodes JSON. The [frontend](GUI.md#input-and-output) reads and writes
-the resulting documents.
+The worker invokes the `save_state` codec. The [frontend](GUI.md#input-and-output)
+reads and writes the document as opaque data. Exchange passes the document
+and the requested results between the host and the worker.
 
 The JSON envelope has a `header` and a `state` object. The emulator worker
 and debugger use the same file codec. The loader validates the required fields
@@ -125,13 +126,21 @@ Capture and restore omit its time, battery offset, calendar latches and controls
 
 Player save files carry the host creation time in UTC, a full-resolution PNG
 preview, an optional description, and game and mounted-disk IDs when available.
-The catalog reads the preview, timestamp and associations without decoding
-the machine state. It supports previews and description edits while source
-media are offline. Editing a description preserves the creation time, preview,
-associations and machine snapshot. When the player selects **Load**, the host
-sends the original document and current source candidates to the worker. The
-worker validates the complete document and prepares the machine before it
-replaces the live state.
+The catalog asks the worker for the preview, timestamp, description and
+associations. The codec reads these fields without decoding the machine state
+or opening its sources. For a description edit, the codec returns the updated
+document while preserving the creation time, preview, associations and raw
+machine payload. An empty description removes the optional field. The native
+host checks ownership before requesting the edit. Before replacing the file
+under the catalog lock, it checks ownership again and verifies that the file
+still contains the bytes supplied to the codec. The catalog can display
+metadata and edit descriptions while source media are offline.
+
+For **Load**, the host sends the original document, committed controls and
+authorized source candidates. The worker validates the document once and
+retains the decoded state while it requests missing sources. Replies carry
+the request and source identities. A reply for an obsolete request or a
+different source cannot install the machine.
 
 Each ordinary save has a distinct identity even when several share a UTC
 second. The native app stores ordinary progress in the game's directory.
@@ -151,8 +160,9 @@ Starting a new non-Library session clears that slot.
 
 Player loads restore the saved drive connections, disk assignments, disk-change
 latches and mechanics at the saved CCK. A saved empty drive returns empty. The
-host opens each saved source and sends its complete current bytes and disk
-identity through Exchange. The worker validates the images and prepares the
+worker selects each required disk by its saved identity. The host resolves
+it among the authorized candidates and returns its complete current bytes
+through Exchange. The worker validates the images and prepares the
 tracks. An ordinary ADF supplies sector payloads. An Extended ADF can also
 supply raw tracks, including sync patterns, gaps and their declared lengths.
 A full internal snapshot preserves the complete emulated surfaces, including
@@ -161,12 +171,12 @@ the phase of each magnetic pulse.
 A Library save belongs to the game whose ID it records. The disk ID resolves
 in that game's current manifest and names a file inside its disks directory.
 Normal Library boot opens the current files for the manifest's startup
-assignments. For a saved game, the frontend verifies the Kickstart by size
-and SHA-256. If the matching ROM is missing, **Supply Kickstart for restore**
+assignments. For a saved game, the worker verifies an available Kickstart by size and
+SHA-256 or asks the host for the source with the saved digest. If the matching ROM is missing, **Supply Kickstart for restore**
 in **Configurations** supplies a candidate for the current native session.
 
-The browser resolves each disk ID against this game's packaged disk and base
-image identity. It uses the current committed image from IndexedDB or the
+The browser resolves each disk ID returned by the worker against this game's
+packaged disk and the base image identity stored with the progress. It uses the current committed image from IndexedDB or the
 embedded image if storage confirms that no record exists. It checks the ROM,
 game, media, hardware and current input settings before replacing the live
 machine. State, preview, timestamp and catalog publish as one operation. Input
@@ -193,7 +203,8 @@ installs the validated machine and prepared drives together. The host keeps
 the reservations for the accepted storage bindings.
 Installation advances no CCK and creates no disk insertion edge. A rejected
 load leaves the machine, run state and bindings intact. A successful explicit
-load runs unless the player manually paused the current machine.
+load uses the current run or manual pause intent. The worker applies that
+intent when it installs the state and sends the final reply.
 [Disk outcomes](../Floppy.md#durable-disk-images)
 
 The native in-memory slot outside a Library game also retains samples already
@@ -218,14 +229,17 @@ observations.
 
 Each native library game owns a collection of named start states outside its
 `saves/` directory. Each manifest entry has a stable file identity and a
-player-visible name. To add one, the frontend validates the selected stored
-save or current quicksave and copies its unchanged snapshot bytes into the
-game's collection before publishing the entry. Ordinary saves and quicksave
-replacement leave these copies intact. Rename changes only the display name.
+player-visible name. To add one, the frontend confirms the selected ordinary
+save or current quicksave belongs to the collection it can copy from. It copies
+the stored bytes unchanged into the game's collection before publishing the
+entry. The frontend lists these entries using the manifest, file availability
+and catalog metadata. Ordinary saves and quicksave replacement leave these
+copies intact. Rename changes only the display name.
 Delete affects only the chosen entry and its owned file after the Undo period.
 Closing the app within that period cancels the deletion and keeps the entry
-and its file. The browser package includes the named files selected in the
-manifest. Ordinary native progress and the two native slots stay local.
+and its file. The browser package includes the unchanged bytes of the named
+files selected in the manifest. The author tests those files before packaging.
+Ordinary native progress and the two native slots stay local.
 
 Named start states load only when selected explicitly. They use the same
 restore and play behavior as an ordinary save file. The frontend reports a
@@ -266,8 +280,7 @@ hardware and verifies the frame geometry. The preview remains an opaque PNG
 payload for the frontend.
 
 The ROM reference stores a lowercase SHA-256 digest (`sha256`), an optional
-display name (`name`), and a `synthetic` flag. The frontend checks the
-262,144-byte source against the digest. The debugger can regenerate its
+display name (`name`), and a `synthetic` flag. The codec checks the 262,144-byte source against the digest. The debugger can regenerate its
 built-in ROM from deterministic boot vectors and verify the result.
 Saving a machine with a patched ROM requires a source matching its current bytes.
 
@@ -275,8 +288,8 @@ An inserted drive stores a reference object in `track_data` with a single
 `locator` property. The locator is null for anonymous media supplied by drive.
 An empty or disconnected drive stores null in `track_data`. Capture checks
 source availability, the ADF layout and the mounted drive's track count.
-The host uses the locator to resolve the current source and sends its bytes to
-the worker. The worker uses the disk-image codec to prepare
+The worker uses the locator and assigned disk identity to request the current
+source from the host. The worker uses the disk-image codec to prepare
 [tracks](../Floppy.md). The codec recognizes an Extended ADF signature before
 checking the ordinary 901,120-byte ADF size and rejects malformed or unsupported
 images.
@@ -296,4 +309,6 @@ intact. Data already transferred to guest memory remains in the saved state.
 
 - [Pure state](../../../../crates/machine_loop/src/state.rs): Defines the core snapshot schema.
 - [Headless session persistence](../../../../crates/debugger/src/session/state.rs)
-- [Save format](../../../../crates/save_state/src/save_state.rs): Implements the file envelope, JSON and PNG persistence.
+- [Save document](../../../../crates/save_state/src/document/mod.rs) defines the file envelope, JSON and PNG persistence.
+- [Restore](../../../../crates/save_state/src/document/restore.rs) rebuilds machine state from a saved document or in-memory progress and the supplied images.
+- [Machine preparation](../../../../crates/save_state/src/machine/mod.rs) prepares the ROM, ports and disks for ordinary startup. Its mounting code also serves Reset and individual disk changes.
