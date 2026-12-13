@@ -6,368 +6,272 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-08
-related: ["[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Game Ports.md](Game%20Ports.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)", "[Agnus.md](Agnus.md)", "[Denise.md](Denise.md)", "[Paula.md](Paula.md)", "[Interrupts.md](Interrupts.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)", "[Testing Strategy and Quality Assurance.md](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md)"]
+updated: 2026-12-13
+related: ["[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Floppy.md](Floppy.md)", "[SaveState.md](Application/SaveState.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
 # Amiga 500 General System Architecture
 
-> [!NOTE]
-> The [physical bus topology](#11-physical-bus-topology--inter-chip-isolation-invariant) defines how chips stay isolated. The [cross-chip signal catalog](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md) defines signal directions and delivery phases.
-
----
-
-## 1. System Block Diagram & Ownership
-
-The top-level machine struct, A500, owns and coordinates all subsystems.
-The diagram shows how the machine connects them without circular handles.
+When a player selects **Run**, the GUI on the main thread sends a command to
+the Exchange worker. The worker owns the live Amiga and uses host time to
+schedule short batches of emulation called slices. The machine loop advances
+the emulated hardware in Color Clocks (CCKs) and routes signals between
+components. Each chip owns its own state. The host handles presentation and
+storage outside that clock loop.
 
 ```mermaid
-graph TD
-    A500["A500 Machine Loop"] --> CPU["CPU (Motorola 68000)"]
-    A500 --> BUS["MemoryBus (24-bit / 16-bit)"]
-    A500 --> CLK["Master CCK Counter (u64)"]
-    A500 --> AGNUS["Agnus (DMA / Copper / Blitter)"]
-    A500 --> DENISE["Denise (Video / Bitplanes)"]
-    A500 --> PAULA["Paula (Audio / UART / Interrupts)"]
-    A500 --> CIAA["CIA-A (Keyboard / Ports / Timer)"]
-    A500 --> CIAB["CIA-B (Disk / Timer)"]
-
-    BUS <--> AGNUS
-    BUS <--> CPU
+flowchart LR
+    Host["Host<br/>GUI and platform services"]
+    Worker["Exchange worker<br/>Owns the live Amiga"]
+    Machine["Machine loop<br/>Steps the board and routes signals"]
+    Host -->|Controls, input and media| Worker
+    Worker -->|Status, pictures and storage work| Host
+    Worker -->|Clock step limit per slice| Machine
 ```
 
-- The **top-level machine** (A500) can step one CCK, multiple cycles or a full
-  video frame. It also controls reset lines. Before the CPU steps in each CCK,
-  the machine loop delivers the interrupt priority level (IPL) selected by
-  [Paula's interrupt controller](Interrupts.md). Paula selects the highest
-  priority among pending, enabled requests (levels 1–6).
-- The **machine loop and MemoryBus** carry signals and bus requests between subsystems. Subsystems hold no references or callbacks to one another.
-- **Register timing and signal delivery** use separate phases for motherboard
-  signals and downstream engine work. [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips) defines delays derived from
-  reference models and the fallback for data writes whose timing remains
-  unresolved. It handles accepted reads and address strobes immediately.
-  [CIA](CIA.md#runtime-register-capture-and-bus-synchronization) keeps its E-clock boundary. Some physical propagation delays remain
-  unestablished under these model policies.
+[Application runtime](#application-runtime) ·
+[Motherboard and bus](#11-physical-bus-topology--inter-chip-isolation-invariant) ·
+[Workspace layout](#workspace-layout)
+
+## Application runtime
+
+On startup, the GUI creates four typed queues through Exchange, keeps one end
+of each, and hands the other ends and owned startup values to a native thread
+or browser Web Worker. Both sides use Exchange's shared protocol. Wake
+messages tell the recipient to check the queues. The queued values carry the
+data.
+
+| Queue | What crosses the boundary |
+| --- | --- |
+| Commands | The host requests an action such as Run, Pause, mounting a disk or getting the stopped picture. |
+| Replies and owner events | The worker returns results by request ID and sends status changes and storage work as they arise. |
+| Gameplay input | The host submits ordered input events. Exchange translates host keys using the emulated keyboard's encodings, and the worker applies the input. |
+| Pictures | The worker publishes picture information and a read-only handle to the pixels. The host uses it to update the display. |
+
+Native Studio can inspect and process detached copies of the stopped machine
+while the worker retains the live state. The native application and browser
+Player share the Game execution path. The browser build contains only Player
+and excludes the debugger crate. [GUI runtime queues](Application/GUI.md#runtime-queues),
+[Studio inspection](Application/GUI.md#native-studio-inspection)
+
+### Run and Pause
+
+The main thread schedules input and screen updates on host time. The worker
+uses its own elapsed-time clock to schedule slices. Native can park while
+waiting for an event. In the browser the worker yields to its event loop
+between slices and resumes on a message or timer. Each Game slice has a
+maximum number of CCKs. The machine loop advances one CCK at a time until
+it reaches that limit, a video field completes or execution stops. A field
+is one raster pass, including either half of an interlaced picture. The limit
+gives the worker another chance to service commands even if a field is still
+in progress.
+[Idle scheduling](Application/GUI.md#fatal-errors-and-idle-scheduling),
+[Game slice](../../../crates/machine_loop/src/emulator_loop.rs)
+
+When the player selects **Pause** during Run, the worker handles the command
+between slices. It can stop immediately when already at a completed field.
+Otherwise it accepts the request and runs to the next completed field. An
+acceptance reply can therefore still report a running machine. The GUI
+requests the stopped picture after a reply or status event confirms the stop.
+The request observes the stopped raster at its current CCK without advancing
+the machine. [Stopped pictures](Application/GUI.md#requesting-the-stopped-picture)
+
+Native and browser use the same CCK order. Keep host clocks, GUI work, image
+conversion and file access at their application boundaries. Work added inside
+the CCK loop runs at hardware step frequency. At field or stop boundaries,
+the worker can publish pictures and hand completed disk work to the host.
+If all spare picture buffers are occupied during Run, the worker can skip a
+publication and continue advancing the machine. Audio samples use separate
+ring buffers. [Picture delivery](Application/GUI.md#presenting-a-picture),
+[audio output](Application/GUI.md#input-and-output),
+[machine clock phases](Machine%20Loop.md#one-color-clock)
+
+### Mount a disk
+
+When a player selects a disk and drive, the worker handles the mount command
+between slices. To replace a disk, it ejects the old disk before asking the
+host to open the new source. The native host opens and reads the selected file
+in a background task. For a packaged browser disk, the page reads the
+committed image from IndexedDB. It uses the embedded image only after a
+successful lookup finds no record.
+
+The host returns the complete image bytes and source binding, which
+identifies the storage associated with the mount. If the command still
+applies, the worker uses `floppy_image` to validate the image and prepare
+magnetic tracks. It installs the tracks in the emulated drive, keeps the
+source bytes for save and restore, and replies with the result. If the
+replacement cannot be opened or validated, the drive stays empty and
+write-protected. [Disk image and mount rules](Floppy.md#durable-disk-images),
+[host media dispatch](../../../crates/exchange/src/host/disk_dispatch.rs)
+
+### Persist a guest disk write
+
+When guest software writes a disk, the machine loop carries Paula's disk
+signals to the emulated drive. The drive changes the magnetic track at the
+scheduled CCKs. A write closes when the effective write gate goes inactive
+or the head changes tracks. During ordinary execution, the worker sends
+completed changes at field end or an earlier stop. Each event carries an
+immutable snapshot of the full track, including the magnetic impulse
+positions, and identifies the original mount, disk, drive and track. An open
+write can span multiple fields and stay open while paused.
+[Drive recording](Floppy.md#spindle-heads-and-magnetic-recording),
+[worker collection](../../../crates/exchange/src/worker/machine/disks/writes.rs)
+
+The host handles recording events independently of picture delivery and GUI
+draws. It checks the original mount's authorization and applies each
+complete track to the current disk image in closure order for that source.
+Native storage stages the complete image and atomically replaces the bound
+file. Browser storage checks the expected revision and publishes the image
+in one IndexedDB transaction. The completion returns to the worker. A stale
+mount cannot change its replacement, and an independent Pause can finish
+while storage is pending. Protection changes and normal shutdown wait for
+the outstanding work they depend on. [Disk publication and mount access](Floppy.md#durable-disk-images)
+
+### Save and restore
+
+The host supplies Kickstart ROM bytes and handles files or browser storage.
+For a save, the machine loop produces a data-only snapshot. The
+`save_state` crate serializes the JSON document and encodes the PNG preview.
+The live real-time clock (RTC) and its independently persisted battery offset
+stay outside the snapshot. [Save format and restoration](Application/SaveState.md),
+[RTC](RTC.md)
+
+## Machine ownership
+
+The machine loop owns the CPU, physical memory, the custom chips, both CIAs
+and the peripherals. It steps those components, maintains the master CCK
+counter and coordinates resets. For CPU accesses and Copper writes it
+creates a temporary `MemoryBus` over the components. Each recipient handles
+the effects of the signals and register accesses it receives. For example,
+Paula selects the highest pending and enabled interrupt priority (levels
+1–6), and the machine loop delivers it before the CPU step for that CCK.
+[Machine loop](Machine%20Loop.md), [interrupts](Interrupts.md)
 
 ### 1.1 Physical Bus Topology & Inter-Chip Isolation Invariant
 
-Before designing or implementing coordination between chips, DMA, the bus,
-interrupts or peripherals, read the specifications for the components involved.
-The [Machine Loop](Machine%20Loop.md) defines master CCK sequencing. The
-[CPU bus-cycle specification](CPU%20Motorola%20M68000.md) defines the
-four-clock, two-CCK transfer. [MemoryBus](MemoryBus.md) describes how
-contention for Chip RAM keeps the active CPU micro-step pending. For
-interfaces, use the
-[register ownership matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md),
-[cross-chip signal catalog](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)
-and [platform invariants](Platform%20Quirks%20and%20Invariants%20Catalog.md).
-For unresolved hardware questions, see
-[how to choose and cite hardware sources](../../../.agents/skills/TA-Hardware-research/references/hardware-sources.md).
+On the motherboard, the CPU and chips communicate over address, data and
+control lines. For autonomous Chip RAM DMA (direct memory access), Agnus
+alone assigns bus slots and generates the memory address. In a granted
+peripheral transfer, it also selects the destination or source register on
+the Register Address (RGA) bus. Chip RAM and the receiving or supplying chip
+exchange a 16-bit word on the shared data bus. Denise latches bitplane and
+sprite data and Paula latches audio and disk data when their registers are
+selected.
+For a disk read, Paula supplies the word that goes to RAM. Agnus supplies
+the memory address in both directions. The 8370 and 8371 Agnus models use
+18-bit word addresses within the lower 512 KB of Chip RAM.
+[Agnus address generation](Agnus.md), [DMA transfers](DMA.md),
+[Agnus pins and buses](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
 
-On the motherboard, shared address, data and control lines connect the chips.
-The machine loop and memory bus model when signals travel along those lines.
+In the emulator, the machine loop and `MemoryBus` model those connections.
+CPU, Agnus, Denise, Paula and both CIAs must communicate through those
+coordinators. They must never hold a direct reference or callback to another
+chip or call a peer's mutating methods. Denise and Paula own their data
+latches and have no direct view of Chip RAM or reference to `PhysicalMemory`.
+Paula encodes disk and audio requests on the DMAL line, and Agnus samples
+them to decide when to grant the transfer. Agnus owns the beam counters.
+Denise and Paula synchronize on delivered RGA strobes and keep their own
+timing state. [DMA ownership](DMA.md),
+[RGA synchronization](Machine%20Loop.md#rga-synchronization-transport)
 
-```mermaid
-flowchart TD
-    subgraph AGNUS_BLOCK ["Agnus (Exclusive Bus Master & Address Generator)"]
-        AGNUS_DMA["DMA Channel Pointers\n(BPLxPT, SPRxPT, AUDxPT, DSKPT)"]
-        RGA_GEN["Register Address Generator\n(RGA8..1 Bus Driver)"]
-    end
+The machine loop captures outputs such as CIA interrupt requests, Agnus's
+Blitter-finished signal and floppy connector levels after the producers step.
+Each recipient samples those inputs in its next CCK phase and detects its
+own edges. The route delivers the pin level or strobe so the receiving chip
+can decide its effect. For queued RGA/data transfers the source retains the
+word until all required recipients accept it. `MemoryBus` routes register
+accesses, handling accepted reads and address strobes immediately and
+delivering data writes at the selected delay. CIA accesses follow their own
+E-clock boundary. Those phases specify the emulator's delivery order.
+Register delays draw on reference models, with fallback timing where the
+physical delay remains unknown. [Connector and bus-word delivery](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words),
+[custom-register timing](MemoryBus.md#custom-registers-and-specialized-chips),
+[CIA sampling](CIA.md#runtime-register-capture-and-bus-synchronization)
 
-    subgraph BUSES ["Physical Motherboard Bus Infrastructure"]
-        ADDR_BUS["Agnus DMA Address<br/>$000000-$07FFFF"]
-        RGA_BUS["Internal RGA Bus (RGA8..1)"]
-        DATA_BUS["16-bit Bidirectional Data Bus (D15..0)"]
-    end
+An ordinary 68000 byte or word access takes four CPU clocks, or two CCKs.
+When DMA owns the needed Chip RAM slot, the active CPU bus phase waits.
+Consult the signal catalog for delivery phases and their exceptions and the
+register matrix for access and ownership before changing a route.
+[CPU bus interface](CPU%20Motorola%20M68000.md),
+[MemoryBus arbitration](MemoryBus.md),
+[cross-chip signals](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md),
+[custom-register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
 
-    subgraph MEM ["Physical Memory"]
-        CRAM["Chip RAM (512 KB)"]
-    end
+## Workspace boundaries
 
-    subgraph RECEIVERS ["Specialized Custom Chips (Passive Bus Latchers)"]
-        DENISE["Denise\nLatches BPLxDAT, SPRxDAT\n(Zero Direct Memory Reads)"]
-        PAULA["Paula\nLatches AUDxDAT, DSKDAT\n(Zero Direct Memory Reads)"]
-    end
+`exchange` is the GUI's sole emulator-facing Cargo dependency. Rust
+visibility keeps the raw transport and machine facade private to Exchange.
+Public re-exports, signatures, nested results and accessors expose the
+detached interface used by the GUI. The machine facade presents peer
+subsystems side by side to core consumers. Subsystems own their data-only
+state independently of the save format. The save-state crate depends on
+the machine loop to capture and restore that state.
 
-    AGNUS_DMA -->|Drives Memory Address| ADDR_BUS
-    RGA_GEN -->|Drives Register Offset| RGA_BUS
-    ADDR_BUS --> CRAM
-    CRAM -->|Places Word onto Bus| DATA_BUS
-    RGA_BUS -->|Strobe Match| DENISE
-    RGA_BUS -->|Strobe Match / DMAL| PAULA
-    DATA_BUS -->|Latched by Strobe| DENISE
-    DATA_BUS -->|Latched by Strobe| PAULA
-```
-
-1. **Keep the chips isolated**
-   - Custom chips (`Agnus`, `Denise`, `Paula`, `CIAs`, `CPU`) **must never** hold direct pointers to one another or call one another's mutating methods directly.
-   - The machine loop and `MemoryBus` coordinate all inter-chip interactions, including DMA requests, interrupt lines, blanking and strobes. These interactions represent physical copper traces on the motherboard.
-2. **Generate DMA addresses in Agnus**
-   - Agnus is the **sole bus master and address generator** for all autonomous Chip RAM DMA channels (Bitplanes, Sprites, Audio, Floppy Disk, Copper, and Blitter).
-   - The supported 8370 and 8371 models address the lower 512 KB for DMA. The [Agnus specification](Agnus.md) defines the 18-bit OCS word addresses, their shared mask and the rules for the two register halves.
-   - Agnus places the memory address on the Chip RAM address bus. At the same time, it asserts the target custom register offset on the internal Register Address (`RGA`) bus.
-3. **Receive DMA data in the owning chip's latch**
-   - Denise and Paula own their receiving latches. Their implementations must not hold direct Chip RAM views or `PhysicalMemory` references. For [disk DMA](DMA.md), Agnus supplies the address in both directions. Paula supplies or receives the holding-register word.
-   - Specialized chips **never initiate autonomous memory reads**. In an assigned DMA slot, the memory system reads a 16-bit word from Chip RAM and places it on the shared data bus. When the receiving chip sees a matching `RGA` strobe, it latches the word into its internal holding register (`BPLxDAT`, `SPRxDAT`, `AUDxDAT`, `DSKDAT`).
-4. **Route motherboard signals through `MachineLoop`**
-   - After producers finish their work, the top-level `A500Machine` resolves the wired signals. Each recipient owns its incoming inputs and samples them at the explicit [Machine Loop phases](Machine%20Loop.md#connections-advanced-within-the-step).
-   - CIA IRQ, Agnus INT3, TOD, connector controls and status, and RGA synchronization all cross that boundary. The receiver detects edges or samples input levels. The motherboard delivers the physical pin signal without substituting a register write.
-   - Granted RGA/data words travel through the existing MemoryBus and register queues. The sender holds the output until acceptance. Disk and audio requests travel through DMAL, and the target chip accepts the register data. Chips may neither notify peers directly nor mutate them directly.
-
----
-
-## 2. Workspace Crate Architecture & Dependencies
-
-The Cargo workspace keeps chip and peripheral crates under `crates/`.
-Each contained engine is a Rust module within the crate that owns it.
-An engine can have its own design chapter without a separate Cargo package.
-
-Direct dependencies between workspace crates must follow the rules in
-[`APPROVED_CRATE_DEPENDENCIES`](../../../tools/verify/check/check_architecture.py).
-The permissions distinguish production, test and build dependencies. The
-architecture test checks Cargo metadata for each target platform, including
-aliases and optional dependencies. Verification requires an explicit rule
-for a new crate or dependency. Re-exports count as dependencies. If you remove
-an unused dependency, you may also remove its declaration.
-
-The [save-state layer](Application/SaveState.md) uses the [machine loop](Machine%20Loop.md).
-It handles JSON and PNG previews, frontends handle file access, and the core
-provides pure snapshots and transports signals. Subsystems have no dependency
-on the save format. Agnus owns the beam counters. Receivers synchronize
-through RGA events without receiving a projection of those counters.
-
-```mermaid
-graph TD
-    classDef top fill:#0f2537,stroke:#38ef7d,stroke-width:2px,color:#ffffff;
-    classDef core fill:#1e3a5f,stroke:#4f9da6,stroke-width:2px,color:#ffffff;
-    classDef chip fill:#2d1b4e,stroke:#9d4edd,stroke-width:2px,color:#ffffff;
-    classDef subchip fill:#3b1e36,stroke:#f72585,stroke-width:1px,color:#ffffff;
-    classDef periph fill:#1b3b22,stroke:#52b788,stroke-width:2px,color:#ffffff;
-    classDef tool fill:#3d2c40,stroke:#d16ba5,stroke-width:2px,color:#ffffff;
-
-    subgraph TopLevel["Top-Level Machine Chassis"]
-        ML["machine_loop<br/><code>crates/machine_loop</code>"]:::top
-    end
-
-    subgraph Frontend["Frontend and Emulator Boundary"]
-        GUI["gui<br/><code>crates/gui</code>"]:::tool
-        EX["exchange<br/><code>crates/exchange</code>"]:::top
-    end
-
-    subgraph MemoryAndCPU["Memory Storage & CPU Core"]
-        CFG["config<br/><code>crates/config</code>"]:::core
-        PMEM["physical_memory<br/><code>crates/physical_memory</code>"]:::core
-        MBUS["memory_bus<br/><code>crates/memory_bus</code>"]:::core
-        RTC["rtc<br/><code>crates/rtc</code>"]:::core
-        CPU["m68000<br/><code>crates/cpu</code>"]:::core
-    end
-
-    subgraph CustomChips["Custom Chip Coordinators & Coprocessors"]
-        AGNUS["agnus<br/><code>crates/agnus</code>"]:::chip
-        COP["agnus::copper module<br/><code>crates/agnus/src/copper.rs</code>"]:::subchip
-        BLT["agnus::blitter module<br/><code>crates/agnus/src/blitter.rs</code>"]:::subchip
-        DMA["agnus::dma module<br/><code>crates/agnus/src/dma.rs</code>"]:::subchip
-
-        DENISE["denise<br/><code>crates/denise</code>"]:::chip
-        SPR["denise::sprites module<br/><code>crates/denise/src/sprites.rs</code>"]:::subchip
-        FB["frame_builder<br/><code>crates/frame_builder</code>"]:::subchip
-
-        PAULA["paula<br/><code>crates/paula</code>"]:::chip
-        AUD["paula::audio module<br/><code>crates/paula/src/audio.rs</code>"]:::subchip
-        INTR["paula::interrupts module<br/><code>crates/paula/src/interrupts.rs</code>"]:::subchip
-
-        CIA["cia (A & B)<br/><code>crates/cia</code>"]:::chip
-    end
-
-    subgraph Peripherals["Peripherals & Input Devices"]
-        GP["game_ports<br/><code>crates/game_ports</code>"]:::periph
-        MOU["game_ports::mouse module<br/><code>crates/game_ports/src/mouse.rs</code>"]:::subchip
-        JOY["game_ports::joystick module<br/><code>crates/game_ports/src/joystick.rs</code>"]:::subchip
-        FLP["floppy<br/><code>crates/floppy</code>"]:::periph
-        KBD["keyboard<br/><code>crates/keyboard</code>"]:::periph
-    end
-
-    subgraph Diagnostics["Diagnostics, Debugger & Save States"]
-        DIS["disassembler<br/><code>crates/disassembler</code>"]:::tool
-        DBG["debugger<br/><code>crates/debugger</code>"]:::tool
-        SAVE["save_state<br/><code>crates/save_state</code>"]:::tool
-        TR["cpu_tests<br/><code>crates/cpu_tests</code>"]:::tool
-    end
-
-    SAVE --> ML
-    DBG --> SAVE
-
-    %% Chassis Ownership & Routing
-    ML --> CPU
-    ML --> PMEM
-    ML --> MBUS
-    ML --> AGNUS
-    ML --> DENISE
-    ML --> PAULA
-    ML --> CIA
-    ML --> FLP
-    ML --> KBD
-    ML --> GP
-    ML --> RTC
-
-    %% Contained modules and the retained frame_builder crate
-    AGNUS --> COP
-    AGNUS --> BLT
-    AGNUS --> DMA
-
-    DENISE --> SPR
-    DENISE --> FB
-
-    PAULA --> AUD
-    PAULA --> INTR
-
-    GP --> MOU
-    GP --> JOY
-
-    %% Memory & Bus Connections
-    PMEM --> CFG
-    FLP --> CFG
-    PAULA --> CFG
-    PMEM --> RTC
-    MBUS --> PMEM
-    CPU --> PMEM
-    CPU --> CFG
-
-    %% Tooling Dependencies
-    DBG --> CPU
-    DBG --> PMEM
-    DBG --> DIS
-    GUI --> EX
-    EX --> ML
-    EX -->|native targets| DBG
-    EX --> SAVE
-    EX --> KBD
-    EX --> CFG
-    EX --> CPU
-    EX --> PMEM
-    EX --> RTC
-    TR --> CPU
-    TR --> PMEM
-    TR --> DIS
-```
-
-The diagram shows ownership and selected connections. A node for an
-internal module denotes part of its owning crate. For direct dependencies,
-see the current Cargo manifests and the architecture check described above.
-
-On native and browser production targets, `exchange` is the GUI's sole
-emulator-facing dependency. The GUI creates the command, reply and owner
-event, gameplay input and picture queues. It passes the worker ends to
-`exchange` with owned startup values. The crate owns the native thread and
-the browser Web Worker adapters and keeps the machine owner, core state and
-raw transport private. Host integration owns wake and repaint decisions.
-[GUI runtime queues](Application/GUI.md#runtime-queues)
-
-Inside `exchange`, the host and the worker both use the shared protocol and
-queue endpoints. The shared code contains detached values and transport and
-depends on neither side. The startup adapter hands the worker its endpoints
-and startup values. Once started, the machine owner handles requests received
-through the command queue and sends replies through the worker endpoint.
-
-Cargo limits the GUI's direct dependencies, and Rust visibility limits its
-public access through `exchange` to directional endpoints, typed startup,
-exchange-owned values and read-only picture handles. Public re-exports,
-signatures, nested results and accessors expose no core types or live state.
-Pure helpers accept detached inputs, including values from Studio inspection,
-and return exchange-owned values. Key translation uses the canonical keyboard
-encodings through `exchange`. The worker applies input to the machine.
-
-The browser Player and the native app share the Game execution path. Only
-the native `exchange` build depends on `debugger` and supports Studio commands
-and inspection. Browser builds exclude Studio and the debugger crate.
+The workspace manifest lists the packages. Package manifests give their
+dependencies. The architecture checker applies the rules in
+`APPROVED_CRATE_DEPENDENCIES` to Cargo metadata for direct workspace
+dependencies. Those rules cover production, test and
+build dependencies, including optional and renamed dependencies and
+target-specific declarations. Re-exports count as dependencies. Adding a
+crate or dependency needs an explicit rule, and a declaration can be removed
+with the unused dependency it allowed. [Workspace manifest](../../../Cargo.toml),
+[architecture dependency rules](../../../tools/verify/check/check_architecture.py)
 
 ### Workspace layout
 
-Keep crates flat under `crates/*`. Each library declares
-`src/<crate_directory>.rs` as its Cargo target. Workspace crates and helper
-tools use named roots. `lib.rs` is prohibited.
+Workspace crates are flat under `crates/*`. Libraries declare named roots
+at `src/<crate_directory>.rs`, and helper tools use named roots.
+Generic `lib.rs` files are prohibited. Keep contained hardware engines in
+their owner's crate and use flat source files with subsystem prefixes.
+Export subsystem namespaces and primary types explicitly, including retained
+child crates such as Denise's `frame_builder`. Glob exports are prohibited.
+Keep peer subsystem exports together in the machine facade. An engine can
+have its own chapter even when its source is a module of the owner.
 
-The machine facade exposes peer subsystems side by side to its core consumers.
-`exchange` uses it privately on behalf of the GUI. Collaboration alone does
-not justify peer-to-peer re-exports. The shared `config` crate provides a
-foundation for the workspace.
+| Responsibility | Where to start |
+| --- | --- |
+| Host interface and worker | `crates/gui` and `crates/exchange` |
+| Board clock, bus, storage and configuration | `crates/machine_loop`, `crates/memory_bus`, `crates/physical_memory` and `crates/config` |
+| CPU and custom chips | `crates/cpu`, `crates/agnus`, `crates/denise`, `crates/frame_builder`, `crates/paula` and `crates/cia` |
+| Peripherals | `crates/floppy`, `crates/game_ports`, `crates/keyboard` and `crates/rtc` |
+| Disk images and save documents | `crates/floppy_image` and `crates/save_state` |
+| Diagnostics and CPU vectors | `crates/debugger`, `crates/disassembler` and `crates/cpu_tests` |
 
-The `floppy_image` crate owns ordinary and Extended ADF validation and
-conversion. It prepares tracks and converts completed recordings to image
-bytes through the `floppy` track API. `exchange` uses it for image validation
-and write-back. `save_state` uses it to prepare tracks while retaining
-ownership of the save document and its source references. Debugger tests use
-the same codec to prepare their fixtures. [Floppy subsystem](Floppy.md)
+Agnus owns the Copper, Blitter and DMA engines. Denise owns sprites and
+uses the separate frame buffer crate. Paula owns audio and interrupts. The
+game ports connect player controls to Denise, Paula and CIA-A. Their crate
+owns the mouse and joystick modules. The subsystem notes link to the
+chapters, source and tests that carry each hardware contract.
+[Agnus](Agnus.md), [Denise](Denise.md), [frame buffer](Frame%20Buffer.md),
+[Paula](Paula.md), [game ports](Game%20Ports.md)
 
-Put each contained engine in a module of its owner. Agnus owns Copper,
-Blitter and DMA. Denise owns sprites. Paula owns audio and interrupts.
-Game Ports owns mouse and joystick. Use flat source files with subsystem
-prefixes. Re-export subsystem namespaces and useful primary types explicitly.
-Glob exports are prohibited. Owners still re-export retained child crates,
-such as Denise's `frame_builder`.
+The disk-image codec owns ordinary and Extended ADF validation and
+conversion through the floppy track API. Exchange uses it for image
+validation and write-back. Save State uses it to prepare tracks while
+retaining ownership of the save document and its source references.
+Debugger tests use the same codec for fixtures. [Floppy image formats](Floppy.md)
 
-The [CPU instruction source layout](CPU%20Motorola%20M68000.md#instruction-source-layout)
-defines the exact instruction file groupings. Follow the
-[internal migration contract](../../../.agents/references/internal-migrations.md)
-before changing an interface or generated format.
+Follow the CPU specification for instruction file groupings and the internal
+migration rules when changing an interface or generated format.
+[CPU source layout](CPU%20Motorola%20M68000.md#instruction-source-layout),
+[internal migrations](../../../.agents/references/internal-migrations.md)
 
-### Chipset design chapters
+## References
 
-[Agnus](Agnus.md) owns the [DMA](DMA.md), [Copper](Copper.md) and
-[Blitter](Blitter.md) chapters. [Denise](Denise.md) owns [Sprites](Sprites.md)
-and uses the separate [Frame Buffer](Frame%20Buffer.md) component.
-[Paula](Paula.md) owns [Audio](Audio.md) and [Interrupts](Interrupts.md).
-[Game Ports](Game%20Ports.md) owns [Mouse](Mouse.md) and [Joystick](Joystick.md).
-Each chapter retains the hardware contract and references for its part of
-the design. Its `tracked_paths` point to files and tests in the owning crate.
-
-
----
-
-## 3. External Interfaces & Data Flow
-
-- The frontend supplies Kickstart ROM images as raw bytes. The disk-image
-  adapter converts raw disk image bytes to prepared magnetic tracks before
-  the emulated drive receives the medium. When the drive reports a magnetic write,
-  the adapter converts the observation to image bytes and the host writes the
-  bound file.
-- **Host I/O** uses separate paths for video, audio and state.
-  - The video renderer writes to a dedicated frame buffer.
-  - Audio output goes to separate sample ring buffers.
-  - [Save states](Application/SaveState.md) serialize machine state to JSON and restore it from JSON. They exclude the live [RTC](RTC.md) and its separately persisted battery offset.
-
----
-
-## 4. Subsystem Reference Links
-
-The subsystem notes describe the hardware behavior to reconstruct and cite
-the Amiga manuals that explain it. The Rust source links point to the
-current implementation. Check what the implementation covers before drawing
-conclusions about a hardware path described here.
-
-- [CPU Motorola M68000.md](CPU%20Motorola%20M68000.md): External CPU state, bus interface, prefetch, exceptions, interrupts, and startup.
-- [CPU Micro-Step State Machine.md](CPU%20Micro-Step%20State%20Machine.md): Internal microsteps, CCK bus phases, waits, and execution state.
-- [CPU SingleStepTests.md](Verification/CPU%20SingleStepTests.md): Verification suite against Tom Harte software-generated reference vectors.
-- [CPU Instruction Benchmarking.md](Performance/CPU%20Instruction%20Benchmarking.md): CPU performance test workloads, measurement analysis, and compatible-run comparison limits.
-- [Machine Loop.md](Machine%20Loop.md): Machine stepping, reset sequence, and interrupt delivery.
-- [MemoryBus.md](MemoryBus.md): 2-phase CCK arbitration, address decoding, and DMA contention.
-- [Physical Memory.md](Physical%20Memory.md): Installed RAM and ROM banks, boot overlay, open-bus behavior, and CPU memory contention.
-- [Agnus.md](Agnus.md): Master beam counters, DMA arbiter, Copper, and 4-channel Blitter.
-- [Denise.md](Denise.md): Video pixel serializer, bitplanes, sprites, palette, and collisions.
-- [Paula.md](Paula.md): 4-channel DMA audio, floppy disk MFM controller, serial UART, and central interrupt multiplexer.
-- [CIA.md](CIA.md): Dual MOS 8520 Complex Interface Adapters (timers, TOD, SDR, parallel & control ports).
-- [SaveState.md](Application/SaveState.md): State serialization model.
-- [Configuration.md](Configuration.md): Machine configuration, RAM sizes, chipset models, and ROM injection.
-- [Debugger.md](Application/Debugger.md): Headless debugger backend, stepping, breakpoints, and disassembler.
-- [GUI.md](Application/GUI.md): Frontend role, game and debugger views, intended input and output paths, scaling, and themes.
-- [Joystick.md](Joystick.md): Game port digital/analog joysticks, 4-player parallel adapter, and host gamepad mapping.
-- [Game Ports.md](Game%20Ports.md): Dual 9-pin controller ports (Port 1 & Port 2), signal routing across Denise, Paula, and CIA-A, and host event routing.
-- [Mouse.md](Mouse.md): Amiga 500 mouse connected to a game port.
-- [Keyboard.md](Keyboard.md): Independent keyboard controller, CIA-A serial reading, A500 reset, and the power LED's audio-filter connection.
-- [Floppy.md](Floppy.md): Drive behavior integrated with disk-related registers and signals from CIA-A, CIA-B, Paula, and Agnus.
-- [RTC.md](RTC.md): OKI MSM6242B real-time clock, battery-backed registers, BCD calendar, and 24/12h timing.
-- [Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md) collects hardware quirks, timing cases, and invariants for the CPU, chipset, and memory bus.
-- [Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md) documents which signals connect the chips, how they propagate, and how the emulator resolves conflicts and dispatches actions.
-- [Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md): Column definitions and table format for documenting custom register ownership, access, propagation, and timing.
-- [Testing Strategy and Quality Assurance.md](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md): 3-Tier Testing Architecture, external tests/ architecture, and verification tooling.
+- The platform catalog collects hardware invariants and cases that cut across
+  the CPU, chipset and bus. The linked specifications distinguish confirmed
+  hardware behavior from model behavior and provisional timing.
+  [Platform quirks and invariants](Platform%20Quirks%20and%20Invariants%20Catalog.md),
+  [hardware source selection](../../../.agents/skills/TA-Hardware-research/references/hardware-sources.md)
+- The machine configuration selects installed memory and hardware models.
+  The memory specification defines the address map, boot overlay and open bus.
+  [Configuration](Configuration.md), [physical memory](Physical%20Memory.md)
+- Peripheral specifications trace the connectors and the chips that sample
+  them. [CIA](CIA.md), [keyboard](Keyboard.md), [game ports](Game%20Ports.md),
+  [floppy](Floppy.md)
+- The debugger specification covers Studio's stepping and inspection. The
+  verification notes explain what reference comparisons and performance
+  measurements can establish. [Debugger](Application/Debugger.md),
+  [verification strategy](Verification/Testing%20Strategy%20and%20Quality%20Assurance.md),
+  [CPU vectors](Verification/CPU%20SingleStepTests.md),
+  [CPU benchmarks](Performance/CPU%20Instruction%20Benchmarking.md)

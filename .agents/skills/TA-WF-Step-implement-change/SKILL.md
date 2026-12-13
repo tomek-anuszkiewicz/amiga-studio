@@ -99,6 +99,13 @@ authored text or other verification configuration keep their normal requirements
    selected behavior or requirements affect them. Editorial changes alone do not
    require code changes. Run the assigned focused checks and review the diff
    against authorized scope.
+
+   For each safeguard added in the diff and each change to execution timing,
+   failure handling, or work on a frequently executed path, identify the
+   approved requirement or scope decision it serves. Remove any work you added
+   beyond the approved scope and raise the proposed change through the
+   [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
+
    In [Implement Task](../TA-WF-Main-implement-task/SKILL.md), return the
    changed files and diff inspection to the main session for the designated
    runner. Assess the returned test outcomes and, when measured, the named

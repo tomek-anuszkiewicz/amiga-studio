@@ -18,10 +18,14 @@ change. Treat questions, objections, feedback and requests for explanations as
 discussion, with read-only inspection as needed. When the engineer pauses work
 for discussion, resume edits only after they explicitly ask to continue.
 
-Read the relevant requirements before designing or editing. Use nearby code for
-examples. Base decisions about behavior on the specifications and what hardware
-sources establish. The standards for your work apply even if you have not opened
-the detailed review checklists. Fix issues within the scope of the work you were
+Start each task with the opening overview in
+[General Architecture](Obsidian/Amiga/Design/General%20Architecture.md) and
+identify which system boundaries the task touches. Follow the relevant
+[architecture guidance](#task-specific-rules-and-navigation). Read the relevant
+requirements before designing or editing. Use nearby code for examples. Base
+decisions about behavior on the specifications and what hardware sources
+establish. The standards for your work apply even if you have not opened the
+detailed review checklists. Fix issues within the scope of the work you were
 asked to do. Keep corrections prompted by findings within the authorized scope.
 
 Leave ordinary changes unstaged. When the user asks you to prepare a batch,
@@ -72,6 +76,13 @@ authorized. When the user's request clearly calls for a change, proceed and
 choose the implementation details needed to complete it. A later request can
 authorize a change to the agreed scope. The main session records that decision
 in the active plan, if one exists, before the extra work starts.
+
+An extra safeguard changes the scope if it alters execution timing, failure
+handling, or the work done on a frequently executed path. Retries, early buffer
+drains, extra checks on every emulated cycle, and changes to execution loops
+can have these effects. If the approved requirements do not call for the
+change, explain the concrete scenario and get explicit approval before
+implementing it. Use the same rule for repairs prompted by tests or review.
 
 If the user's intent to include additional work is unclear, explain what would
 change, why it is needed and whether the approved work can continue without it.
@@ -313,6 +324,17 @@ agent used, including the model. Changes to role or skill configuration may
 become discoverable only in a new session.
 
 ## Task-Specific Rules and Navigation
+
+Use the relevant architecture sections when planning, implementing or
+reviewing work that touches a system boundary. For work involving host
+services, Exchange, or the execution loops, read
+[Application runtime](Obsidian/Amiga/Design/General%20Architecture.md#application-runtime).
+Trace the affected path in the specification and current code. Identify who
+owns the state, what crosses the boundary, and when each side acts. Check how
+often new work would run. Keep host work at the existing application
+boundaries, preserve emulated timing and account for the cost of work added
+to frequently executed paths. Support performance claims with comparable
+measurements.
 
 Read only the requirements and checklist sections that apply to the requested
 work. For a review, read its assigned criteria.
