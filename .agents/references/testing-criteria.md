@@ -8,23 +8,29 @@ A report-only assessor never adds tests or starts missing measurements automatic
 
 ## Test organization and isolation
 
-Tests belong in the owning crate/tool's local `tests/`, never inline in production
-`src/` or in a new global component-test directory. Cross-component tests belong
-to the integration owner. Test case names describe the scenario and expected result.
+Keep tests in the owning crate or tool's local `tests/` directory. Do not put
+tests inline in production `src/` or create a global directory for component
+tests. Name each test case for its scenario and expected result.
 
-When creating, editing, or renaming a test file, check what each case exercises.
-If the file groups independent cases for different source modules, split them
-by module. Reuse an existing test file when it covers the relevant module and
-behavior. Keep cases that verify how modules work together in the same file.
+When you create, edit or rename a test file, check what each case exercises.
+Group independent cases by source module. Split a file if it groups
+independent cases for different modules. Reuse an existing file when it covers
+the relevant module and behavior.
 
-Apply the same criteria when reviewing changes to a test file. Flag any groups
-of cases that should be split by module.
+For tests focused on individual modules, prefer a subdirectory under `tests/`
+that corresponds to their source subdirectory. For example, a test file for an
+Exchange module in `src/shared/` can go in `tests/shared/`. Let the
+cases you have determine which directories and files you need. Name a file
+focused on one module `test_<module>.py` or `test_<module>.rs`. If several
+files cover that module, add a suffix for the behavior each file exercises,
+as in `test_<module>_<behavior>.py` or `test_<module>_<behavior>.rs`.
 
-Use `test_<module>.py` or `test_<module>.rs` for test files that primarily
-exercise a single module. When several test files cover that module, append a
-suffix that identifies the behavior under test, as in
-`test_<module>_<behavior>.py` or `test_<module>_<behavior>.rs`. Name integration
-and end-to-end test files for the behavior they exercise.
+Keep cases that verify how modules work together in the same file. Put
+cross-component tests in the crate or tool that owns the integration. Name
+integration and end-to-end test files for the behavior they exercise.
+
+Use the same criteria when reviewing test file changes. Flag groups of
+independent cases that should be split by module.
 
 Nextest runs ordinary Rust tests in separate processes. Design tests to run
 in parallel. Isolate writable files and state so execution
