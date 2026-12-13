@@ -16,29 +16,32 @@ cases, combine a suite, group and platform as needed. Omit a filter to
 include every registered case in that category. Add `--plan` to preview a
 selection. Browser cases compile the workload to WebAssembly.
 
-| Case | Group | Platform | Workload |
-| --- | --- | --- | --- |
-| MX-FPS-01 | Engine | Native | Run Mixed Load in the uncapped machine loop. |
-| MX-FPS-02 | Game | Native | Boot Mixed Load from the native Library and measure Game at 4×. |
-| MX-FPS-03 | Engine | Browser | Run Mixed Load in a headless Chromium worker and check equivalent guest work against MX-FPS-01. |
-| MX-FPS-04 | Game | Browser | Boot Mixed Load in browser Game at 4×. |
-| FL-FPS-01 | Engine | Native | Alternate reads of two known sectors and compare each decoded sector in the guest. |
-| FL-FPS-02 | Game | Native | Boot the read workload from the native Library and measure fullscreen Game at 4×. |
-| FL-FPS-03 | Engine | Browser | Read the same sectors in a headless Chromium worker. |
-| FL-FPS-04 | Game | Browser | Boot the read workload in a fresh fullscreen browser Game at 4×. |
-| FL-FPS-05 | Engine | Native | Compare outgoing bytes in the guest, write a scratch sector and check the resulting image in memory. |
-| FL-FPS-06 | Game | Native | Boot the write workload from the native Library, measure fullscreen Game at 4× and verify the managed ADF. |
-| FL-FPS-07 | Engine | Browser | Write and check the scratch sector in a headless Chromium worker. |
-| FL-FPS-08 | Game | Browser | Boot the write workload in a fresh fullscreen browser Game at 4×, then check the saved ADF. |
-| FL-FPS-09 | Engine | Native | Keep a disk inserted with the motor off, READY inactive and the spindle stationary. |
-| FL-FPS-10 | Engine | Browser | Keep an inserted disk stopped in a headless Chromium worker. |
-| FL-FPS-11 | Engine | Native | Turn the inserted disk and confirm READY and advancing spindle angle. |
-| FL-FPS-12 | Engine | Browser | Turn the inserted disk in a headless Chromium worker. |
-| FL-FPS-13 | Engine | Native | Eject after READY. Confirm that the empty drive keeps turning with READY inactive and both INDEX and READ DATA high. |
-| FL-FPS-14 | Engine | Browser | Turn the empty drive after ejecting the disk in a headless Chromium worker. |
+Engine cases load the guest program directly and run emulation without a GUI
+or a speed cap. Browser Engine runs in a headless Chromium worker. Game cases
+boot the workload disk through the application and measure at 4× speed.
+Native Game boots from the Library. Browser Game boots a game package in a
+fresh Chromium profile. Floppy Game runs fullscreen on both platforms.
 
-The `commit` profile runs all 18 cases serially in the order shown after
-preparing the selected benchmarks. The `milestone` profile ends with browser
+The three drive-state scenarios run in Engine on both platforms without
+sector transfers. A dash marks an unavailable variant.
+
+| Scenario | What the emulated Amiga does | Engine Native | Game Native | Engine Browser | Game Browser |
+| --- | --- | --- | --- | --- | --- |
+| Mixed Load | Runs CPU and Chip RAM operations while the display and audio DMA engines are active. | `MX-FPS-01` | `MX-FPS-02` | `MX-FPS-03` | `MX-FPS-04` |
+| Floppy read | Alternates reads of two known sectors and compares the decoded bytes with the expected contents. | `FL-FPS-01` | `FL-FPS-02` | `FL-FPS-03` | `FL-FPS-04` |
+| Floppy write | Compares the outgoing bytes with the expected contents before encoding and writing the scratch sector. | `FL-FPS-05` | `FL-FPS-06` | `FL-FPS-07` | `FL-FPS-08` |
+| Disk inserted, motor stopped | Keeps the disk inserted with the motor off, READY inactive and the spindle stationary. | `FL-FPS-09` | — | `FL-FPS-10` | — |
+| Disk inserted, motor spinning | Spins the inserted disk with READY active and the spindle angle advancing. | `FL-FPS-11` | — | `FL-FPS-12` | — |
+| Disk ejected, motor spinning | After READY becomes active, the benchmark ejects the disk. The empty drive keeps turning with READY inactive and both INDEX and READ DATA high. | `FL-FPS-13` | — | `FL-FPS-14` | — |
+
+`MX-FPS-03` checks that the browser engine performs the same guest work as
+`MX-FPS-01` after 120 fields. For Floppy write, both Engine cases verify the
+updated disk image in memory. Native Game verifies the managed ADF in the
+Library, and Browser Game verifies the ADF saved in IndexedDB.
+
+After preparing the benchmarks, the `commit` profile runs all 18 cases one
+at a time. It follows the table from top to bottom, reading each row from
+left to right and skipping dashes. The `milestone` profile ends with browser
 integration.
 
 ## Source layout
