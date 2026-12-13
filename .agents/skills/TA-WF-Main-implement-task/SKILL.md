@@ -51,6 +51,12 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    formats any Rust edits and inspects the diff.
    Use the same procedure in existing and newly provisioned checkouts.
 
+When a subagent finishes an assignment, the main session records the result
+and starts the next authorized step. Report intermediate results as progress
+updates. End the implementation turn when the selected scope is complete,
+the engineer requests a pause, or a concrete blocker prevents all remaining
+authorized work.
+
 <a id="run-the-applicable-tests"></a>
 
 ## Run the tests selected from the approved plan
